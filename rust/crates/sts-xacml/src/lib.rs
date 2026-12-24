@@ -30,10 +30,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod attribute_rows;
 pub mod builder;
 pub mod combining;
 pub mod datatypes;
 pub mod functions;
+pub mod js;
 pub mod json;
 pub mod model;
 pub mod pdp;

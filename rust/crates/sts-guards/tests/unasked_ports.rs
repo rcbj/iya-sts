@@ -34,6 +34,35 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|Trait for Type`, the methods that answer without looking, and why.
 const UNASKED: &[(&str, &str, &str)] = &[
     (
+        "bins/sts-runtime/src/family_report/ports.rs|ApiPorts for Here",
+        "photo",
+        "No photos are kept in this runtime yet: no picture is named.",
+    ),
+    (
+        "bins/sts-runtime/src/admin_person_mail.rs|MailFactorPorts for Factor",
+        "allows active",
+        "UNTIL FILLED: no sign-in offers a code or a link by mail, so none \
+         is allowed.",
+    ),
+    (
+        "bins/sts-runtime/src/mail.rs|LinkBases for MainListener",
+        "advertised_base",
+        "No application has a listener of its own: every link is to the main \
+         one.",
+    ),
+    (
+        "crates/sts-credentials/src/ports.rs|AccountSignals for NoSignals",
+        "recovery_information_changed credential_change_required \
+         recovery_activated",
+        "Only where the binary gives nobody to tell; the runtime gives one.",
+    ),
+    (
+        "crates/sts-mgmt-api/src/router.rs|PasswordScreen for NoPasswordScreen",
+        "screen",
+        "Only where the binary gives no screen; the runtime gives the breached \
+         passwords.",
+    ),
+    (
         "bins/sts-runtime/src/devices.rs|Devices for Recogniser",
         "client_hello",
         "UNTIL FILLED: nothing is known of a connection's client hello, \
@@ -56,10 +85,11 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "The first is `not known`, which draws no warning; the second refuses.",
     ),
     (
-        "bins/sts-runtime/src/admin_api.rs|AccountEffects for NoEffects",
-        "note_revoking_write mail_account_disabled",
-        "UNTIL FILLED: no mail to a disabled person, and the write that \
-         revokes is not noted.",
+        "bins/sts-runtime/src/mail.rs|AccountEffects for MailChannel",
+        "note_revoking_write",
+        "Node's note makes an answer wait for the store. Here every answer \
+         that wrote does, inside a unit of work and without one, and an act \
+         that is undone takes its writes back and is answered as undone.",
     ),
     (
         "bins/sts-runtime/src/admin_api.rs|SetupPorts for Setup",
@@ -68,13 +98,20 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/admin_identity.rs|Records for IdentityRecords",
-        "revoke_session_tokens",
-        "`SessionTokens` wraps this one and revokes.",
+        "revoke_session_tokens note_activity",
+        "Only ever behind two others: `SessionTokens` revokes, and the \
+         `IdentityFunnel` files the activity with the account review \
+         (a_sign_in_and_a_session_in_use_are_activity).",
     ),
     (
         "bins/sts-runtime/src/family_account.rs|AccountPorts for Account",
         "photo_path custom_attributes",
         "A photo and custom attributes, drawn as none.",
+    ),
+    (
+        "bins/sts-runtime/src/conditional_access.rs|Rows for Rows",
+        "new_key",
+        "Draws the key of a new row, which depends on nothing it is given.",
     ),
     (
         "bins/sts-runtime/src/family_issuance.rs|IssuanceFacts for Facts",
@@ -145,10 +182,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_policy.rs|ApplicationRegister for PolicyReads",
-        "by_client_id by_identifier naming_policy",
-        "No application names an attribute policy. UNTIL FILLED: the \
-         language a new person is given is never the application's own \
-         policy's.",
+        "naming_policy",
+        "No application names an attribute policy.",
     ),
     (
         "bins/sts-runtime/src/family_policy.rs|PolicyEnvironment for PolicyReads",
@@ -244,7 +279,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-authn-api/src/wiring.rs|Records for Unconfigured",
-        "revoke_session_tokens",
+        "revoke_session_tokens note_activity",
         "Only where the binary gives no register; the runtime gives one.",
     ),
     (
@@ -364,8 +399,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-credentials/src/webauthn/policy.rs|trait PolicySource",
-        "person_attribute_values client_rule_for",
-        "a default: no rule matches; `Source` answers the attributes.",
+        "person_attribute_values",
+        "a default: `Source` answers the attributes.",
     ),
     (
         "crates/sts-credentials/src/webauthn/trust.rs|trait AttestationPorts",
@@ -533,7 +568,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-oauth/src/used_assertions.rs|UsedStore for NoStore",
-        "claim settle find",
+        "claim settle find list",
         "An error, in a boxed future: nothing can be claimed.",
     ),
     (
@@ -599,13 +634,25 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-store/src/memory.rs|Driver for MemoryDriver",
-        "save_directory save_realms save_overrides",
-        "Memory is the store.",
+        "save_directory save_realms save_overrides follow_realms risk_models",
+        "Memory is the store, of one process; no dataset can be loaded into \
+         it.",
+    ),
+    (
+        "crates/sts-store/src/ldif_driver.rs|Driver for LdifDriver",
+        "follow_realms risk_models",
+        "One process writes the files; no dataset can be loaded into them.",
     ),
     (
         "crates/sts-store/src/replication.rs|trait Applier",
         "prefetch",
         "a default: nothing to read ahead.",
+    ),
+    (
+        "crates/sts-store/src/sealed_mariadb.rs|SealedEngine for MariadbDriver",
+        "unindexed",
+        "There is none: MariaDB's schema began with the index of the data \
+         keys.",
     ),
     (
         "crates/sts-transactions/src/lib.rs|TokenSessions for NoSessions",
@@ -628,6 +675,38 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// `file|function`, the slots it reads that may be empty, and why the answer
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
+    (
+        "bins/sts-runtime/src/crl_directory.rs|known",
+        "filled as the hierarchy is opened, before anything is served; without an authority there is no list to publish",
+    ),
+    (
+        "bins/sts-runtime/src/crl_directory.rs|publish_lists",
+        "filled as the hierarchy is opened, before anything is served; without an authority there is no list to publish",
+    ),
+    (
+        "crates/sts-http/src/branding.rs|drawn",
+        "a page is drawn in the product's own colours, with no logo",
+    ),
+    (
+        "crates/sts-http/src/shell.rs|default_locale_for",
+        "a page is in the product's default language",
+    ),
+    (
+        "crates/sts-http/src/surfaces.rs|set_locales",
+        "fills the slot; a host made without one keeps the default language",
+    ),
+    (
+        "crates/sts-mail/src/channel.rs|send_after_commit",
+        "the row is stored, and the scheduler's mail.deliver sends it, every mail.deliverS (15 seconds); sts-mail's what_nobody_sends_after_the_commit_the_sweep_does sends one so",
+    ),
+    (
+        "crates/sts-mail/src/channel.rs|started",
+        "starts what send_after_commit was given, and the same job sends the row where it does not; the warning of an ambiguous transport and a try of one are then left to the next send",
+    ),
+    (
+        "crates/sts-store/src/live_directory.rs|rows",
+        "without the lifecycle no realm is being removed, so its rows are shown",
+    ),
     (
         "crates/sts-logout/src/wiring.rs|clear_sign_out",
         "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
@@ -797,6 +876,10 @@ const UNFILLED: &[(&str, &str)] = &[
         "nobody is left out of the administrators' second factor",
     ),
     (
+        "bins/sts-runtime/src/family_issuance.rs|check_passkey",
+        "the passkey is refused, and says so in the log",
+    ),
+    (
         "bins/sts-runtime/src/family_issuance.rs|console_roles_of",
         "whoever cannot be asked about is taken for an administrator, so the second factor is asked of them",
     ),
@@ -901,20 +984,12 @@ const UNFILLED: &[(&str, &str)] = &[
         "404: there is no logo",
     ),
     (
-        "crates/sts-http/src/branding.rs|theme",
-        "the screen has no logo",
-    ),
-    (
         "crates/sts-registers/src/applications/mod.rs|fga_hook",
         "UNTIL FILLED an application made or removed changes no fine-grained rule",
     ),
     (
         "crates/sts-registers/src/applications/mod.rs|fga_lifecycle_installed",
         "says that nothing is installed",
-    ),
-    (
-        "crates/sts-registers/src/cascade.rs|person_gone",
-        "UNTIL FILLED a removed person's GNAP approvals are kept",
     ),
     (
         "crates/sts-registers/src/cascade.rs|unfilled",
@@ -955,6 +1030,14 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-logout/src/wiring.rs|cleanup_targets_for",
         "filled with the WS-Federation family; without it nobody holds a sign-in to clean up",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma/seam.rs|delete_pct",
+        "the family joins as the service starts, and Stack::unfilled() names the slot at the start where it did not",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma/seam.rs|pcts_of",
+        "the family joins as the service starts, and Stack::unfilled() names the slot at the start where it did not",
     ),
 ];
 

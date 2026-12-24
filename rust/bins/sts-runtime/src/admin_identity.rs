@@ -133,6 +133,18 @@ impl IdentityRecords {
         self.users.clone()
     }
 
+    /// `forgetIdentity(username)`: the row of somebody whose entry was
+    /// deleted, before somebody else has the name.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn forget(&self, username: &str) {
+        let key = self.identity_of(username).key;
+        if !key.is_empty() {
+            self.users
+                .in_realm(&sts_core::realm::current_id())
+                .delete(&key);
+        }
+    }
+
     /// `identityOf(value)`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn identity_of(&self, value: &str) -> Identity {
@@ -378,6 +390,10 @@ impl sts_authn::ports::Records for IdentityRecords {
     ) -> usize {
         // The token register's (`SessionTokens`), which wraps this one.
         0
+    }
+
+    fn note_activity(&self, _username: &str, _subject: &str) {
+        // The review's (`account_review.rs`), told before this is.
     }
 
     fn record_account_choice(&self, kind: &str, n: Option<u64>) {

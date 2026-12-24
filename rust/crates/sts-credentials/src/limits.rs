@@ -72,6 +72,7 @@ pub trait BucketStore: Send + Sync {
 /// An in-process store, for one process or a test.
 #[derive(Default)]
 pub struct MemoryBuckets {
+    // realm: held by a test or a run without a store.
     rows: Mutex<(HashMap<String, Bucket>, Vec<String>)>,
 }
 

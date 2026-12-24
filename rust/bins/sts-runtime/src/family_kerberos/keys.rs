@@ -74,7 +74,9 @@ pub struct Keys {
     pub mode: Arc<Mode>,
     pub audit: Arc<sts_audit::AuditLog>,
     pub claims: Arc<dyn Claims>,
+    // realm: only which log lines were said.
     pub said: Mutex<HashSet<String>>,
+    // realm: only while one request runs.
     pub making: Mutex<HashSet<String>>,
 }
 

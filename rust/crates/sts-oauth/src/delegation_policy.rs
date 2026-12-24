@@ -32,7 +32,10 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
+use sts_authzen::external::{self, Narrowed, Stopped};
+use sts_core::errors::codes;
 use sts_core::mode::Mode;
+use sts_core::realm_lifecycle::BoxFuture;
 use sts_core::settings::Settings;
 
 /// The application-entry attributes the policy reads.
@@ -46,9 +49,26 @@ pub mod attributes {
     pub const MAY_ACT: &str = "appMayAct";
 }
 
+/// `authzen_external_pdp.ts`'s `consult()`: a PDP somewhere else, asked
+/// before an exchange this service has already allowed. It narrows or it
+/// refuses.
+pub trait OutsideOpinion: Send + Sync {
+    /// Asked with no unit of work open and no turn held: the
+    /// implementation lets go of both before it dials.
+    fn consult<'a>(
+        &'a self,
+        question: &'a external::Question,
+    ) -> BoxFuture<'a, Result<Narrowed, Stopped>>;
+}
+
 /// The directory the facts are read from: `applications.js` and
 /// `credentials.ts`'s directory slot, and `roles.rolesOf()`.
 pub trait DelegationDirectory: Send + Sync {
+    /// Who else is asked while `authzen.externalPdp` is on; with nobody to
+    /// ask, the exchange is refused.
+    fn outside(&self) -> Option<Arc<dyn OutsideOpinion>> {
+        None
+    }
     /// `applications.get(identifier)`: the application's view
     /// (`identifier`, `dn`, `registeredBy`, `kinds`, `fields`).
     fn get(&self, identifier: &str) -> Option<Json>;
@@ -64,6 +84,12 @@ pub trait DelegationDirectory: Send + Sync {
     fn required_roles_of(&self, identifier: &str) -> Vec<String>;
     /// `applications.list()`: every application's view.
     fn list(&self) -> Vec<Json>;
+    /// The application whose entry has this DN.
+    fn at_dn(&self, dn: &str) -> Option<Json> {
+        let wanted = normalize_dn(dn);
+        let at = |row: &Json| normalize_dn(&text(row.get("dn"))) == wanted;
+        self.list().into_iter().find(at)
+    }
     /// `roles.rolesOf({ kind, name, authenticated: true })`.
     fn roles_of(&self, kind: &str, name: &str) -> Vec<String>;
     /// `credentials.delegationFactsFor(key)` (`ldap_server.js`'s
@@ -884,15 +910,59 @@ impl DelegationPolicy {
     /// sentences.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn decide(&self, question: &Question) -> Decision {
-        let (facts, decision) = self.decide_with_facts(question);
-        let _ = facts;
-        decision
+        self.decide_with_facts(question).1
+    }
+
+    fn asks_outside(&self) -> bool {
+        self.settings.value_of("authzen.externalPdp").as_bool()
+    }
+
+    /// `consult()`: what the external PDP leaves of an exchange, all of it
+    /// while none is asked.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn outside_opinion(
+        &self,
+        question: &external::Question,
+    ) -> Result<Narrowed, Stopped> {
+        if !self.asks_outside() {
+            return Ok(Narrowed::default());
+        }
+        match self.directory.outside() {
+            Some(outside) => outside.consult(question).await,
+            None => {
+                tracing::error!(
+                    "{}there is nothing to ask the external AuthZEN PDP \
+                     with.",
+                    sts_core::log::tag(codes::STS_AUTHZEN_0124)
+                );
+                Err(external::fault(codes::STS_AUTHZEN_0124))
+            }
+        }
     }
 
     /// [`DelegationPolicy::decide`], with the facts the policy was asked
     /// on.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn decide_with_facts(&self, question: &Question) -> (Json, Decision) {
+        self.decided_by(question, &exchange_verdict)
+    }
+
+    /// [`DelegationPolicy::decide`], by somebody else's verdict: it is given
+    /// the facts, the mode and the settings.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decide_by(
+        &self,
+        question: &Question,
+        verdict: &dyn Fn(&Json, &str, &Json) -> Json,
+    ) -> Decision {
+        self.decided_by(question, verdict).1
+    }
+
+    fn decided_by(
+        &self,
+        question: &Question,
+        verdict: &dyn Fn(&Json, &str, &Json) -> Json,
+    ) -> (Json, Decision) {
         let subject = self.party_facts(&question.subject);
         let actor = self.party_facts(&question.actor);
         let mut source_id = String::new();
@@ -956,7 +1026,7 @@ impl DelegationPolicy {
             "defaultSemantics": self.setting("delegation.defaultSemantics"),
             "actorRole": self.setting("delegation.actorRole"),
         });
-        let answer = exchange_verdict(&facts, self.mode.current(), &settings);
+        let answer = verdict(&facts, self.mode.current(), &settings);
         let allowed = answer["verdict"] == "allow";
         let semantics = if allowed {
             text(answer.get("semantics"))
@@ -1078,13 +1148,7 @@ impl DelegationPolicy {
     }
 
     fn claim_for_dn(&self, dn: &str) -> Option<Json> {
-        let wanted = normalize_dn(dn);
-        if let Some(row) = self
-            .directory
-            .list()
-            .into_iter()
-            .find(|row| normalize_dn(&text(row.get("dn"))) == wanted)
-        {
+        if let Some(row) = self.directory.at_dn(dn) {
             let ids = values_of(row["fields"].get("oauthClientId"));
             return Some(json!({
                 "sub": ids.first().cloned()

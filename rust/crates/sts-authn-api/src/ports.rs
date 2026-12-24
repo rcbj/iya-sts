@@ -23,10 +23,17 @@ use sts_core::errors::ErrorCode;
 use sts_core::sentence::Sentence;
 use sts_credentials::ports::AccountSignals;
 
+/// A password's screen, to be waited for: whether it is a breached one.
+pub type Screened<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>>;
+
 /// THE ISSUANCE POLICY AS THE SIGN-IN ASKS IT, at the screen and at the
 /// session core, which is every door's. It has no answer of its own: the
 /// composition root says who answers, and one that cannot answer refuses.
 pub trait SignInGate: sts_authn::ports::Gate {
+    /// `checkPasskey(question)`: `{ verdict, code, reason }`, of a passkey
+    /// that is registered or used, or an account recovered.
+    fn check_passkey(&self, question: &Json) -> Json;
     /// `roleBoxOffered(application)`: whether the screen draws "Choose
     /// roles for this sign-in". It says nothing about any person.
     fn role_box_offered(&self, application: &str) -> bool;
@@ -97,9 +104,9 @@ pub trait SignInFacts: AccountSignals {
     fn offers_password_reset(&self) -> bool;
     /// `fingerprinting()` (#62 P6): the screen's fingerprint fact.
     fn fingerprinting(&self) -> Json;
-    /// `breached_passwords.screen(password).breached`, where
-    /// `risk.breachCheckAtSignIn` asks it.
-    fn breached(&self, password: &str) -> bool;
+    /// `breached_passwords.screen(password).breached`. It may wait for the
+    /// service, and what it found is kept for the password's setting.
+    fn breached<'a>(&'a self, password: &'a str) -> Screened<'a>;
     /// `keystore.keyedDigest(label, text)`: base64url, or none where no
     /// digest key is held.
     fn keyed_digest(&self, _label: &str, _text: &str) -> Option<String> {

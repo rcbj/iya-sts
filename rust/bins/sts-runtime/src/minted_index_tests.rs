@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::settings::Settings;
+use sts_oauth::grant_signals::Act;
 
 use crate::minted_index::FILED;
 
@@ -17,18 +18,13 @@ use crate::minted_index::FILED;
 fn declarations() -> Vec<String> {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
     let mut out = Vec::new();
-    for dir in [
-        "admin-core",
-        "authn",
-        "cluster",
-        "common",
-        "gnap",
-        "oauth-oidc",
-        "oid4vc",
-        "risk",
-        "ssf",
-    ] {
-        for file in std::fs::read_dir(format!("{root}{dir}")).unwrap() {
+    for dir in std::fs::read_dir(root).unwrap() {
+        let dir = dir.unwrap().path();
+        // The tests' stores are nobody's.
+        if !dir.is_dir() || dir.ends_with("tests") {
+            continue;
+        }
+        for file in std::fs::read_dir(dir).unwrap() {
             let path = file.unwrap().path();
             let name = path.to_string_lossy();
             if !(name.ends_with(".js") || name.ends_with(".ts")) {
@@ -152,19 +148,13 @@ fn a_token_is_filed_as_node_files_it() {
     }
 }
 
-/// Tokens written by the whole runtime for Node to look up
-/// (`tests/tools/index-interop.js`), in the database
-/// `STS_TEST_DATABASE_URL` names, sealed under the key in
-/// `STS_INTEROP_DIR`'s `interop-kek.txt`.
-/// Run by hand (unset: this says so and passes), because the other half
-/// needs Node's image.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn rust_writes_tokens_node_looks_up() {
-    use sts_oauth::minted::IssuedUnder;
+/// The whole runtime over the database and in the directory the proof's other
+/// half uses (`tests/tools/index-interop.js`), sealed under that directory's
+/// `interop-kek.txt`; or nothing, where the proof is not run. It is run by
+/// hand, because the other half needs Node's image.
+async fn beside_node() -> Option<(crate::stack::Stack, String)> {
     let named = |name| std::env::var(name).ok();
-    let Some((url, dir)) = sts_guards::databases::interop() else {
-        return;
-    };
+    let (url, dir) = sts_guards::databases::interop()?;
     let dir = dir.to_str().unwrap().to_string();
     let kek = format!("{dir}/interop-kek.txt");
     let engine = if url.starts_with("postgres") {
@@ -187,6 +177,16 @@ async fn rust_writes_tokens_node_looks_up() {
     );
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
+    Some((stack, dir))
+}
+
+/// Tokens written by the whole runtime for Node to look up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rust_writes_tokens_node_looks_up() {
+    use sts_oauth::minted::IssuedUnder;
+    let Some((stack, dir)) = beside_node().await else {
+        return;
+    };
     let realm = sts_core::realm::DEFAULT_ID;
     let now = chrono::Utc::now().timestamp();
     let grants = &stack.oauth.tokens.grants;
@@ -260,4 +260,60 @@ fn an_ssh_certificate_is_filed_as_node_files_it() {
     row["issuedAt"] = json!("");
     assert_eq!(by(&row, "7"), ["o:urn:uuid:1", "k:F", "r:1"]);
     assert_eq!(sort.unwrap()(&row, "7"), None);
+}
+
+/// What Node wrote (`index-interop.js write`), revoked here by its session
+/// and by its family; `index-interop.js revoked` asks Node afterwards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rust_revokes_what_node_wrote() {
+    let Some((stack, dir)) = beside_node().await else {
+        return;
+    };
+    let file = format!("{dir}/index-interop-node.json");
+    let Ok(wrote) = std::fs::read_to_string(file) else {
+        // The proof's other direction is being run.
+        stack.stop().await;
+        return;
+    };
+    let wrote: Json = serde_json::from_str(&wrote).unwrap();
+    let named = |name: &str| -> Vec<String> {
+        let list = wrote[name].as_array().unwrap().iter();
+        let mut list: Vec<String> =
+            list.map(|v| v.as_str().unwrap().to_string()).collect();
+        list.sort();
+        list
+    };
+    // Node wrote it in the default realm, which is this task's.
+    let realm = wrote["realm"].as_str().unwrap();
+    assert_eq!(realm, sts_core::realm::current_id());
+    let session = wrote["session"].as_str().unwrap();
+    let family = wrote["family"].as_str().unwrap();
+    let register = &stack.oauth.tokens.register;
+    let work = async {
+        let now = chrono::Utc::now().timestamp_millis();
+        let of_session = |r: &Json| r["sessionId"] == session;
+        let ended = register.revoke_where(
+            realm,
+            &of_session,
+            "the proof",
+            Act::default(),
+            now,
+        );
+        let mut members =
+            stack.oauth.tokens.grants.grant_members_of(family, "");
+        members.sort();
+        for jti in &members {
+            register.revoke(realm, jti, "the proof", Act::default(), now);
+        }
+        (ended, members)
+    };
+    let work = sts_core::realm::run(sts_core::realm::current(), work);
+    let ended = stack.units.run("revoked", work, |_| true).await;
+    let sts_core::unit::Ended::Committed((ended, members)) = ended else {
+        panic!("not stored");
+    };
+    assert_eq!(ended, named("tokens").len());
+    assert_eq!(members, named("members"));
+    stack.persistence.flush().await.unwrap();
+    stack.stop().await;
 }

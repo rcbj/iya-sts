@@ -16,6 +16,7 @@
 //! numbered, because the process stopped or the counter was out, is numbered
 //! when the policies are next listed.
 
+use std::cell::Cell;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
@@ -23,7 +24,7 @@ use async_trait::async_trait;
 use serde_json::Value as Json;
 use sts_cluster::scheduler::{ClaimRefused, Claims};
 use sts_core::counters::{Advance, Counters};
-use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_lifecycle::{ForgetsRealm, RealmLifecycle};
 use sts_core::realm_store::StoreHandles;
 use sts_core::unit;
 use sts_directory::EntryExt;
@@ -49,6 +50,26 @@ const NUMBER_TRIES: usize = 50;
 /// The class that says what the container's two attributes are.
 const REPOSITORY_CLASS: &str = "xacmlPolicyRepository";
 
+thread_local! {
+    /// Set while the first policy of a realm is written.
+    static SEEDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The first policy of a realm being built is no change to number: like one
+/// from before there were numbers it gets its own once the policies are
+/// asked for, and nothing is written behind the start's back.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn seeding<R>(seed: impl FnOnce() -> R) -> R {
+    struct Until(bool);
+    impl Drop for Until {
+        fn drop(&mut self) {
+            SEEDING.set(self.0);
+        }
+    }
+    let _until = Until(SEEDING.replace(true));
+    seed()
+}
+
 /// What the numbering is made of.
 pub struct Numbering {
     pub store: Arc<PolicyStore>,
@@ -65,6 +86,8 @@ pub struct PolicyWatch {
     revisions: OnceLock<(Arc<Revisions>, Arc<Shared>)>,
     /// Tells the remote enforcement points of a realm.
     points: OnceLock<Points>,
+    /// And the embedded ones.
+    embedded: OnceLock<Points>,
 }
 
 /// Given the realm that changed, and what did.
@@ -86,12 +109,15 @@ impl PolicyWatch {
                 minted.fan_in().remote_rows(COUNTS, Some(realm), id)
             })
         };
-        Arc::new(PolicyWatch {
+        let watch = Arc::new(PolicyWatch {
             monitor: Monitor::declare(lifecycle, handles, Arc::new(others)),
             runtime: Handle::current(),
             revisions: OnceLock::new(),
             points: OnceLock::new(),
-        })
+            embedded: OnceLock::new(),
+        });
+        lifecycle.forgotten_by(&watch);
+        watch
     }
 
     /// Changes are numbered from here on, through the families' copy.
@@ -118,6 +144,24 @@ impl PolicyWatch {
         }
     }
 
+    /// And to the points inside an application, another way.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn tell_embedded(&self, points: Points) {
+        if self.embedded.set(points).is_err() {
+            tracing::warn!("xacml: the embedded PEPs were connected already.");
+        }
+    }
+
+    /// `notePepPolicies(what)`: the points of a realm, remote and embedded,
+    /// are told of a change to its repository, or of one that is not in it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn tell(&self, realm: &str, what: &str) {
+        let told = [self.points.get(), self.embedded.get()];
+        for points in told.into_iter().flatten() {
+            points(realm, what);
+        }
+    }
+
     /// What a repository tells its changes to. It does not keep this alive:
     /// the numbering keeps such a repository itself.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -125,10 +169,10 @@ impl PolicyWatch {
         let me: Weak<PolicyWatch> = Arc::downgrade(self);
         Arc::new(move |realm, what| {
             if let Some(me) = me.upgrade() {
-                me.soon(realm);
-                if let Some(points) = me.points.get() {
-                    points(realm, what);
+                if !SEEDING.get() {
+                    me.soon(realm);
                 }
+                me.tell(realm, what);
             }
             Ok(())
         })
@@ -172,6 +216,14 @@ impl PolicyWatch {
             };
             drop(unit::background("a policy change's number", task));
         });
+    }
+}
+
+impl ForgetsRealm for PolicyWatch {
+    fn forget_realm(&self, realm: &str) {
+        if let Some((revisions, _)) = self.revisions.get() {
+            revisions.forget(realm);
+        }
     }
 }
 

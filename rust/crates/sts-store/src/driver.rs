@@ -131,6 +131,56 @@ pub fn minted_change_key(handle: &str, key: &str, key_sealed: &str) -> String {
     )
 }
 
+/// What a risk dataset's ACTIVE version says of the keys asked for
+/// (`risk_store.ts`, `lookupFido()`): read in one statement, so a version
+/// replaced meanwhile is never half of one and half of the next.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RiskModels {
+    pub version: String,
+    pub next_update_at: i64,
+    pub published_at: i64,
+    /// `{keyKind, key, description, protocolFamily, certificationLevel,
+    /// latestStatus, latestStatusAt, compromised, statusReports,
+    /// metadataStatement}`, for each key that is listed.
+    pub rows: Vec<Json>,
+}
+
+/// The members of one row, from its columns.
+// Hot path: a constructor, once a row.
+pub(crate) fn risk_model(
+    [kind, key, description, family, level, status]: [String; 6],
+    (at, compromised): (i64, bool),
+    reports: Option<Json>,
+    statement: Option<Json>,
+) -> Json {
+    let or = |held: Option<Json>, none: Json| {
+        held.filter(|v| !v.is_null()).unwrap_or(none)
+    };
+    serde_json::json!({
+        "keyKind": kind, "key": key, "description": description,
+        "protocolFamily": family, "certificationLevel": level,
+        "latestStatus": status, "latestStatusAt": at,
+        "compromised": compromised,
+        "statusReports": or(reports, serde_json::json!([])),
+        "metadataStatement": or(statement, serde_json::json!({})),
+    })
+}
+
+/// The dataset's active version and the rows of it asked for; `{keys}` is
+/// the engine's own way to name several.
+pub(crate) const RISK_MODELS: &str =
+    "SELECT d.active_version, COALESCE(v.next_update_at, 0) AS due_at, \
+     COALESCE(v.published_at, 0) AS published_at, f.key_kind, \
+     f.authenticator_key, f.description, f.protocol_family, \
+     f.certification_level, f.latest_status, f.latest_status_at, \
+     f.compromised, f.status_reports, f.metadata_statement \
+     FROM sts_risk_datasets d \
+     LEFT JOIN sts_risk_dataset_versions v ON v.realm = d.realm \
+     AND v.dataset = d.dataset AND v.version = d.active_version \
+     LEFT JOIN sts_risk_fido_authenticators f ON f.dataset = d.dataset \
+     AND f.version = d.active_version AND {keys} \
+     WHERE d.realm = '' AND d.active_version <> '' AND ";
+
 /// The contract every store implements.
 pub trait Driver: Send + Sync {
     /// The engine a database store runs on, for a caller choosing how
@@ -179,6 +229,21 @@ pub trait Driver: Send + Sync {
     /// down does not start.
     fn open(&self) -> StoreFuture<'_, ()>;
     fn close(&self) -> StoreFuture<'_, ()>;
+    /// What the active version of a service-wide risk dataset says of some
+    /// keys; `None` where the store holds no such dataset.
+    fn risk_models<'a>(
+        &'a self,
+        dataset: &'a str,
+        _kind: &'a str,
+        _keys: &'a [String],
+    ) -> StoreFuture<'a, Option<RiskModels>> {
+        Box::pin(async move {
+            Err(StoreError::new(format!(
+                "the {} store does not say what it holds of {dataset}",
+                self.name()
+            )))
+        })
+    }
     fn load_directory(&self) -> StoreFuture<'_, Option<Directory>>;
     /// The realm registry's rows; the default realm is never one.
     fn load_realms(&self) -> StoreFuture<'_, Option<Vec<Json>>>;
@@ -214,6 +279,12 @@ pub trait Driver: Send + Sync {
     ) -> StoreFuture<'a, ()> {
         self.save_overrides(overrides)
     }
+
+    /// Hands the store what this process knows of the realms' rows, so
+    /// that nothing is stored for a realm that is gone
+    /// ([`crate::realm_rows`]). A store one process writes has nothing to
+    /// ask, and says so itself: this has no answer an error could be.
+    fn follow_realms(&self, of: crate::realm_rows::RealmsOf);
 
     /// Every key row (`sts_keys`): `(realm, material)`. A store that keeps
     /// no keys answers none.
@@ -280,6 +351,11 @@ pub trait Driver: Send + Sync {
             }
             Ok(answer)
         })
+    }
+    /// The statements over what is sealed (`sealed_rows.rs`); `None` for a
+    /// store that is no database.
+    fn sealed_engine(&self) -> Option<&dyn crate::sealed_rows::SealedEngine> {
+        None
     }
     /// The key rows waiting in this process for a transaction to carry
     /// them; `None` for a store that writes each on its own.
@@ -461,6 +537,21 @@ pub trait Driver: Send + Sync {
     ) -> StoreFuture<'a, Option<UsedAssertionRow>> {
         Box::pin(async { Ok(None) })
     }
+    /// `listUsedAssertions(realm, opts)`: a page of a realm's live rows, the
+    /// newest first, how many match and how many there are. A store without
+    /// the table fails: an empty page would say that none was used.
+    fn list_used_assertions<'a>(
+        &'a self,
+        _realm: &'a str,
+        _asked: &'a UsedAsked,
+    ) -> StoreFuture<'a, UsedPage> {
+        Box::pin(async move {
+            Err(StoreError::new(format!(
+                "the {} store holds no used assertions",
+                self.name()
+            )))
+        })
+    }
     /// `purgeUsedAssertions(now)`: the expired rows swept.
     fn purge_used_assertions(&self, _now_ms: i64) -> StoreFuture<'_, u64> {
         Box::pin(async { Ok(0) })
@@ -524,6 +615,25 @@ pub struct UsedClaim {
     pub claimed: bool,
     pub live: i64,
     pub existing: Option<UsedAssertionRow>,
+}
+
+/// Which of a realm's used assertions are wanted; '' matches all.
+#[derive(Clone, Debug, Default)]
+pub struct UsedAsked {
+    pub now_ms: i64,
+    pub format: String,
+    pub used_as: String,
+    pub state: String,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+/// A page of them, with the counts over all.
+#[derive(Clone, Debug, Default)]
+pub struct UsedPage {
+    pub rows: Vec<UsedAssertionRow>,
+    pub total: i64,
+    pub live: i64,
 }
 
 /// A shared window's count, as `countWindow()` and `peekWindow()` answer

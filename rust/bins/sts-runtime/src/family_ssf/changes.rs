@@ -30,8 +30,8 @@ use sts_pki::fields::certificate_identifiers;
 use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
     certificate_changed, credential_change_required, credential_compromised,
-    device_event, recovery_activated, sessions_revoked, CertificateNames,
-    Raised,
+    device_event, recovery_activated, recovery_information_changed,
+    sessions_revoked, CertificateNames, Raised,
 };
 use sts_ssf::received::About;
 use sts_ssf::register::StoreError;
@@ -42,10 +42,10 @@ use tokio::runtime::Handle;
 
 use super::claims::{releases, FanOut, Members};
 use super::here::Here;
-use super::observe::{Emitted, Withdrawn, Written};
+use super::observe::{Emitted, PoliciesMoved, Withdrawn, Written};
 use super::stores::object;
 use super::{Json, Ssf};
-use crate::account_events::{Change, Holder, Listener};
+use crate::account_events::{Change, Hears, Holder, Listener};
 use sts_mgmt_api::identity_verifications::LevelChange;
 
 const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
@@ -57,6 +57,7 @@ enum Due {
     Compromised(Json),
     ChangeRequired(Json),
     Recovery(Json),
+    RecoveryInformation(Json),
     Certificate(Json),
     Grant(Box<EndedGrant>),
     ApplicationRemoved {
@@ -66,6 +67,7 @@ enum Due {
     Device(Json),
     SessionsRevoked(Json),
     Withdrawn(Withdrawn),
+    Policies(PoliciesMoved),
     Entry(Written),
     Members(Arc<Members>),
     Claims(FanOut),
@@ -97,6 +99,7 @@ impl Due {
             | Due::Compromised(change)
             | Due::ChangeRequired(change)
             | Due::Recovery(change)
+            | Due::RecoveryInformation(change)
             | Due::Device(change)
             | Due::SessionsRevoked(change)
             | Due::Certificate(change) => of(change),
@@ -108,6 +111,7 @@ impl Due {
             }
             Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
+            Due::Policies(of) => format!("a {}", of.application),
             Due::Entry(written) => format!("p {}", written.username),
             Due::Verified { username, .. }
             | Due::Assurance { username, .. } => format!("p {username}"),
@@ -247,6 +251,9 @@ impl Here {
                 let raised = credential_change_required(&object(notice));
                 self.raised(rt, &raised)
             }
+            Due::RecoveryInformation(notice) => {
+                self.raised(rt, &recovery_information_changed(&object(notice)))
+            }
             Due::Recovery(notice) => {
                 self.raised(rt, &recovery_activated(&object(notice)))
             }
@@ -274,6 +281,7 @@ impl Here {
                 },
             ),
             Due::Withdrawn(of) => self.scope_withdrawn(rt, &of),
+            Due::Policies(of) => self.policies_moved(rt, &of),
             Due::Entry(written) => {
                 let account = self.entry_written(rt, &written);
                 // The one not sent is not the other's.
@@ -409,7 +417,7 @@ impl Hearing {
     }
 }
 
-impl Listener for Hearing {
+impl Hears for Hearing {
     // A hot path (every write of the directory), so it carries no span.
     fn changed(&self, change: Change) {
         let Some(ssf) = self.0.upgrade() else {
@@ -471,6 +479,9 @@ impl Listener for Hearing {
             Change::Compromised(notice) => Due::Compromised(notice),
             Change::ChangeRequired(notice) => Due::ChangeRequired(notice),
             Change::Recovery(notice) => Due::Recovery(notice),
+            Change::RecoveryInformation(notice) => {
+                Due::RecoveryInformation(notice)
+            }
             Change::Device(notice) => Due::Device(notice),
             Change::SessionsRevoked(notice) => Due::SessionsRevoked(notice),
             Change::Certificate(change) => Due::Certificate(change),
@@ -494,10 +505,23 @@ impl Listener for Hearing {
                 scope,
                 audience,
             }),
+            Change::PoliciesOfPoint {
+                application,
+                pep,
+                changed,
+                sync_token,
+            } => Due::Policies(PoliciesMoved {
+                application,
+                pep,
+                changed,
+                sync_token,
+            }),
         };
         here.told(due);
     }
+}
 
+impl Listener for Hearing {
     fn inbox_of(&self, surface: &str, person: Option<&Holder<'_>>) -> Json {
         let about = person.map(|person| About {
             username: person.username.to_string(),

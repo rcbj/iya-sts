@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Three acts of `/admin-api/users` that are done to a person over what
+//! Four acts of `/admin-api/users` that are done to a person over what
 //! their own page is made of: `begin-passkey-enrolment` and
-//! `finish-passkey-enrolment` (#945), and `answer-ciba-request`, the test
+//! `finish-passkey-enrolment` (#945), `import-u2f-key` (#1955 P7,
+//! `importU2fKeyAction()`), and `answer-ciba-request`, the test
 //! control that answers a sign-in request as the person would
 //! (`beginPasskeyEnrolmentAction()`, `finishPasskeyEnrolmentAction()`,
 //! `adminKeyEnrolled()` and the CIBA arm of `credentialAdminAction()` in
@@ -59,7 +60,7 @@ fn person_asking(asked: &Asked<'_>) -> Json {
 }
 
 impl Account {
-    /// The three acts; `None` for one that is not among them.
+    /// The four acts; `None` for one that is not among them.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn done_to_a_person(
         &self,
@@ -72,6 +73,7 @@ impl Account {
             .unwrap_or_default();
         match asked.action {
             "answer-ciba-request" => Some(self.answer_for(asked, &who)),
+            "import-u2f-key" => Some(self.import_for(asked, &who)),
             "begin-passkey-enrolment" | "finish-passkey-enrolment" => {
                 if let Some(refusal) = self.nobody(&who) {
                     return Some(refusal);
@@ -317,6 +319,73 @@ impl Account {
                 "A passkey is enrolled for {who}, marked as enrolled by an \
                  administrator. They have been told; hand the authenticator \
                  over."),
+        }))
+    }
+
+    /// `import-u2f-key`: a security key a U2F service registered, onto a
+    /// person. No ceremony ran, so nothing about the key is attested; who
+    /// imported it is recorded on it, and the person is told.
+    fn import_for(&self, asked: &Asked<'_>, who: &str) -> Answered {
+        if who.is_empty() {
+            return refusal(
+                codes::STS_ADMIN_0951,
+                "Name the person the U2F security key is imported for, in \
+                 `user`.",
+            );
+        }
+        if let Some(refusal) = self.nobody(who) {
+            return refusal;
+        }
+        let _chosen = self.chosen(who);
+        let signin = &self.shared.deps.signin;
+        let mut by = person_asking(asked);
+        if by.is_null() {
+            by = json!({ "username": "admin-api", "sub": "" });
+        }
+        by["at"] = json!(sts_core::time::now_ms_f64().floor() as i64);
+        let result = signin.keys.import_u2f_key(
+            who,
+            asked.body,
+            &signin.webauthn.legacy_app_ids(),
+            by,
+        );
+        let app_id = text(&asked.body["appId"]);
+        let named: String = app_id.chars().take(200).collect();
+        let (outcome, could) = match result.ok() {
+            true => ("success", "imported"),
+            false => ("failure", "could not import"),
+        };
+        self.note(
+            "admin.mfa.key.imported",
+            who,
+            outcome,
+            json!({
+                "summary": format!("{could} a U2F security key for {who}"),
+                "detail": { "appId": named,
+                            "credentialId": result.value["credentialId"],
+                            "errors": result.value["errors"] },
+            }),
+        );
+        if !result.ok() {
+            let code = result.code.unwrap_or(codes::STS_ADMIN_0952);
+            let errors = &result.value["errors"];
+            return refused(code, json!({ "ok": false, "errors": errors }));
+        }
+        signin.facts.credential_changed(&json!({
+            "username": who, "credentialType": "fido-u2f",
+            "changeType": "create",
+            "friendlyName": text(&asked.body["label"]),
+            "via": "api", "initiatingEntity": "admin",
+            "reasonAdmin": format!(
+                "An administrator imported a U2F security key for {who}."),
+            "reasonUser": "A security key was added to your account by an \
+                           administrator.",
+        }));
+        done(json!({
+            "ok": true,
+            "message": format!(
+                "A U2F security key registered under {app_id} is imported \
+                 for {who}. It answers a second-factor step only."),
         }))
     }
 

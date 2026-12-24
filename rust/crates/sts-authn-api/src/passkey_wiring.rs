@@ -38,6 +38,7 @@ use sts_credentials::webauthn::trust::{
 use sts_directory::{Field, LiveIndex};
 use sts_policy::js::Object;
 use sts_policy::kinds::authn::AuthnPolicy;
+use sts_policy::kinds::locale::LocalePolicy;
 use sts_policy::kinds::passkey::PasskeyPolicy;
 use sts_policy::kinds::password::PasswordPolicy;
 use sts_policy::ports::{
@@ -48,7 +49,7 @@ use sts_policy::ports::{
 use sts_store::model::StoredEntry;
 use sts_store::persistence::MemoryDirectory;
 
-use crate::ports::PostLogin;
+use crate::ports::{PostLogin, SignInGate};
 use crate::wiring::{DirectoryPorts, Environment};
 
 fn first(
@@ -129,6 +130,28 @@ impl PasskeyProfiles {
         })
     }
 
+    /// `localePolicy.populationFor(application, person)`: the language a
+    /// person made by a sign-in at an application is given, or "".
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn population_language(
+        &self,
+        realm: &str,
+        application: &str,
+        person: &str,
+    ) -> String {
+        let kind = LocalePolicy::new(Ports {
+            directory: self,
+            applications: self,
+            env: self,
+        });
+        let profile = kind.for_application(realm, application, person);
+        if profile["populatePreferredLanguage"] == true {
+            sts_policy::js::text(&profile["defaultLocale"])
+        } else {
+            String::new()
+        }
+    }
+
     // The entry under `ou=applications` filed under a value.
     fn application(
         &self,
@@ -151,6 +174,7 @@ impl PasskeyProfiles {
                     ("appPasswordPolicy", "appPasswordPolicy"),
                     ("appPasskeyPolicy", "appPasskeyPolicy"),
                     ("appAuthnPolicy", "appAuthnPolicy"),
+                    ("appLocalePolicy", "appLocalePolicy"),
                 ]
                 .into_iter()
                 .filter_map(|(name, attribute)| {
@@ -178,7 +202,7 @@ impl PasskeyProfiles {
 
     /// A value of the ambient realm's own authentication policy.
     #[tracing::instrument(level = "trace", skip_all)]
-    pub(crate) fn authn_value(&self, key: &str) -> String {
+    pub fn authn_value(&self, key: &str) -> String {
         let realm = sts_core::realm::current_id();
         sts_policy::js::text(&self.authn().read(&realm, None)[key])
     }
@@ -250,6 +274,7 @@ impl PolicyDirectory for PasskeyProfiles {
                 | Container::Authn
                 | Container::Password
                 | Container::ServiceAccount
+                | Container::Locale
         )
     }
 
@@ -262,6 +287,7 @@ impl PolicyDirectory for PasskeyProfiles {
             Container::Passkey => "passkeypolicies",
             Container::Password => "passwordpolicies",
             Container::ServiceAccount => "serviceaccountpolicies",
+            Container::Locale => "localepolicies",
             Container::Authn => "authnpolicies",
             _ => return None,
         };
@@ -455,6 +481,8 @@ pub struct Source {
     pub env: Arc<Environment>,
     pub profiles: Arc<PasskeyProfiles>,
     pub directory: Arc<DirectoryPorts>,
+    /// The realm's issuance policy.
+    pub gate: Arc<dyn SignInGate>,
 }
 
 impl Source {
@@ -504,6 +532,14 @@ impl PolicySource for Source {
         self.profiles.authn_allows(mechanism, role)
     }
 
+    fn passkey_verdict(&self, question: &Json) -> Json {
+        self.gate.check_passkey(question)
+    }
+
+    fn client_rule_for(&self, profile: &Json, client: &str) -> String {
+        sts_policy::kinds::passkey::client_rule_for(profile, client)
+    }
+
     fn person_attribute_values(
         &self,
         username: &str,
@@ -534,7 +570,9 @@ impl AuditSink for LogAudit {
 /// `cluster/counters.ts` with one node).
 #[derive(Default)]
 pub struct LocalCoordination {
+    // realm: every row runs out by itself.
     claims: Mutex<HashMap<String, f64>>,
+    // realm: by a credential, which no other realm has.
     counters: Mutex<HashMap<String, f64>>,
 }
 
@@ -712,7 +750,27 @@ fn handle_attribute(lane: &str) -> &'static str {
     }
 }
 
-/// No FIDO metadata BLOB is loaded here.
+/// What an attestation is held to outside itself: the FIDO metadata,
+/// Google's Android status list and the chain's revocation.
+pub trait Outside: Send + Sync {
+    fn metadata(&self) -> &dyn Metadata;
+    fn android_status(&self) -> &dyn AndroidStatus;
+    fn revocation(&self) -> &dyn Revocation;
+}
+
+impl<T: Metadata + AndroidStatus + Revocation> Outside for T {
+    fn metadata(&self) -> &dyn Metadata {
+        self
+    }
+    fn android_status(&self) -> &dyn AndroidStatus {
+        self
+    }
+    fn revocation(&self) -> &dyn Revocation {
+        self
+    }
+}
+
+/// No list and no revocation check: for a stack that attests nothing.
 pub struct NoMetadata;
 
 impl Metadata for NoMetadata {
@@ -742,7 +800,7 @@ impl Revocation for NoMetadata {
 pub struct AttestationOver {
     pub webauthn: Arc<WebauthnPolicy>,
     pub env: Arc<Environment>,
-    pub none: NoMetadata,
+    pub outside: Arc<dyn Outside>,
 }
 
 impl AttestationPorts for AttestationOver {
@@ -759,15 +817,15 @@ impl AttestationPorts for AttestationOver {
     }
 
     fn metadata(&self) -> &dyn Metadata {
-        &self.none
+        self.outside.metadata()
     }
 
     fn revocation(&self) -> &dyn Revocation {
-        &self.none
+        self.outside.revocation()
     }
 
     fn android_status(&self) -> &dyn AndroidStatus {
-        &self.none
+        self.outside.android_status()
     }
 
     fn refuses_unchecked_android_revocation(&self) -> bool {
@@ -778,6 +836,7 @@ impl AttestationPorts for AttestationOver {
 /// The post-login progress rows of one process.
 #[derive(Default)]
 pub struct LocalPostLogin {
+    // realm: held by a test or a run without a store.
     rows: Mutex<HashMap<String, Json>>,
 }
 

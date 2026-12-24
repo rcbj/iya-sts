@@ -15,8 +15,8 @@
 //! NOT CONNECTED, and what is answered meanwhile:
 //!
 //! * a client certificate (`gate.rs`): refused;
-//! * GNAP's grants, the register of devices and conditional access, which
-//!   this runtime does not have: they name nobody and nothing;
+//! * GNAP's grants and the register of devices, which this runtime does not
+//!   have: they name nobody and nothing;
 //! * a credential the person themself changed, and the claims an entry, a
 //!   group or a role gives a person: what changes them tells nobody here
 //!   yet. An application's credentials, scopes and end, a password an
@@ -44,7 +44,7 @@ mod wire;
 pub(crate) use changes::names_in;
 
 #[cfg(test)]
-mod ssf_tests;
+pub(crate) mod ssf_tests;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -83,6 +83,7 @@ pub struct Ssf {
     taking: Arc<once::Taking>,
     lines: Arc<changes::Lines>,
     /// The realms whose own receivers this process has seeded.
+    // realm: forgotten with it.
     seeded: Mutex<HashSet<String>>,
     last_why: jobs::LastWhy,
 }
@@ -288,6 +289,12 @@ impl Here {
     }
 }
 
+/// How long before the removal's bound the streams are counted and closed,
+/// and what became of that is waited for no longer: past the bound nobody
+/// reads what was not delivered.
+const COUNTING_MS: f64 = 1000.0;
+const ANSWERING_MS: f64 = 250.0;
+
 /// A realm that is going tells its receivers so (`retireRealmStreams()`).
 struct Retiring(std::sync::Weak<Ssf>);
 
@@ -307,6 +314,9 @@ impl Retirer for Retiring {
                 "The trust realm \"{id}\" was removed; this stream, and \
                  everything it held, goes with it."
             );
+            // What the sessions' ends and the people's purge raised goes out
+            // on the streams while they still take it.
+            here.settled(id, ctx, COUNTING_MS).await;
             let told = here
                 .apart({
                     let here = here.clone();
@@ -316,15 +326,7 @@ impl Retirer for Retiring {
                 .ok_or("the streams were not told")??;
             // The pushes on their way are waited for, as long as the
             // removal allows.
-            let left =
-                ctx.deadline - chrono::Utc::now().timestamp_millis() as f64;
-            let left = Duration::from_millis(left.max(0.0) as u64);
-            if tokio::time::timeout(left, here.pushes.idle())
-                .await
-                .is_err()
-            {
-                tracing::warn!("ssf: a push outlasted the realm's removal.");
-            }
+            here.settled(id, ctx, ANSWERING_MS).await;
             let unannounced = here.waiting_updates();
             ctx.undelivered
                 .lock()
@@ -354,6 +356,18 @@ impl Retirer for Retiring {
 }
 
 impl Here {
+    // Until nothing of the realm is on its way, as long as the removal
+    // allows less `before`, which what follows needs.
+    async fn settled(&self, id: &str, ctx: &RetireContext, before: f64) {
+        let now = chrono::Utc::now().timestamp_millis() as f64;
+        let left = ctx.deadline - before - now;
+        let left = Duration::from_millis(left.max(0.0) as u64);
+        let idle = self.pushes.idle_in(id);
+        if tokio::time::timeout(left, idle).await.is_err() {
+            tracing::warn!("ssf: a push outlasted the realm's removal.");
+        }
+    }
+
     // Every stream told and disabled: how many, and what they still held.
     fn disable_all(
         &self,

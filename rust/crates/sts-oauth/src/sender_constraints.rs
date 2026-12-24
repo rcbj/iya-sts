@@ -53,11 +53,16 @@ pub const MTLS_EXEMPT_CLIENTS: [&str; 3] =
     ["sts-admin-console", "sts-user-portal", "sts-report"];
 
 /// `rotationRequired()`: RFC 9700, OAuth 2.1 or product mode, or
-/// `oauth2.refreshTokenRotation`. FAPI 2.0's prohibition is the FAPI
-/// slice's.
+/// `oauth2.refreshTokenRotation`. FAPI 2.0 forbids it (section 5.3.2.1
+/// item 9) "except in extraordinary circumstances", which an operator
+/// declares by the setting: asked before every mode that implies it.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn rotation_required(settings: &Settings, bcp_enabled: bool) -> bool {
-    bcp_enabled || settings.value_of("oauth2.refreshTokenRotation").as_bool()
+    let set = settings.value_of("oauth2.refreshTokenRotation").as_bool();
+    if crate::fapi::Fapi::of(settings).second() {
+        return set;
+    }
+    bcp_enabled || set
 }
 
 /// `refreshDpopRequired()`.

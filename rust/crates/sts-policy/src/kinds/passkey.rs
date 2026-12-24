@@ -166,6 +166,9 @@ static RULE_SIDES: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r"(?i)^(.+?) on (.+)$"));
 static SIDE: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r"^(.*?) ([0-9]{1,4})?(?:(-)([0-9]{1,4})?)?$"));
+static CLIENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    re(r"^(.*?)(?: ([0-9]{1,4}))? on (.*?)(?: ([0-9]{1,4}))?$")
+});
 static FAMILY: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r"^[A-Za-z][A-Za-z0-9 .-]{0,31}$"));
 static CONTROLS: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -323,6 +326,56 @@ pub fn parse_client_rules(
         .collect::<Vec<_>>()
         .join("; ");
     Ok((rules, text))
+}
+
+impl ClientRuleSide {
+    /// `PasskeyPolicy.sideMatches()`: whether this side of a rule names a
+    /// family and its major version. A version that could not be read is in
+    /// no range.
+    fn names(&self, family: &str, major: Option<u32>) -> bool {
+        let named = self.family == "*"
+            || self.family.to_lowercase() == family.to_lowercase();
+        let in_range = !self.ranged
+            || major.is_some_and(|major| {
+                self.low.is_none_or(|low| major >= low)
+                    && self.high.is_none_or(|high| major <= high)
+            });
+        named && in_range
+    }
+}
+
+/// `PasskeyPolicy.clientRuleFor()` (#1112): the first of a profile's client
+/// rules that names a client (`Chrome 141 on macOS 15`), in its canonical
+/// text, or `""` where none does. A family that could not be read
+/// (`a browser`, `another system`) is matched by `*` alone.
+#[tracing::instrument(level = "debug", skip(profile))]
+pub fn client_rule_for(profile: &Value, client: &str) -> String {
+    let Some(parts) = CLIENT.as_ref().and_then(|r| r.captures(client)) else {
+        return String::new();
+    };
+    let part = |n: usize, unread: &str| {
+        let text = parts.get(n).map_or("", |m| m.as_str());
+        if text == unread {
+            ""
+        } else {
+            text
+        }
+    };
+    let major = |n: usize| parts.get(n).and_then(|m| m.as_str().parse().ok());
+    let (browser, system) = (part(1, "a browser"), part(3, "another system"));
+    let rules = match parse_client_rules(&js::text(&profile["clientRules"])) {
+        Ok((rules, _)) => rules,
+        Err(problem) => {
+            // What a save refuses, so nothing it could have meant.
+            tracing::debug!("client_rule_for(): {problem}");
+            Vec::new()
+        }
+    };
+    rules
+        .iter()
+        .find(|(b, s)| b.names(browser, major(2)) && s.names(system, major(4)))
+        .map(|(b, s)| format!("{} on {}", b.text, s.text))
+        .unwrap_or_default()
 }
 
 /// `PasskeyPolicy.listOf()`: a stored hint list as an array.

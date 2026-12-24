@@ -12,7 +12,7 @@
 //! serves sockets does any of it.
 //!
 //! WHERE THE SERVICE HAS NOTHING TO ANSWER A PORT WITH YET, THE PORT
-//! REFUSES: no risk is assessed, conditional access is not decided, no
+//! REFUSES: no risk is assessed, no
 //! certificate is judged for S4U and PKINIT is not offered. The claim-mapping
 //! table's PAC rows are not read, and a ticket goes without them.
 //!
@@ -116,6 +116,7 @@ pub struct KerberosFamily {
     /// What the acceptor and SPNEGO keep.
     spnego: spnego::Stores,
     /// The realms made ready, by the context they were ready for.
+    // realm: forgotten with it.
     ready: Mutex<HashMap<String, Arc<Context>>>,
     /// Holds one realm's preparation at a time.
     preparing: tokio::sync::Mutex<()>,
@@ -1220,7 +1221,7 @@ impl KdcRecords for Asked {
                 }
             }
             KdcEvent::Activity { username } => {
-                tracing::debug!("krb5: {username} is active");
+                p.records.note_activity(&username, "");
             }
         }
     }

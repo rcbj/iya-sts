@@ -42,6 +42,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{self, codes};
+use sts_core::order::{holding, Placed, Rank};
 use sts_core::settings::{keys, Settings};
 
 use crate::js;
@@ -509,6 +510,7 @@ pub fn directory_action_for(
 /// The audit log of one process: a ring per realm.
 pub struct AuditLog {
     ports: AuditPorts,
+    // realm: forgotten with it.
     rings: Mutex<HashMap<String, RealmRing>>,
     dropped: AtomicI64,
 }
@@ -523,11 +525,13 @@ impl AuditLog {
         }
     }
 
-    fn rings(&self) -> MutexGuard<'_, HashMap<String, RealmRing>> {
-        match self.rings.lock() {
+    fn rings(&self) -> Placed<MutexGuard<'_, HashMap<String, RealmRing>>> {
+        let order = holding(Rank::Audit);
+        let rings = match self.rings.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
-        }
+        };
+        Placed::new(rings, order)
     }
 
     fn max_events(&self) -> i64 {
@@ -1177,5 +1181,12 @@ fn log_failure(row: &AuditRow) {
         tracing::error!("{}", line);
     } else {
         tracing::info!("{}", line);
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for AuditLog {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.rings().remove(id);
     }
 }

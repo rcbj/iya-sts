@@ -34,8 +34,8 @@
 //! service's to the same answers (`tests/authzen_map.js` S5).
 
 use serde_json::Value;
+use sts_authzen::catalogue::BINDING_CONTEXT;
 
-use crate::authzen_catalogue::BINDING_CONTEXT;
 use crate::sync::AuthzenSettings;
 
 /// The resource type of a gate tuple.
@@ -223,9 +223,19 @@ pub(crate) fn binding_message(why: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
+
+    /// `xacml-pep/authzen_cases.json`, the table this file, `sts-authzen`
+    /// and the service are held to.
+    pub(crate) fn shared_cases() -> Value {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../xacml-pep/authzen_cases.json"
+        );
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
 
     fn on() -> AuthzenSettings {
         AuthzenSettings {
@@ -269,7 +279,7 @@ mod tests {
     /// The shared table's `binding` cases, as the service answers them.
     #[test]
     fn agrees_with_the_shared_binding_cases() {
-        let table = crate::authzen_map::tests::shared_cases();
+        let table = shared_cases();
         let cases = table["binding"].as_array().unwrap();
         assert!(cases.len() >= 10);
         for case in cases {

@@ -21,7 +21,7 @@ use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
 use sts_mgmt_api::families::Asked;
-use sts_mgmt_api::setup::Answered;
+use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::admin_api::{LiveDir, RegisterParts, Registers};
@@ -96,6 +96,18 @@ pub trait Family: Send + Sync {
         let _ = asked;
         None
     }
+
+    /// A read of `/admin-api` that waits for the store, by its
+    /// operationId, at the request's base URL. It is asked in the request's
+    /// realm, and holds no lock.
+    fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        let _ = (operation, base);
+        None
+    }
 }
 
 /// What exists once the certificate authority has started
@@ -145,6 +157,8 @@ pub struct FamilyDeps {
     /// The issuance policy and the registers it reads, which the token
     /// endpoint asks too: one copy of the directory for both.
     pub policies: Arc<crate::family_kerberos::policy::Policies>,
+    /// Conditional access, which both issuance gates ask.
+    pub conditional: Arc<crate::conditional_access::Conditional>,
     /// What is counted of every decision, and who numbers a policy change.
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The claims one node of the cluster at a time may hold.
@@ -189,6 +203,8 @@ pub struct FamilyDeps {
     pub selected: crate::family_oid4vc::SelectedClaims,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The mail channel, for what a family tells a person.
+    pub mail: Arc<sts_mail::channel::Mail>,
     /// The transaction registry, asked before a marked operation.
     pub transactions: Arc<sts_transactions::Transactions>,
     /// Certificate trust, and the one way out (`outbound`).
@@ -228,6 +244,7 @@ impl Door {
         dir: Arc<LiveDir>,
         serial: Arc<tokio::sync::Mutex<()>>,
     ) -> Door {
+        dir.written_at(&serial);
         Door {
             dir,
             one: Mutex::new(()),
@@ -323,6 +340,7 @@ impl Door {
 /// request asks for only once the name is its own here.
 #[derive(Default)]
 pub struct Names {
+    // realm: only while one request runs.
     held: Mutex<std::collections::HashSet<String>>,
     given_back: std::sync::Condvar,
 }
@@ -436,6 +454,7 @@ impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            lifecycle: deps.lifecycle.clone(),
             devices: deps.devices.clone(),
             signals: deps.signals.clone(),
             claims: deps.claims.clone(),
@@ -459,6 +478,7 @@ impl Shared {
             &registers,
             &deps.watch,
         ));
+        deps.lifecycle.forgotten_by(&engines.store);
         deps.watch.number(crate::policy_watch::Numbering {
             store: engines.store.clone(),
             door: door.clone(),
@@ -491,6 +511,13 @@ impl Shared {
             Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
         if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
             tracing::debug!("the token endpoint writes its clients already");
+        }
+        let policies = Arc::new(crate::fine_grained::ApplicationPolicies {
+            apps: shared.registers.apps.clone(),
+            engines: shared.engines.clone(),
+        });
+        if shared.deps.oauth.tokens.fine.set(policies).is_err() {
+            tracing::debug!("the fine-grained policies are there already");
         }
         shared.deps.oauth.registrations.through(shared.clone());
         shared.deps.signin_gate.set(&shared);
@@ -601,6 +628,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         saml11,
         ws_federation,
         ws_trust,
+        crate::family_authzen::Authzen::family(shared.clone()),
         crate::family_home::Home::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
@@ -614,7 +642,11 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         kerberos,
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
+        crate::family_uma::Uma::family(shared.clone()),
         crate::family_federation::Federation::family(shared.clone()),
+        crate::family_conditional_access::ConditionalAccessFamily::family(
+            shared.clone(),
+        ),
         crate::family_xacml::Xacml::family(shared, saml),
     ]))
 }
@@ -663,6 +695,16 @@ impl Families {
             .iter()
             .find(|f| f.administers(asked.family))
             .and_then(|f| f.admin(asked))
+    }
+
+    /// The family's read that waits for the store.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        self.0.iter().find_map(|f| f.waits(operation, base))
     }
 }
 

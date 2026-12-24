@@ -12,6 +12,7 @@ publish.workspace = true
 
 [dependencies]
 sts-threads.workspace = true
+sts-cache.workspace = true
 sts-core.workspace = true
 sts-crypto.workspace = true
 sts-directory.workspace = true
@@ -39,6 +40,8 @@ url.workspace = true
 [dev-dependencies]
 # Where a test's database is (`sts_guards::databases`).
 sts-guards.workspace = true
+# The rules a test's issuance policy answers a passkey with.
+sts-pdp.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [build-dependencies]

@@ -43,12 +43,18 @@ pub mod back_links;
 mod bootstrap;
 
 pub use bootstrap::ConsoleClaim;
+#[path = "admin_branding.rs"]
+mod branding;
 #[path = "admin_claims.rs"]
 mod claims;
 #[path = "admin_connection.rs"]
 mod connection;
 #[path = "admin_consents.rs"]
 mod consents;
+#[path = "admin_directory_pages.rs"]
+mod directory_pages;
+#[path = "admin_error_codes.rs"]
+mod error_codes;
 #[path = "admin_factors.rs"]
 mod factors;
 #[path = "admin_fga.rs"]
@@ -63,6 +69,16 @@ pub(crate) mod groups;
 pub mod identity;
 #[path = "admin_owners.rs"]
 pub(crate) mod owners;
+#[path = "admin_permission_pages.rs"]
+mod permission_pages;
+#[path = "admin_person_delete.rs"]
+pub(crate) mod person_delete;
+#[path = "admin_person_ldif.rs"]
+mod person_ldif;
+#[path = "admin_person_mail.rs"]
+mod person_mail;
+#[path = "admin_person_records.rs"]
+mod person_records;
 #[path = "admin_person_sessions.rs"]
 mod person_sessions;
 #[path = "admin_policies.rs"]
@@ -73,19 +89,24 @@ mod realm_seed;
 pub(crate) mod remote_peps;
 #[path = "admin_roles.rs"]
 pub(crate) mod roles;
-pub(crate) use roles::application_choices;
 #[path = "admin_scheduler.rs"]
 mod scheduler;
 #[path = "admin_service_accounts.rs"]
 mod service_accounts_views;
+pub(crate) use roles::application_choices;
+#[path = "admin_authzen.rs"]
+pub(crate) mod authzen;
 #[path = "admin_sessions.rs"]
 mod sessions;
 #[path = "admin_tokens.rs"]
 mod tokens;
+#[path = "admin_used_assertions.rs"]
+mod used_assertions;
 #[path = "admin_user_rows.rs"]
 pub(crate) mod user_rows;
 #[path = "admin_views.rs"]
 pub(crate) mod views;
+pub(crate) use views::text_of;
 #[path = "admin_xacml.rs"]
 mod xacml;
 
@@ -93,8 +114,14 @@ mod xacml;
 #[path = "admin_create_cost.rs"]
 mod create_cost;
 #[cfg(test)]
+#[path = "mail_tests.rs"]
+mod mail_tests;
+#[cfg(test)]
 #[path = "admin_operation_tests.rs"]
 pub(crate) mod operation_tests;
+#[cfg(test)]
+#[path = "admin_person_tests.rs"]
+mod person_tests;
 #[cfg(test)]
 #[path = "admin_register_tests.rs"]
 mod register_tests;
@@ -189,6 +216,7 @@ pub struct AdminParts {
     pub trust: Arc<crate::trust::Trust>,
     pub documents: Arc<DocumentSlot>,
     pub signals: crate::account_events::Signals,
+    pub review: Arc<crate::account_review::AccountReview>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -199,6 +227,7 @@ pub struct AdminParts {
     pub oauth: Arc<crate::oauth::OAuthStack>,
     pub sessions: Arc<sts_authn::Sessions>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
+    pub profiles: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
     /// The passkey policy, which says when a recovery is held to a passkey.
     pub webauthn: Arc<sts_credentials::webauthn::policy::WebauthnPolicy>,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
@@ -233,6 +262,10 @@ pub struct AdminParts {
     pub directory_ports: Arc<sts_authn_api::wiring::DirectoryPorts>,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The breached passwords.
+    pub breached: Arc<sts_authn_api::breached::BreachedPasswords>,
+    /// The realms' sign-in appearance, whose logos are held here.
+    pub branding: Arc<sts_http::branding::Branding>,
     /// The transaction registry, asked before a marked operation.
     pub transactions: Arc<sts_transactions::Transactions>,
 }
@@ -246,9 +279,21 @@ pub struct LiveDir {
     // Whose devices go when a person does.
     pub(crate) devices: Arc<crate::devices::Register>,
     // The small containers read on every request, by realm and `ou`.
+    // realm: forgotten with it.
     containers: Mutex<HashMap<(String, String), Contained>>,
+    // Where the turns at writing this copy are.
+    turns: std::sync::OnceLock<crate::serial_turn::Serial>,
 }
 
+impl sts_core::realm_lifecycle::ForgetsRealm for LiveDir {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.containers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(realm, _), _| realm != id);
+    }
+}
 /// The attributes a group lists people in.
 const MEMBERS: &[&str] = &["member", "uniquemember", "memberuid"];
 
@@ -276,7 +321,25 @@ impl LiveDir {
             tree: tree.clone(),
             copy: LiveCopy::written_back(settings, registry, live, tree),
             containers: Mutex::default(),
+            turns: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Says at which lock the turns at writing this copy are.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn written_at(&self, serial: &crate::serial_turn::Serial) {
+        let here = self.turns.get_or_init(|| serial.clone());
+        debug_assert!(Arc::ptr_eq(here, serial), "two locks for one copy");
+    }
+
+    /// Whether somebody has the turn at this copy. Whoever writes without
+    /// one loses it: the end of another's turn takes out what nobody has
+    /// written back yet ([`LiveDir::drop_unwritten`]). A copy with no lock
+    /// named is nobody's but its owner's, who keeps its own order: the
+    /// scope gating's (`Gating::look`), or a unit test's.
+    // A hot path (every act that writes an entry asks it): no span.
+    fn is_in_turn(&self) -> bool {
+        self.turns.get().is_none_or(|s| s.try_lock().is_err())
     }
 
     /// Whoever asks which groups a person is in decides something by the
@@ -327,7 +390,7 @@ impl LiveDir {
 
     /// The copy itself, held until the guard is dropped.
     // A hot path (every act that writes an entry takes it): no span.
-    pub(crate) fn tree(&self) -> std::sync::MutexGuard<'_, Directory> {
+    pub(crate) fn tree(&self) -> sts_directory::shared::TreeGuard<'_> {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -396,6 +459,7 @@ impl LiveDir {
         if touched.is_empty() {
             return true;
         }
+        debug_assert!(self.is_in_turn(), "a write without a turn at it");
         let owed = self.forget_devices(&mut tree, &touched);
         if !owed.is_empty() {
             touched.extend(self.copy.touched.take());
@@ -1458,7 +1522,17 @@ impl PersonWriter {
             let pairs: Vec<(String, Vec<String>)> =
                 attributes.into_iter().collect();
             let origin = options["origin"].as_str().unwrap_or("console");
-            match tree.put_entry(r, &dn, &pairs, Some(origin), None) {
+            // The application that caused the create (#539): SCIM's client.
+            // The console names none.
+            let application = options["application"].as_str().unwrap_or("");
+            match tree.put_entry_for(
+                r,
+                &dn,
+                &pairs,
+                Some(origin),
+                None,
+                application,
+            ) {
                 Err(e) => Err(e),
                 Ok(_) => Ok((
                     dn.clone(),
@@ -1789,6 +1863,13 @@ struct PeopleCredentials {
     webauthn: Arc<sts_credentials::webauthn::policy::WebauthnPolicy>,
 }
 
+fn marked(v: sts_credentials::Verdict) -> rp::Marked {
+    rp::Marked {
+        value: v.value,
+        code: v.code,
+    }
+}
+
 impl rp::Credentials for PeopleCredentials {
     fn account_disabled_state(&self, name: &str) -> sts_directory::AccountLock {
         self.credentials.account_disabled_state(name)
@@ -1901,6 +1982,27 @@ impl rp::Credentials for PeopleCredentials {
             gone,
         }
     }
+    fn remove_primary_keys(&self, name: &str) -> rp::Marked {
+        marked(self.credentials.remove_primary_keys(name))
+    }
+    fn remove_second_factors(&self, name: &str) -> rp::Marked {
+        marked(self.credentials.remove_second_factors(name))
+    }
+    fn set_mfa_required(&self, name: &str, required: bool) -> rp::Marked {
+        marked(self.credentials.set_mfa_required(name, required))
+    }
+    fn mfa_requirement_for(&self, name: &str) -> Json {
+        self.credentials.mfa_requirement_for(name)
+    }
+    fn mechanisms_for(&self, name: &str) -> Json {
+        self.credentials.mechanisms_for(name)
+    }
+    fn create_app_password(&self, name: &str, spec: &Json) -> rp::Marked {
+        marked(self.credentials.create_app_password(name, spec))
+    }
+    fn revoke_app_password(&self, name: &str, id: &str) -> rp::Marked {
+        marked(self.credentials.revoke_app_password(name, id))
+    }
     fn rename_key(&self, name: &str, id: &str, label: &str) -> rp::Marked {
         let v = self.credentials.rename_key(name, id, label);
         rp::Marked {
@@ -1914,28 +2016,6 @@ impl rp::Credentials for PeopleCredentials {
             value: v.value,
             code: v.code,
         }
-    }
-}
-
-/// No mail channel in this runtime: a link is never mailed, and one that was
-/// asked to be is answered as not sent.
-struct NoMailer;
-
-impl rp::LinkMailer for NoMailer {
-    fn mailed_link(
-        &self,
-        _kind: &str,
-        _who: &str,
-        _token: &str,
-        body: &Json,
-        _actor: &str,
-        _via: &str,
-    ) -> Json {
-        if body["deliver"] == "mail" {
-            return json!({ "ok": false,
-                "errors": ["this service has no mail channel yet."] });
-        }
-        Json::Null
     }
 }
 
@@ -1990,14 +2070,6 @@ impl rp::Logout for EndEverything {
             Err(e) => json!({ "message": e }),
         }
     }
-}
-
-/// The side effects of an account change outside the register.
-struct NoEffects;
-
-impl rp::AccountEffects for NoEffects {
-    fn note_revoking_write(&self, _what: &str) {}
-    fn mail_account_disabled(&self, _name: &str, _why: &str, _by: bool) {}
 }
 
 /// The gate's registers.
@@ -2370,9 +2442,12 @@ impl KeySource for Keys {
 
 /// The setup operations' reads.
 struct Setup {
+    lifecycle: Arc<RealmLifecycle>,
+    person_acts: Arc<person_delete::PersonActs>,
     documents: Arc<ApplicationDocuments>,
     node: crate::admin_node::NodeViews,
     scheduler: scheduler::ConsoleScheduler,
+    audit: Arc<sts_audit::AuditLog>,
     settings: Arc<Settings>,
     families: Arc<crate::admin_families::AdminFamilies>,
     /// A new realm's subtree, applications and native roles
@@ -2383,6 +2458,8 @@ struct Setup {
     /// A new realm's bootstrap administrator (`admin_bootstrap.rs`).
     seeder: Arc<bootstrap::Seeder>,
     persistence: Arc<Persistence>,
+    used: Arc<sts_oauth::used_assertions::UsedAssertions>,
+    appearance: Arc<branding::Appearance>,
     apps: Arc<ApplicationRegistry>,
     people: Arc<sts_registers::people::People>,
     tokens: Arc<sts_oauth::minted::TokenRegister>,
@@ -2460,14 +2537,41 @@ impl SetupPorts for Setup {
             "usersAuthenticatedHere": 0,
         })
     }
-    fn retire(
+    fn person_act(
         &self,
-        _realm: &str,
-    ) -> Result<Json, (sts_core::errors::ErrorCode, Vec<String>)> {
-        Err((
-            sts_core::errors::codes::STS_API_0050,
-            vec!["Removing a trust realm is not ported to this runtime yet."
-                .to_string()],
+        action: &str,
+        body: &Json,
+        caller: Option<&sts_mgmt_api::gate::Caller>,
+    ) -> Option<sts_mgmt_api::setup::Answered> {
+        self.person_acts.run(action, body, caller)
+    }
+    fn later(
+        &self,
+        asked: sts_mgmt_api::setup::Later,
+    ) -> sts_mgmt_api::setup::Retiring<'_> {
+        Box::pin(async move {
+            match asked.operation_id {
+                "getUsedAssertions" => self.used_assertions(&asked.query).await,
+                "testMalwareScanning" => {
+                    branding::scanner_test(&self.appearance.malware).await
+                }
+                "uploadBrandingLogo" => self.appearance.upload(&asked).await,
+                id => match self.families.waits(id, &asked.base) {
+                    Some(answer) => answer.await,
+                    None => sts_mgmt_api::setup::Answered {
+                        status: 404,
+                        body: json!({ "ok": false, "errors": [] }),
+                        code: None,
+                    },
+                },
+            }
+        })
+    }
+    fn retire(&self, realm: String) -> sts_mgmt_api::setup::Retiring<'_> {
+        Box::pin(crate::realm_removal::retire(
+            self.lifecycle.clone(),
+            self.persistence.clone(),
+            realm,
         ))
     }
     fn applications(&self) -> Option<Arc<ApplicationRegistry>> {
@@ -2498,6 +2602,9 @@ impl SetupPorts for Setup {
             .collect();
         Some(self.views.roles.of_application(identifier, &required))
     }
+    fn application_fga(&self, identifier: &str) -> Option<Json> {
+        self.views.fga.state(identifier)
+    }
     fn application_software_statements(&self, row: &Json) -> Option<Json> {
         self.families.application_software_statements(row)
     }
@@ -2517,6 +2624,8 @@ impl SetupPorts for Setup {
     ) -> Option<sts_mgmt_api::setup::Answered> {
         let answered = self.node.answer(asked);
         let answered = answered.or_else(|| self.scheduler.answer(asked));
+        let answered =
+            answered.or_else(|| error_codes::answer(&self.audit, asked));
         let mut answered = answered.or_else(|| self.views.answer(asked))?;
         if asked.operation_id == "getUsers" && answered.body["known"] == true {
             // The key pairs are the enrollment register's, which is made
@@ -2710,6 +2819,7 @@ pub fn announcements_for(
 
 /// What a set of registers is made over.
 pub(crate) struct RegisterParts {
+    pub lifecycle: Arc<RealmLifecycle>,
     pub signals: crate::account_events::Signals,
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub settings: Arc<Settings>,
@@ -2727,6 +2837,7 @@ pub(crate) struct RegisterParts {
 
 /// The registers over one copy of the live directory: the applications, the
 /// roles, who owns what, and the console's roster.
+#[derive(Clone)]
 pub(crate) struct Registers {
     pub dir: Arc<LiveDir>,
     pub apps: Arc<ApplicationRegistry>,
@@ -2764,6 +2875,7 @@ impl Registers {
             tree.clone(),
             parts.devices.clone(),
         );
+        parts.lifecycle.forgotten_by(&dir);
         let effects = crate::solo::AuditedEffects::new(
             parts.audit.clone(),
             parts.trust.clone(),
@@ -2998,6 +3110,21 @@ pub struct AdminStack {
     first: first_start::FirstStart,
     /// The roles and applications that name who is deleted or renamed.
     pub(crate) registers: sts_registers::cascade::Registers,
+    /// The mail channel.
+    pub mail: Arc<crate::mail::MailChannel>,
+}
+
+/// The request with its body here in full, before it takes the turn: a
+/// client may take its time over it. One that is too long, or that breaks
+/// off, is none, as the handlers read it.
+async fn received(request: axum::extract::Request) -> axum::extract::Request {
+    let (head, body) = request.into_parts();
+    let body = axum::body::to_bytes(body, sts_http::body::LIMIT).await;
+    let body = body.unwrap_or_else(|e| {
+        tracing::debug!("the body could not be read: {e}");
+        axum::body::Bytes::new()
+    });
+    axum::extract::Request::from_parts(head, body.into())
 }
 
 /// The remote PEPs' service accounts, over a directory of the registers.
@@ -3016,19 +3143,6 @@ fn designator_over(
     }
 }
 
-/// The request with its body here in full, before it takes the turn: a
-/// client may take its time over it. One that is too long, or that breaks
-/// off, is none, as the handlers read it.
-async fn received(request: axum::extract::Request) -> axum::extract::Request {
-    let (head, body) = request.into_parts();
-    let body = axum::body::to_bytes(body, sts_http::body::LIMIT).await;
-    let body = body.unwrap_or_else(|e| {
-        tracing::debug!("the body could not be read: {e}");
-        axum::body::Bytes::new()
-    });
-    axum::extract::Request::from_parts(head, body.into())
-}
-
 impl AdminStack {
     /// Builds the API over the runtime, declaring its one store (the
     /// announcements a broadcast leaves) before the store opens.
@@ -3039,6 +3153,7 @@ impl AdminStack {
         // The registers over the directory this module keeps, made as each
         // protocol family's own are (`family.rs`).
         let register_parts = RegisterParts {
+            lifecycle: parts.lifecycle.clone(),
             devices: parts.devices.clone(),
             signals: parts.signals.clone(),
             claims: parts.claims.clone(),
@@ -3053,6 +3168,11 @@ impl AdminStack {
             gnap: parts.oauth.gnap.clone(),
         };
         let registers = Registers::over(&register_parts);
+        let person_writer = Arc::new(PersonWriter {
+            dir: registers.dir.clone(),
+            mode: mode.clone(),
+            selected: parts.selected.clone(),
+        });
         let resolver = crate::claim_sets::Resolver::new(
             parts.claim_sets.clone(),
             &settings,
@@ -3107,14 +3227,13 @@ impl AdminStack {
         });
         let permissions =
             registers.permissions(reg_mode.clone(), parts.audit.clone());
-        registers
-            .apps
-            .set_fga_lifecycle(Some(Arc::new(fga::FgaPolicies {
-                settings: settings.clone(),
-                store: console_roles.store.clone(),
-                audit: parts.audit.clone(),
-                apps: Arc::downgrade(&registers.apps),
-            })));
+        let fga_policies = Arc::new(fga::FgaPolicies {
+            settings: settings.clone(),
+            store: console_roles.store.clone(),
+            audit: parts.audit.clone(),
+            apps: Arc::downgrade(&registers.apps),
+        });
+        registers.apps.set_fga_lifecycle(Some(fga_policies.clone()));
         let Registers {
             dir,
             apps,
@@ -3125,7 +3244,7 @@ impl AdminStack {
             service_accounts,
             roster,
             forgetters,
-        } = registers;
+        } = registers.clone();
         let builder = Arc::new(realm_seed::RealmBuilder {
             dir: dir.clone(),
             apps: apps.clone(),
@@ -3149,14 +3268,55 @@ impl AdminStack {
                 credentials: parts.credentials.clone(),
                 webauthn: parts.webauthn.clone(),
             });
+        let roster_now = roster.clone();
+        let mail = crate::mail::MailChannel::declare(crate::mail::MailParts {
+            settings: settings.clone(),
+            mode: mode.clone(),
+            registry: parts.registry.clone(),
+            lifecycle: parts.lifecycle.clone(),
+            handles: parts.handles.clone(),
+            directory: parts.directory_ports.clone(),
+            claims: parts.claims.clone(),
+            catalogs: parts.catalogs.clone(),
+            policies: crate::family_policy::PersonAttributes::new(
+                dir.clone(),
+                settings.clone(),
+                mode.clone(),
+            ),
+            audit: parts.audit.clone(),
+            outbound: parts.trust.outbound.clone(),
+            administrators: Arc::new(move || {
+                let realm = realm::current_id();
+                let held = roster_now.rbac(&realm).roster_for("write");
+                let members = held["members"].as_array();
+                members
+                    .into_iter()
+                    .flatten()
+                    .filter(|one| one["present"] == true)
+                    .filter_map(|one| one["username"].as_str())
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            }),
+            threads: parts.threads.clone(),
+            node_name: parts.node_name.clone(),
+        });
         let designator = Arc::new(designator_over(&parts, dir.clone()));
+        let callers = Arc::new(authzen::Callers {
+            dir: dir.clone(),
+            apps: apps.clone(),
+            settings: settings.clone(),
+            audit: parts.audit.clone(),
+            groups: Arc::new(groups::GroupWriter {
+                dir: dir.clone(),
+                settings: settings.clone(),
+                audit: Some(parts.audit.clone()),
+                remote_peps: Some(designator.clone()),
+            }),
+        });
         let people = Arc::new(sts_registers::people::People::new(
             sts_registers::people::PeopleDeps {
-                people: Some(Arc::new(PersonWriter {
-                    dir: dir.clone(),
-                    mode: mode.clone(),
-                    selected: parts.selected.clone(),
-                })),
+                people: Some(person_writer.clone()),
                 groups: Some(Arc::new(groups::GroupWriter {
                     dir: dir.clone(),
                     settings: settings.clone(),
@@ -3166,7 +3326,7 @@ impl AdminStack {
                 credentials: credentials.clone(),
                 service_accounts: service_accounts.clone(),
                 signals: Arc::new(parts.signals.clone()),
-                mailer: Arc::new(NoMailer),
+                mailer: mail.clone(),
                 editing: Arc::new(crate::person_editing::Editing {
                     dir: dir.clone(),
                     policies: crate::family_policy::PersonAttributes::new(
@@ -3185,15 +3345,43 @@ impl AdminStack {
                 credentials,
                 Arc::new(Names),
                 Some(Arc::new(EndEverything(parts.logout.clone()))),
-                Arc::new(NoEffects),
+                mail.clone(),
                 Arc::new(LogAudit(parts.audit.clone())),
             )),
         ));
+        let person_acts = Arc::new(person_delete::PersonActs {
+            registers: registers.clone(),
+            roster: roster.clone(),
+            audit: parts.audit.clone(),
+            logout: Arc::new(EndEverything(parts.logout.clone())),
+            settings: settings.clone(),
+            mode: mode.clone(),
+            people: person_writer,
+            credentials: parts.credentials.clone(),
+            signals: parts.signals.clone(),
+            register: people.clone(),
+            mail: mail.mail.clone(),
+            mail_factor: sts_credentials::mail_factor::MailFactor::new(
+                Arc::new(sts_authn_api::wiring::Environment {
+                    settings: settings.clone(),
+                    mode: mode.clone(),
+                    registry: parts.registry.clone(),
+                }),
+                Arc::new(person_mail::Factor {
+                    dir: dir.clone(),
+                    policies: parts.profiles.clone(),
+                    audit: parts.audit.clone(),
+                    signals: parts.signals.clone(),
+                    mail: mail.mail.clone(),
+                }),
+            ),
+        });
         let announcements = RealmMap::new(
             &parts.lifecycle,
             &parts.handles,
             StoreSpec::persisted("ssf_receivers.announcements"),
         );
+        let appearance = branding::Appearance::declare(&parts);
         let store = parts.persistence.status();
         let seeder = Arc::new(bootstrap::Seeder {
             dir: dir.clone(),
@@ -3250,6 +3438,9 @@ impl AdminStack {
             &dir,
         );
         let services = Arc::new(Services {
+            passwords: Arc::new(crate::breach_ranges::Screen(
+                parts.breached.clone(),
+            )),
             crypto: parts.threads.crypto.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
@@ -3283,6 +3474,11 @@ impl AdminStack {
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
+                audit: parts.audit.clone(),
+                used: parts.oauth.used.clone(),
+                appearance: appearance.clone(),
+                lifecycle: parts.lifecycle.clone(),
+                person_acts: person_acts.clone(),
                 documents: Arc::new(ApplicationDocuments {
                     slot: parts.documents.clone(),
                     apps: apps.clone(),
@@ -3302,6 +3498,8 @@ impl AdminStack {
                 builder,
                 seeder: seeder.clone(),
                 views: Arc::new(views::Views {
+                    review: parts.review.clone(),
+                    person_acts: person_acts.clone(),
                     mode: mode.clone(),
                     roster: roster.clone(),
                     role_actions: Arc::new(
@@ -3337,6 +3535,17 @@ impl AdminStack {
                             mode: mode.clone(),
                         },
                     xacml: console_xacml,
+                    authzen: authzen::ConsoleAuthzen {
+                        callers: callers.clone(),
+                        watch: parts.watch.clone(),
+                    },
+                    fga: fga::FgaSwitch {
+                        policies: fga_policies,
+                        apps: apps.clone(),
+                        engine: engines.engine.clone(),
+                        callers,
+                        watch: parts.watch.clone(),
+                    },
                     consents: consents::ConsoleConsents {
                         apps: apps.clone(),
                         dir: dir.clone(),
@@ -3351,6 +3560,7 @@ impl AdminStack {
                         settings: settings.clone(),
                     },
                     policies: policies::ConsolePolicies {
+                        mail: mail.mail.clone(),
                         dir: dir.clone(),
                         apps: apps.clone(),
                         settings: settings.clone(),
@@ -3360,6 +3570,10 @@ impl AdminStack {
                         webauthn: parts.webauthn.clone(),
                         catalogs: parts.catalogs.clone(),
                     },
+                    registry: parts.registry.clone(),
+                    pushed: parts.oauth.pushed.clone(),
+                    appearance: appearance.clone(),
+                    mail: mail.clone(),
                     app_permissions: Arc::new(
                         sts_registers::app_permissions::AppPermissions::new(
                             apps.clone(),
@@ -3372,6 +3586,7 @@ impl AdminStack {
                     audit: parts.audit.clone(),
                     persistence: parts.persistence.clone(),
                     gnap: parts.oauth.gnap.clone(),
+                    uma: parts.oauth.uma.clone(),
                 }),
                 persistence: parts.persistence.clone(),
                 apps,
@@ -3419,6 +3634,8 @@ impl AdminStack {
             eddsa_curve: String::new(),
             now: Arc::new(|| chrono::Utc::now().timestamp()),
         });
+        let serial = Arc::new(tokio::sync::Mutex::new(()));
+        dir.written_at(&serial);
         Arc::new(AdminStack {
             services,
             dir,
@@ -3426,8 +3643,9 @@ impl AdminStack {
             points,
             first,
             registers,
-            serial: Arc::new(tokio::sync::Mutex::new(())),
+            serial,
             announcements,
+            mail,
         })
     }
 
@@ -3443,6 +3661,22 @@ impl AdminStack {
         out
     }
 
+    /// The turn, for a test that works on the copy as a request does and is
+    /// none.
+    #[cfg(test)]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn a_turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        // Two seconds of a job that has it, such as the one that publishes
+        // the revocation lists; a caller that has it itself goes on.
+        (0..2000).find_map(|_| {
+            let one = self.serial.clone().try_lock_owned();
+            one.inspect_err(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            })
+            .ok()
+        })
+    }
+
     /// Seeds what a start finds missing (`admin_first_start.rs`), once the
     /// store is open and before anything is served.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -3450,6 +3684,7 @@ impl AdminStack {
         &self,
         units: &Arc<sts_core::unit::Units>,
     ) -> Result<(), String> {
+        let _one = self.serial.lock().await;
         self.first.run(units).await
     }
 
@@ -3491,16 +3726,5 @@ impl AdminStack {
                 }
             },
         ))
-    }
-}
-
-/// `Mail.available()`: `default` is capture in development and off in
-/// product.
-#[tracing::instrument(level = "debug", skip_all)]
-pub(crate) fn mail_available(settings: &Settings, mode: &Mode) -> bool {
-    let captures = mode.predicate("capturesMail").unwrap_or(false);
-    match settings.value_of("mail.transport").as_str() {
-        "" | "default" | "capture" => captures,
-        named => named != "off",
     }
 }

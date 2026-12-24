@@ -1533,3 +1533,32 @@ async fn a_row_spent_before_its_claim_is_won_refuses_the_unit() {
         assert!(store.delete("k"));
     }
 }
+
+/// What let an operation act may be gone when it ends, and then nothing of
+/// it is kept; one that answered with a refusal let nobody act, and what it
+/// recorded is kept.
+#[tokio::test]
+async fn a_refusal_stands_whoever_was_signed_out_meanwhile() {
+    for refuses in [false, true] {
+        let w = world(true);
+        let sessions = w.store("the.sessions");
+        let recorded = w.store("what.was.recorded");
+        sessions.set("ann", json!(1));
+        let act = async {
+            let mine = sessions.in_realm("default");
+            mine.provided("ann", |row| row.is_some());
+            recorded.set("k", json!("a refusal"));
+            // Somebody else's: a thread carries nobody's unit.
+            let theirs = sessions.in_realm("default");
+            assert!(std::thread::spawn(move || theirs.delete("ann"))
+                .join()
+                .unwrap());
+            if refuses {
+                unit::let_nobody_act();
+            }
+        };
+        let ended = w.units.run("asked twice", act, |()| true).await;
+        assert_eq!(committed(&ended), refuses);
+        assert_eq!(recorded.get("k").is_some(), refuses);
+    }
+}

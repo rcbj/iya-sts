@@ -472,7 +472,7 @@ impl SubjectPorts for World {
         });
         let tokens = &deps.oauth.tokens;
         let minted = match &tokens.id_tokens {
-            Some(all) => all.id_token(&release.base, &issuing).await,
+            Some(all) => all.id_token(&release.base, &issuing, &None).await,
             None => None,
         };
         minted.ok_or_else(|| "the ID Token could not be made".to_string())
@@ -1185,7 +1185,7 @@ impl Service for World {
                     .to_string(),
             });
         }
-        let (kind, name) = match username {
+        let (subject, name) = match username {
             Some(name) => ("user", name),
             None => ("application", application),
         };
@@ -1199,7 +1199,7 @@ impl Service for World {
             &json!({
                 "application": application,
                 "protocolFamilies": ["gnap"],
-                "subject": { "kind": kind, "name": name,
+                "subject": { "kind": subject, "name": name,
                              "authenticated": true },
                 "claims": null, "session": session,
             }),
@@ -1270,9 +1270,8 @@ impl Service for World {
             username
         })
     }
-    // The review of unused accounts is not kept in this runtime.
     fn note_activity(&self, username: &str) {
-        tracing::debug!("gnap: {username} was active");
+        self.parts.shared.deps.records.note_activity(username, "");
     }
 
     // -- what was issued ----------------------------------------------------

@@ -404,6 +404,9 @@ impl sts_oauth::token_endpoint::GrantSessions for NoSessions {
 struct RecordedClients(Json);
 
 impl sts_oauth::clients::Clients for RecordedClients {
+    fn permissions_held_by(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
     // This service's own objects are seeded in every realm.
     fn seeded(&self, identifier: &str) -> bool {
         identifier.starts_with("sts-")
@@ -562,6 +565,8 @@ async fn token_endpoint() {
                 ciba: None,
                 consents: None,
                 offers: none_offered(),
+                uma: Default::default(),
+                fine: Arc::default(),
                 servers: None,
                 sightings: Default::default(),
             };
@@ -649,21 +654,33 @@ async fn refresh_tokens_both_ways() {
             continue;
         };
         let keys = &row["blob"]["refreshTokenEncKeys"];
-        let opened =
-            sts_oauth::refresh_crypto::open(&s(&refresh["sealed"]), keys)
-                .unwrap();
+        let opened = sts_oauth::refresh_crypto::open(
+            &s(&refresh["sealed"]),
+            keys,
+            sts_crypto::jwe::JwePolicy::DEVELOPMENT,
+        )
+        .unwrap();
         assert_eq!(opened, s(&refresh["jws"]));
         // A token of another realm is refused, with Node's code.
-        let other = sts_oauth::refresh_crypto::open(&s(&refresh["jws"]), keys);
+        let other = sts_oauth::refresh_crypto::open(
+            &s(&refresh["jws"]),
+            keys,
+            sts_crypto::jwe::JwePolicy::DEVELOPMENT,
+        );
         assert_eq!(
             other.unwrap_err().code,
             sts_core::errors::codes::STS_OAUTH_0237
         );
         let jws =
             format!("{}.rust", s(&refresh["jws"]).rsplit_once('.').unwrap().0);
-        let sealed =
-            sts_oauth::refresh_crypto::seal(&jws, keys, "A256KW", "A256GCM")
-                .unwrap();
+        let sealed = sts_oauth::refresh_crypto::seal(
+            &jws,
+            keys,
+            "A256KW",
+            "A256GCM",
+            sts_crypto::jwe::JwePolicy::DEVELOPMENT,
+        )
+        .unwrap();
         let set = sts_store::key_sets::KeySet {
             realm: s(&row["realm"]),
             blob: row["blob"].clone(),
@@ -703,8 +720,8 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
     fn check(
         &self,
         _: &sts_oauth::issuance::Question<'_>,
-    ) -> Result<(), sts_oauth::issuance::Refused> {
-        Ok(())
+    ) -> Result<sts_oauth::issuance::Caps, sts_oauth::issuance::Refused> {
+        Ok(None)
     }
     fn role_to_choose(
         &self,

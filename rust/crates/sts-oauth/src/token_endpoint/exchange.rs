@@ -44,11 +44,10 @@
 //! * OPAQUE TOKENS (#501, off by default): a handle is not found, and reads
 //!   as a token this realm cannot verify.
 //! * A PERSON IN ANOTHER CELL (#98 D6): cells are not ported.
-//! * THE FINE-GRAINED POLICY ITSELF (#564): the bound of an exchange is
-//!   held (`STS-FGA-0017`), and a detail inside it is still refused
-//!   undecided at the mint (`STS-FGA-0015`).
 
 use serde_json::{json, Map, Value as Json};
+use sts_authzen::exchange::Party;
+use sts_authzen::external;
 use sts_core::errors::{codes, ErrorCode};
 
 use super::exchange_assertion::{consumed, is_assertion_type};
@@ -449,6 +448,7 @@ fn jti_of(endpoint: &TokenEndpoint, token: &str) -> String {
         match crate::refresh_crypto::open(
             token,
             &endpoint.signer.refresh_keys(),
+            crate::jwe_policy::of(&endpoint.mode),
         ) {
             Ok(j) => j,
             Err(_) => return String::new(),
@@ -536,6 +536,7 @@ impl TokenEndpoint {
             if let Ok(jws) = crate::refresh_crypto::open(
                 &subject_token,
                 &self.signer.refresh_keys(),
+                crate::jwe_policy::of(&self.mode),
             ) {
                 subject_jws = jws;
             }
@@ -958,7 +959,7 @@ impl TokenEndpoint {
             protocol: "OAuth 2.0".into(),
             requested: asked_semantics.first().cloned().unwrap_or_default(),
             actor: actor_name.clone(),
-            subject: subject_name,
+            subject: subject_name.clone(),
             source,
             targets: exchange_audiences.clone(),
             target_kind: "audience".into(),
@@ -1039,6 +1040,39 @@ impl TokenEndpoint {
         } else {
             "the client performing the exchange".to_string()
         };
+        let record_refusal =
+            |reason: &str| {
+                let Some(acts) = &self.acts else {
+                    return;
+                };
+                let first =
+                    decision.targets.first().cloned().unwrap_or_default();
+                acts.record(exchange_act, &json!({
+                "protocol": "OAuth 2.0",
+                "outcome": "refused",
+                "initial": { "presented": subject_presented,
+                             "what": "the subject of the token presented" },
+                "intermediary": { "presented": register_actor,
+                                  "application": client_id,
+                                  "what": intermediary_what },
+                "target": {
+                    "application": if first.application.is_empty() {
+                        first.asked.clone()
+                    } else { first.application.clone() },
+                    "what": if first.asked.is_empty() {
+                        "unstated — neither audience nor resource was sent"
+                            .to_string()
+                    } else {
+                        format!("the audience or resource asked for, \
+                                 \"{}\"", first.asked)
+                    },
+                },
+                "authorizedBy": row_text(&decision),
+                "reason": reason,
+                "consumed": [consumed_subject],
+                "produced": [], "sessionId": "",
+            }));
+            };
         if !decision.allowed && decision.enforced {
             let (code, error) = match decision.refusal.as_str() {
                 "may-act" => (codes::STS_OAUTH_0620, "invalid_request"),
@@ -1053,34 +1087,7 @@ impl TokenEndpoint {
                 "policy" => (codes::STS_OAUTH_0622, "invalid_request"),
                 _ => (codes::STS_OAUTH_0618, "invalid_request"),
             };
-            let first = decision.targets.first().cloned().unwrap_or_default();
-            if let Some(acts) = &self.acts {
-                acts.record(exchange_act, &json!({
-                    "protocol": "OAuth 2.0",
-                    "outcome": "refused",
-                    "initial": { "presented": subject_presented,
-                                 "what": "the subject of the token presented" },
-                    "intermediary": { "presented": register_actor,
-                                      "application": client_id,
-                                      "what": intermediary_what },
-                    "target": {
-                        "application": if first.application.is_empty() {
-                            first.asked.clone()
-                        } else { first.application.clone() },
-                        "what": if first.asked.is_empty() {
-                            "unstated — neither audience nor resource was sent"
-                                .to_string()
-                        } else {
-                            format!("the audience or resource asked for, \
-                                     \"{}\"", first.asked)
-                        },
-                    },
-                    "authorizedBy": row_text(&decision),
-                    "reason": decision.why,
-                    "consumed": [consumed_subject],
-                    "produced": [], "sessionId": "",
-                }));
-            }
+            record_refusal(&decision.why);
             return self.refusal(code, 400, error, &decision.why);
         }
         // AN EXCHANGE MAY NOT WIDEN WHAT THE SUBJECT GRANTED (#108, #186),
@@ -1169,6 +1176,75 @@ impl TokenEndpoint {
                     .join(" "),
             );
         }
+        // THE EXTERNAL AUTHZEN PDP (#1200), asked after the realm's own
+        // policy has allowed the exchange and narrowed its scope. It may
+        // only narrow further.
+        let mut issued_scope =
+            exchange_scope.unwrap_or_else(|| s(subject.get("scope")));
+        let subject_is_client = subject_sub.starts_with("urn:sts:client:")
+            || (subject_username.is_empty()
+                && (subject_sub == client_id
+                    || subject_sub == s(subject.get("client_id"))));
+        let kind_of = |is_client: bool| {
+            if is_client { "client" } else { "user" }.to_string()
+        };
+        let whom = Party {
+            kind: kind_of(subject_is_client),
+            id: subject_name,
+        };
+        let party = Party {
+            kind: kind_of(!actor_client_id.is_empty()),
+            id: actor_name.clone(),
+        };
+        let has_actor = crate::js::truthy(body.get("actor_token"));
+        let asked = external::Question {
+            party: (party != whom).then_some(party),
+            subject: whom,
+            audiences: issued_audiences.clone(),
+            default_target: issuer.clone(),
+            scopes: issued_scope
+                .split_whitespace()
+                .map(str::to_string)
+                .collect(),
+            client_id: client_id.clone(),
+            subject_token_type: subject_type.to_string(),
+            actor_token_type: if has_actor {
+                s(body.get("actor_token_type")).trim().to_string()
+            } else {
+                String::new()
+            },
+            subject_claims: subject.clone(),
+            act: subject.get("act").cloned().unwrap_or(Json::Null),
+            may_act: may_act.clone().unwrap_or(Json::Null),
+        };
+        let lifetime_cap_s = match policy.outside_opinion(&asked).await {
+            Ok(narrowed) => {
+                if let Some(scope) = narrowed.scope {
+                    issued_scope = scope;
+                }
+                narrowed.lifetime_cap_s
+            }
+            Err(no) => {
+                if no.code == codes::STS_AUTHZEN_0125 {
+                    record_refusal(no.description);
+                }
+                return self.refusal(
+                    no.code,
+                    no.status,
+                    no.error,
+                    no.description,
+                );
+            }
+        };
+        // A refresh token would mint tokens of a full life past the cap,
+        // where nobody is asked again.
+        let with_refresh = wants_refresh && lifetime_cap_s.is_none();
+        if wants_refresh && !with_refresh {
+            tracing::info!(
+                "Token exchange: the external AuthZEN PDP capped the access \
+                 token's life, so no refresh token is issued beside it."
+            );
+        }
         let user = {
             let mut u = self.people.user_for(&subject_username);
             if crate::js::truthy(subject.get("sub")) {
@@ -1178,6 +1254,7 @@ impl TokenEndpoint {
         };
         let opts = Mint {
             jkt: issuing.dpop_jkt.clone(),
+            most_s: lifetime_cap_s.map(|cap| cap as f64),
             sub: if subject_sub.is_empty() {
                 "urn:sts:exchanged".into()
             } else {
@@ -1186,14 +1263,12 @@ impl TokenEndpoint {
             username: s(user.get("username")),
             user,
             client_id: client_id.clone(),
-            scope: exchange_scope
-                .clone()
-                .unwrap_or_else(|| s(subject.get("scope"))),
+            scope: issued_scope,
             id_token_follows_issued: true,
             audience: issued_audiences.clone(),
             act: act.clone(),
-            with_refresh: wants_refresh,
-            resources: if wants_refresh {
+            with_refresh,
+            resources: if with_refresh {
                 issued_audiences.clone()
             } else {
                 Vec::new()

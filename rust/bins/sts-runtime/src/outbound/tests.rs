@@ -20,7 +20,8 @@ use super::*;
 use crate::listener::{build_context, TlsListener};
 use crate::stack::Stack;
 
-fn door(settings: &[(&str, &str)]) -> (Stack, Arc<OutboundDoor>) {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn door(settings: &[(&str, &str)]) -> (Stack, Arc<OutboundDoor>) {
     let own = Settings::new(
         json!({ "persistence": { "mode": "memory" } }),
         HashMap::new(),
@@ -109,7 +110,8 @@ async fn plain() -> (u16, Arc<AtomicUsize>, tokio::task::JoinSet<()>) {
     (port, served, tasks)
 }
 
-fn certificate(name: &str, ips: &[&str]) -> ListenerCertificate {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn certificate(name: &str, ips: &[&str]) -> ListenerCertificate {
     bootstrap(
         &ListenerIdentity {
             hostnames: vec![name.into()],
@@ -127,6 +129,16 @@ async fn secure(
     certificate: &ListenerCertificate,
 ) -> (u16, Arc<AtomicUsize>, tokio::task::JoinSet<()>) {
     let (router, served) = router();
+    let (port, tasks) = serving(certificate, router).await;
+    (port, served, tasks)
+}
+
+/// These routes over TLS, until the test ends.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn serving(
+    certificate: &ListenerCertificate,
+    router: axum::Router,
+) -> (u16, tokio::task::JoinSet<()>) {
     let settings = Settings::new(json!({}), HashMap::new());
     let policy = policy_for(&settings, &ListenerKind::Main);
     let applied = build_context(
@@ -137,14 +149,14 @@ async fn secure(
         Some(true),
     )
     .unwrap();
-    let listener = TlsListener::new("t", "t", 0, applied, true);
+    let listener = TlsListener::new("t", "t", 0, applied);
     let tcp = listener.bind("127.0.0.1:0").await.unwrap();
     let port = tcp.local_addr().unwrap().port();
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(async move {
         listener.serve(tcp, router).await;
     });
-    (port, served, tasks)
+    (port, tasks)
 }
 
 const PLAIN: (&str, &str) = ("federation.outboundAllowHttp", "true");

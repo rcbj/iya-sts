@@ -816,12 +816,6 @@ impl Registry {
         self.registers.as_ref()
     }
 
-    /// Lets go of what was heard in a realm that is gone.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub fn forget_realm(&self, realm: &str) {
-        self.heard().retain(|(at, _), _| at != realm);
-    }
-
     fn heard(
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<(String, String), Liveness>> {

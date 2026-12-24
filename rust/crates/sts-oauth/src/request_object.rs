@@ -107,22 +107,48 @@ pub struct RequestObjects {
     pub uris: Arc<dyn RequestUris>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
+    /// `authorizationProfileOf(req)`: what the request's authorization
+    /// server publishes, by its base. What its metadata says is what holds.
+    pub published: Arc<dyn Fn(&str) -> Json + Send + Sync>,
     pub pushed: Arc<PushedRequests>,
     pub now_s: Arc<dyn Fn() -> i64 + Send + Sync>,
     /// The `jti`s accepted, `client jti` → expiry (s).
+    // realm: every row runs out by itself.
     pub seen: Mutex<HashMap<String, i64>>,
 }
 
 impl RequestObjects {
     /// `signedRequired(client, profile, clientId)`: the setting or the
-    /// client's `require_signed_request_object`.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn signed_required(&self, client: &Json) -> bool {
+    /// client's `require_signed_request_object`, or what the authorization
+    /// server at `base` publishes or its FAPI profile asks (Part 2 section
+    /// 5.2.2 item 1, #139) — which does not bind this service's own public
+    /// clients, who hold no key to sign one with (#568).
+    #[tracing::instrument(level = "debug", skip(self, client))]
+    pub fn signed_required(
+        &self,
+        client: &Json,
+        client_id: &str,
+        base: &str,
+    ) -> bool {
+        let method = s(client.get("token_endpoint_auth_method"));
         self.settings
             .value_of("oauth2.requireSignedRequestObject")
             .as_bool()
             || client.get("require_signed_request_object")
                 == Some(&Json::Bool(true))
+            || !crate::fapi::public_client_exempt(client_id, &method)
+                && self.server_requires_signed(base)
+    }
+
+    fn server_requires_signed(&self, base: &str) -> bool {
+        self.fapi().requires_signed_request_object()
+            || (self.published)(base)["require_signed_request_object"]
+                == Json::Bool(true)
+    }
+
+    // Hot path (every authorization request): no span.
+    fn fapi(&self) -> crate::fapi::Fapi<'_> {
+        crate::fapi::Fapi::of(&self.settings)
     }
 
     fn skew(&self) -> i64 {
@@ -264,6 +290,7 @@ impl RequestObjects {
         client: &Json,
         client_id: &str,
         required: bool,
+        base: &str,
     ) -> Result<(Json, String), Refusal> {
         let header = crate::js::segment_json(jws, 0).map_err(|e| {
             refusal(
@@ -312,6 +339,31 @@ impl RequestObjects {
             return Err(refusal(codes::STS_OAUTH_0358, "invalid_request_object", format!(
                 "the request object is signed \"{}\", and this client registered request_object_signing_alg \"{}\" — every request object from it must use that algorithm.",
                 alg, registered_alg)));
+        }
+        let published = (self.published)(base);
+        let offered = &published["request_object_signing_alg_values_supported"];
+        if offered.as_array().is_some_and(|offered| {
+            !offered.iter().any(|one| one.as_str() == Some(&alg))
+        }) {
+            return Err(refusal(
+                codes::STS_OAUTH_0359,
+                "invalid_request_object",
+                format!(
+                    "the request object is signed \"{alg}\", and this \
+                     authorization server advertises \
+                     request_object_signing_alg_values_supported {offered}."
+                ),
+            ));
+        }
+        // FAPI 1.0 Advanced section 8.6, FAPI 2.0 section 5.4.1.
+        if let Some(no) =
+            self.fapi().algorithm_refusal(&alg, "the request object")
+        {
+            return Err(refusal(
+                no.code,
+                "invalid_request_object",
+                no.description,
+            ));
         }
         if alg == "none" {
             return match self.unsigned_claims(jws) {
@@ -418,7 +470,7 @@ impl RequestObjects {
         issuer: &str,
         as_base: &str,
     ) -> Result<Verified, Refusal> {
-        let required = self.signed_required(client);
+        let required = self.signed_required(client, client_id, as_base);
         let compact = compact.trim();
         let parts = compact.split('.').count();
         if parts == 5 {
@@ -443,7 +495,7 @@ impl RequestObjects {
                 enc_alg)));
         }
         let (claims, alg) =
-            self.verify(compact, client, client_id, required)?;
+            self.verify(compact, client, client_id, required, as_base)?;
         let has = |n: &str| claims.get(n).is_some_and(|v| !v.is_null());
         if self
             .settings
@@ -479,6 +531,22 @@ impl RequestObjects {
                     "the request object's `aud` is {}, and it is addressed to this authorization server by its issuer identifier \"{}\" (RFC 9101 section 4) or its authorization endpoint.",
                     crate::js::stringify(&claims["aud"]), issuer)));
             }
+        }
+        // FAPI (#139, #140): dated, not for long, and meant for this server;
+        // and not from the future.
+        let now_s = (self.now_s)();
+        let fapi = self.fapi();
+        if let Some(no) = fapi
+            .request_object_refusal(&claims, issuer, now_s)
+            .or_else(|| {
+                fapi.future_refusal(&claims, "the request object", now_s)
+            })
+        {
+            return Err(refusal(
+                no.code,
+                "invalid_request_object",
+                no.description,
+            ));
         }
         if has("client_id") && s(claims.get("client_id")) != client_id {
             return Err(refusal(codes::STS_OAUTH_0367, "invalid_request_object", format!(
@@ -702,7 +770,8 @@ impl RequestObjects {
         as_base: &str,
         server: &str,
     ) -> Result<Option<Resolution>, Refusal> {
-        let required = self.signed_required(client);
+        let named = s(query.get("client_id"));
+        let required = self.signed_required(client, &named, as_base);
         let by_value = !s(query.get("request")).is_empty();
         let by_reference = !s(query.get("request_uri")).is_empty();
         if !by_value && !by_reference {
@@ -721,6 +790,12 @@ impl RequestObjects {
                         == Some(&Json::Bool(true))
                     {
                         "this client's require_signed_request_object"
+                    } else {
+                        ""
+                    },
+                    if self.server_requires_signed(as_base) {
+                        "this authorization server's \
+                         require_signed_request_object"
                     } else {
                         ""
                     },
@@ -743,6 +818,34 @@ impl RequestObjects {
             return Err(refusal(codes::STS_OAUTH_0341, "invalid_request", format!(
                 "this authorization request repeats `{}`; there is one request object per request.",
                 if by_value { "request" } else { "request_uri" })));
+        }
+        let published = (self.published)(as_base);
+        let withheld = |member: &str| published[member] == Json::Bool(false);
+        if by_value && withheld("request_parameter_supported") {
+            return Err(refusal(
+                codes::STS_OAUTH_0342,
+                "request_not_supported",
+                "this authorization server publishes \
+                 request_parameter_supported false, so a request object may \
+                 not be sent by value here."
+                    .into(),
+            ));
+        }
+        // RFC 9126 section 5: a `request_uri` the PAR endpoint issued is
+        // usable whatever this member says.
+        if by_reference
+            && !s(query.get("request_uri"))
+                .starts_with(crate::par::REQUEST_URI_PREFIX)
+            && withheld("request_uri_parameter_supported")
+        {
+            return Err(refusal(
+                codes::STS_OAUTH_0343,
+                "request_uri_not_supported",
+                "this authorization server publishes \
+                 request_uri_parameter_supported false, so a request object \
+                 may not be sent by reference here."
+                    .into(),
+            ));
         }
         let client_id = s(query.get("client_id"));
         if client_id.is_empty() {

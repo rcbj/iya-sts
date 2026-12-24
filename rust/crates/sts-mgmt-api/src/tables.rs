@@ -132,6 +132,17 @@ pub struct Tables {
     /// page and groups its block is drawn from.
     #[serde(default)]
     pub settings_operations: Json,
+    /// What each of the directory's register pages says of itself
+    /// (`ldap_server.js`'s `ldapRolesView()` and its siblings).
+    #[serde(default)]
+    pub directory_pages: Json,
+    /// The names of what is accepted once: `FORMATS`, `USES` and `STATES`
+    /// (`common/used_assertions.js`).
+    #[serde(default)]
+    pub used_assertions: Json,
+    /// The user portal's sidebar (`PortalPagesAdmin.tree()`).
+    #[serde(default)]
+    pub portal_tree: Json,
     /// Each directory object's create fields and which are required
     /// (`admin-core/create_forms.ts`).
     #[serde(default)]
@@ -184,6 +195,9 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
             new_user_form: Json::Object(Default::default()),
             issued: Json::Object(Default::default()),
             settings_operations: Json::Object(Default::default()),
+            directory_pages: Json::Object(Default::default()),
+            used_assertions: Json::Object(Default::default()),
+            portal_tree: Json::Array(Vec::new()),
             create_forms: Json::Object(Default::default()),
             new_application_form: Json::Object(Default::default()),
             role_member_kinds: Json::Array(Vec::new()),

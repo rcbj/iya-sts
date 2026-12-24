@@ -9,11 +9,13 @@
 //! trigger (#2585) — and a store of a later version is not opened at all
 //! (STS-STORE-0216).
 //!
-//! `STS_TEST_DATABASE_URL` and `STS_TEST_MARIADB_URL` name databases built
-//! from the two `schema.sql` files, as an account that may do anything;
-//! `STS_TEST_DATABASE_APP_URL` and `STS_TEST_MARIADB_APP_URL` the same ones
-//! as the application account, which the runtime then opens them as. An
-//! engine with no URL is said to be unchecked, and passes.
+//! `STS_TEST_VERSION_DATABASE_URL` and `STS_TEST_VERSION_MARIADB_URL` name
+//! databases built from the two `schema.sql` files, as an account that may do
+//! anything; `STS_TEST_VERSION_DATABASE_APP_URL` and
+//! `STS_TEST_VERSION_MARIADB_APP_URL` the same ones as the application
+//! account, which the runtime then opens them as. An engine with no URL is
+//! said to be unchecked, and passes. They are this test's alone: a store
+//! opened by another test while it is of a later version is refused.
 
 #![allow(clippy::unwrap_used)] // a test file
 
@@ -235,10 +237,10 @@ async fn check(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_at_version_35() {
-    let Some(url) = Database::Postgres.address() else {
+    let Some(url) = Database::Version.address() else {
         return;
     };
-    let app = Database::Postgres.address_of_the_role().unwrap();
+    let app = Database::Version.address_of_the_role().unwrap();
     let owner = Owner::postgres(&url).await;
     check(StoreMode::Postgres, &owner, || {
         Arc::new(PostgresDriver::new(&app, false, 4).unwrap())
@@ -248,10 +250,10 @@ async fn postgres_at_version_35() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mariadb_at_version_35() {
-    let Some(url) = Database::Mariadb.address() else {
+    let Some(url) = Database::VersionMariadb.address() else {
         return;
     };
-    let app = Database::Mariadb.address_of_the_role().unwrap();
+    let app = Database::VersionMariadb.address_of_the_role().unwrap();
     let owner = Owner::mariadb(&url);
     check(StoreMode::Mariadb, &owner, || {
         Arc::new(MariadbDriver::new(&app, false, "", 4).unwrap())

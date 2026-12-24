@@ -175,3 +175,11 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/gnap.json /out/gnap/ && \
    chown $(id -u):$(id -g) /out/gnap/gnap.json"
+# sts-authzen's copy of the AuthZEN model (#444): the very file
+# authzen/authzen_model.ts reads, which the crate reads whole.
+mkdir -p rust/crates/sts-authzen/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-authzen/src/generated:/out/authzen" \
+  "${TAG}" bash -c \
+  "cp models/generated/authzen.json /out/authzen/ && \
+   chown $(id -u):$(id -g) /out/authzen/authzen.json"

@@ -113,6 +113,15 @@ const VERIFIES: &[(&str, &str)] = &[
         "crates/sts-oauth/src/userinfo.rs|answer",
         "the reason of a refusal already made",
     ),
+    (
+        "bins/sts-runtime/src/family_uma/claims.rs|named_by",
+        "an ID Token a client pushes to say who its requesting party is",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma/grant.rs|upgradable",
+        "a requesting party token to add to, held to the authenticated \
+         client by its own row, and opening nothing itself",
+    ),
 ];
 
 /// Who compares a token's certificate.

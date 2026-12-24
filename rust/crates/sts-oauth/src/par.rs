@@ -70,6 +70,20 @@ pub struct Push {
     pub redirect_relaxed: bool,
 }
 
+/// How long a handle is: a SHA-256 in base64url.
+const HANDLE_LENGTH: usize = 43;
+
+/// Why a request was not withdrawn.
+pub type Refused = (ErrorCode, &'static str);
+
+/// A pushed request an administrator took out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Withdrawn {
+    pub client_id: String,
+    pub server: String,
+    pub state: &'static str,
+}
+
 /// The store.
 pub struct PushedRequests {
     pub settings: Arc<Settings>,
@@ -106,10 +120,10 @@ impl PushedRequests {
     pub fn lifetime_s(&self) -> i64 {
         let raw = self.settings.value_of("oauth2.parRequestUriLifetimeS");
         let n = raw.as_int();
-        if n == 0 {
-            return 60;
-        }
-        n.clamp(5, 600)
+        let asked = if n == 0 { 60 } else { n.clamp(5, 600) };
+        // Under FAPI 2.0, under six hundred seconds (section 5.3.2.2 item
+        // 12).
+        crate::fapi::Fapi::of(&self.settings).request_uri_lifetime_s(asked)
     }
 
     fn capacity(&self) -> usize {
@@ -349,6 +363,53 @@ impl PushedRequests {
                 "redirectUriAuthenticated": flag("redirectRelaxed"),
                 "expiresAt": expires as i64,
             }),
+        })
+    }
+
+    /// The monitoring page's `delete-pushed-request`: a request taken out
+    /// by the handle it is listed by, and whose it was. Of two that withdraw
+    /// one, one is told so.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn withdraw(&self, handle: &Json) -> Result<Withdrawn, Refused> {
+        let Some(handle) = handle.as_str().filter(|one| !one.is_empty()) else {
+            return Err((
+                codes::STS_ADMIN_0702,
+                "The delete-pushed-request action needs \
+                 `request_uri_digest`: the handle a pushed request is listed \
+                 by on /admin/oauth2/monitor.",
+            ));
+        };
+        let digits = |b: u8| b.is_ascii_alphanumeric() || b"-_".contains(&b);
+        if handle.len() != HANDLE_LENGTH || !handle.bytes().all(digits) {
+            return Err((
+                codes::STS_ADMIN_0703,
+                "That is not a pushed request's handle: each is the SHA-256 \
+                 of its request_uri, 43 characters of base64url, as listed \
+                 in `request_uri_digest`. The request_uri itself is not held \
+                 here (#614).",
+            ));
+        }
+        let held = self.store.get(handle);
+        let Some(record) = held.filter(|_| self.store.delete(handle)) else {
+            return Err((
+                codes::STS_ADMIN_0704,
+                "No pushed authorization request with that handle is held in \
+                 this realm. It was never pushed here, it expired and was \
+                 swept, or it was already withdrawn.",
+            ));
+        };
+        let time = |member: &str| crate::js::to_number(&record[member]);
+        let state = if time("spentAt") > 0.0 {
+            "spent"
+        } else if time("expiresAt") <= (self.now_ms)() {
+            "expired"
+        } else {
+            "live"
+        };
+        Ok(Withdrawn {
+            client_id: crate::js::string_of(record.get("clientId")),
+            server: crate::js::string_of(record.get("authorizationServer")),
+            state,
         })
     }
 

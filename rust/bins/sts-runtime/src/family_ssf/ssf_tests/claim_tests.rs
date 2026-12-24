@@ -517,7 +517,9 @@ async fn of_many_sign_ins_at_once_one_writes_the_claim() {
             all.spawn(sign_in);
         }
     });
-    let written = on.stack.directory.changed_since(before).unwrap();
+    let mut written = on.stack.directory.changed_since(before).unwrap();
+    // The start may still be writing the default realm's.
+    written.retain(|(realm, _)| *realm == id);
     assert_eq!(written, [(id.clone(), key)]);
     assert_eq!(on.claimed(&id).len(), 1);
     assert_eq!(on.recorded(&id).len(), 1);

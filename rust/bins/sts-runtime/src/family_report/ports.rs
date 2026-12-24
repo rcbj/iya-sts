@@ -13,6 +13,7 @@ use sts_core::settings::Settings;
 use sts_core::windows::{SharedWindows, RATE_LIMIT_SCOPE};
 use sts_directory::entry::EntryExt as _;
 use sts_directory::{Directory, Entry};
+use sts_mail::channel::SendRequest;
 use sts_mgmt_api::acts::{ActCounter, ProcessCounter};
 use sts_mgmt_api::router::KeySource;
 use sts_registers::port::RosterRoles as _;
@@ -286,9 +287,32 @@ impl Ports for Here {
         .unwrap_or_default()
     }
 
-    // This runtime has no mail channel of its own yet, for any family.
-    fn send(&self, _realm: &str, _request: &Json) -> Sent {
-        Sent::NotSetUp
+    fn send(&self, id: &str, request: &Json) -> Sent {
+        // An owner's own realm, where their entry and their address are.
+        let Some(theirs) = self.shared.deps.registry.get(id) else {
+            return Sent::No(format!("there is no realm {id}"));
+        };
+        let mail = &self.shared.deps.mail;
+        let done = realm::run_sync(theirs, || {
+            mail.send(&SendRequest::from_json(request))
+        });
+        if done.ok {
+            return Sent::Yes;
+        }
+        match done.error {
+            Some(why)
+                if why.contains("no mail transport")
+                    || why.contains("publicBaseUrl") =>
+            {
+                Sent::NotSetUp
+            }
+            Some(why) => Sent::No(why),
+            None => Sent::No(
+                done.refused
+                    .first()
+                    .map_or_else(String::new, |one| one.why.clone()),
+            ),
+        }
     }
 }
 

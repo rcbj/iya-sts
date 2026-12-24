@@ -512,7 +512,7 @@ impl Account {
             }
         }
         if !password.is_empty() {
-            // The breach screen is the store's own question.
+            super::screened(&self.shared.deps, &password);
             let own = json!({ "initiatingEntity": "user" });
             let set = deps
                 .credentials

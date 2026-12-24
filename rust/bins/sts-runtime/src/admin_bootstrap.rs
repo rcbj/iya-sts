@@ -543,6 +543,7 @@ pub(crate) struct Gating {
     /// The administrators whose claim this process has recorded, by the
     /// identity of their entry: one for each realm. No act opens a console
     /// that was claimed, so an identity is claimed once.
+    // realm: by the identity of an entry, which no other realm has.
     pub(crate) recorded: Arc<Mutex<HashSet<String>>>,
 }
 
@@ -638,6 +639,24 @@ fn who_is(
     }
 }
 
+impl ConsoleClaim {
+    fn narrowed(
+        &self,
+        scope: &str,
+        subject: &IssuanceSubject,
+        context: &Json,
+    ) -> Json {
+        self.look(|g| {
+            g.permissions.narrow_scope(scope, &who_is(subject), context)
+        })
+        .unwrap_or_else(|| {
+            json!({ "scope": "", "emptied": true,
+                    "why": "the roles that authorize a permission cannot \
+                            be read" })
+        })
+    }
+}
+
 impl sts_oauth::authorize::GatedScopes for ConsoleClaim {
     // `rolePermissions.asksForGated(scope)`.
     fn asks_for_gated(&self, scope: &str) -> bool {
@@ -661,15 +680,18 @@ impl sts_oauth::authorize::GatedScopes for ConsoleClaim {
     ) -> Json {
         let context = json!({ "clientId": client_id, "grant": grant,
                               "sessionId": session_id });
-        self.look(|g| {
-            g.permissions
-                .narrow_scope(scope, &who_is(subject), &context)
-        })
-        .unwrap_or_else(|| {
-            json!({ "scope": "", "emptied": true,
-                    "why": "the roles that authorize a permission cannot \
-                            be read" })
-        })
+        self.narrowed(scope, subject, &context)
+    }
+    fn would_narrow(
+        &self,
+        scope: &str,
+        subject: &IssuanceSubject,
+        client_id: &str,
+        grant: &str,
+    ) -> Json {
+        let context = json!({ "clientId": client_id, "grant": grant,
+                              "record": false });
+        self.narrowed(scope, subject, &context)
     }
     fn note_console_sign_in(
         &self,

@@ -30,7 +30,8 @@ use sts_core::settings::{SettingValue, Settings};
 /// The export.
 const TABLES: &str = include_str!("../tables/oauth_reports.json");
 
-fn tables() -> &'static Json {
+/// Read once. A hot path (an accessor), so it carries no span.
+pub(crate) fn tables() -> &'static Json {
     static PARSED: OnceLock<Json> = OnceLock::new();
     PARSED.get_or_init(|| serde_json::from_str(TABLES).unwrap_or(Json::Null))
 }
@@ -58,15 +59,6 @@ pub struct Reports<'a> {
     pub mode: &'a Mode,
 }
 
-// `bcp.enabled()`.
-fn bcp_on(settings: &Settings, mode: &Mode) -> bool {
-    let flag = |key: &str| settings.value_of(key).as_bool();
-    flag("oauth2.rfc9700")
-        || flag("oauth2.oauth21")
-        || !crate::authorization_servers::fapi_profile(settings).is_empty()
-        || mode.enforces_oauth_security_bcp()
-}
-
 // `implicitWaived()`.
 fn waived(settings: &Settings) -> bool {
     let flag = |key: &str| settings.value_of(key).as_bool();
@@ -79,7 +71,7 @@ fn waived(settings: &Settings) -> bool {
 /// with an access token.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn token_responses_allowed(settings: &Settings, mode: &Mode) -> bool {
-    !bcp_on(settings, mode) || waived(settings)
+    !crate::bcp::enabled(settings, mode) || waived(settings)
 }
 
 impl Reports<'_> {
@@ -102,7 +94,7 @@ impl Reports<'_> {
     /// `bcp.enabled()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn bcp_enabled(&self) -> bool {
-        bcp_on(self.settings, self.mode)
+        crate::bcp::enabled(self.settings, self.mode)
     }
 
     /// `implicitWaived()`.

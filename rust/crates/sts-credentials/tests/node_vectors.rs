@@ -335,6 +335,9 @@ impl CredentialDirectory for Tape {
     fn read_mfa_required(&self, name: &str) -> Hook<bool> {
         self.hook("readMfaRequired", name).map(|v| js::truthy(&v))
     }
+    fn write_mfa_required(&self, name: &str, required: bool) -> Hook<bool> {
+        Err(format!("no scenario requires a factor: {name} {required}"))
+    }
     fn read_totp(&self, name: &str) -> Hook<Option<String>> {
         self.hook("readTotp", name).map(opt_text)
     }
@@ -513,6 +516,15 @@ impl Observers for Tape {
 }
 
 impl AccountSignals for Tape {
+    fn credential_change_required(&self, facts: &Json) {
+        self.observe(json!({ "kind": "change-required", "facts": facts }));
+    }
+    fn recovery_information_changed(&self, facts: &Json) {
+        self.observe(json!({ "kind": "recovery", "facts": facts }));
+    }
+    fn recovery_activated(&self, facts: &Json) {
+        self.observe(json!({ "kind": "recovered", "facts": facts }));
+    }
     fn credential_changed(&self, facts: &Json) {
         self.observe(json!({ "kind": "changed", "facts": facts }));
     }
@@ -524,8 +536,25 @@ impl AccountSignals for Tape {
 
 impl PasskeyRules for Tape {
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json> {
-        Some(self.ask(vec![s("passkey.refusalFor"), s(at), facts.clone()]))
-            .filter(|v| !v.is_null())
+        // Node asks about both members always, `undefined` where the key
+        // reported neither, and the recording's JSON leaves those out.
+        let recorded = [&[][..], &["serial"], &["minPinLength", "serial"]]
+            .into_iter()
+            .map(|unsaid| {
+                let mut asked = facts.clone();
+                for member in unsaid {
+                    assert!(facts.get(*member).is_some(), "{member}: unasked");
+                    if facts[*member].is_null() {
+                        asked.as_object_mut().unwrap().shift_remove(*member);
+                    }
+                }
+                vec![s("passkey.refusalFor"), s(at), asked]
+            })
+            .find(|parts| self.map.contains_key(&key(parts.clone())));
+        let asked = recorded.unwrap_or_else(|| {
+            vec![s("passkey.refusalFor"), s(at), facts.clone()]
+        });
+        Some(self.ask(asked)).filter(|v| !v.is_null())
     }
     fn recovery_refusal(&self, ask: &Json) -> Option<Json> {
         Some(self.ask(vec![s("passkey.recoveryRefusal"), ask.clone()]))
@@ -1077,6 +1106,9 @@ impl PasskeyProfile for Tape {
         js::string_or_empty(Some(
             &self.ask(vec![s("passkey.clientRule"), s(client)]),
         ))
+    }
+    fn cred_protect_level(&self) -> u8 {
+        0
     }
     fn enforces_cred_protect(&self) -> bool {
         self.ask(vec![s("passkey.credProtectRule")])["enforce"] == json!(true)

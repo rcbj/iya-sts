@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use replay::{code_text, Replay};
 use serde_json::{json, Value};
-use sts_registers::app_permissions::AppPermissions;
+use sts_registers::app_permissions::{groups, AppPermissions};
 use sts_registers::group_claims::GroupClaims;
 use sts_registers::outcome::Outcome;
 use sts_registers::ownership::{Ownership, OwnershipDeps};
@@ -273,6 +273,13 @@ fn every_register_answers_as_node_does() {
                 };
                 Some(match step["op"].as_str().unwrap_or("") {
                     "register" => plain(p.register()),
+                    "graph" => {
+                        let register = p.register();
+                        plain(groups::graph(
+                            register["grants"].as_array().unwrap(),
+                        ))
+                    }
+                    "clusters" => plain(groups::clusters(&p.register())),
                     "forApplication" => plain(p.for_application(
                         input["identifier"].as_str().unwrap_or(""),
                     )),

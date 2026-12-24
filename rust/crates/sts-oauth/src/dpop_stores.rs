@@ -192,6 +192,17 @@ impl ProofContext for DpopStores {
         self.settings.value(keys::GLOBAL_TRUST_PROXY).as_bool()
     }
 
+    /// FAPI 2.0 section 5.3.2.1 item 13 (#140).
+    fn future_refusal(
+        &self,
+        iat: &Json,
+    ) -> Option<(sts_core::errors::ErrorCode, String)> {
+        let claims = serde_json::json!({ "iat": iat });
+        crate::fapi::Fapi::of(&self.settings)
+            .future_refusal(&claims, "the DPoP proof", (self.clock)())
+            .map(|no| (no.code, no.description))
+    }
+
     fn nonce_required(&self) -> bool {
         self.nonce_mode_on()
     }

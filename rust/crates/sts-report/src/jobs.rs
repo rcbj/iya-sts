@@ -65,6 +65,8 @@ pub struct Reports {
     pub(crate) waiting: RealmMap<Json>,
     pub(crate) parts: Parts,
     /// The jobs this process is running, by their `runner`.
+    // realm: a run whose realm goes stops at its next question, and takes its
+    // own name out as it ends.
     pub(crate) running: Mutex<HashSet<String>>,
     /// One submission is counted and written at a time here.
     queueing: Mutex<()>,

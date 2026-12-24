@@ -325,7 +325,14 @@ impl Verifications {
                 })
                 .collect::<Vec<Holder>>()
         });
-        let holders = holders.unwrap_or_default();
+        // Not read is not nobody: the next run asks again.
+        let Some(holders) = holders else {
+            tracing::warn!(
+                "evidence retention: the directory could not be read, so \
+                 who holds a verification is filed by a later run."
+            );
+            return 0;
+        };
         for one in &holders {
             let who = (&one.subject, &one.username);
             self.due.file(rows, who.0, who.1, &one.records, now);
@@ -411,7 +418,7 @@ impl Verifications {
             .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
         json!({
             "ok": true, "days": days, "cutoff": cutoff,
-            "backfilled": filed, "backfillDone": true,
+            "backfilled": filed, "backfillDone": rows.has(BACKFILL_KEY),
             "due": found.rows.len(), "people": people, "removed": removed,
             "failed": failed, "held": held, "read": found.rows.len(),
             "cursor": found.stopped,

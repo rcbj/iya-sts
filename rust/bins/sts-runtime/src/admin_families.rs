@@ -82,7 +82,7 @@ use sts_enroll::ports::Monitor;
 use sts_mgmt_api::families::{Asked, FamilyPorts};
 use sts_mgmt_api::operations::OPERATIONS;
 use sts_mgmt_api::request::missing_members;
-use sts_mgmt_api::setup::Answered;
+use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_pki::authority::Authority;
 
 /// The authority and the enrollment families, once made.
@@ -204,6 +204,18 @@ impl AdminFamilies {
         }
     }
 
+    /// The certificate authority, once it is open.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub(crate) fn authority(&self) -> Option<&Arc<Authority>> {
+        self.authority.get()
+    }
+
+    /// The enrollment families, once they are.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub(crate) fn enroll(&self) -> Option<&Arc<sts_enroll::wiring::Families>> {
+        self.enroll.get()
+    }
+
     /// The listener of what happened to somebody's credential.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_signals(&self, signals: crate::account_events::Signals) {
@@ -224,18 +236,6 @@ impl AdminFamilies {
             persistence: &self.oauth.get()?.0.persistence,
             door: self.door.get()?,
         })
-    }
-
-    /// The certificate authority, once it is open.
-    /// A hot path, so it carries no span (the logging rule's exemption).
-    pub(crate) fn authority(&self) -> Option<&Arc<Authority>> {
-        self.authority.get()
-    }
-
-    /// The enrollment families, once they are.
-    /// A hot path, so it carries no span (the logging rule's exemption).
-    pub(crate) fn enroll(&self) -> Option<&Arc<sts_enroll::wiring::Families>> {
-        self.enroll.get()
     }
 
     fn stored_certificates(
@@ -321,6 +321,16 @@ impl AdminFamilies {
                 "admin-api: the families were handed over already."
             );
         }
+    }
+
+    /// A family's read that waits for the store.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        self.protocols.get()?.waits(operation, base)
     }
 
     /// The application register, handed over when the API is built.

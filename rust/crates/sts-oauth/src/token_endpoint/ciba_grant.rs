@@ -342,6 +342,30 @@ impl TokenEndpoint {
             Err(a) => return a,
         };
         let client_id = caller.client_id.clone();
+        // FAPI-CIBA section 5.2.2 (#142): the token endpoint's own checks of
+        // how the client authenticated.
+        let fapi = crate::fapi::Fapi::of(&self.settings);
+        if let Some(no) = fapi.authentication_refusal(&caller.method, "") {
+            return self.refusal(no.code, 401, no.error, &no.description);
+        }
+        if !caller.assertion.is_empty() {
+            let what = "the client assertion";
+            let alg = crate::js::header_member(&caller.assertion, "alg");
+            if let Some(no) = fapi.algorithm_refusal(&alg, what) {
+                return self.refusal(
+                    no.code,
+                    401,
+                    "invalid_client",
+                    &no.description,
+                );
+            }
+            let claims = crate::js::segment_json(&caller.assertion, 1)
+                .unwrap_or_default();
+            let now_s = self.clock.now_s();
+            if let Some(no) = fapi.future_refusal(&claims, what, now_s) {
+                return self.refusal(no.code, 400, no.error, &no.description);
+            }
+        }
         let registered = self.clients.ciba_of(&client_id);
         let mode = s(registered.get("mode"));
         if mode.is_empty() {
@@ -355,6 +379,9 @@ impl TokenEndpoint {
                     client_id
                 ),
             );
+        }
+        if let Some(no) = fapi.ciba_refusal(&mode, "asked below") {
+            return self.refusal(no.code, 400, no.error, &no.description);
         }
         let issuer = crate::jwt_access_token::JwtAccessTokens::new(
             self.settings.clone(),
@@ -424,6 +451,9 @@ impl TokenEndpoint {
             }
         };
         let binding = s(params.get("binding_message"));
+        if let Some(no) = fapi.ciba_refusal(&mode, &binding) {
+            return self.refusal(no.code, 400, no.error, &no.description);
+        }
         if binding.encode_utf16().count() > 200
             || binding
                 .chars()

@@ -14,8 +14,8 @@
 //!   * `tokio::spawn()`: the task writes as nobody's, silently. A unit's own
 //!     work is started by `unit::within()`, and work that is not by
 //!     `unit::background()`, which says why. The ones on SPAWNS are the
-//!     listeners, the scheduler, the membership and the flushes, none of
-//!     them a part of an operation, and `unit.rs` itself. `sts-pdp`'s
+//!     listeners, the scheduler, the membership, the pulls and the flushes,
+//!     none of them a part of an operation, and `unit.rs` itself. `sts-pdp`'s
 //!     numbering of revisions is one task for every request that waits for
 //!     it, `sts-store`'s unwrapping of a data key fills the key it holds,
 //!     and `sts-threads`' probe writes nothing. A runtime's handle spawns
@@ -49,6 +49,7 @@ const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/family_gnap/stores.rs|overwrite",
     "bins/sts-runtime/src/family_verifications/retention.rs|later stands",
     "bins/sts-runtime/src/family_kerberos/spnego.rs|independent",
+    "bins/sts-runtime/src/family_report/passkeys.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "crates/sts-audit/src/store.rs|independent",
@@ -111,14 +112,45 @@ const SPAWNS: &[&str] = &[
     "crates/sts-store/src/persistence.rs|flush",
     "crates/sts-store/src/persistence.rs|retry_after_failure",
     "crates/sts-store/src/persistence.rs|schedule",
+    "crates/sts-store/src/replication.rs|caught_up",
     "crates/sts-threads/src/request.rs|probe",
 ];
 
 /// `file|function`, once for each job, and how it writes.
 const JOBS: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/family_report/jobs.rs|clean_up",
+        "one row at a time, asking each time whether the run is still its own",
+    ),
+    (
+        "bins/sts-runtime/src/family_report/jobs.rs|clustered",
+        "one job claimed at a time; a run that is no longer its own writes \
+         nothing",
+    ),
+    (
+        "bins/sts-runtime/src/family_report/jobs.rs|on_this_node",
+        "one claim at a time, held by this node while it runs",
+    ),
+    (
+        "bins/sts-runtime/src/family_report/passkeys.rs|job",
+        "the baseline whole at the end, then the day's row; a run that stops \
+         leaves the old one",
+    ),
+    (
+        "bins/sts-runtime/src/family_conditional_access.rs|sweep_job",
+        "one unit for each realm's signals, caps and decision rows",
+    ),
+    (
+        "bins/sts-runtime/src/account_review.rs|job",
+        "a slice of people and where it stopped, in one unit",
+    ),
+    (
         "bins/sts-runtime/src/family_federation/jobs.rs|job",
         "one relationship's row at a time, read again as it is written",
+    ),
+    (
+        "bins/sts-runtime/src/crl_directory.rs|job",
+        "one list at a time, each a unit of its own",
     ),
     (
         "bins/sts-runtime/src/remote_intents.rs|job",
@@ -238,6 +270,11 @@ const JOBS: &[(&str, &str)] = &[
     (
         "crates/sts-trust/src/pins.rs|job",
         "one row for a realm, replaced whole",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma.rs|sweep_job",
+        "each row past its life removed by itself: a read asks its life, and \
+         the next run takes what this one left",
     ),
 ];
 

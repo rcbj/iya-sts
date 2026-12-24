@@ -168,6 +168,8 @@ pub struct Snapshot {
     generation: Option<String>,
     pub rows: Vec<PolicyRow>,
     repository: OnceLock<Arc<Repository>>,
+    /// The repository without the policies named, for the names last asked.
+    without: Mutex<Option<(Vec<String>, Arc<Repository>)>>,
 }
 
 impl Snapshot {
@@ -176,6 +178,7 @@ impl Snapshot {
             generation,
             rows: entries.iter().map(PolicyRow::from_entry).collect(),
             repository: OnceLock::new(),
+            without: Mutex::new(None),
         }
     }
 
@@ -258,6 +261,7 @@ pub type ChangeObserver = Arc<dyn Fn(&str, &str) -> Asked<()> + Send + Sync>;
 pub struct PolicyStore {
     directory: Arc<dyn PolicyDirectory>,
     parsed: BoundedLru<String, Arc<PolicyNode>>,
+    // realm: forgotten with it.
     snapshots: Mutex<HashMap<String, Arc<Snapshot>>>,
     /// Held across a write's checks and its write: Node's are one turn of
     /// its loop, and two saves here could otherwise both become the root.
@@ -359,30 +363,65 @@ impl PolicyStore {
     /// is reported and left out.
     /// A hot path, so it carries no span (the logging rule's exemption).
     pub fn repository(&self, snapshot: &Snapshot) -> Arc<Repository> {
-        let made = snapshot.repository.get_or_init(|| {
-            let mut map = Repository::new();
-            for row in &snapshot.rows {
-                let id = row.id.as_deref().filter(|id| !id.is_empty());
-                let Some(id) = id.filter(|_| row.enabled && !row.owned())
-                else {
-                    continue;
-                };
-                match self.parsed(&row.document) {
-                    Ok(policy) => {
-                        map.insert(id.to_string(), (*policy).clone());
-                    }
-                    Err(why) => tracing::warn!(
-                        "{}xacml: policy \"{}\" is in the repository and \
-                         does not parse, so nothing can reference it: {}",
-                        tag(codes::STS_XACML_0058),
-                        row.name,
-                        why
-                    ),
-                }
-            }
-            Arc::new(map)
-        });
+        let made = snapshot
+            .repository
+            .get_or_init(|| Arc::new(self.repository_of(snapshot, &[])));
         made.clone()
+    }
+
+    /// `repository(withhold)`: without the policies of those names, in lower
+    /// case. Kept with the snapshot, since the names are settings and
+    /// change more rarely than anybody asks.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub fn repository_without(
+        &self,
+        snapshot: &Snapshot,
+        withheld: &[String],
+    ) -> Arc<Repository> {
+        let locked = || {
+            snapshot
+                .without
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        if let Some((names, held)) = &*locked() {
+            if names == withheld {
+                return held.clone();
+            }
+        }
+        let made = Arc::new(self.repository_of(snapshot, withheld));
+        *locked() = Some((withheld.to_vec(), made.clone()));
+        made
+    }
+
+    fn repository_of(
+        &self,
+        snapshot: &Snapshot,
+        withheld: &[String],
+    ) -> Repository {
+        let mut map = Repository::new();
+        for row in &snapshot.rows {
+            let id = row.id.as_deref().filter(|id| !id.is_empty());
+            let is_in = row.enabled
+                && !row.owned()
+                && !withheld.contains(&row.name.to_lowercase());
+            let Some(id) = id.filter(|_| is_in) else {
+                continue;
+            };
+            match self.parsed(&row.document) {
+                Ok(policy) => {
+                    map.insert(id.to_string(), (*policy).clone());
+                }
+                Err(why) => tracing::warn!(
+                    "{}xacml: policy \"{}\" is in the repository and does \
+                     not parse, so nothing can reference it: {}",
+                    tag(codes::STS_XACML_0058),
+                    row.name,
+                    why
+                ),
+            }
+        }
+        map
     }
 
     /// `write()`: checks and writes one policy. The outer error is the
@@ -725,5 +764,12 @@ impl Marks {
                 clash.name
             ),
         ))
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for PolicyStore {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.forget(id);
     }
 }

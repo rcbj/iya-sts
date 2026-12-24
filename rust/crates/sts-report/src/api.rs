@@ -118,6 +118,7 @@ pub struct ApiParts {
 pub struct ReportApi {
     parts: ApiParts,
     /// The stored definitions that no longer hold to the model, said once.
+    // realm: only which log lines were said.
     stale: Mutex<HashSet<String>>,
 }
 

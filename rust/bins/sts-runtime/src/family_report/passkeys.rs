@@ -189,7 +189,10 @@ impl Passkeys {
             noting: Mutex::new(()),
             scheduler: OnceLock::new(),
         });
-        signals.followed_by(made.clone());
+        signals.followed_by(
+            crate::account_events::Keeps::PasskeyTally,
+            made.clone(),
+        );
         made
     }
 

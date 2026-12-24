@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-authzen"
+version = "0.1.0"
+description = "The AuthZEN Authorization API 1.0 (authzen/): the request model, the attribute catalogue, the map to XACML and back, evaluations, searches, the token-exchange binding and the external PDP. A library over ports; no route, no store, no socket."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The remote PEP is built from this crate too, so what is added here is in
+# its image: no cryptography, no HTTP and no store.
+[dependencies]
+sts-core.workspace = true
+sts-xacml.workspace = true
+sts-model-pep.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true
