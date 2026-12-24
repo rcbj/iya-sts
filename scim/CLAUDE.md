@@ -1536,3 +1536,14 @@ in two halves, and its header argues both:
   resource type marks the extension `required` where a custom attribute is.
 
 **A credential with no scope needs a console role in product (#1473, ASVS 5.0.0 8.2.1).** `settleDecision` passes `requiredRoles` through the access gate, so it stays a policy decision; `mode.restrictsUnscopedPeople()` is the switch.
+
+## A blocked account has no credential here (2026-12-23)
+
+`settleDecision()`, the one place every SCIM credential is accepted, asks
+whether the person may sign in: not disabled, and no registration status that
+blocks them. Basic asked already, through `credentials.verify()`; a Digest, a
+HOBA signature and a client certificate did not, so a disabled person's went on
+working. The answer is a 401 with every scheme's challenge, `STS-SCIM-0096`.
+And a person's certificate this realm issued is that person under their present
+name, as `identityOf()` answers it, not the subject's common name.
+

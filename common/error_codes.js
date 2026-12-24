@@ -17647,7 +17647,11 @@ const CODES = [
   { code: 'STS-SCIM-0095',
     summary: 'A SCIM BulkRequest was refused: an operation refers to its ' +
       'own bulkId, which cannot be resolved.',
-    spec: '400 invalidValue (RFC 7644 section 3.12)' },
+    spec: '400 invalidValue (RFC 7644 section 3.12)' },  { code: 'STS-SCIM-0096',
+    summary: 'A SCIM credential was accepted, and the account it belongs to ' +
+      'is disabled, has a registration status that blocks sign-in, or could ' +
+      'not be read.',
+    spec: 'HTTP 401 with every scheme\'s challenge' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -24541,7 +24545,12 @@ const CODES = [
     summary: 'The writes of a change to a realm\'s XACML policies did not ' +
       'commit. The lock was given back, and the next change reads what the ' +
       'store holds.',
-    spec: 'none — a log line; the request is answered by the write barrier' },
+    spec: 'none — a log line; the request is answered by the write barrier' },  { code: 'STS-XACML-0359',
+    summary: 'The access policy refused a XACML request or a remote PEP ' +
+      'request: the client certificate verified, and the account it belongs ' +
+      'to is disabled, has a registration status that blocks sign-in, or ' +
+      'could not be read.',
+    spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
@@ -25877,6 +25886,16 @@ const CODES = [
     spec: 'HTTP 503 { ok: false, errors } on /admin-api and ' +
       '/account-api; 503 problem+json on a PEP\'s cancellation; the code ' +
       'is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0172',
+    summary: 'An AuthZEN attribute catalogue row was refused because one of ' +
+      'its members contains an operator error code. The row is returned on ' +
+      'every page and answer that lists the catalogue, and a code is ' +
+      'recorded rather than sent (#3020).',
+    spec: 'the write is refused; the sentence does not quote the value' },  { code: 'STS-AUTHZEN-0173',
+    summary: 'An AuthZEN caller\'s client certificate verified, and the ' +
+      'account it belongs to is disabled, has a registration status that ' +
+      'blocks sign-in, or could not be read.',
+    spec: 'HTTP 401, an error message' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
