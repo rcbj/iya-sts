@@ -228,3 +228,7 @@ configuration of each and what each one cannot do.
 Recording an OAuth client on an agent revokes the access and refresh tokens the
 client already holds, the ones people signed in to it for included, and is
 refused when they cannot be revoked. None of those tokens names the agent.
+
+**Upgrading.** `sts_origin`, `relationshipId` and `relationshipAncestors` are
+now names this service gives its own claims. A realm that configured a custom
+claim under one of them cannot save it again until it is renamed.
