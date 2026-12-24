@@ -329,11 +329,12 @@ function childMain() {
     const RIGHT = 'https://right-' + stamp + '.example/';
     applications.createApplication({ identifier: 'agd-right-' + stamp,
       protocols: ['oauth2'], fields: { oauthPermissionBaseUri: RIGHT,
+        oauthAudience: [RIGHT],
         oauthPermission: ['go|Go'] } });
     config.setOverride('oauth2.delegatedPermissionsEnforced', 'true');
     const bare = function (typ, extra) {
       return token(Object.assign({ grant_type: JWT_GRANT,
-        resource: AUDIENCE, scope: RIGHT + 'go',
+        resource: RIGHT, scope: RIGHT + 'go',
         assertion: jwtFor({}, { typ: typ }) }, extra || {}));
     };
     const unnamed = await bare('oauth-wag+jwt');
