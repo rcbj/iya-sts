@@ -491,6 +491,7 @@ interface OAuth2ServerDeps {
   nameForSubject: typeof helpers.nameForSubject;
   subjectIsGone: typeof helpers.subjectIsGone;
   hasSubjectResolver: typeof helpers.hasSubjectResolver;
+  namesOutsider: typeof helpers.namesOutsider;
   LEGACY_SUBJECT_PREFIX: typeof helpers.LEGACY_SUBJECT_PREFIX;
   requestObjectKeysFor: typeof helpers.requestObjectKeysFor;
   dpop: typeof dpop;
@@ -1609,6 +1610,7 @@ class OAuth2Server {
       nameForSubject: helpers.nameForSubject,
       subjectIsGone: helpers.subjectIsGone,
       hasSubjectResolver: helpers.hasSubjectResolver,
+      namesOutsider: helpers.namesOutsider,
       LEGACY_SUBJECT_PREFIX: helpers.LEGACY_SUBJECT_PREFIX,
       requestObjectKeysFor: helpers.requestObjectKeysFor,
       dpop: dpop,
@@ -7540,6 +7542,10 @@ class OAuth2Server {
     const label = checked.format === 'jwt' ? 'an RFC 7523 JWT assertion'
       : (checked.format === 'saml11' ? 'a SAML 1.1 assertion'
                                      : 'an RFC 7522 SAML 2.0 assertion');
+    if (this.assertsOutsider(checked)) {
+      log.debug("Leaving OAuth2Server.assertionSubject(). An outsider.");
+      return null;
+    }
     stats.recordAuthentication({
       presented: checked.subject,
       protocol: 'OAuth 2.0',
@@ -7588,6 +7594,23 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.assertionSubject(). " + out.username);
     return out;
+  }
+
+  /**
+   * Whether a declared issuer's assertion names somebody at a domain that is
+   * not this realm's (`helpers.namesOutsider()`). A person who signs for
+   * themselves was matched to their own entry by the verifier.
+   *
+   * @param checked - the verified assertion
+   * @returns true when it names nobody here
+   */
+  assertsOutsider(checked: Json): boolean {
+    const { log, namesOutsider } = this.deps;
+    log.debug("Entering OAuth2Server.assertsOutsider().");
+    const outsider = checked.issuerKind !== 'person' &&
+      namesOutsider(checked.subject);
+    log.debug("Leaving OAuth2Server.assertsOutsider(). " + outsider);
+    return outsider;
   }
 
   // ---------------------------------------------------------------------------
@@ -19036,6 +19059,15 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.tokenGrant().");
         return self.oauthError(res, 400, checked.error, checked.description);
       }
+      // AN OUTSIDER'S NAME, before anything is recorded about the person
+      // here whose name is the part before its '@'.
+      if (self.assertsOutsider(checked)) {
+        errorCodes.mark(res, 'STS-OAUTH-0510');
+        log.debug("Leaving OAuth2Server.tokenGrant(). An outsider.");
+        return self.oauthError(res, 400, 'invalid_grant', 'There is no ' +
+          'directory entry for the assertion\'s subject: its name has a ' +
+          'domain that is not this realm\'s.');
+      }
       // The subject is a PERSON, named by somebody this service trusts, and
       // need not be anybody it has heard of before — recording the
       // authentication creates their entry exactly as typing the name at the
@@ -19224,6 +19256,15 @@ class OAuth2Server {
           String(checked.error || 'invalid_grant'));
         log.debug("Leaving OAuth2Server.tokenGrant().");
         return self.oauthError(res, 400, checked.error, checked.description);
+      }
+      // AN OUTSIDER'S NAME, before anything is recorded about the person
+      // here whose name is the part before its '@'.
+      if (self.assertsOutsider(checked)) {
+        errorCodes.mark(res, 'STS-OAUTH-0510');
+        log.debug("Leaving OAuth2Server.tokenGrant(). An outsider.");
+        return self.oauthError(res, 400, 'invalid_grant', 'There is no ' +
+          'directory entry for the assertion\'s subject: its name has a ' +
+          'domain that is not this realm\'s.');
       }
       // The subject is a PERSON, named by somebody this service trusts, and
       // need not be anybody it has heard of — exactly as for the JWT profile.

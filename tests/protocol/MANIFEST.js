@@ -3250,6 +3250,15 @@ const JOBS = [
   // Who an RPT is issued to and what it is upgraded from. Its own realm.
   { file: 'sts_uma_party.js', browser: false, local: true,
     optIn: '444' },
+  // The mail to an owner whose approval a request waits for, from the
+  // `capture` transport's outbox. Its own realm.
+  { file: 'sts_uma_owner_mail.js', browser: false, local: true,
+    optIn: '444' },
+  // Whom a declared issuer's `<name>@partner.example` names: nobody, at both
+  // assertion grants, the token exchange and a UMA claim_token. Its own
+  // product realm.
+  { file: 'sts_assertion_outside_names.js', browser: false, local: true,
+    optIn: '444' },
   { file: 'sts_uma_pat_codes.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
