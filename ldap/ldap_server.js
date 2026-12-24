@@ -36275,6 +36275,8 @@ module.exports = {
   // instead of listing everybody (SCIM's `userName eq`).
   directoryIsWindowed: directoryIsWindowed,
   personNames: personNames,
+  // At most so many of them, as `{ names, more }` (AuthZEN's subject search).
+  personNamesUpTo: personNamesUpTo,
   personFoldTaken: personFoldTaken,
   unactivatedRegistrationCount: unactivatedRegistrationCount,
   personDns: personDns,
