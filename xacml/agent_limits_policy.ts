@@ -6,7 +6,7 @@
 // File: agent_limits_policy.ts
 //
 // ---------------------------------------------------------------------------
-// AN AGENT DOES NOT CHANGE WHAT LIMITS AGENTS, AS A POLICY (#3028, rcbj
+// AN AGENT DOES NOT CHANGE WHAT LIMITS AGENTS, AS A POLICY (#3028,
 // 2026-12-23).
 //
 // What limits an agent is settings, policies, roles and the revocations
