@@ -706,6 +706,12 @@ export = {
     helpers.log.debug("Leaving ROUTES().");
     return routes;
   },
+  actingIn: function (session: Json): Json {
+    helpers.log.debug("Entering actingIn().");
+    const out = slot.get().actingIn(session);
+    helpers.log.debug("Leaving actingIn().");
+    return out;
+  },
   registerRoutes: function (app: Json): void {
     helpers.log.debug("Entering registerRoutes().");
     slot.get().registerRoutes(app);
