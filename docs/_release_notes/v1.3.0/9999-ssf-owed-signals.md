@@ -2,7 +2,7 @@
 title: "A received signal is answered even when it cannot be decided at once"
 kind: security
 issue: 9999
-backport: "1.2.x"
+backport: "1.2.x, 1.1.x"
 ---
 When a CAEP or RISC event arrives, from a federation partner or at this
 service's own applications, and the `signal-response` policy cannot be asked

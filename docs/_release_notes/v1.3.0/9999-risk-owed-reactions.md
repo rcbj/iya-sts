@@ -2,7 +2,7 @@
 title: "A change of risk is answered even when it cannot be decided at once"
 kind: security
 issue: 9999
-backport: "1.2.x"
+backport: "1.2.x, 1.1.x"
 ---
 When a person's risk level changes and the `risk-response` policy or
 conditional access cannot be asked, or cannot say, the change stays owed its
