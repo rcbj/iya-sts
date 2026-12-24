@@ -37,7 +37,7 @@ below.
 ## 1. A post-quantum YubiKey registered, and the passkey labelled
 
 * **Maturity phase:** Phase 1, PQ awareness.
-* **Video:** {% include video-link.html file="01-register-pqc-yubikey.mp4" %} (1 min 25 s)
+* **Video:** [01-register-pqc-yubikey.mp4](videos/01-register-pqc-yubikey.mp4) (1 min 25 s)
 
   {% include video.html file="01-register-pqc-yubikey.mp4" length="1 min 25 s" %}
 
@@ -90,7 +90,7 @@ below.
 ## 2. An administrator changes the algorithm order
 
 * **Maturity phase:** Phase 2, PQ governance.
-* **Video:** {% include video-link.html file="02-algorithm-ordering.mp4" %} (1 min 30 s)
+* **Video:** [02-algorithm-ordering.mp4](videos/02-algorithm-ordering.mp4) (1 min 30 s)
 
   {% include video.html file="02-algorithm-ordering.mp4" length="1 min 30 s" %}
 
@@ -136,7 +136,7 @@ below.
 ## 3. Reporting: the classical and ML-DSA passkey inventory, and its use
 
 * **Maturity phase:** Phase 1, PQ awareness, and Phase 3, PQ migration.
-* **Video:** {% include video-link.html file="03-passkey-reporting.mp4" %} (1 min 30 s)
+* **Video:** [03-passkey-reporting.mp4](videos/03-passkey-reporting.mp4) (1 min 30 s)
 
   {% include video.html file="03-passkey-reporting.mp4" length="1 min 30 s" %}
 
@@ -186,7 +186,7 @@ below.
 ## 4. Two passkeys on one YubiKey: ML-DSA beside an existing ES256
 
 * **Maturity phase:** Phase 3, PQ migration.
-* **Video:** {% include video-link.html file="04-dual-registration.mp4" %} (1 min 19 s)
+* **Video:** [04-dual-registration.mp4](videos/04-dual-registration.mp4) (1 min 19 s)
 
   {% include video.html file="04-dual-registration.mp4" length="1 min 19 s" %}
 
@@ -231,7 +231,7 @@ below.
 ## 5. After sign-in, the person is asked for an ML-DSA passkey
 
 * **Maturity phase:** Phase 3, PQ migration, and Phase 4, PQ enforcement.
-* **Video:** {% include video-link.html file="05-post-login-upgrade.mp4" %} (1 min 23 s)
+* **Video:** [05-post-login-upgrade.mp4](videos/05-post-login-upgrade.mp4) (1 min 23 s)
 
   {% include video.html file="05-post-login-upgrade.mp4" length="1 min 23 s" %}
 
@@ -275,7 +275,7 @@ below.
 ## 6. Enforcement: a classical passkey refused where ML-DSA is required
 
 * **Maturity phase:** Phase 4, PQ enforcement.
-* **Video:** {% include video-link.html file="06-enforcement.mp4" %} (1 min 42 s)
+* **Video:** [06-enforcement.mp4](videos/06-enforcement.mp4) (1 min 42 s)
 
   {% include video.html file="06-enforcement.mp4" length="1 min 42 s" %}
 

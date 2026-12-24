@@ -60,18 +60,20 @@ The application is the one in the [classical videos](verifiable-credential-video
 
 ## 1. Issuance over OpenID4VCI
 
-* **Video:** {% include video-link.html file="vc-pqc-issuance-openid4vci.mp4" %} (9 min 23 s)
+* **Video:** [Post-quantum verifiable credentials 1 of 2: issuance over OpenID4VCI](https://www.youtube.com/watch?v=CXryjbj0SLA) (9 min 23 s)
 
   {% include video.html file="vc-pqc-issuance-openid4vci.mp4" length="9 min 23 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=CXryjbj0SLA)
 
 * **The use case** is OpenID4VCI 1.0 Appendix H.6, wallet-initiated, through every optional step the wallet supports: both metadata signatures validated, the issuer's `did:web` and its linkage, `authorization_details`, DPoP, a batch of two proofs with a nonce, an encrypted request and response, notification, *Verify Issuer Key*, and a refreshed credential on a new holder key.
 * **Before issuance starts**, the wallet's step 2 chooses ML-DSA-65 for its DPoP key and its holder key, ML-KEM-768 for the request and X-Wing for the response.
 
 ## 2. Presentation over OpenID4VP
 
-* **Video:** {% include video-link.html file="vc-pqc-presentation-openid4vp.mp4" %} (4 min 16 s)
+* **Video:** [Post-quantum verifiable credentials 2 of 2: presentation over OpenID4VP](https://www.youtube.com/watch?v=5WqY9A2Y31s) (4 min 16 s)
 
   {% include video.html file="vc-pqc-presentation-openid4vp.mp4" length="4 min 16 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=5WqY9A2Y31s)
 
 * **The verifier** is iya-sts's own, started from the console's *Verifier request* page, by reference and with response mode `direct_post.jwt`.
 * **The wallet checks the request's signature** against the verifier's published keys: it is given the realm's JWKS URL, `/oauth2/jwks`, and the request's ML-DSA-65 signature is *VALID*. Without a JWKS URL the wallet says the signature was not checked, rather than that it was.

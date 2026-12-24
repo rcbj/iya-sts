@@ -16,9 +16,10 @@
 // The uploader that puts each video on the channel keeps a manifest, a JSON
 // object keyed by each file's SHA-256, whose values are
 // `{ "id", "file", "title" }`. The site reads the YouTube ids from
-// docs/_data/videos.yml (`_includes/video.html` and `video-link.html`), so
-// when more uploads have finished, updating the site is this one command
-// and a commit. The uploads arrive over days (a quota of a few a day), and
+// docs/_data/videos.yml (`_includes/video.html`, and tests/docs_videos.js
+// for the ids the pages' links write inline), so when more uploads have
+// finished, updating the data file is this one command and a commit; a
+// page link whose inline id then disagrees is named by that test. The uploads arrive over days (a quota of a few a day), and
 // a video with no id yet is drawn from its MP4 as before.
 //
 // WHAT IT KEEPS AND WHAT IT REFUSES:
@@ -65,25 +66,29 @@ function entries(manifest) {
   }
   /** @type {Record<string, { file: string, id: string, title: string }>} */
   const byFile = {};
-  Object.keys(manifest).forEach(function (sha) {
+  // A loop rather than forEach, so each refusal leaves entries() itself.
+  for (const sha of Object.keys(manifest)) {
     const row = manifest[sha] || {};
     const file = path.basename(String(row.file || ''));
     const id = String(row.id || '');
     const title = String(row.title || '');
     if (!FILE_PATTERN.test(file)) {
+      log.debug("Leaving entries().");
       throw new Error('row ' + sha + ': not a plain .mp4 name: ' +
                       JSON.stringify(row.file));
     }
     if (!ID_PATTERN.test(id)) {
+      log.debug("Leaving entries().");
       throw new Error('row ' + sha + ' (' + file + '): not a YouTube id: ' +
                       JSON.stringify(row.id));
     }
     if (byFile[file] && byFile[file].id !== id) {
+      log.debug("Leaving entries().");
       throw new Error(file + ' has two ids, ' + byFile[file].id + ' and ' +
                       id + ': keep one in the manifest');
     }
     byFile[file] = { file: file, id: id, title: title };
-  });
+  }
   const rows = Object.keys(byFile).sort().map(function (file) {
     return byFile[file];
   });

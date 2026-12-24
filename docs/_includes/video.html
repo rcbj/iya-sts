@@ -4,7 +4,7 @@
 
   In a page, in Liquid braces:
 
-    include video.html file="scim-servers-and-clients.mp4" length="9 min 31 s"
+    include video.html file="scim-servers-and-clients.mp4" length="3 min 52 s"
 
   `file` is the video's file name, the key of _data/videos.yml; `length`,
   optional, is the length the page states, added to the player's title for
@@ -18,7 +18,11 @@
   allows no other video without an id.
 
   The output is ONE line: the include sits inside a markdown list item on
-  most pages, indented, and a line break would end the item.
+  most pages, indented, and a line break would end the item. The line
+  after it is a plain markdown "Watch on YouTube" link with the id written
+  in it, so the video can be reached in GitHub's own view of the page,
+  which renders no Liquid (tests/docs_videos.js holds the id to the data
+  file).
 {%- endcomment -%}
 {%- assign video = site.data.videos[include.file] -%}
 {%- if video and video.id -%}

@@ -52,7 +52,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 1: Authorization code with PKCE {#video-1}
 
-* **Video:** {% include video-link.html file="01-oidc-code-pkce.mp4" %}
+* **Video:** [OIDC and SAML demo 1 of 10: authorization code with PKCE](https://www.youtube.com/watch?v=BVeKzj_QgxE)
 * **Configuration:** [Configuration behind video 1](oidc-saml-flow-demos.md#1-authorization-code-with-pkce), on the videos page.
 * **Narration:** 13 shots.
 
@@ -74,7 +74,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 2: Implicit flow, ID token only {#video-2}
 
-* **Video:** {% include video-link.html file="02-oidc-implicit-id-token.mp4" %}
+* **Video:** [OIDC and SAML demo 2 of 10: implicit flow, ID token only](https://www.youtube.com/watch?v=28Gzmt38qFw)
 * **Configuration:** [Configuration behind video 2](oidc-saml-flow-demos.md#2-implicit-flow-id-token-only), on the videos page.
 * **Narration:** 12 shots.
 
@@ -95,7 +95,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 3: Implicit flow, ID token and access token {#video-3}
 
-* **Video:** {% include video-link.html file="03-oidc-implicit-id-token-token.mp4" %}
+* **Video:** [OIDC and SAML demo 3 of 10: implicit flow, ID token and access token](https://www.youtube.com/watch?v=tZonecEoqzE)
 * **Configuration:** [Configuration behind video 3](oidc-saml-flow-demos.md#3-implicit-flow-id-token-and-access-token), on the videos page.
 * **Narration:** 14 shots.
 
@@ -118,7 +118,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 4: Hybrid flow, code and ID token {#video-4}
 
-* **Video:** {% include video-link.html file="04-oidc-hybrid-code-id-token.mp4" %}
+* **Video:** [OIDC and SAML demo 4 of 10: hybrid flow, code and ID token](https://www.youtube.com/watch?v=vIUvJgdEhaU)
 * **Configuration:** [Configuration behind video 4](oidc-saml-flow-demos.md#4-hybrid-flow-code-and-id-token), on the videos page.
 * **Narration:** 13 shots.
 
@@ -140,7 +140,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 5: Hybrid flow, code and access token {#video-5}
 
-* **Video:** {% include video-link.html file="05-oidc-hybrid-code-token.mp4" %}
+* **Video:** [OIDC and SAML demo 5 of 10: hybrid flow, code and access token](https://www.youtube.com/watch?v=8sSORMTcTMM)
 * **Configuration:** [Configuration behind video 5](oidc-saml-flow-demos.md#5-hybrid-flow-code-and-access-token), on the videos page.
 * **Narration:** 15 shots.
 
@@ -164,7 +164,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 6: Hybrid flow, code, ID token and access token {#video-6}
 
-* **Video:** {% include video-link.html file="06-oidc-hybrid-code-id-token-token.mp4" %}
+* **Video:** [OIDC and SAML demo 6 of 10: hybrid flow, code, ID token and access token](https://www.youtube.com/watch?v=gyWPZ8u9omo)
 * **Configuration:** [Configuration behind video 6](oidc-saml-flow-demos.md#6-hybrid-flow-code-id-token-and-access-token), on the videos page.
 * **Narration:** 15 shots.
 
@@ -188,7 +188,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 7: Device authorization {#video-7}
 
-* **Video:** {% include video-link.html file="07-oidc-device.mp4" %}
+* **Video:** [OIDC and SAML demo 7 of 10: device authorization](https://www.youtube.com/watch?v=JDm_e4K196w)
 * **Configuration:** [Configuration behind video 7](oidc-saml-flow-demos.md#7-device-authorization), on the videos page.
 * **Narration:** 14 shots.
 
@@ -211,7 +211,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 8: SAML 2.0, HTTP-Redirect to HTTP-POST {#video-8}
 
-* **Video:** {% include video-link.html file="08-saml2-redirect-post.mp4" %}
+* **Video:** [OIDC and SAML demo 8 of 10: SAML 2.0, HTTP-Redirect to HTTP-POST](https://www.youtube.com/watch?v=1daxaaNW674)
 * **Configuration:** [Configuration behind video 8](oidc-saml-flow-demos.md#8-saml-20-http-redirect-to-http-post), on the videos page.
 * **Narration:** 12 shots.
 
@@ -232,7 +232,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 9: SAML 2.0, HTTP-POST to HTTP-POST {#video-9}
 
-* **Video:** {% include video-link.html file="09-saml2-post-post.mp4" %}
+* **Video:** [OIDC and SAML demo 9 of 10: SAML 2.0, HTTP-POST to HTTP-POST](https://www.youtube.com/watch?v=aRuPjNjzZtI)
 * **Configuration:** [Configuration behind video 9](oidc-saml-flow-demos.md#9-saml-20-http-post-to-http-post), on the videos page.
 * **Narration:** 12 shots.
 
@@ -253,7 +253,7 @@ The videos are H.264. The AVC patent pool has charged no royalty for internet vi
 
 ## Video 10: SAML 1.1, Browser/POST profile {#video-10}
 
-* **Video:** {% include video-link.html file="10-saml11-browser-post.mp4" %}
+* **Video:** [OIDC and SAML demo 10 of 10: SAML 1.1 Browser/POST profile](https://www.youtube.com/watch?v=AERc2qXNcHg)
 * **Configuration:** [Configuration behind video 10](oidc-saml-flow-demos.md#10-saml-11-browserpost-profile), on the videos page.
 * **Narration:** 10 shots.
 

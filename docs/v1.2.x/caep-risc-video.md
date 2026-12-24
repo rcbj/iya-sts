@@ -22,9 +22,10 @@ What the video shows:
 
 ## The video
 
-* **Video:** {% include video-link.html file="caep-and-risc-signals.mp4" %} (9 min 20 s)
+* **Video:** [CAEP and RISC: the Shared Signals Iya-STS sends](https://www.youtube.com/watch?v=kHmhhIeleWc) (9 min 20 s)
 
   {% include video.html file="caep-and-risc-signals.mp4" length="9 min 20 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=kHmhhIeleWc)
 
 ## The setup
 

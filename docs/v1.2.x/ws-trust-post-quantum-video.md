@@ -21,9 +21,10 @@ The SOAP Body and headers are signed and encrypted in both directions, and the r
 
 ## The video
 
-* **Video:** {% include video-link.html file="wstrust-post-quantum.mp4" %} (12 min 47 s)
+* **Video:** [WS-Trust, post-quantum on every leg, with idptools.com](https://www.youtube.com/watch?v=0thFnrT-FXo) (12 min 47 s)
 
   {% include video.html file="wstrust-post-quantum.mp4" length="12 min 47 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=0thFnrT-FXo)
 
 ## The setup
 

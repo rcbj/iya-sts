@@ -27,9 +27,10 @@ What the video shows:
 
 ## The video
 
-* **Video:** {% include video-link.html file="https-listeners-tls.mp4" %} (6 min 33 s)
+* **Video:** [Post-quantum TLS on the Iya-STS HTTPS listeners](https://www.youtube.com/watch?v=kZjRQ_pdBC8) (6 min 33 s)
 
   {% include video.html file="https-listeners-tls.mp4" length="6 min 33 s" %}
+  [Watch on YouTube](https://www.youtube.com/watch?v=kZjRQ_pdBC8)
 
 ## The setup
 

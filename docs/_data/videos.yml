@@ -5,8 +5,8 @@
 # 2026-12-21). Each key is a video's file name, the name it has under
 # a version's videos/ folder (v1.3.x/ and v1.2.x/), and its value the
 # video's YouTube `id` and `title`. _includes/video.html draws the player
-# from it, and _includes/video-link.html the link, for every page of every
-# version. A video with no entry is drawn from its MP4: the six YubiKey
+# from it, for every page of every version; a page's links write the id
+# inline, and tests/docs_videos.js holds them to this file. A video with no entry is drawn from its MP4: the six YubiKey
 # videos, which rcbj decided are not uploaded, and nothing else
 # (tests/docs_videos.js).
 #

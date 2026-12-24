@@ -11,18 +11,28 @@
 //
 // The pages of the two live versions (docs/v1.3.x/, the latest, and
 // docs/v1.2.x/, the 1.2.x line, which is kept the same on its branch) play
-// a video through `_includes/video.html` and link to it through
-// `_includes/video-link.html`, both keyed by the video's file name in
+// a video through `_includes/video.html`, keyed by the video's file name in
 // `_data/videos.yml`, which `tests/tools/video-ids.js` writes from the
-// uploader's manifest. Held here, in each folder:
+// uploader's manifest. A LINK to a video is plain markdown with the id
+// written in it, because GitHub's own view of a page renders no Liquid and
+// a link an include drew would be raw text there. Held here, in each
+// folder:
 //
-//   * no page carries a <video> tag, a YouTube <iframe> or a link into
-//     `videos/` of its own, so every player changes in one place — except
-//     the pages OWN_PLAYER names;
+//   * no page carries a <video> tag or a YouTube <iframe> of its own, so
+//     every player changes in one place — except the pages OWN_PLAYER
+//     names, which play only their own MP4;
 //   * every include names a video that has a YouTube id, or is one of the
 //     six YubiKey videos (MP4_ONLY) and its MP4 is in the folder's videos/,
 //     and the player states a length in the pages' form. Anything else
 //     without an id fails, naming the include;
+//   * the line after a YouTube player is `[Watch on YouTube](...)` with
+//     THAT video's id; every other YouTube link has an id the data file
+//     holds and the video's title as its text, so an inline id cannot drift
+//     from the data file unnoticed;
+//   * a page names a file under videos/ only as `[x.mp4](videos/x.mp4)` for
+//     a YubiKey video whose MP4 is there (or as its OWN_PLAYER file): a
+//     `./videos/`, an `<a href=`, a `src=` or an absolute `/iya-sts/vN/`
+//     address fails;
 //   * every MP4 in a folder's videos/ is played by a page of that folder,
 //     and once MP4S_REMOVED is true, none has a YouTube id;
 //   * every entry of the data file is a video a page uses, with an id in
@@ -79,6 +89,14 @@ const OWN_PLAYER = {
 const MP4S_REMOVED = false;
 
 const INCLUDE = /\{%-?\s*include\s+(video(?:-link)?\.html)\s+([^%]*?)\s*-?%\}/g;
+const WATCH = 'https://www.youtube.com/watch?v=';
+// A markdown link to a video on YouTube; any other mention of a watch
+// address (a bare URL, an <a href>, youtu.be) is counted against it.
+const YOUTUBE_LINK =
+  /\[([^\]]+)\]\(https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})\)/g;
+const YOUTUBE_ANY = /youtube\.com\/watch|youtu\.be\//g;
+// Every mention of a file under a videos/ folder, in any form.
+const MP4_ANY = /videos\/[^\s"'()<>\]]*/g;
 const ARGUMENT = /(\w+)="([^"]*)"/g;
 const LENGTH = /^\d+ min \d\d? s$/;
 
@@ -122,10 +140,82 @@ function includesOf(file) {
       args[a[1]] = a[2];
     }
     found.push({ include: m[1], file: args.file, length: args.length,
-                 where: path.relative(ROOT, file) });
+                 text: m[0], where: path.relative(ROOT, file) });
   }
   log.debug("Leaving includesOf().");
   return found;
+}
+
+/** A link's text for a video: its YouTube title, without the channel. */
+function linkText(title) {
+  log.debug("Entering linkText().");
+  const text = String(title || '').replace(/ \| iya-sts$/, '')
+    .replace(/iya-sts/g, 'Iya-STS');
+  log.debug("Leaving linkText().");
+  return text;
+}
+
+/** The file of every id the data file holds, by id. */
+function filesById(data) {
+  log.debug("Entering filesById().");
+  /** @type {Record<string, string>} */
+  const byId = {};
+  Object.keys(data).forEach(function (name) {
+    if (data[name] && data[name].id) {
+      byId[data[name].id] = name;
+    }
+  });
+  log.debug("Leaving filesById().");
+  return byId;
+}
+
+/** Every YouTube link and videos/ mention on one page, checked. */
+function checkLinks(t, data, rel, text, videos, own, used, played) {
+  log.debug("Entering checkLinks().");
+  const byId = filesById(data);
+  let links = 0;
+  let m;
+  YOUTUBE_LINK.lastIndex = 0;
+  while ((m = YOUTUBE_LINK.exec(text)) !== null) {
+    links += 1;
+    const name = byId[m[2]];
+    t.check(!!name, rel + ': the link to ' + WATCH + m[2] + ' has an id ' +
+            'docs/_data/videos.yml holds');
+    if (name) {
+      used[name] = true;
+      t.check(m[1] === 'Watch on YouTube' ||
+              m[1] === linkText(data[name].title),
+              rel + ': the link to ' + name + ' says "Watch on YouTube" or ' +
+              'its title, ' + JSON.stringify(linkText(data[name].title)));
+    }
+  }
+  t.check((text.match(YOUTUBE_ANY) || []).length === links,
+          rel + ' names a video on YouTube only as a markdown link to ' +
+          WATCH + '<id>');
+  Array.from(text.matchAll(MP4_ANY)).forEach(function (found) {
+    const ref = found[0];
+    const name = ref.slice('videos/'.length);
+    const at = found.index || 0;
+    const before = text.slice(Math.max(0, at - 16), at);
+    const asLink = before.endsWith('](') &&
+      text.indexOf('[' + name + '](' + ref + ')') >= 0;
+    const asOwn = own === name && (asLink || before.endsWith('src="'));
+    const allowed = (MP4_ONLY.indexOf(name) >= 0 && asLink) || asOwn;
+    t.check(allowed && fs.existsSync(path.join(videos, name)),
+            rel + ': ' + JSON.stringify(before.slice(-8) + ref) + ' is ' +
+            '[x.mp4](videos/x.mp4) for a YubiKey video' +
+            (own ? ' (or this page\'s own ' + own + ')' : '') +
+            ', and the file is there');
+    if (allowed) {
+      used[name] = true;
+      played[name] = true;
+    }
+  });
+  t.check(!/(\.\/|\/iya-sts\/v[^/\s]*\/)videos\//.test(text) &&
+          !/<a\s[^>]*href="[^"]*videos\//i.test(text),
+          rel + ' has no ./videos/, absolute /iya-sts/vN/videos/ or ' +
+          '<a href> link to an MP4');
+  log.debug("Leaving checkLinks().");
 }
 
 function checkPages(t, data, folder, used) {
@@ -138,28 +228,24 @@ function checkPages(t, data, folder, used) {
   pages(docs).forEach(function (file) {
     const rel = path.relative(ROOT, file);
     const text = fs.readFileSync(file, 'utf8');
+    const lines = text.split('\n');
     const own = OWN_PLAYER[path.relative(docs, file)];
-    if (own) {
-      const named = (text.match(/videos\/[a-z0-9-]+\.mp4/g) || [])
-        .filter(function (ref, at, all) {
-          return all.indexOf(ref) === at;
-        });
-      t.check(named.length === 1 && named[0] === 'videos/' + own &&
-              fs.existsSync(path.join(videos, own)),
-              rel + ' plays only videos/' + own + ', which is there');
-      played[own] = true;
-      return;
-    }
-    t.check(!/<video[\s>]/i.test(text),
-            rel + ' carries no <video> tag of its own (use video.html)');
+    const tags = text.match(/<video[\s>][^>]*>/gi) || [];
+    t.check(own ? tags.every(function (tag) {
+      return tag.indexOf(' src="videos/' + own + '"') >= 0;
+    }) : tags.length === 0,
+            rel + ' carries no <video> tag of its own (use video.html)' +
+            (own ? ', except for its own videos/' + own : ''));
     // An <iframe> in prose (front-channel logout's) is an example; a
     // YouTube one is a player.
     t.check(!/<iframe[^>]*youtube/i.test(text),
             rel + ' carries no YouTube <iframe> of its own (use video.html)');
-    t.check(!/\]\(videos\/|src="videos\//.test(text),
-            rel + ' links into videos/ only through the includes');
+    checkLinks(t, data, rel, text, videos, own, used, played);
     includesOf(file).forEach(function (one) {
       const name = one.file || '';
+      t.check(one.include === 'video.html', one.where + ': ' + one.include +
+              ' is not used: a link is plain markdown, which GitHub\'s ' +
+              'view of the page renders');
       const hasId = !!(data[name] && data[name].id);
       const hasMp4 = MP4_ONLY.indexOf(name) >= 0 &&
         fs.existsSync(path.join(videos, name));
@@ -173,6 +259,17 @@ function checkPages(t, data, folder, used) {
         players += 1;
         t.check(LENGTH.test(one.length || ''), one.where + ': the player ' +
                 'for ' + name + ' states its length ("N min M s")');
+        if (hasId) {
+          const at = lines.findIndex(function (line) {
+            return line.indexOf(one.text) >= 0;
+          });
+          const next = at >= 0 && at + 1 < lines.length ?
+            lines[at + 1].trim() : '';
+          t.check(next === '[Watch on YouTube](' + WATCH + data[name].id +
+                  ')', one.where + ': the line after the player for ' +
+                  name + ' is [Watch on YouTube](' + WATCH + data[name].id +
+                  ')');
+        }
       }
     });
   });
@@ -307,12 +404,6 @@ function checkIncludes(t) {
   t.check(body.indexOf('<video controls preload="metadata" width="100%" ' +
                        'src="videos/{{ include.file }}"></video>') >= 0,
           'a video with no id (a YubiKey one) is drawn from its MP4');
-  const link = fs.readFileSync(path.join(INCLUDES, 'video-link.html'),
-                               'utf8');
-  t.check(link.indexOf('(https://www.youtube.com/watch?v={{') >= 0,
-          'the link goes to the video on YouTube');
-  t.check(link.indexOf('(videos/{{ include.file }})') >= 0,
-          'a video with no id (a YubiKey one) is linked to its MP4');
   const scss = fs.readFileSync(path.join(ROOT, 'docs', 'assets',
                                          'main.scss'), 'utf8');
   t.check(scss.indexOf('.video-embed {') >= 0 &&
