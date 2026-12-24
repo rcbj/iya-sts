@@ -156,22 +156,35 @@ function main() {
     };
     const uuid = w.load('common/crypto').randomUuid;
     let said = null;
+    const place = async function (ref, outside) {
+      const to = uuid();
+      const from = naming(ref);
+      from.attributes.cn = [to];
+      Object.keys(from.attributes).forEach(function (name) {
+        if (String([].concat(from.attributes[name])[0]) === id) {
+          from.attributes[name] = [to];
+        }
+      });
+      const dn = from.dn.split(id).join(to);
+      said = await socket('add', outside ? 'cn=' + to + ',' + outside : dn,
+        { attributes: sent(from.attributes) });
+      if (outside) {
+        said = [said, await socket('modifyDN', 'cn=' + to + ',' + outside,
+          { newRdn: 'cn=' + to, newSuperior: dn.replace(/^[^,]+,/, '') })];
+      }
+      return !!entry(to);
+    };
     const doors = {
       'the register': async function (ref) {
         return bind(agent('door'), ref).ok === true;
       },
       'an LDAP add': async function (ref) {
-        const to = uuid();
-        const from = naming(ref);
-        from.attributes.cn = [to];
-        Object.keys(from.attributes).forEach(function (name) {
-          if (String([].concat(from.attributes[name])[0]) === id) {
-            from.attributes[name] = [to];
-          }
-        });
-        await socket('add', from.dn.split(id).join(to),
-          { attributes: sent(from.attributes) });
-        return !!entry(to);
+        return place(ref, '');
+      },
+      // The entry is written beside the agents and moved among them.
+      'an LDAP rename': async function (ref) {
+        return place(ref, credentials.agentStore('readAgentEntry', [id])
+          .dn.replace(/^[^,]+,[^,]+,/, ''));
       },
       'an LDAP modify': async function (ref) {
         const to = agent('modified');
