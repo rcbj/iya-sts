@@ -3124,8 +3124,8 @@
     "text": "存取權杖格式"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "新的存取權杖是 RFC 9068 JWT（jwt，預設）還是 256 位元不透明控制代碼（opaque）。不透明權杖的宣告留在此領域；重新整理權杖仍是巢狀 JWT，ID 權杖仍是 JWT。已經簽發的權杖保持其簽發時的形態。"
+    "en": "c796970a7063485b",
+    "text": "新的存取權杖是 RFC 9068 JWT（jwt，預設）還是 256 位元不透明控制代碼（opaque）。不透明權杖的宣告留在此領域；重新整理權杖仍是巢狀 JWT，ID 權杖仍是 JWT。已經簽發的權杖保持其簽發時的形態。應用程式的 oauthAccessTokenFormat 優先於此項：先看資源伺服器的，再看用戶端的。"
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3660,8 +3660,8 @@
     "text": "記住的不透明存取權杖（每個領域）"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "此領域記住多少個不透明存取權杖。存滿時先丟掉過期的列，再拒絕繼續簽發（STS-OAUTH-0979），而不是逐出一個仍有效的權杖。當 oauth2.accessTokenFormat 為 opaque 時適用。"
+    "en": "9ed8f5e7da6e0500",
+    "text": "此領域記住多少個不透明存取權杖。存滿時先丟掉過期的列，再拒絕繼續簽發（STS-OAUTH-0979），而不是逐出一個仍有效的權杖。當 oauth2.accessTokenFormat 或某個應用程式的 oauthAccessTokenFormat 為 opaque 時適用。"
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",

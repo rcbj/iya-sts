@@ -3124,8 +3124,8 @@
     "text": "Format des Access-Tokens"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "Ob ein neues Access-Token ein JWT nach RFC 9068 ist (jwt, der Standard) oder ein undurchsichtiges Handle von 256 Bit (opaque). Die Claims eines undurchsichtigen Tokens bleiben in diesem Vertrauensbereich; Refresh-Tokens bleiben verschachtelte JWTs und ID-Tokens bleiben JWTs. Ein bereits ausgestelltes Token behält die Form, in der es geprägt wurde."
+    "en": "c796970a7063485b",
+    "text": "Ob ein neues Access-Token ein JWT nach RFC 9068 ist (jwt, der Standard) oder ein undurchsichtiges Handle von 256 Bit (opaque). Die Claims eines undurchsichtigen Tokens bleiben in diesem Vertrauensbereich; Refresh-Tokens bleiben verschachtelte JWTs und ID-Tokens bleiben JWTs. Ein bereits ausgestelltes Token behält die Form, in der es geprägt wurde. Vorher entscheidet oauthAccessTokenFormat einer Anwendung: zuerst das des Ressourcenservers, dann das des Clients."
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3660,8 +3660,8 @@
     "text": "Gemerkte opake Zugriffstoken (pro Vertrauensbereich)"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "Wie viele opake Zugriffstoken sich dieser Vertrauensbereich merkt. Wenn er voll ist, werden abgelaufene Zeilen verworfen und eine weitere Ausstellung wird abgelehnt (STS-OAUTH-0979), statt ein gültiges Token zu verdrängen. Gilt, wenn oauth2.accessTokenFormat opaque ist."
+    "en": "9ed8f5e7da6e0500",
+    "text": "Wie viele opake Zugriffstoken sich dieser Vertrauensbereich merkt. Wenn er voll ist, werden abgelaufene Zeilen verworfen und eine weitere Ausstellung wird abgelehnt (STS-OAUTH-0979), statt ein gültiges Token zu verdrängen. Gilt, wenn oauth2.accessTokenFormat oder oauthAccessTokenFormat einer Anwendung opaque ist."
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
