@@ -23,7 +23,7 @@ use super::secrets::detail;
 use super::Account;
 use crate::admin_api::{PendingName, PersonWriter, NOT_A_LINK};
 use crate::family_delegation::delegates::Delegates;
-use crate::family_federation::people::Alone;
+use crate::family_federation::people;
 
 /// `pseudonym_rules`' `CAP`.
 const PSEUDONYMS: usize = 8;
@@ -325,7 +325,7 @@ impl Account {
         let _turn = sts_core::unit::inside().then(|| door.turn());
         let fold = link.address.trim().to_lowercase();
         let alone =
-            Alone::alone(&self.shared, &Handle::current(), USERNAME, &fold);
+            people::alone(&self.shared, &Handle::current(), USERNAME, &fold);
         let _alone = match alone {
             Ok(alone) => alone,
             Err(why) => {
