@@ -2107,11 +2107,11 @@ class Logout {
               'sign-in refuses such a service ticket too. AT ANY OTHER ' +
               'SERVICE IT DOES NOT REACH A SERVICE TICKET ALREADY IN A ' +
               'CACHE: accepting one never contacts this KDC, which is a ' +
-              'fact about Kerberos rather than a gap here. A fresh AS-REQ succeeds, because signing ' +
-              'out is not being locked out — and its ticket is accepted ' +
-              'while every ticket from before the sign-out, renewed or ' +
-              'not, stays refused until the latest one could still be ' +
-              'valid.',
+              'fact about Kerberos rather than a gap here. A fresh AS-REQ ' +
+              'succeeds, because signing out is not being locked out — and ' +
+              'its ticket is accepted while every ticket from before the ' +
+              'sign-out, renewed or not, stays refused until the latest ' +
+              'one could still be valid.',
         collect: (ctx) => {
           log.debug("Entering krb5.collect().");
           if (!ctx.key) {
@@ -2511,7 +2511,8 @@ class Logout {
   // rows can therefore share one. That is Kerberos rather than an
   // approximation: this KDC can stamp a sign-out instant on a principal and
   // nothing finer exists, so ending "this TGT" refuses every TGT that principal
-  // authenticated before now and reaches no service ticket already in a cache but at this service's own door.
+  // authenticated before now and reaches no service ticket already in a cache
+  // but at this service's own door.
   // `why` says so on every one of those rows, because a button that quietly did
   // more than it said would be worse than no button.
   // ---------------------------------------------------------------------------
