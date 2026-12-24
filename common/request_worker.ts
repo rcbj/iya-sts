@@ -1070,7 +1070,13 @@ class RequestWorker {
     // any operation can arrive. See CommitAnnouncer.noteOperationFinished().
     this.announcer = announcer;
 
-    const server = http.createServer(function (req, res) {
+    // THE FRONT PROCESS DECIDED WHAT A REQUEST MAY CARRY (#3235): it parsed
+    // the headers against the listener's own bound, or against HTTP/2's, and
+    // adds its own to them. Node's 16 KiB here would answer 431 to a request
+    // the listener accepted.
+    const server = http.createServer({
+      maxHeaderSize: CommonProperties.WORKER_REQUEST_MAX_HEADER_BYTES
+    }, function (req, res) {
       // -------------------------------------------------------------------
       // EVERY DISPATCHED REQUEST'S CLOSE LINGERS (2026-09-27, CI run
       // 36369109378).
@@ -1192,11 +1198,6 @@ class RequestWorker {
     // is kept generous for a caller that does not.
     server.keepAliveTimeout = 65000;
     server.headersTimeout = 70000;
-    // THE FRONT PROCESS DECIDED WHAT A REQUEST MAY CARRY (#3235): it parsed
-    // the headers against the listener's own bound, or against HTTP/2's, and
-    // adds its own to them. Node's 16 KiB here would answer 431 to a request
-    // the listener accepted.
-    server.maxHeaderSize = CommonProperties.WORKER_REQUEST_MAX_HEADER_BYTES;
 
     server.on('request', (req, res) => {
       this.inFlight++;

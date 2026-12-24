@@ -536,6 +536,9 @@ class CellChannel {
           const server = https.createServer(Object.assign(
             self.serverContextOptions(leaf),
             { requestCert: true, rejectUnauthorized: true,
+              // The peer cell's own listener already bounded what the
+              // client sent (#3235), and the relay adds its headers to it.
+              maxHeaderSize: CommonProperties.WORKER_REQUEST_MAX_HEADER_BYTES,
               // A leaf from a replaced branch is minted again here, in the
               // handshake — handshakeContext() argues it.
               SNICallback: function (name: string, done: any) {
@@ -555,10 +558,6 @@ class CellChannel {
             self.handle(app, req, res);
           });
           self.server = server;
-          // The peer cell's own listener already bounded what the client
-          // sent (#3235), and the relay adds its headers to it.
-          server.maxHeaderSize =
-            CommonProperties.WORKER_REQUEST_MAX_HEADER_BYTES;
           // Its TLS session cache (#429), bounded by its own policy.
           require('../tls/tls_server').attachSessionCache(server, 'cell');
           // A change to the listeners' policy re-keys this one too (#423).

@@ -233,15 +233,12 @@ The defaults, from each product's own documentation in December, 2026:
 A limit on **all** headers counts cookies too, and the smallest limit on the
 path is the one that decides.
 
-**This service's own limit is 16 KB for all request headers together.** Past
-it the answer is `431`, logged as `STS-HTTP-0026`. Every access token in the
-table above fits. **A DPoP request signed with ML-DSA-87 in both places does
-not**: this service refuses it at `/oauth2/userinfo` and every other endpoint
-that takes a token.
-
-To accept one, start the container with
-`NODE_OPTIONS=--max-http-header-size=65536` in its environment, which was
-tested with exactly that request. There is no setting for it on the console.
+**This service's own limit is 64 KB for all request headers together.** Past
+it the answer is `431`, logged as `STS-HTTP-0026`. Every row of the table above
+fits, a DPoP request signed with ML-DSA-87 in both places included. Lower it
+with [`http.maxHeaderBytes`](configuration.md), for every listener or for one of
+them. The limit was 16 KB before this setting existed, and refused that
+ML-DSA-87 request.
 
 A cookie is held to about 4 KB by browsers, which no ML-DSA-65 token fits. An
 application should keep tokens on its server and give the browser a session
@@ -287,6 +284,11 @@ cache for a short time. In this order:
    ML-DSA-87. A policy such as CNSA 2.0 may still require ML-DSA-87.
 6. **Watch for `400` and `431` at the proxies**, not only here, as each client
    moves.
+
+**An opaque token does not shrink a DPoP proof.** The proof still carries its
+own key and signature: about 8.3 KB alone in ML-DSA-65, and 11.2 KB in
+ML-DSA-87. With DPoP, raise the limits, or sign the proof in a classical
+algorithm for the time being.
 
 **Limits today.** The format is chosen for a whole realm, and not for one
 client or one resource server. A realm of its own is the way to give one
