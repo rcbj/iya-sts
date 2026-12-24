@@ -472,7 +472,10 @@ operation as it is and every store writes at once, as before.
   revoked is told so by that note (`TokenRegister::is_revoked()` in
   `sts-oauth/src/minted.rs`). The tokens are also looked for again once the
   sign-out is stored, which puts them on the list of the revoked. It is the
-  redemption that may lose, never the sign-out. The note is kept as long as
+  redemption that may lose, never the sign-out: a code the sign-out withdraws
+  is taken out beside its unit (`GrantStores::withdraw()`), because in it the
+  sign-out would be a second spender of the code, and a redemption stored
+  first would undo it. The note is kept as long as
   the longest access token issued in the realm can live. The one token that
   could outlive it is the realm's first of a new, longer length, bought in
   this race on another node while the process that signs out dies. **With

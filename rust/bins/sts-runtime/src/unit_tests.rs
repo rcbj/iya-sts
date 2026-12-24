@@ -290,6 +290,50 @@ async fn a_code_whose_redemption_was_not_stored_is_not_spent() {
     stack.stop().await;
 }
 
+/// A code withdrawn by somebody who signs out while it is redeemed: whoever
+/// is first, the person is signed out. It is the redemption that may lose.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sign_out_is_never_undone_by_a_redemption() {
+    use tokio::sync::Notify;
+    for redeemed_first in [true, false] {
+        let (stack, _) = stack(true).await;
+        a_resource_server(&stack);
+        a_code(&stack, "left");
+        let key = sts_crypto::secrets::credential_digest("left").unwrap();
+        let (gone, go_on) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let (writer, said, wait) = (stack.clone(), gone.clone(), go_on.clone());
+        let routes = axum::Router::new().route(
+            "/leave",
+            axum::routing::get(move || async move {
+                if redeemed_first {
+                    // What the sign-out saw before the code was redeemed.
+                    writer.listener_keys.set("k", json!({ "left": true }));
+                    said.notify_one();
+                    wait.notified().await;
+                }
+                writer.oauth.tokens.grants.withdraw(&key);
+                writer.listener_keys.set("k", json!({ "left": true }));
+                if !redeemed_first {
+                    said.notify_one();
+                    wait.notified().await;
+                }
+                axum::http::StatusCode::OK
+            }),
+        );
+        let ask = Request::get("/leave").body(Body::empty()).unwrap();
+        let leaving = tokio::spawn(stack.guard(routes).oneshot(ask));
+        gone.notified().await;
+        let (status, body) = redeem(&stack, "left").await;
+        go_on.notify_one();
+        let left = leaving.await.unwrap().unwrap();
+        assert_eq!(left.status(), 200, "redeemed first: {redeemed_first}");
+        assert!(stack.listener_keys.get("k").is_some());
+        let bought = if redeemed_first { 200 } else { 400 };
+        assert_eq!(status, bought, "{body}");
+        stack.stop().await;
+    }
+}
+
 /// Presented by many at once it buys tokens once, and the others are told
 /// `invalid_grant`, not to try again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
