@@ -19,6 +19,7 @@ use base64::Engine;
 
 use sts_core::secrets::{kms_parts, kms_text, BoxFuture, Failure, RemoteKek};
 use sts_crypto::secrets::{unwrap_dek, wrap_dek, KekInput};
+use sts_store::key_sets::KeySets;
 use sts_store::keystore::DataKeys;
 use sts_store::ldif_driver::LdifDriver;
 use sts_store::Driver;
@@ -116,5 +117,31 @@ async fn deks_are_wrapped_and_unwrapped_by_the_kms() {
     );
     let unwraps = again.aads.lock().unwrap().clone();
     assert_eq!(unwraps, vec![wraps[0].replacen("wrap", "unwrap", 1)]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A REALM'S KEY SET IS STORED UNDER A KEY THE KMS HOLDS: its data key is
+/// made ahead of it, though this process holds no key-encryption key, and
+/// another process opens the same set.
+#[tokio::test]
+async fn a_key_set_is_stored_under_the_kms() {
+    let dir = std::env::temp_dir()
+        .join(format!("sts-remote-kek-set-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let driver: Arc<dyn Driver> = Arc::new(LdifDriver::new(&dir));
+    let kms = Arc::new(Kms::default());
+    let node = || DataKeys::durable_remote(kms.clone(), driver.clone(), None);
+    let keys = node();
+    assert!(keys.ensure_dek("signing-keys", "acme"));
+    keys.settle().await.unwrap();
+    let sets = KeySets::new(driver.clone(), keys);
+    let made = sets.open_or_make("acme").await.unwrap();
+    let theirs = node();
+    theirs.load(true).await.unwrap();
+    let other = KeySets::new(driver.clone(), theirs);
+    assert_eq!(other.load().await.unwrap(), 1);
+    let opened = other.open("acme").unwrap();
+    assert!(made.kid().is_some());
+    assert_eq!(opened.kid(), made.kid());
     std::fs::remove_dir_all(&dir).unwrap();
 }
