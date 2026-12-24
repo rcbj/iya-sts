@@ -8532,9 +8532,12 @@ thread and its lifetime*, has the numbers either side of the fix).
   signer that can wait** (`keySetInTheMaking()`, #3251): the first signature in
   a new realm need not come from a request to it. The create of a product realm
   gives its administrator a password, and that event is signed in the new realm
-  while the middleware had prepared the realm that was asked. A read reached
-  another way — an LDAP bind, a KDC exchange, a background sweep — still
-  generates on the thread, one realm.
+  while the middleware had prepared the realm that was asked. **ONE PATH IS
+  LEFT**: a synchronous signer or read that is the first in a new realm and
+  comes another way — an LDAP bind, a KDC exchange, a background sweep — still
+  generates on the thread. It costs that process one key set, once per realm:
+  1.2 s on a GitHub runner, 2.4 s on a loaded laptop, in which it answers
+  nobody. The two key renewal jobs came that way and skip such a realm now.
 * **Node's own asynchronous door**: RSA and EC generation is node's OpenSSL
   with an asynchronous door of its own, on libuv's thread pool, which costs no
   IPC and no child — the door the post-quantum keys use too since #363. 3aa's
