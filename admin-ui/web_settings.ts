@@ -94,7 +94,7 @@ class SettingsForms {
     t = t || kit.context().t;
     // String() keeps a missing name drawn as it always was ("undefined"),
     // where a message parameter would draw nothing.
-    if (setting.source === 'override') {
+    if (setting.source === 'override' || setting.source === 'realm') {
       return t.text('consoleSettings.source.override',
         { kept: SettingsForms.overrideKept(context, setting.key, t) });
     }
@@ -115,6 +115,20 @@ class SettingsForms {
         { file: String(context.defaultsFile) });
     }
     return t.text('consoleSettings.source.derived');
+  }
+
+  /**
+   * Whether a setting was set where the page is, so that a Reset there puts
+   * it back. In a realm that is the realm's own value: `overridden` is the
+   * process's, which a Reset in a realm refuses.
+   *
+   * @param setting - the setting, as `config.describe()` answers it
+   * @param context - the settings block's `context`
+   * @returns true where a Reset has something to do
+   */
+  static setHere(setting, context): boolean {
+    return !!(context || {}).inRealm && setting.realmSettable !== false
+      ? setting.source === 'realm' : !!setting.overridden;
   }
 
   // WHERE AN OVERRIDE SET HERE IS HELD, IN TWO WORDS AND IN ONE SENTENCE
@@ -524,14 +538,15 @@ class SettingsForms {
     // button posts on its own, through formaction, and clearOverride
     // refuses that post from inside the realm. Offering it would be a
     // button whose only result is the refusal.
-    const reset = setting.overridden && !setting.editRefusal
+    const here = SettingsForms.setHere(setting, context);
+    const reset = here && !setting.editRefusal
       ? '<button class="secondary" formaction="/admin/config?reset=' +
         kit.esc(encodeURIComponent(setting.key)) + '">' +
         t.html('consoleSettings.row.reset') + '</button>'
       : '';
 
     const source = kit.esc(SettingsForms.sourceNote(setting, context, t));
-    const provenance = setting.overridden
+    const provenance = here
       ? '<strong>' + source + '</strong>'
       : source;
 
@@ -685,10 +700,10 @@ class SettingsForms {
     }, []);
     const fixed =
         all.filter(function (setting) { return !setting.editable; }).length;
-    const overridden =
-        all.filter(function (setting) { return setting.overridden; })
-                          .map(function (setting) { return setting.key; });
     const context = settings.context || {};
+    const overridden = all.filter(function (setting) {
+      return SettingsForms.setHere(setting, context);
+    }).map(function (setting) { return setting.key; });
     const configFile = context.configFile || 'env/local.js';
 
     const shared = groups.map(function (group) {

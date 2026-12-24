@@ -510,6 +510,15 @@ async function theList(driver) {
           assert.strictEqual(near, true);
           assert.deepStrictEqual(last.text.split(/\s*,\s*/), left);
         });
+
+  await pressAndWait(driver, `
+    return document.querySelector(arguments[0]) || 'no Reset on the row';
+  `, ["button[formaction*='reset=" + KEY + "']"], "Reset");
+  const back = await stored();
+  check("5b. Reset puts a value the realm set back", function () {
+    assert.ok(!back.text, "still set: " + back.text);
+    assert.ok(back.overridden.indexOf(KEY) < 0, "still the realm's own");
+  });
   log.debug("Leaving theList().");
 }
 

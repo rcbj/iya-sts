@@ -54,7 +54,9 @@ class TokenLifetimesPage {
     const snapshot = { tokens: json.tokens, overridable: json.overridable,
                        context: json.context };
     const anyOverridden =
-        settings.some(function (setting) { return setting.overridden; });
+        settings.some(function (setting) {
+          return SettingsForms.setHere(setting, json.context);
+        });
 
     // A sentence that runs into a link (markup with an href, which a
     // message may not carry) is split around it (#539).
@@ -103,7 +105,7 @@ class TokenLifetimesPage {
         ? '<div class="ok">' +
           t.html('consoleTokenLifetimes.setHere',
                  { n: String(settings.filter(function (s) {
-                   return s.overridden;
+                   return SettingsForms.setHere(s, json.context);
                  }).length) }) +
           SettingsForms.overrideKept(json.context, undefined, t) +
           '. <form method="post" ' +
@@ -283,7 +285,8 @@ class TokenLifetimesPage {
       '</div></td><td>' + control + '</td><td>' +
       kit.esc(setting.type === 'bool' ? '' :
                kit.humanSeconds(setting.value)) +
-      '</td><td>' + per + '</td><td>' + (setting.overridden
+      '</td><td>' + per + '</td><td>' + (SettingsForms.setHere(setting,
+        snapshot.context)
         ? '<strong>' + kit.esc(SettingsForms.sourceNote(setting,
           snapshot.context || {}, t)) + '</strong>'
         : kit.esc(SettingsForms.sourceNote(setting, snapshot.context || {},
