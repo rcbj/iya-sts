@@ -600,13 +600,21 @@ function childMain() {
         let status = 0;
         st.on('response', function (h) { status = h[':status']; });
         st.resume();
-        st.on('end', function () { resolve(status); });
-        st.on('error', function (e) { resolve(String(e && e.code)); });
-        setTimeout(function () {
+        // Until this request is over, not once: on a busy machine it reaches
+        // the server later than any one delay, and would wait for ever.
+        const free = setInterval(function () {
           while (waiting.length) {
             waiting.shift()();
           }
         }, 20);
+        st.on('end', function () {
+          clearInterval(free);
+          resolve(status);
+        });
+        st.on('error', function (e) {
+          clearInterval(free);
+          resolve(String(e && e.code));
+        });
       });
     };
     const firstTwo = [await one(1), await one(2)];
