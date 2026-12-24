@@ -801,6 +801,7 @@ class ServiceAccountRotation {
                 'job would: push first, then commit.',
       owner: 'common/service_account_rotation.ts',
       kind: 'cluster', scope: 'realm', manualOnly: true, manual: true,
+      runParams: ['user'],
       run: function (ctx: Json): Promise<Json> {
         const p = ctx.params || {};
         return self.inRealm(ctx.realm, function (): Promise<Json> {
