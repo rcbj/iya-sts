@@ -7990,23 +7990,14 @@ const ENDPOINTS: EndpointEntry[] = [
           'marked as compromised, and the assessments behind them. With ' +
           'no agent named, the agents that are marked. ' +
           'Mirrors GET /admin/agent-risk.' },
-  { path: '/admin-api/agent-risk/assess', group: 'Management API',
-    name: 'Assess the risk of an agent', specs: ['openapi'],
-    effect: 'records a score, which replaces the earlier assessments',
-    what: 'NON-SPEC (#3028). A score, never a level. The agent ' +
-          'authorization policy says what the level changes. Mirrors POST ' +
+  { path: '/admin-api/agent-risk/:action', group: 'Management API',
+    name: 'Agent risk acts', specs: ['openapi'],
+    effect: 'scores an agent, or puts the compromise mark on or takes it off',
+    what: 'NON-SPEC (#3028). A score, never a level: the agent ' +
+          'authorization policy says what the level changes. A marked agent ' +
+          'is suspended and refused everywhere, and only a Security ' +
+          'Administrator takes the mark off. Mirrors POST ' +
           '/admin/agent-risk.' },
-  { path: '/admin-api/agent-risk/compromise', group: 'Management API',
-    name: 'Mark an agent as compromised', specs: ['openapi'],
-    effect: 'refuses the agent everywhere until the mark is taken off',
-    what: 'NON-SPEC (#3028). It suspends the agent, and resuming the ' +
-          'agent does not take the mark off. ' +
-          'Mirrors POST /admin/agent-risk.' },
-  { path: '/admin-api/agent-risk/clearCompromise', group: 'Management API',
-    name: 'Take off a compromise mark', specs: ['openapi'],
-    effect: 'lets the policies permit the agent again',
-    what: 'NON-SPEC (#3028). A Security Administrator\'s act. Mirrors ' +
-          'POST /admin/agent-risk.' },
   { path: '/admin-api/agent-hosts', group: 'Management API',
     name: 'Agent hosts', specs: ['openapi'],
     what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +

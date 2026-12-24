@@ -193,7 +193,7 @@ class AgentRiskApi {
     log.debug("Entering AgentRiskApi.act(). " + action);
     if (!ACTIONS.some((one) => one.action === action)) {
       this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AGENT-0003',
-        'Unknown action. The actions are: ' +
+        'Unknown action "' + action.slice(0, 64) + '". The actions are: ' +
         ACTIONS.map((one) => one.action).join(', ') + '.');
       log.debug("Leaving AgentRiskApi.act(). Unknown.");
       return;
