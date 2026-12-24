@@ -20389,8 +20389,27 @@ agent that acts for the person first, whether it has ended or not, and the row
 keeps it. The page, the mail, the audit rows and `/admin-api/agent-sessions`
 all name it. The page draws what the register and the delegation say apart from
 what the agent wrote (`agent-checked`, `agent-claimed`), and its heading says
-"asks to". The mail has the registered names and never the action, because a
-mailbox is not a sign-in.
+"asks to". The mail has the registered names, the operation and the registered
+name of the application (#3322). It has no word of the agent's own that a mail
+program could make a link of, and no detail: a mailbox is not a sign-in.
+
+**TOLD WHERE THEY ARE (#3322): `attention.ts`.** `ask(people, kind)` says that
+something waits, `settled()` that it no longer does; a kind is a row in
+`KINDS` with the page it is on. It says who and which page and never what, so
+an open portal learns nothing its person could not list. One row a person and
+kind, which is a hint: losing one loses a banner and no request. It goes out
+as a Shared Signals event on the portal's own stream (`ssf/CLAUDE.md`). Every
+caller mails as well, where the thing is one to mail. **One request, one
+message**: the ask, the hand-over to the group (`WIDEN_SCOPE`) and the answer
+are each claimed in the store before anybody is told.
+
+**CIBA IS A SECOND WAY TO ASK, NOT A SECOND APPROVAL (#3322).** A backchannel
+request that names an `agent_transaction` calls the same `settle()`
+(`agentApprovalGrant()` in `oauth2.ts`) and follows the row it made or found
+(`follow()`), and the answer to the row is what its client is told
+(`Ciba.approvalAnswered()`). The CIBA row holds no decision: it is on no
+sign-in requests page, and a poll asks `answerOf()`. The token carries no ID
+Token, because a backup approver may have answered.
 
 ## `agent_governance.ts` AND ITS NEIGHBOURS: WHO ANSWERS FOR AN AGENT (#3028, section 23, 2026-12-23)
 

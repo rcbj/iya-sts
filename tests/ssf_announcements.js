@@ -21,6 +21,10 @@
 //   F. THE BANNER (`common/web_announcements.ts`) over a small fake DOM: the
 //      first answer draws nothing, a new one draws once, as text, with an ×
 //      that closes it, and it closes itself after ten seconds.
+//   G. WHAT WAITS FOR ONE PERSON (#3322): the `attention` event is put on the
+//      portal's stream and on no other, checked and kept for that person
+//      only, answered to a tab opened later while it waits, and drawn as a
+//      banner that links to its page.
 // ===========================================================================
 
 const fs = require('fs');
@@ -237,6 +241,60 @@ function childMain() {
       Date.now = realNow;
     }
 
+    // --- G. what waits for one person (#3322) -------------------------------
+    const attention = require(ROOT + '/common/attention');
+    const who = 'urn:uuid:3f0c7c1e-9a41-4d0c-8f57-1f3f6f2f3322';
+    const theirs = events.ATTENTION;
+    const holds = function (id) {
+      return streams.queueOf(receivers.streamFor(id)).filter(function (one) {
+        return urls.namesAddress(JSON.stringify(one), theirs) ||
+          Object.keys(((one && (one.claims || one.set)) || {}).events || {})
+            .some(function (each) {
+              return each === theirs;
+            });
+      }).length;
+    };
+    const had = ids.map(holds);
+    const told = await ssf.askAttention({ sub: who, kind: 'agent-approval',
+                                          state: 'waiting' });
+    const has = ids.map(holds);
+    note(told.sent === 1 && has[1] === had[1] + 1 && has[0] === had[0] &&
+         has[2] === had[2],
+         'G1. it goes on the portal\'s stream and on no other',
+         JSON.stringify([told, had, has]));
+    const portal = receivers.streamFor('user-portal');
+    const take = function (surface, sub, kind, state, tamper) {
+      const own = receivers.streamFor(surface);
+      let token = events.signSetSync(events.buildSet({ uri: theirs,
+        issuer: own.iss, audience: own.aud || 'sts-user-portal',
+        subject: { format: 'iss_sub', iss: own.iss, sub: sub },
+        payload: events.EVENT_BY_URI[theirs].generate({ kind: kind,
+                                                        state: state }) }));
+      if (tamper) {
+        token = token.slice(0, -4) + (token.slice(-4) === 'AAAA' ? 'BBBB'
+                                                                  : 'AAAA');
+      }
+      return receivers.acceptPolled(surface, token);
+    };
+    take('user-portal', who, 'agent-approval', 'waiting');
+    take('user-portal', who, 'sign-in-request', 'waiting', true);
+    take('user-portal', who, 'something-else', 'waiting');
+    const mine = attention.of(who, 0);
+    note(mine.length === 1 && mine[0].kind === 'agent-approval' &&
+         mine[0].path === '/agent-approvals' &&
+         attention.of('somebody-else', 0).length === 0,
+         'G2. a verified one is kept for its person, also for a tab opened ' +
+         'later; a tampered one and an unknown kind are not',
+         JSON.stringify([mine, portal.aud]));
+    const started = Date.now() - 1;
+    take('user-portal', who, 'agent-approval', 'settled');
+    note(attention.of(who, 0).length === 0 &&
+         attention.of(who, started).map(function (one) {
+           return one.state;
+         }).join() === 'settled',
+         'G3. answered, it waits for nobody, and a tab already open hears it',
+         JSON.stringify(attention.of(who, started)));
+
     // --- E. the page --------------------------------------------------------
     const BroadcastPage = require(ROOT + '/admin-ui/web_broadcast');
     const WebKit = require(ROOT + '/admin-ui/web_kit');
@@ -278,6 +336,9 @@ function childMain() {
         },
         setAttribute: function (k, v) {
           this.attrs[k] = String(v);
+        },
+        getAttribute: function (k) {
+          return this.attrs[k] === undefined ? null : this.attrs[k];
         },
         addEventListener: function (type, fn) {
           this.listeners[type] = fn;
@@ -348,6 +409,26 @@ function childMain() {
     timed.fn();
     note(box.children.length === 0 && timed.ms === 10000,
          'F3. left alone, it closes itself after ten seconds');
+    const armed = timers.length;
+    const heard = [];
+    banner.options.attention = function (one) {
+      heard.push(one.id);
+      banner.clear(one.kind);
+      banner.show('Something waits.', { name: one.kind, href: one.path,
+                                        heading: 'You', label: 'Open it' });
+    };
+    [['w1', 5000], ['w1', 6000], ['w2', 7000]].forEach(function (one) {
+      banner.take({ now: one[1], everyMs: 5000, announcements: [],
+        attention: [{ id: one[0], kind: 'agent-approval',
+                      state: 'waiting', path: '/portal/agent-approvals' }] });
+    });
+    note(heard.join() === 'w1,w2' && box.children.length === 1 &&
+         timers.length === armed && JSON.stringify(box.children[0].children[0]
+           .children[2].attrs) === '{"href":"/portal/agent-approvals"}',
+         'F4. what waits is said once, in one banner of its kind, which ' +
+         'links to its page and stays', JSON.stringify(heard));
+    box.children[0].children[0].children[2].listeners.click();
+    note(box.children.length === 0, 'F5. and goes when it is followed');
 
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

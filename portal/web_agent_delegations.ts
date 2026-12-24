@@ -17,6 +17,12 @@
 // drawn only where the answer says the person may (`mayResume`); the
 // operation decides it again.
 //
+// NOBODY TYPES WHAT AN ADMINISTRATOR SET UP. The person picks the agent by
+// its name, and `offerForm()` draws what may be passed to it from the
+// answer's `offer`: check boxes in the applications' own words, with what
+// happens at each use, and drop-down lists. An id, a scope and an address are
+// in `byHand()` alone, folded, for an agent that is not in the list.
+//
 // Every sentence is a message of the `portalAgents` catalogs. An agent's
 // name and id, a scope, an audience and an operation are DATA, drawn as
 // they came.
@@ -25,9 +31,13 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import WebLocalized = require('../common/web_localized');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
+
+// How long a delegation can stand, in the drop-down list.
+const DAYS = [1, 7, 30, 90, 365];
 
 /**
  * `/portal/agent-delegations` and `/portal/agent-delegations/delegation`.
@@ -98,18 +108,156 @@ class AgentDelegationPages {
       (hint ? '<br><span class="sub">' + hint + '</span>' : '') + '</p>';
   }
 
+  // An instant in the reader's language, or as it came.
+  private static day(instant: unknown, t: Json): string {
+    const at = Date.parse(String(instant || ''));
+    return kit.esc(Number.isFinite(at) && t.date ? t.date(at)
+      : String(instant || ''));
+  }
+
+  // One drop-down list. An option is `[value, label]`, the label HTML.
+  private static choice(label: string, name: string, chosen: string,
+                        options: string[][]): string {
+    return '<p><label>' + label + '<br><select name="' + name + '">' +
+      options.map(function (one: string[]): string {
+        return '<option value="' + kit.esc(one[0]) + '"' +
+          (one[0] === chosen ? ' selected' : '') + '>' + one[1] + '</option>';
+      }).join('') + '</select></label></p>';
+  }
+
+  // One check box with a line under it.
+  private static box(name: string, value: string, label: string,
+                     under: string, extra: string): string {
+    return '<p><label><input type="checkbox" name="' + name + '" value="' +
+      kit.esc(value) + '"' + extra + '> <strong>' + label + '</strong>' +
+      '</label>' + (under ? '<br><span class="sub">' + under + '</span>' : '') +
+      '</p>';
+  }
+
   /**
-   * The grant form.
+   * Which agent: a list of names, or that there is none to pick.
+   *
+   * @param view - the list's answer; `agents`
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static picker(view: Json, t: Json): string {
+    const say = (name: string): string =>
+      t.html('portalAgents.offer.' + name);
+    const agents: Json[] = (view && view.agents) || [];
+    return '<div class="card" id="agent-pick"><h2>' +
+      t.html('portalAgents.delegation.grantHeading') + '</h2><p class="sub">' +
+      t.html('portalAgents.delegation.grantLead') + '</p>' + (agents.length
+      ? '<form method="get" action="' + AgentDelegationPages.LIST + '">' +
+        AgentDelegationPages.choice(say('which'), 'agent', '',
+          agents.map(function (one: Json): string[] {
+            return [one.id, kit.esc(one.name) + (one.purpose &&
+              one.purpose !== one.name ? ' — ' + kit.esc(one.purpose) : '')];
+          })) + '<p><button type="submit">' + say('next') +
+        '</button></p></form>'
+      : '<p>' + say('noAgents') + '</p>') +
+      AgentDelegationPages.byHand(t, Number(view && view.depthLimit)) +
+      '</div>';
+  }
+
+  /**
+   * What the picked agent may do, in words and boxes.
+   *
+   * @param view - the list's answer; `offer`, `agents` and `depthLimit`
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static offerForm(view: Json, t: Json): string {
+    const offer = view.offer;
+    const say = (name: string, values?: Json): string =>
+      t.html('portalAgents.offer.' + name, values);
+    const permissions: Json[] = offer.permissions || [];
+    const operations: Json[] = offer.operations || [];
+    const others: Json[] = (view.agents || []).filter((one: Json): boolean =>
+      one.id !== offer.agent && !(offer.agents || []).some((had: Json) =>
+        had.id === one.id));
+    // The agents its requests go through act for it in turn. A person is told,
+    // and has nothing to look up.
+    const between: Json[] = Number(view.depthLimit) > 1
+      ? offer.agents || [] : [];
+    const head = '<div class="card" id="agent-offer"><h2>' +
+      say('heading', { agent: offer.name }) + '</h2>' +
+      (offer.purpose && offer.purpose !== offer.name
+        ? '<p>' + kit.esc(offer.purpose) + '</p>' : '') +
+      '<p><a href="' + AgentDelegationPages.LIST + '">' + say('other') +
+      '</a></p>';
+    if (!permissions.length) {
+      return head + '<p>' + say('nothing') + '</p></div>';
+    }
+    const boxes = permissions.map(function (one: Json): string {
+      const words = WebLocalized.text(one.descriptions, t) ||
+        one.description || one.name;
+      return AgentDelegationPages.box('scopes', one.scopes.join(' '),
+        kit.esc(words), one.held
+          ? say('at', { places: one.at.join(', ') }) : say('notHeld'),
+        one.held ? '' : ' disabled');
+    }).join('');
+    const acts = operations.map(function (one: Json): string {
+      return AgentDelegationPages.box('operations', one.name,
+        kit.esc(one.name), say('class', { value: one.class }) + ' ' +
+          say('asks', { value: one.asks === null ? 'unknown'
+            : one.asks ? 'yes' : 'no' }),
+        one.class === 'read' ? ' checked' : '');
+    }).join('');
+    const more = (offer.groups.length
+      ? AgentDelegationPages.choice(say('backup'), 'backupApproverGroup', '',
+        [['', say('nobody')]].concat(offer.groups.map((one: string) =>
+          [one, kit.esc(one)]))) : '') +
+      (others.length && Number(view.depthLimit) > 1
+        ? '<h4>' + say('passOn') + '</h4>' + others.map(function (one: Json) {
+          return AgentDelegationPages.box('delegates', one.id,
+            kit.esc(one.name), kit.esc(one.purpose), '');
+        }).join('') : '') +
+      (offer.sponsored ? '<p><label><input type="checkbox" ' +
+        'name="unattended"> ' +
+        t.html('portalAgents.delegation.unattended') + '</label><br>' +
+        '<span class="sub">' +
+        t.html('portalAgents.delegation.unattendedHint') + '</span></p>' : '');
+    return head + '<form method="post" action="' +
+      AgentDelegationPages.LIST + '" data-array="scopes operations ' +
+      'delegates" data-integer="expiresInDays" data-boolean="unattended">' +
+      '<input type="hidden" name="agent" value="' + kit.esc(offer.agent) +
+      // So that a form with no box checked sends an empty list.
+      '"><input type="hidden" name="scopes" value="">' +
+      '<input type="hidden" name="operations" value="">' +
+      '<input type="hidden" name="delegates" value="' +
+      kit.esc(between.map((one: Json) => one.id).join(' ')) + '">' +
+      '<h3>' + say('may') + '</h3>' + boxes + '<h3>' + say('how') + '</h3>' +
+      (acts || AgentDelegationPages.field(say('howTyped'), 'operations',
+        say('howTypedHint'), ' required')) +
+      (offer.through.length ? '<p class="sub">' +
+        say('through', { places: offer.through.join(', ') }) + '</p>' : '') +
+      (between.length ? '<p class="sub">' + say('between', { agents:
+        between.map((one: Json) => one.name).join(', ') }) + '</p>' : '') +
+      AgentDelegationPages.choice('<strong>' + say('long') + '</strong>',
+        'expiresInDays', '30', DAYS.map((one: number) =>
+          [String(one), say('days', { n: one })])) +
+      AgentDelegationPages.choice('<strong>' + say('ask') + '</strong>',
+        'approval', 'none', ['none', 'ciba', 'webauthn'].map((one) =>
+          [one, say('askValue', { value: one })])) +
+      (more ? '<details><summary>' + say('more') + '</summary>' + more +
+        '</details>' : '') +
+      '<p><button type="submit">' + say('allow', { agent: offer.name }) +
+      '</button></p></form></div>';
+  }
+
+  /**
+   * The form with every value typed, folded: for an agent that is not in the
+   * list, or a value no application of the realm defines.
    *
    * @param t - the translator
    * @param limit - the most agents in a row this realm lets a person allow
    * @returns the HTML
    */
-  static grantForm(t: Json, limit: number): string {
+  static byHand(t: Json, limit: number): string {
     const several = t.html('portalAgents.delegation.several');
-    return '<div class="card"><h2>' +
-      t.html('portalAgents.delegation.grantHeading') + '</h2><p class="sub">' +
-      t.html('portalAgents.delegation.grantLead') + '</p>' +
+    return '<details id="agent-by-hand"><summary>' +
+      t.html('portalAgents.offer.byHand') + '</summary>' +
       '<form method="post" action="' + AgentDelegationPages.LIST +
       '" data-array="scopes audiences resources operations delegates" ' +
       'data-integer="expiresInDays depth" data-boolean="unattended">' +
@@ -152,7 +300,8 @@ class AgentDelegationPages {
       '<span class="sub">' +
       t.html('portalAgents.delegation.unattendedHint') + '</span></p>' +
       '<p><button type="submit">' +
-      t.html('portalAgents.delegation.grant') + '</button></p></form></div>';
+      t.html('portalAgents.delegation.grant') +
+      '</button></p></form></details>';
   }
 
   /**
@@ -212,7 +361,7 @@ class AgentDelegationPages {
     const rows: Json[] = (view && view.rows) || [];
     const body = rows.length
       ? '<table><tr><th>' + t.html('portalAgents.delegation.agent') +
-        '</th><th>' + t.html('portalAgents.delegation.scopes') +
+        '</th><th>' + t.html('portalAgents.offer.may') +
         '</th><th>' + t.html('portalAgents.delegation.status') +
         '</th><th>' + t.html('portalAgents.delegation.expires') +
         '</th><th></th></tr>' +
@@ -220,10 +369,11 @@ class AgentDelegationPages {
           const href = AgentDelegationPages.ONE +
             kit.queryOf({ id: row.id });
           return '<tr class="agent-row" data-id="' + kit.esc(row.id) +
-            '"><td>' + AgentDelegationPages.agent(row.agentName, row.agent) +
-            '</td><td>' + AgentDelegationPages.values(row.scopes, t) +
+            '"><td>' + (row.agentName ? kit.esc(row.agentName)
+              : AgentDelegationPages.agent('', row.agent)) +
+            '</td><td>' + kit.esc((row.allows || row.scopes).join(', ')) +
             '</td><td>' + AgentDelegationPages.status(row.status, t) +
-            '</td><td>' + kit.esc(row.expiresAt || '') +
+            '</td><td>' + AgentDelegationPages.day(row.expiresAt, t) +
             '</td><td><a href="' + kit.esc(href) + '">' +
             t.html('portalAgents.delegation.open') + '</a></td></tr>';
         }).join('') + '</table>'
@@ -234,7 +384,8 @@ class AgentDelegationPages {
       t.html('portalAgents.delegation.lead') + '</p>' + body +
       kit.pageNav(AgentDelegationPages.LIST, ctx.query || {},
         view && view.paging, 'page', t, true) + '</div>' +
-      AgentDelegationPages.grantForm(t, Number(view && view.depthLimit));
+      (view && view.offer ? AgentDelegationPages.offerForm(view, t)
+        : AgentDelegationPages.picker(view, t));
   }
 
   /**
@@ -313,10 +464,24 @@ class AgentDelegationPages {
     }
     const onward: Json[] = (view && view.onward) || [];
     return '<div class="card"><h2>' + label('oneHeading') + '</h2><table>' +
-      AgentDelegationPages.row(label('agent'),
-        AgentDelegationPages.agent(row.agentName, row.agent)) +
+      AgentDelegationPages.row(label('agent'), row.agentName
+        ? kit.esc(row.agentName)
+        : AgentDelegationPages.agent('', row.agent)) +
       AgentDelegationPages.row(label('status'),
         AgentDelegationPages.status(row.status, t)) +
+      AgentDelegationPages.row(t.html('portalAgents.offer.may'),
+        kit.esc((row.allows || row.scopes).join(', '))) +
+      AgentDelegationPages.row(t.html('portalAgents.offer.where'),
+        kit.esc((row.places || row.audiences).join(', '))) +
+      AgentDelegationPages.row(label('approval'),
+        AgentDelegationPages.approval(row.approval, t) +
+        AgentDelegationPages.alsoAsks(row, view, t)) +
+      AgentDelegationPages.row(label('expires'),
+        AgentDelegationPages.day(row.expiresAt, t)) + '</table>' + acts +
+      '<details id="delegation-details"><summary>' +
+      t.html('portalAgents.offer.details') + '</summary><table>' +
+      AgentDelegationPages.row(label('agent'),
+        AgentDelegationPages.agent('', row.agent)) +
       AgentDelegationPages.row(label('scopes'), values(row.scopes)) +
       AgentDelegationPages.row(label('audiences'), values(row.audiences)) +
       AgentDelegationPages.row(label('resources'), values(row.resources)) +
@@ -324,17 +489,12 @@ class AgentDelegationPages {
         values(row.operations)) +
       AgentDelegationPages.row(label('delegates'), values(row.delegates)) +
       AgentDelegationPages.row(label('depth'), kit.esc(String(row.depth))) +
-      AgentDelegationPages.row(label('approval'),
-        AgentDelegationPages.approval(row.approval, t) +
-        AgentDelegationPages.alsoAsks(row, view, t)) +
       AgentDelegationPages.row(label('backupGroup'),
         kit.esc(String(row.backupApproverGroup || '')) ||
           t.html('portalAgents.host.none')) +
       AgentDelegationPages.row(label('unattended'),
         label(row.unattended ? 'unattendedYes' : 'unattendedNo')) +
-      AgentDelegationPages.row(label('expires'),
-        kit.esc(row.expiresAt || '')) +
-      '</table>' + acts + '<h3>' + label('history') + '</h3>' +
+      '</table></details><h3>' + label('history') + '</h3>' +
       AgentDelegationPages.history(row.history, t) + '<h3>' +
       label('onward') + '</h3>' +
       (onward.length ? '<table><tr><th>' + label('from') + '</th><th>' +

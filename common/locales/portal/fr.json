@@ -637,5 +637,8 @@
   "step.refused": "L’autorisation d’effectuer cette modification n’a pas été accordée : ",
   "step.other": "Cette connexion concernait un autre compte, donc rien n’a été envoyé.",
   "step.failed": "L’autorisation d’effectuer cette modification n’a pas pu être obtenue.",
-  "page.turnedOff": "Cette page est désactivée pour ce domaine."
+  "page.turnedOff": "Cette page est désactivée pour ce domaine.",
+  "attention.heading": "Votre attention est requise",
+  "attention.message": "{value, select, agent-approval {Un agent veut faire quelque chose et attend votre réponse.} agent-notice {Il y a du nouveau concernant l’un de vos agents.} agent-sponsorship {On vous demande de prendre la responsabilité d’un agent.} sign-in-request {Une application attend votre réponse.} shared-access {Quelqu’un demande l’accès à quelque chose que vous partagez.} other {Quelque chose vous attend.}}",
+  "attention.open": "Ouvrir"
 }

@@ -297,21 +297,19 @@ function told(t, w, transaction, step) {
     mail.html.indexOf('Helper &gt; ' + AGENT) >= 0,
   step + ' it names who acts for them, and whom that went through', all);
   const secret = [w.rel, 'session-1'].concat(
-    [transaction.transaction_id, transaction.identifier, transaction.payee,
-     transaction.amount], transaction.actions.filter(function (one) {
-      // `pay` is part of ordinary words.
-      return one.length > 3;
-    }), Object.keys(transaction.details || {}).map(function (one) {
+    [transaction.transaction_id, transaction.payee, transaction.amount],
+    Object.keys(transaction.details || {}).map(function (one) {
       return transaction.details[one];
     })).filter(Boolean);
   const said = JSON.stringify(sent) + all;
   t.check(!secret.some(function (one) {
     return said.indexOf(one) >= 0;
-  }), step + ' and says nothing of the action', said);
-  t.check(!template.links.length && !/https?:|href/.test(all) &&
-    JSON.stringify(template.values) === '["user","agents"]' &&
-    Object.keys(sent.values).join() === 'user,agents',
-  step + ' nor leads anywhere', said);
+  }), step + ' and says nothing of the details', said);
+  t.check(template.linkOptional === true && !/https?:/.test(all) &&
+    JSON.stringify(sent.links) === '{"link":"/portal/agent-approvals"}' &&
+    JSON.stringify(template.values) === '["user","agents","asks"]' &&
+    Object.keys(sent.values).join() === 'user,agents,asks',
+  step + ' and leads to the page, where they sign in', said);
   log.debug('Leaving told().');
 }
 

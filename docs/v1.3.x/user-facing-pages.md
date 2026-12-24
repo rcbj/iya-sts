@@ -335,11 +335,15 @@ administrators see there what they were told too.
 #### Agent delegations
 
 `/portal/agent-delegations` lists what you have let agents do for you,
-twenty at a time, and has the form that lets another one. You name the agent
-by its id, the scopes, the audiences and the operations it may use, and for how
-many days, up to 365. A delegation that lists no operations is refused. You can
-also name resources, the agents it may pass the delegation on to, how many
-agents may act one after another, and whether each use needs your approval.
+twenty at a time, and has the form that lets another one. You pick the agent
+by its name, check what it may do and choose for how long. Nothing has to be
+typed: the choices are what the administrators of the realm have
+[set up](agent-delegation.md#what-the-portal-offers), and each says whether the
+agent does it without asking you.
+
+An agent that is not in the list, or a value that nobody set up, goes in the
+folded form below it, which takes ids, scopes, audiences, operations and
+resources as text. A delegation that lists no operations is refused.
 You can delegate only what you may do yourself, and what you lose the agent loses
 ([Agents](agents.md)). A person has at most 100 delegations active or
 suspended at once.

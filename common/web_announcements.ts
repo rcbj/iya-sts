@@ -55,6 +55,8 @@ interface AnnouncementOptions {
   // The banner's heading and the × button's label, in the reader's language.
   heading: string;
   closeLabel: string;
+  // Something waits for this person, or was answered (the portal, #3322).
+  attention?: (one: Json) => void;
   // How long a banner stays (default 10 s), and the wait before asking again
   // when an answer names none (default 5 s).
   closeAfterMs?: number;
@@ -171,6 +173,14 @@ class WebAnnouncements {
     if (Number(a.everyMs) >= 1000) {
       this.everyMs = Number(a.everyMs);
     }
+    // What still waits is said to a tab opened after it came, too.
+    (Array.isArray(a.attention) ? a.attention : []).forEach((one: Json) => {
+      const id = String((one && one.id) || '');
+      if (id && !this.shown.has(id) && this.options.attention) {
+        this.shown.add(id);
+        this.options.attention(one);
+      }
+    });
     if (!this.since) {
       this.since = Number(a.now) || 0;
       return [];
@@ -217,9 +227,12 @@ class WebAnnouncements {
    * Draws one banner, closed by its × or after `closeAfterMs`.
    *
    * @param message - the announcement, as text
+   * @param more - `heading`, and `href` with its `label` for a link. A banner
+   *   with a link stays until it is closed or followed; `name` is what
+   *   `clear()` finds it by
    * @returns the banner element, or null with no document
    */
-  show(message: string): Json {
+  show(message: string, more?: Json): Json {
     const doc = this.env.document;
     if (!doc || !doc.createElement || !doc.body) {
       return null;
@@ -241,7 +254,7 @@ class WebAnnouncements {
     const text = doc.createElement('div');
     text.style.flex = '1';
     const heading = doc.createElement('strong');
-    heading.textContent = this.options.heading;
+    heading.textContent = (more && more.heading) || this.options.heading;
     heading.style.display = 'block';
     const body = doc.createElement('span');
     body.className = 'sts-announcement-text';
@@ -249,6 +262,18 @@ class WebAnnouncements {
     body.style.whiteSpace = 'pre-wrap';
     text.appendChild(heading);
     text.appendChild(body);
+    if (more && more.href) {
+      banner.setAttribute('data-attention', String(more.name || ''));
+      const link = doc.createElement('a');
+      link.setAttribute('href', more.href);
+      link.textContent = more.label;
+      link.style.display = 'block';
+      link.style.marginTop = '6px';
+      link.addEventListener('click', function (): void {
+        remove();
+      });
+      text.appendChild(link);
+    }
     const close = doc.createElement('button');
     close.type = 'button';
     close.className = 'sts-announcement-close';
@@ -278,11 +303,28 @@ class WebAnnouncements {
       }
     };
     close.addEventListener('click', remove);
-    if (win && win.setTimeout) {
+    if (win && win.setTimeout && !(more && more.href)) {
       timer = win.setTimeout(remove, Number(this.options.closeAfterMs) ||
                                      WebAnnouncements.CLOSE_AFTER_MS);
     }
     return banner;
+  }
+
+  /**
+   * Removes the banners of one name, before it is said again or because it
+   * was answered.
+   *
+   * @param name - what `show()` was given
+   */
+  clear(name: string): void {
+    const doc = this.env.document;
+    const box = doc && doc.getElementById &&
+      doc.getElementById(WebAnnouncements.CONTAINER_ID);
+    Array.from((box && box.children) || []).forEach(function (one: Json) {
+      if (one.getAttribute && one.getAttribute('data-attention') === name) {
+        box.removeChild(one);
+      }
+    });
   }
 }
 

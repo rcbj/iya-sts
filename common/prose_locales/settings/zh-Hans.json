@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "可同时等待同一个人的反向通道认证请求数量；超出的请求会以 access_denied 被拒绝，因此任何客户端都无法刷爆某人的登录请求页面。"
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA 向用户发送邮件"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "当有后台通道身份验证请求等待某人处理时，是否向其发送电子邮件，并附上其登录请求页面的链接 (#3322)。需要已配置邮件。默认关闭。无论此项如何设置，其已打开的用户门户都会提示，而代理的审批请求始终会通过邮件发送。"
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "CIBA 通知超时（毫秒）"

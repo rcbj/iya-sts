@@ -456,6 +456,9 @@ function person(who) {
       values[name] = typeof terms[name] === 'boolean' ? terms[name]
         : [].concat(terms[name]).join(' ');
     });
+    // The typed form is folded.
+    await script('document.querySelectorAll("#agent-by-hand").forEach(' +
+      'function (one) { one.open = true; });');
     await press('the grant', { form: 'form[data-integer~=expiresInDays]',
                                values: values });
     const problem = (await told()).error;

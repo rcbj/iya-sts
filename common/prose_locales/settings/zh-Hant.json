@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "同時可有多少個後端通道驗證要求等待同一人；更多的會以 access_denied 拒絕，因此沒有用戶端能灌爆某人的登入要求頁面。"
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA 向使用者傳送郵件"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "當有後端通道驗證要求等待某人處理時，是否向其傳送電子郵件，並附上其登入要求頁面的連結 (#3322)。需要已設定郵件。預設為關閉。無論此項如何設定，其已開啟的使用者入口網站都會提示，而代理程式的核准要求一律會以郵件傳送。"
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "CIBA 通知逾時（毫秒）"

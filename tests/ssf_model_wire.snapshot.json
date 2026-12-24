@@ -1148,6 +1148,31 @@
         "what": "When it was sent, in seconds since the epoch."
        }
       ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:attention",
+      "name": "Attention",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3322). Something waits for the person the subject names, or no longer does. Sent on the user portal's stream only, whose open tabs say so.",
+      "offered": true,
+      "members": [
+       {
+        "name": "kind",
+        "required": true,
+        "what": "What waits: \"agent-approval\", \"agent-notice\", \"agent-sponsorship\", \"sign-in-request\" or \"shared-access\"."
+       },
+       {
+        "name": "state",
+        "required": true,
+        "what": "\"waiting\" or \"settled\"."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it was sent, in seconds since the epoch."
+       }
+      ]
      }
     ],
     "subjectFormats": [
@@ -1447,7 +1472,8 @@
        "https://schemas.openid.net/secevent/risc/event-type/recovery-activated",
        "https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed",
        "https://schemas.openid.net/secevent/risc/event-type/sessions-revoked",
-       "urn:iya:sts:secevent:event-type:announcement"
+       "urn:iya:sts:secevent:event-type:announcement",
+       "urn:iya:sts:secevent:event-type:attention"
       ],
       "subjects": 0,
       "queued": 0,
@@ -1949,7 +1975,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/caep/event-type/session-revoked",
@@ -2027,7 +2054,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2067,7 +2095,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2107,7 +2136,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -2178,7 +2208,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "events_requested": [
       "https://schemas.openid.net/secevent/caep/event-type/session-revoked",
@@ -2238,7 +2269,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "events_requested": [
       "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2278,7 +2310,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "events_delivered": [
       "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2318,7 +2351,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "delivery": {
       "method": "urn:ietf:rfc:8936",
@@ -2389,7 +2423,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2429,7 +2464,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2469,7 +2505,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -2583,7 +2620,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2623,7 +2661,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2663,7 +2702,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -2755,7 +2795,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2795,7 +2836,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -2835,7 +2877,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -5046,6 +5089,31 @@
         "what": "When it was sent, in seconds since the epoch."
        }
       ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:attention",
+      "name": "Attention",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3322). Something waits for the person the subject names, or no longer does. Sent on the user portal's stream only, whose open tabs say so.",
+      "offered": true,
+      "members": [
+       {
+        "name": "kind",
+        "required": true,
+        "what": "What waits: \"agent-approval\", \"agent-notice\", \"agent-sponsorship\", \"sign-in-request\" or \"shared-access\"."
+       },
+       {
+        "name": "state",
+        "required": true,
+        "what": "\"waiting\" or \"settled\"."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it was sent, in seconds since the epoch."
+       }
+      ]
      }
     ],
     "subjectFormats": [
@@ -5345,7 +5413,8 @@
        "https://schemas.openid.net/secevent/risc/event-type/recovery-activated",
        "https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed",
        "https://schemas.openid.net/secevent/risc/event-type/sessions-revoked",
-       "urn:iya:sts:secevent:event-type:announcement"
+       "urn:iya:sts:secevent:event-type:announcement",
+       "urn:iya:sts:secevent:event-type:attention"
       ],
       "subjects": 0,
       "queued": 1,
@@ -5847,7 +5916,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/caep/event-type/session-revoked",
@@ -5925,7 +5995,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -5965,7 +6036,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -6005,7 +6077,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -6076,7 +6149,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "events_requested": [
       "https://schemas.openid.net/secevent/caep/event-type/session-revoked",
@@ -6136,7 +6210,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "events_requested": [
       "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -6176,7 +6251,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "events_delivered": [
       "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -6216,7 +6292,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "delivery": {
       "method": "urn:ietf:rfc:8936",
@@ -6287,7 +6364,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -6327,7 +6405,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -6367,7 +6446,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -6481,7 +6561,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -6521,7 +6602,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -6561,7 +6643,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -6653,7 +6736,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -6693,7 +6777,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -6733,7 +6818,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -8944,6 +9030,31 @@
         "what": "When it was sent, in seconds since the epoch."
        }
       ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:attention",
+      "name": "Attention",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3322). Something waits for the person the subject names, or no longer does. Sent on the user portal's stream only, whose open tabs say so.",
+      "offered": true,
+      "members": [
+       {
+        "name": "kind",
+        "required": true,
+        "what": "What waits: \"agent-approval\", \"agent-notice\", \"agent-sponsorship\", \"sign-in-request\" or \"shared-access\"."
+       },
+       {
+        "name": "state",
+        "required": true,
+        "what": "\"waiting\" or \"settled\"."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it was sent, in seconds since the epoch."
+       }
+      ]
      }
     ],
     "subjectFormats": [
@@ -9243,7 +9354,8 @@
        "https://schemas.openid.net/secevent/risc/event-type/recovery-activated",
        "https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed",
        "https://schemas.openid.net/secevent/risc/event-type/sessions-revoked",
-       "urn:iya:sts:secevent:event-type:announcement"
+       "urn:iya:sts:secevent:event-type:announcement",
+       "urn:iya:sts:secevent:event-type:attention"
       ],
       "subjects": 0,
       "queued": 0,
@@ -9745,7 +9857,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/caep/event-type/session-revoked",
@@ -9823,7 +9936,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -9863,7 +9977,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -9903,7 +10018,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -9974,7 +10090,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "events_requested": [
       "https://schemas.openid.net/secevent/caep/event-type/session-revoked",
@@ -10034,7 +10151,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "events_requested": [
       "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -10074,7 +10192,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "events_delivered": [
       "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -10114,7 +10233,8 @@
       "urn:iya:sts:secevent:event-type:agent-hold-changed",
       "urn:iya:sts:secevent:event-type:agent-approval-revoked",
       "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-      "urn:iya:sts:secevent:event-type:announcement"
+      "urn:iya:sts:secevent:event-type:announcement",
+      "urn:iya:sts:secevent:event-type:attention"
      ],
      "delivery": {
       "method": "urn:ietf:rfc:8936",
@@ -10185,7 +10305,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -10225,7 +10346,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -10265,7 +10387,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -10379,7 +10502,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -10419,7 +10543,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -10459,7 +10584,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -10551,7 +10677,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_requested": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -10591,7 +10718,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "events_delivered": [
      "https://schemas.openid.net/secevent/ssf/event-type/verification",
@@ -10631,7 +10759,8 @@
      "urn:iya:sts:secevent:event-type:agent-hold-changed",
      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
-     "urn:iya:sts:secevent:event-type:announcement"
+     "urn:iya:sts:secevent:event-type:announcement",
+     "urn:iya:sts:secevent:event-type:attention"
     ],
     "delivery": {
      "method": "urn:ietf:rfc:8936",
@@ -12855,6 +12984,31 @@
         "what": "When it was sent, in seconds since the epoch."
        }
       ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:attention",
+      "name": "Attention",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3322). Something waits for the person the subject names, or no longer does. Sent on the user portal's stream only, whose open tabs say so.",
+      "offered": true,
+      "members": [
+       {
+        "name": "kind",
+        "required": true,
+        "what": "What waits: \"agent-approval\", \"agent-notice\", \"agent-sponsorship\", \"sign-in-request\" or \"shared-access\"."
+       },
+       {
+        "name": "state",
+        "required": true,
+        "what": "\"waiting\" or \"settled\"."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it was sent, in seconds since the epoch."
+       }
+      ]
      }
     ],
     "subjectFormats": [
@@ -14726,7 +14880,7 @@
    "verdict": {
     "ok": false,
     "errors": [
-     "\"urn:nope\" is not an event type this service knows. The ones it does are: https://schemas.openid.net/secevent/ssf/event-type/verification, https://schemas.openid.net/secevent/ssf/event-type/stream-updated, https://schemas.openid.net/secevent/caep/event-type/session-revoked, https://schemas.openid.net/secevent/caep/event-type/session-established, https://schemas.openid.net/secevent/caep/event-type/session-presented, https://schemas.openid.net/secevent/caep/event-type/token-claims-change, https://schemas.openid.net/secevent/caep/event-type/credential-change, https://schemas.openid.net/secevent/caep/event-type/assurance-level-change, https://schemas.openid.net/secevent/caep/event-type/device-compliance-change, https://schemas.openid.net/secevent/caep/event-type/risk-level-change, https://schemas.openid.net/secevent/risc/event-type/account-credential-change-required, https://schemas.openid.net/secevent/risc/event-type/account-purged, https://schemas.openid.net/secevent/risc/event-type/account-disabled, https://schemas.openid.net/secevent/risc/event-type/account-enabled, https://schemas.openid.net/secevent/risc/event-type/identifier-changed, https://schemas.openid.net/secevent/risc/event-type/identifier-recycled, https://schemas.openid.net/secevent/risc/event-type/credential-compromise, https://schemas.openid.net/secevent/risc/event-type/opt-in, https://schemas.openid.net/secevent/risc/event-type/opt-out-initiated, https://schemas.openid.net/secevent/risc/event-type/opt-out-cancelled, https://schemas.openid.net/secevent/risc/event-type/opt-out-effective, https://schemas.openid.net/secevent/risc/event-type/recovery-activated, https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed, https://schemas.openid.net/secevent/risc/event-type/sessions-revoked, urn:iya:sts:secevent:event-type:signing-key-rotated, urn:iya:sts:secevent:event-type:kerberos-tickets-invalidated, urn:iya:sts:secevent:event-type:federation-key-rotated, urn:iya:sts:secevent:event-type:spiffe-authority-rotated, urn:iya:sts:secevent:event-type:tls-certificate-changed, urn:iya:sts:secevent:event-type:pep-policies-changed, urn:iya:sts:secevent:event-type:access-request-finished, urn:iya:sts:secevent:event-type:agent-status-changed, urn:iya:sts:secevent:event-type:agent-ownership-changed, urn:iya:sts:secevent:event-type:agent-delegation-changed, urn:iya:sts:secevent:event-type:agent-hold-changed, urn:iya:sts:secevent:event-type:agent-approval-revoked, urn:iya:sts:secevent:event-type:agent-runtime-compromised, urn:iya:sts:secevent:event-type:announcement."
+     "\"urn:nope\" is not an event type this service knows. The ones it does are: https://schemas.openid.net/secevent/ssf/event-type/verification, https://schemas.openid.net/secevent/ssf/event-type/stream-updated, https://schemas.openid.net/secevent/caep/event-type/session-revoked, https://schemas.openid.net/secevent/caep/event-type/session-established, https://schemas.openid.net/secevent/caep/event-type/session-presented, https://schemas.openid.net/secevent/caep/event-type/token-claims-change, https://schemas.openid.net/secevent/caep/event-type/credential-change, https://schemas.openid.net/secevent/caep/event-type/assurance-level-change, https://schemas.openid.net/secevent/caep/event-type/device-compliance-change, https://schemas.openid.net/secevent/caep/event-type/risk-level-change, https://schemas.openid.net/secevent/risc/event-type/account-credential-change-required, https://schemas.openid.net/secevent/risc/event-type/account-purged, https://schemas.openid.net/secevent/risc/event-type/account-disabled, https://schemas.openid.net/secevent/risc/event-type/account-enabled, https://schemas.openid.net/secevent/risc/event-type/identifier-changed, https://schemas.openid.net/secevent/risc/event-type/identifier-recycled, https://schemas.openid.net/secevent/risc/event-type/credential-compromise, https://schemas.openid.net/secevent/risc/event-type/opt-in, https://schemas.openid.net/secevent/risc/event-type/opt-out-initiated, https://schemas.openid.net/secevent/risc/event-type/opt-out-cancelled, https://schemas.openid.net/secevent/risc/event-type/opt-out-effective, https://schemas.openid.net/secevent/risc/event-type/recovery-activated, https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed, https://schemas.openid.net/secevent/risc/event-type/sessions-revoked, urn:iya:sts:secevent:event-type:signing-key-rotated, urn:iya:sts:secevent:event-type:kerberos-tickets-invalidated, urn:iya:sts:secevent:event-type:federation-key-rotated, urn:iya:sts:secevent:event-type:spiffe-authority-rotated, urn:iya:sts:secevent:event-type:tls-certificate-changed, urn:iya:sts:secevent:event-type:pep-policies-changed, urn:iya:sts:secevent:event-type:access-request-finished, urn:iya:sts:secevent:event-type:agent-status-changed, urn:iya:sts:secevent:event-type:agent-ownership-changed, urn:iya:sts:secevent:event-type:agent-delegation-changed, urn:iya:sts:secevent:event-type:agent-hold-changed, urn:iya:sts:secevent:event-type:agent-approval-revoked, urn:iya:sts:secevent:event-type:agent-runtime-compromised, urn:iya:sts:secevent:event-type:announcement, urn:iya:sts:secevent:event-type:attention."
     ],
     "warnings": []
    }
@@ -16470,6 +16624,43 @@
    "what": "NON-SPEC, this service's own. An administrator's announcement for everybody signed in to this service's admin console, user portal or reports application; each draws it as a banner in the tabs open when it arrives."
   },
   {
+   "kind": "row",
+   "uri": "urn:iya:sts:secevent:event-type:attention",
+   "name": "Attention",
+   "family": "sts",
+   "subject": "required",
+   "required": [
+    "kind",
+    "state"
+   ],
+   "members": [
+    {
+     "name": "kind",
+     "required": true,
+     "type": "string",
+     "what": "What waits: \"agent-approval\", \"agent-notice\", \"agent-sponsorship\", \"sign-in-request\" or \"shared-access\"."
+    },
+    {
+     "name": "state",
+     "required": true,
+     "type": "string",
+     "what": "\"waiting\" or \"settled\"."
+    },
+    {
+     "name": "event_timestamp",
+     "required": false,
+     "type": "number",
+     "what": "When it was sent, in seconds since the epoch."
+    }
+   ],
+   "generated": {
+    "kind": "",
+    "state": "",
+    "event_timestamp": "<epoch>"
+   },
+   "what": "NON-SPEC, this service's own (#3322). Something waits for the person the subject names, or no longer does. Sent on the user portal's stream only, whose open tabs say so."
+  },
+  {
    "kind": "catalogue",
    "statuses": [
     "enabled",
@@ -16843,6 +17034,13 @@
   },
   {
    "kind": "transmit",
+   "mode": "development",
+   "uri": "urn:iya:sts:secevent:event-type:attention",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
    "mode": "product",
    "uri": "https://schemas.openid.net/secevent/ssf/event-type/verification",
    "ok": true,
@@ -17109,6 +17307,13 @@
   },
   {
    "kind": "transmit",
+   "mode": "product",
+   "uri": "urn:iya:sts:secevent:event-type:attention",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
    "mode": "defects",
    "uri": "https://schemas.openid.net/secevent/ssf/event-type/verification",
    "ok": true,
@@ -17370,6 +17575,13 @@
    "kind": "transmit",
    "mode": "defects",
    "uri": "urn:iya:sts:secevent:event-type:announcement",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "defects",
+   "uri": "urn:iya:sts:secevent:event-type:attention",
    "ok": true,
    "errors": []
   }

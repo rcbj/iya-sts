@@ -901,6 +901,10 @@ three internal receiver streams and nowhere else:
   replica had not applied is found by the next ask) and skips ids it has
   drawn. A row past `ssf.announcementKeepS` is never answered and is deleted
   by the read that finds it — the read-side expiry, no sweep and no timer.
+* **The `attention` event (#3322)** goes to the portal's stream alone and names
+  a person and a page. The portal's receiver keeps it (`keepAttention()`), and
+  the portal's ask for announcements answers it to that person's own token
+  only. A page nobody signalled still works: it is read when it is opened.
 * **The banner** is `common/web_announcements.ts`, one class all three
   runtimes start (the console when its shell is fetched, again on a realm
   switch; the portal with `/me`; reports at its first paint with a token),
