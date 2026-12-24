@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5797** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5798** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -70,7 +70,7 @@ is an ordinary outcome.
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 231
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 260
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 261
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
@@ -3429,6 +3429,7 @@ Raised from: kerberos/.
 | `STS-KRB-0258` | GET /authn/spnego was asked to withhold the AP-REP (?mutual=off) where the test controls are closed (#896). | none (RFC 4120 section 3.2.5; a development test control) |
 | `STS-KRB-0259` | An AS-REQ or TGS-REQ changed the store and the commit of that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE instead of its reply; the change is retried (GitHub run #569). | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
 | `STS-KRB-0272` | Whether a client principal's account is disabled could not be read from the directory, so the KDC refused it as it refuses a disabled account, until the directory answers (#2865). | RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18) |
+| `STS-KRB-0282` | A ticket sign-in was refused: the ticket is a trusted Kerberos realm's and nobody here is called by its whole principal (product mode, `mode.foldsOutsideNames()`). The person whose name is the part before the @ is somebody else. | HTTP 403 |
 
 ## STS-LDAP
 

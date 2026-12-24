@@ -394,6 +394,55 @@ function subjectForName(name) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// A NAME AN OUTSIDE PARTY GAVE (2026-12-24). `subjectForName()` tries the
+// whole string and then the part before the '@', which is right for what a
+// person types at our own door and wrong for what somebody else asserts: a
+// partner's user who registers there as `admin@partner.example` would be this
+// realm's `admin`. A door that takes a name from a declared issuer or a
+// trusted Kerberos realm asks this BEFORE it records or looks up anybody.
+//
+// The realm's own domain is ours, so `bob@<domain>` is bob — for an issuer.
+// Not for a Kerberos principal (`ownDomain: false`): there the local realm is
+// already off the name, and a foreign realm called like our domain is foreign.
+// ---------------------------------------------------------------------------
+/**
+ * Whether a name an outside party gave would be matched to a person here only
+ * by dropping its domain, so that it names nobody. Never throws.
+ *
+ * @param name - the name as given
+ * @param options - `{ ownDomain: false }` where the realm's own domain does
+ *   not make a name ours
+ * @returns true when the name is an outsider's
+ */
+function namesOutsider(name, options) {
+  log.debug("Entering namesOutsider().");
+  const text = String(name == null ? '' : name).trim();
+  const at = text.lastIndexOf('@');
+  // A subject, a DN and a DID are never split at an '@' (`identityOf()`'s own
+  // shapes). The legacy `urn:sts:user:<name>@<domain>` is, so it is asked.
+  if (at <= 0 || !subjectResolver || mode.foldsOutsideNames() ||
+      /^(urn:uuid:|did:[a-z0-9]+:|[a-z][a-z0-9-]*=)/i.test(text)) {
+    log.debug("Leaving namesOutsider(). Not a name with a domain.");
+    return false;
+  }
+  const domain = text.slice(at + 1).toLowerCase();
+  if (!(options && options.ownDomain === false) && domain &&
+      domain === String(realms.domainOf(realms.current())).toLowerCase()) {
+    log.debug("Leaving namesOutsider(). This realm's own domain.");
+    return false;
+  }
+  let whole = '';
+  try {
+    whole = String(subjectResolver.subjectFor(text, true) || '');
+  } catch (e) {
+    // Nobody by that name could be found, so it is taken for an outsider's.
+    log.debug("Caught in namesOutsider(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving namesOutsider(). " + (whole ? 'A person here.' : 'Yes.'));
+  return !whole;
+}
+
 // People a request is about to read by name, put in the directory's window
 // first and off the event loop (#820): the resolver's optional `warmNames`.
 // Never rejects; where nothing can warm, nothing is done.
@@ -9800,6 +9849,7 @@ module.exports = {
   setSubjectResolver: setSubjectResolver,
   hasSubjectResolver: hasSubjectResolver,
   subjectForName: subjectForName,
+  namesOutsider: namesOutsider,
   nameForSubject: nameForSubject,
   subjectIsGone: subjectIsGone,
   warmPeopleAsync: warmPeopleAsync,

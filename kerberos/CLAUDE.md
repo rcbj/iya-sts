@@ -140,10 +140,12 @@ Five things about it are load-bearing:
   (`urn:uuid:<entryUUID>` since 2026-09-14) in every token that follows — is
   found under, and leaving the realm on would make a typed sign-in and a
   ticket sign-in two entries for one person. A FOREIGN realm is kept whole — `bob@PARTNER.COM` is
-  not this service's `bob` — and the asymmetry is deliberate:
-  `admin_stats.js`'s `identityOf()` folds them onto one DIRECTORY entry anyway,
-  so the directory answers "which human" while the token answers "who am I
-  asserting", and they are allowed to differ.
+  not this service's `bob` — and the asymmetry is deliberate. **IN PRODUCT THE
+  DOOR REFUSES IT unless a person is called by that whole principal**
+  (`helpers.namesOutsider()`, STS-KRB-0282, 2026-12-24): a token's `sub` is
+  the ENTRY's since 2026-09-14, so folding `bob@PARTNER.COM` onto `bob`'s
+  entry, as `admin_stats.js`'s `identityOf()` does, issued tokens about our
+  `bob` on the partner's sign-in. Development still folds.
 * **`amr` AND `acr` ARE READ OFF THE TICKET'S OWN FLAGS**, which is the only
   place in this service where they are derived from something a credential
   actually says. `pre-authent` → `pwd` (RFC 4120 section 2.1: the KDC verified
