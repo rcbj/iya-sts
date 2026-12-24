@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value as Json};
-use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_lifecycle::{ForgetsRealm, RealmLifecycle};
 use sts_core::realm_store::{
     Merge, RealmMap, RealmVec, Reason, StoreHandles, StoreSpec,
 };
@@ -52,7 +52,17 @@ pub struct IssuedArtifacts {
     /// One mark made at a time, so that one caller here is told it made it.
     marking: Mutex<()>,
     /// Rows this process dropped at the cap, by realm.
+    // realm: forgotten with it (`ForgetsRealm`).
     forgotten: Mutex<HashMap<String, u64>>,
+}
+
+impl ForgetsRealm for IssuedArtifacts {
+    fn forget_realm(&self, id: &str) {
+        self.forgotten
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
 }
 
 fn text(row: &Json, key: &str) -> String {
@@ -86,7 +96,7 @@ impl IssuedArtifacts {
             )),
             ..StoreSpec::persisted(MARKS)
         };
-        Arc::new(IssuedArtifacts {
+        let made = Arc::new(IssuedArtifacts {
             rows: RealmVec::new(lifecycle, handles, rows, 0),
             marks: RealmMap::new(lifecycle, handles, marks),
             others,
@@ -95,7 +105,9 @@ impl IssuedArtifacts {
             made: AtomicU64::new(0),
             marking: Mutex::new(()),
             forgotten: Mutex::new(HashMap::new()),
-        })
+        });
+        lifecycle.forgotten_by(&made);
+        made
     }
 
     /// `recordArtifact()`: the row's key, by which it is revoked.
@@ -384,5 +396,9 @@ mod tests {
         assert_eq!(counts["byKind"][0]["noExpiry"], MAX_ROWS);
         assert!(b.artifacts.by_key(&first).is_none());
         assert!(b.artifacts.revoked(&first).is_some());
+
+        // A realm made again under the name begins at none.
+        b.artifacts.forget_realm(&sts_core::realm::current_id());
+        assert_eq!(b.artifacts.counts()["forgotten"], 0);
     }
 }

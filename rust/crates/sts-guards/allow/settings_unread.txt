@@ -133,7 +133,6 @@ listenerMain.maxRequestsPerSocket
 ldap.timeLimit
 
 [feature] Kerberos agent | the acts that add or rotate a trust
-krb5.allowPasswordTrustKeys
 
 [unchecked] Kerberos agent | the certificate of a card used without its PIN is not refused at PKINIT
 piv.cardAuthSignIn
@@ -153,8 +152,6 @@ cluster.secretRotationDays
 keys.credentialSignerRotationIntervalDays
 keys.encryptionKeyOverlapDays
 keys.encryptionKeyRotationIntervalDays
-krb5.krbtgtRotationIntervalDays
-krb5.serviceKeyRotationIntervalDays
 signing.credentialRotationIntervalDays
 signing.retiredKeyGraceDays
 signing.revokedKeyGraceLimitHours
@@ -633,7 +630,6 @@ mode.refusesDefaultDatabasePassword
 mode.requiresCellKek
 
 [unchecked] trust agent | no job replaces a key for its age
-mode.rotatesKerberosKeys
 
 [unchecked] OAuth agent | an authorization taken away leaves the tokens it gave
 mode.revokesTokensOnAuthorizationChange
