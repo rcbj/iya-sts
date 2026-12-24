@@ -69,6 +69,7 @@ const path = require('path');
 const ldap = require('../ldap/ldap_server');
 const HttpStatus = require('../common/http_status');
 const applications = require('../common/applications');
+const AgentParty = require('../common/agent_party').AgentParty;
 const agents = require('../common/agents');
 const errorCodes = require('../common/error_codes');
 const agentsApi = require('../mgmt-api/agents_api');
@@ -350,15 +351,26 @@ function body(t) {
     JSON.stringify(terminated));
   expect(t, move(secondId, 'resume'), 'STS-AGENT-0008', TERMINAL,
     '3o. a terminated agent cannot be resumed');
-  const expiredTerminated = move(secondId, 'expire');
-  t.check(expiredTerminated.ok === true &&
-    expiredTerminated.agent.lifecycle === 'expired',
-    '3p. expire of a terminated agent stores expired',
-    JSON.stringify(expiredTerminated));
+  // AN END IS NOT MADE WEAKER (#3028): forward, or the same act again.
+  ['expire', 'revoke'].forEach(function (weaker) {
+    expect(t, move(secondId, weaker), 'STS-AGENT-0003', NOT_ALLOWED,
+      '3p. ' + weaker + ' of a terminated agent is refused');
+  });
   expect(t, move(secondId, 'resume'), 'STS-AGENT-0008', TERMINAL,
-    '3p. that agent cannot be resumed');
+    '3p. it cannot be resumed');
   expect(t, move(secondId, 'activate'), 'STS-AGENT-0003', NOT_ALLOWED,
-    '3p. that agent cannot be activated');
+    '3p. it cannot be activated');
+  t.check(agents.list({ agent: secondId }).agent.lifecycle === 'terminated',
+    '3p. and it is terminated still');
+  const steps = make(bob, alice, { purpose: 'steps ' + stamp }).agent.id;
+  const walked = ['expire', 'expire', 'revoke', 'revoke', 'expire',
+    'terminate', 'terminate'].map(function (act) {
+    const done = move(steps, act);
+    return done.ok ? done.agent.lifecycle : 'refused';
+  });
+  t.equal(walked.join(), 'expired,expired,revoked,revoked,refused,' +
+    'terminated,terminated', '3q. an ended agent goes forward, and each act ' +
+    'may be repeated');
 
   t.log.info('=== 4. effective expiry ===');
   const pastPending = make(alice, bob, { expiresAt: PAST,
@@ -1365,16 +1377,16 @@ async function sections(t, alice, bob, stamp) {
     const stopped = move(endedId, 'terminate');
     const stoppedAgain = move(endedId, 'terminate');
     const endedExpired = move(endedId, 'expire');
+    expect(t, endedExpired, 'STS-AGENT-0003', NOT_ALLOWED,
+      '13c. a terminated agent does not expire');
     expect(t, move(endedId, 'resume'), 'STS-AGENT-0008', TERMINAL,
-      '13c. expire of a terminated agent does not make it resumable');
+      '13c. and cannot be resumed');
     expect(t, move(endedId, 'activate'), 'STS-AGENT-0003', NOT_ALLOWED,
       '13c. that agent cannot be activated');
     t.check(stopped.ok === true && stoppedAgain.ok === true &&
-      stoppedAgain.agent.lifecycle === 'terminated' &&
-      endedExpired.ok === true &&
-      endedExpired.agent.lifecycle === 'expired',
-      '13c. terminate again, then expire, stores expired',
-      JSON.stringify(endedExpired));
+      stoppedAgain.agent.lifecycle === 'terminated',
+      '13c. terminate of a terminated agent stores terminated',
+      JSON.stringify(stoppedAgain));
 
     const moved = make(alice, alice, { purpose: 'own ' + stamp });
     const movedId = moved.agent.id;
@@ -1495,7 +1507,9 @@ async function sections(t, alice, bob, stamp) {
       goneEnded.agent.lifecycle === 'terminated' &&
       goneMoved.ok === true &&
       String(goneMoved.agent.owner) === aliceDn &&
-      goneEvent && goneEvent.from === goneDn && goneEvent.to === aliceDn,
+      // Who it was, by a reference that is nobody's now (`agent_party.ts`).
+      goneEvent && (AgentParty.parse(goneEvent.from) || {}).dn === goneDn &&
+      goneEvent.to === aliceDn,
       '13g. a deleted owner does not block terminate or reassignment',
       JSON.stringify({ removed: removed, ended: goneEnded.agent &&
         goneEnded.agent.lifecycle, moved: goneMoved.agent &&
@@ -1889,7 +1903,7 @@ async function sections(t, alice, bob, stamp) {
 
     const routes = agentsApi.ROUTES;
     const post = routes.filter(function (row) {
-      return row.method === 'POST';
+      return row.method === 'POST' && /:action$/.test(row.route || row.path);
     })[0];
     const ownerRes = response();
     ownerRes.locals.apiCaller = gated({
@@ -2194,10 +2208,17 @@ function markedOf(t, agentOf) {
 
   const stopped = agentOf('sig-stopped');
   move(stopped, 'suspend');
-  const late = agents.compromised(urnOf(stopped), { actor: 'x' });
+  let late = null;
+  const reports = [1, 2].map(function () {
+    return toldWhile(function () {
+      late = agents.compromised(urnOf(stopped), { actor: 'x' });
+    });
+  });
   t.check(late.ok === true && late.suspended === false &&
     marked(stopped) === true,
   '14l. and so is one that was suspended already', JSON.stringify(late));
+  t.equal(reports.join('|'), 'runtime-compromise|',
+    '14l. whose streams are told that once, and not of a second report');
 
   const unstored = agentOf('sig-unstored');
   const original = facts.compromise;
@@ -2519,7 +2540,7 @@ function bodyThen(t) {
     return row.method === 'GET';
   })[0];
   const post = routes.filter(function (row) {
-    return row.method === 'POST';
+    return row.method === 'POST' && /:action$/.test(row.route || row.path);
   })[0];
   const unknown = response();
   const missingOwner = response();

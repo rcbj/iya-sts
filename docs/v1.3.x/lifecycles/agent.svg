@@ -6,7 +6,7 @@
      font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
      aria-labelledby="title desc">
   <title id="title">The lifecycle of an agent</title>
-  <desc id="desc">pending to active: activate. active to restricted: restrict. restricted to active: unrestrict. active to suspended: suspend. suspended to active: resume. restricted to suspended: suspend. suspended to restricted: resume. restricted to quarantined: quarantine. suspended to quarantined: quarantine. quarantined to suspended: release. active can also be quarantined. Every state above can be expired, revoked or terminated.</desc>
+  <desc id="desc">pending to active: activate. active to restricted: restrict. restricted to active: unrestrict. active to suspended: suspend. suspended to active: resume. restricted to suspended: suspend. suspended to restricted: resume. restricted to quarantined: quarantine. suspended to quarantined: quarantine. quarantined to suspended: release. expired to revoked: revoke. revoked to terminated: terminate. active can also be quarantined. Every state above can be expired, revoked or terminated, and an expired agent terminated.</desc>
   <style>
     .box { fill: #ffffff; stroke: #33475b; stroke-width: 1.5; }
     .start { fill: #e8f0fb; stroke: #1f5fbf; stroke-width: 2; }
@@ -48,6 +48,12 @@
   <line class="line" x1="592.0" y1="214.0" x2="456.0" y2="214.0"/>
   <polygon class="head" points="456.0,214.0 465.0,209.5 465.0,218.5"/>
   <text class="act" x="524.0" y="230.0" text-anchor="middle">release</text>
+  <line class="line" x1="174.0" y1="328.0" x2="310.0" y2="328.0"/>
+  <polygon class="head" points="310.0,328.0 301.0,332.5 301.0,323.5"/>
+  <text class="act" x="242.0" y="321.0" text-anchor="middle">revoke</text>
+  <line class="line" x1="456.0" y1="328.0" x2="592.0" y2="328.0"/>
+  <polygon class="head" points="592.0,328.0 583.0,332.5 583.0,323.5"/>
+  <text class="act" x="524.0" y="321.0" text-anchor="middle">terminate</text>
   <rect class="start" x="28" y="58" width="146" height="44" rx="6"/>
   <text class="name" x="101" y="85" text-anchor="middle">pending</text>
   <rect class="box" x="310" y="58" width="146" height="44" rx="6"/>
@@ -64,7 +70,7 @@
   <text class="name" x="383" y="333" text-anchor="middle">revoked</text>
   <rect class="end" x="592" y="306" width="146" height="44" rx="6"/>
   <text class="name" x="665" y="333" text-anchor="middle">terminated</text>
-  <text class="text" x="28" y="387">active can also be quarantined. Every state above can be expired, revoked or terminated.</text>
+  <text class="text" x="28" y="387">active can also be quarantined. Every state above can be expired, revoked or terminated, and an expired agent terminated.</text>
   <rect class="start" x="28" y="397" width="20" height="14" rx="3"/>
   <text class="text" x="55" y="409">can be the first state</text>
   <rect class="end" x="228" y="397" width="20" height="14" rx="3"/>

@@ -123,6 +123,8 @@ More: [Applications](applications.md).
 | quarantined | release | suspended | nobody |
 | pending, active, restricted, suspended | expire, revoke, terminate | expired, revoked, terminated | the owner, an operator |
 | quarantined | expire, revoke, terminate | expired, revoked, terminated | nobody |
+| expired | revoke, terminate | revoked, terminated | the owner, an operator |
+| revoked | terminate | terminated | the owner, an operator |
 
 | State | Is it issued tokens? | Its credentials | Its delegations |
 |---|---|---|---|
@@ -146,7 +148,10 @@ active or restricted agent is shown as expired. In both cases every use is
 refused. Changing the date changes what is shown.
 
 **Expired, revoked and terminated are final.** No act makes such an agent
-active again, and its entry is kept.
+active again, and its entry is kept. An ended agent can only go forward, from
+expired to revoked to terminated: an act that would record a weaker end is
+refused, so a terminated agent is never shown as merely expired. The act that
+ended an agent can be repeated, which finishes one that answered 503.
 
 More: [Agents](agents.md#lifecycle),
 [Governance of agents](agent-governance.md).

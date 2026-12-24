@@ -30,9 +30,10 @@
 
 const crypto = require("crypto");
 const util = require("./companion_util.js");
+const { refusalStatus } = require("./agent_lab_service.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
-const HttpStatus = { OK: 200, BAD_REQUEST: 400, UNAUTHORIZED: 401 };
+const HttpStatus = { OK: 200, BAD_REQUEST: 400 };
 
 const log = util.logger("iya-sts-companion-agent-runner");
 
@@ -197,7 +198,7 @@ class AgentRunner {
       tool: tool ? tool.name : "", bearer: authorization }, read.caller));
     if (why || !tool) {
       log.debug("Leaving AgentRunner.task(). Refused.");
-      return { status: why ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST,
+      return { status: why ? refusalStatus(why) : HttpStatus.BAD_REQUEST,
                body: { ok: false, reason: why || "no-such-tool" } };
     }
     const out = await this.ask(read.token, "tools/call",

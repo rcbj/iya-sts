@@ -123,11 +123,13 @@ const DIAGRAMS = {
       { from: 'restricted', to: 'quarantined', label: 'quarantine' },
       { from: 'suspended', to: 'quarantined', by: -10,
         label: 'quarantine' },
-      { from: 'quarantined', to: 'suspended', by: -10, label: 'release' }
+      { from: 'quarantined', to: 'suspended', by: -10, label: 'release' },
+      { from: 'expired', to: 'revoked', label: 'revoke' },
+      { from: 'revoked', to: 'terminated', label: 'terminate' }
     ],
     // Too many to draw: the page's table has them.
     note: 'active can also be quarantined. Every state above can be ' +
-          'expired, revoked or terminated.'
+          'expired, revoked or terminated, and an expired agent terminated.'
   },
   delegation: {
     title: 'The lifecycle of an agent delegation',

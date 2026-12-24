@@ -426,6 +426,8 @@ class AgentsPage {
     const reason = '<label>' + t.html('consoleAgents.reason') +
       ' <input type="text" name="reason" size="24" maxlength="1024">' +
       '</label> ';
+    // An end is not made weaker: expired, then revoked, then terminated.
+    const ended = ['revoked', 'terminated'].indexOf(agent.lifecycle);
     const buttons = AgentsPage.form(id, 'activate', reason,
         t.html('consoleAgents.activate')) +
       AgentsPage.form(id, 'suspend', reason,
@@ -438,10 +440,10 @@ class AgentsPage {
           t.html('consoleAgents.resume')) +
         AgentsPage.form(id, 'restrict', reason,
           t.html('consoleAgents.restrict'))) +
-      AgentsPage.form(id, 'expire', reason,
-        t.html('consoleAgents.expire')) +
-      AgentsPage.form(id, 'revoke', reason,
-        t.html('consoleAgents.revoke'), true) +
+      (ended >= 0 ? '' : AgentsPage.form(id, 'expire', reason,
+        t.html('consoleAgents.expire'))) +
+      (ended > 0 ? '' : AgentsPage.form(id, 'revoke', reason,
+        t.html('consoleAgents.revoke'), true)) +
       AgentsPage.form(id, 'terminate', reason,
         t.html('consoleAgents.terminate'), true);
     return WebKit.frame(buttons);

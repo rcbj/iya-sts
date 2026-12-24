@@ -161,7 +161,8 @@ async function tooMany(s) {
     'f.removeAttribute("max"); return m;');
   await s.people.alice.press('a grant for four agents in a row', {
     form: 'form[data-integer~=expiresInDays]', values: {
-      agent: s.agents.assistant.urn, scopes: 'payroll.read',
+      agent: s.agents.assistant.urn,
+      scopes: s.permissions(s.audience, ['payroll.read']).join(' '),
       audiences: s.audience, operations: 'read', expiresInDays: '1',
       delegates: s.agents.specialist.urn, depth: '4' } });
   const said = (await s.people.alice.told()).error;
@@ -186,9 +187,9 @@ function child(s, grant, to, changed) {
   return kit.call('POST', s.base + '/admin-api/agent-delegations/grant',
     Object.assign({ delegator: s.agents.assistant.urn,
       delegate: s.agents[to].urn, sponsor: alice, parent: grant.id,
-      scopes: ['payroll.read'], operations: ['read'],
-      audiences: [s.audience], resources: [s.audience], depth: 1,
-      approval: 'none',
+      scopes: s.permissions(s.audience, ['payroll.read']),
+      operations: ['read'], audiences: [s.audience],
+      resources: [s.audience], depth: 1, approval: 'none',
       expiresAt: new Date(Date.now() + 60 * 1000).toISOString() },
     changed || {}));
 }
@@ -204,7 +205,7 @@ async function noWider(s, grant) {
   log.debug('Entering noWider().');
   const rows = [
     ['a scope Alice did not give', 'specialist', 'STS-AGENT-0073',
-     { scopes: ['payroll.read', 'payroll.close'] }],
+     { scopes: s.permissions(s.audience, ['payroll.read', 'payroll.close']) }],
     ['an operation she did not give', 'specialist', 'STS-AGENT-0073',
      { operations: ['read', 'close'] }],
     ['an audience she did not give', 'specialist', 'STS-AGENT-0073',
@@ -381,7 +382,8 @@ async function notAddressed(s) {
       method: method, body: body,
       subjectToken: shown ? await s.signIn('alice') : undefined,
       access: Object.assign(shown ? { audience: s.audience,
-        scope: 'payroll.read' } : {}, { headers: Object.assign({
+        scope: s.permissions(s.audience, ['payroll.read'])[0] } : {}, {
+        headers: Object.assign({
         'A2A-Version': '1.0' }, at.headers) }, shown ? gate : {}) });
     assert.ok(!shown || r.json.claims, 'no token for the gateway: ' +
               r.text.slice(0, 400));

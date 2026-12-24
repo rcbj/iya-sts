@@ -128,7 +128,9 @@ function agentMoves(t, page) {
   Object.keys(NEXT).forEach(function (from) {
     Object.keys(NEXT[from]).forEach(function (act) {
       const to = NEXT[from][act];
-      if (ENDS.indexOf(from) < 0 && ENDS.indexOf(to) < 0 && from !== to) {
+      // Between two ends as well: an ended agent goes forward only.
+      if ((ENDS.indexOf(from) < 0) === (ENDS.indexOf(to) < 0) &&
+          from !== to) {
         allowed.add(from + ' ' + (acts[act] || act) + ' ' + to);
       }
     });
@@ -138,15 +140,18 @@ function agentMoves(t, page) {
                 '2. ' + from + ' can end ' + to + ', as the note says');
       });
     } else {
-      t.check(Object.values(NEXT[from]).every((to) => ENDS.indexOf(to) >= 0),
-              '2. nothing leads back from ' + from);
+      t.check(Object.values(NEXT[from]).every((to) => ENDS.indexOf(to) >=
+        ENDS.indexOf(from)), '2. nothing leads back from ' + from);
     }
   });
   // Said in the diagram's note, and a resume that returns to restricted.
   allowed.delete('active quarantine quarantined');
+  allowed.delete('expired terminate terminated');
   allowed.add('suspended resume restricted');
   t.check(/active can also be quarantined/.test(picture.note),
           '2. the note says that an active agent can be quarantined');
+  t.check(/an expired agent terminated/.test(picture.note),
+          '2. and that an expired one can be terminated');
   same(t, picture.moves.map((one) => one.from + ' ' + one.label + ' ' +
                             one.to), allowed, '2. an agent\'s moves');
   const section = page.split('\n## Agent\n')[1].split('\n## ')[0];
