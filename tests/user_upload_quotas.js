@@ -442,6 +442,9 @@ async function partE(t) {
     return [{ action: 'authentication', outcome: 'success', actor: 'ada',
       category: 'authentication', at: Date.now(), detail: {} }];
   };
+  require('../report/rights').installOwnerCheck(function () {
+    return { ok: true, username: 'app' };
+  });
   stores.resetForTests();
   const document = { source: 'auditEvents', select: ['actor', 'outcome'],
     limit: 5, mode: 'async', format: 'csv' };
@@ -537,6 +540,7 @@ async function partE(t) {
             Holdings.of('gone-owner').count, 0,
             'E12. a tally whose owner has no job left is cleared');
   } finally {
+    require('../report/rights').installOwnerCheck(null);
     config.clearOverride('report.artifactsPerPerson');
     config.clearOverride('report.artifactBytesPerPerson');
     audit.fresh = realFresh;

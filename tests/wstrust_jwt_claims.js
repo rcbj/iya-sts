@@ -116,6 +116,7 @@ require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
 const helpers = require('../common/helpers');
+const stats = require('../common/admin_stats');
 // Arms `issuance_gate.js`'s decider, the PEP the role gate and the
 // delegation questions go to.
 require('../xacml/xacml_role_pep');
@@ -802,6 +803,54 @@ function applicationCredential(t) {
                 ' ' + JSON.stringify(out.claims) + ' ' +
                 String(r.body).slice(0, 300));
       });
+    // S5. A client credential is not a sign-in, whatever it was: the route
+    // starts a browser session on the `signIn` an answer carries.
+    [['secret', ut('wj-mid', SECRET)], ['JWT', bst(own.token)],
+     ['assertion', ownSaml2]].forEach(function (one) {
+      r = ask(one[1], MID, '', JWT);
+      t.check(r.status === HttpStatus.OK && !r.signIn,
+              'S5 (' + m + '). the application\'s ' + one[0] + ' signs ' +
+              'nobody in', r.status + ' ' + r.errorCode + ' ' +
+              JSON.stringify(r.signIn));
+    });
+    // S6. A refusal is recorded against whoever ASKED, not against the
+    // person named inside the OnBehalfOf. Development verifies no JWT, so
+    // only product refuses this one.
+    if (product) {
+      const refusedNames = [];
+      const recorded = stats.recordRefusedAuthentication;
+      stats.recordRefusedAuthentication = function (row) {
+        refusedNames.push(String(row.presented));
+        return recorded.apply(this, arguments);
+      };
+      try {
+        r = ask(bst('bm90.YQ.and0'), MID, onBehalfOf(ut('wj-alice', 'x')),
+                JWT);
+      } finally {
+        stats.recordRefusedAuthentication = recorded;
+      }
+      t.check(r.status !== HttpStatus.OK &&
+              refusedNames.indexOf('wj-alice') < 0,
+              'S6 (product). a refused request leaves no attempt under the ' +
+              'name inside its OnBehalfOf', r.status + ' ' + r.errorCode +
+              ' ' + refusedNames.join(','));
+    } else {
+      // S7. A person CALLED anonymous asks for themselves: "nobody asked"
+      // is the absence of a credential, never that name.
+      dir.createUser('anonymous', { invent: false });
+      r = inMode(m, function () {
+        return wstrust.handleRst(rst(ut('anonymous', 'x'), MID,
+          '<wst:RenewTarget>' + saml2.buildSamlAssertion('wj-alice', MID, 5) +
+          '</wst:RenewTarget>', JWT).replace('/Issue<', '/Renew<'),
+          'application/soap+xml', { base: AS_BASE });
+      });
+      const renewed = jwtOf(r);
+      t.check(r.status === HttpStatus.OK && !!renewed.claims.sub &&
+              renewed.claims.sub === helpers.subjectForName('anonymous'),
+              'S7 (development). a Renew by the person named anonymous is ' +
+              'about them, not the RenewTarget\'s subject', r.status + ' ' +
+              r.errorCode + ' ' + JSON.stringify(renewed.claims));
+    }
     t.check(!helpers.subjectForName('wj-mid'),
             'S4 (' + m + '). the directory still holds no person named ' +
             'wj-mid', String(helpers.subjectForName('wj-mid')));
