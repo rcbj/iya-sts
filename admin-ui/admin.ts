@@ -4188,6 +4188,22 @@ class AdminConsole {
       '.cfg-switch input:checked::after{left:1.25em}' +
       '.cfg-switch input:focus-visible{outline:2px solid #12107c;' +
       'outline-offset:2px}.cfg-ordered-none{color:#b00020;font-weight:600}' +
+      // A LIST DRAWN AS ROWS OR AS CHECK BOXES, AND THE BOX THAT FINDS A
+      // SETTING (#3256). Logical properties, so it reads from the right too;
+      // on a narrow screen the halves of an entry stack.
+      '.cfg-entries ol{list-style:none;margin:0 0 6px;padding:0}' +
+      '.cfg-entry{display:flex;flex-wrap:wrap;gap:6px 10px;' +
+      'align-items:end;padding:6px 0;border-bottom:1px solid #eee}' +
+      '.cfg-entry[hidden]{display:none}' +
+      '.cfg-half{display:flex;flex-direction:column;gap:2px;' +
+      'font-size:.85em;min-width:0}.cfg-half input{max-width:100%}' +
+      '.cfg-entry .note{flex-basis:100%;margin:0}' +
+      '.cfg-boxes,.cfg-flags{border:0;margin:0;padding:0;min-width:0}' +
+      '.cfg-box{display:block;padding:2px 0;overflow-wrap:anywhere}' +
+      '.cfg-idle{color:#8a4b00}.cfg-unsaved-note{color:#8a4b00;' +
+      'font-weight:600}.tabbar a.cfg-unsaved .cfg-unsaved-note{color:inherit;' +
+      'font-size:.85em}.cfg-find{margin:0 0 12px}' +
+      '.cfg-find ul{margin:4px 0;padding-inline-start:18px}' +
       // `number` joined this list with /admin/token-lifetimes, whose four
       // inputs are the console's first. Without it they are the one control in
       // the card drawn in the browser's default chrome, beside a form that

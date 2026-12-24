@@ -18,5 +18,8 @@
   "thOverridden": "Surchargés",
   "thPage": "Page",
   "pagesAnd": " et ",
-  "overJson": "Le tableau complet en JSON — chaque paramètre, quelle que soit la page qui le modifie — se trouve à <code>/admin/config?format=json</code> et <code>GET /admin-api/config</code> ; les quatre actions de ces pages sont <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> et <code>/reset-all</code>."
+  "overJson": "Le tableau complet en JSON — chaque paramètre, quelle que soit la page qui le modifie — se trouve à <code>/admin/config?format=json</code> et <code>GET /admin-api/config</code> ; les quatre actions de ces pages sont <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> et <code>/reset-all</code>.",
+  "find": "Rechercher un paramètre",
+  "found": "{n} paramètre(s) trouvé(s).",
+  "foundMore": "{n} paramètres trouvés ; les {shown} premiers sont affichés."
 }

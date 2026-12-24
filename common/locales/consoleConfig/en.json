@@ -18,5 +18,8 @@
   "thOverridden": "Overridden",
   "thPage": "Page",
   "pagesAnd": " and ",
-  "overJson": "The whole table over JSON — every setting, whichever page edits it — is at <code>/admin/config?format=json</code> and <code>GET /admin-api/config</code>; the four actions on these pages are <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> and <code>/reset-all</code>."
+  "overJson": "The whole table over JSON — every setting, whichever page edits it — is at <code>/admin/config?format=json</code> and <code>GET /admin-api/config</code>; the four actions on these pages are <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> and <code>/reset-all</code>.",
+  "find": "Find a setting",
+  "found": "{n} setting(s) found.",
+  "foundMore": "{n} settings found; the first {shown} are shown."
 }

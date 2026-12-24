@@ -18,5 +18,8 @@
   "thOverridden": "Anulados",
   "thPage": "Página",
   "pagesAnd": " y ",
-  "overJson": "La tabla completa en JSON — cada ajuste, lo edite la página que lo edite — está en <code>/admin/config?format=json</code> y <code>GET /admin-api/config</code>; las cuatro acciones de estas páginas son <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> y <code>/reset-all</code>."
+  "overJson": "La tabla completa en JSON — cada ajuste, lo edite la página que lo edite — está en <code>/admin/config?format=json</code> y <code>GET /admin-api/config</code>; las cuatro acciones de estas páginas son <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> y <code>/reset-all</code>.",
+  "find": "Buscar un ajuste",
+  "found": "{n} ajuste(s) encontrado(s).",
+  "foundMore": "{n} ajustes encontrados; se muestran los primeros {shown}."
 }

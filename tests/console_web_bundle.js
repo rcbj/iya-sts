@@ -1421,8 +1421,9 @@ function childMain() {
     // A setting's control is its own field, or — an ordered list drawn as
     // boxes and order numbers — its `.ordered` marker.
     const drawsSetting = function (html, key) {
-      return html.indexOf('name="' + WebKit.esc(key) + '"') >= 0 ||
-        html.indexOf('name="' + WebKit.esc(key) + '.ordered"') >= 0;
+      return ['', '.ordered', '.entries', '.boxes'].some(function (end) {
+        return html.indexOf('name="' + WebKit.esc(key) + end + '"') >= 0;
+      });
     };
     const hasSettings = function (tab, keys) {
       return !!tab && keys.length > 0 && keys.every(function (key) {

@@ -69,6 +69,9 @@ import WebShell = require('./web_shell');
 import WebNavSections = require('../common/web_nav_sections');
 import WebForms = require('./web_forms');
 import SettingsForms = require('./web_settings');
+import ConfigPage = require('./web_config');
+import SettingChanges = require('./web_setting_changes');
+import SettingEntries = require('./web_setting_entries');
 import WebAnswers = require('./web_answers');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
@@ -154,6 +157,10 @@ class ConsoleRuntime extends SpaClient {
   // The path and query of the page last drawn: a `popstate` that changes
   // neither is a fragment's, which the browser has already answered.
   private drawnAt: string;
+  // Whose settings page is drawn (path and person), and the settings the
+  // last act saved or reset (#3256).
+  private settingsOf: string;
+  private settledSettings: string[];
   // What the trail of the page last drawn is drawn from, and its tab tree
   // (`WebShell.tabTreeOf()`), so a fragment change draws the trail again
   // without drawing the page (redrawTrail()). Null on a page with none.
@@ -213,6 +220,8 @@ class ConsoleRuntime extends SpaClient {
     this.transactionByCall = null;
     this.view = null;
     this.drawnAt = '';
+    this.settingsOf = '';
+    this.settledSettings = [];
     this.trailOf = null;
     this.spec = null;
     this.reauth = null;
@@ -1671,6 +1680,15 @@ class ConsoleRuntime extends SpaClient {
     // read from the string drawn, and the tabs the fragment opens in it.
     this.trailOf = { title: title, active: active, up: up,
                      tree: WebShell.tabTreeOf(inner) };
+    // SETTINGS CHANGED AND NOT SAVED (#3256) are taken off the page that is
+    // about to go, where the same page is drawn again for the same person.
+    const doc = this.env.document;
+    const dataOf = (form: Json): Json => this.formDataOf(form);
+    const settingsOf = this.env.location.pathname + ' ' + this.subject;
+    const kept = this.settingsOf === settingsOf
+      ? SettingChanges.keep(doc, dataOf, this.settledSettings) : null;
+    this.settingsOf = settingsOf;
+    this.settledSettings = [];
     WebSafeDom.render(this.env.document.body,
       ConsoleRuntime.realmLinks(
       WebShell.frame(shell, {
@@ -1679,8 +1697,10 @@ class ConsoleRuntime extends SpaClient {
         accounts: this.accounts, subject: this.subject,
         tabs: this.openTabsNow(), self: this.here() }), this.prefix) +
       footer);
-    // A page just drawn holds nothing typed (#561's unsaved-changes test).
-    this.dirty = false;
+    // A page just drawn holds nothing typed (#561's unsaved-changes test),
+    // but for the settings kept.
+    SettingChanges.note(doc, dataOf);
+    this.dirty = !!kept && kept.size > 0 && SettingChanges.restore(doc, kept);
     // EVERY DRAWING replaces the panels a tab's `:target` named — a page
     // routed to, a round trip, an act's answer — so the fragment is made
     // the target again (targetFragment()), and what was drawn is recorded
@@ -1701,6 +1721,14 @@ class ConsoleRuntime extends SpaClient {
     this.wireChoicePanels();
     this.wireConditionalRequirements();
     this.wirePolicyNames();
+    SettingEntries.wire(doc, this.t, (): void => {
+      this.dirty = true;
+      this.markSettings();
+    });
+    if (active === '/admin/config' && this.view) {
+      ConfigPage.wireFinder(doc, this.view.json, this.t, this.prefix);
+    }
+    this.markSettings();
     // THE WS-TRUST MESSAGE PROTECTION BOXES AND XPATH BUILDER (#1917), on an
     // application's WS-Trust sub-tab: a change they make to the form is a
     // change typed, for the unsaved-changes question (#561).
@@ -1725,6 +1753,17 @@ class ConsoleRuntime extends SpaClient {
     }, this.prefix);
     this.loadPageScripts();
     this.revealActiveNav();
+  }
+
+  /**
+   * Marks the settings changed and not saved, and their tabs (#3256).
+   *
+   * @returns nothing
+   */
+  markSettings(): void {
+    SettingChanges.mark(this.env.document, (form: Json): Json => {
+      return this.formDataOf(form);
+    }, this.t.text('consoleSettings.unsaved'));
   }
 
   // THE OPEN TAB PATH FOR THE ADDRESS AS IT IS NOW: the tabs of the page
@@ -2847,6 +2886,20 @@ class ConsoleRuntime extends SpaClient {
         'the static console refuses it rather than guess.'));
       return;
     }
+    // ONLY THE SETTINGS THAT WERE CHANGED ARE SENT (#3256).
+    const reset = page === '/admin/config' && fields.reset
+      ? String([].concat(fields.reset)[0]) : '';
+    const changed = page === '/admin/config' && action === 'set-many' && !reset
+      ? SettingChanges.changed(form, this.formDataOf(form)) : null;
+    if (changed && !changed.length) {
+      await this.go(back + (back.indexOf('?') < 0 ? '?' : '&') + 'notice=' +
+        encodeURIComponent(this.t.text('consoleSettings.nothingChanged')) +
+        String(this.env.location.hash || ''));
+      return;
+    }
+    if (changed) {
+      SettingChanges.drop(form, fields, changed);
+    }
     const multipart = /multipart\/form-data/i.test(
       String(form.getAttribute('enctype') || ''));
     const sent = multipart
@@ -2867,6 +2920,9 @@ class ConsoleRuntime extends SpaClient {
     const json = await res.json().catch(function () {
       return { ok: res.status < HttpStatus.BAD_REQUEST };
     });
+    // What was saved or reset is drawn as the server has it now; every other
+    // setting typed in stays (`draw()`).
+    this.settledSettings = json && json.ok ? changed || [reset] : [];
     // FILES IN THE ANSWER (the key exports): what the server-rendered
     // console answered with an attachment, the operation answers as named
     // base64, and each is saved as the attachment was.
@@ -4526,6 +4582,7 @@ class ConsoleRuntime extends SpaClient {
     this.env.document.addEventListener('input', function (event) {
       if (event && event.target && event.target.form) {
         self.dirty = true;
+        self.markSettings();
       }
     });
     // THE LANGUAGE CHOOSER (#539 phase 5): a `<select>` with no form, so a
@@ -4538,6 +4595,7 @@ class ConsoleRuntime extends SpaClient {
       }
       if (target && target.form) {
         self.dirty = true;
+        self.markSettings();
       }
     });
     if (this.env.window) {

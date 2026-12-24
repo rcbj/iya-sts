@@ -18,5 +18,8 @@
   "thOverridden": "Überschrieben",
   "thPage": "Seite",
   "pagesAnd": " und ",
-  "overJson": "Die gesamte Tabelle über JSON — jede Einstellung, gleich welche Seite sie bearbeitet — liegt unter <code>/admin/config?format=json</code> und <code>GET /admin-api/config</code>; die vier Aktionen auf diesen Seiten sind <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> und <code>/reset-all</code>."
+  "overJson": "Die gesamte Tabelle über JSON — jede Einstellung, gleich welche Seite sie bearbeitet — liegt unter <code>/admin/config?format=json</code> und <code>GET /admin-api/config</code>; die vier Aktionen auf diesen Seiten sind <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> und <code>/reset-all</code>.",
+  "find": "Einstellung suchen",
+  "found": "{n} Einstellung(en) gefunden.",
+  "foundMore": "{n} Einstellungen gefunden; die ersten {shown} werden gezeigt."
 }
