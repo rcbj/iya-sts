@@ -176,7 +176,9 @@ impl Verifications {
         ida::Current::of(made, names)
     }
 
-    // One act on a person's list: `f` answers what it is to be.
+    // One act on a person's list: `f` answers what it is to be. It reads the
+    // person's claims, and with them everything a token would say, so it is
+    // asked while the tree is let go: the turn keeps the list as it is.
     fn act<T>(
         &self,
         turn: Turn,

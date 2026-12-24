@@ -48,7 +48,7 @@ mod authorization_servers;
 #[path = "admin_application_credentials.rs"]
 mod application_credentials;
 #[path = "admin_certificates.rs"]
-mod certificates;
+pub(crate) mod certificates;
 #[path = "admin_client_truststore.rs"]
 mod client_truststore;
 #[path = "admin_person_credentials.rs"]

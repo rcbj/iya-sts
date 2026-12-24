@@ -34,6 +34,12 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|Trait for Type`, the methods that answer without looking, and why.
 const UNASKED: &[(&str, &str, &str)] = &[
     (
+        "crates/sts-pki/src/authority/rows.rs|RowStore for MemoryRows",
+        "changing",
+        "Only in tests today. A row in memory is written at once, so no \
+         operation has it half changed.",
+    ),
+    (
         "crates/sts-attribute-sources/src/postgres.rs|ToSql for AsText",
         "accepts encode_format",
         "How the key travels: as text, whatever the column is; the server \
@@ -104,10 +110,12 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/admin_identity.rs|Records for IdentityRecords",
-        "revoke_session_tokens note_activity",
+        "revoke_session_tokens note_activity note_key_enrolled",
         "Only ever behind two others: `SessionTokens` revokes, and the \
          `IdentityFunnel` files the activity with the account review \
-         (a_sign_in_and_a_session_in_use_are_activity).",
+         (a_sign_in_and_a_session_in_use_are_activity) and makes the entry \
+         of a person whose first passkey this is; no authentication, so \
+         nothing is counted here.",
     ),
     (
         "bins/sts-runtime/src/family_account.rs|AccountPorts for Account",
@@ -238,11 +246,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "a default: no digest, and no record is kept under one.",
     ),
     (
-        "crates/sts-authn-api/src/wiring.rs|SignInPolicy for Unconfigured",
-        "post_login_next",
-        "UNTIL FILLED: no post-login step follows a sign-in.",
-    ),
-    (
         "crates/sts-authn-api/src/wiring.rs|Devices for Unconfigured",
         "recognize client_hello",
         "UNTIL FILLED: no device is recognised.",
@@ -256,11 +259,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-authn-api/src/wiring.rs|DeviceBinding for Unconfigured",
         "offer honours note_skipped binding_of",
         "UNTIL FILLED: no session is bound to a device.",
-    ),
-    (
-        "crates/sts-authn-api/src/wiring.rs|SignInFacts for Facts",
-        "client_display",
-        "A name for the screen; empty draws the id.",
     ),
     (
         "crates/sts-cache/src/registry.rs|trait Descriptor",
@@ -447,8 +445,10 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-policy/src/ports.rs|trait PolicyEnvironment",
-        "draws_locale",
-        "A default: a warning about a page's language.",
+        "draws_locale asks_after_sign_in",
+        "Defaults that err towards a warning: about a page's language, and \
+         that nobody is asked for an activity a post-login policy turns on. \
+         Only a policy's description reads them.",
     ),
     (
         "crates/sts-oauth/src/assertion_grant.rs|trait AssertionIssuers",
@@ -639,6 +639,14 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// `file|function`, the slots it reads that may be empty, and why the answer
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
+    (
+        "crates/sts-store/src/authority_rows.rs|authority_heard",
+        "with no certificate authority's rows held there is no held copy to bring up to date, and the caller adopts the stored one; Stack::unfilled() names the slot where a store keeps keys and nobody holds them",
+    ),
+    (
+        "crates/sts-oauth/src/consent.rs|view",
+        "without words in the person's language the page shows the registered description of the scope and the type, and decides nothing by it; Stack::unfilled() names the slot",
+    ),
     (
         "crates/sts-credentials/src/credentials.rs|fido_amr",
         "filled as the families are declared, before anything is served; with no register no key is known to be software, and Node answers the same",

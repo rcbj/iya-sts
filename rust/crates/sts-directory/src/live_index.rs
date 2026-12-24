@@ -114,6 +114,17 @@ impl LiveIndex {
             .collect()
     }
 
+    /// Every value something is filed under, in order, for a field of few
+    /// values: as they are committed, without the caller's own writes.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn values(&self, realm: &str, field: Field) -> Vec<String> {
+        let mut all: Vec<String> = self.with(realm, |i| {
+            i.values(field).map(|(one, _)| one.to_string()).collect()
+        });
+        all.sort();
+        all
+    }
+
     /// The groups LISTING the person at `person_dn`, by normalised DN
     /// (`groupsOfUser(key).groups`, [`crate::Directory::groups_of_person`]):
     /// a `memberUid` names a person of the users container, and only a
@@ -174,5 +185,44 @@ impl LiveIndex {
             }
         }
         count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use sts_store::persistence::LiveDirectory as _;
+
+    use super::*;
+
+    /// The languages of people's claims follow every write, another node's
+    /// included, and one that nobody stores any more is gone.
+    #[test]
+    fn a_language_is_there_while_somebody_stores_it() {
+        let live = Arc::new(MemoryDirectory::default());
+        let index = LiveIndex::new(live.clone());
+        let holds = |who: &str, document: &str| {
+            let mut entry = Entry {
+                dn: format!("uid={who},ou=users,dc=a"),
+                ..Entry::default()
+            };
+            entry
+                .attributes
+                .insert("stslocalizedclaims".into(), vec![document.into()]);
+            live.apply_entry("a", &entry.dn.clone(), Some(entry));
+        };
+        let there = || index.values("a", Field::ClaimLanguage);
+        assert!(there().is_empty());
+        holds(
+            "dora",
+            r#"{"name":{"fr":"x","ja":"y"},"address":{"fr":{}}}"#,
+        );
+        holds("hank", r#"{"name":{"fr":"z"}}"#);
+        holds("gina", "not a document");
+        assert_eq!(there(), ["fr", "ja"]);
+        live.apply_entry("a", "uid=dora,ou=users,dc=a", None);
+        assert_eq!(there(), ["fr"]);
+        assert!(index.values("b", Field::ClaimLanguage).is_empty());
     }
 }

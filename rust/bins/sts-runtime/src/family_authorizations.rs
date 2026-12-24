@@ -64,7 +64,7 @@ mod taken;
 mod units;
 
 use taken::{taken, Taken};
-use units::{is_older, Carried, Holds, Memo, Unit};
+use units::{is_older, Carried, Holds, Memo, Unit, MARGIN_MS};
 
 /// Node's handles.
 const ROWS: &str = "oauth2.authorizationRevocations";
@@ -462,6 +462,12 @@ impl Authorizations {
         } else {
             &row.why
         };
+        // At once, no token was issued since, but where a clock is ahead.
+        // The job comes later, and by then the authorization may have been
+        // given back and a token issued that rightly carries it: it takes
+        // the time a directory may be behind, and no more.
+        let margin = most.map_or(SETTLE_MS, |_| MARGIN_MS);
+        let until = row.created_at + margin;
         let mut memo = Memo::new();
         let (mut ended, mut left) = (0, most.unwrap_or(usize::MAX));
         for unit in units {
@@ -485,7 +491,7 @@ impl Authorizations {
                     &here,
                     &keys,
                     &|record| {
-                        one.takes(record, row.created_at, &mut |record| {
+                        one.takes(record, until, &mut |record| {
                             let mut memo = memo.borrow_mut();
                             redecide::refused(shared, record, &mut memo)
                         })
@@ -792,7 +798,7 @@ impl Authorizations {
                 let is = |name: &str| one[name] == json!(true);
                 if !is("revocable")
                     || is("revoked")
-                    || !is_older(one, row.covered_at)
+                    || !is_older(one, row.covered_at + MARGIN_MS)
                 {
                     continue;
                 }

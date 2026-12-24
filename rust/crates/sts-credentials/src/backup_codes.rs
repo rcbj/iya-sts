@@ -89,6 +89,36 @@ impl BackupCodes {
         }
     }
 
+    /// `report()`: the mechanism as it is configured, for its page.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn report(&self) -> Json {
+        let live = self.settings();
+        // What decides whether the mechanism is worth anything.
+        let bits = (live.length * (ALPHABET.len() as f64).log2()).floor();
+        json!({
+            "offered": live.enabled,
+            "count": js::num(live.count),
+            "length": js::num(live.length),
+            "groupSize": js::num(live.group_size),
+            "alphabet": ALPHABET,
+            "alphabetSize": ALPHABET.len(),
+            "bitsPerCode": js::num(bits),
+            "source": "A random number per character from the operating \
+                       system's generator, drawn without bias.",
+            "comparison": "In constant time, after upper-casing and dropping \
+                           the spaces and dashes this service itself prints.",
+            "atRest": "A scrypt HASH of each code, the same function and the \
+                       same stored form as userPassword, so this service can \
+                       check a code and can never show one again, its owner \
+                       included. A set written by a build before 2026-09-11 \
+                       holds the codes themselves and is still accepted, \
+                       code by code, until its owner generates a new one.",
+            "comparisonOfAHash": "In constant time against each stored hash \
+                                  in turn, away from the threads that answer \
+                                  requests.",
+        })
+    }
+
     /// `offered()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn offered(&self) -> bool {

@@ -271,6 +271,7 @@ impl KeyQueue {
         let row = KeyRow {
             realm: realm.to_string(),
             merge,
+            whole: false,
         };
         may_wait("the key rows' turn");
         let (reply, mut heard) = oneshot::channel();

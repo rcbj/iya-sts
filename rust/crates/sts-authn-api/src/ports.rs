@@ -163,17 +163,36 @@ pub trait SignInFacts: AccountSignals {
     }
 }
 
-/// `common/post_login.ts`'s progress rows (#1096): what a post-login step
-/// writes about the activity it asks for. The register is the post-login
-/// slice's; a realm with no post-login policy, the default, asks nothing,
-/// so no step is minted and none of these is reached.
-pub trait PostLogin: Send + Sync {
-    /// `noteAsked(username, due)`: the row, `invitedAt` set at the first.
-    fn note_asked(&self, username: &str, due: &Json) -> Json;
-    /// `noteSkipped(username, due)`: `{ ok, snoozedUntil }`.
-    fn note_skipped(&self, username: &str, due: &Json) -> Json;
-    /// `noteDone(username, due)`.
-    fn note_done(&self, username: &str, due: &Json);
+/// `common/post_login_piv.ts` beyond the question who is due it: the step's
+/// act, and the end of a certificate that a newer one replaces.
+pub trait PivReissue: Send + Sync {
+    /// `canIssue(profile)`.
+    fn can_issue(&self, profile: &str) -> bool;
+    /// `enrol(username, due, body)`: the certificate for one slot.
+    ///
+    /// # Errors
+    ///
+    /// The code and the sentence of a refusal.
+    fn enrol<'a>(
+        &'a self,
+        username: &'a str,
+        due: &'a Json,
+        body: &'a serde_json::Map<String, Json>,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<
+                        Json,
+                        (sts_core::errors::ErrorCode, String),
+                    >,
+                > + Send
+                + 'a,
+        >,
+    >;
+    /// `certificateUsed(username, serial)`: what the certificate replaces is
+    /// revoked at its first use, and not when it was issued: until it is on
+    /// the card, the old one is what the person signs in with.
+    fn certificate_used(&self, username: &str, serial: &str);
 }
 
 /// THE SIGN-OUT'S PAGE OPERATIONS (`logout/logout.ts`'s `signOutView()`,

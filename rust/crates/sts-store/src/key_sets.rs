@@ -37,6 +37,7 @@ use sts_crypto::bbs;
 use sts_crypto::keys::JwsKey;
 use sts_crypto::secrets::dek_id_of;
 
+use crate::authority_rows::Authorities;
 use crate::driver::{Driver, KeyMerge};
 use crate::keystore::{dek_realm, DataKeys, DEK_ROW_PREFIX};
 
@@ -399,6 +400,8 @@ pub struct KeySets {
     /// What [`KeySets::holds_signing_key`] read out of each sealed row, by
     /// realm, with the row it read: a replaced row is read again.
     signing_spkis: Mutex<SigningSpkis>,
+    /// Who holds the hierarchies opened (`authority_rows.rs`).
+    pub(crate) authorities: Authorities,
 }
 
 type SigningSpkis = BTreeMap<String, (String, Vec<Vec<u8>>)>;
@@ -423,6 +426,7 @@ impl KeySets {
             plain: Mutex::new(BTreeMap::new()),
             making: tokio::sync::Mutex::new(()),
             signing_spkis: Mutex::new(BTreeMap::new()),
+            authorities: Authorities::default(),
         })
     }
 
@@ -438,6 +442,7 @@ impl KeySets {
             plain: Mutex::new(BTreeMap::new()),
             making: tokio::sync::Mutex::new(()),
             signing_spkis: Mutex::new(BTreeMap::new()),
+            authorities: Authorities::default(),
         })
     }
 
@@ -851,6 +856,12 @@ impl KeySets {
         if row_key.starts_with(DEK_ROW_PREFIX) {
             return Ok(false);
         }
+        let pki = row_key.strip_prefix(PKI_ROW_PREFIX);
+        // Before the row is read: one written here meanwhile is newer.
+        let _turn = match pki {
+            Some(_) => Some(self.authority_turn().await),
+            None => None,
+        };
         let rows = driver.load_keys().await.map_err(|e| {
             format!(
                 "{}the stored key material could not be read: {}",
@@ -860,7 +871,6 @@ impl KeySets {
         })?;
         let current =
             rows.into_iter().find(|(k, _)| k == row_key).map(|(_, c)| c);
-        let pki = row_key.strip_prefix(PKI_ROW_PREFIX);
         let held = match pki {
             Some(scope) => self.hierarchies().get(scope).cloned(),
             None => self.held().get(row_key).cloned(),
@@ -870,8 +880,13 @@ impl KeySets {
         }
         let Some(cipher) = current else {
             match pki {
-                Some(scope) => self.hierarchies().remove(scope),
-                None => self.held().remove(row_key),
+                Some(scope) => {
+                    self.hierarchies().remove(scope);
+                    self.authority_heard(scope);
+                }
+                None => {
+                    self.held().remove(row_key);
+                }
             };
             return Ok(true);
         };
@@ -886,6 +901,7 @@ impl KeySets {
         match pki {
             Some(scope) => {
                 self.hierarchies().insert(scope.to_string(), cipher);
+                self.authority_heard(scope);
             }
             None => {
                 tracing::info!(
@@ -898,7 +914,10 @@ impl KeySets {
         Ok(true)
     }
 
-    fn hierarchies(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
+    // A hot path: a lock taken, and nothing to say about it.
+    pub(crate) fn hierarchies(
+        &self,
+    ) -> MutexGuard<'_, BTreeMap<String, String>> {
         self.pki.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -1064,25 +1083,15 @@ impl KeySets {
 }
 
 // ---------------------------------------------------------------------------
-// A CERTIFICATE AUTHORITY'S ROW WRITTEN (#444 phase 6, `keystore.js`'s
-// `holdAndWritePki()` and `writePkiNow()`). The row is sealed under the
-// scope's `pki-hierarchy` data key and, where the driver merges, written
-// under the row's lock by a three-way merge the CALLER decides (`sts-pki`'s
-// `pki_merge.js` port: this crate holds the keys, that one the rules) from
-// the row this process last read or wrote (`pkiBase`), its own, and what the
-// store holds now. Without a merging driver it is the upsert Node's is. No
-// driver at all (development) holds nothing here: the hierarchy lives in the
-// authority's own memory, as Node's does when nothing persists.
+// A CERTIFICATE AUTHORITY'S ROW as the store has it, sealed under the scope's
+// `pki-hierarchy` data key. Who holds it opened, and how it is written, alone
+// or in a unit of work, is `authority_rows.rs`. In development nothing is
+// here: the hierarchy lives in the authority's own memory, as Node's does
+// when nothing persists.
 // ---------------------------------------------------------------------------
 
 /// The data class a hierarchy is sealed under.
 const PKI_LABEL: &str = "pki-hierarchy";
-
-/// The three-way merge of a hierarchy: `(base, mine, theirs)` opened,
-/// answering the row to write. Asked again when the transaction it is made
-/// in is run again.
-pub type PkiMerge =
-    Arc<dyn Fn(Option<Json>, Json, Option<Json>) -> Json + Send + Sync>;
 
 impl KeySets {
     /// `pkiAll()`: the scopes holding a hierarchy.
@@ -1105,95 +1114,41 @@ impl KeySets {
         }
     }
 
-    /// `writePkiNow()`: seals the row and writes it; `None` stores an empty
-    /// hierarchy, which Node reads back as none. Answers the row the store
-    /// holds afterwards (theirs merged in, where another writer was there
-    /// first), which is then the one held here.
-    #[tracing::instrument(level = "debug", skip(self, row, merge))]
-    pub async fn write_pki(
+    /// A hierarchy sealed for the store.
+    #[tracing::instrument(level = "debug", skip(self, row))]
+    pub(crate) fn seal_authority(
         &self,
         scope: &str,
-        row: Option<Json>,
-        merge: PkiMerge,
-    ) -> Result<Option<Json>, String> {
-        let Some(driver) = self.driver.clone() else {
-            return Ok(row);
-        };
-        let key = format!("{}{}", PKI_ROW_PREFIX, scope);
-        let mine = row.clone().unwrap_or_else(|| json!({}));
-        let cipher = self
+        row: &Json,
+    ) -> Result<String, String> {
+        let sealed = self.keys.seal(&row.to_string(), PKI_LABEL, scope);
+        sealed.ok_or_else(|| {
+            format!(
+                "{}keystore: the \"{scope}\" realm's certificate authority \
+                 CANNOT BE WRITTEN: no key-encryption key was read.",
+                tag(codes::STS_KEYS_0041)
+            )
+        })
+    }
+
+    /// A stored hierarchy opened.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn open_authority(&self, cipher: &str) -> Result<Json, String> {
+        let text = self
             .keys
-            .seal(&mine.to_string(), PKI_LABEL, scope)
-            .ok_or_else(|| {
-                format!(
-                    "{}keystore: the \"{}\" realm's certificate authority CANNOT BE WRITTEN — no \
-                     key-encryption key was read.",
-                    tag(codes::STS_KEYS_0041),
-                    scope
-                )
-            })?;
-        self.keys.settle().await?;
-        let base_cipher = self.hierarchies().get(scope).cloned();
-        let stored = if driver.merges_keys() && row.is_some() {
-            self.keys.load(false).await?;
-            let keys = self.keys.clone();
-            let id = scope.to_string();
-            let sealed = cipher.clone();
-            let open = move |c: &str| -> Option<Json> {
-                keys.open(c, PKI_LABEL)
-                    .and_then(|p| serde_json::from_str(&p).ok())
-            };
-            let keys2 = self.keys.clone();
-            let decide: KeyMerge = Arc::new(move |current: Option<&str>| {
-                if current.map(str::to_string) == base_cipher {
-                    return Ok(Some(sealed.clone()));
-                }
-                let base = base_cipher.as_deref().and_then(&open);
-                let theirs = match current {
-                    Some(c) => Some(
-                        open(c).ok_or_else(|| format!("{}{}", UNHELD, id))?,
-                    ),
-                    None => None,
-                };
-                let merged = merge(base, mine.clone(), theirs);
-                keys2
-                    .seal(&merged.to_string(), PKI_LABEL, &id)
-                    .map(Some)
-                    .ok_or_else(|| "no key-encryption key is held".to_string())
-            });
-            driver
-                .merge_keys(&key, decide)
-                .await
-                .map_err(|e| {
-                    format!(
-                        "{}keystore: the \"{}\" realm's certificate authority could not be \
-                         written: {}",
-                        tag(codes::STS_KEYS_0042),
-                        scope,
-                        e
-                    )
-                })?
-                .unwrap_or(cipher)
-        } else {
-            driver.save_keys(&key, &cipher).await.map_err(|e| {
-                format!(
-                    "{}keystore: the \"{}\" realm's certificate authority could not be \
-                     written: {}",
-                    tag(codes::STS_KEYS_0042),
-                    scope,
-                    e
-                )
-            })?;
-            cipher
-        };
-        let held = self.open_row(&key, &stored)?;
-        self.hierarchies().insert(scope.to_string(), stored);
-        tracing::info!(
-            "keystore: the \"{}\" realm's certificate authority was written to the store, \
-             encrypted.",
-            scope
-        );
-        Ok(Some(held).filter(|r| r.as_object().is_some_and(|o| !o.is_empty())))
+            .open(cipher, PKI_LABEL)
+            .ok_or_else(|| format!("{UNHELD}a certificate authority's"))?;
+        serde_json::from_str(&text).map_err(|e| e.to_string())
+    }
+
+    // A hot path: a handle copied.
+    pub(crate) fn driver(&self) -> Option<Arc<dyn Driver>> {
+        self.driver.clone()
+    }
+
+    // A hot path: a handle copied.
+    pub(crate) fn data_keys(&self) -> Arc<DataKeys> {
+        self.keys.clone()
     }
 }
 

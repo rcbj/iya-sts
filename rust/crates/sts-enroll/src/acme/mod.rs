@@ -1810,6 +1810,7 @@ impl Acme {
                 return self.problem(ctx, 500, "serverInternal", codes::STS_ACME_0099, "The server could not finalize the order just now. Retry.", json!({}));
             }
         };
+        release_unless_committed(self.core.claims(), &claim);
         // The last question before the certificate is made: the waits above
         // are long enough for the account to have been ended.
         if let Err(refused) = self.standing(ctx, &account) {

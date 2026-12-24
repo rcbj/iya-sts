@@ -91,6 +91,7 @@ fn batch(n: &str) -> FlushBatch {
         keys: vec![KeyRow {
             realm: format!("test-key-{n}"),
             merge: Arc::new(move |_| Ok(Some(material.clone()))),
+            whole: false,
         }],
         directory: Some(DirectoryChange {
             upserts: vec![upsert(&realm, &format!("uid={n}"), n)],

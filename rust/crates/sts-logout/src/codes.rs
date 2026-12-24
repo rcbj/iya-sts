@@ -51,12 +51,8 @@ impl OAuth2Port for Codes {
         out
     }
 
-    // The redemption record goes too: it answers a repeat of the same token
-    // request with the tokens it already got.
     fn drop_code(&self, code: &str) {
-        let had = self.grants.codes.delete(code);
-        let redeemed = self.grants.redeemed.delete(code);
-        if !had && !redeemed {
+        if !self.grants.withdraw(code) {
             tracing::debug!("logout: that code had ended already.");
         }
     }

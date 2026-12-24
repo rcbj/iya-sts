@@ -29,7 +29,9 @@ use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 use serde_json::{json, Map, Value as Json};
 
-use crate::driver::{Directory, Driver, StoreError, StoreFuture, StoreResult};
+use crate::driver::{
+    Directory, Driver, KeyMerge, StoreError, StoreFuture, StoreResult,
+};
 use crate::ldif;
 use crate::model::DirectoryChange;
 use sts_core::errors::codes;
@@ -132,6 +134,71 @@ impl LdifDriver {
         Ok(())
     }
 
+    // One row of `keys.json`: `decide` is handed what it holds and answers
+    // what to write, or `None` to leave it. Answers what it holds then.
+    fn key_row(
+        &self,
+        realm: &str,
+        decide: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+    ) -> StoreResult<Option<String>> {
+        // No await in here, so neither is ever held across one.
+        let _open = self.writing()?;
+        let _one = self
+            .keys_file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let file = self.dir.join("keys.json");
+        let mut rows: Vec<Json> = match Self::read_if_present(&file)? {
+            Some(text) => match serde_json::from_str::<Json>(&text) {
+                Ok(parsed) => parsed
+                    .get("keys")
+                    .and_then(Json::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+                Err(e) => {
+                    // Replaced rather than appended to: appending to
+                    // something unparseable is unparseable for ever.
+                    tracing::warn!(
+                        "{}persistence: keys.json could not be parsed and is being rewritten: {}",
+                        tag(codes::STS_STORE_0011),
+                        e
+                    );
+                    Vec::new()
+                }
+            },
+            None => Vec::new(),
+        };
+        let of_realm =
+            |r: &&Json| r.get("realm").and_then(Json::as_str) == Some(realm);
+        let current = rows
+            .iter()
+            .find(of_realm)
+            .and_then(|r| r.get("material")?.as_str())
+            .map(str::to_string);
+        let decided = decide(current.as_deref()).map_err(StoreError::new)?;
+        let Some(material) = decided.filter(|m| Some(m) != current.as_ref())
+        else {
+            return Ok(current);
+        };
+        rows.retain(|r| r.get("realm").and_then(Json::as_str) != Some(realm));
+        rows.push(json!({ "realm": realm, "material": material,
+            "writtenAt": sts_core::time::iso_now() }));
+        let doc = json!({
+            "version": 1,
+            "note": "This service's signing keys, one row per trust realm, ENCRYPTED with AES-256-GCM. The key \
+                     that opens them is not here and is never written by this service — see common/secrets.js \
+                     for the five places it can be read from. Deleting a row makes that realm generate new keys \
+                     on next use, and everything signed with the old ones stops verifying.",
+            "keys": rows,
+        });
+        fs::create_dir_all(&self.dir)?;
+        Self::write_atomic(
+            &file,
+            &format!("{}\n", serde_json::to_string_pretty(&doc)?),
+        )?;
+        Ok(Some(material))
+    }
+
     fn read_if_present(file: &Path) -> StoreResult<Option<String>> {
         match fs::read_to_string(file) {
             Ok(t) => Ok(Some(t)),
@@ -186,52 +253,18 @@ impl Driver for LdifDriver {
         material: &'a str,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move {
-            // No await below, so neither is ever held across one.
-            let _open = self.writing()?;
-            let _one = self
-                .keys_file
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let file = self.dir.join("keys.json");
-            let mut rows: Vec<Json> = match Self::read_if_present(&file)? {
-                Some(text) => match serde_json::from_str::<Json>(&text) {
-                    Ok(parsed) => parsed
-                        .get("keys")
-                        .and_then(Json::as_array)
-                        .cloned()
-                        .unwrap_or_default(),
-                    Err(e) => {
-                        // Replaced rather than appended to: appending to
-                        // something unparseable is unparseable for ever.
-                        tracing::warn!(
-                            "{}persistence: keys.json could not be parsed and is being rewritten: {}",
-                            tag(codes::STS_STORE_0011),
-                            e
-                        );
-                        Vec::new()
-                    }
-                },
-                None => Vec::new(),
-            };
-            rows.retain(|r| {
-                r.get("realm").and_then(Json::as_str) != Some(realm)
-            });
-            rows.push(json!({ "realm": realm, "material": material,
-                "writtenAt": sts_core::time::iso_now() }));
-            let doc = json!({
-                "version": 1,
-                "note": "This service's signing keys, one row per trust realm, ENCRYPTED with AES-256-GCM. The key \
-                         that opens them is not here and is never written by this service — see common/secrets.js \
-                         for the five places it can be read from. Deleting a row makes that realm generate new keys \
-                         on next use, and everything signed with the old ones stops verifying.",
-                "keys": rows,
-            });
-            fs::create_dir_all(&self.dir)?;
-            Self::write_atomic(
-                &file,
-                &format!("{}\n", serde_json::to_string_pretty(&doc)?),
-            )
+            self.key_row(realm, |_| Ok(Some(material.to_string())))?;
+            Ok(())
         })
+    }
+
+    // One process has these files, and the lock of the file is the row's.
+    fn merge_keys<'a>(
+        &'a self,
+        realm: &'a str,
+        merge: KeyMerge,
+    ) -> StoreFuture<'a, Option<String>> {
+        Box::pin(async move { self.key_row(realm, |now| merge(now)) })
     }
 
     fn open(&self) -> StoreFuture<'_, ()> {

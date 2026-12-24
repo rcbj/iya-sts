@@ -20,7 +20,7 @@ const KINDS: [&str; 3] = ["access_token", "refresh_token", "gnap_access_token"];
 
 /// `CHANGE_MARGIN_MS`: how far another node's clock may be ahead of the one
 /// that stamped the change.
-const MARGIN_MS: i64 = 60_000;
+pub(super) const MARGIN_MS: i64 = 60_000;
 
 /// What was taken away.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -142,10 +142,10 @@ impl Unit {
     pub fn takes(
         &self,
         record: &Json,
-        at: i64,
+        until: i64,
         decided: &mut dyn FnMut(&Json) -> bool,
     ) -> bool {
-        if !is_older(record, at) {
+        if !is_older(record, until) {
             return false;
         }
         if self.redecide {
@@ -178,9 +178,10 @@ fn own_client(record: &Json) -> bool {
     record["grant"] == "client_credentials"
 }
 
-/// Whether a token of these kinds had its claims read before the change.
+/// Whether a token of these kinds had its claims read before then, which is
+/// the change and the margin for it.
 // A hot path: no span.
-pub(super) fn is_older(record: &Json, at: i64) -> bool {
+pub(super) fn is_older(record: &Json, until: i64) -> bool {
     let kind = record["kind"].as_str().unwrap_or("");
     let number = |name: &str| record.get(name).map_or(0.0, to_number);
     let read = [
@@ -190,8 +191,7 @@ pub(super) fn is_older(record: &Json, at: i64) -> bool {
     ]
     .into_iter()
     .find(|n| *n > 0.0);
-    KINDS.contains(&kind)
-        && read.is_some_and(|read| (read as i64) < at + MARGIN_MS)
+    KINDS.contains(&kind) && read.is_some_and(|read| (read as i64) < until)
 }
 
 impl Carried {
@@ -258,7 +258,7 @@ mod tests {
     use super::*;
 
     fn takes(unit: &Unit, record: &Json) -> bool {
-        unit.takes(record, 1_000_000, &mut |_| false)
+        unit.takes(record, 1_000_000 + MARGIN_MS, &mut |_| false)
     }
 
     fn token(more: Json) -> Json {

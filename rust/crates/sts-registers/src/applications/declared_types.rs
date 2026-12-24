@@ -77,7 +77,72 @@ fn with_resource(mut definition: Map<String, Json>, row: &Json) -> Json {
     Json::Object(definition)
 }
 
+/// Who says what a type means, and what they say.
+pub struct Presenting {
+    pub description: String,
+    /// The fields of the application its translations are read from.
+    pub fields: Json,
+}
+
 impl ApplicationRegistry {
+    /// `typePresentation()`'s choice (#1329): the first of `preferred` (the
+    /// client, then where the right is used) that declares the type, else
+    /// the first declaration by identifier, whose words also stand in for
+    /// an empty description.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn presenting_type(
+        &self,
+        name: &str,
+        preferred: &[String],
+    ) -> Option<Presenting> {
+        let mut found: Vec<(Json, Map<String, Json>)> = Vec::new();
+        for item in self.having("oauthAuthorizationDetailsType") {
+            let row = self.view(&item.record, Some(&item.entry));
+            let all =
+                values_of(row["fields"].get("oauthAuthorizationDetailsType"));
+            // One that cannot be read is said by `access_types()`.
+            let named = all
+                .iter()
+                .filter_map(|value| access_type_of(value).ok())
+                .find(|one| one["type"] == name);
+            if let Some(definition) = named {
+                found.push((row, definition));
+            }
+        }
+        let id = |row: &Json| {
+            row["identifier"].as_str().unwrap_or_default().to_string()
+        };
+        found.sort_by_key(|(row, _)| id(row));
+        let answers = |(row, stated): &&(Json, Map<String, Json>),
+                       wanted: &String| {
+            let fields = &row["fields"];
+            let of = |name: &str| values_of(fields.get(name));
+            id(row) == *wanted
+                || ["oauthClientId", "oauthAudience", "gnapResourceServerUri"]
+                    .iter()
+                    .any(|name| of(name).contains(wanted))
+                || crate::app_permissions::permission_base_of(
+                    fields.get("oauthPermissionBaseUri"),
+                ) == *wanted
+                || values_of(stated.get("locations")).contains(wanted)
+        };
+        let (row, stated) = preferred
+            .iter()
+            .filter(|wanted| !wanted.is_empty())
+            .find_map(|wanted| found.iter().find(|one| answers(one, wanted)))
+            .or(found.first())?;
+        let said = |stated: &Map<String, Json>| {
+            let text = stated.get("description").and_then(Json::as_str);
+            text.filter(|text| !text.is_empty()).map(str::to_string)
+        };
+        Some(Presenting {
+            description: said(stated)
+                .or_else(|| said(&found[0].1))
+                .unwrap_or_default(),
+            fields: row["fields"].clone(),
+        })
+    }
+
     /// `declaredTypes()`: the types by name.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn access_types(&self) -> Map<String, Json> {

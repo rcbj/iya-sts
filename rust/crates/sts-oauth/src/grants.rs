@@ -150,6 +150,22 @@ impl GrantStores {
         })
     }
 
+    /// Ends a code nobody is to redeem any more (`dropCode()`), and the
+    /// redemption record with it: that one answers a repeat of the same
+    /// token request with the tokens it already got. Whether there was
+    /// either.
+    ///
+    /// IT IS NO PART OF THE UNIT THAT ENDS IT. As a part of it, this would be
+    /// a second spender of the code, and a redemption that is committed first
+    /// would undo a person's sign-out. So it is the redemption that is
+    /// refused, where the code is gone before it ends; and where it was
+    /// first, the sign-out ends what it bought.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn withdraw(&self, code: &str) -> bool {
+        let had = self.codes.evict(code);
+        self.redeemed.evict(code) || had
+    }
+
     fn setting_num(&self, key: &str) -> f64 {
         setting_number(&self.settings, key)
     }

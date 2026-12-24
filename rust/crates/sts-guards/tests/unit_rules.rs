@@ -89,7 +89,6 @@ const SPAWNS: &[&str] = &[
     "bins/sts-runtime/src/listener.rs|drop",
     "bins/sts-runtime/src/listener.rs|serve",
     "bins/sts-runtime/src/main.rs|serve_plain",
-    "bins/sts-runtime/src/pki.rs|new",
     "crates/sts-cluster/src/coordination.rs|kick",
     "crates/sts-cluster/src/membership.rs|contend_once",
     "crates/sts-cluster/src/membership.rs|join",

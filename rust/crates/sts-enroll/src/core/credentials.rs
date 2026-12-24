@@ -20,6 +20,7 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde_json::{json, Value as Json};
+use sts_cluster::scheduler::release_unless_committed;
 use sts_core::errors::codes;
 
 use super::{
@@ -431,6 +432,8 @@ impl Core {
                 let bound = self.bind_eab(kid, thumbprint);
                 if bound.is_err() {
                     self.d.claims.release(&claim.handle).await;
+                } else {
+                    release_unless_committed(&self.d.claims, &claim);
                 }
                 bound
             }
@@ -707,6 +710,8 @@ impl Core {
                 let spent = self.redeem_scep_challenge(challenge, false);
                 if spent.is_err() {
                     self.d.claims.release(&claim.handle).await;
+                } else {
+                    release_unless_committed(&self.d.claims, &claim);
                 }
                 spent
             }

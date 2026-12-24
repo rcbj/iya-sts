@@ -11,7 +11,7 @@ use serde_json::json;
 use sts_directory::protected::ProtectedFields;
 use sts_directory::{Operation, Request};
 
-use crate::admin_api::first_start::tests::started;
+use crate::admin_api::first_start::tests::{product, started, Scratch};
 use crate::stack::{Stack, NO_TOKEN_REGISTER};
 
 /// THE SLOTS THIS RUNTIME HAS NO FAMILY FOR YET. Take a line out with the
@@ -21,6 +21,18 @@ const NOT_HERE_YET: [&str; 1] = [NO_TOKEN_REGISTER];
 #[tokio::test(flavor = "multi_thread")]
 async fn every_slot_is_filled_but_those_known_to_be_missing() {
     let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
+    assert_eq!(stack.unfilled(), NOT_HERE_YET);
+    stack.stop().await;
+}
+
+/// The same over a store that keeps keys, where the certificate authorities'
+/// rows have a holder: without one, a row another node wrote stays old here.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_slot_is_filled_over_a_store_that_keeps_keys() {
+    let at = Scratch::new("slots");
+    let stack = started(product(&at.0)).await;
+    let sets = stack.persistence.key_sets().unwrap();
+    assert!(sets.durable() && sets.authorities_holder().is_some());
     assert_eq!(stack.unfilled(), NOT_HERE_YET);
     stack.stop().await;
 }

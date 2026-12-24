@@ -30,7 +30,7 @@
 //! * the identity register's refusal rows go to the log; the audit rows go
 //!   to the audit log the runtime hands in (`RuntimeParts::audit`).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::{json, Value as Json};
 use sts_authn::ports::{self as authn_ports, Request};
@@ -65,6 +65,7 @@ use crate::door::AuthnApi;
 use crate::flow::SignIn;
 use crate::pending::PendingStores;
 use crate::ports::{SignInFacts, SignInGate};
+use crate::post_login::{PasskeyMigration, PostLoginRegister};
 
 /// A setting as Node's `config.value()` answers it.
 #[tracing::instrument(level = "trace", skip_all)]
@@ -1013,9 +1014,17 @@ pub struct Unconfigured {
     pub breached: Arc<BreachedPasswords>,
     /// The issuance policy: not one of those answered here.
     pub gate: Arc<dyn SignInGate>,
+    /// Who is asked for what after signing in.
+    pub post_login: Arc<PostLoginRegister>,
+    /// What a screen shows about the client that asks. The register of
+    /// applications is made after the sign-in, which this waits for.
+    pub client_display: Arc<OnceLock<ClientDisplay>>,
     /// Who keeps the refusals a sign-in's risk is read from.
     pub risk: Option<Arc<dyn authn_ports::RiskAssessment>>,
 }
+
+/// `applications.clientDisplayOf(clientId)`.
+pub type ClientDisplay = Arc<dyn Fn(&str) -> Json + Send + Sync>;
 
 impl Unconfigured {
     fn everyone(&self) -> bool {
@@ -1054,12 +1063,19 @@ impl authn_ports::SignInPolicy for Unconfigured {
 
     fn post_login_next(
         &self,
-        _username: &str,
-        _application: &str,
-        _asked: &[String],
-        _skippable_asked: bool,
+        username: &str,
+        application: &str,
+        asked: &[String],
+        skippable_asked: bool,
     ) -> Option<Json> {
-        None
+        self.post_login
+            .next_due(username, application, asked, skippable_asked)
+    }
+
+    fn certificate_used(&self, username: &str, serial: &str) {
+        if let Some(piv) = self.post_login.piv() {
+            piv.certificate_used(username, serial);
+        }
     }
 
     fn select_passkey_policy(&self, username: &str, application: &Json) {
@@ -1128,6 +1144,10 @@ impl authn_ports::Records for Unconfigured {
         _tags: &[String],
     ) -> usize {
         0
+    }
+
+    fn note_key_enrolled(&self, username: &str) {
+        tracing::debug!("authn: a passkey is enrolled for {username}.");
     }
 
     fn note_activity(&self, _username: &str, _subject: &str) {
@@ -1459,8 +1479,9 @@ impl SignInFacts for Facts {
         &*self.unconfigured.gate
     }
 
-    fn client_display(&self, _application: &str) -> Json {
-        Json::Null
+    fn client_display(&self, application: &str) -> Json {
+        let shown = self.unconfigured.client_display.get();
+        shown.map_or(Json::Null, |shown| shown(application))
     }
 
     fn preferred_language_of(&self, username: &str) -> Option<Json> {
@@ -1565,6 +1586,10 @@ pub struct SignInStack {
     pub profiles: Arc<crate::passkey_wiring::PasskeyProfiles>,
     /// The breached passwords, which every door that takes a new one asks.
     pub breached: Arc<BreachedPasswords>,
+    /// Who is asked for what after signing in (`post_login.rs`).
+    pub post_login: Arc<PostLoginRegister>,
+    /// Filled once the register of applications is there.
+    pub client_display: Arc<OnceLock<ClientDisplay>>,
 }
 
 /// What the composition root hands [`SignInStack::declare`].
@@ -1655,9 +1680,17 @@ impl SignInStack {
             crate::passkey_wiring::LogAudit(parts.audit.clone()),
         )));
         let breached = Arc::new(BreachedPasswords::new(env.clone()));
+        let post_login = Arc::new(PostLoginRegister::declare(
+            &parts.lifecycle,
+            &parts.handles,
+            profiles.clone(),
+        ));
+        let client_display = Arc::new(OnceLock::new());
         let passwords = Arc::new(PasswordSlot::default());
         let unconfigured = Arc::new(Unconfigured {
             passwords: passwords.clone(),
+            post_login: post_login.clone(),
+            client_display: client_display.clone(),
             env: env.clone(),
             webauthn: webauthn.clone(),
             ceremonies: ceremonies.clone(),
@@ -1759,6 +1792,13 @@ impl SignInStack {
                 &parts.handles,
             ),
         }));
+        let passkeys = PasskeyMigration {
+            credentials: credentials.clone(),
+            webauthn: webauthn.clone(),
+        };
+        if !post_login.answered_by(Arc::new(passkeys)) {
+            tracing::warn!("post-login: the passkeys were answered for twice.");
+        }
         let signin = Arc::new(SignIn {
             stores: PendingStores::declare(&parts.lifecycle, &parts.handles),
             sessions: sessions.clone(),
@@ -1775,22 +1815,20 @@ impl SignInStack {
             webauthn,
             ceremonies,
             metadata: parts.authenticators,
-            post_login: Arc::new(
-                crate::passkey_wiring::LocalPostLogin::default(),
-            ),
+            post_login: post_login.clone(),
             homes: Arc::default(),
             sources: std::sync::OnceLock::new(),
         });
         let api = Arc::new(AuthnApi {
             signin: signin.clone(),
             csrf_secret: csrf_secret(),
-            shared_csrf: std::sync::OnceLock::new(),
+            shared_csrf: OnceLock::new(),
             version: parts.version,
             https: parts.settings.value_of("global.https").as_bool(),
-            sign_out: std::sync::OnceLock::new(),
-            consent: std::sync::OnceLock::new(),
-            wallet: std::sync::OnceLock::new(),
-            certificates: std::sync::OnceLock::new(),
+            sign_out: OnceLock::new(),
+            consent: OnceLock::new(),
+            wallet: OnceLock::new(),
+            certificates: OnceLock::new(),
             transactions: parts.transactions,
         });
         SignInStack {
@@ -1801,6 +1839,8 @@ impl SignInStack {
             passwords,
             profiles,
             breached,
+            post_login,
+            client_display,
         }
     }
 

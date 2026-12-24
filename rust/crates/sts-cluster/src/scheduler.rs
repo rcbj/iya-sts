@@ -178,6 +178,19 @@ pub fn release_unless_committed(claims: &Arc<dyn Claims>, claim: &Claim) {
     });
 }
 
+/// Gives back a claim that was a TURN, at the end of the operation it was
+/// taken in and whichever way that ends: given back sooner, the next to have
+/// the turn would not see what this one wrote. Outside a unit, now.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn release_at_the_end(claims: &Arc<dyn Claims>, claim: &Claim) {
+    release_unless_committed(claims, claim);
+    let (claims, handle) = (claims.clone(), claim.handle.clone());
+    sts_core::unit::once_stored(move || async move {
+        claims.release(&handle).await;
+    })
+    .await;
+}
+
 /// The run store: a persisted, tombstoned, per-realm map whose replicas
 /// merge by [`compare_rows`].
 pub trait RunRows: Send + Sync {

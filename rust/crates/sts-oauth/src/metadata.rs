@@ -901,10 +901,12 @@ fn trust_frameworks(settings: &Settings) -> Vec<String> {
 ///
 /// THE FAPI PROFILE IS APPLIED TWICE (#139, #142): the RFC 8414 document has
 /// been narrowed already, and the members added here are not.
+/// `stored_languages` are those people of the realm have claims in.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn oidc_metadata(
     inputs: &MetadataInputs<'_>,
     issuer: Option<&str>,
+    stored_languages: &[String],
 ) -> Json {
     let settings = inputs.settings;
     let product = inputs.mode.current() == "product";
@@ -980,8 +982,8 @@ pub fn oidc_metadata(
         "display_values_supported",
         json!(["page", "popup", "touch"]),
     );
-    let offered = crate::claim_locales::offered(settings);
-    put("claims_locales_supported", json!(offered));
+    let languages = crate::claim_locales::supported(settings, stored_languages);
+    put("claims_locales_supported", json!(languages));
     put("claims_parameter_supported", json!(true));
     put(
         "end_session_endpoint",
