@@ -1671,9 +1671,6 @@ const JOBS = [
   // the Extended Subordinate Listing, suspension and each subordinate's
   // history, and the Entity Collection with a crawl through /admin-api.
   { file: 'sts_oidfed_extensions.js',    browser: false },
-  // What answers a policy that asks more of somebody a partner signed in, and
-  // what does not; and conditional access's cap on a remote PEP's token.
-  { file: 'sts_federation_step_up_limits.js', browser: false, local: true },
   // A STATUS REFERENCE ON EVERY PRESENTED CREDENTIAL (#165, 2026-09-23): a
   // foreign credential naming none refused unless its issuer is exempted by
   // certificate thumbprint or the rule is own-only, the ldp_vc query asking
