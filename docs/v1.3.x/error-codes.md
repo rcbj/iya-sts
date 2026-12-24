@@ -5685,6 +5685,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0676` | An agent or delegation credential was not issued: the Credential Request names no agent or delegation this realm holds. The caller is told what it is told for STS-AGENT-0675 (#3028). | OpenID4VCI 1.0 section 8.3.1.2 |
 | `STS-AGENT-0678` | An agent or delegation credential was not issued: the agent register could not be read (#3028). | OpenID4VCI 1.0 section 8.3.1.2 |
 | `STS-AGENT-0679` | A presented agent or delegation credential was refused: its issuer signature verified, and it carries no id an agent or a delegation could have. One that names a record is refused under the agent policies' own code (#3028). | OpenID4VP 1.0 section 8.6 |
+| `STS-AGENT-0680` | An agent, by some party of its token, asked over SCIM or the management API to create, change or delete a person or a group that is its owner, its owner's deputy, its sponsor or its operator, or is in a group that is one. Nothing was written (#3028). | HTTP 403 |
 | `STS-AGENT-0700` | An agent in quarantine was to be changed or taken out of it by somebody who may not. Only an administrator releases one, and its entry is frozen until then (#3028). | — |
 | `STS-AGENT-0701` | The deputy named for an agent is not one enabled person of the realm, or is the agent's owner (#3028). | — |
 | `STS-AGENT-0702` | An agent was to be activated or resumed, or a delegation granted or resumed, and its sponsor is not one enabled person of the realm (#3028). | — |
@@ -7208,7 +7209,7 @@ Raised from: mgmt-api/.
 | `STS-API-0127` | One of the admin console's own operations, under /admin-api/console, was asked with an access token that does not carry admin:console, which only the console's client is issued (#454). | forbidden (HTTP 403) |
 | `STS-API-0128` | A form helper of the admin console was asked at its old management API address; it is under /admin-api/console since #454. | HTTP 404 |
 | `STS-API-0129` | A management API operation whose drawing is the admin console's was asked for format=svg; the drawing is its console twin's under /admin-api/console (#454). | HTTP 400 |
-| `STS-API-0130` | An unknown action was asked at a management API address whose form helpers moved to /admin-api/console (#454); the refusal names the actions the address still declares. | HTTP 400 |
+| `STS-API-0130` | An unknown action was asked at a management API address whose form helpers moved to /admin-api/console (#454), or whose actions are each a path of their own (#3028); the refusal names the actions the address declares. | HTTP 400 |
 | `STS-API-0131` | A management API request to change the Kerberos PAC claim set was refused (#493); the refusal's own code names why when it has one. | HTTP 400 |
 | `STS-API-0132` | A management API request carrying only an owner's scopes (owner:read, owner:write) reached an operation that is not one an owner may ask: an owner token reaches only the operations on one object of the four kinds it may own (#607). | HTTP 403 |
 | `STS-API-0133` | The access-control policy's owner rule refused a management API request made with an owner's token (#607): the caller does not own the object, the object is closed to its owners, the action is not one an owner may take on its kind, or it would remove the last owner. | HTTP 403 |

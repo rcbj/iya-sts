@@ -326,6 +326,13 @@ class GnapRs {
     // the request, the proof or a session store, and nothing is
     // invented.
     this.copyAgentClaims(record, answer);
+    if (answer.relationshipId) {
+      const above = require('../oauth-oidc/agent_act_chain')
+        .ancestors(answer.relationshipId);
+      if (above.length) {
+        answer.relationshipAncestors = above;
+      }
+    }
     // RFC 9767 section 2.2: "The AS can return the token's format in an
     // introspection response". The registry names no member for it; `format`
     // is the obvious spelling and is what this AS uses.

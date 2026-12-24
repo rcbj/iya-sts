@@ -211,8 +211,10 @@ async function noWayIn(agent) {
     const r = await kit.call('POST', BASE + STANDING + '/' + gone,
       { enabled: true, agentId: agent.urn });
     job.check('1. there is no operation to ' + gone + ' one', function () {
-      assert.strictEqual(r.status, HttpStatus.NOT_FOUND,
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
                          r.text.slice(0, 300));
+      assert.ok(String(r.json.errors[0]).indexOf('Unknown action "' + gone +
+        '"') === 0, r.text.slice(0, 300));
     });
   }
   for (const act of ['revoke', 'restore', 'schedule']) {

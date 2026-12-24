@@ -374,7 +374,6 @@
   "endpoints.route./admin-api/agent-hosts/create.name": "Create an agent host",
   "endpoints.route./admin-api/agent-hosts/update.name": "Change an agent host",
   "endpoints.route./admin-api/agent-hosts/delete.name": "Delete an agent host",
-  "endpoints.route./admin-api/agent-hosts/open-session.name": "Open an agent-host session",
   "endpoints.route./admin-api/agent-hosts/end-session.name": "End an agent-host session",
   "endpoints.route./admin-api/agent-holds.name": "Agent holds",
   "endpoints.route./admin-api/agent-holds/place.name": "Hold agents on a host",

@@ -289,6 +289,9 @@ async function situations() {
     });
   job.check('3. on the delegation between the two agents', function () {
     assert.strictEqual(seen.forAgent.relationshipId, onward.id);
+    assert.deepStrictEqual(seen.forAgent.relationshipAncestors,
+                           [world.first.id]);
+    assert.strictEqual(seen.forPerson.relationshipAncestors, undefined);
     assert.strictEqual(seen.forAgent.scope, READ);
   });
   // Read off the token itself, and not only what introspection says.

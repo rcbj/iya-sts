@@ -722,6 +722,11 @@ class WsTrust {
         confirmation.relationshipId);
       if (relationshipText) {
         claims.relationshipId = relationshipText;
+        const above = require('../oauth-oidc/agent_act_chain')
+          .ancestors(relationshipText);
+        if (above.length) {
+          claims.relationshipAncestors = above;
+        }
       }
       const sessionText = this.agentClaimText(confirmation.sessionId);
       if (sessionText) {
