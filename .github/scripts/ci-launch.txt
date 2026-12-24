@@ -1,0 +1,1 @@
+single-node sts_agent_approval_mail,sts_agent_ciba_approval
