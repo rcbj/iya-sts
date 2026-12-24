@@ -133,17 +133,27 @@ class AgentDoor {
   }
 
   /**
-   * Who is asking, once for the several questions of one page.
+   * Who is asking, once for the several `may()` questions of one page, with
+   * what they hold and not only what this token carries: the console reads
+   * with a read token and asks for the write scope at the first act (#2168).
+   * Never for `admit()`, which goes by the token.
    *
-   * @param req - the request
+   * @param req - the request, with the gate's `adminApiHeldRoles`
    * @param res - the response
    * @returns the caller
    */
   callerOf(req: Json, res: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDoor.callerOf().");
+    const administration = this.deps.administration();
+    const caller = administration.fromManagement(req, res);
+    const gate = (res && res.locals && res.locals.apiCaller) || {};
+    if (req && typeof req.adminApiHeldRoles === 'function') {
+      caller.standing = administration.AgentAdministration.standingOf(
+        req.adminApiHeldRoles(), gate.kind === 'application');
+    }
     log.debug("Leaving AgentDoor.callerOf().");
-    return this.deps.administration().fromManagement(req, res);
+    return caller;
   }
 
   /**

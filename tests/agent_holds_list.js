@@ -254,6 +254,33 @@ async function offers(t, w) {
   log.debug('Leaving offers().');
 }
 
+// The console reads with a token that carries no write scope.
+async function readToken(t, w) {
+  log.debug('Entering readToken().');
+  const res = { locals: { apiCaller: { kind: 'person', realm: 'default',
+    scopes: ['admin:read'], roles: ['ADMIN_READ'], name: w.ada.name },
+  apiTokenClaims: { username: w.ada.name } } };
+  const door = new AgentDoor(AgentDoor.defaultDeps());
+  const asked = { kind: 'agent-hold', id: w.one, act: 'place',
+                  stewards: true, refusedAs: '' };
+  const as = function (held) {
+    return door.may(door.callerOf(
+      { headers: {}, adminApiHeldRoles: () => held }, res), asked);
+  };
+  same(t, [as(['ADMIN_READ', 'ADMIN_WRITE']), as(['ADMIN_READ'])],
+       [true, false], '2. what the reader holds is what is offered');
+  const refused = {};
+  const sent = Object.assign({ status: (code) => {
+    refused.status = code;
+    return sent;
+  }, type: () => sent, set: () => sent, send: () => sent }, res);
+  same(t, [door.admit({ headers: {},
+    adminApiHeldRoles: () => ['ADMIN_WRITE'] }, sent, asked),
+  refused.status], [null, HttpStatus.FORBIDDEN],
+  '2. and the act still needs the token to carry it');
+  log.debug('Leaving readToken().');
+}
+
 async function reasons(t, w) {
   log.debug('Entering reasons().');
   const row = (await call(w.ada, '', { person: w.ann.name,
@@ -345,6 +372,7 @@ async function run(t) {
   await pages(t, w);
   await platform(t, w);
   await offers(t, w);
+  await readToken(t, w);
   await unreadable(t, w);
   await reasons(t, w);
   log.debug('Leaving run().');
