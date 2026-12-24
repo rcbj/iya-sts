@@ -21,9 +21,9 @@ The SOAP Body and headers are signed and encrypted in both directions, and the r
 
 ## The video
 
-* **Video:** [wstrust-post-quantum.mp4](videos/wstrust-post-quantum.mp4) (12 min 47 s)
+* **Video:** {% include video-link.html file="wstrust-post-quantum.mp4" %} (12 min 47 s)
 
-  <video controls preload="metadata" width="100%" src="videos/wstrust-post-quantum.mp4"></video>
+  {% include video.html file="wstrust-post-quantum.mp4" length="12 min 47 s" %}
 
 ## The setup
 

@@ -32,9 +32,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 1. Authorization code with PKCE
 
 * **Family:** OpenID Connect.
-* **Video:** [01-oidc-code-pkce.mp4](videos/01-oidc-code-pkce.mp4) (2 min 57 s)
+* **Video:** {% include video-link.html file="01-oidc-code-pkce.mp4" %} (2 min 57 s)
 
-  <video controls preload="metadata" width="100%" src="videos/01-oidc-code-pkce.mp4"></video>
+  {% include video.html file="01-oidc-code-pkce.mp4" length="2 min 57 s" %}
 
 * **What you see:**
   * The administrator creates the application on the console's **New application** page, then Alice runs the code flow from idptools.com.
@@ -62,9 +62,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 2. Implicit flow, ID token only
 
 * **Family:** OpenID Connect.
-* **Video:** [02-oidc-implicit-id-token.mp4](videos/02-oidc-implicit-id-token.mp4) (3 min 05 s)
+* **Video:** {% include video-link.html file="02-oidc-implicit-id-token.mp4" %} (3 min 05 s)
 
-  <video controls preload="metadata" width="100%" src="videos/02-oidc-implicit-id-token.mp4"></video>
+  {% include video.html file="02-oidc-implicit-id-token.mp4" length="3 min 05 s" %}
 
 * **What you see:**
   * The application declares the `id_token` response type, and the ID token comes back in the URL fragment.
@@ -92,9 +92,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 3. Implicit flow, ID token and access token
 
 * **Family:** OpenID Connect.
-* **Video:** [03-oidc-implicit-id-token-token.mp4](videos/03-oidc-implicit-id-token-token.mp4) (3 min 44 s)
+* **Video:** {% include video-link.html file="03-oidc-implicit-id-token-token.mp4" %} (3 min 44 s)
 
-  <video controls preload="metadata" width="100%" src="videos/03-oidc-implicit-id-token-token.mp4"></video>
+  {% include video.html file="03-oidc-implicit-id-token-token.mp4" length="3 min 44 s" %}
 
 * **What you see:**
   * The realm's waiver is set first, then the application is allowed `id_token token` in the console's advanced view.
@@ -123,9 +123,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 4. Hybrid flow, code and ID token
 
 * **Family:** OpenID Connect.
-* **Video:** [04-oidc-hybrid-code-id-token.mp4](videos/04-oidc-hybrid-code-id-token.mp4) (3 min 20 s)
+* **Video:** {% include video-link.html file="04-oidc-hybrid-code-id-token.mp4" %} (3 min 20 s)
 
-  <video controls preload="metadata" width="100%" src="videos/04-oidc-hybrid-code-id-token.mp4"></video>
+  {% include video.html file="04-oidc-hybrid-code-id-token.mp4" length="3 min 20 s" %}
 
 * **What you see:**
   * The ID token and an authorization code come back together in the URL fragment; **Get Token** exchanges the code, with PKCE, for an access token, a refresh token and an ID token.
@@ -152,9 +152,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 5. Hybrid flow, code and access token
 
 * **Family:** OpenID Connect.
-* **Video:** [05-oidc-hybrid-code-token.mp4](videos/05-oidc-hybrid-code-token.mp4) (3 min 54 s)
+* **Video:** {% include video-link.html file="05-oidc-hybrid-code-token.mp4" %} (3 min 54 s)
 
-  <video controls preload="metadata" width="100%" src="videos/05-oidc-hybrid-code-token.mp4"></video>
+  {% include video.html file="05-oidc-hybrid-code-token.mp4" length="3 min 54 s" %}
 
 * **What you see:**
   * The realm's waiver and the application's allowance for `code token` are both set, and the authorization endpoint returns a code and an access token; **Get Token** exchanges the code.
@@ -182,9 +182,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 6. Hybrid flow, code, ID token and access token
 
 * **Family:** OpenID Connect.
-* **Video:** [06-oidc-hybrid-code-id-token-token.mp4](videos/06-oidc-hybrid-code-id-token-token.mp4) (3 min 58 s)
+* **Video:** {% include video-link.html file="06-oidc-hybrid-code-id-token-token.mp4" %} (3 min 58 s)
 
-  <video controls preload="metadata" width="100%" src="videos/06-oidc-hybrid-code-id-token-token.mp4"></video>
+  {% include video.html file="06-oidc-hybrid-code-id-token-token.mp4" length="3 min 58 s" %}
 
 * **What you see:**
   * The realm's waiver and the application's allowance for `code id_token token` are both set, and the authorization endpoint returns all three; **Get Token** exchanges the code.
@@ -212,9 +212,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 7. Device authorization
 
 * **Family:** OpenID Connect.
-* **Video:** [07-oidc-device.mp4](videos/07-oidc-device.mp4) (3 min 15 s)
+* **Video:** {% include video-link.html file="07-oidc-device.mp4" %} (3 min 15 s)
 
-  <video controls preload="metadata" width="100%" src="videos/07-oidc-device.mp4"></video>
+  {% include video.html file="07-oidc-device.mp4" length="3 min 15 s" %}
 
 * **What you see:**
   * idptools.com plays the device: **Authorize** asks the device authorization endpoint for a user code.
@@ -241,9 +241,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 8. SAML 2.0, HTTP-Redirect to HTTP-POST
 
 * **Family:** SAML 2.0.
-* **Video:** [08-saml2-redirect-post.mp4](videos/08-saml2-redirect-post.mp4) (3 min 19 s)
+* **Video:** {% include video-link.html file="08-saml2-redirect-post.mp4" %} (3 min 19 s)
 
-  <video controls preload="metadata" width="100%" src="videos/08-saml2-redirect-post.mp4"></video>
+  {% include video.html file="08-saml2-redirect-post.mp4" length="3 min 19 s" %}
 
 * **What you see:**
   * idptools.com makes the key pair that signs its AuthnRequest before the console registers it; Generate Keys needs nothing from the identity provider.
@@ -269,9 +269,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 9. SAML 2.0, HTTP-POST to HTTP-POST
 
 * **Family:** SAML 2.0.
-* **Video:** [09-saml2-post-post.mp4](videos/09-saml2-post-post.mp4) (3 min 19 s)
+* **Video:** {% include video-link.html file="09-saml2-post-post.mp4" %} (3 min 19 s)
 
-  <video controls preload="metadata" width="100%" src="videos/09-saml2-post-post.mp4"></video>
+  {% include video.html file="09-saml2-post-post.mp4" length="3 min 19 s" %}
 
 * **What you see:**
   * As video 8, with the AuthnRequest posted in a form (HTTP-POST, the signature enveloped in the XML).
@@ -295,9 +295,9 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 ## 10. SAML 1.1, Browser/POST profile
 
 * **Family:** SAML 1.1.
-* **Video:** [10-saml11-browser-post.mp4](videos/10-saml11-browser-post.mp4) (2 min 46 s)
+* **Video:** {% include video-link.html file="10-saml11-browser-post.mp4" %} (2 min 46 s)
 
-  <video controls preload="metadata" width="100%" src="videos/10-saml11-browser-post.mp4"></video>
+  {% include video.html file="10-saml11-browser-post.mp4" length="2 min 46 s" %}
 
 * **What you see:**
   * The relying party is registered for SAML 1.1 alone, with no certificate: SAML 1.1 sends no request to sign. It lists idptools.com as a CORS origin, as in video 8.

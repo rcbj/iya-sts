@@ -22,9 +22,9 @@ What the video shows:
 
 ## The video
 
-* **Video:** [caep-and-risc-signals.mp4](videos/caep-and-risc-signals.mp4) (9 min 20 s)
+* **Video:** {% include video-link.html file="caep-and-risc-signals.mp4" %} (9 min 20 s)
 
-  <video controls preload="metadata" width="100%" src="videos/caep-and-risc-signals.mp4"></video>
+  {% include video.html file="caep-and-risc-signals.mp4" length="9 min 20 s" %}
 
 ## The setup
 

@@ -96,7 +96,7 @@ internet video that is free to the people watching it, and these videos are.
 
 ## Video 1: A post-quantum YubiKey registered, and the passkey labelled {#video-1}
 
-* **Video:** [01-register-pqc-yubikey.mp4](videos/01-register-pqc-yubikey.mp4)
+* **Video:** {% include video-link.html file="01-register-pqc-yubikey.mp4" %}
 * **Configuration:** [Configuration behind video 1](pqc-passkey-demos.md#1-a-post-quantum-yubikey-registered-and-the-passkey-labelled), on the videos page.
 * **Narration:** 8 shots.
 
@@ -113,7 +113,7 @@ internet video that is free to the people watching it, and these videos are.
 
 ## Video 2: An administrator changes the algorithm order {#video-2}
 
-* **Video:** [02-algorithm-ordering.mp4](videos/02-algorithm-ordering.mp4)
+* **Video:** {% include video-link.html file="02-algorithm-ordering.mp4" %}
 * **Configuration:** [Configuration behind video 2](pqc-passkey-demos.md#2-an-administrator-changes-the-algorithm-order), on the videos page.
 * **Narration:** 7 shots.
 
@@ -129,7 +129,7 @@ internet video that is free to the people watching it, and these videos are.
 
 ## Video 3: Reporting: the classical and ML-DSA passkey inventory, and its use {#video-3}
 
-* **Video:** [03-passkey-reporting.mp4](videos/03-passkey-reporting.mp4)
+* **Video:** {% include video-link.html file="03-passkey-reporting.mp4" %}
 * **Configuration:** [Configuration behind video 3](pqc-passkey-demos.md#3-reporting-the-classical-and-ml-dsa-passkey-inventory-and-its-use), on the videos page.
 * **Narration:** 7 shots.
 
@@ -145,7 +145,7 @@ internet video that is free to the people watching it, and these videos are.
 
 ## Video 4: Two passkeys on one YubiKey: ML-DSA beside an existing ES256 {#video-4}
 
-* **Video:** [04-dual-registration.mp4](videos/04-dual-registration.mp4)
+* **Video:** {% include video-link.html file="04-dual-registration.mp4" %}
 * **Configuration:** [Configuration behind video 4](pqc-passkey-demos.md#4-two-passkeys-on-one-yubikey-ml-dsa-beside-an-existing-es256), on the videos page.
 * **Narration:** 8 shots.
 
@@ -162,7 +162,7 @@ internet video that is free to the people watching it, and these videos are.
 
 ## Video 5: After sign-in, the person is asked for an ML-DSA passkey {#video-5}
 
-* **Video:** [05-post-login-upgrade.mp4](videos/05-post-login-upgrade.mp4)
+* **Video:** {% include video-link.html file="05-post-login-upgrade.mp4" %}
 * **Configuration:** [Configuration behind video 5](pqc-passkey-demos.md#5-after-sign-in-the-person-is-asked-for-an-ml-dsa-passkey), on the videos page.
 * **Narration:** 8 shots.
 
@@ -179,7 +179,7 @@ internet video that is free to the people watching it, and these videos are.
 
 ## Video 6: Enforcement: a classical passkey refused where ML-DSA is required {#video-6}
 
-* **Video:** [06-enforcement.mp4](videos/06-enforcement.mp4)
+* **Video:** {% include video-link.html file="06-enforcement.mp4" %}
 * **Configuration:** [Configuration behind video 6](pqc-passkey-demos.md#6-enforcement-a-classical-passkey-refused-where-ml-dsa-is-required), on the videos page.
 * **Narration:** 9 shots.
 

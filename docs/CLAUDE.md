@@ -429,8 +429,11 @@ file="x.mp4" %}`, never a `<video>`, an `<iframe>` or a link into
 `videos/` of its own. Both read the video's YouTube id from
 `_data/videos.yml`, keyed by the file name, which
 `tests/tools/video-ids.js <videos-manifest.json>` writes from the
-uploader's manifest; a video with no id is drawn from its MP4 while the
-MP4s are still in the repository. The player is YouTube's
+uploader's manifest. **A video with no id is drawn from its MP4, and only
+the six YubiKey videos may have none** (rcbj: they are not uploaded, and
+keep their MP4s in `v1.3.x/videos/` and `v1.2.x/videos/`);
+`introduction-video.md` (#3196), whose video is not uploaded either, keeps
+its own `<video>` tag. The player is YouTube's
 privacy-enhanced one, in a box of the recordings' shape (1280 by 1040,
 `.video-embed` in `assets/main.scss`). `tests/docs_videos.js` holds it.
 A new video is uploaded first, and its page names it by the file name it

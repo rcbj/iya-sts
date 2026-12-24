@@ -125,6 +125,10 @@ cookie until the video is played. A video's *Watch on YouTube* link opens it
 on YouTube itself. A script uploads each MP4 through the YouTube Data API
 with its title and a description linking back to its page here.
 
+The six videos of [post-quantum passkeys on a YubiKey](pqc-passkey-demos.md),
+and the [introduction](introduction-video.md), are not on YouTube: this site
+plays them from their MP4 files.
+
 ## Licences
 
 Every tool here permits commercial use, and none of them places a licence on

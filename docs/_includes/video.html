@@ -12,8 +12,10 @@
   privacy-enhanced player (www.youtube-nocookie.com: no cookie and no
   tracking until the reader plays it), lazily loaded, allowed only what
   playback needs, and sending no more than this site's origin as the
-  referrer. Without one it draws the <video> tag every page had, so a page
-  never breaks while the uploads are pending.
+  referrer. Without one it draws the <video> tag every page had, from the
+  page's own videos/ folder: the six YubiKey videos, which rcbj decided are
+  not uploaded, keep their MP4s and play this way. tests/docs_videos.js
+  allows no other video without an id.
 
   The output is ONE line: the include sits inside a markdown list item on
   most pages, indented, and a line break would end the item.
