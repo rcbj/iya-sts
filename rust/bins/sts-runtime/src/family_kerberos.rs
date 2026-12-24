@@ -20,11 +20,13 @@
 mod across;
 mod admin;
 pub(crate) mod basics;
+mod exchange;
 #[cfg(test)]
 mod kerberos_tests;
 mod keys;
 mod keytab;
 mod krbtgt;
+mod own_door;
 #[cfg(test)]
 mod person_key_tests;
 mod person_keys;
@@ -213,6 +215,18 @@ impl KerberosFamily {
             ready: Mutex::default(),
             preparing: tokio::sync::Mutex::new(()),
         });
+        let own = Arc::downgrade(&family);
+        if family.shared.kerberos.set(own).is_err() {
+            tracing::debug!("krb5: a second family of one stack");
+        }
+        let exchanges = exchange::Exchanges::over(
+            &family,
+            family.shared.registers.apps.clone(),
+        );
+        let deps = &family.shared.deps;
+        if deps.oauth.tokens.kerberos.set(Arc::new(exchanges)).is_err() {
+            tracing::warn!("krb5: the token exchange had its port already.");
+        }
         let hearing = person_keys::Hearing(Arc::downgrade(&family));
         family.shared.deps.passwords.fill(Arc::new(hearing));
         let ends: Arc<dyn sts_logout::ports::Krb5Port> =
@@ -305,8 +319,11 @@ impl KerberosFamily {
         let _one = self.preparing.lock().await;
         if !is_ready(self) {
             self.seed_delegation(&ctx);
-            self.keys.ensure(&ctx).await;
-            self.ready_realms().insert(id.to_string(), ctx.clone());
+            // What this could not find out or make is asked again by the
+            // next message, not left until the service starts again.
+            if self.keys.ensure(&ctx).await {
+                self.ready_realms().insert(id.to_string(), ctx.clone());
+            }
         }
         ctx
     }
@@ -851,12 +868,8 @@ fn seed_service(view: &View, identifier: &str, fields: &[(&str, Json)]) {
 async fn caught_up(
     persistence: &sts_store::persistence::Persistence,
 ) -> Result<(), String> {
-    match persistence.sync_now().await {
-        Some(read) if read.coordinating && !read.caught_up => {
-            Err("what other nodes stored has not been read".to_string())
-        }
-        _ => Ok(()),
-    }
+    let read = persistence.caught_up(sts_core::unit::time()).await;
+    read.map_err(|behind| behind.to_string())
 }
 
 /// No trust at all, for an answer that reads none.

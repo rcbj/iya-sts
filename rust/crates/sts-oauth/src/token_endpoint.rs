@@ -65,6 +65,7 @@ pub mod ciba_grant;
 pub mod device;
 pub mod exchange;
 mod exchange_assertion;
+pub mod exchange_kerberos;
 mod native_sso;
 pub mod pre_authorized;
 pub mod proxied;
@@ -319,6 +320,9 @@ pub struct TokenEndpoint {
     /// fills in after this endpoint exists. Empty, the pre-authorized code
     /// grant is neither advertised nor answered.
     pub offers: Arc<pre_authorized::OffersSlot>,
+    /// Kerberos tokens in the token exchange, filled as the Kerberos family
+    /// starts. Empty, their types are refused.
+    pub kerberos: Arc<exchange_kerberos::KerberosSlot>,
     /// User-Managed Access, which its family fills in likewise.
     pub uma: Arc<uma::UmaSlot>,
     /// The policies of the applications that enforce fine-grained

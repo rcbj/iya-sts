@@ -291,6 +291,7 @@ impl Kdc for Facts<'_> {
                 token: "QVAtUkVR".to_string(),
                 key_identifier: "a2V5+/8=".to_string(),
                 proof_key: b"proof key".to_vec(),
+                etype: 18,
                 created: at(-1000),
                 expires: at(299_000),
                 service_principal: format!(
