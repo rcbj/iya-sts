@@ -835,7 +835,7 @@ impl Families {
             |f: &Arc<dyn Family>| -> Arc<dyn std::any::Any + Send + Sync> {
                 f.clone()
             };
-        let mut each = self.0.iter().map(any);
+        let mut each = self.all.iter().map(any);
         each.find_map(|f| f.downcast().ok()).unwrap()
     }
 
