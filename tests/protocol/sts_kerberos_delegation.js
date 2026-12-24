@@ -46,6 +46,12 @@
 //      sends the name as NT-ENTERPRISE, one component, and the KDC answers
 //      the canonical person, so the S4U2Proxy after it works too.
 //
+// IN PRODUCT MODE IT NEEDS `crypto.allowLegacyHashes`
+// (STS_CRYPTO_ALLOW_LEGACY_HASHES=true, as docker-compose-run-tests.yml sets
+// it): sections 1 and 2 send PA-FOR-USER, whose
+// checksum is HMAC-MD5 whatever the session key ([MS-SFU] 2.2.1), and the
+// KDC refuses S4U2Self by it, KDC_ERR_POLICY, while the setting is off.
+//
 // OWNED HERE (local: true): the policy is this repository's own.
 // ---------------------------------------------------------------------------
 

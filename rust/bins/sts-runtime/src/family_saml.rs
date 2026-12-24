@@ -27,7 +27,7 @@ use axum::extract::Request as HttpRequest;
 use axum::response::Response;
 use axum::routing::{get, post};
 use serde_json::{json, Map, Value as Json};
-use sts_cluster::scheduler::{Claim, ClaimRefused};
+use sts_cluster::scheduler::{release_unless_committed, Claim, ClaimRefused};
 use sts_core::errors::{codes, ErrorCode};
 use sts_credentials::js;
 use sts_crypto::xml_composites::{XmlComposites, XmlSurface};
@@ -275,7 +275,8 @@ impl Saml {
     /// Whether this request is the one that answers a held row with a
     /// sign-in. The row is let go of too, but every request that read it
     /// first still holds a copy, here or at another node: a browser that
-    /// comes back twice at once is given one assertion.
+    /// comes back twice at once is given one assertion. Nothing was given
+    /// where the answer is not committed, and it may come again.
     #[tracing::instrument(level = "debug", skip(self, row))]
     pub(crate) fn answers_held(
         &self,
@@ -284,7 +285,9 @@ impl Saml {
     ) -> Result<(), ClaimRefused> {
         let expires = row["expires"].as_i64().unwrap_or_default();
         let left = (expires - now_ms()).max(0) + CLAIM_SKEW_MS;
-        self.claim(scope, &text(&row["id"]), left).map(|_| ())
+        let claim = self.claim(scope, &text(&row["id"]), left)?;
+        release_unless_committed(&self.deps().claims, &claim);
+        Ok(())
     }
 
     /// What the realm holds a partner's XML signature to.

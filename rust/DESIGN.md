@@ -813,6 +813,26 @@ While it waits (`starting.rs`):
   `/healthcheck` among them. A check that asks there can tell a start from a
   process that is gone.
 
+### 4.6.5 Development and product nodes never share one store
+
+Every node against one store runs in the same mode (`global.mode`). In
+development the krbtgt key is made from `krb5.krbtgtPassword`; a product node
+makes a random one and stores it on the directory, for every realm the store
+has. A stored key goes before the password's at every node, so from that
+moment the tickets the development node has given out open nowhere, its own
+included. Two node tests on one database showed it, as an intermittent
+KRB_AP_ERR_BAD_INTEGRITY (31).
+
+Node refuses it at the start of a cluster's node: `global.mode` is one of the
+settings whose digest is compared with every live node's (`agree()` in
+`cluster/cluster.js`, `STS-CLUSTER-0002`). **Rust does not do so yet**: it
+compares the cluster mode at the join and leaves the digest's column empty;
+the comparison is owed before the cutover. In neither is a node compared whose
+`cluster.mode` is off, and `auto` is off in development. Going from development to product with one node after the
+other is the ordinary upgrade, and ends the tickets given out before it.
+Tests that run a pair of nodes in product mode take turns with those that run
+one in development, or have a database of their own.
+
 ### 4.7 Phase 3 end-to-end: Rust opens a store Node wrote (2026-11-14)
 
 `tests/tools/rust-store-e2e.sh <postgres|mariadb> <node image> <rust image>

@@ -12,7 +12,7 @@
 
 use axum::response::Response;
 use serde_json::{json, Value as Json};
-use sts_cluster::scheduler::ClaimRefused;
+use sts_cluster::scheduler::{release_unless_committed, ClaimRefused};
 use sts_core::errors::{codes, ErrorCode};
 use sts_credentials::js;
 use sts_credentials::phishing::PhishingResistance;
@@ -342,12 +342,15 @@ impl Saml {
         if request.id.is_empty() || issuer.is_empty() {
             return Ok(());
         }
-        self.claim(
+        let claim = self.claim(
             "saml2.authnrequest",
             &format!("{issuer}\n{}", request.id),
             self.request_ttl_ms() + CLAIM_SKEW_MS,
-        )
-        .map(|_| ())
+        )?;
+        // One that was not answered has not been used: the browser sends it
+        // again when the page is loaded again.
+        release_unless_committed(&self.deps().claims, &claim);
+        Ok(())
     }
 
     // Holds a request, and says where it comes back to. `asked` is a person

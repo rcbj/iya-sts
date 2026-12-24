@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::settings::Settings;
+use sts_core::unit::Ended;
 use sts_registers::applications::record::values_of;
 
+use super::SamlFamily;
 use crate::stack::Stack;
 
 const SP: &str = "sp-doc";
@@ -93,4 +95,32 @@ async fn a_document_is_written_by_the_act_it_was_given_to() {
         assert!(endpoints(&stack)[0].ends_with("https://sp.example/moved"));
         stack.stop().await;
     }
+}
+
+/// A held sign-in is answered once; one whose answer was not committed gave
+/// nobody anything, and is answered when the browser comes again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_held_sign_in_is_answered_again_only_after_a_rollback() {
+    let settings = json!({ "persistence": {
+        "mode": "memory", "atomicUnits": true } });
+    let settings = Settings::new(settings, std::collections::HashMap::new());
+    let stack = Stack::build(Arc::new(settings)).unwrap();
+    stack.start().await.unwrap();
+    let row = json!({ "id": "held-1", "expires": i64::MAX / 4 });
+    let answers = async |kept: bool| {
+        let first = async {
+            let saml = &stack.families.the::<SamlFamily>().0;
+            tokio::task::block_in_place(|| {
+                saml.answers_held("saml2.held", &row).is_ok()
+            })
+        };
+        match stack.units.run("a test's", first, |_| kept).await {
+            Ended::Committed(is) | Ended::RolledBack(is) => is,
+            Ended::Refused(_, why) => panic!("{why}"),
+        }
+    };
+    assert!(answers(false).await);
+    assert!(answers(true).await);
+    assert!(!answers(true).await);
+    stack.stop().await;
 }
