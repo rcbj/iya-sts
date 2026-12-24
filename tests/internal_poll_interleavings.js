@@ -35,7 +35,11 @@
 //   I9. what was ended could not be written down: nothing is acknowledged
 //       (a node that dies there leaves the SETs queued), and the next run,
 //       having nothing left to revoke, acknowledges;
-//   I10. a run that is no longer its process's takes no further SET.
+//   I10. a run that is no longer its process's takes no further SET;
+//   I11. an event that was collected and is still owed (`owed_signals.ts`)
+//       stays owed while what it ends cannot be read, and is acted on once
+//       it can be. Neither it nor the SET of I7 comes again under another
+//       `jti`.
 //
 // In a CHILD PROCESS: it installs a stand-in reader in `common/realms.js`,
 // and listens on a port of its own, plain http, as `global.port`. The people
@@ -199,6 +203,21 @@ function child() {
       return receivers.listFor(ADMIN, {}).filter(function (one) {
         return one.jti === jti;
       })[0] || null;
+    };
+    // The `jti` of every credential-change about a person that reached the
+    // surface or waits for it, whoever sent it.
+    const changesAbout = function (who) {
+      const uri = events.CAEP_PREFIX + 'credential-change';
+      const about = function (one) {
+        const claims = one.claims || {};
+        return !!(claims.events || {})[uri] &&
+          (claims.sub_id || {}).sub === who.sub;
+      };
+      return receivers.listFor(ADMIN, {}).filter(about)
+        .concat(streams.queueOf(receivers.streamFor(ADMIN)).filter(about))
+        .map(function (one) {
+          return one.jti;
+        });
     };
     // A revocation sends signals of its own to the same stream: collected
     // here, so that each case starts with nothing waiting.
@@ -464,6 +483,12 @@ function child() {
 
     // --- I8 ------------------------------------------------------------
     await settle();
+    const about7 = changesAbout(unread).filter(function (jti) {
+      return jti !== sets6[1];
+    });
+    note(about7.join() === waited,
+         'I7. it reached the surface once, under the jti it was sent with',
+         JSON.stringify([about7, waited]));
     const sealed = person('ipi-sealed');
     const opens = store(tokenOf(sealed));
     const set8 = changed(sealed);
@@ -535,6 +560,50 @@ function child() {
                          sets10.map(function (jti) {
                            return queued().indexOf(jti);
                          })]));
+
+    // --- I11 -----------------------------------------------------------
+    await settle();
+    const ssf = require(ROOT + '/ssf/ssf');
+    const owed = require(ROOT + '/ssf/owed_signals');
+    const pep = require(ROOT + '/xacml/xacml_signal_pep');
+    const owing = person('ipi-owed');
+    const token11 = store(tokenOf(owing));
+    const decide = pep.decide;
+    pep.decide = function () {
+      return { reactions: [], undecided: ['signal-end-sessions'],
+               why: 'the policy could not say' };
+    };
+    const set11 = changed(owing);
+    await receivers.pollAll();
+    pep.decide = decide;
+    const collected = queued().indexOf(set11) < 0 && owed.has(ADMIN, set11);
+    let asks = 0;
+    before = async function (one) {
+      if (one.key === 's:' + owing.sub) {
+        asks++;
+        throw new Error('the store could not be asked');
+      }
+    };
+    const stayed = [];
+    for (let i = 0; i < 2; i++) {
+      await ssf.answerOwedSignals();
+      await receivers.pollAll();
+      stayed.push(owed.has(ADMIN, set11) && !stats.isRevoked(token11));
+    }
+    before = null;
+    await ssf.answerOwedSignals();
+    const done11 = stats.isRevoked(token11) && !owed.has(ADMIN, set11);
+    await settle();
+    await ssf.answerOwedSignals();
+    const reactions11 = (entryOf(set11) || { reactions: [] }).reactions;
+    note(collected && asks === 2 && stayed.join() === 'true,true' && done11 &&
+         reactions11.length === 1 && reactions11[0].revoked === 1,
+         'I11. an owed event whose tokens cannot be read stays owed at ' +
+         'every run, and is acted on once they can be',
+         JSON.stringify([collected, asks, stayed, done11, reactions11]));
+    note(changesAbout(owing).join() === set11,
+         'I11. it reached the surface once, under the jti it was sent with',
+         JSON.stringify([changesAbout(owing), set11]));
     counting = false;
     finish();
   })().catch(function (e) {
