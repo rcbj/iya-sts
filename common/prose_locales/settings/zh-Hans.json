@@ -6092,8 +6092,8 @@
     "text": "在引导管理员登录之前保持开放"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "仅在开发模式下生效（2026-09-22，#103）：无论此处如何设置，产品模式都绝不会向任何人开放控制台——只由名单决定，并且在引导管理员认领控制台之前，其角色只在使用密码登录时才被认可。在开发模式下，自 2026-09-13 起，在已预置引导管理员（admin.bootstrapUsername）的服务上：打开时，每个已登录的人都可以使用整个控制台，直到该账户首次登录 /admin，此后只有两个角色组的成员才可以；关闭时，从一开始就只有成员才可以。在未预置引导管理员的情况下（从未运行启动步骤的进程），适用下面较旧的规则。较旧的规则：当两个角色组都没有任何成员时会发生什么：打开时，任何登录的人都拥有两个角色，控制台会在每个页面上以横幅加以说明；关闭时，任何人都无法进入。一旦进行了第一次授予，较旧的规则就会强制执行名单。在已预置引导管理员的情况下，关闭此设置是安全的——该账户是两个角色的成员。如果您仍然被锁在外面，/admin-api 是重新进入的途径：使用携带 admin:write 的访问令牌调用 POST /admin-api/rbac/grant，或者——如果也没有人能获得这样的令牌——设置 adminApi.authRequired=false，然后进行同样的调用（仅限开发模式：产品模式下 /admin-api 由控制台自己的会话和角色保护）。"
+    "en": "ff3299ae292f1d00",
+    "text": "仅在开发模式下生效（2026-09-22，#103）：无论此处如何设置，产品模式都绝不会向任何人开放控制台——只由名单决定，并且在引导管理员认领控制台之前，其角色只在使用密码登录时才被认可。在开发模式下，自 2026-09-13 起，在已预置引导管理员（admin.bootstrapUsername）的服务上：打开时，每个已登录的人都可以使用整个控制台，直到该账户首次登录 /admin，此后只有角色组的成员才可以；关闭时，从一开始就只有成员才可以。在未预置引导管理员的情况下（从未运行启动步骤的进程），适用下面较旧的规则。较旧的规则：当所有角色组都没有任何成员时会发生什么：打开时，任何登录的人都拥有管理员角色，控制台会在每个页面上以横幅加以说明；关闭时，任何人都无法进入。一旦进行了第一次授予，较旧的规则就会强制执行名单。在已预置引导管理员的情况下，关闭此设置是安全的——该账户是角色组的成员。如果您仍然被锁在外面，/admin-api 是重新进入的途径：使用携带 admin:write 的访问令牌调用 POST /admin-api/rbac/grant，或者——如果也没有人能获得这样的令牌——设置 adminApi.authRequired=false，然后进行同样的调用（仅限开发模式：产品模式下 /admin-api 由控制台自己的会话和角色保护）。"
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -9244,8 +9244,8 @@
     "text": "成员可读取其所在组的成员列表"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "在产品模式下，通过 LDAP 绑定的人员是否可以读取其所属组的 member、uniqueMember 和 memberUid。人员只有在组内时才能看到该组，并且只能看到其 cn、description 和 objectClass；开启后也能看到成员列表。警告——在控制台角色组（admin.readGroup、admin.writeGroup）上，该列表会列出每一位管理员；在任何组上，它都会列出 ldap.directoryReadableAttributes 本可能隐藏的人员。管理员可读取每个组的全部内容。开发模式不授权任何 LDAP 读取。"
+    "en": "f8b91737c1352542",
+    "text": "在产品模式下，通过 LDAP 绑定的人员是否可以读取其所属组的 member、uniqueMember 和 memberUid。人员只有在组内时才能看到该组，并且只能看到其 cn、description 和 objectClass；开启后也能看到成员列表。警告——在控制台角色组（admin.readGroup、admin.writeGroup、admin.securityGroup）上，该列表会列出每一位管理员；在任何组上，它都会列出 ldap.directoryReadableAttributes 本可能隐藏的人员。管理员可读取每个组的全部内容。开发模式不授权任何 LDAP 读取。"
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9300,8 +9300,8 @@
     "text": "拒绝针对管理员的 SCIM 写入"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup 和 roles.pivKeyRecoveryGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.2.0 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
+    "en": "a5b8e9c648475116",
+    "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup、roles.pivKeyRecoveryGroup 和 roles.agentSupervisorGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.2.0 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11435,6 +11435,14 @@
     "en": "801616eea12559a5",
     "text": "其成员持有内置 PIV_KEY_RECOVERY 角色（#1955）的目录组；访问控制策略要求在 Admin Write 之外还具备该角色，才能恢复他人的托管 piv-key-management 密钥（piv.keyEscrow）。该密钥可以解密此人的邮件，因此在管理员将人员加入该组之前，没有人持有该角色。为空时，任何人都不能恢复他人的密钥；持有人可在门户上恢复自己的密钥。"
   },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "代理监督员组"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "其成员为此 realm 代理监督员的目录组（#3271），例如 agent-supervisors。在用户门户中，他们在访问控制策略允许的范围内设置和解除扣留、暂停和恢复代理或委托、将代理隔离和解除隔离，并进行定期审查。他们无权访问管理控制台。有关扣留、隔离和到期审查的通知会发给他们，而不是管理员。留空（默认值）表示没有人：由管理员执行这些操作并接收通知。"
+  },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
     "text": "授予 AUTHZEN_PEPS 角色的组"
@@ -11664,8 +11672,8 @@
     "text": "永不被代为行事的组"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "以 cn 或 DN 指定的目录组，其成员在任何协议中都永远不会被委托或冒充——Active Directory 中 Protected Users 的常见形式。此外，控制台的 Admin Read 和 Admin Write 名单始终受保护。人员或应用也可以在其自身条目上设置保护（stsNotDelegated、appNotDelegated）。"
+    "en": "1f9c588c14793cc1",
+    "text": "以 cn 或 DN 指定的目录组，其成员在任何协议中都永远不会被委托或冒充——Active Directory 中 Protected Users 的常见形式。此外，控制台的 Admin Read、Admin Write 和 Security Administrator 名单始终受保护。人员或应用也可以在其自身条目上设置保护（stsNotDelegated、appNotDelegated）。"
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -14556,6 +14564,14 @@
     "text": "显示代理发起人"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "显示代理监督"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
   },

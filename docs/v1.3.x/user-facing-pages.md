@@ -266,7 +266,7 @@ not drawn.
 | Connected claim sources | `/portal/claim-sources` |
 | Sign-in requests (CIBA) | `/portal/ciba` |
 | Access requests waiting for you as an approver, and approvals you gave that you can revoke (AuthZEN, #1180, #1203) | `/portal/access-requests` |
-| Agents, a page of tabs: the five lists below (#3028) | `/portal/agents` |
+| Agents, a page of tabs: the lists below (#3028) | `/portal/agents` |
 | Agent approvals: tasks waiting for you (#3028) | `/portal/agent-approvals` |
 | Agent notifications (#3028) | `/portal/agent-notifications` |
 | What agents may do for you: delegate to an agent, suspend, resume and revoke (#3028) | `/portal/agent-delegations`, `/portal/agent-delegations/delegation` |
@@ -296,6 +296,7 @@ one. `/portal/agents` opens the first tab you have.
 - **Hosts** is there when you own or operate an agent host, and
   **Sponsorships** when somebody asked you to sponsor an agent, when you are
   the deputy of one, or when you sign the accountability record.
+  **Supervision** is there for an Agent Supervisor.
 - What you have typed on one tab is still there after a look at another. It is
   kept in the open window only, and never a password.
 - An administrator can hide the page or one of its tabs, under **Portal pages**
@@ -364,6 +365,23 @@ For the person a realm names as accountable, the page links to
 `/portal/agent-sponsorships/record`, the
 [accountability record](agent-governance.md#the-accountability-record), which
 they read and sign there.
+
+#### Agent supervision
+
+`/portal/agent-supervision` is shown to the realm's
+[Agent Supervisors](agent-governance.md#the-agent-supervisor) and to nobody
+else. It counts the agents in quarantine, the holds, the overdue reviews and
+the suspended agents, and lists one of them at a time, twenty to a page, with
+who did it, when and why. An agent is also found by its id, or by the username
+of its owner, deputy, operator or sponsor.
+
+A row opens `/portal/agent-supervision/agent`: the agent, its delegations and
+the agent hosts it runs on. When the agent was resumed and some of its
+credentials or delegations are still suspended, the page says which, and who
+can bring them back. It has a button for each act the access-control
+policy allows at that moment, and a field for the reason. A review answers for
+the agent and for each delegation. An agent with more than 200 delegations is
+reviewed by an administrator.
 
 #### Agent hosts
 

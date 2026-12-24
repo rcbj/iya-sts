@@ -431,6 +431,42 @@ const BUILT_IN = [
       });
     } },
   // -------------------------------------------------------------------------
+  // WHO SUPERVISES THE REALM'S AI AGENTS (#3271, 2026-12-24), AND THE FIFTH
+  // COMPUTED FROM A GROUP.
+  //
+  // PIV_KEY_RECOVERY's shape, for somebody with a business role and no
+  // console: it authorizes no permission, so no scope and no token carries
+  // it, and what a holder may do in the user portal is the access-control
+  // policy's (`xacml/agent_admin_rules.ts`, the standing `supervisor`).
+  // **ITS GROUP HAS NO DEFAULT NAME**, unlike the four above: an upgrade that
+  // brought one would give the role to the members of a group a realm
+  // already had under that name.
+  // -------------------------------------------------------------------------
+  { name: 'AGENT_SUPERVISOR',
+    // The group it is held through (#2733: kept out of SCIM), and the
+    // setting that names it (#3274).
+    groupOf: agentSupervisorGroupName,
+    groupSetting: 'roles.agentSupervisorGroup',
+    what: 'An Agent Supervisor: a person in the group named by ' +
+          '`roles.agentSupervisorGroup`, which is empty until an ' +
+          'administrator names one. In the user portal they place and ' +
+          'lift holds, suspend and resume an agent or a delegation, ' +
+          'quarantine and release an agent, and do the periodic review, ' +
+          'as the access-control policy allows. It gives no access to the ' +
+          'admin console and authorizes no permission.',
+    holds: function (who) {
+      log.debug("Entering holds().");
+      const wanted = agentSupervisorGroupName().toLowerCase();
+      if (!wanted || who.kind !== 'user') {
+        log.debug("Leaving holds().");
+        return false;
+      }
+      log.debug("Leaving holds().");
+      return (who.groups || []).some(function (one) {
+        return String(one).toLowerCase() === wanted;
+      });
+    } },
+  // -------------------------------------------------------------------------
   // THE NINTH AND TENTH: AN OWNER'S TWO ROLES (#607, 2026-10-13).
   //
   // rcbj: "A user that is an owner of these types of objects would be granted
@@ -545,6 +581,14 @@ function pivKeyRecoveryGroupName() {
   log.debug("Entering pivKeyRecoveryGroupName().");
   log.debug("Leaving pivKeyRecoveryGroupName().");
   return String(config.value('roles.pivKeyRecoveryGroup') || '').trim();
+}
+
+// The group that makes Agent Supervisors (#3271), on the same terms: '' is
+// nobody, and is the default.
+function agentSupervisorGroupName() {
+  log.debug("Entering agentSupervisorGroupName().");
+  log.debug("Leaving agentSupervisorGroupName().");
+  return String(config.value('roles.agentSupervisorGroup') || '').trim();
 }
 
 // The group that grants AUTHZEN_PEPS (#563), on the same terms: '' closes
@@ -1331,11 +1375,11 @@ function write(name, record) {
                      }))) {
     log.debug('Leaving write(). A person or group on a console role.');
     return errorCodes.mark({ ok: false,
-             why: '"' + name + '" is one of the two console roles, and the ' +
+             why: '"' + name + '" is one of the console roles, and the ' +
                   'people who hold it are the console roster\'s: add them to ' +
-                  'the Admin Read or Admin Write group on /admin/rbac (or ' +
-                  'POST /admin-api/rbac/grant). Its groups are the settings ' +
-                  'admin.readGroup and admin.writeGroup, and two places ' +
+                  'its group on /admin/rbac (or ' +
+                  'POST /admin-api/rbac/grant). The groups are the settings ' +
+                  CONSOLE_GROUP_SETTINGS.join(', ') + ', and two places ' +
                   'granting one role would be two answers. An application ' +
                   'is added here.' }, 'STS-XACML-0075');
   }
@@ -2778,8 +2822,8 @@ function renameOwner(from, to) {
 // of this service's own roles: the console's three (from the console
 // roster's settings), the group each group-held built-in is held through
 // (`groupOf` on its row: REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS,
-// PIV_KEY_RECOVERY, from their settings), and the groups each other native
-// role lists (SSF_READ, SSF_MANAGE, REPORT_USE, REPORT_ADMIN — as stored
+// PIV_KEY_RECOVERY, AGENT_SUPERVISOR, from their settings), and the groups
+// each other native role lists (SSF_READ, SSF_MANAGE, REPORT_USE, REPORT_ADMIN — as stored
 // on the role's entry, and its seeded names while the entry cannot be read).
 // ONE SOURCE, these tables: a role added to them is kept out with no second
 // list to remember. An operator's own roles (an application's `role@app`)

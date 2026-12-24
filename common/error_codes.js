@@ -19823,8 +19823,8 @@ const CODES = [
     summary: 'A SCIM write of an administrator was refused, whoever asked: ' +
       'a create, PUT, PATCH or delete of a group that confers one of this ' +
       'service\'s own roles in the realm (the console\'s three, the ' +
-      'groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and ' +
-      'PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by ' +
+      'groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS, ' +
+      'PIV_KEY_RECOVERY and AGENT_SUPERVISOR, and the groups the SSF and report roles list; by ' +
       'cn or DN, or a displayName naming one), or a PUT, PATCH or delete ' +
       'of the User of a person who holds a console role in the realm or ' +
       'is its bootstrap administrator, while scim.protectAdministrators is ' +
@@ -27753,6 +27753,40 @@ const CODES = [
       'client is no agent\'s own, or the detail did not come alone or is ' +
       'malformed. Nobody was asked (#3322).',
     spec: 'RFC 9396 invalid_authorization_details' },
+  // Agent Supervisors (#3271): 0880 to 0889.
+  { code: 'STS-AGENT-0880',
+    summary: 'An Agent Supervisor was refused an act that lifts a ' +
+      'restriction, or a review, on an agent, a delegation or a hold that ' +
+      'is their own: they own, operate, sponsor, delegated or are held by ' +
+      'it (#3271).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0881',
+    summary: 'The Agent Supervisors of a realm could not be read, so its ' +
+      'administrators were told about an agent instead (#3271).',
+    spec: '' },
+  { code: 'STS-AGENT-0882',
+    summary: 'An Agent Supervisor acted on an agent, a delegation or a hold ' +
+      'that somebody else had changed since the page was drawn. Nothing ' +
+      'was done, and the answer says who changed it (#3271).',
+    spec: 'HTTP 409' },
+  { code: 'STS-AGENT-0883',
+    summary: 'A request on the supervision page named an act that a ' +
+      'supervisor does not have on that kind of object (#3271).',
+    spec: 'HTTP 400' },
+  { code: 'STS-AGENT-0884',
+    summary: 'Another Agent Supervisor\'s act on the same agent or ' +
+      'delegation did not end in time. This one did nothing (#3271).',
+    spec: 'HTTP 409' },
+  { code: 'STS-AGENT-0885',
+    summary: 'The agents, holds or delegations could not be read or ' +
+      'changed for an Agent Supervisor, and the request was not carried ' +
+      'out (#3271).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0886',
+    summary: 'A person who is no Agent Supervisor of the realm, or whom the ' +
+      'access-control policy does not let read agents, asked for the ' +
+      'supervision page (#3271).',
+    spec: 'HTTP 403' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -34528,12 +34562,24 @@ const CODES = [
       'administrators decide the two, so nothing was changed; send them ' +
       'apart (#3174).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1140',
+    summary: 'An approved administrator act was not run: the administrator ' +
+      'role, group or members it concerns changed after it was asked for, ' +
+      'or it now needs a Security Administrator and was asked for without ' +
+      'one. It is recorded as failed; ask for it again (#3279).',
+    spec: 'HTTP 409 { ok: false, errors }' },
   { code: 'STS-ADMIN-1141',
     summary: 'A settings save was refused before its check: an entry of a ' +
       'setting drawn as rows of pairs has an empty part, or holds the ' +
       'character that separates the entries or the parts, and would have ' +
       'been stored as something else (#3256). Nothing was saved.',
     spec: 'none (a console refusal, drawn on the page)' },
+  { code: 'STS-ADMIN-1142',
+    summary: 'Two-person approval is on, and the group of an administrator ' +
+      'role or of the Agent Supervisors was to be created with members in ' +
+      'it. It is created with nobody in it, and each member is added by an ' +
+      'act of its own, which a second administrator approves (#3279).',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

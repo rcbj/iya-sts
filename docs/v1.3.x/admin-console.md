@@ -178,12 +178,12 @@ must also set up a second factor at that first sign-in (see
 possible, and is on you.
 
 **In development mode, until `admin` first signs in to `/admin`, anybody who
-signs in holds both roles**, and every page says so in a banner. Its first
+signs in holds administrator roles**, and every page says so in a banner. Its first
 console sign-in ends that window for everybody who holds no role, which is why
 the screen tells you to grant yourself a role first if you will need the
 console afterwards. `admin.openWhenEmpty` turns the window off. Where no
-bootstrap administrator was seeded, the console is open while *neither* group
-has a member. A deployment whose roster already had members when `admin` was
+bootstrap administrator was seeded, the console is open while *none* of the three
+groups has a member. A deployment whose roster already had members when `admin` was
 first seeded has the window closed at once.
 
 **Product mode never opens that window**, whatever `admin.openWhenEmpty` says —
@@ -238,6 +238,8 @@ refuses it. Approved, it then runs as the first administrator's act.
 |---|---|
 | Removing a trust realm | always |
 | Granting an administrator role (`/admin/rbac`, a member of `ADMIN_READ`, `ADMIN_WRITE` or `SECURITY_ADMIN` on `/admin/roles` or a client conferring one, a member of one of their groups) | always, for those roles |
+| Changing which group holds an administrator role (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`) | always, whoever is in the group |
+| Naming the realm's [Agent Supervisors](agent-governance.md#the-agent-supervisor) (`roles.agentSupervisorGroup`), or adding a member to their group | always |
 | Revoking Admin Write or Security Administrator from one of its last two holders | when it would leave fewer than two |
 | Re-keying the Root, an Intermediate's branch or an Issuing CA | always |
 | Revoking a CA certificate (a serial on the Root's or an Intermediate's list) | always |
@@ -295,7 +297,13 @@ program calling `/admin-api` gets HTTP **202** with `pending: true`,
 * **What happens on approval.** The act runs through the same operation, as
   the requester's act, against the state as it is at that moment, so an act
   that is no longer possible is refused then. It does not run if the
-  requester has since lost the authority.
+  requester has since lost the authority. Nor does an act that gives an
+  administrator role if the role, its group, or the members of a group about
+  to hold it have changed since it was asked for: it is listed as `failed`
+  (`STS-ADMIN-1140`), and is asked for again.
+* **An administrator role's group, or the Agent Supervisors', is created with
+  nobody in it.** With members the create is refused (`STS-ADMIN-1142`). Each
+  member is added afterwards, and each waits for the second administrator.
 * **Withdraw.** Only the administrator who asked may withdraw the act.
 * **Expiry.** An act nobody decides expires after
   `admin.dualControlLifetimeHours` (24 by default) and never runs. Ask
@@ -1270,7 +1278,7 @@ Three behaviours are the directory being consistent with itself:
   so a script that adds on every run does not fail on its second.
 
 Removing a member is an `ldapmodify`, a SCIM `PATCH`, or **Admin roles** for
-the two role groups; deleting a group is an `ldapdelete` or a SCIM `DELETE`.
+the three groups of the console's roles; deleting a group is an `ldapdelete` or a SCIM `DELETE`.
 
 **Owners.** A group's page has two tabs: **Group**, which is everything
 described above, and **Owners**. A group's owners are its `owner` values

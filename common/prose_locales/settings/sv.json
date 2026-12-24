@@ -6092,8 +6092,8 @@
     "text": "Öppen tills bootstrap-administratören loggar in"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "RESPEKTERAS ENDAST I UTVECKLINGSLÄGE (2026-09-22, #103): produktläget öppnar aldrig konsolen för någon, oavsett vad detta anger — endast listan avgör, och tills bootstrap-administratören har gjort anspråk på konsolen respekteras dess roller bara från en lösenordsinloggning. I utvecklingsläge, sedan 2026-09-13, på en tjänst som har förinstallerat sin bootstrap-administratör (admin.bootstrapUsername): PÅSLAGET får varje inloggad person använda hela konsolen TILLS det kontot loggar in på /admin första gången, varefter endast medlemmar i de två rollgrupperna får det; AVSTÄNGT får endast medlemmar det från början. Där ingen bootstrap-administratör förinstallerades (en process som aldrig körde startsteget) gäller den äldre regeln nedan. Den äldre regeln: vad som händer medan INGEN av rollgrupperna har en enda medlem: PÅSLAGET har den som loggar in båda rollerna och konsolen säger det i en banderoll på varje sida; AVSTÄNGT kan ingen komma in alls. I samma ögonblick som den FÖRSTA tilldelningen görs upprätthåller den äldre regeln listan. Med bootstrap-administratören förinstallerad är det säkert att stänga av detta — det kontot är medlem i båda rollerna. Om du ändå är utelåst är /admin-api vägen tillbaka in: POST /admin-api/rbac/grant med en åtkomsttoken som bär admin:write, eller — om ingen kan få en sådan heller — adminApi.authRequired=false och sedan samma anrop (endast i utvecklingsläge: produktläget skyddar då /admin-api med konsolens egen session och roller)."
+    "en": "ff3299ae292f1d00",
+    "text": "RESPEKTERAS ENDAST I UTVECKLINGSLÄGE (2026-09-22, #103): produktläget öppnar aldrig konsolen för någon, oavsett vad detta anger — endast listan avgör, och tills bootstrap-administratören har gjort anspråk på konsolen respekteras dess roller bara från en lösenordsinloggning. I utvecklingsläge, sedan 2026-09-13, på en tjänst som har förinstallerat sin bootstrap-administratör (admin.bootstrapUsername): PÅSLAGET får varje inloggad person använda hela konsolen TILLS det kontot loggar in på /admin första gången, varefter endast medlemmar i rollgrupperna får det; AVSTÄNGT får endast medlemmar det från början. Där ingen bootstrap-administratör förinstallerades (en process som aldrig körde startsteget) gäller den äldre regeln nedan. Den äldre regeln: vad som händer medan INGEN av rollgrupperna har en enda medlem: PÅSLAGET har den som loggar in administratörsroller och konsolen säger det i en banderoll på varje sida; AVSTÄNGT kan ingen komma in alls. I samma ögonblick som den FÖRSTA tilldelningen görs upprätthåller den äldre regeln listan. Med bootstrap-administratören förinstallerad är det säkert att stänga av detta — det kontot är medlem i rollgrupperna. Om du ändå är utelåst är /admin-api vägen tillbaka in: POST /admin-api/rbac/grant med en åtkomsttoken som bär admin:write, eller — om ingen kan få en sådan heller — adminApi.authRequired=false och sedan samma anrop (endast i utvecklingsläge: produktläget skyddar då /admin-api med konsolens egen session och roller)."
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -9244,8 +9244,8 @@
     "text": "Medlemmar får läsa sin grupps medlemslista"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "I PRODUKTLÄGE, om en person bunden över LDAP får läsa member, uniqueMember och memberUid på en grupp som personen är medlem i. En person ser en grupp bara om personen är med i den, och då bara dess cn, description och objectClass; på slår även på medlemslistan. VARNING — på konsolens rollgrupper (admin.readGroup, admin.writeGroup) namnger den listan varje administratör, och på vilken grupp som helst namnger den personer som ldap.directoryReadableAttributes annars kan dölja. Administratörer läser varje grupp i sin helhet. Utvecklingsläge auktoriserar ingen LDAP-läsning."
+    "en": "f8b91737c1352542",
+    "text": "I PRODUKTLÄGE, om en person bunden över LDAP får läsa member, uniqueMember och memberUid på en grupp som personen är medlem i. En person ser en grupp bara om personen är med i den, och då bara dess cn, description och objectClass; på slår även på medlemslistan. VARNING — på konsolens rollgrupper (admin.readGroup, admin.writeGroup, admin.securityGroup) namnger den listan varje administratör, och på vilken grupp som helst namnger den personer som ldap.directoryReadableAttributes annars kan dölja. Administratörer läser varje grupp i sin helhet. Utvecklingsläge auktoriserar ingen LDAP-läsning."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9300,8 +9300,8 @@
     "text": "Neka SCIM-skrivningar av administratörer"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "PÅ som standard: /scim/v2 nekar, från varje anropare — även en Security Administrator — varje skrivning av en grupp som ger en av den här tjänstens egna roller i den här sfären (konsolens admin.readGroup, admin.writeGroup och admin.securityGroup, grupperna som namnges av roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup och roles.pivKeyRecoveryGroup, och grupperna som SSF- och rapportrollerna listar: ett skapande, ett skapande eller namnbyte som namnger en av dem, en PUT, en PATCH, en borttagning, även inuti en Bulk) och varje ändring eller borttagning av User för en person som har en konsolroll här eller är sfärens bootstrap-administratör, med 403 och ett SCIM-Error. Läsningar är oförändrade. Så kan en SCIM-klient, hur den än är avgränsad, inte göra någon till administratör för den här sfären eller ändra en. AV tillåts de skrivningarna som före 1.2.0, och Security Administrator-gruppen och dess innehavare kräver fortfarande en anropare som har SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "PÅ som standard: /scim/v2 nekar, från varje anropare — även en Security Administrator — varje skrivning av en grupp som ger en av den här tjänstens egna roller i den här sfären (konsolens admin.readGroup, admin.writeGroup och admin.securityGroup, grupperna som namnges av roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup, roles.pivKeyRecoveryGroup och roles.agentSupervisorGroup, och grupperna som SSF- och rapportrollerna listar: ett skapande, ett skapande eller namnbyte som namnger en av dem, en PUT, en PATCH, en borttagning, även inuti en Bulk) och varje ändring eller borttagning av User för en person som har en konsolroll här eller är sfärens bootstrap-administratör, med 403 och ett SCIM-Error. Läsningar är oförändrade. Så kan en SCIM-klient, hur den än är avgränsad, inte göra någon till administratör för den här sfären eller ändra en. AV tillåts de skrivningarna som före 1.2.0, och Security Administrator-gruppen och dess innehavare kräver fortfarande en anropare som har SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11435,6 +11435,14 @@
     "en": "801616eea12559a5",
     "text": "Katalogruppen vars medlemmar innehar den inbyggda rollen PIV_KEY_RECOVERY (#1955), som åtkomstkontrollpolicyn kräver, utöver Admin Write, för att återställa en annan persons deponerade piv-key-management-nyckel (piv.keyEscrow). Den nyckeln dekrypterar personens e-post, så ingen innehar rollen förrän en administratör lägger till dem i gruppen. Tomt låter ingen återställa en annan persons nyckel; innehavaren återställer sin egen på portalen."
   },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "Grupp för agenttillsyn"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "Kataloggruppen vars medlemmar har tillsyn över agenterna i denna realm (#3271), till exempel agent-supervisors. I användarportalen sätter och häver de spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. De har ingen åtkomst till administrationskonsolen. De meddelas om spärrar, karantän och granskningar som ska göras i administratörernas ställe. Tomt, standardvärdet, är ingen: administratörerna gör detta och meddelas."
+  },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
     "text": "Grupp som ger rollen AUTHZEN_PEPS"
@@ -11664,8 +11672,8 @@
     "text": "Grupper som ingen får agera för"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Kataloggrupper, efter cn eller DN, vars medlemmar aldrig delegeras eller imiteras, i något protokoll — den vanliga formen av Active Directorys Protected Users. Konsolens listor för Admin Read och Admin Write är dessutom alltid skyddade. En person eller applikation kan också skyddas på sin egen post (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Kataloggrupper, efter cn eller DN, vars medlemmar aldrig delegeras eller imiteras, i något protokoll — den vanliga formen av Active Directorys Protected Users. Konsolens listor för Admin Read, Admin Write och Security Administrator är dessutom alltid skyddade. En person eller applikation kan också skyddas på sin egen post (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -14556,6 +14564,14 @@
     "text": "Visa Agentsponsring"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "Visa Agenttillsyn"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
   },

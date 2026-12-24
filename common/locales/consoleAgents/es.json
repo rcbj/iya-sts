@@ -9,7 +9,7 @@
   "expires": "Caducidad",
   "reason": "Motivo",
   "create": "Registrar",
-  "tabs": "{name, select, agents {Agentes} delegations {Delegaciones} holds {Retenciones} platforms {Plataformas} standing {Aprobaciones permanentes} risk {Riesgo} accountability {Responsabilidad} other {{name}}}",
+  "tabs": "{name, select, agents {Agentes} hosts {Anfitriones} delegations {Delegaciones} holds {Retenciones} platforms {Plataformas} standing {Aprobaciones permanentes} risk {Riesgo} accountability {Responsabilidad} other {{name}}}",
   "tab": "{name, select, overview {Resumen} people {Personas} credentials {Credenciales} limits {Qué puede hacer} state {Detener y revisar} record {Sesiones y auditoría} other {{name}}}",
   "back": "Todos los agentes",
   "newAgent": "Nuevo agente",

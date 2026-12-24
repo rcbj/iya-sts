@@ -167,8 +167,8 @@ async function run(t) {
       keys.push(page.key);
     });
   });
-  t.equal(keys.length, 40,
-          '1. the column has the forty pages, the tabs of Agents among them');
+  t.equal(keys.length, 41,
+          '1. the column has the forty-one pages, the tabs of Agents among them');
   t.equal(new Set(keys).size, keys.length,
           '1. and each page key is its own');
 

@@ -436,6 +436,7 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `agentHosts`?: boolean;
         `agentDelegations`?: boolean;
         `agentSponsorships`?: boolean;
+        `agentSupervision`?: boolean;
         `device`?: boolean;
         `claimSources`?: boolean;
         `connectedAccounts`?: boolean
@@ -476,7 +477,8 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
       };
       `waiting`?: {
         `agentApprovals`?: integer;
-        `agentSponsorships`?: integer
+        `agentSponsorships`?: integer;
+        `agentSupervision`?: integer
       }
     }
   },

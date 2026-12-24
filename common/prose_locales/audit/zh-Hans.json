@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "代理及其委托已经过审查"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "代理监督员执行了操作"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "代理的审查已到期"

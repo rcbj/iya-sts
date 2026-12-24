@@ -55,6 +55,8 @@ interface Caller {
   // The compared form of that DN and of every group they are in.
   keys: string[];
   door: string;
+  // What the caller's acts are part of, where that is one: `review`.
+  within?: string;
 }
 
 /** What is asked. */
@@ -99,6 +101,7 @@ interface AgentAdministrationDeps {
   agentHosts: () => Json;
   accounts: () => Json;
   cells: () => Json;
+  supervises: (name: string, groups: string[]) => boolean;
   effectiveRoles: (claims: Json, scopes: string[], realm: string) => Json;
   verifyOwnJws: (token: string) => Json;
 }
@@ -138,6 +141,8 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
   '*': {
     'unreadable-caller': UNREADABLE,
     'agent': NOT_AGENT,
+    'own-supervision': ['STS-AGENT-0880', 'This is yours: you own, operate ' +
+      'or answer for it. Somebody else has to do this.'],
     'needs-write': NEEDS_WRITE,
     'security': NEEDS_SECURITY,
     'nobody': ['STS-AGENT-0410',
@@ -317,6 +322,12 @@ class AgentAdministration {
         log.debug("Leaving cells().");
         return require('./cells');
       },
+      supervises: function supervises(name: string,
+          groups: string[]): boolean {
+        log.debug("Entering supervises().");
+        log.debug("Leaving supervises().");
+        return require('./agent_supervisors').holds(name, groups);
+      },
       effectiveRoles: function effectiveRoles(claims: Json,
           scopes: string[], realm: string): Json {
         log.debug("Entering effectiveRoles().");
@@ -395,6 +406,11 @@ class AgentAdministration {
           out.kind = 'person';
           out.dn = found.dn;
           out.keys = found.keys;
+          // The role is used in the portal and nowhere else (#3271).
+          if (out.door === 'portal' && this.deps.supervises(name,
+            (found.groups || []).map((one: Json) => String(one.cn)))) {
+            out.standing.push('supervisor');
+          }
         }
       }
     } catch (e) {
@@ -613,7 +629,8 @@ class AgentAdministration {
     const deputy = [].concat(held.deputy || []).filter(Boolean);
     const out = {
       relations: this.relations(caller, { owner: held.owner,
-        operator: held.operator, deputy: deputy }),
+        operator: held.operator, deputy: deputy,
+        sponsor: held.sponsor }),
       state: [].concat(held.state || []).filter(Boolean)
         .concat(deputy.length ? this.ownerState(held.owner) : [])
     };
@@ -705,7 +722,8 @@ class AgentAdministration {
                    authenticated: caller.standing.indexOf('open') < 0 },
         agentObject: {
           kind: question.kind, id: String(question.id || ''),
-          acts: [question.act].concat(question.aspect || []),
+          acts: [question.act].concat(question.aspect || [],
+            caller.within || []),
           attributes: question.attributes || [],
           standing: caller.standing, caller: [caller.kind],
           identity: caller.dn ? [key(caller.dn)] : [],

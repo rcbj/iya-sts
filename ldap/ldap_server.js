@@ -16915,7 +16915,7 @@ function countAgentSlot(cache, slot, by) {
 // client" is then not known. An unreadable entry that names something else
 // does not stop the other clients.
 // `limit` stops at that many rows.
-function agentEntriesBySlot(slot, text, describe, limit) {
+function agentEntriesBySlot(slot, text, describe, limit, offset) {
   log.debug('Entering agentEntriesBySlot().');
   const cache = agentIndexNow(describe);
   const rows = [];
@@ -16928,9 +16928,12 @@ function agentEntriesBySlot(slot, text, describe, limit) {
       return all.concat(Array.from(cache.bySlot.get(one) || []));
     }, []));
   }
+  let skipped = 0;
   for (const key of keys) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
-    if (stored) {
+    if (stored && skipped < (offset || 0)) {
+      skipped += 1;
+    } else if (stored) {
       rows.push(stored);
     }
     if (limit && rows.length >= limit) {
@@ -16947,7 +16950,8 @@ function agentEntriesBySlot(slot, text, describe, limit) {
     }
   });
   log.debug('Leaving agentEntriesBySlot(). ' + rows.length + '.');
-  return { rows: agentPartyRows(rows), unreadable: unreadable };
+  return { rows: agentPartyRows(rows), unreadable: unreadable,
+           total: keys.size };
 }
 
 const HOUR_MS_OF_INDEX = 60 * 60 * 1000;

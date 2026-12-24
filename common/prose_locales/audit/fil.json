@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "Sinuri ang isang ahente at ang mga delegasyon nito"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "Kumilos ang isang superbisor ng ahente"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "Dapat nang suriin ang isang ahente"

@@ -46,6 +46,8 @@
   "nav.agent-delegations.heading": "代理程式可以為您做什麼",
   "nav.agent-sponsorships.label": "代理程式發起人",
   "nav.agent-sponsorships.heading": "請您擔任發起人的代理程式",
+  "nav.agent-supervision.label": "代理程式監督",
+  "nav.agent-supervision.heading": "您監督的代理程式",
   "section.sharing.title": "分享",
   "section.sharing.what": "您透過 User-Managed Access 與他人分享的內容，以及他人與您分享的內容。",
   "nav.shared.label": "我分享的",

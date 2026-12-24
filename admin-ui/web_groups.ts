@@ -23,7 +23,7 @@
 //
 // THE CAVEAT WAS A WIRE-TIME CONSTANT that read the two console groups out
 // of the configuration when the console was built. A page drawn in a browser
-// has no configuration, so the answer carries the two names (`adminGroups`)
+// has no configuration, so the answer carries the names (`adminGroups`)
 // and the caveat is drawn from them.
 // ---------------------------------------------------------------------------
 
@@ -339,7 +339,7 @@ class GroupsPage {
    * Draws the caveat both groups pages carry.
    *
    * @param t - the page's translator
-   * @param adminGroups - the two console groups (`read`, `write`)
+   * @param adminGroups - the console's groups (`read`, `write`, `security`)
    * @returns the caveat as HTML
    */
   static groupsCaveat(t, adminGroups) {
@@ -351,7 +351,8 @@ class GroupsPage {
       // table above it would be entitled to conclude that one of the two was
       // lying. The links carry hrefs, so each note is messages around them.
       kit.note(t.html('consoleGroups.groupsCaveat.exceptionsBefore',
-                      { read: named.read, write: named.write }) +
+                      { read: named.read, write: named.write,
+                        security: named.security }) +
       '<a href="/admin/rbac">' +
       t.html('consoleGroups.groupsCaveat.adminRoles') + '</a>' +
       t.html('consoleGroups.groupsCaveat.exceptionsAfter')) +

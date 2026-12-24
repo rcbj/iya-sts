@@ -9,7 +9,7 @@
   "expires": "Mag-e-expire",
   "reason": "Dahilan",
   "create": "Irehistro",
-  "tabs": "{name, select, agents {Mga ahente} delegations {Mga delegasyon} holds {Mga hold} platforms {Mga platform} standing {Mga nakatayong pag-apruba} risk {Panganib} accountability {Pananagutan} other {{name}}}",
+  "tabs": "{name, select, agents {Mga ahente} hosts {Mga host} delegations {Mga delegasyon} holds {Mga hold} platforms {Mga platform} standing {Mga nakatayong pag-apruba} risk {Panganib} accountability {Pananagutan} other {{name}}}",
   "tab": "{name, select, overview {Buod} people {Mga tao} credentials {Mga kredensyal} limits {Ang magagawa nito} state {Ihinto at suriin} record {Mga session at audit} other {{name}}}",
   "back": "Lahat ng ahente",
   "newAgent": "Bagong ahente",

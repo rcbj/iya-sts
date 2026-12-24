@@ -49,7 +49,7 @@ const PORTAL = '/portal/agents';
 const DELEGATIONS = '/portal/agent-delegations';
 const GRANT = 'form[data-integer~=expiresInDays]';
 const PICTURES = process.env.STS_TEST_SCREENSHOT_DIR || '';
-const TABS = ['agents', 'agent-delegations', 'agent-holds',
+const TABS = ['agents', 'agent-hosts', 'agent-delegations', 'agent-holds',
   'agent-platforms', 'agent-standing', 'agent-risk', 'agent-accountability'];
 const PARTS = ['overview', 'people', 'credentials', 'limits', 'state',
                'record'];

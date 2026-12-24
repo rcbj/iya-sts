@@ -284,7 +284,8 @@ const PortalAgentTabs = require('../portal/web_agent_tabs');
       const heldAll = {
         passkey: true, appPassword: true, hardware: true, hotp: true,
         yubiotp: true, piv: true, openpgp: true, smime: true,
-        selfIssued: true
+        selfIssued: true,
+        supervisor: true
       };
       // Protocols a fresh realm leaves off are turned on first, so every
       // column page can be shown. Kerberos needs its own name before it
@@ -394,7 +395,7 @@ const PortalAgentTabs = require('../portal/web_agent_tabs');
           extra.push('pages.' + key);
         }
       });
-      t.check(column.length === 40 && missing.length === 0 &&
+      t.check(column.length === 41 && missing.length === 0 &&
         extra.length === 0,
         'D1. the column, the Portal pages settings and offers.pages ' +
         'name the same pages, and each is shown with no override (the ' +
@@ -799,6 +800,11 @@ const PortalAgentTabs = require('../portal/web_agent_tabs');
 
       set('oid4vp.signInSelfIssued', false);
       set('did.personPublishing', false);
+      t.check(at(Offers.decide({}), 'pages', 'agentSupervision') === false &&
+        at(Offers.decide({ supervisor: true }), 'pages',
+           'agentSupervision') === true,
+      'D. agent supervision is offered to a supervisor and to nobody else ' +
+      '(#3271)');
       t.check(at(Offers.decide({}), 'pages', 'selfIssued') === false &&
         at(Offers.decide({ selfIssued: true }), 'pages', 'selfIssued') ===
           true,

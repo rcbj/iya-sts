@@ -9,7 +9,7 @@
   "expires": "Expires",
   "reason": "Reason",
   "create": "Register",
-  "tabs": "{name, select, agents {Agents} delegations {Delegations} holds {Holds} platforms {Platforms} standing {Standing approvals} risk {Risk} accountability {Accountability} other {{name}}}",
+  "tabs": "{name, select, agents {Agents} hosts {Hosts} delegations {Delegations} holds {Holds} platforms {Platforms} standing {Standing approvals} risk {Risk} accountability {Accountability} other {{name}}}",
   "tab": "{name, select, overview {Overview} people {People} credentials {Credentials} limits {What it may do} state {Stop and review} record {Sessions and audit} other {{name}}}",
   "back": "All agents",
   "newAgent": "New agent",

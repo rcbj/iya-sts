@@ -80,6 +80,7 @@ Scope: `admin:console`.
 | `gate.roles` | list |  |  |
 | `gate.roles[]` | string |  |  |
 | `gate.security` | boolean |  |  |
+| `gate.securityGroup` | string, or null |  |  |
 | `gate.session` | boolean |  |  |
 | `gate.username` | string |  |  |
 | `gate.windowOpens` | boolean |  |  |

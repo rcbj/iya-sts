@@ -2910,6 +2910,28 @@ signed is the digest the page drew**, sent back with the form, so a record that
 changed in between is a 409. An old or a weak sign-in answers 403 with
 `stepUp`, as an approval does.
 
+## `portal_agent_supervision.ts`: the Agent Supervisor's page (#3271, 2026-12-24)
+
+What waits for somebody, one agent, and one act (`web_agent_supervision.ts`
+draws it). **Who may is the policy's**, twice: `may` in an answer is a preview
+that decides which buttons are drawn, and the act is decided again by the
+register that does it (`agents.act()`) or here before a delegation or a hold is
+touched. **Lists come from indexes** (`Agents.waiting()`,
+`AgentHolds.list()`), so there is no search by a part of a name. **`seen` is
+the mark of the state a row was drawn in**: an act on an agent or a delegation
+runs alone in the whole service (`RegistrationLock.withLock`) and compares it
+there, so the second of two supervisors is a 409 with who was first. The later
+one waits for its turn (`inTurn()`), at most two seconds. A hold has
+its own claim, and its two refusals are answered the same way. The act's row
+in the audit log is `agent.supervision`, beside the register's own.
+
+**An agent's state never stands alone where part of it is still suspended.** A
+resume brings back no credential and no delegation, so a row and the page
+carry `stillSuspended`, and each suspended delegation `resumedBy`. The hosts
+come from `AgentQuestion.hostsOf()`, which counts a suspended credential so a
+hold can be placed before it is activated; the decision (`hosts()` there)
+counts an active one only.
+
 ## `portal_agent_delegations.ts`: a person's own delegations (#3028, 2026-12-23)
 
 **None of the three agent pages decides who may.** `portal_agent_door.ts`

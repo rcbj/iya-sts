@@ -291,7 +291,7 @@ class PortalOffers {
     const held: Json = {
       passkey: false, totp: false, recovery: false, hotp: false,
       yubiotp: false, appPassword: false, hardware: false, piv: false,
-      openpgp: false, smime: false, selfIssued: false
+      openpgp: false, smime: false, selfIssued: false, supervisor: false
     };
     const note = function (where: string, e: Json): void {
       log.debug("Entering note().");
@@ -299,6 +299,14 @@ class PortalOffers {
                 ((e && e.message) || e));
       log.debug("Leaving note().");
     };
+    try {
+      const rules = require('../common/agent_administration');
+      held.supervisor = !rules.decide({ kind: 'agent', id: '', act: 'read',
+        caller: rules.fromPortal({ username: name }), relations: [],
+        state: [], preview: true });
+    } catch (e) {
+      note('supervision', e);
+    }
     try {
       const credentials = require('../common/credentials');
       held.passkey = (credentials.keysOf(name) || []).length > 0;
@@ -367,10 +375,11 @@ class PortalOffers {
    * drawn.
    *
    * @param username - the person
+   * @param supervisor - whether they are an Agent Supervisor (#3271)
    * @returns `{ agentHosts, agentSponsorships, waiting }`, a member absent
    *   where it could not be read
    */
-  static agentsOf(username: string): Json {
+  static agentsOf(username: string, supervisor?: boolean): Json {
     log.debug("Entering PortalOffers.agentsOf().");
     const name = String(username || '');
     const out: Json = { waiting: {} };
@@ -407,6 +416,14 @@ class PortalOffers {
       out.agentSponsorships = view.accountable || view.paging.total > 0 ||
         view.deputyPaging.total > 0;
     });
+    if (supervisor) {
+      read('agentSupervision', function (): void {
+        const tab = require('./web_agent_tabs').TABS.find(
+          (one: Json): boolean => one.key === 'agentSupervision');
+        out.waiting.agentSupervision = tab.waiting({
+          waiting: require('./portal_agent_supervision').waiting() });
+      });
+    }
     log.debug("Leaving PortalOffers.agentsOf().");
     return out;
   }
@@ -497,6 +514,9 @@ class PortalOffers {
       agentHosts: PortalOffers.pageOn('agentHosts', true),
       agentDelegations: PortalOffers.pageOn('agentDelegations', true),
       agentSponsorships: PortalOffers.pageOn('agentSponsorships', true),
+      // AGENT SUPERVISION (#3271): only for whom the policy lets read it.
+      agentSupervision: PortalOffers.pageOn('agentSupervision',
+        !!h.supervisor),
       agents: false,
       device: PortalOffers.pageOn('device',
         PortalOffers.truthy('oauth2.deviceAuthorization')),
@@ -551,8 +571,9 @@ class PortalOffers {
    */
   static async forPerson(username: string): Promise<Json> {
     log.debug("Entering PortalOffers.forPerson().");
-    const held = Object.assign(await PortalOffers.holdings(username),
-      PortalOffers.agentsOf(username));
+    const own = await PortalOffers.holdings(username);
+    const held = Object.assign(own,
+      PortalOffers.agentsOf(username, own.supervisor));
     const out = PortalOffers.decide(held);
     log.debug("Leaving PortalOffers.forPerson().");
     return out;

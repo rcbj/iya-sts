@@ -63,22 +63,28 @@ interface Kind {
   values: string[];
   /** The mail `announce()` sends. */
   template: string;
+  /** Whether the Agent Supervisors are told in the administrators' place. */
+  supervised?: boolean;
 }
 
 const KINDS: { [kind: string]: Kind } = {
   'hold-placed': { message: 'portalAgents.notices.holdPlaced',
-    values: ['user', 'actor', 'host'], template: 'agent-hold-placed' },
+    values: ['user', 'actor', 'host'], template: 'agent-hold-placed',
+    supervised: true },
   'hold-restored': { message: 'portalAgents.notices.holdRestored',
-    values: ['user', 'actor', 'host'], template: 'agent-hold-restored' },
+    values: ['user', 'actor', 'host'], template: 'agent-hold-restored',
+    supervised: true },
   // Section 23: what became of an agent, and who is to do something.
   'agent-state': { message: 'portalAgents.notices.agentState',
-    values: ['agent', 'state', 'reason'], template: 'agent-state' },
+    values: ['agent', 'state', 'reason'], template: 'agent-state',
+    supervised: true },
   'sponsor-asked': { message: 'portalAgents.notices.sponsorAsked',
     values: ['agent'], template: 'agent-sponsor-asked' },
   'sponsor-missing': { message: 'portalAgents.notices.sponsorMissing',
     values: ['agent'], template: 'agent-sponsor-missing' },
   'review-due': { message: 'portalAgents.notices.reviewDue',
-    values: ['agent', 'due'], template: 'agent-review-due' }
+    values: ['agent', 'due'], template: 'agent-review-due',
+    supervised: true }
 };
 
 interface NoticeRow {
@@ -130,6 +136,8 @@ interface NoticeDeps {
   username(name: string): string;
   /** The usernames of the ambient realm's administrators. */
   administrators(): string[];
+  /** The enabled Agent Supervisors of the ambient realm. */
+  supervisors(limit: number): { names: string[], more: boolean };
   mail(): Json;
   audit(): Json;
 }
@@ -217,6 +225,9 @@ class AgentNotices {
         }).map(function (m: Json) {
           return String(m.username);
         });
+      },
+      supervisors: function (limit: number) {
+        return require('./agent_supervisors').list(limit);
       },
       mail: function (): Json {
         return require('./mail');
@@ -380,9 +391,9 @@ class AgentNotices {
   }
 
   /**
-   * Tells the person, or each of `people`, and every administrator of the
-   * ambient realm: a notice each, and a message each. Somebody who is two of
-   * them is told once.
+   * Tells the person, or each of `people`, and every Agent Supervisor or
+   * administrator (`audience()`) of the ambient realm: a notice each, and a
+   * message each. Somebody who is two of them is told once.
    * It does not throw. What failed is audited once, under the first code.
    *
    * @param input - the notice, whose `values.actor` is who acted
@@ -396,7 +407,8 @@ class AgentNotices {
     const failed: string[] = [];
     const out = { told: 0, mailed: 0, failed: failed };
     const names = this.audience(input.people ||
-      [String(input.person || '')], input.only === true, failed);
+      [String(input.person || '')], input.only === true, failed,
+      !!(KINDS[String(input.kind)] || { supervised: false }).supervised);
     names.forEach(function (name) {
       const kept = self.record(Object.assign({}, input, { person: name }));
       if (kept.ok) {
@@ -421,15 +433,19 @@ class AgentNotices {
   }
 
   /**
-   * The people and the administrators, each once.
+   * The people, and the realm's Agent Supervisors or its administrators,
+   * each once. The administrators are told what a supervisor is told where
+   * the realm has no enabled supervisor, and where that cannot be read
+   * (#3271); so the last one who leaves is missed by nobody.
    *
    * @param people - whom the act is about
    * @param only - whether the administrators are left out
    * @param failed - where a roster that names nobody is recorded
+   * @param supervised - whether supervisors are told of such a notice
    * @returns the names
    */
-  private audience(people: string[], only: boolean,
-      failed: string[]): string[] {
+  private audience(people: string[], only: boolean, failed: string[],
+      supervised: boolean): string[] {
     const { log } = this.deps;
     log.debug("Entering AgentNotices.audience().");
     const self = this;
@@ -455,8 +471,19 @@ class AgentNotices {
       return first;
     }
     let roster: string[] = [];
+    let more = false;
     try {
-      roster = this.deps.administrators();
+      const found = supervised
+        ? this.deps.supervisors(AgentNotices.ADMINISTRATOR_CAP) : null;
+      roster = found ? found.names : [];
+      more = !!found && found.more;
+    } catch (e) {
+      log.debug("Caught in AgentNotices.audience(): " +
+        ((e && (e as Error).message) || e));
+      failed.push('STS-AGENT-0881');
+    }
+    try {
+      roster = roster.length ? roster : this.deps.administrators();
     } catch (e) {
       log.debug("Caught in AgentNotices.audience(): " +
         ((e && (e as Error).message) || e));
@@ -468,7 +495,7 @@ class AgentNotices {
     const rest = Array.from(new Set(roster)).filter(function (name) {
       return own.indexOf(dnOf(name)) < 0;
     });
-    if (rest.length > AgentNotices.ADMINISTRATOR_CAP) {
+    if (more || rest.length > AgentNotices.ADMINISTRATOR_CAP) {
       failed.push('STS-AGENT-0465');
     }
     log.debug("Leaving AgentNotices.audience(). " + rest.length);

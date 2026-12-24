@@ -58,7 +58,14 @@ const TABS: AgentTab[] = [
     label: 'Agent hosts', heading: 'Agent hosts you own or operate' },
   { path: kit.BASE + '/agent-sponsorships', key: 'agentSponsorships',
     label: 'Agent sponsorships', heading: 'Agents you are asked to sponsor',
-    waiting: (view: Json): unknown => view.paging && view.paging.total }
+    waiting: (view: Json): unknown => view.paging && view.paging.total },
+  // For an Agent Supervisor alone (#3271): its page is off for anybody else.
+  // A suspended agent is listed there and waits for nobody.
+  { path: kit.BASE + '/agent-supervision', key: 'agentSupervision',
+    label: 'Agent supervision', heading: 'Agents you supervise',
+    waiting: (view: Json): unknown => (view.waiting || []).reduce(
+      (sum: number, one: Json): number => sum +
+        (one.show === 'suspended' ? 0 : Number(one.count) || 0), 0) }
 ];
 
 /**

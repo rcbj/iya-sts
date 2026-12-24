@@ -1459,6 +1459,26 @@ class AdminRbac {
   }
 
   /**
+   * Lists every name a group of the bound realm answers to: the one given,
+   * its DN, and each cn it holds or is named by.
+   *
+   * @param group - the group's cn or DN
+   * @returns the names, as they are written
+   */
+  namesOfGroup(group): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.namesOfGroup().");
+    const entry = this.groupEntryNamed(group);
+    const out = [String(group === undefined || group === null ? '' : group),
+                 String((entry && entry.dn) || '')]
+      .concat(this.valuesOn(entry, 'cn'))
+      .concat(SecurityOperations.rdnNames(entry && entry.dn, 'cn'))
+      .concat(SecurityOperations.rdnNames(group, 'cn'));
+    log.debug("Leaving AdminRbac.namesOfGroup().");
+    return out;
+  }
+
+  /**
    * Lists the console roles a group, named by its cn or its DN, is the group
    * of in the bound realm, as `rolesOf()` reads one: by its DN or its cn.
    *
@@ -1469,20 +1489,32 @@ class AdminRbac {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminRbac.rolesOfGroupNamed().");
-    const entry = self.groupEntryNamed(group);
     const out = [];
-    [String(group === undefined || group === null ? '' : group),
-     String((entry && entry.dn) || '')]
-      .concat(self.valuesOn(entry, 'cn'))
-      .concat(SecurityOperations.rdnNames(entry && entry.dn, 'cn'))
-      .concat(SecurityOperations.rdnNames(group, 'cn'))
-      .forEach(function (name) {
-        const role = self.roleOfGroup(name);
-        if (role && out.indexOf(role) < 0) {
-          out.push(role);
-        }
-      });
+    self.namesOfGroup(group).forEach(function (name) {
+      const role = self.roleOfGroup(name);
+      if (role && out.indexOf(role) < 0) {
+        out.push(role);
+      }
+    });
     log.debug("Leaving AdminRbac.rolesOfGroupNamed(). " + out.join(', '));
+    return out;
+  }
+
+  /**
+   * Returns the members of a group, named by its cn or its DN, in the bound
+   * realm: each value as the group holds it, lower case and in order.
+   *
+   * @param group - the group's cn or DN
+   * @returns the members; empty where there is no such group
+   */
+  membersOfGroupNamed(group) {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.membersOfGroupNamed().");
+    const entry = this.groupEntryNamed(group);
+    const out = ((entry && entry.members) || []).map(function (one) {
+      return String(one.value || one.dn || '').trim().toLowerCase();
+    }).sort();
+    log.debug("Leaving AdminRbac.membersOfGroupNamed(). " + out.length);
     return out;
   }
 
@@ -2002,23 +2034,17 @@ class AdminRbac {
   // WHO CAN BE CHOSEN, for the screen's person search (a `<select>` until
   // 2026-09-13; `admin-ui/CLAUDE.md` says why it is a search pane now).
   //
-  // Two sources, unioned, and the difference between them is the difference
-  // this console keeps straight everywhere: the DIRECTORY holds whoever
-  // somebody wrote an entry for, and the console's user list holds whoever has
-  // actually presented a credential. A person can be in either and not the
-  // other, and a picker built from one of them alone would silently refuse to
-  // offer half the people somebody wants to grant a role to.
-  //
-  // It is not a whitelist. A name that is in neither list can still be granted
-  // a role by typing it, because the interesting case for a mock — grant the
-  // role BEFORE the person first signs in, then watch them arrive with it — is
-  // exactly the one that is in neither.
+  // THE DIRECTORY'S PEOPLE, each marked where the console has also seen them
+  // sign in. Until 2026-12-24 a name that had only been SEEN was offered as
+  // well. A role is granted only to a person who exists (STS-ADMIN-0920), so
+  // that offered a control whose one answer is a refusal: a client that got a
+  // token by its own credentials is such a name, and stays one after it is
+  // deleted. The two larger ways of building this list (a register on demand,
+  // a windowed directory) already offered the directory's people alone.
   // ---------------------------------------------------------------------------
   /**
-   * Lists the people who can be chosen on the role screen's search: the union
-   * of the directory's people and the people the console has seen authenticate.
-   *
-   * It is not a whitelist; a name in neither list can still be typed.
+   * Lists the people who can be chosen on the role screen's search: the
+   * directory's, since a role is granted to nobody else.
    * @param seen - the names the console's user list holds
    * @returns one row per name, sorted, marking which source holds it
    */
@@ -2076,7 +2102,12 @@ class AdminRbac {
         add(eq > 0 ? rdn.slice(eq + 1) : '', 'inDirectory');
       });
     }
-    (seen || []).forEach(function (key) { add(key, 'seen'); });
+    (seen || []).forEach(function (key) {
+      if (!directory ||
+          out.has(String(key == null ? '' : key).trim().toLowerCase())) {
+        add(key, 'seen');
+      }
+    });
 
     const rows = Array.from(out.values()).filter(function (row) {
       // A name that cannot be spelt in a DN cannot be granted a role, so
@@ -2292,6 +2323,8 @@ class AdminRbac {
       groupValues: this.bound(this.groupValues, 2),
       isSecurityGroup: this.bound(this.isSecurityGroup, 1),
       rolesOfGroupNamed: this.bound(this.rolesOfGroupNamed, 1),
+      namesOfGroup: this.bound(this.namesOfGroup, 1),
+      membersOfGroupNamed: this.bound(this.membersOfGroupNamed, 1),
       grant: this.inContextRealm(this.grant),
       revoke: this.inContextRealm(this.revoke),
       revokeOnce: this.inContextRealm(this.revokeOnce),
@@ -2391,6 +2424,9 @@ export = {
   groupValues: wrapped('groupValues'),
   isSecurityGroup: wrapped('isSecurityGroup'),
   rolesOfGroupNamed: wrapped('rolesOfGroupNamed'),
+  namesOfGroup: wrapped('namesOfGroup'),
+  // #3279: what a held change of a role's group is judged by.
+  membersOfGroupNamed: wrapped('membersOfGroupNamed'),
   grant: wrapped('grant'),
   revoke: wrapped('revoke'),
   // rcbj, 2026-12-19: the security role's revoke, claimed across nodes.

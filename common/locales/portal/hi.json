@@ -46,6 +46,8 @@
   "nav.agent-delegations.heading": "एजेंट आपके लिए क्या कर सकते हैं",
   "nav.agent-sponsorships.label": "एजेंट प्रायोजन",
   "nav.agent-sponsorships.heading": "वे एजेंट जिनका प्रायोजक बनने का आपसे अनुरोध है",
+  "nav.agent-supervision.label": "एजेंट पर्यवेक्षण",
+  "nav.agent-supervision.heading": "वे एजेंट जिनका आप पर्यवेक्षण करते हैं",
   "section.sharing.title": "साझाकरण",
   "section.sharing.what": "आप User-Managed Access के माध्यम से अन्य लोगों के साथ क्या साझा करते हैं, और वे आपके साथ क्या साझा करते हैं।",
   "nav.shared.label": "जो मैं साझा करता हूँ",

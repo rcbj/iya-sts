@@ -813,7 +813,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithLdapClaimLabel {`ldap`?: string; `claim`?: string; `label`?: string}
 
-@hoisted model WithReadWrite { `read`?: NullableString; `write`?: NullableString }
+@hoisted model WithReadWrite { `read`?: NullableString; `write`?: NullableString; `security`?: NullableString }
 
 @hoisted model WithMethodPathWhat {`method`?: string; `path`?: string; `what`?: string}
 

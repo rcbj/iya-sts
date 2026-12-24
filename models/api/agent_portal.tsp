@@ -1098,6 +1098,390 @@ op actOnOwnAgentDelegation(
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
 ): void;
 
+@js(#{`description`:"What waits for a supervisor, by kind."})
+model AgentSupervisionWaiting {
+  `show`: "quarantined" | "held" | "overdue" | "suspended";
+  `count`: integer;
+}
+
+@js(#{`description`:"What of an agent is still suspended although the agent itself is not. Resuming the agent brings back neither. Empty for an agent that is itself stopped."})
+model AgentStillSuspended {
+  `credentials`: AgentSuspendedCredential[];
+  @js(#{`description`:"How many of the live delegations to it are suspended."})
+  `delegations`: integer;
+  @js(#{`description`:"The agents it passed a delegation on to that is still suspended. Each is resumed on that agent's page."})
+  `passedOn`: AgentSuspendedPassedOn[];
+}
+
+model AgentSuspendedPassedOn {
+  `id`: string;
+  `name`: string;
+}
+
+@js(#{`description`:"A suspended credential. An administrator, or the owner or an operator of the agent, activates it."})
+model AgentSuspendedCredential {
+  `id`: string;
+  `ref`: string;
+  @js(#{`description`:"Who suspended it. Empty for this service."})
+  `by`: string;
+  `at`: string;
+}
+
+@js(#{`description`:"An agent, or a hold on one person at one agent host."})
+model AgentSupervisionRow {
+  `kind`: "agent" | "hold";
+  `id`: string;
+  @js(#{`description`:"The agent's name, or the person who is held."})
+  `name`: string;
+  `state`: string;
+  @js(#{`description`:"Who brought it into that state. Empty for this service."})
+  `by`: string;
+  `at`: string;
+  `reason`: string;
+  `owner`?: string;
+  `sponsor`?: string;
+  @js(#{`description`:"When the agent's next review is due, or empty."})
+  `reviewDue`?: string;
+  @js(#{`description`:"The state this answer shows. An act sends it back, and is refused where the state is another by then."})
+  `seen`?: string;
+  `purpose`?: string;
+  `host`?: string;
+  `hostName`?: string;
+  @js(#{`description`:"Whether the access-control policy would let this person lift the hold now."})
+  `mayRestore`?: boolean;
+  `stillSuspended`?: AgentStillSuspended;
+}
+
+model AgentSupervisionView {
+  `kind`: "supervision";
+  @js(#{`description`:"Which rows these are: a kind that waits, or `found`."})
+  `show`: string;
+  `find`: string;
+  `waiting`: AgentSupervisionWaiting[];
+  `rows`: AgentSupervisionRow[];
+  `paging`: AgentPortalPaging;
+}
+
+@js(#{`description`:"What the access-control policy would let this person do to the agent now."})
+model AgentSupervisionMay {
+  `suspend`: boolean;
+  `resume`: boolean;
+  `quarantine`: boolean;
+  `releaseQuarantine`: boolean;
+  `review`: boolean;
+}
+
+model AgentSupervisionDelegation {
+  `id`: string;
+  `delegator`: string;
+  `status`: string;
+  `operations`: string[];
+  `audiences`: string[];
+  `seen`: string;
+  `maySuspend`: boolean;
+  `mayResume`: boolean;
+  @js(#{`description`:"Who can resume a suspended delegation now: `you`; `delegator`, who suspended it; `sponsor`, when it first needs a sponsor who can still sign in; `another`, another supervisor or an administrator. Empty where it is not suspended."})
+  `resumedBy`: string;
+}
+
+model AgentSupervisionHost {
+  `id`: string;
+  `name`: string;
+  @js(#{`description`:"Whether this person may place a hold at the host now."})
+  `mayPlace`: boolean;
+}
+
+model AgentSupervisionAgent {
+  `kind`: "agent";
+  `agent`: AgentSupervisionRow;
+  `may`: AgentSupervisionMay;
+  @js(#{`description`:"Whether the person owns, operates, sponsors or stands in for the agent. A supervisor lifts nothing on what is theirs."})
+  `own`: boolean;
+  `delegations`: AgentSupervisionDelegation[];
+  @js(#{`description`:"How many live delegations the agent has. `delegations` holds the first 200, and an agent with more is not reviewed here."})
+  `delegationsTotal`: integer;
+  `hosts`: AgentSupervisionHost[];
+}
+
+model AgentSupervisionDone {
+  `ok`: boolean;
+  `message`: string;
+}
+
+@js(#{`description`:"Somebody else was first. Nothing was done."})
+model AgentSupervisionChanged {
+  `ok`: boolean;
+  `errors`: string[];
+  `error`?: string;
+  `error_description`?: string;
+  `changed`?: {
+    `state`: string;
+    `by`: string;
+    `at`: string;
+  };
+}
+
+@endpoint("/account-api/agent-supervision",
+  "get",
+  #{
+    `operationId`:"getAgentSupervision",
+    `tags`:#["Agent supervision"],
+    `summary`:"What waits for an Agent Supervisor",
+    `description`:"For a person in the realm's group of Agent Supervisors. Counts what waits (`waiting`), and answers one page of one kind of it: `show`, or the first kind that has any. `find` answers the agents of a person, or one agent by its id, instead.\n\nThe door of the portal's `GET /portal/agent-supervision`.",
+    `parameters`:#[
+      #{
+        `name`:"show",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`quarantined`, `held`, `overdue` or `suspended`.",
+        `example`:"held"
+      },
+      #{
+        `name`:"find",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"A username, or an agent's id.",
+        `example`:"ada"
+      },
+      #{
+        `name`:"page",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The page, from 1.",
+        `example`:"1"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The agents could not be read. Nothing was done.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/agent-supervision"
+  })
+op getAgentSupervision(
+  @js(#{`maxLength`:256}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:256}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:16}) `parameters/2/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentSupervisionView,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@endpoint("/account-api/agent-supervision/agent",
+  "get",
+  #{
+    `operationId`:"getSupervisedAgent",
+    `tags`:#["Agent supervision"],
+    `summary`:"One agent, for an Agent Supervisor",
+    `description`:"The agent, its live delegations, the agent hosts it runs on or would run on again once a suspended credential is activated, and what the person may do to each now.\n\nThe door of the portal's `GET /portal/agent-supervision/agent`.",
+    `parameters`:#[
+      #{
+        `name`:"id",
+        `in`:"query",
+        `required`:true,
+        `schema`:null,
+        `description`:"The agent's id.",
+        `example`:"no-such-agent"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No agent has that id.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The agents could not be read. Nothing was done.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/agent-supervision/agent"
+  })
+op getSupervisedAgent(
+  @js(#{`maxLength`:256}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentSupervisionAgent,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/agent-supervision",
+  "post",
+  #{
+    `operationId`:"superviseAgent",
+    `tags`:#["Agent supervision"],
+    `summary`:"One act of an Agent Supervisor",
+    `description`:"Suspends or resumes an agent or a delegation, quarantines or releases an agent, reviews one, or places or lifts a hold. The access-control policy decides each. A supervisor does not resume, release, review or lift what is their own. Each act names the supervisor in the audit log.\n\nThe door of the portal's `POST /portal/agent-supervision`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such agent, delegation or hold.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"Somebody else changed it first, or is changing it now. Nothing was done.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The agents could not be read. Nothing was done.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/agent-supervision",
+    `requestBody`:#{
+      `required`:true,
+      `content`:#{`application/json`:#{`schema`:null,`example`:#{`on`:"agent",`act`:"suspend",`id`:"no-such-agent",`seen`:"active@"}}}
+    }
+  })
+op superviseAgent(
+  `requestBody/content/application~1json/schema`: {
+    `on`: "agent" | "delegation" | "hold";
+    `act`: "suspend" | "resume" | "quarantine" | "releaseQuarantine" | "review" | "place" | "restore";
+    @js(#{`description`:"The agent, the delegation, or the hold that is lifted.",`maxLength`:128})
+    `id`?: string;
+    @js(#{`description`:"The `seen` of the row the act is made on.",`maxLength`:128})
+    `seen`?: string;
+    @js(#{`description`:"The person a hold is placed on.",`maxLength`:256})
+    `person`?: string;
+    @js(#{`description`:"The agent host a hold is placed at.",`maxLength`:128})
+    `host`?: string;
+    @js(#{`maxLength`:1024})
+    `reason`?: string;
+    @js(#{`description`:"A review's answer about the agent."})
+    `answer`?: "confirm" | "narrow" | "end";
+    @js(#{`description`:"A review's answer about each live delegation: `confirm:` or `end:` and its id."})
+    `delegations`?: string | string[];
+  },
+  `responses/200/content/application~1json/schema`: AgentSupervisionDone,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/409/content/application~1json/schema`: AgentSupervisionChanged,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
 @endpoint("/account-api/agent-sponsorships",
   "get",
   #{

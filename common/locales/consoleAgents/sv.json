@@ -9,7 +9,7 @@
   "expires": "Går ut",
   "reason": "Orsak",
   "create": "Registrera",
-  "tabs": "{name, select, agents {Agenter} delegations {Delegeringar} holds {Spärrar} platforms {Plattformar} standing {Stående godkännanden} risk {Risk} accountability {Ansvar} other {{name}}}",
+  "tabs": "{name, select, agents {Agenter} hosts {Värdar} delegations {Delegeringar} holds {Spärrar} platforms {Plattformar} standing {Stående godkännanden} risk {Risk} accountability {Ansvar} other {{name}}}",
   "tab": "{name, select, overview {Översikt} people {Personer} credentials {Autentiseringsuppgifter} limits {Vad den får göra} state {Stoppa och granska} record {Sessioner och granskningslogg} other {{name}}}",
   "back": "Alla agenter",
   "newAgent": "Ny agent",

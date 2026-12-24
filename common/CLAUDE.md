@@ -102,6 +102,7 @@ more than one family needs it, not because it felt general.
 | `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. `issueAlone()` is the one way a door issues on an agent's own credential: it picks the delegation and the policy refuses. A session says whether nobody was present, and the two kinds never join. |
+| `agent_supervisors.ts` | **WHO SUPERVISES A REALM'S AGENTS (#3271).** The role AGENT_SUPERVISOR, held through the group `roles.agentSupervisorGroup` names, and the list of who holds it, for the notices. **The setting is empty by default**, unlike the other four group-held roles: a default name would give the role, at an upgrade, to the members of a group a realm already had. What a holder may do is `xacml/agent_admin_rules.ts`'s; the page is `portal/portal_agent_supervision.ts`. |
 | `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
@@ -20493,6 +20494,18 @@ sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
 9. **An approval request is counted by the node that won its claim**
    (`AgentApprovals.ASK_SCOPE`), which is the one that writes it and tells the
    people.
+
+**A page of the hosts reads its own rows and no others (#3271).** `find()`
+answers ids from the register's index, where a host is filed under every
+beginning of every word of its name and its client id, and `reports()` reads
+the ids of the page. That is why a search finds the start of a word and not
+its middle. The agents of a host come from the directory's index
+(`agents.ts`, `running()`): `recordedSlots()` files an agent under each client
+and platform it has an active or suspended credential of, so a listing counts
+and reads a page. `agent_question.ts`'s `placesOf()` is the other direction,
+for an agent's page: `[]` hosts is *not registered*, and null is *could not be
+read*. `liveSessions()` lists a session by its id, a digest that only
+`endSession()` takes.
 
 **ONE HOST A CLIENT, ACROSS NODES.** The index of `agent_hosts.ts` cannot see
 a host another node is making at this moment, so a door calls

@@ -198,5 +198,9 @@
   "roles.builtIn.PIV_KEY_RECOVERY.what": {
     "en": "f2c6cc9cd65c5fc0",
     "text": "Quien recupera claves PIV de gestión de claves en custodia: cualquiera que sea miembro del grupo indicado por `roles.pivKeyRecoveryGroup` (predeterminado \"piv-key-recovery\"). Es lo que exige, junto con Admin Write, recuperar la clave piv-key-management en custodia de otra persona mediante /admin-api/hardware-tokens/recover-key o la consola, y nada más: esa clave descifra el correo del titular. El titular recupera la suya en el portal sin él."
+  },
+  "roles.builtIn.AGENT_SUPERVISOR.what": {
+    "en": "37018cc9b9a31e56",
+    "text": "Un supervisor de agentes: una persona del grupo indicado por `roles.agentSupervisorGroup`, que está vacío hasta que un administrador indica uno. En el portal de usuario pone y levanta retenciones, suspende y reanuda un agente o una delegación, pone un agente en cuarentena y lo libera, y hace la revisión periódica, según permita la política de control de acceso. No da acceso a la consola de administración ni autoriza ningún permiso."
   }
 }

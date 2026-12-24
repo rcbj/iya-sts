@@ -95,18 +95,18 @@ function checkBar(t) {
   log.debug('Entering checkBar().');
   const all = bar(draw(APPROVALS, tasks(0)));
   t.check(all.map((one) => one[1]).join() ===
-    'Approvals,Notifications,Delegations,Hosts,Sponsorships' &&
+    'Approvals,Notifications,Delegations,Hosts,Sponsorships,Supervision' &&
     all.filter((one) => one[2]).length === 1 && all[0][2] === 'page',
   'A. the tabs, in their order, with the open one marked',
   JSON.stringify(all));
   const under = bar(draw(HOSTS + '/host', { host: null }));
-  t.check(under.length === 5 && under[3][2] === 'true' &&
+  t.check(under.length === 6 && under[3][2] === 'true' &&
     under[3][0] === HOSTS,
   'A. a page under a tab has the bar, and its tab leads to the list',
   JSON.stringify(under));
   t.check(PortalPages.PAGES.every(function (row) {
     return !!AgentTabs.of(row.path) ===
-      /agent-(approvals|notif|deleg|hosts|spon)/.test(row.path);
+      /agent-(approvals|notif|deleg|hosts|spon|super)/.test(row.path);
   }) && !AgentTabs.of('/portal/agent-approvalsx') &&
     !AgentTabs.of('/portal/agent-evidence') && !AgentTabs.of('/portal'),
   'A. no other page of the portal is in the bar');
@@ -115,7 +115,8 @@ function checkBar(t) {
 
 function checkShown(t) {
   log.debug('Entering checkShown().');
-  const offers = { pages: { agentDelegations: false },
+  const offers = { pages: { agentDelegations: false,
+                            agentSupervision: false },
                    tabs: { agentHosts: false, agentSponsorships: true } };
   const some = bar(draw(APPROVALS, tasks(0), offers)).map((one) => one[1]);
   t.check(some.join() === 'Approvals,Notifications,Sponsorships',
@@ -128,7 +129,8 @@ function checkShown(t) {
   t.check(AgentTabs.first({ pages: { agentApprovals: false } }) ===
     '/portal/agent-notifications' && AgentTabs.first(null) === APPROVALS &&
     AgentTabs.first({ pages: { agentApprovals: false,
-      agentNotifications: false, agentDelegations: false },
+      agentNotifications: false, agentDelegations: false,
+      agentSupervision: false },
     tabs: { agentHosts: false, agentSponsorships: false } }) === '',
   'B. the first tab a person has, or none');
   log.debug('Leaving checkShown().');
@@ -149,6 +151,14 @@ function checkWaiting(t) {
     next[4][1] === 'Sponsorships 2',
   'C. a list that is drawn has the number of now, on the next tab as well',
   JSON.stringify([now, next]));
+  const over = bar(draw('/portal/agent-supervision', { kind: 'supervision',
+    show: 'held', find: '', rows: [],
+    waiting: [{ show: 'quarantined', count: 1 }, { show: 'held', count: 2 },
+              { show: 'overdue', count: 0 }, { show: 'suspended', count: 7 }],
+    paging: { page: 1, pages: 1, per: 20, total: 0 } }, offers));
+  t.check(over[5][1] === 'Supervision 3' && over[5][2] === 'page',
+    'C. a supervisor sees what waits, and not what is only suspended (#3271)',
+    JSON.stringify(over));
   const none = bar(draw(APPROVALS, tasks(0), offers));
   t.check(none[0][1] === 'Approvals' && none[0][3] === '',
     'C. and none when nothing waits any more', JSON.stringify(none));

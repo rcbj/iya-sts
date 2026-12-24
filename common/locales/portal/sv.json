@@ -46,6 +46,8 @@
   "nav.agent-delegations.heading": "Vad agenter får göra för dig",
   "nav.agent-sponsorships.label": "Agentsponsring",
   "nav.agent-sponsorships.heading": "Agenter du ombeds vara sponsor för",
+  "nav.agent-supervision.label": "Agenttillsyn",
+  "nav.agent-supervision.heading": "Agenter du har tillsyn över",
   "section.sharing.title": "Delning",
   "section.sharing.what": "Vad du delar med andra genom User-Managed Access, och vad de delar med dig.",
   "nav.shared.label": "Det jag delar",

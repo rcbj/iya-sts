@@ -308,6 +308,7 @@
   "audit.actions.agent.operators.label": "An AI agent's operators changed",
   "audit.actions.agent.decisions.dropped.label": "Decisions about agents were removed before their time",
   "audit.actions.agent.review.label": "An agent and its delegations were reviewed",
+  "audit.actions.agent.supervision.label": "An Agent Supervisor acted",
   "audit.actions.agent.review.due.label": "The review of an agent is due",
   "audit.actions.agent.accountability.signed.label": "The accountability record of the agents was signed",
   "audit.actions.agent.drill.label": "A shutdown drill was run on an agent",

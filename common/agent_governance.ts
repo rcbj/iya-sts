@@ -797,6 +797,15 @@ class AgentGovernance {
     return out;
   }
 
+  // What an agent waits for somebody to lift (#3271), or ''.
+  private waitsFor(held: { lifecycle: string }): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentGovernance.waitsFor().");
+    log.debug("Leaving AgentGovernance.waitsFor().");
+    return ['quarantined', 'suspended'].indexOf(held.lifecycle) >= 0
+      ? held.lifecycle : '';
+  }
+
   /**
    * What the directory's index files an agent under besides its credentials
    * and its stewards: `[kind, DN key]`.
@@ -815,7 +824,12 @@ class AgentGovernance {
       ['review', OVER.indexOf(held.lifecycle) >= 0 ? ''
         : this.reviewDay(this.reviewOf(held.governance))],
       ['pause', RUNNING.indexOf(held.lifecycle) >= 0 &&
-        held.governance.pauseRules.length ? 'rules' : '']];
+        held.governance.pauseRules.length ? 'rules' : ''],
+      ['waiting', this.waitsFor(held)]];
+    if (OVER.indexOf(held.lifecycle) < 0 &&
+        this.reviewOf(held.governance).told === 'overdue') {
+      all.push(['waiting', 'overdue']);
+    }
     const out = all.filter((one) => !!one[1]).map(
       function (one): [string, string] {
         return [one[0], AgentGovernance.keyOf(one[1])];

@@ -46,6 +46,8 @@
   "nav.agent-delegations.heading": "代理可以为您做什么",
   "nav.agent-sponsorships.label": "代理发起人",
   "nav.agent-sponsorships.heading": "请您担任发起人的代理",
+  "nav.agent-supervision.label": "代理监督",
+  "nav.agent-supervision.heading": "您监督的代理",
   "section.sharing.title": "共享",
   "section.sharing.what": "您通过 User-Managed Access 与他人共享的内容，以及他人与您共享的内容。",
   "nav.shared.label": "我共享的",

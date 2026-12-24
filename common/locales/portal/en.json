@@ -46,6 +46,8 @@
   "nav.agent-delegations.heading": "What agents may do for you",
   "nav.agent-sponsorships.label": "Agent sponsorships",
   "nav.agent-sponsorships.heading": "Agents you are asked to sponsor",
+  "nav.agent-supervision.label": "Agent supervision",
+  "nav.agent-supervision.heading": "Agents you supervise",
   "section.sharing.title": "Sharing",
   "section.sharing.what": "What you share with other people through User-Managed Access, and what they share with you.",
   "nav.shared.label": "What I share",

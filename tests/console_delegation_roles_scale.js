@@ -23,7 +23,7 @@
 //
 //   H. held whole (no on-demand register), nothing changes: the catalogue is
 //      the whole list and a substring search, and the roles candidates are
-//      the union of the directory and the people seen;
+//      the directory's people, each marked where they were seen;
 //   D. on demand, the delegation catalogue builds no row of the register's
 //      — the delegation's identities and the one person a search names
 //      EXACTLY (as typed, in lower case), and the answer says so;
@@ -121,18 +121,22 @@ function child() {
            chooser.entries.some(function (e) { return e.key === 'cdr-h1'; }),
            'H2. held whole, a part of a name finds the person',
            JSON.stringify(chooser.slice));
+      ldap.createUser('cdr-h2', { invent: false });
+      record('cdr-h2', 'cdr-h2-1');
       const listed = await counting(['userKeys'], function () {
         return Promise.resolve(views.rbacListJson({
           query: { personq: 'cdr-h' }, headers: {} }));
       });
-      const row = (listed.value.candidates || []).filter(function (c) {
-        return c.username === 'cdr-h1';
-      })[0];
-      note(listed.calls.userKeys >= 1 && row && row.seen === true &&
-           row.inDirectory === false,
-           'H3. held whole, the roles candidates are still the union: ' +
-           'somebody seen with no entry is offered, marked seen',
-           JSON.stringify({ calls: listed.calls, row: row }));
+      const rows = (listed.value.candidates || []).filter(function (c) {
+        return /^cdr-h/.test(c.username);
+      });
+      note(listed.calls.userKeys >= 1 && rows.length === 1 &&
+           rows[0].username === 'cdr-h2' && rows[0].seen === true &&
+           rows[0].inDirectory === true,
+           'H3. held whole, the roles candidates are the directory\'s ' +
+           'people: one who was seen is marked, and somebody seen with no ' +
+           'entry is not offered',
+           JSON.stringify({ calls: listed.calls, rows: rows }));
     });
 
     // =================================================================

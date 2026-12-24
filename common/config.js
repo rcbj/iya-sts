@@ -12976,17 +12976,17 @@ const SETTINGS = [
                  'administrator (admin.bootstrapUsername): ON, every ' +
                  'signed-in person may use the whole console UNTIL that ' +
                  'account first signs in to /admin, after which only members ' +
-                 'of the two role groups may; OFF, only members may from the ' +
+                 'of the role groups may; OFF, only members may from the ' +
                  'start. Where no bootstrap administrator was seeded (a ' +
                  'process that never ran the startup step) the older rule ' +
-                 'below applies. The older rule: what happens while NEITHER ' +
-                 'role group has a single member: ' +
-                 'ON, anybody who signs in holds both roles and the console ' +
-                 'says so in a banner on every page; OFF, nobody can get in ' +
-                 'at all. The moment the FIRST grant is made the older rule ' +
-                 'enforces the roster. With the bootstrap administrator ' +
+                 'below applies. The older rule: what happens while NO role ' +
+                 'group has a single member: ' +
+                 'ON, anybody who signs in holds administrator roles and the ' +
+                 'console says so in a banner on every page; OFF, nobody can ' +
+                 'get in at all. The moment the FIRST grant is made the older ' +
+                 'rule enforces the roster. With the bootstrap administrator ' +
                  'seeded, turning this off is safe — that account is a ' +
-                 'member of both roles. If you are locked out anyway, ' +
+                 'member of the role groups. If you are locked out anyway, ' +
                  '/admin-api is the way back in: POST /admin-api/rbac/grant ' +
                  'with an access token carrying admin:write, or — if nobody ' +
                  'can get one of those either — adminApi.authRequired=false ' +
@@ -18399,7 +18399,8 @@ const SETTINGS = [
                  'member of. A person sees a group only if they are in it, ' +
                  'and then only its cn, description and objectClass; on ' +
                  'turns the member list on too. WARNING — on the console ' +
-                 'role groups (admin.readGroup, admin.writeGroup) that list ' +
+                 'role groups (admin.readGroup, admin.writeGroup, ' +
+                 'admin.securityGroup) that list ' +
                  'names every administrator, and on any group it names ' +
                  'people ldap.directoryReadableAttributes may otherwise ' +
                  'hide. ' +
@@ -18523,8 +18524,9 @@ const SETTINGS = [
                  'realm (the console\'s admin.readGroup, admin.writeGroup ' +
                  'and admin.securityGroup, the groups named by ' +
                  'roles.remotePepGroup, roles.xacmlUserGroup, ' +
-                 'roles.authzenPepGroup and roles.pivKeyRecoveryGroup, and ' +
-                 'the groups the SSF and report roles list: a create, a ' +
+                 'roles.authzenPepGroup, roles.pivKeyRecoveryGroup and ' +
+                 'roles.agentSupervisorGroup, and the groups the SSF ' +
+                 'and report roles list: a create, a ' +
                  'create or rename naming one of them, a PUT, a PATCH, a ' +
                  'delete, inside a Bulk too) and any change or delete of ' +
                  'the User of a person who holds a console role here or is ' +
@@ -22075,6 +22077,20 @@ const SETTINGS = [
                  'role until an administrator adds them to the group. Empty ' +
                  'lets nobody recover another person\'s key; the holder ' +
                  'recovers their own on the portal.' },
+  { key: 'roles.agentSupervisorGroup', group: 'Roles',
+    label: 'Group of Agent Supervisors',
+    env: 'STS_ROLES_AGENT_SUPERVISOR_GROUP', type: 'string',
+    dflt: '', runtime: true,
+    description: 'The directory group whose members are this realm\'s Agent ' +
+                 'Supervisors (#3271), for example agent-supervisors. In ' +
+                 'the user portal they place and lift holds, suspend and ' +
+                 'resume an agent or a delegation, quarantine and release ' +
+                 'an agent, and do the periodic review, as the ' +
+                 'access-control policy allows. They have no access to the ' +
+                 'admin console. They are told of holds, of quarantine and ' +
+                 'of reviews that are due, in place of the administrators. ' +
+                 'Empty, the default, is nobody: the administrators do ' +
+                 'this and are told.' },
   { key: 'roles.authzenPepGroup', group: 'Roles',
     label: 'Group granting the AUTHZEN_PEPS role',
     env: 'STS_ROLES_AUTHZEN_PEP_GROUP', type: 'string',
@@ -22410,9 +22426,10 @@ const SETTINGS = [
     description: 'Directory groups, by cn or DN, whose members are never ' +
                  'delegated or impersonated, in any protocol — the common ' +
                  'form of Active Directory\'s Protected Users. The console\'s ' +
-                 'Admin Read and Admin Write rosters are always protected ' +
-                 'besides. A person or application can also be protected on ' +
-                 'its own entry (stsNotDelegated, appNotDelegated).' },
+                 'Admin Read, Admin Write and Security Administrator ' +
+                 'rosters are always protected besides. A person or ' +
+                 'application can also be protected on its own entry ' +
+                 '(stsNotDelegated, appNotDelegated).' },
   { key: 'delegation.actorRole', group: 'Delegation',
     label: 'Role a person needs to act for somebody',
     env: 'STS_DELEGATION_ACTOR_ROLE', type: 'string',
@@ -26406,6 +26423,15 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.agentSupervision', group: 'Portal pages',
+    label: 'Show Agent supervision',
+    env: 'STS_PORTAL_PAGES_AGENT_SUPERVISION',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   { key: 'portalPages.device', group: 'Portal pages',
     label: 'Show Sign in a device', env: 'STS_PORTAL_PAGES_DEVICE',
     type: 'bool', dflt: true, runtime: true,
@@ -29157,6 +29183,25 @@ function setOverride(key, raw) {
   return { ok: true, errors: [], key: key, realm: realm ? realm.id : null };
 }
 
+/**
+ * The text a setting would have were its override here dropped: what
+ * `clearOverride()` would leave.
+ *
+ * @param key - the setting's key
+ * @returns the text; '' for a setting with no value or not known
+ */
+function fallbackText(key) {
+  log.debug("Entering fallbackText(). key=" + key);
+  if (!byKey[key]) {
+    log.debug("Leaving fallbackText(). Unknown key.");
+    return '';
+  }
+  const realm = realmFor(key);
+  const after = valueWithout(realm ? realm.overrides : overrides, key);
+  log.debug("Leaving fallbackText().");
+  return after === undefined || after === null ? '' : String(after);
+}
+
 // Drop one override, so the setting falls back to the environment, the file or
 // the default — whichever it would have used had nothing ever been set.
 /**
@@ -30253,6 +30298,7 @@ module.exports = {
   value: value,
   text: text,
   sourceOf: sourceOf,
+  fallbackText: fallbackText,
   managementApiBaseUrl: managementApiBaseUrl,
   registerLogger: registerLogger,
   checkOverride: checkOverride,
