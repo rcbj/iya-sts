@@ -327,11 +327,11 @@ pub trait Driver: Send + Sync {
                 self.save_overrides_delta(&part.live, &part.delta).await?;
             }
             for row in &batch.keys {
-                answer.keys.push(
-                    self.merge_keys(&row.realm, row.merge.clone())
-                        .await
-                        .map_err(|e| e.message),
-                );
+                let said = self
+                    .merge_keys(&row.realm, row.merge.clone())
+                    .await
+                    .map_err(|e| e.message);
+                answer.keys.push(row.said(said)?);
             }
             if let Some(change) = &batch.directory {
                 answer.outcomes = self.save_directory(change).await?;

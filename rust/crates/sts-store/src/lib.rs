@@ -19,6 +19,7 @@
 #[cfg(test)]
 extern crate self as sts_store;
 
+pub mod authority_rows;
 pub mod batch;
 mod carried;
 pub mod clean_up;

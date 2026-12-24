@@ -369,6 +369,35 @@ fn merge_revoked(
     Json::Object(out)
 }
 
+/// What stays of an operation that is undone: the row it began from, with
+/// the revocations it made. `None` where it made none. A hold it released is
+/// held again.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn standing_revocations(was: &Json, mine: &Json) -> Option<Json> {
+    let both = merge_revoked(None, mine.get("revoked"), was.get("revoked"));
+    let count = |lists: Option<&Json>| -> usize {
+        let lists = lists.and_then(Json::as_object);
+        lists.map_or(0, |lists| {
+            lists
+                .values()
+                .filter_map(Json::as_array)
+                .map(Vec::len)
+                .sum()
+        })
+    };
+    if count(Some(&both)) <= count(was.get("revoked")) {
+        return None;
+    }
+    let mut row = was.clone();
+    let members = row.as_object_mut()?;
+    members.insert("revoked".into(), both);
+    // The list is another one, and says so.
+    if let Some(numbers) = mine.get("crlNumbers") {
+        members.insert("crlNumbers".into(), numbers.clone());
+    }
+    Some(row)
+}
+
 fn number(v: Option<&Json>) -> f64 {
     v.and_then(Json::as_f64).unwrap_or(0.0)
 }
@@ -623,6 +652,23 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn what_an_undone_operation_revoked_stays_revoked() {
+        let held = json!({ "serialHex": "0a", "reason": "certificateHold" });
+        let gone = json!({ "serialHex": "0b", "reason": "superseded" });
+        let was = json!({ "revoked": { "jose": [held] },
+                          "crlNumbers": { "jose": 1 } });
+        let released = json!({ "revoked": { "jose": [] },
+                               "crlNumbers": { "jose": 2 } });
+        assert_eq!(standing_revocations(&was, &released), None);
+        let mine = json!({ "revoked": { "jose": [gone] }, "issued": 1,
+                           "crlNumbers": { "jose": 3 } });
+        let left = standing_revocations(&was, &mine).unwrap();
+        assert_eq!(left["revoked"]["jose"].as_array().unwrap().len(), 2);
+        assert_eq!(left["crlNumbers"]["jose"], 3);
+        assert_eq!(left.get("issued"), None);
+    }
 
     #[test]
     fn revocations_are_a_union_and_the_first_tier_wins() {

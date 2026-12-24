@@ -1713,6 +1713,10 @@ impl Acme {
                 return self.problem(ctx, 500, "serverInternal", codes::STS_ACME_0099, "The server could not finalize the order just now. Retry.", json!({}));
             }
         };
+        sts_cluster::scheduler::release_unless_committed(
+            self.core.claims(),
+            &claim,
+        );
         let of = |t: &str| -> Vec<String> {
             order
                 .get("identifiers")

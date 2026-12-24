@@ -24,6 +24,7 @@ pub mod foreign;
 pub mod key_export;
 pub mod listener;
 pub mod path;
+pub mod smime;
 pub mod status;
 pub mod x509;
 pub mod yubico;

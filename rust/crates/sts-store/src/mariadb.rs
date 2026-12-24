@@ -3099,9 +3099,8 @@ impl MariadbDriver {
             MariadbDriver::overrides_on(tx, &part.delta, &mut changes).await?;
         }
         for row in &batch.keys {
-            answer
-                .keys
-                .push(MariadbDriver::key_on(tx, row, &mut changes).await?);
+            let said = MariadbDriver::key_on(tx, row, &mut changes).await?;
+            answer.keys.push(row.said(said)?);
         }
         if let Some(change) = &batch.directory {
             answer.outcomes = MariadbDriver::directory_on(

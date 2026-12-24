@@ -539,6 +539,28 @@ fn marked(alg: &pq_x509::Alg) -> Json {
     })
 }
 
+/// `ofAlgorithm()` of a key algorithm this service names: null for a
+/// classical one.
+#[tracing::instrument(level = "debug")]
+pub fn pqc_of_algorithm(name: &str) -> Json {
+    pq_x509::alg(name).map_or(Json::Null, marked)
+}
+
+/// `ofSignature()`: the post-quantum algorithm an issuer signed a
+/// certificate with; null for a classical one, and for a certificate that
+/// does not parse.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn pqc_of_signature(pem: &str) -> Json {
+    keys::pem_to_der(pem)
+        .ok()
+        .and_then(|der| {
+            let all = der::children(der::read(&der)?.content)?;
+            let algorithm = der::children(all.get(1)?.content)?;
+            pq_x509::alg_for_oid(&der::oid_string(algorithm.first()?.content)?)
+        })
+        .map_or(Json::Null, marked)
+}
+
 /// `ofCertificate()`: the post-quantum key of a certificate, or the
 /// alternative one beside a classical key; null for neither, and for one
 /// that does not parse.

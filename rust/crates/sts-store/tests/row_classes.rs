@@ -7,12 +7,13 @@
 #![allow(clippy::unwrap_used)] // tests
 
 mod support;
-use support::{Engine, Owner};
+use support::{Engine, Owner, Rules};
 
 use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::json;
+use sts_store::authority_rows::AuthorityRows;
 use sts_store::key_sets::KeySets;
 use sts_store::keystore::DataKeys;
 use sts_store::ldif_driver::LdifDriver;
@@ -81,9 +82,9 @@ async fn a_new_realms_rows_are_read_as_what_they_were_sealed_as() {
     let sets = KeySets::new(driver.clone(), keys.clone());
     sets.open_or_make("acme").await.unwrap();
     let row = json!({ "organisation": "a test" });
-    sets.write_pki("acme", Some(row.clone()), Arc::new(|_, mine, _| mine))
-        .await
-        .unwrap();
+    let rows = AuthorityRows::new(Some(sets.clone()), Arc::new(Rules));
+    rows.attach("acme", Some(&row));
+    rows.settled().await;
     assert_eq!(sets.pki_row("acme"), Some(row.clone()));
     assert_eq!(sets.pki_row_exact("acme"), Some(row.clone()));
     keys.settle().await.unwrap();
