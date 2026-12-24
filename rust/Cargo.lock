@@ -5148,6 +5148,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-attribute-sources"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "indexmap 2.14.2",
+ "mysql_common",
+ "serde_json",
+ "sts-cache",
+ "sts-core",
+ "sts-credentials",
+ "sts-directory",
+ "sts-federation",
+ "sts-pki",
+ "sts-registers",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
 name = "sts-audit"
 version = "0.1.0"
 dependencies = [
@@ -6029,6 +6049,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sts-attribute-sources",
  "sts-audit",
  "sts-authn",
  "sts-authn-api",

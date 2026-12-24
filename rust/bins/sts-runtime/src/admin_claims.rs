@@ -8,13 +8,12 @@
 //! (`admin_actions.ts`'s `claimsAction()`, #444). What they show and change
 //! is `claim_sets.rs`'s, which the tokens are issued from.
 //!
-//! NOT HERE: the operator's attribute sources among the attributes an
-//! attribute claim is offered (`attributeChoices`), which this runtime does
-//! not read; and `/admin-api/kerberos/claims`, the same store's other door.
+//! NOT HERE: `/admin-api/kerberos/claims`, the same store's other door.
 
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
+use sts_attribute_sources::Source;
 use sts_authn::ports::People;
 use sts_core::errors::codes;
 use sts_mgmt_api::families::Asked;
@@ -76,26 +75,36 @@ fn joined(names: &Json, none: &str) -> String {
     }
 }
 
-/// `attributeClaimChoices()`: the attributes a relationship's map writes,
-/// and which write each.
-fn choices(relationships: &[Json]) -> Json {
+/// `attributeClaimChoices()`: the attributes an attribute source or a
+/// relationship's map writes, and which write each.
+fn choices(sources: &[Source], relationships: &[Json]) -> Json {
     let mut by =
         std::collections::BTreeMap::<String, (String, Vec<String>)>::new();
+    let mut add = |name: &str, from: &str| {
+        if name.is_empty() {
+            return;
+        }
+        let (_, held) = by
+            .entry(name.to_lowercase())
+            .or_insert_with(|| (name.to_string(), Vec::new()));
+        if !held.iter().any(|one| one == from) {
+            held.push(from.to_string());
+        }
+    };
+    for source in sources {
+        let from = format!("attribute source {}", source.id());
+        for (_, attribute) in source.columns() {
+            add(js::trim(attribute), &from);
+        }
+    }
     for one in relationships {
         let from = format!("federation {}", js::unless_null(one.get("fedId")));
         for mapped in js::strings(one.get("fedAttributeMap")) {
             let Some((left, attribute)) = mapped.split_once('=') else {
                 continue;
             };
-            let name = js::trim(attribute);
-            if left.is_empty() || name.is_empty() {
-                continue;
-            }
-            let (_, held) = by
-                .entry(name.to_lowercase())
-                .or_insert_with(|| (name.to_string(), Vec::new()));
-            if !held.contains(&from) {
-                held.push(from.clone());
+            if !left.is_empty() {
+                add(js::trim(attribute), &from);
             }
         }
     }
@@ -201,7 +210,8 @@ impl ConsoleClaims {
             "A typed claim wins over a directory attribute of the same name."
         );
         out["sets"] = json!(sets);
-        out["attributeChoices"] = choices(&relationships);
+        out["attributeChoices"] =
+            choices(&r.attribute_sources(), &relationships);
         out["preview"] = preview;
         out["groups"] = groups;
         out["withholding"] = lists

@@ -147,6 +147,8 @@ pub struct FamilyDeps {
     pub conditional: Arc<crate::conditional_access::Conditional>,
     /// What is counted of every decision, and who numbers a policy change.
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
+    /// The one scheduler, for a run somebody asks for.
+    pub scheduler: Weak<sts_cluster::scheduler::Scheduler>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
@@ -606,6 +608,9 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         saml11,
         ws_federation,
         ws_trust,
+        crate::family_attribute_sources::AttributeSources::family(
+            shared.clone(),
+        ),
         crate::family_authzen::Authzen::family(shared.clone()),
         crate::family_home::Home::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),

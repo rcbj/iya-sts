@@ -57,7 +57,8 @@ impl FamilyPorts for NoFamilies {}
 /// Signals' do not: an act there signs on the crypto pool itself and waits
 /// for a push, and would hold the thread its own signature needs. Nor do
 /// SAML's, which wait for a service provider's metadata, and what writes as
-/// they do, or federation's, which dial a partner.
+/// they do, or federation's or the attribute sources', which dial a partner or a
+/// database.
 #[tracing::instrument(level = "debug")]
 pub fn acts_on_crypto(family: &str) -> bool {
     !matches!(
@@ -74,6 +75,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "device-compliance"
             | "federation"
             | "uma"
+            | "attribute-sources"
     )
 }
 
@@ -169,6 +171,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scim" => "scim",
         "gnap" => "gnap",
         "uma" => "uma",
+        "attribute-sources" => "attribute-sources",
         "conditional-access" => "conditional-access",
         "xacml" | "pep-audit" => "xacml",
         // One family with four `:action` routes, told apart after the slash.

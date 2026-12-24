@@ -1359,6 +1359,7 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            scheduler: Arc::downgrade(&scheduler),
             watch: watch.clone(),
             signals: signals.clone(),
             issuing: custom.clone(),

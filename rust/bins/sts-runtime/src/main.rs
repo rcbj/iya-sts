@@ -76,6 +76,7 @@ mod devices;
 mod external_pdp;
 mod family;
 mod family_account;
+mod family_attribute_sources;
 mod family_authzen;
 mod family_conditional_access;
 mod family_delegation;

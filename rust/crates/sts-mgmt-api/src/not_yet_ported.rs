@@ -160,13 +160,6 @@ macro_rules! not_yet_ported {
         | Operation::UpdateClaimProvider
         | Operation::RemoveClaimProvider
         | Operation::RevokeClaimSourceLink
-        | Operation::GetAttributeSources
-        | Operation::AddAttributeSource
-        | Operation::UpdateAttributeSource
-        | Operation::RemoveAttributeSource
-        | Operation::TestAttributeSource
-        | Operation::RefreshAttributeSource
-        | Operation::RefreshAttributeSourcePerson
         | Operation::GetSecretDestinations
         | Operation::AddSecretDestination
         | Operation::UpdateSecretDestination
@@ -233,7 +226,6 @@ macro_rules! not_yet_ported {
         | Operation::RekeyPkiCaIntoHsm
         | Operation::GetTlsKeyExchange
         | Operation::GetNewPolicyForm
-        | Operation::GetNewAttributeSourceForm
         | Operation::GetNewSecretDestinationForm
         | Operation::GetHardwareTokens
         | Operation::ReportHardwareTokenLost

@@ -433,6 +433,29 @@ async function failures() {
     assert.ok(worst < 900, "a health check took " + worst + " ms");
   });
   await done("remove-source", { id: "slow" });
+  // More sign-ins at once than the source has connections, twice: with the
+  // source answering, and with nothing listening.
+  await pg(DB, ["UPDATE people SET cost_center = 'CC-25'"]);
+  const crowd = function () {
+    return Promise.all([ANN, BEN, CAT, ANN, BEN, CAT, ANN, BEN, CAT, ANN]
+      .map(signIn));
+  };
+  await done("update-source", { id: "hr", timeoutMs: 5000 });
+  const many = await crowd();
+  const now = [];
+  for (const who of [ANN, BEN, CAT]) {
+    now.push((await values(who, "departmentNumber"))[0]);
+  }
+  await done("update-source", { id: "hr", port: 1 });
+  const without = await crowd();
+  await done("update-source", { id: "hr", port: source("x").port });
+  check("C7. ten sign-ins at once each go on, the source answering or not",
+        function () {
+    many.concat(without).forEach(function (one) {
+      assert.ok(one.get("code"), one.toString());
+    });
+    assert.deepStrictEqual(now, ["CC-25", "CC-25", "CC-25"]);
+  });
   log.debug("Leaving failures().");
 }
 

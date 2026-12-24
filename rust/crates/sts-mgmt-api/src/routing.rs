@@ -625,6 +625,14 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetUserVerifications
         | Operation::RecordUserVerification
         | Operation::RemoveUserVerification
+        | Operation::GetAttributeSources
+        | Operation::AddAttributeSource
+        | Operation::UpdateAttributeSource
+        | Operation::RemoveAttributeSource
+        | Operation::TestAttributeSource
+        | Operation::RefreshAttributeSource
+        | Operation::RefreshAttributeSourcePerson
+        | Operation::GetNewAttributeSourceForm
         | Operation::GetNewDeviceForm => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus
@@ -690,6 +698,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action"
         | "/admin-api/conditional-access/:action"
+        | "/admin-api/attribute-sources/:action"
         | "/admin-api/devices/:action" => Some(Handler::Family),
         _ => None,
     }

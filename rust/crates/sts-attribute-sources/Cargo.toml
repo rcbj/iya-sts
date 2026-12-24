@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-attribute-sources"
+version = "0.1.0"
+description = "Attribute sources (attribute-sources/): the operators' SQL databases a realm reads people's attributes from. What a source's definition may say, the one statement a source is asked, and the clients that ask it of PostgreSQL and of MySQL or MariaDB over a connection somebody else opened."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sts-cache.workspace = true
+sts-core.workspace = true
+sts-credentials.workspace = true
+sts-directory.workspace = true
+sts-federation.workspace = true
+sts-pki.workspace = true
+sts-registers.workspace = true
+bytes.workspace = true
+indexmap.workspace = true
+mysql_common.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
