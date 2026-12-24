@@ -3336,7 +3336,8 @@ class IndexedMap extends Map {
  * @param {any} [options]
  * @returns {Map<any, any> & { realmMap: (id?: any) => Map<any, any>,
  *   dropHeld: (realmId: string, key: string) => boolean,
- *   lookup: (indexKey: string) => any[], onDemandLive: () => boolean,
+ *   lookup: (indexKey: string) => any[],
+ *   lookupOrThrow: (indexKey: string) => any[], onDemandLive: () => boolean,
  *   lookupEntries: (indexKey: string) =>
  *     { key: any, origin: string, own: boolean, value: any }[],
  *   scan: (fn: (value: any, key: any) => void) => void,
@@ -3772,7 +3773,7 @@ function map(options) {
     // (`options.indexBy`, #766); empty for a store that has no index. On
     // demand, the index's rows as well (#820): each kept as it is read, a
     // key held here as it is, and a delete not yet written left out.
-    lookup: function (indexKey) {
+    lookup: function (indexKey, must) {
       log.debug("Entering lookup().");
       const target = per();
       const held = heldUnder(target, indexKey);
@@ -3782,7 +3783,21 @@ function map(options) {
       }
       const realmId = partitionId(currentId());
       const out = new Set(held);
-      (onDemandReader.byIndex(handleName, realmId, indexKey) || [])
+      let rows = [];
+      let unread = null;
+      try {
+        rows = onDemandReader.byIndex(handleName, realmId, indexKey,
+                                      must === true) || [];
+      } catch (e) {
+        log.debug("Caught in lookup(): " + ((e && e.message) || e));
+        if (must !== true) {
+          throw e;
+        }
+        // What could be read is still answered for, on the error below.
+        unread = e;
+        rows = (e && e.rows) || [];
+      }
+      rows
         .forEach(function (row) {
           // ANOTHER PROCESS'S ROW of a `merge: 'own'` store (#1001) is not
           // a key of this Map: it cannot be `get()`, and cached under the
@@ -3803,8 +3818,21 @@ function map(options) {
           out.add(row.key);
         });
       demandTrim(realmId, target);
+      if (unread) {
+        unread.keys = Array.from(out);
+        log.debug("Leaving lookup(). Unread; thrown.");
+        throw unread;
+      }
       log.debug("Leaving lookup(). " + out.size + " key(s).");
       return Array.from(out);
+    },
+    // `lookup()` for a caller that acts on "there are none": an index that
+    // could not be read, or a row under it that will not open, throws. The
+    // error's `keys` are the ones that were read.
+    lookupOrThrow: function (indexKey) {
+      log.debug("Entering lookupOrThrow().");
+      log.debug("Leaving lookupOrThrow().");
+      return facade.lookup(indexKey, true);
     },
     // EVERY ROW FILED UNDER AN INDEX VALUE, WITH WHOSE IT IS (#1001,
     // 2026-10-27). `lookup()` answers KEYS, which is the whole answer for a

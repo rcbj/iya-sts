@@ -12020,6 +12020,19 @@ const CODES = [
       'mode, `mode.refusesTokenForGoneSubject()`).',
     spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
       'section 3.1)' },
+  { code: 'STS-OAUTH-1034',
+    summary: 'A refresh was refused for now because the token register, ' +
+      'which says what the refresh token rests on, could not be read. ' +
+      'Nothing was spent or issued, and the same refresh token works once ' +
+      'the store answers.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1035',
+    summary: 'Not every token to be revoked could be read: at the ' +
+      'revocation endpoint, or when a consent was withdrawn. Those that ' +
+      'could be read are revoked. The consent is withdrawn all the same; ' +
+      'a client sends its revocation request again.',
+    spec: 'RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable at ' +
+      '/oauth2/revoke; elsewhere none (logged)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -27906,6 +27919,11 @@ const CODES = [
       'in the realm that issued it, which the answer names where the ' +
       'token\'s issuer does (#3219).',
     spec: 'HTTP 400 (API) or a 303 with error=' },
+  { code: 'STS-ADMIN-1139',
+    summary: 'Revoking every token of a subject was not finished, because ' +
+      'not every token could be read. Those that could be are revoked, and ' +
+      'the answer says how many; do it again.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
