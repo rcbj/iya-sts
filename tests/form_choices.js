@@ -120,7 +120,9 @@ function onPage(surface, held, forms) {
   };
   log.debug('Leaving onPage().');
   return { rt: rt, said: function () {
-    return said.join('|').replace(/<[^>]*>/g, '').trim();
+    // Without the button that closes a message.
+    return said.join('|').replace(/<button.*?<\/button>/g, '')
+      .replace(/<[^>]*>/g, '').trim();
   }, ok: function () {
     return /class="ok"/.test(said.join('|'));
   } };
