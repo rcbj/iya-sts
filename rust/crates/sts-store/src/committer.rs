@@ -22,6 +22,7 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 
 use crate::batch::{Atom, Dropped, FlushAnswer, FlushBatch};
+use crate::carried::carrying;
 use crate::driver::{Driver, Fault, StoreError, StoreResult};
 
 /// What to do with a value the store can never hold.
@@ -75,17 +76,30 @@ impl Committer {
 
     /// Stores one batch, with the key rows waiting in this process (P4a
     /// part 2 (b)), and answers what became of it.
+    ///
+    /// A BATCH WITH ENTRIES CARRIES NOBODY ELSE'S KEY ROW. The driver stores
+    /// the data keys its entries are sealed under before it opens the
+    /// transaction, and so asks for the keystore's own turn and for the
+    /// queue's. Whoever has one of the two may be the caller whose row was
+    /// just taken and who waits for this batch's answer: each then waited
+    /// for the other, and every flush behind them, without end. The first
+    /// start of a service stood still that way (2026-12-23), its authority's
+    /// rows being stored beside its first entries. What waits is written by
+    /// whoever has the queue's turn.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn commit(&self, batch: FlushBatch, poison: Poison) -> Fate {
         let mut whole = batch;
         let own = whole.keys.len();
+        #[cfg(test)]
+        committer_tests::before_taking(&self.driver).await;
         let waiting = self
             .driver
             .key_queue()
+            .filter(|_| whole.directory.is_none())
             .map(|q| q.take())
             .unwrap_or_default();
         whole.keys.extend(waiting.iter().map(|w| w.row.clone()));
-        let first = match self.driver.save_together(&whole).await {
+        let first = match self.save(&whole, !waiting.is_empty()).await {
             Err(e) if e.fault == Fault::Permanent && !waiting.is_empty() => {
                 // The value may be one of theirs: they are given back, to be
                 // written alone, and the batch is asked again without them.
@@ -123,6 +137,19 @@ impl Committer {
             }
             Err(e) => Fate::failed(e),
         }
+    }
+
+    /// `carried`: the batch holds rows whose callers wait for its answer.
+    async fn save(
+        &self,
+        whole: &FlushBatch,
+        carried: bool,
+    ) -> StoreResult<FlushAnswer> {
+        let saved = self.driver.save_together(whole);
+        if carried {
+            return carrying(saved).await;
+        }
+        saved.await
     }
 
     /// The batch stored by halves, in the order its parts are written, down
@@ -223,3 +250,7 @@ impl Committer {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "committer_tests.rs"]
+mod committer_tests;

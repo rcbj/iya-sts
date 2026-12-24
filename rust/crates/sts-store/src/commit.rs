@@ -16,6 +16,7 @@ use sts_core::log::tag;
 use tokio::sync::oneshot;
 
 use crate::batch::{KeyAnswer, KeyRow};
+use crate::carried::may_wait;
 use crate::driver::{Fault, KeyMerge, StoreError, StoreResult};
 
 /// `TXN_EPOCHS` and `TXN_EPOCH_SIZE`: a random epoch in the high bits and a
@@ -229,6 +230,20 @@ pub struct KeyQueue {
 }
 
 impl KeyQueue {
+    #[cfg(test)]
+    pub(crate) fn turn_is_free(&self) -> bool {
+        self.turn.try_lock().is_ok()
+    }
+
+    /// How many wait.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
     /// Everything that waits, in realm order.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn take(&self) -> Vec<WaitingKey> {
@@ -257,6 +272,7 @@ impl KeyQueue {
             realm: realm.to_string(),
             merge,
         };
+        may_wait("the key rows' turn");
         let (reply, mut heard) = oneshot::channel();
         self.waiting
             .lock()

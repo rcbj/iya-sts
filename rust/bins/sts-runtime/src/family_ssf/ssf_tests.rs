@@ -523,7 +523,15 @@ impl Service {
         let body = body.map_or(String::new(), |body| body.to_string());
         let headers = [("Content-Type", "application/json")];
         let said = self.send(method, path, &headers, &body).await;
-        assert!(said.status < 500, "{path}: {}", said.text);
+        // Which of the two refusals of a busy store it was, where it was one.
+        assert!(
+            said.status < 500,
+            "{path}: {} {}; {:?}; {}",
+            said.status,
+            said.text,
+            self.stack.barrier.stats(),
+            self.stack.persistence.status()
+        );
         (said.status, said.json())
     }
 }

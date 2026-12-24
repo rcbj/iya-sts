@@ -1159,6 +1159,7 @@ impl Stack {
             sessions: signin.sessions.clone(),
             surfaces: surfaces.shells().surfaces.clone(),
             callbacks: callbacks.clone(),
+            persistence: persistence.clone(),
         }));
         scheduler.register(sts_authn::job::session_expiry_job(
             signin.sessions.clone(),
