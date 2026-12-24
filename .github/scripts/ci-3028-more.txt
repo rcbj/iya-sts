@@ -1,0 +1,3 @@
+sts_sign_in_interrupted
+sts_large_request_headers
+sts_opaque_access_token
