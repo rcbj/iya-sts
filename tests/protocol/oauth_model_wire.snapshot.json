@@ -2366,77 +2366,77 @@
       "kty": "AKP",
       "alg": "ML-DSA-44",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHA2-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHAKE-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-ES384",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-Ed448",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
@@ -10151,77 +10151,77 @@
       "kty": "AKP",
       "alg": "ML-DSA-44",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHA2-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHAKE-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-ES384",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-Ed448",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
@@ -16493,77 +16493,77 @@
       "kty": "AKP",
       "alg": "ML-DSA-44",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHA2-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHAKE-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-ES384",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-Ed448",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
@@ -22071,77 +22071,77 @@
       "kty": "AKP",
       "alg": "ML-DSA-44",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHA2-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHAKE-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-ES384",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-Ed448",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
