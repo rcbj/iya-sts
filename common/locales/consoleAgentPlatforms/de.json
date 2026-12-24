@@ -18,6 +18,8 @@
   "agentLimit": "Höchstzahl bei erster Nutzung registrierter Agenten",
   "delegationDays": "Gültigkeit einer Delegierung aus erster Nutzung in Tagen",
   "federation": "Föderationsbeziehung (nur ID-JAG)",
+  "holds": "Sperren",
+  "showHolds": "Sperre an ihrem Host anzeigen oder setzen",
   "status": "Zustand",
   "createdBy": "Registriert von",
   "active": "Aktiv",

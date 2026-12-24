@@ -18,6 +18,8 @@
   "agentLimit": "首次使用時最多註冊的代理數",
   "delegationDays": "首次使用委派的有效天數",
   "federation": "聯合關係（僅 ID-JAG）",
+  "holds": "限制保留",
+  "showHolds": "在其主機上檢視或設定限制保留",
   "status": "狀態",
   "createdBy": "註冊者",
   "active": "有效",

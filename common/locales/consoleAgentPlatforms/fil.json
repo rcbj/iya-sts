@@ -18,6 +18,8 @@
   "agentLimit": "Pinakamaraming agent na irerehistro sa unang gamit",
   "delegationDays": "Ilang araw tatagal ang delegasyon ng unang gamit",
   "federation": "Ugnayang pederasyon (ID-JAG lang)",
+  "holds": "Mga hold",
+  "showHolds": "Ipakita o maglagay ng hold sa host nito",
   "status": "Kalagayan",
   "createdBy": "Inirehistro ni",
   "active": "Aktibo",

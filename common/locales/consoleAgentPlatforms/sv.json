@@ -18,6 +18,8 @@
   "agentLimit": "Högsta antal agenter registrerade vid första användningen",
   "delegationDays": "Antal dagar en delegering från första användningen gäller",
   "federation": "Federationsrelation (endast ID-JAG)",
+  "holds": "Spärrar",
+  "showHolds": "Visa eller sätt en spärr på dess värd",
   "status": "Tillstånd",
   "createdBy": "Registrerad av",
   "active": "Aktiv",

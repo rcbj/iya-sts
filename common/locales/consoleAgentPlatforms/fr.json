@@ -18,6 +18,8 @@
   "agentLimit": "Nombre maximal d’agents enregistrés à la première utilisation",
   "delegationDays": "Durée en jours d’une délégation de première utilisation",
   "federation": "Relation de fédération (ID-JAG uniquement)",
+  "holds": "Retenues",
+  "showHolds": "Afficher ou poser une retenue sur son hôte",
   "status": "État",
   "createdBy": "Enregistré par",
   "active": "Active",
