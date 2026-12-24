@@ -1,5 +1,5 @@
 ---
-title: "the sign-in map on MariaDB answers only the world for an empty window"
+title: "The sign-in map on MariaDB answers only the world for an empty window"
 kind: fixed
 issue: 9999
 ---
