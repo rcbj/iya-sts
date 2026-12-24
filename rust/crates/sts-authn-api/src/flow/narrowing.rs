@@ -42,6 +42,7 @@ impl SignIn {
     /// `narrowSecondFactor(username, allowed, enrolled, factor, demand)`:
     /// `key_demanded` is a security key asked for by the relying party,
     /// which nothing else answers. `Err` is the refusal.
+    #[tracing::instrument(level = "debug", skip(self, enrolled))]
     pub(super) fn narrow_second_factor(
         &self,
         username: &str,
@@ -100,6 +101,7 @@ impl SignIn {
     /// `enrolAfterProof(res, step, amr)`: every finisher's answer to a step
     /// minted `thenEnrol`, in place of a session. The set-up step carries
     /// what was proved as its first factors.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn enrol_after_proof(
         &self,
         call: &Call,
