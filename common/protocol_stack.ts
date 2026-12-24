@@ -561,6 +561,8 @@ class ProtocolStack {
     this.build('common/uma_gate', require('./uma_gate'), 'UmaGate');
     this.build('ssf/ssf_streams', require('../ssf/ssf_streams'), 'SsfStreams');
     this.build('ssf/ssf_http', require('../ssf/ssf_http'), 'SsfHttp');
+    this.build('ssf/owed_signals', require('../ssf/owed_signals'),
+               'OwedSignals');
     this.build('ssf/ssf_receivers', require('../ssf/ssf_receivers'),
                'SsfReceivers');
     this.build('admin-ui/admin_rbac', require('../admin-ui/admin_rbac'),

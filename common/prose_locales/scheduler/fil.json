@@ -911,6 +911,14 @@
     "en": "e68a7ab4fba5e9f4",
     "text": "Kinokolekta ng sariling admin console at user portal ng serbisyong ito ang mga Security Event Token na naghihintay sa kanilang mga stream, sa bawat realm, sa RFC 8936 poll mula sa /ssf/poll — bine-verify, itinatala, inaaksyunan at kinikilala (#771)."
   },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "Mga natanggap na signal na pagpapasyahan pa"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "Muling pinagpapasyahan ang bawat Security Event Token na natanggap ng serbisyong ito, mula sa sarili nito o mula sa isang federation partner, na hindi nasagot ng signal-response policy noong dumating ito, at isinasagawa ang bawat reaksyon nang isang beses."
+  },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",
     "text": "Maintenance ng Shared Signals stream"

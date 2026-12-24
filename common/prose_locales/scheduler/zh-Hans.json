@@ -911,6 +911,14 @@
     "en": "e68a7ab4fba5e9f4",
     "text": "本服务自己的管理控制台和用户门户在每个领域中通过 RFC 8936 轮询从 /ssf/poll 收取其流上等待的安全事件令牌（Security Event Token）——经过验证、记录、处理并确认（#771）。"
   },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "尚待决定的已接收信号"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "对本服务从自身或联合伙伴收到的每个 Security Event Token，若信号响应策略在其到达时未能作出答复，则重新作出决定，并且每项响应只执行一次。"
+  },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",
     "text": "Shared Signals 流维护"

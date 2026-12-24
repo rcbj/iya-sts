@@ -911,6 +911,14 @@
     "en": "e68a7ab4fba5e9f4",
     "text": "La console d’administration et le portail utilisateur de ce service collectent les Security Event Tokens en attente sur leurs flux, dans chaque domaine, par interrogation RFC 8936 sur /ssf/poll — vérifiés, enregistrés, traités et acquittés (#771)."
   },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "Signaux reçus sur lesquels il reste à décider"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "Décide de nouveau de chaque Security Event Token que ce service a reçu, de lui-même ou d’un partenaire de fédération, et auquel la politique de réponse aux signaux n’a pas pu répondre à son arrivée, et exécute chaque réaction une seule fois."
+  },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",
     "text": "Maintenance des flux Shared Signals"
