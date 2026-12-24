@@ -15,11 +15,9 @@ session is still open. The management API and the reports API both ask it there.
   `STS-REPORT-0064`, and `STS-ACCOUNT-0102` at the account API. Trying again is
   right. An account or a session that cannot be read is refused with 401, as a
   disabled account or an ended session is.
-* A stored record that could not be read is no longer remembered as one that
-  does not exist; the next request reads it again.
-* Revoke a token in the realm that issued it. A token of another realm is now
-  refused with `STS-ADMIN-1137`, and the answer names the realm to do it in. It
-  used to be answered as revoked, with no effect.
+* On-demand reads are tried again after a failure.
+* Revoke a token in the realm that issued it. A token of another realm is
+  refused with `STS-ADMIN-1137`, and the answer names the realm to do it in.
 * The reports API records a token refused because its account's registration
   awaits a decision under `STS-SREG-0014`, with an `authentication.refused`
   audit event, as the management API does. The answer the caller sees is the

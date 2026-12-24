@@ -4650,9 +4650,15 @@ memory mode, development, and every in-process test.
 * **A read that fails answers absent** (STS-STORE-0084), and so does a body
   that will not open (STS-STORE-0085): the readers of these stores refuse
   what they cannot find, which is the safe side. **It is not REMEMBERED as
-  absent** (#3219): only the store's own answer is, so the next read asks
-  again, and a key-resident store keeps the key. A reader to whom absent
-  lets something in asks `getOrThrow()`.
+  absent** (#3219): only the store's own answer is, and a key-resident store
+  keeps the key. It is remembered as UNREAD, per key and realm for
+  `UNREAD_MS` (five seconds, `common/realms.js`), because each ask holds the
+  event loop for a round trip and a row that will not open stays so: until
+  then nothing is asked again, `getOrThrow()` and a strict store throw, and
+  `get()` answers absent. A write or delete of the key, another process's
+  change and the realm's removal forget it. Both codes are logged once per
+  row in the same time (`sayUnread()`). A reader to whom absent lets
+  something in asks `getOrThrow()`.
 * **An indexed store is not on demand until its index is COMPLETE.** A row
   stored before schema version 24 has no index row, so a lookup would miss
   it — a revoked family's older tokens among them. Until the store's

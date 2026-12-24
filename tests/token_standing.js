@@ -463,12 +463,37 @@ function childMain() {
     const KEYED = 'test.token_standing.keyed';
     let failing = true;
     const bridgeSaid = 'a test: the store did not answer';
+    let queries = 0;
+    let body = null;
     minted.setDemandBridge({ query: function () {
+      queries += 1;
       if (failing) {
         throw new Error(bridgeSaid);
       }
-      return { rows: [] };
+      return body ? { body: body } : null;
     } });
+    // What is said of a row, counted where each line is given its code.
+    const said84 = { count: 0 };
+    const said85 = { count: 0 };
+    const realTag = errorCodes.tag;
+    errorCodes.tag = function (code) {
+      if (code === 'STS-STORE-0084') {
+        said84.count += 1;
+      }
+      if (code === 'STS-STORE-0085') {
+        said85.count += 1;
+      }
+      return realTag.apply(errorCodes, arguments);
+    };
+    // The clock, moved past the seconds a failed read is not asked again for.
+    const clock = Date.now;
+    let ahead = 0;
+    Date.now = function () {
+      return clock() + ahead;
+    };
+    const later = function () {
+      ahead += 6000;
+    };
     realms.setOnDemandReader({
       active: function (handle) {
         return handle === PLAIN || handle === KEYED;
@@ -490,8 +515,7 @@ function childMain() {
          JSON.stringify(strictFirst));
     const plain = demand.get('b');
     const strictAfter = asked(demand, 'b');
-    note(plain === undefined &&
-         String(strictAfter.error).indexOf(bridgeSaid) >= 0,
+    note(plain === undefined && /could not be read/.test(strictAfter.error),
          '6. and still does after get() answered absent for the same row',
          JSON.stringify(strictAfter));
     const keyedHandle = realms.handleFor(KEYED);
@@ -502,7 +526,64 @@ function childMain() {
     note(knownBefore && keyed.has('c'), '6. a read that failed does not ' +
          'make a key this process holds unknown',
          knownBefore + ' ' + keyed.has('c'));
+
+    // For a few seconds it is not asked again.
+    queries = 0;
+    said84.count = 0;
+    const twice = [asked(demand, 'w'), asked(demand, 'w')];
+    const plainMeanwhile = demand.get('w');
+    note(twice.every(function (one) {
+      return /could not be read/.test(one.error);
+    }) && plainMeanwhile === undefined && queries === 1 &&
+         said84.count === 1, '6. two strict reads in a row both throw, with ' +
+         'one query and one line in the log',
+         JSON.stringify([twice, queries, said84.count]));
     failing = false;
+    const keystore = require(ROOT_DIR + '/common/keystore');
+    // No key seals anything in this process: the text stands for the body.
+    const realOpen = keystore.open;
+    keystore.open = function (text) { return text; };
+    body = JSON.stringify({ n: 1 });
+    const stillKnown = asked(demand, 'w');
+    later();
+    const found = asked(demand, 'w');
+    note(/could not be read/.test(stillKnown.error) && !!found.answer &&
+         found.answer.n === 1, '6. after them it is read again, and found',
+         JSON.stringify([stillKnown, found]));
+    const demandHandle = realms.handleFor(PLAIN);
+    const failOn = function (key) {
+      failing = true;
+      const failed = asked(demand, key);
+      failing = false;
+      return !!failed.error;
+    };
+    const failedX = failOn('x');
+    demandHandle.forgetAbsent(realms.DEFAULT_ID, 'x');
+    const elsewhere = asked(demand, 'x');
+    const failedY = failOn('y');
+    demand.set('y', { n: 2 });
+    const written = asked(demand, 'y');
+    demand.dropHeld(realms.DEFAULT_ID, 'y');
+    const reread = asked(demand, 'y');
+    note(failedX && !!elsewhere.answer && failedY && !!written.answer &&
+         written.answer.n === 2 && !!reread.answer,
+         '6. a write meanwhile, here or in another process, is seen at once',
+         JSON.stringify([elsewhere, written, reread]));
+    // A row that will not open: the same, and one line whoever asks.
+    body = 'not a sealed row';
+    keystore.open = function () { return null; };
+    queries = 0;
+    said85.count = 0;
+    const shut = [asked(demand, 'z'), asked(demand, 'z')];
+    minted.onDemandRead(PLAIN, realms.DEFAULT_ID, 'z');
+    keystore.open = realOpen;
+    note(shut.every(function (one) {
+      return !!one.error;
+    }) && queries === 2 && said85.count === 1, '6. a row that will not open ' +
+         'is asked for once and said once',
+         JSON.stringify([shut, queries, said85.count]));
+    body = null;
+    later();
     const strictAbsent = asked(demand, 'b');
     keyed.get('c');
     note(!strictAbsent.error && strictAbsent.answer === undefined &&
@@ -518,14 +599,17 @@ function childMain() {
         unread.push('d');
         return new Map();
       },
-      read: function () { throw new Error('unopened'); }
+      read: function () { throw new Error('asked again'); }
     });
     await demand.warm(['d', 'e']);
-    note(asked(demand, 'd').error === 'unopened' && !asked(demand, 'e').error,
+    note(/a moment ago/.test(asked(demand, 'd').error) &&
+         !asked(demand, 'e').error,
          '6. a row that will not open is not remembered as absent when ' +
          'several are read, and one that is absent is',
          JSON.stringify([asked(demand, 'd'), asked(demand, 'e')]));
     realms.setOnDemandReader(null);
+    errorCodes.tag = realTag;
+    Date.now = clock;
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));

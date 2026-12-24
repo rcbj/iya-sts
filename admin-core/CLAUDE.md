@@ -550,8 +550,8 @@ still works. `tests/admin_token_paste_kept.js` holds it.
 
 **A JWT of another realm is refused, `STS-ADMIN-1137` (#3219, 2026-12-24)**, at
 revoke, restore and `restore-token`. A revocation counts only in the realm that
-issued the token (`common/token_standing.ts`), so this used to answer
-*Revoked* and store a jti nobody reads. A JWT is this realm's when the register
+issued the token (`common/token_standing.ts`), so one recorded elsewhere must
+not be answered as done. A JWT is this realm's when the register
 or the revoked set holds its jti, or one of this realm's keys signed it (the
 register is capped). The refusal names the realm to go to, taken from the
 token's own `iss` and only where that has a realm's shape; nothing says whether
