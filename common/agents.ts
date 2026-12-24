@@ -283,9 +283,13 @@ const STATES = ['pending', 'active', 'suspended', 'restricted',
 const UPDATABLE = ['pending', 'active', 'suspended', 'restricted'];
 
 // Stored lifecycle, then the act, then the lifecycle the act stores.
-// Any stored state may go to expired, revoked or terminated,
-// including the same state again. Revoked and terminated never
-// return to active: resume and activate are not in those rows.
+// AN END IS NEVER MADE WEAKER. The three ends are in an order: expired,
+// revoked, terminated. An ended agent may go forward in it, or have the act
+// that ended it repeated, which finishes one whose delegations or sessions
+// could not all be stored (STS-AGENT-0373). A step back is refused, so that a
+// terminated agent is never recorded as merely expired, and nothing leads
+// back to active: resume and activate are not in those rows. Two acts at two
+// nodes at once keep the same order (`persistence/directory_merge.js`).
 // LIFTING A RESTRICTION IS `unrestrict`, AN ACT OF ITS OWN: were it a
 // resume, a resume sent twice (a double click, a retry after a lost
 // answer) would give a suspended, restricted agent all its rights back.
@@ -312,10 +316,8 @@ const NEXT: Record<string, Record<string, string>> = {
   // suspended, so that somebody still decides to resume the agent.
   quarantined: { quarantine: 'quarantined', releaseQuarantine: 'suspended',
     revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
-  revoked: { expire: 'expired', revoke: 'revoked',
-    terminate: 'terminated' },
-  terminated: { expire: 'expired', revoke: 'revoked',
-    terminate: 'terminated' },
+  revoked: { revoke: 'revoked', terminate: 'terminated' },
+  terminated: { terminate: 'terminated' },
   expired: { expire: 'expired', revoke: 'revoked',
     terminate: 'terminated' }
 };
@@ -3221,9 +3223,9 @@ class Agents {
   /**
    * One lifecycle act other than create and update.
    *
-   * Any stored state may expire, be revoked, or be terminated,
-   * including the same state again. Revoked and terminated never
-   * return to active. Resume or unrestrict of a revoked, terminated
+   * An ended agent goes only forward, from expired to revoked to
+   * terminated, or has the act that ended it repeated (`NEXT`). None
+   * returns to active. Resume or unrestrict of a revoked, terminated
    * or stored-expired agent is a terminal refusal, and so is either of
    * an agent a reader already sees as expired. Any other act the
    * stored lifecycle does not allow is an unknown transition.
@@ -6164,8 +6166,10 @@ class Agents {
    *
    * WHO MAY SAY SO IS THE CALLER'S QUESTION: a verified event from a trusted
    * transmitter, or this service's own finding. An agent that is already
-   * stopped is left as it is and nothing is sent, so two services that tell
-   * each other do not go on doing so.
+   * stopped is left as it is. The streams are still told the first time,
+   * because a receiver that knows of a suspension does not know why. A
+   * report of an agent that is stopped and marked already sends nothing, so
+   * two services that tell each other do not go on doing so.
    *
    * @param subject - the agent, as its id, its `urn:uuid:` or its DN
    * @param by - `actor`, the name the audit row gives; `source` and
@@ -6187,12 +6191,16 @@ class Agents {
       log.debug("Leaving Agents.compromised(). No agent.");
       return refused;
     }
-    const marked = this.markCompromised(held.identifier, by);
+    const mark = this.markCompromised(held.identifier, by);
+    const marked = mark.ok;
     // Read again: the mark is on the entry the suspension rewrites.
     const noted = this.one(held.identifier) || held;
     const seen = this.effective(noted, Date.now());
     if (['suspended', 'quarantined', 'revoked', 'terminated', 'expired']
       .indexOf(seen) >= 0) {
+      if (mark.fresh) {
+        this.told('runtime-compromise', held.identifier);
+      }
       log.debug("Leaving Agents.compromised(). Stopped already.");
       return marked ? { ok: true, suspended: false } : this.refuse(
         'STS-AGENT-0565', 'The compromise could not be recorded.');
@@ -6237,8 +6245,9 @@ class Agents {
   }
 
   // The compromise mark of an agent, in this realm. Resuming the agent does
-  // not clear it.
-  private markCompromised(identifier: string, by: Json): boolean {
+  // not clear it. `fresh` is that it was not marked before.
+  private markCompromised(identifier: string, by: Json):
+    { ok: boolean, fresh: boolean } {
     const { log } = this.deps;
     log.debug("Entering Agents.markCompromised().");
     let answer: Json = null;
@@ -6255,7 +6264,7 @@ class Agents {
     }
     const marked = !!answer && answer.ok === true;
     log.debug("Leaving Agents.markCompromised(). " + marked);
-    return marked;
+    return { ok: marked, fresh: marked && answer.marked === true };
   }
 
   /**

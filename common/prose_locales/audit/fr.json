@@ -599,6 +599,14 @@
     "en": "21f9222f943ec85a",
     "text": "Un jeton matériel perdu ou volé a été débloqué par un administrateur"
   },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "Deux enregistrements de jeton matériel d’un même appareil ont été fusionnés par un administrateur"
+  },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "Le fabricant d’un jeton matériel a été indiqué par un administrateur"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Un jeton matériel a été retiré de l’entrée d’une personne, et ses identifiants sur ce jeton ont quitté le registre"
@@ -614,6 +622,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "Un jeton OATH importé a été attribué à une personne, ou réclamé par elle"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "Le fabricant d’un jeton OATH importé a été indiqué par un administrateur"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",

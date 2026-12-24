@@ -22,6 +22,8 @@
 //   6. with the real approvals: a request nobody answered refuses, the
 //      person's approval permits, again and again, and the exchange can
 //      still spend it once
+//   7. a permission approved by its identifier is the same one by the bare
+//      name a token has, at its own API and at no other
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -130,6 +132,56 @@ async function realApprovals(t, k) {
   log.debug('Leaving realApprovals().');
 }
 
+// A permission of an API is asked for, and approved, by its identifier, and
+// the token that an enforcement point reads has its bare name.
+async function permission(t, k) {
+  log.debug('Entering permission().');
+  const applications = require('../common/applications');
+  const approvals = require('../common/agent_approvals');
+  const API = 'https://approval-permission.example/';
+  const ELSE = 'https://approval-elsewhere.example/';
+  for (const at of [API, ELSE]) {
+    const made = applications.createApplication({ identifier: at,
+      protocols: ['oauth2'], fields: { oauthPermissionBaseUri: at,
+        oauthPermission: ['settle|Settle'] } });
+    t.check(made.ok === true, '7. fixture: the permission of ' + at,
+      JSON.stringify(made));
+  }
+  const w = world.ready(k, { approval: 'ciba' });
+  const asked = await approvals.settle({ agentId: w.agent.urn,
+    relationshipId: w.relationship, sessionId: w.session,
+    scopes: [API + 'settle'], audiences: [API], transaction: ASKED,
+    approval: 'ciba', subject: w.owner.dn, risk: 'LOW',
+    refusal: function () {
+      return null;
+    } });
+  t.equal(k.errorCodes.codeOf(asked), 'STS-AGENT-0492', '7. it waits');
+  const row = approvals.waitingFor(w.owner.name)[0];
+  const decide = function (scopes, audience) {
+    return world.ask(k, w.agent.urn, { named: { transaction: ASKED,
+      scopes: scopes, audiences: [audience] } });
+  };
+  says(t, decide(['settle'], API), 'STS-AGENT-0443',
+    '7. nobody has answered');
+  const said = await approvals.answer(row && row.id, w.owner.name, true,
+                                      { amr: ['pwd'] });
+  t.check(said.ok === true, '7. the owner approves', JSON.stringify(said));
+  says(t, decide(['settle'], API), '', '7. the token\'s bare name');
+  says(t, decide([API + 'settle'], API), '', '7. and the identifier');
+  says(t, decide(['settle'], ELSE), 'STS-AGENT-0443',
+    '7. the same name at another API is not approved');
+  says(t, decide([ELSE + 'settle'], API), 'STS-AGENT-0443',
+    '7. nor is the other API\'s identifier');
+  says(t, decide(['settle', 'openid'], API), 'STS-AGENT-0443',
+    '7. nor is more than was approved');
+  for (const both of [[API, ELSE], [ELSE, API]]) {
+    says(t, world.ask(k, w.agent.urn, { named: { transaction: ASKED,
+      scopes: ['settle'], audiences: both } }), 'STS-AGENT-0443',
+    '7. nor a token that is for both APIs');
+  }
+  log.debug('Leaving permission().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -180,6 +232,7 @@ function run(t) {
     });
     t.equal(state.spent, 0, '4. nothing was spent');
     await realApprovals(t, k);
+    await permission(t, k);
   });
 }
 

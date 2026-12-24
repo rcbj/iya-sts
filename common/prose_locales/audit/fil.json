@@ -599,6 +599,14 @@
     "en": "21f9222f943ec85a",
     "text": "In-unblock ng isang administrator ang isang nawala o ninakaw na hardware token"
   },
+  "audit.actions.hardware-token.merge.label": {
+    "en": "1818ef5b269a52cd",
+    "text": "Pinagsama ng isang administrator ang dalawang record ng hardware token ng iisang device"
+  },
+  "audit.actions.hardware-token.name-maker.label": {
+    "en": "9e5d45b4366a07d9",
+    "text": "Pinangalanan ng isang administrator ang gumawa ng isang hardware token"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Inalis ang isang hardware token sa entry ng isang tao, at umalis sa rehistro ang kanilang mga credential dito"
@@ -614,6 +622,10 @@
   "audit.actions.oath-token.assign.label": {
     "en": "19b678e9bbc10747",
     "text": "Na-assign sa isang tao, o na-claim niya, ang isang na-import na OATH token"
+  },
+  "audit.actions.oath-token.name-maker.label": {
+    "en": "53a1336931dff83c",
+    "text": "Pinangalanan ng isang administrator ang gumawa ng isang na-import na OATH token"
   },
   "audit.actions.oath-token.claim.label": {
     "en": "5c54ac8752e21682",

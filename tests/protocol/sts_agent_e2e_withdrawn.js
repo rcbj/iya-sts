@@ -57,7 +57,6 @@ const WORLD = {
   people: ['alice'],
   agents: ['assistant'],
   classes: ['read=read', 'pay=reversible'],
-  overrides: { 'ssf.pushAllowHttp': true },
   services: [{ name: 'payroll', tools: [
     { name: TOOL, description: 'Reads payroll exceptions.',
       scope: 'payroll.read', operation: 'read', collection: 'exceptions' },

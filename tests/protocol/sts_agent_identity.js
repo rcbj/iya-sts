@@ -689,8 +689,10 @@ async function terminalEdges() {
     ['restricted', 'revoke', 'revoked'],
     ['restricted', 'terminate', 'terminated'],
     ['active', 'terminate', 'terminated'],
-    ['revoked', 'expire', 'expired'],
-    ['terminated', 'revoke', 'revoked'],
+    ['expired', 'expire', 'expired'],
+    ['revoked', 'revoke', 'revoked'],
+    ['revoked', 'terminate', 'terminated'],
+    ['terminated', 'terminate', 'terminated'],
     ['expired', 'revoke', 'revoked'],
     ['expired', 'terminate', 'terminated'],
     ['pending', 'revoke', 'revoked'],
@@ -703,6 +705,21 @@ async function terminalEdges() {
     const id = await fresh(from + '-' + action + ' ' + STAMP);
     await toState(id, from);
     await storesLife(from + ' ' + action, id, action, want);
+  }
+  // An end is not made weaker.
+  for (const back of [['revoked', 'expire'], ['terminated', 'expire'],
+                      ['terminated', 'revoke']]) {
+    const id = await fresh(back.join('-') + ' ' + STAMP);
+    await toState(id, back[0]);
+    const weaker = await act(back[1], { id: id });
+    const left = await one(id);
+    check(back[1] + ' of a ' + back[0] + ' agent is refused, and it stays ' +
+          back[0], function () {
+      assert.strictEqual(weaker.status, HttpStatus.BAD_REQUEST,
+        weaker.text.slice(0, 300));
+      says(weaker, NOT_ALLOWED);
+      assert.strictEqual(left.body.agent.lifecycle, back[0]);
+    });
   }
   log.debug('Leaving terminalEdges().');
 }
@@ -1640,20 +1657,19 @@ async function main() {
         'terminated');
     });
   const expireTerminated = await act('expire', { id: leftId });
-  check('expire of a terminated agent stores expired', function () {
-    assert.strictEqual(expireTerminated.status, HttpStatus.OK,
+  check('a terminated agent does not expire', function () {
+    assert.strictEqual(expireTerminated.status, HttpStatus.BAD_REQUEST,
       expireTerminated.text.slice(0, 300));
-    assert.strictEqual(expireTerminated.body.agent.lifecycle,
-      'expired');
+    says(expireTerminated, NOT_ALLOWED);
   });
   const resumeAfter = await act('resume', { id: leftId });
-  check('that expired agent cannot be resumed', function () {
+  check('nor can it be resumed after that', function () {
     assert.strictEqual(resumeAfter.status, HttpStatus.BAD_REQUEST,
       resumeAfter.text.slice(0, 300));
     says(resumeAfter, TERMINAL);
   });
   const activateAfter = await act('activate', { id: leftId });
-  check('that expired agent cannot be activated', function () {
+  check('nor activated', function () {
     assert.strictEqual(activateAfter.status, HttpStatus.BAD_REQUEST,
       activateAfter.text.slice(0, 300));
     says(activateAfter, NOT_ALLOWED);

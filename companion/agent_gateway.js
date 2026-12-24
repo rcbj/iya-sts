@@ -28,7 +28,8 @@
 // the question, nothing is listed and nothing is called, and the caller is
 // told that it could not be asked. A list with the tool left out would say
 // that there is none. The realm is asked about a name there is no tool of as
-// well, so that this answer does not tell the two apart.
+// well, so that this answer does not tell the two apart. A token that could
+// not be looked at, because the realm's keys could not be read, is the same.
 //
 // NO CALLER IS LET IN ON ITS TOKEN ALONE. A tool call waits for the realm's
 // decision; a model and another agent have none, so the realm is asked whether
@@ -62,9 +63,11 @@
 
 const crypto = require("crypto");
 const util = require("./companion_util.js");
+const { NOT_ASKED, refusalStatus } = require("./agent_lab_service.js");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
 const HttpStatus = { OK: 200, ACCEPTED: 202, BAD_REQUEST: 400,
-                     UNAUTHORIZED: 401, FORBIDDEN: 403 };
+                     UNAUTHORIZED: 401, FORBIDDEN: 403,
+                     SERVICE_UNAVAILABLE: 503 };
 
 const log = util.logger("iya-sts-companion-agent-gateway");
 
@@ -78,7 +81,7 @@ const SAID = {
   "approval-needed": "A person has to approve the call. Send what it does " +
     "in _meta.authorization_details.",
   "not-permitted": "The realm did not permit the call.",
-  "not-asked": "The realm could not be asked just now. Try again.",
+  [NOT_ASKED]: "The realm could not be asked just now. Try again.",
   "approval-pending": "The call waits for a person to approve it.",
   "not-exchanged": "The realm issued no token for the tool.",
   "tool-refused": "The tool refused the call."
@@ -104,9 +107,10 @@ class AgentGateway {
    *
    * @param {string} authorization - the header
    * @param {string} audience - whose token it has to be
-   * @param {boolean} [asks] - whether the realm is asked about the token now.
-   *   A caller that needs a decision of the realm next is not asked about
-   *   twice
+   * @param {boolean|string} [asks] - whether the realm is asked about the
+   *   token now, and as which client where that is not the gateway's own
+   *   API. A caller that needs a decision of the realm next is not asked
+   *   about twice
    * @param {object} [shown] - what it shows of its token's key, as `shown()`
    * @param {boolean} [anybody] - whether a person's token will do as well
    * @returns {Promise<object>} as `agentBearer()`
@@ -130,7 +134,7 @@ class AgentGateway {
     let why = read.why || (this.lab.signals.stopped(read) ? "stopped" : "");
     if (!why && asks) {
       const now = await this.lab.service.introspect(
-        this.lab.config.gateway.client, read.token);
+        asks === true ? this.lab.config.gateway.asksAs : asks, read.token);
       why = now && now.active === true ? "" : now ? "not-active"
         : "not-established";
     }
@@ -194,8 +198,8 @@ class AgentGateway {
       return !one.answered;
     })) {
       log.debug("Leaving AgentGateway.list(). Not asked.");
-      return { error: { code: RPC.REFUSED, message: SAID["not-asked"],
-                        data: { reason: "not-asked" } } };
+      return { error: { code: RPC.REFUSED, message: SAID[NOT_ASKED],
+                        data: { reason: NOT_ASKED } } };
     }
     log.debug("Leaving AgentGateway.list().");
     return { result: { tools: tools.filter(function (tool, i) {
@@ -223,7 +227,7 @@ class AgentGateway {
       log.debug("Leaving AgentGateway.invoke(). Not permitted.");
       return decided.approval
         ? { reason: "approval-needed", approval: decided.approval }
-        : { reason: decided.answered ? "not-permitted" : "not-asked" };
+        : { reason: decided.answered ? "not-permitted" : NOT_ASKED };
     }
     const got = await this.lab.service.exchange(this.lab.config.gateway.client,
       read.token, { audience: tool.audience, scope: tool.scope,
@@ -240,11 +244,15 @@ class AgentGateway {
       // Asked for as the gateway's own token, with what was approved in it.
       const own = await this.lab.service.agentBearer("Bearer " + got.token,
                                                       tool.audience);
+      if (own.why === NOT_ASKED) {
+        log.debug("Leaving AgentGateway.invoke(). Its own token is unread.");
+        return { reason: NOT_ASKED };
+      }
       decided = own.why ? decided
         : await this.decide(own, tool, tool.operation);
       if (!decided.permit) {
         log.debug("Leaving AgentGateway.invoke(). Still not permitted.");
-        return { reason: decided.answered ? "not-permitted" : "not-asked" };
+        return { reason: decided.answered ? "not-permitted" : NOT_ASKED };
       }
     }
     const out = await this.forward(tool.name, "Bearer " + got.token, params,
@@ -273,8 +281,10 @@ class AgentGateway {
     const r = await this.lab.callTool(name, sent,
                                       { arguments: params.arguments || {} });
     log.debug("Leaving AgentGateway.forward(). " + r.status);
+    const why = String(r.json.reason || "");
     return r.json.ok === true ? { result: r.json }
-      : { reason: "tool-refused", error: String(r.json.reason || "") };
+      : why === NOT_ASKED ? { reason: why }
+        : { reason: "tool-refused", error: why };
   }
 
   /**
@@ -293,7 +303,7 @@ class AgentGateway {
       const name = String(params.name);
       if (read && !(await this.decide(read, { name: name, resource: name },
                                       this.lab.config.discovery)).answered) {
-        out = { reason: "not-asked" };
+        out = { reason: NOT_ASKED };
       }
       log.debug("AgentGateway.call(): no such tool.");
     } else {
@@ -355,6 +365,10 @@ class AgentGateway {
       this.lab.note({ kind: "refusal", ok: false, why: read.why,
                       bearer: headers.authorization });
       log.debug("Leaving AgentGateway.mcp(). " + read.why);
+      if (read.why === NOT_ASKED) {
+        return answer(HttpStatus.OK, { error: { code: RPC.REFUSED,
+          message: SAID[NOT_ASKED], data: { reason: NOT_ASKED } } });
+      }
       return answer(HttpStatus.UNAUTHORIZED, { error: { code: RPC.REFUSED,
         message: "The token is not an agent's for this gateway.",
         data: { reason: read.why } } },
@@ -405,6 +419,11 @@ class AgentGateway {
       why: read.why || "", bearer: headers.authorization }, read.caller));
     if (read.why || !model) {
       log.debug("Leaving AgentGateway.complete(). Refused.");
+      if (read.why === NOT_ASKED) {
+        return { status: HttpStatus.SERVICE_UNAVAILABLE, headers: {},
+                 body: { error: { message: SAID[NOT_ASKED],
+                                  code: NOT_ASKED } } };
+      }
       return { status: HttpStatus.UNAUTHORIZED, headers: {
         "WWW-Authenticate": "Bearer error=\"invalid_token\"" },
       body: { error: { message: "The token is not for this gateway." } } };
@@ -413,8 +432,11 @@ class AgentGateway {
       : { messages: [] };
     if (found.reason) {
       log.debug("Leaving AgentGateway.complete(). " + found.reason);
-      return { status: HttpStatus.FORBIDDEN, headers: {}, body: { error: {
-        message: "Nothing could be read for you.", code: found.reason } } };
+      return found.reason === NOT_ASKED
+        ? { status: HttpStatus.SERVICE_UNAVAILABLE, headers: {}, body: {
+          error: { message: SAID[NOT_ASKED], code: NOT_ASKED } } }
+        : { status: HttpStatus.FORBIDDEN, headers: {}, body: { error: {
+          message: "Nothing could be read for you.", code: found.reason } } };
     }
     const r = await this.lab.post("/model/v1/chat/completions",
       { Authorization: "Bearer " + model.key },
@@ -445,12 +467,12 @@ class AgentGateway {
                                            tool.audience);
     if (own.why) {
       log.debug("Leaving AgentGateway.retrieve(). " + own.why);
-      return { reason: "not-exchanged" };
+      return { reason: own.why === NOT_ASKED ? NOT_ASKED : "not-exchanged" };
     }
     const decided = await this.decide(own, tool, tool.operation);
     const out = decided.permit ? await this.forward(name,
       "Bearer " + own.token, {}, {}, decided.requestId)
-      : { reason: decided.answered ? "not-permitted" : "not-asked" };
+      : { reason: decided.answered ? "not-permitted" : NOT_ASKED };
     log.debug("Leaving AgentGateway.retrieve(). " + (out.reason || "Read."));
     return out.reason ? { reason: out.reason }
       : { messages: [{ role: "system",
@@ -479,12 +501,16 @@ class AgentGateway {
       return { status: card.status, headers: {}, body: card.json };
     }
     const read = await this.enter(request.headers.authorization,
-                                  peer.audience, true);
+                                  peer.audience, peer.asksAs || true);
     this.lab.note(Object.assign({ kind: "hand-off", ok: !read.why,
       why: read.why || "", peer: name,
       bearer: request.headers.authorization }, read.caller));
     if (read.why) {
       log.debug("Leaving AgentGateway.hand(). " + read.why);
+      if (read.why === NOT_ASKED) {
+        return { status: HttpStatus.SERVICE_UNAVAILABLE, headers: {},
+                 body: { error: "temporarily_unavailable" } };
+      }
       return { status: HttpStatus.UNAUTHORIZED, headers: {
         "WWW-Authenticate": "Bearer error=\"invalid_token\"" },
       body: { error: "invalid_token" } };
@@ -515,7 +541,7 @@ class AgentGateway {
     const yes = !read.why && !!tool &&
       (await this.decide(read, tool, tool.operation)).permit;
     log.debug("Leaving AgentGateway.check(). " + yes);
-    const no = read.why ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
+    const no = read.why ? refusalStatus(read.why) : HttpStatus.FORBIDDEN;
     return { status: yes ? HttpStatus.OK : no, headers: {},
              body: { allowed: yes } };
   }
