@@ -1251,3 +1251,10 @@ On the cutover release's list (D21) as well.
   does it. Node writes HTTP/1.1, which RFC 9110 section 2.5 prefers; both are
   complete answers to such a client, and `sts_listener_tls_policy.js` takes
   either.
+* **A ticket offered under another server name gets a full handshake.** The
+  session id context names the server name, so OpenSSL does not resume it.
+  For TLS 1.2 that is what RFC 6066 section 3 asks of a server: Node hears of
+  the name only after OpenSSL has resumed, and closes the connection
+  (STS-TLS-0052, #507), so neither answers on the resumed session. For TLS
+  1.3, where RFC 8446 section 4.2.11 leaves the choice to the client, Node
+  resumes. The same job takes either.
