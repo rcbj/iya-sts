@@ -317,6 +317,11 @@ person does not change their own name** (rcbj, 2026-12-19, on #2978): an
 administrator does, on the console or `/admin-api`, or a provisioning
 application holding ADMIN_WRITE over SCIM.
 
+**The principal also carries who else the token names** (`caller.parties`,
+#3028), so an agent, whoever its token's subject is, is held here to what
+holds it at the management API: its own client (`common/agent_stewards.ts`)
+and what limits agents (`common/agent_limits.ts`).
+
 ## properties.ts: the fixed bounds (2026-12-13)
 
 The numeric bounds this directory spells in source live on

@@ -5533,7 +5533,9 @@ function agentRows() {
       "agent-hosts/end-session"],
     "sts_agent_governance.js": ["agents/unrestrict", "agents/quarantine",
       "agents/releaseQuarantine", "agents/askSponsor", "agents/review",
-      "agents/runDrill", "agent-delegations/complete"]
+      "agents/runDrill", "agent-delegations/complete"],
+    "sts_agent_risk.js": ["agents/setUnassessedRisk", "agent-risk/assess",
+      "agent-risk/compromise", "agent-risk/clearCompromise"]
   };
   const out = {};
   Object.keys(jobs).forEach(function (job) {

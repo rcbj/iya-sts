@@ -542,10 +542,14 @@ class Ownership {
   // ---------------------------------------------------------------------------
   // PROTECTED — see the header for each reason.
   // ---------------------------------------------------------------------------
-  // The permissions no owner may come to hold by administering something:
-  // this service's protected scopes (#110), the native roles' and the owner
-  // roles'.
-  private protectedPermissions(): string[] {
+  /**
+   * The permissions no owner may come to hold by administering something:
+   * this service's protected scopes (#110), the native roles' and the owner
+   * roles'.
+   *
+   * @returns the permissions
+   */
+  protectedPermissions(): string[] {
     const { log } = this.deps;
     log.debug("Entering Ownership.protectedPermissions().");
     const roles = this.deps.roles();
@@ -815,6 +819,7 @@ export = {
   KINDS: KINDS,
   GRANTING_GROUP_SETTINGS: Ownership.GRANTING_GROUP_SETTINGS,
   dnKey: Ownership.dnKey,
+  MARKED: MARKED,
   isKind: Ownership.isKind,
   /**
    * Installs the instance the composition root built.
@@ -829,5 +834,6 @@ export = {
   objectOf: slot.forward('objectOf'),
   owns: slot.forward('owns'),
   protectionOf: slot.forward('protectionOf'),
+  protectedPermissions: slot.forward('protectedPermissions'),
   setProtected: slot.forward('setProtected')
 };
