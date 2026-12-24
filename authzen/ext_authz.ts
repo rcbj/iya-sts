@@ -52,6 +52,7 @@
 // ---------------------------------------------------------------------------
 
 import path = require('path');
+import asyncHooks = require('async_hooks');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import LazyModule = require('../common/lazy_module');
@@ -174,7 +175,7 @@ class ExtAuthz {
       scopedTo: function (caller: Json, asked: string): Json {
         const { AuthzenCaller } = require('./authzen_caller');
         return new AuthzenCaller(AuthzenCaller.defaultDeps())
-          .applicationOf(caller, asked);
+          .gatewayApplicationOf(caller, asked);
       },
       application: function (id: string): Json {
         return require('../common/applications').get(id);
@@ -271,6 +272,10 @@ class ExtAuthz {
       return;
     }
     const chunks: Buffer[] = [];
+    // An event of a stream runs where the stream was made, and the realm is
+    // ambient: without this a later check of one HTTP/2 connection would go
+    // on in the default realm.
+    const goOn = asyncHooks.AsyncResource.bind(next);
     let bytes = 0;
     req.on('data', function (chunk: Buffer): void {
       const before = bytes;
@@ -287,7 +292,7 @@ class ExtAuthz {
         // Not on `body`, which the debug log writes out: it holds a token.
         req.rawBody = Buffer.concat(chunks);
         req._body = true;
-        next();
+        goOn();
       }
     });
     log.debug("Leaving ExtAuthz.intake(). Reading.");
@@ -454,6 +459,7 @@ class ExtAuthz {
     const scoped = this.deps.scopedTo(caller,
                                       String(extensions.application || ''));
     if (!scoped.application) {
+      // error-code: none — the scope check's own code, handed on.
       this.fail(res, GRPC.PERMISSION_DENIED, String(scoped.code),
                 'This caller may not ask about that application, or has to ' +
                 'name one in context_extensions.application.');

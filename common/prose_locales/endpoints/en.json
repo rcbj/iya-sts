@@ -18,6 +18,7 @@
   "endpoints.route./xacml/pep/heartbeat.name": "What a remote PEP has enforced",
   "endpoints.route./xacml/pip.name": "The Policy Information Point, over HTTP",
   "endpoints.route./access/v1/evaluation.name": "An access evaluation",
+  "endpoints.route./envoy.service.auth.v3.Authorization/Check.name": "A gateway's external authorization check (gRPC)",
   "endpoints.route./access/v1/evaluations.name": "A batch of access evaluations",
   "endpoints.route./access/v1/search/subject.name": "Subject Search",
   "endpoints.route./access/v1/search/resource.name": "Resource Search",

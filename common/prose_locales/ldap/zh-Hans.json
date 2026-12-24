@@ -743,6 +743,10 @@
     "en": "7f51a7867c109eda",
     "text": "AUTHZEN 回调重试（#1202）：一条已登记的回调 URL，以及为它覆盖 authzen.callbackAttempts 和 authzen.callbackBackoffS 的尝试次数与退避。值是该 URL，然后是 attempts=N（1 到 20）、backoff=S（60 到 86400）和 subscribe，可写其中任意几项；在 authzen.accessRequestStandingCallbacks 开启时，subscribe（#2022，最多一个 URL）使该 URL 成为对该应用程序未附带回调提交的每个访问申请的常设订阅。该 URL 也必须是一个 appAuthzenCallbackUri 值。缺省时，该 URL 使用领域的设置。由管理员设置，绝不由调用方设置。"
   },
+  "applications.schema.attributes.appExtAuthzRule.what": {
+    "en": "620cef1dc73f37db",
+    "text": "一条网关规则（#3257）：当网关通过外部授权（envoy.service.auth.v3）询问时，对此应用的请求是什么。一个 JSON 对象 {\"path\", \"method\", \"rpc\", \"tool\", \"query\", \"action\", \"type\", \"id\"}：`path` 是一个模式，其中 {name} 为一个路径段，末尾的 ** 为其余部分；`rpc` 是 POST 的 JSON-RPC 方法，`tool` 是 tools/call 的一个工具；`query` 为 allow 时允许请求带有 query；`action`、`type` 和 `id` 是向 AuthZEN 询问的操作和资源，`id` 可以重复路径中的名称或 {tool}。适用最具体的规则。规则不允许任何事：由策略作答。没有对应规则的请求会被拒绝。"
+  },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
     "text": "RFC 9470 第 3 节：此应用作为资源服务器，对访问令牌背后的身份验证所要求的 acr 值——以空格分隔，最优先的在前。acr 一个都不满足的令牌会收到 401 insufficient_user_authentication 质询，并以这些值作为 acr_values。级别 0 < 1 < mfa 是有序的；hwk 由密码加安全密钥满足；phr 和 phrh 只能由其所指的抗钓鱼身份验证满足 (#723)；任何其他值只能由完全相同的 acr 满足。为空表示不作要求。"

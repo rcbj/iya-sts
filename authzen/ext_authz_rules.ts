@@ -96,7 +96,7 @@ const NAME = /^\{([A-Za-z][A-Za-z0-9_]{0,31})\}$/;
 
 const PLACE = /\{([^{}]*)\}/g;
 
-const RPC = /^[A-Za-z][A-Za-z0-9_/.\-]{0,127}$/;
+const RPC = /^[A-Za-z][A-Za-z0-9_/.-]{0,127}$/;
 
 const TOOL = /^[A-Za-z0-9_][A-Za-z0-9_.\-/:]{0,127}$/;
 

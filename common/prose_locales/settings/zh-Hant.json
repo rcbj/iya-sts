@@ -9775,6 +9775,22 @@
     "en": "f87dab881941fc82",
     "text": "POST /access/v1/evaluations 接受的最大請求本文。超過時，整批在讀取之前以 400 拒絕。服務本身的請求本文上限（5 MB）即為上限。"
   },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "回應閘道的外部授權檢查"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "開啟後，主接聽程式會回應 gRPC 方法 envoy.service.auth.v3.Authorization/Check，Envoy 和其他閘道會為其收到的每個要求呼叫該方法。每次檢查成為一次 AuthZEN 評估，由應用程式的閘道規則（appExtAuthzRule）命名，並由相同的原則決定。閘道的驗證方式與 AuthZEN 呼叫端相同。關閉時，該方法回應 UNIMPLEMENTED。"
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "最大的外部授權檢查（位元組）"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "閘道的一次檢查所允許的最大訊息。它包含受檢查要求的標頭，以及閘道傳送時的本文。超過此值時，檢查會被拒絕且不會被讀取，因此請將閘道本身的本文上限設得低於此值。"
+  },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
     "text": "簽署 AuthZEN 中繼資料"

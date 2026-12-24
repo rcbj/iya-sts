@@ -9775,6 +9775,22 @@
     "en": "f87dab881941fc82",
     "text": "Le plus grand corps qu'accepte POST /access/v1/evaluations. Au-delà, tout le lot est refusé avec 400 avant d'être lu. La limite de corps propre au service (5 Mo) est le plafond."
   },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Répondre aux contrôles d’autorisation externe d’une passerelle"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "Lorsque ce réglage est activé, l’écouteur principal répond à la méthode gRPC envoy.service.auth.v3.Authorization/Check, qu’Envoy et d’autres passerelles appellent pour chaque requête qu’elles détiennent. Chaque contrôle devient une évaluation AuthZEN, nommée par les règles de passerelle de l’application (appExtAuthzRule), et les mêmes politiques la décident. La passerelle s’authentifie comme un appelant AuthZEN. Désactivé, la méthode répond UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Plus grand contrôle d’autorisation externe (octets)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "Le plus grand message que peut être le contrôle d’une passerelle. Il contient les en-têtes de la requête contrôlée et, si la passerelle l’envoie, son corps. Au-delà, le contrôle est refusé et n’est pas lu ; fixez donc la limite de corps de la passerelle en dessous de cette valeur."
+  },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
     "text": "Signer les métadonnées AuthZEN"

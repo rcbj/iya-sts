@@ -70,6 +70,7 @@ interface TokenDeps {
   thumbprint(pem: string): string;
   claim(options: Json): Promise<Json>;
   standing(claims: Json, realm: string): string;
+  evidence(query: Json): Json;
 }
 
 const TRANSACTION = 'agent_transaction';
@@ -142,6 +143,9 @@ class ExtAuthzToken {
       },
       standing: function (claims: Json, realm: string): string {
         return TokenStanding.refusal(claims, realm);
+      },
+      evidence: function (query: Json): Json {
+        return require('../common/agent_approvals').evidence(query);
       }
     };
   }
@@ -248,7 +252,7 @@ class ExtAuthzToken {
     const bound = await this.binding(http, read, claims, token, scheme,
                                      certificate);
     log.debug("Leaving ExtAuthzToken.read(). " + (bound || 'Read.'));
-    return bound || ExtAuthzToken.asker(claims);
+    return bound || this.approved(ExtAuthzToken.asker(claims));
   }
 
   // Holds a token to its key, and to what the realm asks of every token.
@@ -317,6 +321,25 @@ class ExtAuthzToken {
           'whether the DPoP proof was used before could not be read'));
   }
 
+  // Adds the scopes and audiences a person approved to the transaction a
+  // token names. They are in the approval's hash, and the token writes them
+  // another way. The transaction itself stays the token's, so the hash still
+  // compares it. No approval adds nothing, and the decision then asks for one.
+  private approved(asker: Asker): Asker {
+    log.debug("Entering ExtAuthzToken.approved().");
+    const named = asker.agent;
+    const found = named && named.transaction ? this.deps.evidence({
+      agentId: asker.subject.id, relationshipId: named.delegation,
+      sessionId: named.session,
+      transactionId: named.transaction.transaction_id }) : null;
+    if (found) {
+      named.scopes = found.scopes;
+      named.audiences = found.audiences;
+    }
+    log.debug("Leaving ExtAuthzToken.approved(). " + !!found);
+    return asker;
+  }
+
   /**
    * Whom the question is about.
    *
@@ -347,8 +370,6 @@ class ExtAuthzToken {
       const transaction = ExtAuthzToken.transactionOf(claims);
       if (transaction) {
         named.transaction = transaction;
-        named.scopes = String(claims.scope || '').split(' ').filter(Boolean);
-        named.audiences = [].concat(claims.aud).map(String);
       }
       log.debug("Leaving ExtAuthzToken.asker(). An agent.");
       return { subject: { type: 'agent', id: agent }, agent: named,

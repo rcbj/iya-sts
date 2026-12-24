@@ -1,0 +1,820 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: tests/authzen_ext_authz.js
+//
+// ===========================================================================
+// EXTERNAL AUTHORIZATION OVER AUTHZEN, ON THE MAIN LISTENER'S STACK (#3257).
+//
+// The whole stack in a child process, an HTTP/2 listener with the main port's
+// posture, a realm of its own, and a real gRPC client with a client
+// certificate that the realm issued. The policy is this file's.
+//
+//   A. a yes and a no, from the policy; the same question over AuthZEN has
+//      the same answer; nothing is added to the request on a yes
+//   B. the realm is the one that issued the certificate, with no realm in
+//      the path; no certificate is nobody
+//   C. the gateway's own errors are gRPC errors: off, a caller not
+//      admitted, another application, no message, one too large, no gRPC
+//   D. the request's own faults are denials, with the client's status: no
+//      token, a bad one, another audience, a revoked one, no rule, a query,
+//      a body that is not one message
+//   E. an MCP call: the tool is the resource
+//   F. a rule that cannot be read, and a register that cannot, are 503
+//   G. a DPoP proof is held to the request, is good once here, and is not
+//      spent for the server behind
+//   H. an agent: its delegation, an approval that is needed, and an approved
+//      call, good once and for its arguments, twenty asked at once
+//   I. no answer holds an error code, and each refusal has an audit row
+//   J. two realms' checks by turns, on one connection and on six: each is
+//      decided and audited in its own realm
+//   K. the ready set for an MCP server: one act writes its rules, once, and
+//      the policy from the template permits what it says; a relay hands a
+//      gRPC answer's trailers on, and no other answer's
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const childProcess = require('child_process');
+const nodeCrypto = require('crypto');
+const http2 = require('http2');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const CHILD_FLAG = 'STS_AUTHZEN_EXT_AUTHZ_CHILD';
+const MARK = 'EXT-AUTHZ-CHILD ';
+const REALM = 'extgate';
+const OTHER = 'extgate-two';
+const APP = 'extgate-files';
+const GATEWAY = 'extgate-gateway';
+const CHECK = '/envoy.service.auth.v3.Authorization/Check';
+
+const log = require('bunyan').createLogger({ name: 'authzen_ext_authz',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const POLICY = [
+  'namespace extgate {',
+  '    attribute act { category = actionCat',
+  '        id = "urn:oasis:names:tc:xacml:1.0:action:action-id"',
+  '        type = string }',
+  '    attribute protocol { category = environmentCat',
+  '        id = "urn:sts:xacml:protocol" type = string }',
+  '    attribute resourceId { category = resourceCat',
+  '        id = "urn:oasis:names:tc:xacml:1.0:resource:resource-id"',
+  '        type = string }',
+  '    policy extgateRoot {',
+  '        id = "urn:test:extgate-root"',
+  '        apply firstApplicable',
+  '        target clause protocol == "authzen"',
+  '        rule connect { permit target clause act == "mcp.connect" }',
+  '        rule look { permit target clause act == "mcp.call"',
+  '            target clause resourceId == "look" or resourceId == "pay" }',
+  '        rule read { permit target clause act == "invoice.read"',
+  '            target clause resourceId == "inv-1" }',
+  '    }',
+  '}'
+].join('\n');
+
+function recorder() {
+  log.debug('Entering recorder().');
+  const rows = [];
+  log.debug('Leaving recorder().');
+  return { rows: rows, check: function (ok, what, detail) {
+    log.debug('Entering check().');
+    rows.push({ ok: !!ok, what: what,
+                detail: detail === undefined ? '' : String(detail) });
+    log.debug('Leaving check().');
+  } };
+}
+
+async function childBody() {
+  log.debug('Entering childBody().');
+  const t = recorder();
+  require(ROOT + '/common/protocol_stack');
+  const grpc = require('@grpc/grpc-js');
+  const loader = require('@grpc/proto-loader');
+  const app = require(ROOT + '/common/app');
+  const world = require('./tools/agent_authz_world');
+  const k = world.registers();
+  const keystore = require(ROOT + '/common/keystore');
+  const pki = require(ROOT + '/common/pki');
+  const helpers = require(ROOT + '/common/helpers');
+  const config = require(ROOT + '/common/config');
+  const audit = require(ROOT + '/common/audit');
+  const stats = require(ROOT + '/common/admin_stats');
+  const tls = require(ROOT + '/tls/tls_server');
+  const tlsClient = require(ROOT + '/common/tls_client_certificates');
+  const adminActions = require(ROOT + '/admin-core/admin_actions');
+  const alfa = require(ROOT + '/xacml/xacml_alfa');
+  const approvals = require(ROOT + '/common/agent_approvals');
+  const claims = require(ROOT + '/cluster/cluster_claims');
+  const rules = require(ROOT + '/authzen/ext_authz_rules');
+  const realms = k.realms;
+
+  await keystore.start();
+  realms.create({ id: REALM, name: REALM, domain: REALM + '.example' });
+  realms.create({ id: OTHER, name: OTHER, domain: OTHER + '.example' });
+  await pki.start({ realmIds: ['', REALM, OTHER], keySetFor: function (id) {
+    return helpers.stsKeysFor.of(id);
+  }, keySetHeldFor: function () {
+    return false;
+  } });
+  await pki.ensureScope(REALM);
+  const inRealm = function (fn) {
+    return realms.run(realms.get(REALM), fn);
+  };
+  const set = function (name, value) {
+    return inRealm(function () {
+      return config.setOverride(name, value);
+    });
+  };
+  set('authzen.extAuthz', true);
+  set('agents.operationClasses',
+    'read=read,list=read,openid=read,mcp.connect=read,mcp.call=read');
+
+  // THE APPLICATION, ITS RULES, AND THE GATEWAY.
+  const audience = 'https://files.extgate.example';
+  const write = function (value) {
+    return inRealm(function () {
+      return k.applications.updateApplication(APP, { mode: 'add',
+        attribute: 'appExtAuthzRule', value: value });
+    });
+  };
+  inRealm(function () {
+    world.must(k.applications.createApplication({ identifier: APP,
+      protocols: ['oauth2'], fields: { oauthClientId: APP,
+        oauthAudience: [audience] } }), 'application');
+    world.must(k.applications.createApplication({ identifier: GATEWAY,
+      protocols: ['oauth2'], fields: { oauthClientId: GATEWAY,
+        appAuthzenApplication: [APP] } }), 'gateway');
+    adminActions.groupsAction({ action: 'add-member',
+      group: String(config.value('roles.authzenPepGroup')),
+      member: k.applications.get(GATEWAY).dn });
+    k.store.write('extgate-root', k.xml.writePolicy(alfa.parse(POLICY)),
+                  { enabled: true, isRoot: true });
+  });
+  rules.mcpSet('/mcp', APP).map(rules.valueOf).concat([
+    '{"path":"/invoices/{id}","method":"GET","action":"invoice.read",' +
+      '"type":"invoice","id":"{id}"}'
+  ]).forEach(function (one) {
+    const got = write(one);
+    t.check(got && got.ok, 'setup: a rule is written', JSON.stringify(got));
+  });
+  const clash = write('{"path":"/invoices/{no}","method":"GET","action":"x",' +
+                      '"type":"x","id":"x"}');
+  t.check(!clash.ok && k.errorCodes.codeOf(clash) === rules.CODE_TWICE,
+    'A. a second rule for the same requests is refused at the write',
+    JSON.stringify(clash));
+
+  const made = await inRealm(function () {
+    return tlsClient.issue(undefined, { kind: 'application',
+      application: GATEWAY, label: 'gateway', keyAlg: 'ec-p256' });
+  });
+  t.check(made.ok, 'setup: the realm issues the gateway a certificate',
+    JSON.stringify(made.errors || ''));
+
+  // THE LISTENER.
+  const own = tls.serverCertificate();
+  const server = http2.createSecureServer(Object.assign({ allowHTTP1: true,
+    cert: tls.presentedBundlePem(own), key: own.privateKeyPem,
+    ca: tls.clientTruststoreOptions().ca }, tls.clientAuthOptions('optional'),
+  tls.protocolOptions()), app);
+  server.prependListener('request',
+    require(ROOT + '/common/http2_framing').markFramedBody);
+  tls.registerHttpListener(server, 'main');
+  tls.trustClientCertificatesOn(server, 'the ext_authz listener',
+    function () {
+      return { key: own.privateKeyPem, cert: tls.presentedBundlePem(own) };
+    });
+  await new Promise(function (ok) {
+    server.listen(0, '127.0.0.1', ok);
+  });
+  const port = server.address().port;
+  const authority = '127.0.0.1:' + port;
+  const base = 'https://' + authority;
+  const anchors = Buffer.from([].concat(tls.trustAnchorPems()).join('\n'));
+
+  // THE CLIENT, over the protocol's own definition.
+  const definition = loader.loadSync(ROOT + '/authzen/protos/ext_authz.proto',
+    { keepCase: true, longs: String, defaults: true, oneofs: true })[
+    'envoy.service.auth.v3.Authorization'].Check;
+  const clientFor = function (issued) {
+    return new grpc.Client(authority, grpc.credentials.createSsl(anchors,
+      issued ? Buffer.from(issued.privateKeyPem) : null,
+      issued ? Buffer.from([issued.certificatePem].concat(issued.chainPem)
+        .join('\n')) : null), { 'grpc.use_local_subchannel_pool': 1 });
+  };
+  const gateway = clientFor(made.issued);
+  const nobody = clientFor(null);
+  const answers = [];
+  const call = function (over, client, method, metadata) {
+    const o = over || {};
+    const http = Object.assign({ id: '1', method: 'GET',
+      path: '/invoices/inv-1', host: 'files.extgate.example',
+      scheme: 'https', protocol: 'HTTP/2', headers: {} }, o.http || {});
+    const message = o.message || { attributes: { source: {
+      certificate: o.certificate || '' }, request: { http: http },
+    context_extensions: o.extensions || {} } };
+    return new Promise(function (resolve) {
+      (client || gateway).makeUnaryRequest(method || CHECK,
+        definition.requestSerialize, definition.responseDeserialize, message,
+        metadata || new grpc.Metadata(), { deadline: Date.now() + 30000 },
+        function (e, value) {
+          const out = e ? { grpc: e.code, details: e.details }
+            : { ok: value.http_response === 'ok_response',
+                status: (value.denied_response || { status: {} }).status.code,
+                body: value.denied_response
+                  ? JSON.parse(value.denied_response.body) : null,
+                headers: value.denied_response
+                  ? value.denied_response.headers : [],
+                raw: value };
+          answers.push(JSON.stringify(out));
+          resolve(out);
+        });
+    });
+  };
+  const brief = function (r) {
+    return JSON.stringify(r).slice(0, 400);
+  };
+
+  // THE TOKENS. The realm's issuer is the one its own metadata says.
+  const issuer = inRealm(function () {
+    return base + realms.currentPrefix();
+  });
+  inRealm(function () {
+    k.ldap.createUser('extalice', { invent: false });
+  });
+  const mint = function (over, header) {
+    const now = Math.floor(Date.now() / 1000);
+    return inRealm(function () {
+      return helpers.signJwtAsOffLoop(Object.assign({ iss: issuer,
+        sub: 'extalice', username: 'extalice', aud: audience,
+        client_id: APP, scope: 'openid', jti: nodeCrypto.randomUUID(),
+        iat: now, exp: now + 600 }, over || {}), 'RS256', undefined,
+      { header: Object.assign({ typ: 'at+jwt' }, header || {}) });
+    });
+  };
+  const alice = await mint();
+  const as = function (token, http) {
+    const h = http || {};
+    return Object.assign({}, h, { headers: Object.assign({
+      authorization: 'Bearer ' + token }, h.headers || {}) });
+  };
+  const rpc = function (body, headers) {
+    const raw = Buffer.from(typeof body === 'string' ? body
+      : JSON.stringify(Object.assign({ jsonrpc: '2.0', id: 1 }, body)));
+    return { method: 'POST', path: '/mcp', raw_body: raw,
+             size: String(raw.length), headers: Object.assign({
+               'content-type': 'application/json' }, headers || {}) };
+  };
+  const tool = function (name, args) {
+    return rpc({ method: 'tools/call', params: { name: name,
+                                                 arguments: args || {} } });
+  };
+
+  // -- A ------------------------------------------------------------------
+  let r = await call({ http: as(alice) });
+  t.check(r.ok === true, 'A. a request the policy permits is a yes, with no ' +
+    'realm in the path (B)', brief(r));
+  t.check(r.ok && r.raw.status.code === 0 &&
+    JSON.stringify(r.raw.ok_response) === '{}',
+  'A. and nothing is added to the request', brief(r));
+  r = await call({ http: as(alice, { path: '/invoices/inv-2' }) });
+  t.check(r.status === 403 && r.body.error === 'access_denied',
+    'A. one it does not permit is 403', brief(r));
+  const evaluated = [];
+  for (const id of ['inv-1', 'inv-2']) {
+    const got = await inRealm(function () {
+      return require(ROOT + '/authzen/authzen').evaluateInside({
+        subject: { type: 'user', id: 'extalice' },
+        action: { name: 'invoice.read' },
+        resource: { type: 'invoice', id: id },
+        context: { application: APP } },
+      { kind: 'entry', name: k.applications.get(GATEWAY).dn, door: 'mtls',
+        identifier: '', clientId: '', roles: [] }, '',
+      'a test');
+    });
+    evaluated.push(got.decision);
+  }
+  t.check(evaluated.join() === 'true,false',
+    'A. and AuthZEN answers the same question the same way',
+    evaluated.join());
+
+  // -- B ------------------------------------------------------------------
+  r = await call({ http: as(alice) }, gateway, '/realm/' + REALM + CHECK);
+  t.check(r.ok === true, 'B. the realm\'s own path answers alike', brief(r));
+  r = await call({ http: as(alice) }, nobody);
+  t.check(r.grpc === 12, 'B. no certificate is the default realm, where it ' +
+    'is off: UNIMPLEMENTED', brief(r));
+  r = await call({ http: as(alice) }, nobody, '/realm/' + REALM + CHECK);
+  t.check(r.grpc === 16, 'B. and nobody in the realm: UNAUTHENTICATED',
+    brief(r));
+  r = await call({ http: as(alice, { headers: { 'x-realm': 'default' } }) });
+  t.check(r.ok === true, 'B. a header of the request chooses nothing',
+    brief(r));
+
+  // -- C ------------------------------------------------------------------
+  set('authzen.extAuthz', false);
+  r = await call({ http: as(alice) });
+  set('authzen.extAuthz', true);
+  t.check(r.grpc === 12, 'C. off: UNIMPLEMENTED', brief(r));
+  r = await call({ http: as(alice), extensions: { application: 'other' } });
+  t.check(r.grpc === 7, 'C. another application: PERMISSION_DENIED',
+    brief(r));
+  r = await call({ message: {} });
+  t.check(r.grpc === 3, 'C. no request in it: INVALID_ARGUMENT', brief(r));
+  set('authzen.extAuthzMaxMessageBytes', 4096);
+  r = await call({ http: as(alice, { headers: { big: 'x'.repeat(5000) } }) });
+  set('authzen.extAuthzMaxMessageBytes', 1048576);
+  t.check(r.grpc === 8, 'C. too large: RESOURCE_EXHAUSTED', brief(r));
+  const plain = await new Promise(function (resolve) {
+    const session = http2.connect(base, { ca: anchors,
+      cert: [made.issued.certificatePem].concat(made.issued.chainPem)
+        .join('\n'), key: made.issued.privateKeyPem });
+    const stream = session.request({ ':method': 'POST', ':path': CHECK,
+      'content-type': 'application/json' });
+    let status = 0;
+    stream.on('response', function (h) {
+      status = h[':status'];
+    });
+    stream.on('error', function (e) {
+      log.debug('Caught in childBody(): ' + e.message);
+    });
+    stream.on('close', function () {
+      session.close();
+      resolve(status);
+    });
+    stream.resume();
+    stream.end('{}');
+  });
+  t.check(plain === 415, 'C. what is not gRPC is 415', plain);
+
+  // -- D ------------------------------------------------------------------
+  r = await call({});
+  t.check(r.status === 401 && r.body.error === 'token_required' &&
+    r.headers.some(function (one) {
+      return one.header.key === 'www-authenticate' &&
+        one.header.value === 'Bearer';
+    }), 'D. no token is 401, with a challenge', brief(r));
+  const bad = {
+    'no token of this realm': 'a.b.c',
+    'one that is expired': await mint({ exp: 1000 }),
+    'an ID token': await mint({}, { typ: 'JWT' }),
+    'another audience': await mint({ aud: 'https://other.example' }),
+    'another issuer': await mint({ iss: 'https://other.example' }),
+    'an actor with no name': await mint({ act: {} })
+  };
+  const revoked = nodeCrypto.randomUUID();
+  bad['one that is revoked'] = await mint({ jti: revoked });
+  inRealm(function () {
+    stats.revoke(revoked, 'test', 'a test');
+  });
+  for (const name of Object.keys(bad)) {
+    r = await call({ http: as(bad[name]) });
+    t.check(r.status === 401 && r.body.error === 'invalid_token',
+      'D. ' + name + ' is 401', brief(r));
+  }
+  const refused = {
+    'no rule': { path: '/elsewhere' },
+    'a query': { path: '/invoices/inv-1?x=1' },
+    'an odd escape': { path: '/invoices/inv%2D1' },
+    'another method': { method: 'DELETE' },
+    'a batch': rpc('[{"jsonrpc":"2.0","id":1,"method":"ping"}]'),
+    'a member twice': rpc('{"jsonrpc":"2.0","id":1,"method":"ping",' +
+                          '"method":"tools/call"}'),
+    'no body': { method: 'POST', path: '/mcp' }
+  };
+  for (const name of Object.keys(refused)) {
+    r = await call({ http: as(alice, refused[name]) });
+    t.check(r.status === 403 && r.body.error === 'request_refused',
+      'D. ' + name + ' is 403', brief(r));
+  }
+
+  // -- E ------------------------------------------------------------------
+  r = await call({ http: as(alice, rpc({ method: 'initialize',
+    params: { protocolVersion: '1' } })) });
+  t.check(r.ok === true, 'E. initialize, by the policy', brief(r));
+  r = await call({ http: as(alice, rpc({ method: 'tools/list' })) });
+  t.check(r.status === 403, 'E. the list, which no rule of the policy ' +
+    'permits', brief(r));
+  r = await call({ http: as(alice, tool('look')) });
+  t.check(r.ok === true, 'E. a tool it permits', brief(r));
+  r = await call({ http: as(alice, tool('remove')) });
+  t.check(r.status === 403 && r.body.error === 'access_denied',
+    'E. and one it does not', brief(r));
+
+  // -- F ------------------------------------------------------------------
+  // A value that no door here writes, as another tool may leave one.
+  const get = k.applications.get;
+  k.applications.get = function (id) {
+    const found = get.apply(this, arguments);
+    return id !== APP || !found ? found : Object.assign({}, found, {
+      fields: Object.assign({}, found.fields, { appExtAuthzRule:
+        [].concat(found.fields.appExtAuthzRule, '{"path":"/x"}') }) });
+  };
+  r = await call({ http: as(alice) });
+  k.applications.get = get;
+  t.check(r.status === 503 && r.body.error === 'temporarily_unavailable',
+    'F. one rule that is not one, and no rule is used: 503', brief(r));
+  const isRevoked = stats.isRevoked;
+  stats.isRevoked = function () {
+    throw new Error('the register is down');
+  };
+  r = await call({ http: as(alice) });
+  stats.isRevoked = isRevoked;
+  t.check(r.status === 503, 'F. a register that cannot be read: 503',
+    brief(r));
+
+  // -- G ------------------------------------------------------------------
+  const pair = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = pair.publicKey.export({ format: 'jwk' });
+  const b64 = function (value) {
+    return Buffer.from(JSON.stringify(value)).toString('base64url');
+  };
+  const jkt = nodeCrypto.createHash('sha256').update(JSON.stringify({
+    crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y })).digest('base64url');
+  const bound = await mint({ cnf: { jkt: jkt } });
+  const proof = function (over) {
+    const head = b64({ typ: 'dpop+jwt', alg: 'ES256', jwk: jwk }) + '.' +
+      b64(Object.assign({ jti: nodeCrypto.randomUUID(), htm: 'GET',
+        htu: 'https://files.extgate.example/invoices/inv-1',
+        iat: Math.floor(Date.now() / 1000), ath: nodeCrypto
+          .createHash('sha256').update(bound).digest('base64url') },
+      over || {}));
+    return head + '.' + nodeCrypto.sign('sha256', Buffer.from(head), {
+      key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  };
+  const proved = function (one, scheme) {
+    return call({ http: { headers: { authorization: (scheme || 'DPoP') + ' ' +
+      bound, dpop: one } } });
+  };
+  const good = proof();
+  r = await proved(good);
+  t.check(r.ok === true, 'G. a bound token with its proof', brief(r));
+  const behind = inRealm(function () {
+    return require(ROOT + '/oauth-oidc/dpop').verifyProof(good, {
+      htm: 'GET', htu: 'https://files.extgate.example/invoices/inv-1',
+      accessToken: bound, expectedJkt: jkt });
+  });
+  t.check(behind.ok === true, 'G. the proof is still good for the server ' +
+    'behind', JSON.stringify(behind));
+  r = await proved(good);
+  t.check(r.status === 401, 'G. and is good once here', brief(r));
+  r = await proved(proof({ htu: 'https://files.extgate.example/other' }));
+  t.check(r.status === 401, 'G. a proof for another URL', brief(r));
+  r = await proved(proof(), 'Bearer');
+  t.check(r.status === 401, 'G. a bound token as a bearer token', brief(r));
+
+  // -- H ------------------------------------------------------------------
+  const transaction = { type: 'agent_transaction', transaction_id: 'ext-1',
+    actions: ['mcp.call'], identifier: 'pay', payee: 'Acme',
+    amount: '10.00', currency: 'EUR', details: { invoice: 'inv-1' } };
+  const shown = { invoice: 'inv-1', payee: 'Acme', amount: '10.00',
+                  currency: 'EUR' };
+  const terms = { audiences: [audience], resources: ['look', 'pay'],
+                  operations: ['mcp.call'] };
+  const parties = inRealm(function () {
+    const party = function (name, more) {
+      const owner = world.person(k, name);
+      const it = world.agent(k, owner);
+      const held = world.grant(k, owner.dn, it.urn,
+                               Object.assign({}, terms, more));
+      return { owner: owner, agent: it, relationship: held.id,
+               session: world.session(k, it.urn, held.id, audience) };
+    };
+    return { free: party('extfree', {}),
+             asks: party('extasks', { approval: 'ciba' }) };
+  });
+  const agentToken = function (w, over) {
+    return mint(Object.assign({ sub: w.owner.name, username: w.owner.name,
+      client_id: w.agent.client, act: { sub: w.agent.urn },
+      sts_agent: w.agent.urn, relationshipId: w.relationship,
+      sessionId: w.session }, over || {}));
+  };
+  r = await call({ http: as(await agentToken(parties.free), tool('look')) });
+  t.check(r.ok === true, 'H. an agent, within its delegation', brief(r));
+  r = await call({ http: as(await agentToken(parties.free),
+                            tool('remove')) });
+  t.check(r.status === 403, 'H. and outside it', brief(r));
+  const w = parties.asks;
+  r = await call({ http: as(await agentToken(w), tool('pay', shown)) });
+  t.check(r.status === 403 && r.body.error === 'approval_required' &&
+    r.body.approval.actions[0] === 'mcp.call' &&
+    r.body.approval.identifier === 'pay',
+  'H. an approval is needed: denied, and it says so', brief(r));
+  const settle = function () {
+    return inRealm(function () {
+      return approvals.settle({ agentId: w.agent.urn,
+        relationshipId: w.relationship, sessionId: w.session,
+        // Not as the token writes them: the approval's own are what count.
+        scopes: ['files:pay'], audiences: ['urn:test:' + APP],
+        transaction: transaction,
+        approval: 'ciba', subject: w.owner.dn, risk: 'LOW',
+        refusal: function () {
+          return null;
+        } });
+    });
+  };
+  const withIt = await agentToken(w, { authorization_details: [transaction] });
+  r = await call({ http: as(withIt, tool('pay', shown)) });
+  t.check(r.status === 403 && r.body.error === 'approval_required',
+    'H. a transaction nobody approved', brief(r));
+  await settle();
+  const said = await inRealm(function () {
+    const row = approvals.waitingFor(w.owner.name)[0];
+    return approvals.answer(row && row.id, w.owner.name, true,
+                            { amr: ['pwd'] });
+  });
+  t.check(said && said.ok, 'setup: the owner approves', JSON.stringify(said));
+  const spent = await settle();
+  t.check(spent && spent.ok !== false, 'setup: the exchange spends it',
+    JSON.stringify(spent));
+  r = await call({ http: as(withIt, tool('pay', Object.assign({}, shown,
+    { amount: '99.00' }))) });
+  t.check(r.status === 403 && r.body.error === 'access_denied',
+    'H. approved, and other arguments: no', brief(r));
+  const claim = claims.claim;
+  claims.claim = function () {
+    return Promise.resolve({ ok: false, reason: 'unavailable' });
+  };
+  r = await call({ http: as(withIt, tool('pay', shown)) });
+  claims.claim = claim;
+  t.check(r.status === 503, 'H. whether it was made cannot be read: 503',
+    brief(r));
+  const many = await Promise.all(Array.from({ length: 20 }, function () {
+    return call({ http: as(withIt, tool('pay', shown)) });
+  }));
+  t.check(many.filter(function (one) {
+    return one.ok;
+  }).length === 1 && many.every(function (one) {
+    return one.ok || one.status === 403;
+  }), 'H. approved, twenty at once: one yes', many.map(function (one) {
+    return one.ok ? 'yes' : one.status;
+  }).join());
+  r = await call({ http: as(withIt, tool('pay', shown)) });
+  t.check(r.status === 403 && r.body.error === 'access_denied',
+    'H. and called again: no', brief(r));
+
+  // -- I ------------------------------------------------------------------
+  t.check(!answers.some(function (one) {
+    return /STS-[A-Z]+-\d/.test(one);
+  }), 'I. no answer holds an error code');
+  const codes = inRealm(function () {
+    return audit.list();
+  }).map(function (row) {
+    return row.errorCode;
+  }).filter(Boolean);
+  ['0186', '0187', '0188', '0189', '0190', '0192', '0193', '0194', '0196',
+    '0197'].forEach(function (one) {
+    t.check(codes.indexOf('STS-AUTHZEN-' + one) >= 0,
+      'I. an audit row has STS-AUTHZEN-' + one, codes.slice(0, 12).join());
+  });
+
+  // -- J ------------------------------------------------------------------
+  // TWO REALMS AT ONCE, in which the same names mean something else: the
+  // second one's policy permits the other invoice.
+  const other = realms.get(OTHER);
+  await pki.ensureScope(OTHER);
+  const second = await realms.run(other, async function () {
+    config.setOverride('authzen.extAuthz', true);
+    config.setOverride('authzen.callerAuthentication', 'bearer');
+    world.must(k.applications.createApplication({ identifier: APP,
+      protocols: ['oauth2'], fields: { oauthClientId: APP,
+        oauthAudience: [audience] } }), 'application');
+    world.must(k.applications.createApplication({ identifier: GATEWAY,
+      protocols: ['oauth2'], fields: { oauthClientId: GATEWAY,
+        oauthDelegatedPermission: ['urn:sts:authzen-api:authzen:evaluate'],
+        appAuthzenApplication: [APP] } }), 'gateway');
+    adminActions.groupsAction({ action: 'add-member',
+      group: String(config.value('roles.authzenPepGroup')),
+      member: k.applications.get(GATEWAY).dn });
+    k.store.write('extgate-root', k.xml.writePolicy(alfa.parse(
+      POLICY.replace('"inv-1"', '"inv-2"'))), { enabled: true,
+                                                isRoot: true });
+    world.must(k.applications.updateApplication(APP, { mode: 'add',
+      attribute: 'appExtAuthzRule', value: '{"path":"/invoices/{id}",' +
+        '"method":"GET","action":"invoice.read","type":"invoice",' +
+        '"id":"{id}"}' }), 'rule');
+    k.ldap.createUser('extalice', { invent: false });
+    const now = Math.floor(Date.now() / 1000);
+    const iss = base + realms.currentPrefix();
+    const sign = function (claims) {
+      return helpers.signJwtAsOffLoop(Object.assign({ iss: iss,
+        jti: nodeCrypto.randomUUID(), iat: now, exp: now + 600 }, claims),
+      'RS256', undefined, { header: { typ: 'at+jwt' } });
+    };
+    return {
+      person: await sign({ sub: 'extalice', username: 'extalice',
+        aud: audience, client_id: APP, scope: 'openid' }),
+      gateway: await sign({ sub: GATEWAY, client_id: GATEWAY,
+        aud: iss + '/access/v1', scope: 'authzen:evaluate' }),
+      certificate: await tlsClient.issue(undefined, { kind: 'application',
+        application: GATEWAY, label: 'gateway', keyAlg: 'ec-p256' }) };
+  });
+  const mine = await mint();
+  // A round of checks in both realms by turns, each about both invoices.
+  // `asA` and `asB` make one check, given the request.
+  const round = async function (what, asA, asB) {
+    const all = [];
+    for (let i = 0; i < 40; i++) {
+      const inA = i % 2 === 0;
+      const invoice = 1 + Math.floor(i / 2) % 2;
+      const id = what + (inA ? '-a-' : '-b-') + i + '-end';
+      const http = as(inA ? mine : second.person, {
+        path: '/invoices/inv-' + invoice, headers: { 'x-request-id': id } });
+      all.push({ id: id, inA: inA, yes: (invoice === 1) === inA,
+                 answer: (inA ? asA : asB)(http, i) });
+    }
+    const wrong = [];
+    for (const one of all) {
+      const got = await one.answer;
+      if ((got.ok === true) !== one.yes ||
+          (!one.yes && got.status !== 403)) {
+        wrong.push(one.id + ' ' + brief(got));
+      }
+    }
+    t.check(!wrong.length, 'J. ' + what + ': each is decided in its own ' +
+      'realm', wrong.slice(0, 3).join('; '));
+    const rowsOf = function (id) {
+      return realms.run(realms.get(id), function () {
+        return JSON.stringify(audit.list());
+      });
+    };
+    const logs = [rowsOf(REALM), rowsOf(OTHER), rowsOf(realms.DEFAULT_ID)];
+    const astray = all.filter(function (one) {
+      const at = logs.map(function (text) {
+        return text.indexOf(one.id) >= 0;
+      });
+      return at[0] !== one.inA || at[1] === one.inA || at[2];
+    });
+    t.check(!astray.length, 'J. ' + what + ': and is in that realm\'s ' +
+      'audit log alone', astray.length + ' of ' + all.length);
+  };
+  const bearer = new grpc.Metadata();
+  bearer.set('authorization', 'Bearer ' + second.gateway);
+  await round('one-connection', function (http) {
+    return call({ http: http });
+  }, function (http) {
+    return call({ http: http }, gateway, '/realm/' + OTHER + CHECK, bearer);
+  });
+  realms.run(other, function () {
+    config.setOverride('authzen.callerAuthentication', 'mtls');
+  });
+  const connections = [0, 1, 2].map(function () {
+    return [clientFor(made.issued), clientFor(second.certificate.issued)];
+  });
+  await round('six-connections', function (http, i) {
+    return call({ http: http }, connections[i % 3][0]);
+  }, function (http, i) {
+    return call({ http: http }, connections[i % 3][1]);
+  });
+  connections.forEach(function (pair) {
+    pair[0].close();
+    pair[1].close();
+  });
+
+  // -- K ------------------------------------------------------------------
+  const templates = require(ROOT + '/xacml/xacml_templates');
+  const act = function (body) {
+    return inRealm(function () {
+      return adminActions.applicationsAction(Object.assign({
+        action: 'add-mcp-gateway-rules' }, body));
+    });
+  };
+  const rulesOf = function () {
+    return inRealm(function () {
+      return [].concat(k.applications.get(APP).fields.appExtAuthzRule);
+    });
+  };
+  const before = rulesOf().length;
+  const added = await act({ application: APP, path: '/tools/mcp' });
+  t.check(added.ok && rulesOf().length === before + 8,
+    'K. one act writes the eight rules of an MCP server',
+    JSON.stringify(added) + rulesOf().length);
+  const twice = await act({ application: APP, path: '/tools/mcp' });
+  t.check(rulesOf().length === before + 8, 'K. and a second one adds none',
+    JSON.stringify(twice));
+  const refusedPath = await act({ application: APP, path: 'tools' });
+  t.check(!refusedPath.ok && rulesOf().length === before + 8,
+    'K. a path that is not one is refused', JSON.stringify(refusedPath));
+  inRealm(function () {
+    const built = templates.build('mcp-server',
+      { application: APP, tools: 'look' }, { name: 'ext-mcp' });
+    k.store.write('extgate-root', k.xml.writePolicy(built.policy),
+                  { enabled: true, isRoot: true });
+  });
+  const ready = [];
+  for (const one of [rpc({ method: 'initialize', params: {
+    protocolVersion: '1' } }), rpc({ method: 'tools/list' }), tool('look'),
+    tool('pay')]) {
+    ready.push((await call({ http: as(mine, Object.assign(one,
+      { path: '/tools/mcp' })) })).ok === true);
+  }
+  t.check(ready.join() === 'true,true,true,false', 'K. the template permits ' +
+    'a session, the list and the tool it names', ready.join());
+
+  const source = require('fs').readFileSync(path.join(ROOT, 'common',
+    'app.js'), 'utf8');
+  t.check(source.indexOf("'" + CHECK + "'") > 0,
+    'K. app.js reads the same path before the parsers');
+  const relay = require(ROOT + '/common/grpc_trailers');
+  const http = require('http');
+  const listening = async function (handler) {
+    const at = http.createServer(handler);
+    await new Promise(function (ok) {
+      at.listen(0, '127.0.0.1', ok);
+    });
+    return at;
+  };
+  const far = await listening(function (req, res) {
+    res.writeHead(200, { 'Content-Type': req.url === '/grpc'
+      ? 'application/grpc' : 'text/plain', 'Transfer-Encoding': 'chunked',
+    Trailer: 'grpc-status' });
+    res.write('x');
+    res.addTrailers({ 'grpc-status': '0', 'x-other': '1' });
+    res.end();
+  });
+  const near = await listening(function (req, res) {
+    http.get({ port: far.address().port, path: req.url }, function (got) {
+      res.writeHead(200, { 'Content-Type': got.headers['content-type'],
+                           'Transfer-Encoding': 'chunked' });
+      relay.relay(got, res);
+      got.pipe(res);
+    });
+  });
+  const trailers = function (at) {
+    return new Promise(function (ok, no) {
+      http.get({ port: near.address().port, path: at }, function (got) {
+        got.resume().on('end', function () {
+          ok(JSON.stringify(got.trailers));
+        });
+      }).on('error', no);
+    });
+  };
+  const passed = [await trailers('/grpc'), await trailers('/text')];
+  t.check(passed.join() === '{"grpc-status":"0"},{}', 'K. a relay hands ' +
+    'the status of a gRPC answer on, and nothing else', passed.join());
+  far.close();
+  near.close();
+  gateway.close();
+  nobody.close();
+  log.debug('Leaving childBody().');
+  return t.rows;
+}
+
+function spawnChild() {
+  log.debug('Entering spawnChild().');
+  const clean = {};
+  Object.keys(process.env).forEach(function (key) {
+    if (!/^(KRB5_|STS_|LDAP_|LDAPS_|CONFIG_FILE$)/.test(key)) {
+      clean[key] = process.env[key];
+    }
+  });
+  clean[CHILD_FLAG] = '1';
+  clean.LOG_LEVEL = 'fatal';
+  const result = childProcess.spawnSync(process.execPath, [__filename], {
+    cwd: ROOT, env: clean, encoding: 'utf8', timeout: 300000,
+    maxBuffer: 64 * 1024 * 1024 });
+  const line = String(result.stdout || '').split('\n').filter(function (one) {
+    return one.indexOf(MARK) === 0;
+  })[0];
+  log.debug('Leaving spawnChild(). ' + !!line);
+  return line ? { rows: JSON.parse(line.slice(MARK.length)) }
+    : { error: 'the child produced no result (exit ' + result.status + '): ' +
+        String(result.stderr || '').slice(-1500) };
+}
+
+function run(t) {
+  log.debug('Entering run().');
+  const got = spawnChild();
+  if (got.error) {
+    t.bad('the child did not run', got.error);
+    log.debug('Leaving run(). No child.');
+    return;
+  }
+  got.rows.forEach(function (row) {
+    t.check(row.ok, row.what, row.detail);
+  });
+  log.debug('Leaving run().');
+}
+
+if (require.main === module && process.env[CHILD_FLAG]) {
+  childBody().then(function (rows) {
+    process.stdout.write('\n' + MARK + JSON.stringify(rows) + '\n');
+    process.exit(0);
+  }, function (e) {
+    process.stderr.write('child failed: ' + String((e && e.stack) || e) +
+                         '\n');
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  name: 'authzen_ext_authz',
+  describe: 'external authorization over AuthZEN (#3257): a real gRPC ' +
+            'client over HTTP/2, the realm of its certificate, the token, ' +
+            'the rules, DPoP, approvals and every refusal',
+  run: run
+};

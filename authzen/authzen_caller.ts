@@ -518,15 +518,34 @@ class AuthzenCaller {
         'The client certificate did not verify against this service\'s ' +
         'client truststore: ' + String(identity.why || '').slice(0, 300));
     }
-    if (identity.unmapped || !identity.dn) {
+    const dn = self.entryOf(req, identity);
+    if (identity.unmapped || !dn) {
       log.debug("Leaving AuthzenCaller.byCertificate(). Names nobody.");
       return self.unauthenticated(req, res, 'STS-AUTHZEN-0017', '',
         'The client certificate verified and names no entry in this ' +
         'realm: ' + String(identity.why || 'it resolves to nobody') + '.');
     }
-    log.debug("Leaving AuthzenCaller.byCertificate(). " + identity.dn);
-    return { kind: 'entry', name: String(identity.dn), door: 'mtls',
+    log.debug("Leaving AuthzenCaller.byCertificate(). " + dn);
+    return { kind: 'entry', name: dn, door: 'mtls',
              identifier: '', clientId: '', roles: [] };
+  }
+
+  // The entry a verified certificate is an identity of. A gateway is an
+  // application, and one with a certificate this realm issued to it is that
+  // application's entry (#3257). Any other is what the certificate door named.
+  private entryOf(req: Req, identity: any): string {
+    const { log, applications } = this.deps;
+    log.debug("Entering AuthzenCaller.entryOf().");
+    const gate = this.deps.loadCertificates()
+      .checkSocket((req as any).socket, {});
+    const found = gate.ok ? gate.identity : null;
+    const isApplication = !!found && found.issuedHere && found.accepted &&
+      found.kind === 'application';
+    const entry = isApplication ? applications.get(found.username) : null;
+    const dn = isApplication ? String((entry && entry.dn) || '')
+                             : String(identity.dn || '');
+    log.debug("Leaving AuthzenCaller.entryOf(). " + dn);
+    return dn;
   }
 
   // THE TOKEN DOOR: an access token this realm issued, to a client, for
@@ -1185,6 +1204,33 @@ class AuthzenCaller {
              message: 'This caller may ask about ' + scope.length +
                       ' applications, so the request must name one in ' +
                       'context.application.' };
+  }
+
+  /**
+   * The application a gateway's external authorization check is about
+   * (#3257). A gateway that is an application is scoped to itself as well, so
+   * where it names none it means the only other one.
+   *
+   * @param caller - the caller
+   * @param asked - the application it names, or ''
+   * @returns `{ application }`, or `{ status, code, message }`
+   */
+  gatewayApplicationOf(caller: Caller, asked: string): Scoped {
+    const { log, pip } = this.deps;
+    log.debug("Entering AuthzenCaller.gatewayApplicationOf().");
+    let named = asked;
+    if (!named) {
+      const stored = caller.kind === 'entry'
+        ? pip.locateSubject(caller.name) : null;
+      const own = [caller.identifier, caller.clientId].concat(stored
+        ? pip.rawAttribute(stored.attributes, 'appIdentifier') || [] : []);
+      const others = this.scopeOf(caller).filter(function (one) {
+        return own.indexOf(one) < 0;
+      });
+      named = others.length === 1 ? others[0] : '';
+    }
+    log.debug("Leaving AuthzenCaller.gatewayApplicationOf(). " + named);
+    return this.applicationOf(caller, named);
   }
 }
 
