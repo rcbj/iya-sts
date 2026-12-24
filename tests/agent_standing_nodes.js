@@ -16,6 +16,8 @@
 //      issued, and no more when both have heard
 //   D  revoked at the other node, it covers nothing here, and an older copy
 //      that arrives late does not bring it back
+//   E  ended by a HIGH risk at the other node, it covers nothing here before
+//      this one has heard, nor once the risk is LOW again
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -24,7 +26,7 @@ const log = require('bunyan').createLogger({ name: 'agent_standing_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'agents.standing';
-const ASSERTIONS = 11;
+const ASSERTIONS = 14;
 const AGENT = 'urn:uuid:99999999-9999-4999-8999-999999999999';
 const FILES = 'https://files.example/exports';
 let transactions = 0;
@@ -155,6 +157,29 @@ async function body(t, node) {
   await node.arrives(HANDLE, second);
   t.equal(shared.deps.store.get(second).state, 'revoked',
     'D. an old copy that arrives late does not bring it back');
+
+  for (const how of ['a run it would have covered', 'a run refused first']) {
+    const third = await give(50);
+    // An error it knows, as after a review: only the risk can end it.
+    rows.touch(third, function (copy) {
+      copy.knownErrors = ['STS-AGENT-0106'];
+    });
+    w.risk = 'HIGH';
+    // The realm's own policy refuses a HIGH risk before a standing approval
+    // is asked for, and the door says so.
+    await (how === 'a run refused first'
+      ? far.noteError('rel-nodes', 'STS-AGENT-0106') : there.settle(asking()));
+    w.risk = 'LOW';
+    const next = await here.settle(asking());
+    t.check(rows.get(third).reason === 'risk' &&
+      shared.deps.store.get(third).state === 'active' &&
+      codeOf(next) === 'STS-AGENT-0492',
+    'E. ' + how + ' at a HIGH risk ends it at the other node, and here at ' +
+      'once', JSON.stringify([rows.get(third), next]));
+    await heard(third);
+  }
+  t.equal(codeOf(await there.settle(asking())), 'STS-AGENT-0492',
+    'E. and there too');
   log.debug('Leaving body().');
 }
 

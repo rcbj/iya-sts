@@ -79,6 +79,30 @@ async function admin(base, path, body) {
   return r.json;
 }
 
+// The audit rows a query names, read again until `ready(rows)` or the time is
+// up; the caller asserts on what is answered. **AN ANSWER IS NOT HELD FOR ITS
+// AUDIT ROW**: where several processes share a store, the one that answered
+// writes its row to `sts_audit` a turn later, and the one asked here may read
+// the table before it (persistence/CLAUDE.md, *The audit log, append-only*).
+// So one read says nothing of a row that is missing. `read(path)` asks for a
+// job that sends a token of its own.
+const AUDIT_WITHIN_MS = 15000;
+async function auditRows(base, query, ready, read) {
+  log.debug('Entering auditRows(). ' + query);
+  const until = Date.now() + AUDIT_WITHIN_MS;
+  let r = null;
+  let rows = [];
+  do {
+    r = await (read ? read('/admin-api/audit?' + query)
+      : call('GET', base + '/admin-api/audit?' + query));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    const body = r.json || r.body || {};
+    rows = body.rows || body.events || [];
+  } while (!ready(rows, r.text) && Date.now() < until);
+  log.debug('Leaving auditRows(). ' + rows.length);
+  return { rows: rows, text: r.text };
+}
+
 // The DN of a person the directory holds.
 async function personDn(base, username) {
   log.debug('Entering personDn(). ' + username);
@@ -443,6 +467,7 @@ module.exports = {
   call: call,
   admin: admin,
   personDn: personDn,
+  auditRows: auditRows,
   agent: agent,
   host: host,
   delegate: delegate,

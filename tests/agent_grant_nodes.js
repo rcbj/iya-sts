@@ -122,10 +122,6 @@ function childMain() {
   require(ROOT + '/tests/agent_grant_kit.js').inChild(async function (w) {
     const history = w.load('common/used_assertions');
     await history.setStore(usedStore, 'two-process test');
-    const persistence = w.load('persistence/persistence');
-    persistence.clusterStore = function () {
-      return shared;
-    };
     const robot = w.agent('robot');
     w.delegate(w.alice, robot);
     // One platform: its key and its registration's id are the same in both,
@@ -152,6 +148,10 @@ function childMain() {
     const given = JSON.parse(fs.readFileSync(file('platform.json'), 'utf8'));
     w.must(w.agents.act('issueCredential', { id: robot.id, kind: 'workload',
       issuer: given.issuer, subject: 'robot' }, 'agk'), 'the workload');
+    // Shared from here on. The fixture above is each process's own.
+    w.load('persistence/persistence').clusterStore = function () {
+      return shared;
+    };
     const stsCrypto = w.load('common/crypto');
     const random = stsCrypto.randomUuid;
     const register = function (id, name, issuer, limit) {

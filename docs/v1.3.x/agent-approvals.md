@@ -132,6 +132,13 @@ A standing approval ends at the first of these:
 | A new kind of error | The first refusal of a kind not seen before under this approval | Whether it ends one |
 | A rise in risk | A run whose risk level is HIGH | HIGH, or MEDIUM |
 
+A run that is refused counts wherever it was asked for: a token exchange, a
+run with nobody present, a GNAP grant or a Transaction Token. A risk that ends
+it does so also when another rule refuses the run first, and when it was put
+back after a review.
+The risk is read when a run is asked for: one that rose and fell again between
+two runs ends nothing.
+
 Leaving out a limit gives the policy's. It never means *no limit*. When the
 policy is made stricter, or is switched off, that counts from the next run.
 

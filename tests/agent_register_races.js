@@ -24,6 +24,12 @@
 //      stored row must end alike. An act that legitimately follows is then
 //      made in the other process, because a rule that held an agent
 //      suspended for good would pass the rest.
+//      The last races are of ONE CREDENTIAL REFERENCE and two agents: one
+//      process records it, the other is told, and only one agent holds it.
+//      Once that one's credential is revoked the other may have it. A
+//      process that is killed between its claim and its write holds the
+//      reference no longer than the claim's own time, and a claim in one
+//      realm holds nothing in another.
 //   C. ONE PROCESS: an attestation waits for the claim on its digest, and an
 //      act that finishes meanwhile is not written over.
 //
@@ -44,6 +50,8 @@ const log = require('bunyan').createLogger({ name: 'agent_register_races',
 const ROOT = path.join(__dirname, '..');
 const CHILD = 'STS_TEST_AGENT_RACES_CHILD';
 const FUTURE = '2099-01-01T00:00:00Z';
+// The claim on a credential reference while one act binds it.
+const BINDING = 'agent-credential';
 
 // ---------------------------------------------------------------------------
 // A. THE RULE.
@@ -192,13 +200,23 @@ function database() {
   const claims = new Map();
   let tail = Promise.resolve();
   const locks = new Map();
-  const state = { db: db, blindAt: null };
+  const state = { db: db, blindAt: null, claims: claims, claim: null,
+                  onBinding: null };
 
   function claimed(text, p) {
     // Only the register's own claims are played. An origin's is answered as
     // held, so each process keeps an origin of its own.
-    if (/^INSERT INTO sts_cluster_claims .*VALUES/.test(text) &&
-        p[0] === 'agent-attestation') {
+    const ours = ['agent-attestation', BINDING].indexOf(p[0]) >= 0;
+    if (ours && /^delete from .?sts_cluster_claims/i.test(text)) {
+      const held = claims.delete(p.slice(0, 3).join('\n'));
+      return { rows: [], rowCount: held ? 1 : 0 };
+    }
+    if (ours && /^INSERT INTO sts_cluster_claims .*VALUES/.test(text)) {
+      // Whoever claims a reference reads the store afterwards, and has to
+      // find there what the one before it wrote.
+      if (p[0] === BINDING) {
+        state.blindAt = null;
+      }
       const key = p.slice(0, 3).join('\n');
       const now = Date.now();
       const had = claims.get(key);
@@ -206,6 +224,12 @@ function database() {
         return { rows: [], rowCount: 0 };
       }
       claims.set(key, now + Number(p[5]));
+      if (p[0] === BINDING) {
+        state.claim = { realm: p[1], key: key, held: Number(p[5]) };
+        if (state.onBinding) {
+          state.onBinding();
+        }
+      }
       return { rows: [{ claimed_at: now, expires_at: claims.get(key) }],
                rowCount: 1 };
     }
@@ -317,6 +341,7 @@ function start(state, name) {
       });
     },
     stop: function () {
+      gone = true;
       child.kill('SIGKILL');
     }
   };
@@ -420,9 +445,11 @@ function races(people) {
     { name: 'a suspend and a new credential', a: plain('suspend'),
       b: issue('late'), then: 'resume',
       ok: function (x) {
+        // Whoever binds one hears the others first, so a credential of an
+        // agent known to be suspended is born inactive.
         return x.lifecycle === 'suspended' && x.credentials.length === 2 &&
           x.credentials.every(function (one) {
-            return one.status === 'suspended';
+            return ['suspended', 'inactive'].indexOf(one.status) >= 0;
           });
       } },
     { name: 'a credential revoked and activated',
@@ -552,6 +579,133 @@ async function oneRace(t, state, nodes, race, mode) {
   log.debug('Leaving oneRace().');
 }
 
+// One reference bound to two agents at once, by an issue in each process or
+// by an issue in one and a rotation in the other.
+async function oneReference(t, state, nodes, second, mode) {
+  log.debug('Entering oneReference(). ' + second + ' ' + mode);
+  const errorCodes = require('../common/error_codes');
+  const stamp = nodeCrypto.randomBytes(5).toString('hex');
+  const ref = 'spiffe://example.test/shared/' + stamp;
+  const made = [];
+  for (const name of ['one', 'two']) {
+    const born = await nodes[0].ask('act', ['create', { owner: 'race-owner',
+      sponsor: 'race-owner', purpose: name }]);
+    await nodes[0].ask('act', ['activate', { id: born.agent.id }]);
+    const own = await nodes[0].ask('act', ['issueCredential',
+      { id: born.agent.id, kind: 'spiffe', ref: ref + '/' + name }]);
+    made.push({ id: born.agent.id, c: own.agent.credentials[0].id });
+  }
+  await settle(state, nodes);
+  state.blindAt = state.db.log.length;
+  const bind = async function (i) {
+    const rotates = i === 1 && second === 'rotateCredential';
+    const answer = await nodes[i].ask('actCoded', [
+      rotates ? 'rotateCredential' : 'issueCredential',
+      Object.assign({ id: made[i].id, ref: ref },
+        rotates ? { credential: made[i].c } : { kind: 'spiffe' })]);
+    await nodes[i].ask('flush');
+    return answer;
+  };
+  const answers = [];
+  if (mode === 2) {
+    (await Promise.all([0, 1].map(bind))).forEach(function (one, i) {
+      answers[i] = one;
+    });
+  } else {
+    answers[mode] = await bind(mode);
+    answers[1 - mode] = await bind(1 - mode);
+  }
+  await settle(state, nodes);
+  const holding = async function (node) {
+    const out = [];
+    for (const one of made) {
+      const agent = await node.ask('agent', [one.id]);
+      out.push(agent.credentials.filter(function (cred) {
+        return cred.ref === ref && cred.status !== 'revoked';
+      }).length);
+    }
+    return out;
+  };
+  const here = await holding(nodes[0]);
+  const there = await holding(nodes[1]);
+  const won = answers[0].ok ? 0 : 1;
+  const order = ['the first committed first', 'the second committed first',
+    'both at once'][mode];
+  const name = 'B. one reference and two agents (' + second + '), ' + order;
+  t.check(answers.filter(function (one) {
+    return one.ok;
+  }).length === 1 && here.join() === (won ? '0,1' : '1,0') &&
+    there.join() === here.join(),
+  name + ': one agent holds it, in both processes',
+  JSON.stringify([answers, here, there]).slice(0, 2000));
+  const said = answers[1 - won].code;
+  t.check((mode === 2 ? ['STS-AGENT-0010', 'STS-AGENT-0850']
+    : ['STS-AGENT-0010']).indexOf(said) >= 0 &&
+    errorCodes.isKnown(said),
+  name + ': the other is told', JSON.stringify(answers));
+  if (answers[won].ok && !answers[1 - won].ok) {
+    const cred = (await nodes[won].ask('agent', [made[won].id])).credentials
+      .filter(function (one) {
+        return one.ref === ref;
+      })[0];
+    await nodes[won].ask('act', ['revokeCredential',
+      { id: made[won].id, credential: cred.id }]);
+    await nodes[won].ask('flush');
+    const again = await nodes[1 - won].ask('actCoded', ['issueCredential',
+      { id: made[1 - won].id, kind: 'spiffe', ref: ref }]);
+    t.check(again.ok, name + ': and may have it once it is revoked',
+      JSON.stringify(again));
+  }
+  log.debug('Leaving oneReference().');
+}
+
+// A process that dies once it has the claim and before it has written.
+async function killed(t, state, nodes) {
+  log.debug('Entering killed().');
+  const ref = 'spiffe://example.test/died/' +
+    nodeCrypto.randomBytes(5).toString('hex');
+  const born = await nodes[0].ask('act', ['create', { owner: 'race-owner',
+    sponsor: 'race-owner', purpose: 'died' }]);
+  const id = born.agent.id;
+  await nodes[0].ask('act', ['activate', { id: id }]);
+  await settle(state, nodes);
+  const doomed = start(state, 'node-c');
+  await doomed.ask('open');
+  const bind = { id: id, kind: 'spiffe', ref: ref };
+  state.claim = null;
+  state.onBinding = doomed.stop;
+  const last = await doomed.ask('actCoded', ['issueCredential', bind])
+    .catch(function (e) {
+      // Its process is gone, which is what is asked for.
+      log.debug('Caught in killed(): ' + ((e && e.message) || e));
+      return null;
+    });
+  state.onBinding = null;
+  const claim = state.claim;
+  const during = await nodes[1].ask('actCoded', ['issueCredential', bind]);
+  t.check(last === null && !!claim && during.ok === false &&
+    during.code === 'STS-AGENT-0850', 'B. a process killed with the claim: ' +
+    'the reference is being bound', JSON.stringify([last, claim, during]));
+  t.check(!!claim && claim.held > 0 && claim.held <= 60000,
+    'B. for no longer than a minute', JSON.stringify(claim));
+  // That time passes.
+  state.claims.set(claim.key, Date.now() - 1);
+  const after = await nodes[1].ask('actCoded', ['issueCredential', bind]);
+  t.check(after.ok, 'B. and then anybody may have it',
+    JSON.stringify(after));
+  // Held in another realm, it is free here.
+  const cred = (await nodes[1].ask('agent', [id])).credentials[0];
+  await nodes[1].ask('act', ['revokeCredential',
+    { id: id, credential: cred && cred.id }]);
+  const parts = claim.key.split('\n');
+  parts[1] = 'elsewhere';
+  state.claims.set(parts.join('\n'), Date.now() + 600000);
+  const here = await nodes[1].ask('actCoded', ['issueCredential', bind]);
+  t.check(!!claim.realm && here.ok, 'B. one reference in two realms is two',
+    JSON.stringify([claim, here]));
+  log.debug('Leaving killed().');
+}
+
 async function processes(t) {
   log.debug('Entering processes().');
   t.log.info('=== B. two processes over one store ===');
@@ -572,6 +726,12 @@ async function processes(t) {
         await oneRace(t, state, nodes, race, mode);
       }
     }
+    for (const second of ['issueCredential', 'rotateCredential']) {
+      for (const mode of [0, 1, 2]) {
+        await oneReference(t, state, nodes, second, mode);
+      }
+    }
+    await killed(t, state, nodes);
   } finally {
     nodes.forEach(function (node) {
       node.stop();
@@ -694,6 +854,11 @@ function childMain() {
     },
     act: async function (action, body) {
       return agents.act(action, body, 'the-admin');
+    },
+    actCoded: async function (action, body) {
+      const answer = await agents.act(action, body, 'the-admin');
+      return { ok: answer.ok === true, errors: answer.errors,
+        code: require('../common/error_codes').codeOf(answer) || '' };
     },
     agent: async function (id) {
       return agents.list({ agent: id }).agent;

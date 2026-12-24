@@ -524,11 +524,22 @@ function storedHistory(entry) {
   return { change: parsed, history: history };
 }
 
+// This job sends a token of its own.
+function reads(path) {
+  log.debug('Entering reads().');
+  log.debug('Leaving reads().');
+  return call('GET', path);
+}
+
 async function lifecycleAudit(id) {
   log.debug('Entering lifecycleAudit().');
-  const answer = await call('GET', '/admin-api/audit?per=50&action=' +
+  const answer = await kit.auditRows('', 'per=50&action=' +
     encodeURIComponent('agent.lifecycle') + '&q=' +
-    encodeURIComponent(id));
+    encodeURIComponent(id), function (rows) {
+    return rows.length >= 7 && rows.some(function (row) {
+      return row.target === id && row.summary === 'active to expired';
+    });
+  }, reads);
   log.debug('Leaving lifecycleAudit().');
   return answer;
 }
@@ -889,8 +900,16 @@ async function everyAct(id) {
     const answer = await act(name, name === 'create'
       ? Object.assign(people(), { purpose: 'no ' + STAMP }) : { id: id },
     bearer(reader));
-    const rows = await call('GET', '/admin-api/audit?per=20&q=' +
-      encodeURIComponent('/admin-api/agents/' + name));
+    const refusals = function (all) {
+      return all.filter(function (row) {
+        return row.outcome === 'refused' && !!row.errorCode &&
+          String(row.target).split('/').pop() === name;
+      });
+    };
+    const said = await kit.auditRows('', 'per=20&q=' +
+      encodeURIComponent('/admin-api/agents/' + name), function (all) {
+      return refusals(all).length > 0;
+    }, reads);
     check('without admin:write ' + name + ' is refused and audited',
       function () {
         // Naming what an agent may do without asking is a Security
@@ -898,12 +917,7 @@ async function everyAct(id) {
         needsWrite(answer, ['setApprovalPolicy',
           'setUnassessedRisk'].indexOf(name) >= 0 ? 'admin:security' :
           'admin:write');
-        const found = ((rows.body && (rows.body.rows || rows.body.events)) ||
-          []).filter(function (row) {
-          return row.outcome === 'refused' && !!row.errorCode &&
-            String(row.target).split('/').pop() === name;
-        });
-        assert.ok(found.length > 0, rows.text.slice(0, 400));
+        assert.ok(refusals(said.rows).length > 0, said.text.slice(0, 400));
       });
   }
   const after = (await one(id)).body.agent;
@@ -1100,12 +1114,14 @@ async function cascades() {
     assert.strictEqual(again.status, HttpStatus.BAD_REQUEST,
       again.text.slice(0, 300));
   });
-  const rows = await call('GET', '/admin-api/audit?per=50&action=' +
-    'agent.delegation.cascaded&q=' + encodeURIComponent(parent));
+  const said = await kit.auditRows('', 'per=50&action=' +
+    'agent.delegation.cascaded&q=' + encodeURIComponent(parent),
+  function (all) {
+    return all.length >= 2;
+  }, reads);
   check('each delegation the agent\'s act changed has an audit row',
     function () {
-      const found = rows.body.rows || rows.body.events || [];
-      assert.ok(found.length >= 2, rows.text.slice(0, 400));
+      assert.ok(said.rows.length >= 2, said.text.slice(0, 400));
     });
   for (const row of [['terminate', 'revoked'], ['expire', 'suspended']]) {
     const other = await fresh(row[0] + ' cascade ' + STAMP);
@@ -1413,13 +1429,9 @@ async function main() {
   });
   const audited = await lifecycleAudit(first.id);
   check('each lifecycle transition has its own audit row', function () {
-    assert.strictEqual(audited.status, HttpStatus.OK,
-      audited.text.slice(0, 300));
-    const rows = ((audited.body && audited.body.events) || [])
-      .filter(function (row) {
-        return row.target === first.id &&
-          row.action === 'agent.lifecycle';
-      });
+    const rows = audited.rows.filter(function (row) {
+      return row.target === first.id && row.action === 'agent.lifecycle';
+    });
     assert.ok(rows.length >= 7, String(rows.length));
     const summaries = rows.map(function (row) {
       return row.summary;

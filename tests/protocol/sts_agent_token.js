@@ -538,11 +538,12 @@ async function sessions() {
         return ref.indexOf('risk:') === 0;
       }), refs.join(' '));
     });
-  const log1 = await kit.call('GET', BASE + '/admin-api/audit?session=' +
-    encodeURIComponent(one.id));
+  const log1 = await kit.auditRows(BASE, 'session=' +
+    encodeURIComponent(one.id), function (all) {
+    return all.length > 0;
+  });
   job.check('8. and the audit log finds it by the same id', function () {
-    assert.ok((log1.json.events || []).length > 0,
-      log1.text.slice(0, 300));
+    assert.ok(log1.rows.length > 0, log1.text.slice(0, 300));
   });
   await kit.admin(BASE, '/agent-sessions/terminate', { id: one.id });
   const dead = await whoami(inOne, TOOL);
@@ -1426,10 +1427,13 @@ async function formerly() {
         r.text.slice(0, 300));
     });
   });
-  const audited = await kit.call('GET', BASE + '/admin-api/audit?per=500&' +
-    'action=oauth2.authorization-change-revoked');
+  const counts = function (all, text) {
+    return /\b5 token\(s\) revoked/.test(text);
+  };
+  const audited = await kit.auditRows(BASE, 'per=500&' +
+    'action=oauth2.authorization-change-revoked', counts);
   job.check('20. the audit log counts them and names none', function () {
-    assert.ok(/\b5 token\(s\) revoked/.test(audited.text),
+    assert.ok(counts(audited.rows, audited.text),
       audited.text.slice(0, 600));
     ['the person\'s access token', 'the client\'s own token'].forEach(
       function (what) {

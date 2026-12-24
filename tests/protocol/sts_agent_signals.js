@@ -609,18 +609,23 @@ async function compromise(world, concerned) {
       return all.length >= 4;
     });
     const next = await world.exchange(agent.client, await world.signIn());
-    const rows = await kit.call("GET", world.base +
-      "/admin-api/audit?per=200&action=agent.lifecycle&q=" + agent.id);
+    const itsOwn = function (all) {
+      return all.filter(function (one) {
+        return one.actor === "federation:partner";
+      });
+    };
+    const rows = await kit.auditRows(world.base,
+      "per=200&action=agent.lifecycle&q=" + agent.id, function (all) {
+        return itsOwn(all).length > 0;
+      });
     K.check("4. the partner's own suspends the agent, and its next " +
             "exchange is refused", function () {
       assert.deepStrictEqual([after, again], ["suspended", "suspended"]);
       assert.ok(!exchange.issued(next), next.text.slice(0, 300));
     });
     K.check("4. the audit row names the partner, once", function () {
-      assert.strictEqual((rows.json.rows || rows.json.events ||
-        []).filter(function (one) {
-        return one.actor === "federation:partner";
-      }).length, 1, rows.text.slice(0, 600));
+      assert.strictEqual(itsOwn(rows.rows).length, 1,
+                         rows.text.slice(0, 600));
     });
     K.check("4. and the compromise is passed on, once, with what it " +
             "ended", function () {

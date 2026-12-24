@@ -78,14 +78,17 @@ async function request(url, options, body) {
 }
 
 // The seeded client's secret: `STS_ADMIN_API_CLIENT_SECRET` when the caller
-// was given it (every launcher is), and otherwise read from the running
+// was given it, `ADMIN_API_CLIENT_SECRET` where a launcher's runner has the
+// service's own name for it, and otherwise read from the running
 // service's `/admin-api/applications` with no credential — which answers only
 // when `adminApi.authRequired` is off, and is an empty string otherwise.
 async function secretFor(base) {
   log.debug("Entering secretFor().");
-  if (process.env.STS_ADMIN_API_CLIENT_SECRET) {
+  const handed = process.env.STS_ADMIN_API_CLIENT_SECRET ||
+    process.env.ADMIN_API_CLIENT_SECRET;
+  if (handed) {
     log.debug("Leaving secretFor().");
-    return process.env.STS_ADMIN_API_CLIENT_SECRET;
+    return handed;
   }
   // The list and a filter below: the operation takes no `identifier` (#1476).
   const reply = await request(base + '/admin-api/applications');
