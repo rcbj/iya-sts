@@ -1544,6 +1544,7 @@ class AdminViews {
       identityRealm: identityRealm, outsideRealm: outsideRealm,
       readGroup: config.value('admin.readGroup'),
       writeGroup: config.value('admin.writeGroup'),
+      securityGroup: config.value('admin.securityGroup'),
       sessionRealm: identityRealm, foreignSession: false,
       read: read || write || security, write: write, security: security,
       roles: outsideRealm ? [] : roles,
@@ -1648,6 +1649,7 @@ class AdminViews {
       outsideRealm: outsideRealm,
       readGroup: config.value('admin.readGroup'),
       writeGroup: config.value('admin.writeGroup'),
+      securityGroup: config.value('admin.securityGroup'),
       // With the gate OFF everybody may do everything, which is what this
       // console did before any of this existed. Said as `true` here rather than
       // checked separately at each call site, so a caller cannot ask "may they
@@ -11200,10 +11202,11 @@ class AdminViews {
           ldapsPort: info.ldapsPort, ldapsListening: info.ldapsListening,
           // WHAT THE PAGE DRAWS AND THIS ANSWER DID NOT CARRY (#446): the
           // paging control's own object, the directory's size for the fourth
-          // tile, and the two console groups the caveat names.
+          // tile, and the console's groups, which the caveat names.
           paging: pagingJson, entryCount: info.entryCount,
           adminGroups: { read: config.value('admin.readGroup'),
-                         write: config.value('admin.writeGroup') },
+                         write: config.value('admin.writeGroup'),
+                         security: config.value('admin.securityGroup') },
           groups: shown
       };
       }())
@@ -11228,7 +11231,8 @@ class AdminViews {
       return { info: info, json: Object.assign({ found: false }, info, {
         wanted: wantedDn,
         adminGroups: { read: config.value('admin.readGroup'),
-                       write: config.value('admin.writeGroup') }
+                       write: config.value('admin.writeGroup'),
+                       security: config.value('admin.securityGroup') }
       }) };
     }
     const group = info.group;
@@ -11279,7 +11283,8 @@ class AdminViews {
         membersPaging: this.pagingJson(memberPage.paging),
         known: knownHere,
         adminGroups: { read: config.value('admin.readGroup'),
-                       write: config.value('admin.writeGroup') }
+                       write: config.value('admin.writeGroup'),
+                       security: config.value('admin.securityGroup') }
       })
     };
   }

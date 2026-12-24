@@ -15993,6 +15993,7 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
     `mode`?: string;
     `readGroup`?: NullableString;
     `writeGroup`?: NullableString;
+    `securityGroup`?: NullableString;
     `console`?: {
       `available`?: boolean;
       `open`?: boolean;

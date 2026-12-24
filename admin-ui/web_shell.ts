@@ -920,12 +920,13 @@ class WebShell {
     if (info.open && info.bootstrap && info.bootstrap.seeded) {
       return kit.warn(t.html('console.shell.bootstrap.text', {
         who: who, boot: info.bootstrap.username, read: info.readGroup,
-        write: info.writeGroup }) + rbac +
+        write: info.writeGroup, security: info.securityGroup }) + rbac +
         t.html('console.shell.bootstrap.after') + elsewhere);
     }
     if (info.open) {
       return kit.warn(t.html('console.shell.openRoster.text', {
-        who: who, read: info.readGroup, write: info.writeGroup }) +
+        who: who, read: info.readGroup, write: info.writeGroup,
+        security: info.securityGroup }) +
         '<strong>' + t.html('console.shell.openRoster.grant') + rbac +
         '</strong>' + t.html('console.shell.openRoster.after') + elsewhere);
     }

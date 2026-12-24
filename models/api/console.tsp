@@ -654,6 +654,7 @@ op `getApiExplorer`(`responses/200/content/application~1json/schema`: {
       `identityRealm`:#{`type`:#["string","null"]},
       `readGroup`:#{`type`:#["string","null"]},
       `writeGroup`:#{`type`:#["string","null"]},
+      `securityGroup`:#{`type`:#["string","null"]},
       `read`:#{`type`:"boolean"},
       `write`:#{`type`:"boolean"},
       `security`:#{`type`:"boolean"},

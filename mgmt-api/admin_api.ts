@@ -13474,6 +13474,7 @@ class AdminApi {
       username: me.caller ? String(me.caller.name || '') : '',
       authority: me.authority || null, identityRealm: me.realm || null,
       readGroup: me.readGroup, writeGroup: me.writeGroup,
+      securityGroup: me.securityGroup,
       read: !!me.read,
       write: !!me.write || holds.indexOf('ADMIN_WRITE') >= 0,
       security: !!me.security || holds.indexOf('SECURITY_ADMIN') >= 0,
@@ -13690,6 +13691,7 @@ class AdminApi {
       mode: mode.current(),
       readGroup: config.value('admin.readGroup'),
       writeGroup: config.value('admin.writeGroup'),
+      securityGroup: config.value('admin.securityGroup'),
       console: {
         available: rbac.available(),
         open: !!(roster && roster.open),
