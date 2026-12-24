@@ -18,6 +18,8 @@
 // 3. The reason of a place and of a restore is kept and audited, and one
 //    that is not one line of text changes nothing.
 // 4. A register that cannot be read is a refusal and not an empty list.
+// 5. Where an agent runs, and which agents run at a host (#3271): from the
+//    index, with a credential that is suspended and without one revoked.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -27,6 +29,7 @@ const administration = require('../common/agent_administration');
 const agents = require('../common/agents');
 const applications = require('../common/applications');
 const audit = require('../common/audit');
+const credentials = require('../common/credentials');
 const delegations = require('../common/agent_delegations');
 const errorCodes = require('../common/error_codes');
 const hosts = require('../common/agent_hosts');
@@ -76,6 +79,7 @@ function agent(owner, clients) {
   const made = agents.act('create', { owner: owner.name,
     sponsor: owner.name, purpose: 'held ' + STAMP }, ADMIN);
   const id = made.ok ? made.agent.id : '';
+  let held = [];
   agents.act('activate', { id: id }, ADMIN);
   for (const client of clients) {
     applications.createApplication({ identifier: client,
@@ -85,9 +89,10 @@ function agent(owner, clients) {
     if (!bound.ok) {
       throw new Error('a fixture was refused: ' + JSON.stringify(bound));
     }
+    held = bound.agent.credentials;
   }
   log.debug('Leaving agent().');
-  return { id: id, urn: 'urn:uuid:' + id };
+  return { id: id, urn: 'urn:uuid:' + id, credentials: held };
 }
 
 // One operation as the gate hands it over, by somebody of the directory.
@@ -343,6 +348,73 @@ async function unreadable(t, w) {
   log.debug('Leaving unreadable().');
 }
 
+function moveCredential(holder, action) {
+  log.debug('Entering moveCredential(). ' + action);
+  const moved = agents.act(action, { id: holder.id,
+    credential: holder.credentials[0].id }, ADMIN);
+  if (!moved.ok) {
+    throw new Error('a fixture was refused: ' + JSON.stringify(moved));
+  }
+  log.debug('Leaving moveCredential().');
+}
+
+function places(t, w) {
+  log.debug('Entering places().');
+  // A client is one agent's, so a page of several is over several clients.
+  const at = [1, 2, 3, 4].map((n) => 'ahl-at-' + STAMP + '-' + n);
+  const one = agent(w.ann, [at[0]]);
+  const two = agent(w.ann, [at[1]]);
+  const both = agent(w.ann, [at[2], at[3]]);
+  const here = host(w.ann, at[2]);
+  const running = function (clients, offset, limit) {
+    log.debug('Entering running(). ' + clients.join());
+    const page = agents.running(clients.map(agents.clientRef), offset, limit);
+    log.debug('Leaving running().');
+    return [page.rows.map((row) => row.id), page.total];
+  };
+  const order = [one.id, two.id, both.id, both.id];
+  same(t, running(at, 0, 50), [order, 4], '5. the agents of the clients');
+  same(t, [running(at, 0, 3), running(at, 3, 3), running(at, 6, 3)],
+       [[order.slice(0, 3), 4], [order.slice(3), 4], [[], 4]],
+       '5. in pages, each with the count of all');
+  same(t, running([at[0] + '-none'], 0, 50), [[], 0],
+       '5. a client of nobody');
+  const found = (id) => question.placesOf(id).map((place) =>
+    [place.kind, place.ref, place.hosts.map((where) => where.id).join()])
+    .sort();
+  same(t, found(both.id), [['oauth-client', at[2], here],
+                           ['oauth-client', at[3], '']],
+       '5. the hosts of an agent, and a client without one');
+  moveCredential(one, 'suspendCredential');
+  moveCredential(two, 'revokeCredential');
+  same(t, [running(at, 0, 50), found(one.id).length, found(two.id).length],
+       [[[one.id, both.id, both.id], 3], 1, 0],
+       '5. a suspended credential counts, a revoked one does not');
+  const real = hosts.hostsOfClient;
+  const store = credentials.agentStore;
+  let told = '';
+  hosts.hostsOfClient = function () {
+    throw new Error('the register is down');
+  };
+  credentials.agentStore = function (operation, args) {
+    return operation === 'agentEntriesBySlot' ? null
+      : store.call(credentials, operation, args);
+  };
+  try {
+    same(t, question.placesOf(both.id), null,
+         '5. hosts that cannot be read are not none');
+    running(at, 0, 50);
+  } catch (e) {
+    told = errorCodes.codeOf(e);
+  } finally {
+    hosts.hostsOfClient = real;
+    credentials.agentStore = store;
+  }
+  t.check(/^STS-AGENT-/.test(told), '5. nor are agents that cannot be read',
+          told);
+  log.debug('Leaving places().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const w = { ada: person('ada'), ann: person('ann'), bob: person('bob') };
@@ -375,6 +447,7 @@ async function run(t) {
   await readToken(t, w);
   await unreadable(t, w);
   await reasons(t, w);
+  places(t, w);
   log.debug('Leaving run().');
 }
 
