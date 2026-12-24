@@ -97,7 +97,7 @@
   "governance.lastReview": "الأخيرة: {value, select, confirm {أكّده} narrow {قيّده} end {أنهاه} other {{value}}} {by} في {at}",
   "governance.drill": "تدريب الإيقاف",
   "governance.lastDrill": "{value, select, restored {أُعيد الوكيل} running {جارٍ} unfinished {لم يكتمل} other {لم يُعَد الوكيل}}، {at}، أجراه {by}",
-  "governance.drillLongest": "{count, plural, zero {رفضت كل المداخل خلال # ميلي ثانية.} one {رفضت كل المداخل خلال ميلي ثانية واحدة (#).} two {رفضت كل المداخل خلال ميلي ثانيتين (#).} few {رفضت كل المداخل خلال # ميلي ثوانٍ.} many {رفضت كل المداخل خلال # ميلي ثانية.} other {رفضت كل المداخل خلال # ميلي ثانية.}}",
+  "governance.drillLongest": "{count, plural, zero {رفضت كل المداخل خلال # ميلي ثانية.} one {رفضت كل المداخل خلال ميلي ثانية واحدة.} two {رفضت كل المداخل خلال ميلي ثانيتين.} few {رفضت كل المداخل خلال # ميلي ثوانٍ.} many {رفضت كل المداخل خلال # ميلي ثانية.} other {رفضت كل المداخل خلال # ميلي ثانية.}}",
   "governance.change": "تغيير ما يقيّده",
   "governance.changeNote": "الخانة الفارغة تعني عدم وجود قيمة. والنص الذي يُمحى هنا يُمحى من الوكيل.",
   "governance.everyDays": "المراجعة كل (أيام؛ 0 لاستخدام مدة النطاق)",
