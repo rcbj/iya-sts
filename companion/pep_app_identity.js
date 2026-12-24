@@ -456,7 +456,7 @@ class PepAppIdentity {
    * A `SAMLResponse` checked, answering the assertion's facts or why not.
    *
    * @param {string} encoded - the form's `SAMLResponse`, base64
-   * @returns {object} `{ ok, why?, nameId, attributes, issuer,
+   * @returns {object} `{ ok, why?, nameId, delegates, attributes, issuer,
    *   sessionIndex, notOnOrAfter }`
    */
   checkResponse(encoded) {
@@ -567,7 +567,15 @@ class PepAppIdentity {
       });
     const statement = assertion.getElementsByTagNameNS(SAML,
                                                        "AuthnStatement")[0];
+    // SAML 2.0's delegation condition: who acts for the subject, the first
+    // of them the farthest from this use of the assertion.
+    const delegates = Array.from(assertion.getElementsByTagNameNS(
+      "urn:oasis:names:tc:SAML:2.0:conditions:delegation", "Delegate"))
+      .map(function (el) {
+        return textOf(el, "NameID");
+      });
     const out = { ok: true, nameId: textOf(assertion, "NameID"),
+                  delegates: delegates,
                   attributes: attributes, issuer: textOf(assertion, "Issuer"),
                   sessionIndex: statement
                     ? String(statement.getAttribute("SessionIndex") || "")

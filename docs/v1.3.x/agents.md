@@ -1074,6 +1074,23 @@ AuthZEN. A stream keeps
 `ssf.maxQueuedEvents` events for a receiver that does not read them, and drops
 the oldest after that.
 
+**A gateway or a service that acts on an event refuses the tokens it already
+has**: those issued up to the event's `event_timestamp`, or the `iat` of the
+Security Event Token where there is none. That comparison alone is not enough:
+
+- Both times are whole seconds, so a token of the same second is refused too.
+- A token can be issued just after the event although it was decided just
+  before, and the clocks of two nodes differ. Refuse what is newer than the
+  event by no more than the clock difference you allow, or ask
+  [introspection](oauth-oidc.md#introspection-and-revocation) about it.
+- Compare each token by its own `iat`. An agent has one for each audience, and
+  they are not issued together.
+- Events can arrive late and out of order. The newest one about an agent, a
+  delegation, a session or a hold counts, not the last to arrive.
+
+Introspection answers what the register says now, so a party that asks it at
+each use needs no event.
+
 ## Across a cluster
 
 Hosts, their sessions, holds and evidence links are shared by every

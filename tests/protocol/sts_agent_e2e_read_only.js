@@ -226,7 +226,7 @@ async function refusals(s, grant, facts) {
     assert.ok(String(held.answer).indexOf('Two overtime') < 0, told(held));
   });
   await s.people.alice.delegation(grant.id, 'resume');
-  const again = await ask(s, { pauseAfter: 0 });
+  const again = await ask(s, { pauseAt: 'call' });
   s.check('and a resumed one lets it begin', function () {
     assert.strictEqual(again.status, 'waiting', told(again));
   });

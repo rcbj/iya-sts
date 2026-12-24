@@ -384,6 +384,18 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   `signature-only`** on `gateway` or `service:{name}` turns all of that off: it
   is the party that never asks, and shows that a withdrawn agent goes on until
   its token expires. The gateway still needs a decision for each tool call.
+* `agent_backends.js` and `agent_bridge.js`: back ends that take a SAML 2.0
+  assertion or a Kerberos ticket and no token, a bus in front of them, and what
+  a tool that names a `backend` does to reach one. The bridge asks the realm,
+  over WS-Trust's `ActAs` or by an RFC 8693 exchange for an AP-REQ, so the
+  realm's policy decides there as everywhere. **MIT Kerberos reads its keytab
+  from the environment, which the process shares**, so `MitAcceptor.accept()`
+  is given a keytab and takes one at a time. The ticket is answered as the
+  encrypted one it is, for a job that holds the key to open.
+
+**A tool that is not there and one that is not permitted are refused in the
+same words**, by the gateway and the service. Two answers would tell a caller
+what discovery hid from it.
 * `agent_arrivals.js`: what reached each of them. **A job asserts on this,
   never on what an agent said it sent.** A row has a token's claims and never
   the token. A job names the secrets it knows, and each row answers which of

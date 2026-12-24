@@ -199,7 +199,8 @@ class AgentLabService extends PepAppIdentity {
    * @param {string} client - the exchanging agent's client
    * @param {string} subject - the token it was handed
    * @param {object} wanted - `audience`, `scope`, `details`, the RFC 9396
-   *   entries, when there are any, and `workload`, a JWT-SVID the agent shows
+   *   entries, when there are any, `type`, the `requested_token_type`, where
+   *   it is not an access token, and `workload`, a JWT-SVID the agent shows
    *   as the actor token
    * @returns {Promise<object>} as `token()`
    */
@@ -208,6 +209,9 @@ class AgentLabService extends PepAppIdentity {
     const form = { grant_type: EXCHANGE, subject_token: subject,
       subject_token_type: ACCESS_TOKEN, resource: wanted.audience,
       scope: wanted.scope };
+    if (wanted.type) {
+      form.requested_token_type = wanted.type;
+    }
     if (wanted.details) {
       form.authorization_details = JSON.stringify(wanted.details);
     }

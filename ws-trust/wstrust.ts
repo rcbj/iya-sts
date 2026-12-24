@@ -3704,7 +3704,9 @@ class WsTrust {
       subjectRealm = subjectSpn.realm;
     }
     const transitedServices = (c.delegates || []).map((one: any): string => {
-      const app = this.applicationOf(one.nameId);
+      // An agent is named by its own client, as any other party is (#3028).
+      const app = this.applicationOf((/^urn:uuid:/i.test(one.nameId) &&
+        require('../common/agents').clientOf(one.nameId)) || one.nameId);
       const sp = app ? krb5Tokens.servicePrincipalOf(app) : null;
       return sp ? sp.spn + '@' + sp.realm
                 : String(app ? app.identifier : one.nameId);

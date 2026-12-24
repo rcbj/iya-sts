@@ -1648,6 +1648,27 @@ class Agents {
   }
 
   /**
+   * The OAuth client an agent of this realm has, for a protocol that names a
+   * party by its application. One in use comes before one that is not.
+   *
+   * @param name - the agent's id, or `urn:uuid:` and the id
+   * @returns the client id, or '' where there is no such agent or it has none
+   */
+  clientOf(name: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.clientOf().");
+    const id = String(name || '').replace(/^urn:uuid:/i, '').toLowerCase();
+    const held = this.one(id);
+    const bundle = held ? Agents.bundle(held.records) : null;
+    const refs = (bundle ? bundle.credentials : []).filter(
+      (cred: Cred) => cred.kind === 'oauth-client' &&
+        cred.status !== 'revoked');
+    const used = refs.filter((cred: Cred) => cred.status === 'active');
+    log.debug("Leaving Agents.clientOf(). " + refs.length);
+    return refs.length ? (used[0] || refs[0]).ref : '';
+  }
+
+  /**
    * Who may administer this agent besides an administrator: its owner and
    * its operators. The deputy is among them at all times: this says who has
    * anything to do with the agent, and the access-control policy says when a
@@ -6049,6 +6070,7 @@ export = {
   counted: slot.forward('counted'),
   markCounted: slot.forward('markCounted'),
   presentCount: slot.forward('presentCount'),
+  clientOf: slot.forward('clientOf'),
   holderOfClient: slot.forward('holderOfClient'),
   recordsClient: slot.forward('recordsClient'),
   clientsBound: slot.forward('clientsBound'),

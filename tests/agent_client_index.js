@@ -20,6 +20,8 @@
 //    a client it still mentions, and nobody else's. A directory that cannot
 //    answer refuses.
 // 6. Another client id of the same application is the same agent's.
+// 7. The client an agent has is answered by the agent's id, one in use before
+//    one that is not, and none that was revoked or is another realm's.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -185,9 +187,21 @@ function changes(t, ctx) {
       ownerOf(client) === owner, '2. ' + action + ' is seen at once',
     JSON.stringify([done.errors, codeFor(client), ownerOf(client)]));
   };
+  const second = 'idx-next-' + STAMP;
+  clientOf(second);
+  act('issueCredential', { id: agent.id, kind: 'oauth-client', ref: second });
+  const named = [agents.clientOf(agent.urn), agents.clientOf(agent.id)];
   step('suspendCredential', STOPPED, '');
+  const waiting = credentialOf(agent.id, second).id;
+  act('activateCredential', { id: agent.id, credential: waiting });
+  named.push(agents.clientOf(agent.urn));
+  act('revokeCredential', { id: agent.id, credential: waiting });
+  named.push(agents.clientOf(agent.urn), agents.clientOf('urn:uuid:none'));
+  t.equal(named.join(), [client, client, second, client, ''].join(),
+    '7. the client of an agent is found by its id');
   step('activateCredential', '', agent.urn);
   step('revokeCredential', STOPPED, '');
+  t.equal(agents.clientOf(agent.urn), '', '7. and a revoked one is not');
   const pending = act('create', { owner: ctx.name, sponsor: ctx.name,
     purpose: 'pending' }).agent.id;
   const idle = 'idx-idle-' + STAMP;
@@ -234,7 +248,7 @@ function perRealm(t, ctx) {
   const made = realms.create({ id: realmId,
     domain: realmId + '.example.net', name: 'index (#3028)' });
   const there = realms.run(realmId, function () {
-    return ownerOf(client) + codeFor(client);
+    return ownerOf(client) + codeFor(client) + agents.clientOf(agent.urn);
   });
   t.check(made.ok !== false && there === '' && ownerOf(client) === agent.urn,
     '4. a client held in one realm is nobody\'s in another',

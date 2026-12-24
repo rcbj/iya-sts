@@ -65,6 +65,7 @@ const OUTCOMES = ['done', 'refused'];
 const APPROVALS = '/portal/agent-approvals';
 const NOTHING_WAITS = 'Nothing is waiting.';
 const PROVIDER_KEY = 'the model provider\'s key';
+const REALM_WORD = 'the realm\'s word to the gateway';
 // The gateways a run of this suite started, as the launcher starts them: all
 // or none.
 const NONE = 'STS_COMPANION_URL';
@@ -124,11 +125,11 @@ function stage(scenario, w, report) {
     log.debug('Entering collect().');
     for (const row of await w.arrived()) {
       // Another organization's issuer is shown the tokens it issued.
-      const allowed = row.party === 'model' ? [PROVIDER_KEY]
-        : (/^issuer:/.test(row.party) ? Object.keys(w.secrets).filter(
-          function (name) {
-            return name.indexOf(worlds.IDENTITY) >= 0;
-          }) : []);
+      const allowed = { model: [PROVIDER_KEY], signals: [REALM_WORD] }[
+        row.party] || (/^issuer:/.test(row.party) ?
+        Object.keys(w.secrets).filter(function (name) {
+          return name.indexOf(worlds.IDENTITY) >= 0;
+        }) : []);
       s.check('nothing that is somebody else\'s reached ' + row.party,
         function () {
           assert.deepStrictEqual(row.holds.filter(function (name) {
@@ -376,6 +377,11 @@ function stage(scenario, w, report) {
     log.debug('Entering tokenAgrees(). ' + whose);
     const told = whose + ' says ' + JSON.stringify(claims);
     assert.ok(claims, whose + ' cannot be read');
+    if (claims.format) {
+      otherAgrees(facts, claims, told);
+      log.debug('Leaving tokenAgrees(). No token of ours.');
+      return;
+    }
     if (facts.person) {
       assert.strictEqual(claims.sub, w.people[facts.person].sub, told);
     }
@@ -401,6 +407,32 @@ function stage(scenario, w, report) {
       assert.strictEqual(claims.relationshipId, facts.delegation, told);
     }
     log.debug('Leaving tokenAgrees().');
+  }
+
+  // A SAML assertion or a Kerberos ticket, which name people by their
+  // accounts, and have no scope and no delegation's id. MIT Kerberos tells a
+  // back end nothing of a delegate.
+  function otherAgrees(facts, claims, told) {
+    log.debug('Entering otherAgrees(). ' + claims.format);
+    const kerberos = claims.format === 'kerberos';
+    if (facts.person) {
+      // MIT Kerberos writes an "@" that is part of a name with a backslash.
+      const username = w.people[facts.person].username;
+      assert.strictEqual(claims.sub, kerberos ? username.replace(/@/g,
+        '\\@') + '@' + w.kerberosRealm : username, told);
+    }
+    if (facts.agents) {
+      assert.deepStrictEqual(chainOf(claims), kerberos ? []
+        : facts.agents.map(function (name) {
+          return w.agents[name].urn;
+        }), told);
+    }
+    if (facts.audience) {
+      const at = w.backends[facts.audience];
+      assert.strictEqual(claims.aud, kerberos ? at.principal : at.audience,
+                         told);
+    }
+    log.debug('Leaving otherAgrees().');
   }
 
   async function receivedAgrees(facts, asked) {
@@ -523,8 +555,9 @@ function stage(scenario, w, report) {
           return text.indexOf(key + '=' + row.detail[key]) >= 0;
         });
     });
-    assert.ok(mine.length, 'the auditor\'s page does not show ' +
-      JSON.stringify(row) + ' but ' + shown.slice(0, 5).join(' | '));
+    assert.ok(mine.length, 'none of the ' + shown.length + ' rows the ' +
+      'auditor\'s page shows is ' + JSON.stringify(row) + ': ' +
+      shown.slice(0, 5).join(' | '));
     log.debug('Leaving auditPage().');
     return 'The auditor finds the row in the audit log.';
   }
