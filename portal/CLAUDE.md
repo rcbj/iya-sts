@@ -2900,7 +2900,8 @@ touched. **Lists come from indexes** (`Agents.waiting()`,
 `AgentHolds.list()`), so there is no search by a part of a name. **`seen` is
 the mark of the state a row was drawn in**: an act on an agent or a delegation
 runs alone in the whole service (`RegistrationLock.withLock`) and compares it
-there, so the second of two supervisors is a 409 with who was first. A hold has
+there, so the second of two supervisors is a 409 with who was first. The later
+one waits for its turn (`inTurn()`), at most two seconds. A hold has
 its own claim, and its two refusals are answered the same way. The act's row
 in the audit log is `agent.supervision`, beside the register's own.
 
