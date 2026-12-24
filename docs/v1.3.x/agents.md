@@ -45,14 +45,20 @@ An agent starts **pending**. Nothing moves it except an explicit act:
 
 | From | Acts |
 |---|---|
-| pending | activate, revoke |
-| active | suspend, restrict, expire, revoke, quarantine |
-| suspended | suspend, resume, expire, revoke, quarantine |
-| restricted | suspend, unrestrict, expire, revoke, quarantine |
-| quarantined | releaseQuarantine, revoke |
-| revoked | terminate |
-| terminated | none |
-| expired | none |
+| pending | activate, expire, revoke, terminate |
+| active | suspend, restrict, quarantine, expire, revoke, terminate |
+| suspended | suspend, resume, quarantine, expire, revoke, terminate |
+| restricted | suspend, unrestrict, quarantine, expire, revoke, terminate |
+| quarantined | quarantine, releaseQuarantine, expire, revoke, terminate |
+| expired | expire, revoke, terminate |
+| revoked | revoke, terminate |
+| terminated | terminate |
+
+**Expired, revoked and terminated are final.** None of them leads back to
+active. An ended agent can only go forward, from expired to revoked to
+terminated: an act that would record a weaker end is refused, so a terminated
+agent is never shown as merely expired. The act that ended an agent can be
+repeated, which finishes one that answered 503.
 
 Resume returns the agent to **active**, or to **restricted** when it was
 suspended or quarantined while restricted, whoever or whatever stopped it: a

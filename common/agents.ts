@@ -280,9 +280,13 @@ const STATES = ['pending', 'active', 'suspended', 'restricted',
 const UPDATABLE = ['pending', 'active', 'suspended', 'restricted'];
 
 // Stored lifecycle, then the act, then the lifecycle the act stores.
-// Any stored state may go to expired, revoked or terminated,
-// including the same state again. Revoked and terminated never
-// return to active: resume and activate are not in those rows.
+// AN END IS NEVER MADE WEAKER. The three ends are in an order: expired,
+// revoked, terminated. An ended agent may go forward in it, or have the act
+// that ended it repeated, which finishes one whose delegations or sessions
+// could not all be stored (STS-AGENT-0373). A step back is refused, so that a
+// terminated agent is never recorded as merely expired, and nothing leads
+// back to active: resume and activate are not in those rows. Two acts at two
+// nodes at once keep the same order (`persistence/directory_merge.js`).
 // LIFTING A RESTRICTION IS `unrestrict`, AN ACT OF ITS OWN: were it a
 // resume, a resume sent twice (a double click, a retry after a lost
 // answer) would give a suspended, restricted agent all its rights back.
@@ -309,10 +313,8 @@ const NEXT: Record<string, Record<string, string>> = {
   // suspended, so that somebody still decides to resume the agent.
   quarantined: { quarantine: 'quarantined', releaseQuarantine: 'suspended',
     revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
-  revoked: { expire: 'expired', revoke: 'revoked',
-    terminate: 'terminated' },
-  terminated: { expire: 'expired', revoke: 'revoked',
-    terminate: 'terminated' },
+  revoked: { revoke: 'revoked', terminate: 'terminated' },
+  terminated: { terminate: 'terminated' },
   expired: { expire: 'expired', revoke: 'revoked',
     terminate: 'terminated' }
 };
@@ -3138,9 +3140,9 @@ class Agents {
   /**
    * One lifecycle act other than create and update.
    *
-   * Any stored state may expire, be revoked, or be terminated,
-   * including the same state again. Revoked and terminated never
-   * return to active. Resume or unrestrict of a revoked, terminated
+   * An ended agent goes only forward, from expired to revoked to
+   * terminated, or has the act that ended it repeated (`NEXT`). None
+   * returns to active. Resume or unrestrict of a revoked, terminated
    * or stored-expired agent is a terminal refusal, and so is either of
    * an agent a reader already sees as expired. Any other act the
    * stored lifecycle does not allow is an unknown transition.

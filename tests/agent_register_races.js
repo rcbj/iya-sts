@@ -430,6 +430,16 @@ function races(people) {
       ok: function (x, w) {
         return x.lifecycle === 'revoked' && statusOf(x, w.c) === 'revoked';
       } },
+    { name: 'a terminate and an expiry', a: plain('terminate'),
+      b: plain('expire'),
+      ok: function (x, w) {
+        return x.lifecycle === 'terminated' && statusOf(x, w.c) === 'revoked';
+      } },
+    { name: 'a revoke and an expiry', a: plain('revoke'),
+      b: plain('expire'),
+      ok: function (x, w) {
+        return x.lifecycle === 'revoked' && statusOf(x, w.c) === 'revoked';
+      } },
     { name: 'a terminate and an update', a: plain('terminate'),
       b: plain('update', { purpose: 'other' }),
       ok: function (x) {
