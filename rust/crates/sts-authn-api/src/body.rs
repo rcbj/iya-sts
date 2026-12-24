@@ -532,6 +532,18 @@ fn first_issue(
             });
         }
     }
+    // A member a pattern names is held to that pattern's schema.
+    for (name, held) in members {
+        if properties.contains_key(name) {
+            continue;
+        }
+        for (_, one) in patterns.iter().filter(|(p, _)| p.is_match(name)) {
+            let found = member_issues(one, Some(held), name);
+            if let Some(first) = found.into_iter().next() {
+                return Some(first);
+            }
+        }
+    }
     None
 }
 
@@ -652,6 +664,20 @@ mod tests {
         }
         assert!(ask(json!({ "right": ["t0r0", "longer"] })).is_err());
         assert!(ask(json!({ "both": "x" })).is_err());
+    }
+
+    /// A member named by a pattern is kept, and held to its schema.
+    #[test]
+    fn a_member_a_pattern_names_is_held_to_it() {
+        let schema = json!({ "type": "object", "properties": {},
+            "additionalProperties": false, "patternProperties": {
+                "^lim_[a-z]+$": { "type": "string", "maxLength": 4 } } });
+        let ask = |v: Json| check_parsed(&v, "body", &schema);
+        let good = json!({ "lim_count": "1" });
+        assert_eq!(ask(good.clone()).map(Json::Object), Ok(good));
+        let long = ask(json!({ "lim_count": "12345" })).unwrap_err();
+        assert_eq!(long.field, "lim_count");
+        assert!(ask(json!({ "other": "1" })).is_err());
     }
 
     #[test]

@@ -16,6 +16,7 @@ pub(super) struct Portal {
 }
 
 impl Portal {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn signed_in(
         on: &Service,
         realm: &str,
@@ -85,6 +86,7 @@ impl Portal {
 
     /// Sends it with the token and a proof, and again where a nonce is
     /// asked for.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn sent(&self, on: &Service, mut ask: Ask) -> Answer {
         if !self.token.is_empty() {
             ask.set("Authorization", &format!("DPoP {}", self.token));
