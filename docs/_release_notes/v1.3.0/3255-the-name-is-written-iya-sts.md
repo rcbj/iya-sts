@@ -2,6 +2,7 @@
 title: "The product's name is written Iya-STS everywhere"
 kind: changed
 issue: 3255
+pr: 3260
 ---
 
 The console, the portal, the sign-in, the reports application, the home page,
