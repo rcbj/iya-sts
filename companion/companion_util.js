@@ -113,7 +113,7 @@ function page(title, body, opts) {
     "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
     refresh + "<title>" + esc(title) + "</title>" +
     "<link rel=\"stylesheet\" href=\"/companion.css\"></head><body><main>" +
-    body + "<footer>The iya-sts development companion. A demonstration " +
+    body + "<footer>The Iya-STS development companion. A demonstration " +
     "that uses the service as any wallet's issuer and verifier would; " +
     "nothing here is part of the service.</footer></main></body></html>";
   log.debug("Leaving page().");
