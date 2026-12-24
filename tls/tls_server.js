@@ -9006,8 +9006,7 @@ function answerCertificateSignIn(req, res) {
 // THE LISTENER'S CHAIN AS ONE PEM BUNDLE: every leaf the main port presents,
 // their issuers, and the anchors a client installs (the argument is inside
 // `GET /tls/server-certificate`, which answers it). A remote PEP's reverse
-// proxy pulls the same bundle (#1760, `realm.tlsCaChain`), so the two cannot
-// disagree.
+// proxy pulled the same bundle until #1904; see `listenerTrustPem()` below.
 /**
  * The PEM bundle `GET /tls/server-certificate` publishes: leaves, chain,
  * anchors.
@@ -9034,6 +9033,51 @@ function listenerChainPem() {
   })).join('');
   log.debug("Leaving listenerChainPem().");
   return pem;
+}
+
+// WHAT A CLIENT TRUSTS TO REACH THIS SERVICE, WHICHEVER NODE ANSWERS (#1904).
+//
+// A remote PEP's reverse proxy pulls this as `realm.tlsCaChain` (#1760) and
+// its sync token is a digest of the body it is in. It was
+// `listenerChainPem()`, whose first certificates are THIS NODE'S leaves, and
+// every node of a cluster keeps a listener key and certificate of its own:
+// two nodes answered one stored configuration with two bodies and two
+// tokens, and a PEP behind a balancer rebuilt its relying party on each poll
+// that changed node. A renewed leaf moved the token too.
+//
+// So a leaf an anchor here covers is left out: the authorities above it are
+// one per cluster, kept in the store, and the listener presents the leaf
+// itself in the handshake. A leaf NOTHING here anchors stays, with its chain
+// (a self-signed one is its own anchor; an operator's certificate may come
+// with no Root in its file), because it is all there is to give.
+/**
+ * The PEM bundle a client verifies this service's listener with: the
+ * issuing chain and the anchors, and a leaf only where no anchor covers it.
+ *
+ * @returns the PEM text, the same on every node of a cluster
+ */
+function listenerTrustPem() {
+  log.debug("Entering listenerTrustPem().");
+  const anchors = trustAnchorPems();
+  const out = [];
+  const add = function (pemText) {
+    if (pemText && out.indexOf(pemText) < 0) {
+      out.push(pemText);
+    }
+  };
+  SERVER_CERTIFICATES.forEach(function (one) {
+    const covered = anchors.some(function (anchorPem) {
+      return anchorPem !== one.certPem && anchorSigns(anchorPem, one);
+    });
+    if (!covered) {
+      add(one.certPem);
+    }
+    (one.chainPem || []).forEach(add);
+  });
+  anchors.forEach(add);
+  log.debug("Leaving listenerTrustPem(). " + out.length +
+            " certificate(s).");
+  return out.join('');
 }
 
 app.get('/tls/server-certificate', function (req, res) {
@@ -9677,6 +9721,8 @@ module.exports = {
   presentedCertificatePems: presentedCertificatePems,
   // The listener's chain as one PEM bundle (#1760).
   listenerChainPem: listenerChainPem,
+  // What a client trusts to reach it, the same on every node (#1904).
+  listenerTrustPem: listenerTrustPem,
   /**
    * Returns every certificate the TLS sockets present, with its chain and
    * nothing private.

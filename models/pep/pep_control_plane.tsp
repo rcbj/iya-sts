@@ -605,7 +605,7 @@ op `getAuthzenCallers`(`responses/200/content/application~1json/schema`: `Authze
   @js(#{`description`:"Not read: the PEP discovers it from issuer."}) `endSessionEndpoint`: string;
   `samlIssuer`: string;
   @js(#{`description`:"PEM certificates."}) `signingCertificates`: string[];
-  @js(#{`description`:"PEM, leaf to Root."}) `tlsCaChain`: string;
+  @js(#{`description`:"PEM: the certificates that verify the service's TLS listener (its issuing chain and Root), the same from every node of a cluster. The listener's own certificate is included only when no anchor covers it."}) `tlsCaChain`: string;
   @js(#{`description`:"By client id: each session route's client."}) `clients`: Record<`SessionClient`>;
   @js(#{`description`:"Cookies of the service's the proxy strips upstream; absent or null is the built-in list."})
   `serviceCookiePrefixes`?: string[] | null;

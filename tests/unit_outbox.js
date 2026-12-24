@@ -53,6 +53,8 @@ function countingQueue(OutboundDelivery, realms) {
   log.debug("Entering countingQueue().");
   const queue = Object.create(OutboundDelivery.prototype);
   queue.deps = { log: log, realms: realms };
+  // A kind that waits for nothing before an attempt.
+  queue.kind = {};
   queue.attempted = [];
   queue.attempt = function (realmId, id) {
     queue.attempted.push(id);

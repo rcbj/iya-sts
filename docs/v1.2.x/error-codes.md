@@ -4033,6 +4033,7 @@ Raised from: scim/scim_client.ts, scim/scim_client_rules.ts, mgmt-api/scim_clien
 | `STS-SCIMC-0036` | An outbound SCIM client's base URI or token endpoint was not dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | none — nothing is sent |
 | `STS-SCIMC-0037` | An outbound SCIM client kept a resource out of its service provider because it is an administrator of the realm: a person who holds a console role (Admin Read, Admin Write, Security Administrator) or is the realm's bootstrap administrator, or a group that confers one of this service's own roles (the console's three, remote-peps, xacml-users, authzen-peps, the SSF and report groups, as configured). It is not a dead letter: it is never sent, and one pushed before is deprovisioned as the client's deprovision setting says. Recorded once per change of the decision, and listed on the client's page. | none — nothing is sent; audit row scim-client.kept-out |
 | `STS-SCIMC-0038` | An outbound SCIM client could not read whether a person administers the realm, or whether a group confers one of this service's own roles. Nothing is sent and nothing is deprovisioned: the delivery is retried, the service provider is not paused, and a cell asked for its share of such a group refuses to answer. | none — nothing is sent |
+| `STS-SCIMC-0039` | A process could not catch up with the store before a sweep of the outbound SCIM deliveries, so due deliveries that hold only another process's change were left for a later sweep. At most one line per scimClient.summaryS in a process; they are sent once it catches up. | none (a log line) |
 
 ## STS-SCIM
 
@@ -6752,6 +6753,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1134` | A WS-Federation console or management API action was refused: an unknown action, no relying party named, no metadata document sent, or consuming it was refused (#2993). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1135` | A revoke of the Security Administrator's role was refused: the person is the last one holding it in the realm, and the last one is never removed, by anybody (rcbj, 2026-12-19, #3072). The same for a write or delete of the realm's Security Administrator group, or a delete of its last person, by any door. | HTTP 400 { ok: false, errors } (API); SCIM 400 scimType mutability; LDAP constraintViolation (19) |
 | `STS-ADMIN-1136` | A revoke of the Security Administrator's role was refused: another removal from the same roster held the claim that keeps two removals of the last two apart across nodes, or the claim store could not be asked. Nothing was changed (#3072). | HTTP 400 { ok: false, errors } (API); SCIM 400 scimType mutability; LDAP constraintViolation (19) |
+| `STS-ADMIN-1138` | A change of a realm's two-person approval settings was sent in one request with a setting of the whole service. Different administrators decide the two, so nothing was changed; send them apart (#3174). | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

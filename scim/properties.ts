@@ -37,5 +37,7 @@ class ScimProperties {
   static readonly MAX_PAGES = 10000;
   // scim/scim_client.ts
   static readonly FOREIGN_PROBE_MS = 120000;
+  // scim/scim_client.ts
+  static readonly CHANGE_SOURCES_MAX = 64;
 }
 export = ScimProperties;

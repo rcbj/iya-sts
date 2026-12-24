@@ -283,6 +283,15 @@ interface JobSpec {
   off?: (realmId: string) => string;
   // Whether an administrator may run it now.
   manual?: boolean;
+  // What an administrator's Run now lacks to run with these params, as a
+  // refusal `{ errorCode, why }`, or null (#3174). A job whose own page asks
+  // for a typed confirmation asks for the same here, or Run now would be the
+  // way round it. Its owner's own requests are not asked.
+  unconfirmed?: (params: Json) => Json | null;
+  // THE PARAMS AN ADMINISTRATOR'S Run now MAY SEND (#3174), by name. Absent:
+  // none, and what is sent is not passed on. A job that reads another one
+  // reads what its owner's own code queued, never a caller's word.
+  runParams?: ReadonlyArray<string>;
   timeoutS?: number | (() => number);
   // WHY A CLUSTER JOB MUST RUN ON THE FRONT PROCESS'S THREAD (#408), or
   // absent: every other cluster job's `run()` is handed to a request worker.
@@ -343,6 +352,10 @@ interface RunContext {
   runId: string;
   trigger: string;
   params: Json;
+  // Who asked for a run by hand, as the door that queued it knew them, and
+  // where; '' for a scheduled run. A body names nobody out of its params.
+  requestedBy: string;
+  requestedVia: string;
   // True while this attempt still owns its run: this process still leads,
   // the run has not timed out, and the row still carries this attempt's
   // fence. A job asks before each step it cannot take back.
@@ -2924,6 +2937,8 @@ class Scheduler {
     const ctx: RunContext = {
       realm: realmId, runId: row.runId, trigger: running.trigger,
       params: running.params || null,
+      requestedBy: String(running.requestedBy || ''),
+      requestedVia: String(running.requestedVia || ''),
       stillOwner: function (): boolean {
         return self.flightOwns(row.runId, realmId, flight) &&
                !flight.switchedOff;
@@ -3167,6 +3182,8 @@ class Scheduler {
     const request = {
       jobId: job.id, realm: running.realm, runId: running.runId,
       trigger: running.trigger, params: running.params || null,
+      requestedBy: String(running.requestedBy || ''),
+      requestedVia: String(running.requestedVia || ''),
       // The database clock's offset from this process's: a worker is a
       // thread of this process and reads the same local clock, so the offset
       // is all it needs for `ctx.nowMs()` to answer what it would here.
@@ -3532,6 +3549,8 @@ class Scheduler {
     const ctx: RunContext = {
       realm: String(r.realm), runId: runId,
       trigger: String(r.trigger || 'schedule'), params: r.params || null,
+      requestedBy: String(r.requestedBy || ''),
+      requestedVia: String(r.requestedVia || ''),
       stillOwner: function (): boolean {
         return self.delegatedOwns(runId, one);
       },
@@ -3828,6 +3847,7 @@ class Scheduler {
         return Scheduler.asJob(job, function (): Json {
           return job.run({
             realm: realmId, runId: key, trigger: 'schedule', params: null,
+            requestedBy: '', requestedVia: '',
             stillOwner: function (): boolean {
               return !!self.started;
             },
