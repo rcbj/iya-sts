@@ -284,8 +284,8 @@ function childMain() {
                   ['fmt-client', { oauthClientId: ['fmt-client'],
                                    oauthAccessTokenFormat: 'jwt' }]]
       .map(function (one) {
-        return applications.createApplication({ identifier: one[0], protocols: ['oauth2'],
-          fields: one[1] });
+        return applications.createApplication({ identifier: one[0],
+          protocols: ['oauth2'], fields: one[1] });
       });
     const formatWith = function (parseAs) {
       return applications.accessTokenFormatFor('fmt-client',

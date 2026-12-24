@@ -3124,8 +3124,8 @@
     "text": "Format ng access token"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "Kung ang bagong access token ay isang RFC 9068 JWT (jwt, ang default) o isang 256-bit na opaque na handle (opaque). Nanatili sa realm na ito ang mga claim ng isang opaque na token; nananatiling nested na JWT ang mga refresh token at JWT ang mga ID token. Pinapanatili ng token na naibigay na ang anyo kung saan ito na-mint."
+    "en": "c796970a7063485b",
+    "text": "Kung ang bagong access token ay isang RFC 9068 JWT (jwt, ang default) o isang 256-bit na opaque na handle (opaque). Nanatili sa realm na ito ang mga claim ng isang opaque na token; nananatiling nested na JWT ang mga refresh token at JWT ang mga ID token. Pinapanatili ng token na naibigay na ang anyo kung saan ito na-mint. Nauuna ritong magpasya ang oauthAccessTokenFormat ng isang application: ang sa resource server muna, saka ang sa client."
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3660,8 +3660,8 @@
     "text": "Mga opaque na access token na naaalala (bawat realm)"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "Ilan ang opaque na access token na naaalala ng realm na ito. Kapag puno na, tinatanggal ang mga expired na row at tinatanggihan ang karagdagang mint (STS-OAUTH-0979) sa halip na paalisin ang isang buhay na token. Nalalapat kapag opaque ang oauth2.accessTokenFormat."
+    "en": "9ed8f5e7da6e0500",
+    "text": "Ilan ang opaque na access token na naaalala ng realm na ito. Kapag puno na, tinatanggal ang mga expired na row at tinatanggihan ang karagdagang mint (STS-OAUTH-0979) sa halip na paalisin ang isang buhay na token. Nalalapat kapag opaque ang oauth2.accessTokenFormat o ang oauthAccessTokenFormat ng isang application."
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
