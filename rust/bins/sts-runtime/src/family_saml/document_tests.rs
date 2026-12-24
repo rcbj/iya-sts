@@ -103,7 +103,8 @@ async fn a_document_is_written_by_the_act_it_was_given_to() {
 async fn a_held_sign_in_is_answered_again_only_after_a_rollback() {
     let settings = json!({ "persistence": {
         "mode": "memory", "atomicUnits": true } });
-    let settings = Settings::new(settings, std::collections::HashMap::new());
+    let own = crate::test_environment::dials_nobody();
+    let settings = Settings::new(settings, own);
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
     let row = json!({ "id": "held-1", "expires": i64::MAX / 4 });
