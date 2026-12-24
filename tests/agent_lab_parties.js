@@ -187,6 +187,24 @@ async function refusals(t, w) {
   log.debug('Leaving refusals().');
 }
 
+// The lab's own gateway in front of a service.
+async function through(t, w) {
+  log.debug('Entering through().');
+  const token = w.realm.agent(GATEWAY);
+  const listed = await w.mcp(token, 'tools/list');
+  const done = await w.mcp(token, 'tools/call', { name: 'files-find',
+                                                  arguments: { id: '2' } });
+  t.check(listed.json.result.tools.map(function (one) {
+    return one.name;
+  }).join() === 'files-find,files-mine,files-add' &&
+    done.json.result.structuredContent.records[0].id === '2',
+  '3b. the lab\'s gateway offers a service\'s tools and calls them',
+  listed.text + done.text);
+  const landed = await w.at('/landed');
+  t.equal(landed.status, HttpStatus.OK, '3c. and a sign-in has an end');
+  log.debug('Leaving through().');
+}
+
 async function records(t, w) {
   log.debug('Entering records().');
   const good = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
@@ -363,7 +381,7 @@ async function run(t) {
   const w = await base.world();
   try {
     await setup(w);
-    for (const part of [aTask, refusals, records, model, protocol, peers,
+    for (const part of [aTask, refusals, records, through, model, protocol, peers,
       waiting, dialling, issuers]) {
       t.log.info('=== ' + part.name + ' ===');
       await part(t, w);

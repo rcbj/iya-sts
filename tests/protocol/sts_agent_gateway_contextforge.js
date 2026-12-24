@@ -127,6 +127,7 @@ async function setUp() {
     HOST: '0.0.0.0',
     SSL_CERT_FILE: '/gateway/ca.pem',
     DATABASE_URL: 'sqlite:////tmp/mcp.db',
+    GATEWAY_STATE: '/tmp',
     JWT_SECRET_KEY: secret(),
     AUTH_ENCRYPTION_SECRET: secret(),
     BASIC_AUTH_PASSWORD: secret(),

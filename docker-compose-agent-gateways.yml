@@ -80,6 +80,10 @@ services:
     volumes:
       - sts-gateway-obot:/gateway:ro
 
+  companion:
+    environment:
+      - COMPANION_AGENT_ORIGINS=http://agentgateway:3000,http://agentgateway:3001,http://agentgateway:4000,http://contextforge:4444,http://bifrost:8080,http://obot:8080
+
   tests:
     environment:
       - AGENT_GATEWAYS_DIR=/run/agent-gateways

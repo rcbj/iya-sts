@@ -39,6 +39,8 @@
 //   POST ai/v1/chat/completions, *  a2a/{peer}
 //                                       the gateway, in front of the model
 //                                       and in front of a peer
+//   GET  landed                         where a sign-in for an application
+//                                       of the lab ends
 //   POST _peers                         names the peers, once a caller knows
 //                                       where the gateways are
 //   POST _arrived                       what reached each party
@@ -240,6 +242,13 @@ class Lab {
       why = services.why || "a model provider has a key";
     }
     log.debug("Leaving Lab.read(). " + (why || "Read."));
+    // The lab's own gateway offers a service's tools beside its own.
+    services.services.forEach(function (service) {
+      service.tools.forEach(function (tool) {
+        tools.push(Object.assign({}, tool, { service: service.name,
+          remote: tool.name, name: service.name + "-" + tool.name }));
+      });
+    });
     return why ? { why: why } : { config: { mode: mode, tools: tools,
       agents: agents, discovery: String(b.discovery || "list"),
       services: services.services, model: model,
@@ -360,6 +369,8 @@ class Lab {
       out = jwks ? { status: HttpStatus.OK, body: jwks } : null;
     } else if (found[1] === "a2a" && this.peers.peers.has(name)) {
       out = await this.gateway.hand(name, rest, request);
+    } else if (path === "/landed" && request.method === "GET") {
+      out = { page: true };
     }
     log.debug("Leaving Lab.party(). " + !!out);
     return out;
@@ -464,10 +475,22 @@ class Lab {
    * @param {object} body - `{ arguments }`
    * @returns {Promise<object>} `{ status, json }`
    */
-  callTool(name, headers, body) {
+  async callTool(name, headers, body) {
     log.debug("Entering Lab.callTool().");
-    log.debug("Leaving Lab.callTool().");
-    return this.post("/tools/" + name, headers, body);
+    const tool = this.tool(name);
+    if (!tool || !tool.service) {
+      log.debug("Leaving Lab.callTool().");
+      return this.post("/tools/" + name, headers, body);
+    }
+    const r = await this.post("/services/" + tool.service + "/mcp", headers,
+      { jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: tool.remote, arguments: body.arguments } });
+    const result = r.json.result;
+    log.debug("Leaving Lab.callTool(). A service's.");
+    return { status: r.status, json: result ? Object.assign({ ok: true },
+      result.structuredContent) : { ok: false,
+      reason: String(((r.json.error || {}).data || {}).reason ||
+                     r.json.error || "refused") } };
   }
 
   /**
@@ -663,6 +686,16 @@ class AgentLab {
         out = lab.asked(under, given) ||
           await lab.answer(under, req.headers, body);
       }
+    }
+    if (out && out.page) {
+      // Where a person's browser ends after a sign-in for an application of
+      // the lab. The application is the test, which reads the address.
+      util.sendHtml(res, HttpStatus.OK, util.page("Signed in",
+        "<div class=\"card\"><h1>You are signed in</h1><p class=\"sub\">" +
+        "The application has what it needs. You can go back to it.</p>" +
+        "</div>"));
+      log.debug("Leaving AgentLab.handle(). Landed.");
+      return;
     }
     if (out && out.gone) {
       req.socket.destroy();

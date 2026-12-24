@@ -146,6 +146,7 @@ async function setUp() {
   gateways.place(NAME, 'ca.pem', await serviceTrust.serviceRoot(ROOT));
   gateways.start(NAME, {
     SSL_CERT_FILE: '/gateway/ca.pem',
+    GATEWAY_STATE: '/data',
     OBOT_SERVER_HOSTNAME: gateways.gatewayUrl(NAME),
     OBOT_SERVER_ENABLE_AUTHENTICATION: 'true',
     OBOT_BOOTSTRAP_TOKEN: w.token,

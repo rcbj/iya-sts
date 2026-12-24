@@ -131,7 +131,8 @@ function start(name, environment) {
     assert.ok(!/['\n]/.test(value), key + ' cannot be quoted');
     return key + '=\'' + value + '\'\n';
   }).join(''));
-  place(name, 'ready', '');
+  // One that already runs for another job starts again for this one.
+  place(name, 'ready', kit.stamp() + '\n');
   log.debug('Leaving start().');
 }
 

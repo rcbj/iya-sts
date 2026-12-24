@@ -96,6 +96,7 @@ async function setUp() {
     DOCS_URL: w.tools.url('docs'), CALENDAR_URL: w.tools.url('calendar') }));
   gateways.start(NAME, {
     GATEWAY_CONFIG: '/app/data/config.json',
+    GATEWAY_STATE: '/app/data',
     SSL_CERT_FILE: '/gateway/ca.pem',
     BIFROST_ENCRYPTION_KEY: secret(),
     BIFROST_ADMIN_USERNAME: 'admin',

@@ -83,10 +83,11 @@ function checkTheFile(t) {
   log.debug('Entering checkTheFile().');
   const all = services(read(FILE));
   t.equal(Object.keys(all).sort().join(','), Object.keys(GATEWAYS)
-    .concat([PREPARE, 'tests']).sort().join(','),
-  'the file has the four gateways, what prepares them, and the runner');
+    .concat([PREPARE, 'companion', 'tests']).sort().join(','),
+  'the file has the four gateways, what prepares them, the runner, and ' +
+    'the companion whose agents call them');
   Object.keys(all).forEach(function (name) {
-    if (name !== 'tests') {
+    if (name !== 'tests' && name !== 'companion') {
       t.check(all[name].indexOf('profiles: ["' + PROFILE + '"]') > 0,
               name + ' starts only with the profile', all[name]);
     }
@@ -138,7 +139,7 @@ function checkOptIn(t) {
   // with it is outside the network, and the gateway does not start.
   const all = services(read(FILE));
   Object.keys(all).filter(function (name) {
-    return name !== 'tests';
+    return name !== 'tests' && name !== 'companion';
   }).forEach(function (name) {
     const at = /ipv4_address: \$\{([A-Z_]+):-172\.30\.0\.(\d+)\}/
       .exec(all[name]) || [];
