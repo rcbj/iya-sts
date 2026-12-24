@@ -1802,3 +1802,26 @@ post-quantum JOSE algorithms was refused by every proofing method, although
 `tests/gnap_pq_key_proofs.js` holds all three signature methods for every
 algorithm, both as a `jwk` and as a `cert`, ML-DSA-65 over `mtls`, and the
 refusals.
+
+## What a proof, a location and a token are matched by
+
+* **A JWS key proof is remembered by its signature, not by its text**
+  (`common/crypto.js`'s `jwsSignatureName()`). The base64url can be respelled
+  and an ECDSA `s` replaced by `n - s` by anybody who saw the request, and
+  each was a new proof to a memory keyed by `parts[2]`. A composite with an
+  ECDSA half is named by what was signed, so two proofs of the same octets by
+  such a key are one.
+* **A location is under a resource server's URI at a path segment, a query or
+  a fragment** (`GnapGrants.locationUnder()`), as text and as a URL parser
+  reads it. A bare prefix put `https://rs.example.evil.test/` under
+  `https://rs.example`.
+* **`gnap_rs.ts`'s `presentation()` passes the client's own mutual TLS model**
+  (#107), as the grant endpoint and token management do. Without it a client
+  held to `pki` in a pinning realm was held to it everywhere but where its
+  token is used. Token management falls back to the token record's
+  `instanceId` where the grant has gone.
+* **A biscuit whose `not_before` is no date is refused** (STS-GNAP-0323) and
+  never read as one with no start. Only this service writes the authority
+  block, so this is the reader failing closed.
+
+`tests/gnap_proof_matching.js` holds them.

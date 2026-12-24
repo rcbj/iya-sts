@@ -53,6 +53,17 @@ class SsfProperties {
   static readonly STREAM_TOUCH_MS = 2000;
   // ssf/ssf_transmitters.ts
   static readonly POLL_MARK_RECHECK_MS = 250;
+  // ssf/ssf_transmitters.ts: how long one copy of a partner's SET is waited
+  // for before another is acted on, its process having gone
+  static readonly PARTNER_SET_HANDLING_MS = 120 * 1000;
+  // ssf/ssf_transmitters.ts: how long a SET acted on is remembered, the
+  // longest a cluster claim lives
+  static readonly PARTNER_SET_KEEP_MS = 30 * 24 * 3600 * 1000;
+  // ssf/ssf_transmitters.ts: the oldest SET acted on, and how far ahead of
+  // this clock its iat may be. Together no longer than PARTNER_SET_KEEP_MS,
+  // so a SET is never acted on once it could have been forgotten.
+  static readonly PARTNER_SET_MAX_AGE_S = 29 * 24 * 3600;
+  static readonly PARTNER_SET_MAX_AHEAD_S = 24 * 3600;
   // ssf/ssf_transmitters.ts: how long a forgotten relationship's stream
   // marker is kept, far longer than a node can be behind (#1590)
   static readonly STREAM_MARKER_KEEP_MS = 24 * 3600 * 1000;

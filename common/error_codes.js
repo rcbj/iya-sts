@@ -22958,6 +22958,26 @@ const CODES = [
       'and nothing else: the event is a hint, the task\'s status endpoint ' +
       'is the record the PEP enforces from.',
     spec: 'none (a log line)' },
+  { code: 'STS-SSF-0170',
+    summary: 'A verified Security Event Token from a federation partner was ' +
+      'not acted on yet: another copy of it is being acted on, or the ' +
+      'cluster\'s claim store could not be asked whether it was acted on ' +
+      'before. The partner is asked to send it again. Also logged when a ' +
+      'SET was acted on and the store could not remember it.',
+    spec: 'HTTP 503 with Retry-After; a poll neither acknowledges nor ' +
+      'refuses it' },
+  { code: 'STS-SSF-0171',
+    summary: 'A verified Security Event Token from a federation partner was ' +
+      'issued longer ago than this service remembers the ones it acted on, ' +
+      'so it cannot be told from a replay. It is acknowledged and recorded, ' +
+      'and nothing acts on it.',
+    spec: 'none (logged); HTTP 202, or acknowledged on the next poll' },
+  { code: 'STS-SSF-0172',
+    summary: 'An event was not sent on a stream whose owning client is told ' +
+      'pairwise or ephemeral subjects, because the subject for that client ' +
+      'could not be worked out (usually a pairwise client with no sector, ' +
+      'OpenID Connect Core 8.1). It is not sent with the public subject.',
+    spec: 'none (recorded); the event is not delivered to that stream' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
