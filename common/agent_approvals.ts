@@ -638,6 +638,7 @@ class AgentApprovals {
   }
 
   // One audit row about a request: what it was, and never a credential.
+  // An audit row keeps twelve facts and drops the rest: this has them all.
   private record(row: ApprovalRow, action: string, actor: string,
       outcome: string, summary: string, code?: string): void {
     const { log } = this.deps;
@@ -647,16 +648,15 @@ class AgentApprovals {
       target: row.agentId, outcome: outcome, summary: summary,
       detail: { approvalId: row.id, relationshipId: row.relationshipId,
                 sessionId: row.sessionId, transactionHash: row.hash,
-                actingAgent: row.agents[0] || '',
                 agents: row.agents.join(', '),
                 transactionId: row.transaction.transaction_id,
                 operation: row.transaction.actions[0],
                 resource: row.transaction.identifier,
                 standingId: row.standingId,
                 asked: row.asked.join(', '), answeredBy: row.answeredBy,
-                ...(row.transaction.payee ? { payee: row.transaction.payee,
-                  amount: row.transaction.amount,
-                  currency: row.transaction.currency } : {}) }
+                payment: row.transaction.payee ? row.transaction.amount + ' ' +
+                  row.transaction.currency + ' to ' + row.transaction.payee
+                  : '' }
     }, code ? { errorCode: code } : {}));
     require('./agent_correlation').append(row.sessionId, 'approval', row.id);
     log.debug("Leaving AgentApprovals.record().");

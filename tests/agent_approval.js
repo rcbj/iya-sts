@@ -32,6 +32,7 @@ delete process.env.CONFIG_FILE;
 const approvals = require('../common/agent_approvals');
 const signals = require('../ssf/agent_signals');
 const errorCodes = require('../common/error_codes');
+const { MAX_DETAIL_KEYS } = require('../common/properties');
 const claims = require('../cluster/cluster_claims');
 const mailTemplates = require('../common/mail_templates');
 
@@ -396,10 +397,14 @@ async function answering(t) {
     audited.length === 2, 'D. the log says who was asked and who answered',
   JSON.stringify(w.audits));
   t.check(w.audits.every(function (one) {
-    return one.target === AGENT && one.detail.actingAgent === ACTING &&
+    return one.target === AGENT &&
       one.detail.agents === ACTING + ', ' + AGENT;
   }), 'D. and which agent acts for them, not only the one that asked',
   JSON.stringify(w.audits));
+  t.check(w.audits.every(function (one) {
+    return Object.keys(one.detail).length <= MAX_DETAIL_KEYS &&
+      one.detail.payment === '125.00 EUR to Acme Ltd';
+  }), 'D. in as many facts as an audit row keeps', JSON.stringify(w.audits));
   log.debug('Leaving answering().');
 }
 
@@ -760,7 +765,7 @@ async function actions(t) {
   const detail = w.audits[0].detail;
   t.check(detail.operation === 'delete_record' &&
     detail.resource === ACTION.identifier &&
-    detail.transactionId === 'del-1' && !('payee' in detail),
+    detail.transactionId === 'del-1' && detail.payment === '',
   'K. the log says what it was', JSON.stringify(detail));
   log.debug('Leaving actions().');
 }
