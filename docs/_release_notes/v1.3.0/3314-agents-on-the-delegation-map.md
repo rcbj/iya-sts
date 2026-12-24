@@ -1,7 +1,7 @@
 ---
 title: "AI agents on the delegation map"
 kind: added
-issue: 3028
+issue: 3314
 ---
 
 The delegation pictures draw an AI agent as one, with a mark of its own, its
