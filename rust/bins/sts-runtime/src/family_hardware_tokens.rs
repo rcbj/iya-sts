@@ -577,6 +577,31 @@ impl HardwareTokenFamily {
     }
 }
 
+/// What `/admin-api/hardware-tokens/:action` answers an act it has not, with
+/// the acts it has in Node's order.
+#[tracing::instrument(level = "debug")]
+fn unknown_action(action: &str) -> Answered {
+    let known = [
+        "lost",
+        "enrol-piv",
+        "recover-key",
+        "revoke-ssh",
+        "issue-ssh",
+        "import-pskc",
+        "assign-oath",
+        "remove-oath",
+        "import-yubiotp",
+        "assign-yubiotp",
+        "remove-yubiotp",
+        "ykval-client-add",
+        "ykval-client-remove",
+    ];
+    let action: String = action.chars().take(64).collect();
+    let known = known.join(", ");
+    let why = format!("Unknown action \"{action}\". The actions are: {known}.");
+    Answered::refused(codes::STS_HWTOKEN_0012, vec![why])
+}
+
 impl Family for HardwareTokenFamily {
     fn name(&self) -> &'static str {
         NAME
@@ -644,6 +669,7 @@ impl Family for HardwareTokenFamily {
             ("removeYkvalClient", _) | (_, "ykval-client-remove") => {
                 Some(self.remove_client(asked))
             }
+            ("", action) => Some(unknown_action(action)),
             _ => None,
         }
     }

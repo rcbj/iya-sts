@@ -1955,6 +1955,7 @@ impl SignIn {
     /// `narrowStep(step)`: the alternates an application's second-factor
     /// list (#475) leaves out, taken off the step.
     fn narrow_step(&self, step: &mut Json) {
+        self.close_self_service_recovery(step);
         let allowed: Vec<String> = step
             .get("mfaAllowed")
             .and_then(Json::as_array)

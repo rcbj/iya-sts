@@ -13,6 +13,25 @@
 use super::*;
 
 impl SignIn {
+    /// `closeSelfServiceRecovery(step)`: a passkey holder whose policy leaves
+    /// recovery to an operator is offered no recovery code beside the factor.
+    /// The session one leads to is refused anyway.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn close_self_service_recovery(&self, step: &mut Json) {
+        if !truthy(step.get("backup")) {
+            return;
+        }
+        let username = text(step.get("username"));
+        if !self.credentials.holds_passkey(&username) {
+            return;
+        }
+        let ask = json!({ "username": username, "door": "recovery-code",
+                          "at": "door", "covered": true });
+        if self.webauthn.recovery_refusal(&ask).is_some() {
+            step["backup"] = json!(false);
+        }
+    }
+
     /// `enrolmentOfferedFor(allowed, step.recovery)`: a passkey that clears a
     /// recovery is a way back in and no second factor, so it is offered
     /// wherever a key may be enrolled at all.
