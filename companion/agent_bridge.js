@@ -28,7 +28,7 @@
 const util = require("./companion_util.js");
 const backends = require("./agent_backends.js");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
-const HttpStatus = { OK: 200 };
+const HttpStatus = { OK: 200, INTERNAL_SERVER_ERROR: 500 };
 
 const log = util.logger("iya-sts-companion-agent-bridge");
 
@@ -168,8 +168,9 @@ class AgentBridge {
     const result = r && r.status === HttpStatus.OK
       ? backends.AgentBackends.resultOf(r.text) : null;
     log.debug("Leaving AgentBridge.call(). " + (r ? r.status : "gone"));
-    return result ? { result: result } : { why: !r || r.status >= 500
-      ? "back-end-gone" : "back-end-refused" };
+    return result ? { result: result } : {
+      why: !r || r.status >= HttpStatus.INTERNAL_SERVER_ERROR
+        ? "back-end-gone" : "back-end-refused" };
   }
 }
 
