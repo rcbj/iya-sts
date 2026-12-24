@@ -822,13 +822,19 @@ async function main() {
         siblingHeld.delegationId === DELEGATION);
     });
 
-  const audit = await call('GET', '/admin-api/audit?session=' +
-    encodeURIComponent(firstId));
+  const audit = await agentKit.auditRows('', 'session=' +
+    encodeURIComponent(firstId), function (all) {
+    return ['opened', 'terminated'].every(function (what) {
+      return all.some(function (row) {
+        return row.action === 'agent.session.' + what;
+      });
+    });
+  }, function (path) {
+    return call('GET', path);
+  });
   check('the session id correlates the open and the terminate',
     function () {
-      assert.strictEqual(audit.status, HttpStatus.OK,
-        audit.text.slice(0, 400));
-      const events = (audit.body && audit.body.events) || [];
+      const events = audit.rows;
       const opened = events.filter(function (row) {
         return row.action === 'agent.session.opened' &&
           row.detail && row.detail.sessionId === firstId &&

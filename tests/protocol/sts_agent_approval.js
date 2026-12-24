@@ -691,13 +691,17 @@ async function endsOne(w, alice, bob) {
   });
   shows(await two.act('2', 'delete_record'), 'authorization_pending',
     '14. and the other goes on, under the same delegation');
-  const rows = await kit.call('GET', BASE + '/admin-api/audit?per=200' +
-    '&action=agent.session.terminated');
+  const itsOwn = function (all) {
+    return all.filter(function (each) {
+      return each.target === one.id;
+    });
+  };
+  const rows = await kit.auditRows(BASE, 'per=200' +
+    '&action=agent.session.terminated', function (all) {
+    return itsOwn(all).length > 0;
+  });
   job.check('14. the audit log says that she ended it', function () {
-    const mine = (rows.json.rows || rows.json.events || []).filter(
-      function (each) {
-        return each.target === one.id;
-      });
+    const mine = itsOwn(rows.rows);
     assert.strictEqual(mine.length, 1, rows.text.slice(0, 500));
     assert.strictEqual(mine[0].actor, w.username);
   });
@@ -740,20 +744,20 @@ async function signsInAgain(w, alice) {
 
 async function audited(w, agent) {
   log.debug('Entering audited().');
-  const rows = async function (action) {
-    const r = await kit.call('GET', BASE + '/admin-api/audit?per=200' +
-      '&action=' + action);
-    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-    return (r.json.rows || r.json.events || []);
+  const rows = async function (action, which) {
+    return (await kit.auditRows(BASE, 'per=200&action=' + action,
+      function (all) {
+        return all.some(which || Boolean);
+      })).rows;
   };
   const of = function (row) {
     return row.target === agent.urn &&
       row.detail && row.detail.transactionId === 'one' &&
       row.detail.operation === 'pay' && row.detail.resource === account;
   };
-  const requested = (await rows('agent.approval.requested')).filter(of);
-  const said = (await rows('agent.approval.approved')).filter(of);
-  const spent = (await rows('agent.approval.spent')).filter(of);
+  const requested = (await rows('agent.approval.requested', of)).filter(of);
+  const said = (await rows('agent.approval.approved', of)).filter(of);
+  const spent = (await rows('agent.approval.spent', of)).filter(of);
   job.check('12. one row each says who was asked, who answered, and that ' +
     'it was spent', function () {
     assert.deepStrictEqual([requested.length, said.length, spent.length],

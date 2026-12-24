@@ -19,6 +19,10 @@
 // 3. A credential revoked among activations: revoked.
 // 4. A suspend beside a restriction: suspended, and where the restriction
 //    was accepted, resumed to restricted.
+// 5. One credential reference for six agents, asked for at the nodes
+//    `STS_TEST_NODE_URLS` names in turn: one agent has it and the others are
+//    told. Revoked, it is another's at once. In another realm it is another
+//    reference, bound there at the same moment.
 //
 // Only what holds in any order is asserted, so the job is right on one
 // process too. `tests/agent_register_races.js` arranges the order itself.
@@ -38,15 +42,24 @@ const BASE = chain.serviceBase();
 const STAMP = kit.stamp();
 const REALM = 'agr' + STAMP;
 const SITE = BASE + '/realm/' + REALM;
+const SECOND = REALM + '2';
 const OWNER = 'agr-o-' + STAMP;
 const FUTURE = '2099-01-01T00:00:00Z';
 const ROUNDS = 6;
+const AGENTS = 6;
+const SITES = String(process.env.STS_TEST_NODE_URLS || BASE).split(',')
+  .map(function (one) {
+    return one.trim().replace(/\/+$/, '');
+  }).filter(Boolean).map((one) => one + '/realm/' + REALM);
 const job = kit.counter(log);
+// The agent of the other realm.
+let away = '';
 
-function act(action, body) {
+function act(action, body, site) {
   log.debug('Entering act(). ' + action);
   log.debug('Leaving act().');
-  return kit.call('POST', SITE + '/admin-api/agents/' + action, body);
+  return kit.call('POST', (site || SITE) + '/admin-api/agents/' + action,
+                  body);
 }
 
 function accepted(r) {
@@ -209,20 +222,84 @@ async function tightened(round) {
   log.debug('Leaving tightened().');
 }
 
+async function oneReference(round) {
+  log.debug('Entering oneReference(). ' + round);
+  const shared = workload('shared-' + round);
+  const agents = [];
+  for (let i = 0; i < AGENTS; i += 1) {
+    agents.push(await active('shared-' + round + '-' + i));
+  }
+  const bind = (one, i) => act('issueCredential',
+    Object.assign({ id: one.id }, shared), SITES[i % SITES.length]);
+  const elsewhere = kit.call('POST', BASE + '/realm/' + SECOND +
+    '/admin-api/agents/issueCredential',
+    Object.assign({ id: away }, shared));
+  const answers = await Promise.all(agents.map(bind));
+  const there = await elsewhere;
+  const holding = async function () {
+    const out = [];
+    for (const one of agents) {
+      const found = (await agentOf(one.id)).credentials.filter((cred) =>
+        cred.ref === shared.ref && cred.status !== 'revoked');
+      if (found.length) {
+        out.push({ id: one.id, credential: found[0].id });
+      }
+    }
+    return out;
+  };
+  const held = await holding();
+  const shown = answers.map((r) => r.status + ' ' + r.text.slice(0, 200))
+    .join(' | ');
+  job.check('5. round ' + round + ': one reference is one agent\'s, and the ' +
+    'others are told', function () {
+    assert.strictEqual(answers.filter(accepted).length, 1, shown);
+    assert.ok(answers.every((r) => accepted(r) ||
+      ([HttpStatus.BAD_REQUEST, HttpStatus.SERVICE_UNAVAILABLE]
+        .includes(r.status) && !!(r.json.errors || [])[0] &&
+       r.text.indexOf('STS-') < 0)), shown);
+    assert.deepStrictEqual(held.map((one) => one.id),
+      [agents[answers.findIndex(accepted)].id], shown);
+  });
+  job.check('5. round ' + round + ': and it is free in another realm',
+    function () {
+      assert.ok(accepted(there), there.status + ' ' +
+                there.text.slice(0, 300));
+    });
+  await kit.admin(SITE, '/agents/revokeCredential', held[0]);
+  const next = agents.findIndex((one) => one.id !== held[0].id);
+  const again = await bind(agents[next], next + 1);
+  job.check('5. round ' + round + ': revoked, it is another\'s at once',
+    function () {
+      assert.ok(accepted(again), again.status + ' ' +
+                again.text.slice(0, 300));
+    });
+  log.debug('Leaving oneReference().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await kit.admin(BASE, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent races (#3028)',
     overrides: { 'mail.transport': 'off' } });
   await registry.ensurePerson(SITE, OWNER, 'Race-' + STAMP + '-9a!B');
+  await kit.admin(BASE, '/realms/create', { id: SECOND,
+    domain: SECOND + '.example.net', name: 'agent races, the other (#3028)',
+    overrides: { 'mail.transport': 'off' } });
+  const other = BASE + '/realm/' + SECOND;
+  await registry.ensurePerson(other, OWNER, 'Race-' + STAMP + '-9a!B');
+  away = (await kit.admin(other, '/agents/create', { owner: OWNER,
+    sponsor: OWNER, purpose: 'the other realm\'s' })).agent.id;
+  await kit.admin(other, '/agents/activate', { id: away });
   for (let round = 0; round < ROUNDS; round += 1) {
     await everything(round);
     await revoked(round);
     await tightened(round);
+    await oneReference(round);
   }
-  assert.strictEqual(job.checks, ROUNDS * 5);
+  assert.strictEqual(job.checks, ROUNDS * 8);
   // Kept when a check failed, to be looked at.
   await kit.admin(BASE, '/realms/remove', { id: REALM });
+  await kit.admin(BASE, '/realms/remove', { id: SECOND });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');
 }

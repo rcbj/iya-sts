@@ -2733,7 +2733,8 @@ class GnapGrants {
         projected.ok ? 'STS-AGENT-0106' : projected.code,
         projected.ok ? 'The intersection of the request and the ' +
           'relationship is empty.' : projected.why,
-        'request_denied', HttpStatus.FORBIDDEN) };
+        'request_denied', HttpStatus.FORBIDDEN),
+        relationshipId: projected.relationshipId || projected.refusedOn };
     }
     const stashed: Record<string, string> = {};
     this.copyAgentClaims(projected, stashed);
@@ -2774,7 +2775,8 @@ class GnapGrants {
           'STS-AGENT-0105'),
         String((granted && granted.errors && granted.errors[0]) ||
           'the agent of this client could not be read'),
-        'request_denied', HttpStatus.FORBIDDEN) };
+        'request_denied', HttpStatus.FORBIDDEN),
+        relationshipId: granted && granted.relationshipId };
     }
     grant.agentClaims = { sts_agent: caller.agentId };
     if (!granted.relationshipId) {
@@ -2789,7 +2791,8 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.agentItself(). Nothing left.");
       return { refused: this.refusal(held.ok === true ? 'STS-AGENT-0106'
         : 'STS-AGENT-0105', 'The intersection of the request and the ' +
-        'relationship is empty.', 'request_denied', HttpStatus.FORBIDDEN) };
+        'relationship is empty.', 'request_denied', HttpStatus.FORBIDDEN),
+        relationshipId: granted.relationshipId };
     }
     this.copyAgentClaims(granted, grant.agentClaims);
     grant.actorChain = require('../oauth-oidc/agent_act_chain')
@@ -2928,18 +2931,27 @@ class GnapGrants {
     return Object.assign(refused, { extra: extra });
   }
 
+  // Tells the standing approvals of a delegation that a request on it was
+  // refused. No delegation is none to tell.
+  private async tellStanding(relationshipId, refused): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.tellStanding().");
+    if (relationshipId) {
+      await require('../common/agent_standing').noteError(
+        String(relationshipId), String(refused.errorCode || ''));
+    }
+    log.debug("Leaving GnapGrants.tellStanding().");
+  }
+
   // An agent's refusal at a release. Its standing approvals are told, which
   // end on the first error of a kind they have not met. One that only waits
   // (a hold) leaves a grant of approved transactions as it was; every other
   // ends the grant.
-  private async refuseAgent(req, grant, refused) {
+  private async refuseAgent(req, grant, refused, relationshipId?) {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.refuseAgent(). " + refused.errorCode);
     const claims = grant.agentClaims || {};
-    if (claims.relationshipId) {
-      await require('../common/agent_standing').noteError(
-        claims.relationshipId, String(refused.errorCode || ''));
-    }
+    await this.tellStanding(claims.relationshipId || relationshipId, refused);
     // The policies give a delegation that is over before a hold, so a hold
     // as their reason too is one on a delegation that stands. A session that
     // ended behind it ends the grant at the first request after the hold.
@@ -3033,7 +3045,8 @@ class GnapGrants {
     }
     const agentScopes = this.projectPerson(grant);
     if (agentScopes && agentScopes.refused) {
-      const answer = await this.refuseAgent(req, grant, agentScopes.refused);
+      const answer = await this.refuseAgent(req, grant, agentScopes.refused,
+                                            agentScopes.relationshipId);
       log.debug("Leaving GnapGrants.released(). No delegation.");
       return { refused: answer };
     }
@@ -3064,6 +3077,9 @@ class GnapGrants {
     }
     const settled = await this.settleTransaction(req, grant, approval,
                                                  requests);
+    if (settled.refused && approval) {
+      await this.tellStanding(approval.relationship.id, settled.refused);
+    }
     if (settled.refused || settled.parked) {
       log.debug("Leaving GnapGrants.release(). No approval to spend.");
       return settled.parked || { refused: settled.refused };
@@ -3367,10 +3383,12 @@ class GnapGrants {
         grant.state = STATE.FINALIZED;
         store.saveGrant(grant, 'refused: ' + projected.why);
         require('../common/agent_metrics').answered(false, true);
+        const refused = this.refusal(projected.code, projected.why,
+          'request_denied', HttpStatus.FORBIDDEN);
+        await this.tellStanding(projected.refusedOn, refused);
         log.debug("Leaving GnapGrants.deriveToken(). The agent " +
                   "projection refused it.");
-        return this.refusal(projected.code, projected.why,
-          'request_denied', HttpStatus.FORBIDDEN);
+        return refused;
       }
       issuedTokens = this.rightsOnly(derivedJudged.tokens,
         projected.kept);
@@ -3378,11 +3396,13 @@ class GnapGrants {
         grant.state = STATE.FINALIZED;
         store.saveGrant(grant, 'refused: the intersection is empty');
         require('../common/agent_metrics').answered(false, true);
-        log.debug("Leaving GnapGrants.deriveToken(). Nothing in the " +
-                  "intersection.");
-        return this.refusal('STS-AGENT-0106',
+        const refused = this.refusal('STS-AGENT-0106',
           'The intersection of the request and the relationship ' +
           'is empty.', 'request_denied', HttpStatus.FORBIDDEN);
+        await this.tellStanding(projected.relationshipId, refused);
+        log.debug("Leaving GnapGrants.deriveToken(). Nothing in the " +
+                  "intersection.");
+        return refused;
       }
       // Present strings only, and only after the intersection is
       // non-empty. The grant response, the continuation and the
@@ -3609,6 +3629,10 @@ class GnapGrants {
     const answer: Record<string, any> = {
       applies: applies, ok: ok, code: code, why: why, kept: kept
     };
+    // Which delegation refused, for its standing approvals to be told.
+    if (applies && !ok && relationship) {
+      answer.refusedOn = String(relationship.id);
+    }
     // The approval comes last, in `settleTransaction()`: what it is of.
     if (applies && ok && relationship && (projected.asks === true ||
         require('../common/agent_approvals').requiresApproval(

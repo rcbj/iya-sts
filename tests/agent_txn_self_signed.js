@@ -18,6 +18,7 @@
 //      this host, covers this one action
 //   C  a run is taken once, however often the token is asked for
 //   D  it never puts a question to the person
+//   E  a run that is refused is told to the standing approval it is under
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -47,6 +48,7 @@ function world() {
   const w = { agent: AGENT, host: 'host-1', covers: true,
     denies: '', asked: [], opened: 0,
     session: true, revokedKey: false, settled: 0, known: null, asks: 0,
+    told: [],
     row: { agentId: AGENT, operation: 'delete',
       resource: ACTION.identifier, relationshipId: 'rel-1',
       scopes: ['read'], audiences: ['https://tool.example'] } };
@@ -98,6 +100,10 @@ function world() {
       },
       get: function () {
         return w.row;
+      },
+      noteError: function (relationshipId, code) {
+        w.told.push(relationshipId + ' ' + code);
+        return Promise.resolve(1);
       },
       covering: function () {
         return Promise.resolve(w.covers ? 'standing-1' : '');
@@ -254,11 +260,29 @@ async function once(t) {
   log.debug('Leaving once().');
 }
 
+async function told(t) {
+  log.debug('Entering told().');
+  for (const action of ['open-session', 'issue']) {
+    const w = Object.assign(world(), { denies: action });
+    await ask(w, signed());
+    t.equal(w.told.join(), 'rel-1 STS-AGENT-0122',
+      'E. a run denied ' + action + ' is told, by its code');
+  }
+  const w = world();
+  await ask(w, signed());
+  await ask(w, signed({ sub: OTHER }));
+  await ask(Object.assign(w, { covers: false, known: null }), signed());
+  t.equal(w.told.length, 0, 'E. one that is taken, one that names somebody ' +
+    'else and one that is not covered are not');
+  log.debug('Leaving told().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   await whose(t);
   await whom(t);
   await once(t);
+  await told(t);
   log.debug('Leaving run().');
 }
 

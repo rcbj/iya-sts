@@ -27527,6 +27527,18 @@ const CODES = [
     summary: 'How many tokens recording an OAuth client for an agent would ' +
       'revoke could not be read. Nothing was changed (#3028).',
     spec: 'HTTP 503' },
+  // One credential reference bound by two processes at once: 0850 to 0869.
+  { code: 'STS-AGENT-0850',
+    summary: 'A credential reference was not bound to an agent because ' +
+      'another request was binding the same reference at that moment. ' +
+      'Nothing was changed, and a second try is told what came of it ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0851',
+    summary: 'A credential reference was not bound to an agent because the ' +
+      'store every process shares could not say whether it is bound ' +
+      'already. Nothing was changed (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

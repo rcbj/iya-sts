@@ -696,16 +696,22 @@ async function inThePortal() {
   const alone = await change(world.portal, { owners: [ALICE] });
   const none = await change(world.portal, { owners: [] });
   const last = await hostOf(id);
-  const trail = await kit.call('GET', API + '/audit?per=500&q=' +
-    encodeURIComponent(id));
+  const changedBy = function (all) {
+    return all.filter(function (row) {
+      return row.action === 'agent.host.updated';
+    }).map(function (row) {
+      return row.actor;
+    });
+  };
+  const trail = await kit.auditRows(BASE, 'per=500&q=' +
+    encodeURIComponent(id), function (all) {
+    return [ALICE, CARA].every(function (who) {
+      return changedBy(all).indexOf(who) >= 0;
+    });
+  });
   job.check('10. each change is in the audit log, under who made it',
     function () {
-      const by = (trail.json.rows || trail.json.events || [])
-        .filter(function (row) {
-          return row.action === 'agent.host.updated';
-        }).map(function (row) {
-          return row.actor;
-        });
+      const by = changedBy(trail.rows);
       assert.ok(by.indexOf(ALICE) >= 0 && by.indexOf(CARA) >= 0 &&
         by.indexOf(BOB) < 0, JSON.stringify(by));
     });

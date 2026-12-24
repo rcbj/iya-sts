@@ -3295,9 +3295,10 @@ async function theNudgeCarriesNothing() {
 // word and the edge decides it. From the first agent on, every form that may
 // name one is the service's to decide: refused (403, with no decision) while
 // the service does not admit this PEP, and answered by the service once it
-// does. A person is decided at the edge throughout. The same holds at
-// /protected and, with an application behind it, at the reverse proxy, where
-// the application's own hit count says what was forwarded.
+// does. That answer is compared with the service's own to the same caller,
+// obligations included. A person is decided at the edge throughout. The same
+// holds at /protected and, with an application behind it, at the reverse
+// proxy, where the application's own hit count says what was forwarded.
 //
 // Before the outage (9), because the service has to answer.
 // ===========================================================================
@@ -3428,6 +3429,113 @@ async function anAgentIsNeverForwardedByTheEdge(realm, agent, secret) {
   log.debug("Leaving anAgentIsNeverForwardedByTheEdge().");
 }
 
+// The same caller asks the service itself, with the certificate it shows the
+// container.
+function askTheService(caller, body) {
+  log.debug("Entering askTheService().");
+  const target = new URL(realmUrl("/access/v1/evaluation"));
+  const sent = JSON.stringify(body);
+  log.debug("Leaving askTheService().");
+  return new Promise(function (resolve, reject) {
+    const request = https.request({ host: target.hostname,
+      port: target.port || 443, path: target.pathname, method: "POST",
+      agent: false, ca: serviceTrust.trustedCa(), cert: caller.certPem,
+      key: caller.keyPem, headers: { "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(sent) }
+    }, function (response) {
+      let text = "";
+      response.on("data", function (chunk) {
+        text += chunk.toString("utf8");
+      });
+      response.on("end", function () {
+        let answer = null;
+        try {
+          answer = JSON.parse(text);
+        } catch (e) {
+          // Not JSON; `text` says what it was.
+          log.debug("Caught in askTheService(): " + ((e && e.message) || e));
+        }
+        resolve({ status: response.statusCode, body: answer, text: text });
+      });
+    });
+    request.on("error", reject);
+    request.end(sent);
+  });
+}
+
+// THE CONTAINER'S ANSWER IS THE SERVICE'S, WHOLE: the decision and all of its
+// context, but for the id each decision has of its own. One question is
+// permitted, one is not delegated, and one a person could approve, whose
+// `false` carries the obligation to have them asked.
+async function theEdgeSaysWhatTheServiceSays(realm, owner, caller, ask) {
+  log.debug("Entering theEdgeSaysWhatTheServiceSays().");
+  const client = "pep-agent-asks";
+  await createApplication(client, ["oauth2"], { oauthClientId: [client],
+    oauthConfidential: "TRUE",
+    oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
+    oauthTokenEndpointAuthMethod: "client_secret_post",
+    oauthAllowedScope: ["openid"] },
+    "registered the client of an agent that has to ask");
+  const agent = await agentKit.agent(realm, owner, client, "asks first");
+  await agentKit.host(realm, owner, client);
+  const terms = { scopes: ["openid"], audiences: [EDGE_API],
+    resources: [EDGE_API], operations: ["read"] };
+  const free = await agentKit.delegate(realm, owner, agent.urn, owner,
+    Object.assign({ approval: "none" }, terms));
+  const asks = await agentKit.delegate(realm, owner, agent.urn, owner,
+    Object.assign({ approval: "ciba" }, terms));
+  const sessions = {};
+  for (const one of [free, asks]) {
+    sessions[one.id] = (await agentKit.openSession(realm, agent.urn, one.id,
+                                                   EDGE_API)).id;
+  }
+  const question = function (delegation, operation, more) {
+    return { subject: { type: "agent", id: agent.urn },
+      action: { name: operation }, resource: { type: "api", id: EDGE_API },
+      context: Object.assign({ application: EDGE_APP, sts_agent: {
+        delegation: delegation, session: sessions[delegation] } }, more) };
+  };
+  const can = { supported_obligations: ["custom"] };
+  const cases = [
+    ["what is delegated", question(free.id, "read"), true, 0],
+    ["what is not", question(free.id, "write", can), false, 0],
+    ["what a person can approve", question(asks.id, "read", can), false, 1],
+    ["that, by a caller that can ask nobody", question(asks.id, "read"),
+     false, 0]];
+  const plain = function (r) {
+    const context = Object.assign({}, r.body && r.body.context);
+    context.sts_agent = Object.assign({}, context.sts_agent);
+    const id = context.sts_agent.decision_id;
+    delete context.sts_agent.decision_id;
+    return { status: r.status, decision: r.body && r.body.decision,
+             context: context, id: id };
+  };
+  for (const one of cases) {
+    const both = await Promise.all([ask("evaluation", one[1]),
+                                    askTheService(caller, one[1])]);
+    const [edge, service] = both.map(plain);
+    check("the edge says of " + one[0] + " exactly what the service says",
+          function () {
+      const shown = both.map((r) => r.status + " " + r.text).join(" | ")
+        .slice(0, 1500);
+      assert.ok(edge.id && service.id && edge.id !== service.id, shown);
+      delete edge.id;
+      delete service.id;
+      assert.deepStrictEqual(edge, service, shown);
+      assert.strictEqual(service.status, HttpStatus.OK, shown);
+      assert.strictEqual(service.decision, one[2], shown);
+      const obligations = service.context.obligations || [];
+      assert.strictEqual(obligations.length, one[3], shown);
+      obligations.forEach(function (each) {
+        assert.ok(each.type === "custom" &&
+          each.properties.approval === "ciba" && each.properties.approver,
+          shown);
+      });
+    });
+  }
+  log.debug("Leaving theEdgeSaysWhatTheServiceSays().");
+}
+
 async function anAgentIsNeverDecidedAtTheEdge() {
   log.debug("Entering anAgentIsNeverDecidedAtTheEdge().");
   log.info("=== An AI agent, asked about at the container's AuthZEN edge ===");
@@ -3505,6 +3613,8 @@ async function anAgentIsNeverDecidedAtTheEdge() {
     appAllowedToDelegateTo: [EDGE_APP],
     oauthGrantType: ["client_credentials", TOKEN_EXCHANGE] },
     "registered an agent's client");
+  // An operation the realm has not classed needs a person's approval.
+  await agentKit.classify(realm);
   const agent = await agentKit.agent(realm, owner, client, "the edge PDP");
   await agentKit.host(realm, owner, client);
   const delegation = await agentKit.delegate(realm, owner, agent.urn, owner,
@@ -3620,6 +3730,8 @@ async function anAgentIsNeverDecidedAtTheEdge() {
   check("a search is not answered at the edge at all", function () {
     assert.strictEqual(search.status, HttpStatus.FORBIDDEN, said(search));
   });
+
+  await theEdgeSaysWhatTheServiceSays(realm, owner, caller, ask);
 
   if (pep.proxyUrl && pep.upstreamUrl) {
     await anAgentIsNeverForwardedByTheEdge(realm, agent, secret);

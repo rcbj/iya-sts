@@ -256,11 +256,13 @@ async function acts(who, w) {
   check('3. a suspended delegation may be resumed or revoked', function () {
     assert.deepStrictEqual(now, ['resume', 'revoke']);
   });
-  const trail = await kit.call('GET', w.realm + '/admin-api/audit?action=' +
-    'delegation.suspend&q=' + encodeURIComponent(w.root));
+  const saysWhy = function (all, text) {
+    return text.indexOf(JSON.stringify(WHY).slice(1, -1)) >= 0;
+  };
+  const trail = await kit.auditRows(w.realm, 'action=delegation.suspend&q=' +
+    encodeURIComponent(w.root), saysWhy);
   check('3. the reason is on the audit row', function () {
-    assert.ok(trail.text.indexOf(JSON.stringify(WHY).slice(1, -1)) >= 0,
-              trail.text.slice(0, 600));
+    assert.ok(saysWhy(trail.rows, trail.text), trail.text.slice(0, 600));
   });
   for (const wrong of ['x'.repeat(1025), 'one\ntwo', { a: 1 }]) {
     const r = await kit.call('POST', w.realm + API + '/revoke',

@@ -9210,14 +9210,30 @@ class OAuth2Server {
    *   `delegation`, the one it names, and `mayMint`
    * @returns a promise of `{ refused: false, options }`, to be merged over
    *   what the grant issues with, or of `{ refused: true, code, error,
-   *   sentence }`
+   *   sentence }`. A refusal on a delegation is told to its standing
+   *   approvals, as an exchange's is
    */
   private async agentItselfGrant(input: Json): Promise<Json> {
-    const { log, errorCodes } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering OAuth2Server.agentItselfGrant().");
+    const asked: Json = {};
+    const out = await this.decideAgentItself(input, asked);
+    if (out.refused === true && asked.relationshipId) {
+      await require('../common/agent_standing').noteError(
+        asked.relationshipId, String(out.code || ''));
+    }
+    log.debug("Leaving OAuth2Server.agentItselfGrant().");
+    return out;
+  }
+
+  // `agentItselfGrant()`'s decision. `asked` is given the delegation it was
+  // made on, which a refusal does not carry.
+  private async decideAgentItself(input: Json, asked: Json): Promise<Json> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.decideAgentItself().");
     const owner = this.exchangeClientAgent(input.clientId);
     if (owner.ok === true && !owner.agentId) {
-      log.debug("Leaving OAuth2Server.agentItselfGrant(). No agent.");
+      log.debug("Leaving OAuth2Server.decideAgentItself(). No agent.");
       return this.withoutTransaction({ refused: false, options: {} },
                                      input.details);
     }
@@ -9230,8 +9246,9 @@ class OAuth2Server {
         named: input.delegation, sessionId: input.agentSession,
         settles: true, transaction: this.exchangeTransaction(input),
         scopes: String(input.scope || '').split(/\s+/).filter(Boolean) });
+    asked.relationshipId = String((granted && granted.relationshipId) || '');
     if (!granted || granted.ok !== true) {
-      log.debug("Leaving OAuth2Server.agentItselfGrant(). Refused.");
+      log.debug("Leaving OAuth2Server.decideAgentItself(). Refused.");
       return { refused: true, error: 'invalid_grant',
         code: String((granted && errorCodes.codeOf(granted)) ||
           'STS-AGENT-0398'),
@@ -9246,7 +9263,7 @@ class OAuth2Server {
       if (options.audience === undefined) {
         delete options.audience;
       }
-      log.debug("Leaving OAuth2Server.agentItselfGrant(). For itself.");
+      log.debug("Leaving OAuth2Server.decideAgentItself(). For itself.");
       return this.withoutTransaction({ refused: false, options: options },
                                      details);
     }
@@ -9261,7 +9278,7 @@ class OAuth2Server {
       options.operations = done.operations.length ? done.operations
         : undefined;
     }
-    log.debug("Leaving OAuth2Server.agentItselfGrant(). On a delegation.");
+    log.debug("Leaving OAuth2Server.decideAgentItself(). On a delegation.");
     return done.refused === true ? done
       : { refused: false, options: options };
   }
@@ -9679,6 +9696,14 @@ class OAuth2Server {
         String(input.clientId || ''))
     });
     if (stopped) {
+      // It is thrown past the caller that tells the others. A fault with no
+      // code is this service's own, and no error of the agent's.
+      const { errorCodes } = this.deps;
+      await require('../common/agent_standing').noteError(
+        String(relationship.id), String(
+          (stopped.refusal && stopped.refusal.errorCode) ||
+          errorCodes.codeOf(stopped) || errorCodes.codeOf(stopped.issuance) ||
+          (stopped.name === 'IssuanceRefused' ? 'STS-OAUTH-0191' : '')));
       log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). The " +
                 "token would be refused.");
       throw stopped;
