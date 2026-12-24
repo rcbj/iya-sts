@@ -847,6 +847,40 @@ function childMain() {
          '(Infinity on the server, where node\'s 0 refuses everything)',
          String(main.maxConnections));
     config.setOverride('listenerMain.maxConnections', '-1');
+    // HOW LARGE A REQUEST'S HEADERS MAY BE (#3235).
+    const sized = function (port, bytes) {
+      return new Promise(function (resolve, reject) {
+        const req = https.request({ host: '127.0.0.1', port: port, path: '/',
+          ca: [own.cert], servername: 'localhost', agent: false,
+          rejectUnauthorized: false,
+          headers: { authorization: 'x'.repeat(bytes) } }, function (res) {
+          res.resume();
+          resolve(res.statusCode);
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    };
+    let small = await sized(mainPort, 18200);
+    note(main.maxHeaderSize === 65536 && dbg.maxHeaderSize === 65536 &&
+         small !== 431, 'M11. default: 64 KiB on both listeners, so the ' +
+         '18 KB of an ML-DSA-87 token and proof is not a 431',
+         main.maxHeaderSize + ' ' + small);
+    w = config.setOverride('listenerMain.maxHeaderBytes', '8192');
+    await settle();
+    small = await sized(mainPort, 9000);
+    const unmoved = await sized(dbgPort, 9000);
+    note(w.ok && small === 431 && unmoved !== 431, 'M12. ' +
+         'listenerMain.maxHeaderBytes 8192: the main port answers 9 KB of ' +
+         'headers 431 at once and the debugger does not', small + ' / ' +
+         unmoved);
+    config.setOverride('listenerMain.maxHeaderBytes', '-1');
+    note(!config.setOverride('http.maxHeaderBytes', '0').ok &&
+         !config.setOverride('http.maxHeaderBytes', '65537').ok,
+         'M13. 0 and anything over 65536 are refused');
+    await settle();
+    note(main.maxHeaderSize === 65536, 'M14. -1: 64 KiB again',
+         String(main.maxHeaderSize));
     // F left the realm's listener requiring a certificate.
     w = define({ keepAliveTimeoutS: 20 });
     tlsServer.registerHttpListener(realmServer, 'custom', 'lt');

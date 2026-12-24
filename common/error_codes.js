@@ -787,8 +787,8 @@ const CODES = [
     spec: 'the caller\'s own refusal for a failed request' },
   { code: 'STS-HTTP-0036',
     summary: 'An outbound request was not sent: its header fields come to ' +
-      'more than 16 KiB, Node.js\'s own default bound on a request\'s ' +
-      'headers. It was destroyed before it was sent, and the caller\'s own ' +
+      'more than 64 KiB, what this service\'s own listeners accept at ' +
+      'most. It was destroyed before it was sent, and the caller\'s own ' +
       'failure path ran (#2247, ASVS 5.0.0 4.2.5).',
     spec: 'the caller\'s own refusal for a failed request' },
   { code: 'STS-HTTP-0037',

@@ -5854,7 +5854,8 @@ const httpListeners = [];
  * @param kind - `main`, `debugger`, `revocation` or `custom`
  * @param realmId - for `custom`, the listener's id
  * @returns `{ keepAliveTimeoutS, headersTimeoutS, maxRequestsPerSocket,
- *   maxConnections, http2, http2MaxConcurrentStreams }`, the header timeout
+ *   maxConnections, maxHeaderBytes, http2, http2MaxConcurrentStreams }`, the
+ *   header timeout
  *   resolved
  */
 function httpPolicyFor(kind, realmId) {
@@ -5891,6 +5892,10 @@ function httpPolicyFor(kind, realmId) {
                                            'http.maxRequestsPerSocket') || 0),
     maxConnections: Math.max(0, pick('maxConnections',
                                      'http.maxConnections') || 0),
+    // Never 0: node reads that as its own 16 KiB. The row's `min` is 8192,
+    // and a custom listener's definition is held to the same range here.
+    maxHeaderBytes: Math.min(65536, Math.max(8192,
+      pick('maxHeaderBytes', 'http.maxHeaderBytes') || 65536)),
     http2: http2,
     http2MaxConcurrentStreams: streams
   };
@@ -5923,6 +5928,9 @@ function applyHttpPolicy(entry) {
   // at a maxConnections of 0.
   entry.server.maxConnections = p.maxConnections > 0 ? p.maxConnections
                                                      : Infinity;
+  // Read by node at each new HTTP/1.1 connection, on the http2 secure server
+  // as well (#3235). An HTTP/2 request is held to nghttp2's own 64 KiB.
+  entry.server.maxHeaderSize = p.maxHeaderBytes;
   // HTTP/2 OFFERED OR NOT (#407). Only node's http2 secure server — built
   // with `allowHTTP1` for every TLS HTTP listener — speaks both, and it reads
   // `ALPNProtocols` at each new connection, so the offer changes here, in

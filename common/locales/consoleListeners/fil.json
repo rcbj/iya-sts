@@ -70,6 +70,7 @@
   "rowRequestsPer": "Mga request bawat koneksyon",
   "noLimit": "walang limitasyon",
   "rowMaxConnections": "Pinakamaraming bukas na koneksyon",
+  "rowMaxHeaders": "Mga request header, pinakamarami (byte)",
   "rowHttp2": "Inaalok ang HTTP/2",
   "rowHttp2Streams": "Sabay-sabay na HTTP/2 stream bawat koneksyon",
   "headInForce": "Umiiral sa listener na ito",

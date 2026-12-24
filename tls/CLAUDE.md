@@ -1850,7 +1850,17 @@ Pooling settings on each HTTP/HTTPS listener tab."
   `Infinity` on the server: node refuses every connection at 0). They are
   properties of node's server object, read at each connection or request,
   so `registerHttpListener()` sets them and `reapplyPolicy()` sets them
-  again when what `httpPolicyFor()` answers has changed.
+  again when what `httpPolicyFor()` answers has changed. **And
+  `http.maxHeaderBytes`** (#3235; 65536, node's own is 16384): a DPoP
+  request signed with ML-DSA-87 is 18 KB of headers, and this service
+  answered it 431. It is node's `maxHeaderSize`, which bounds HTTP/1.1 only;
+  an HTTP/2 request is held to nghttp2's own 64 KiB, which node does not
+  let anybody raise, so 65536 is the row's maximum too. **The two hops
+  behind a listener take 1 MiB** (`WORKER_REQUEST_MAX_HEADER_BYTES`: a
+  request worker's server and the inter-cell one), because the listener has
+  already decided and each adds headers of its own. The plain-HTTP main port
+  (`global.https` off) is registered since then as well; until #3235 none of
+  these settings reached it.
 * **The per-listener integer rows inherit with `-1`**, beside phase 1's
   `inherit` and `''`. The rows are `listener<Id>.<name>` and a realm's
   `listener.<name>`, generated from `PER_LISTENER_SETTINGS` like the rest,
