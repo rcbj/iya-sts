@@ -3534,6 +3534,7 @@ impl AdminStack {
                     authzen: authzen::ConsoleAuthzen {
                         callers: callers.clone(),
                         watch: parts.watch.clone(),
+                        families: families.clone(),
                     },
                     fga: fga::FgaSwitch {
                         policies: fga_policies,

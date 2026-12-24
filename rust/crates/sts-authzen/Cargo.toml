@@ -13,6 +13,7 @@ publish.workspace = true
 # The remote PEP is built from this crate too, so what is added here is in
 # its image: no cryptography, no HTTP and no store.
 [dependencies]
+chrono.workspace = true
 sts-core.workspace = true
 sts-xacml.workspace = true
 sts-model-pep.workspace = true
