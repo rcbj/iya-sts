@@ -80,14 +80,14 @@ function childMain() {
       w.must(applications.updateApplication(publisher, { mode: 'add',
         attribute: 'oauthSoftwareStatementIssuer', value: ISS }),
       'its issuer');
-      const statement = function (claims) {
+      const statement = function (claims, key) {
         const part = (one) =>
           Buffer.from(JSON.stringify(one)).toString('base64url');
         const input = part({ alg: 'RS256', kid: 'agk', typ: 'JWT' }) + '.' +
           part(Object.assign({ iss: ISS, software_id: 'agk-software',
             iat: Math.floor(Date.now() / 1000) }, claims));
         return input + '.' + nodeCrypto.sign('sha256', Buffer.from(input),
-          pair.privateKey).toString('base64url');
+          key || pair.privateKey).toString('base64url');
       };
       const plain = { redirect_uris: ['https://agent.agk.test/cb'],
                       grant_types: ['authorization_code'] };
@@ -118,14 +118,28 @@ function childMain() {
       };
       const refused = async function (what, asked, status, error) {
         const before = made().length;
-        const got = await asked;
+        const clients = applications.count();
+        const got = await asked();
         note(got.status === status && got.json.error === error &&
           !!got.json.error_description && got.text.indexOf('STS-') < 0 &&
-          made().length === before, what + ' is refused and makes no agent',
+          made().length === before && applications.count() === clients,
+        what + ' is refused, with no agent and no client',
         got.status + ' ' + got.text.slice(0, 400));
       };
 
+      // An answer without what differs from one registration to the next.
+      const shape = function (answer) {
+        const out = Object.assign({}, answer.json);
+        ['client_id', 'client_secret', 'registration_access_token',
+          'registration_client_uri', 'client_id_issued_at',
+          'client_secret_expires_at'].forEach(function (name) {
+          out[name] = typeof out[name];
+        });
+        return JSON.stringify([answer.status, out]);
+      };
+
       // --- 1. Off.
+      const usual = await request('POST', '/oauth2/register', plain);
       const off = await byPublisher(described());
       note(off.status === 201 && !!off.json.client_id && !idOf(off) &&
         made().length === 0, '1. off, a client is registered and no agent',
@@ -141,9 +155,9 @@ function childMain() {
       '2. on, the metadata names the version');
       const ordinary = await request('POST', '/oauth2/register', plain);
       note(ordinary.status === 201 && made().length === 0 &&
-        ordinary.json.agent_registration === undefined,
-      '2. a registration without the member is what it was',
-      ordinary.text.slice(0, 300));
+        shape(ordinary) === shape(usual),
+      '2. a registration without the member is answered as before',
+      shape(usual) + ' then ' + shape(ordinary));
       const first = await byPublisher(described({ sponsor: bob,
         operations: ['read'], resources: [w.AUDIENCE] }));
       const id = idOf(first);
@@ -175,7 +189,8 @@ function childMain() {
         'exist changes nothing in the answer', nobody.text.slice(0, 300));
 
       // --- 3. Refusals.
-      await refused('3. an agent nobody vouches for', byAnyone(described()),
+      await refused('3. an agent nobody vouches for',
+        () => byAnyone(described()),
         403, 'access_denied');
       const wrong = {
         'a member that is a text': 'agent',
@@ -194,7 +209,7 @@ function childMain() {
         'an agent id of its own': described({ agent_id: 'urn:uuid:1' })
       };
       for (const what of Object.keys(wrong)) {
-        await refused('3. ' + what, byPublisher(wrong[what]), 400,
+        await refused('3. ' + what, () => byPublisher(wrong[what]), 400,
           'invalid_client_metadata');
       }
       const allow = function (value) {
@@ -206,13 +221,37 @@ function childMain() {
       };
       allow('none');
       await refused('3. a publisher\'s agent where the policy says none',
-        byPublisher(described()), 403, 'access_denied');
+        () => byPublisher(described()), 403, 'access_denied');
       allow('publisher, anyone');
       await refused('3. a sponsor nobody vouches for',
-        byAnyone(described({ sponsor: bob })), 400,
+        () => byAnyone(described({ sponsor: bob })), 400,
         'invalid_client_metadata');
       await refused('3. an owner nobody vouches for',
-        byAnyone(described({ owner: bob })), 400, 'invalid_client_metadata');
+        () => byAnyone(described({ owner: bob })), 400,
+        'invalid_client_metadata');
+      // A statement that is not the publisher's own registers nothing, here
+      // where the request alone would be enough.
+      const other = nodeCrypto.generateKeyPairSync('rsa',
+        { modulusLength: 3072 }).privateKey;
+      const claims = { agent_registration: described() };
+      const stated = (text, more) => () => request('POST',
+        '/oauth2/register', Object.assign({}, plain,
+          { software_statement: text }, more || {}));
+      const parts = statement(claims).split('.');
+      parts[1] = Buffer.from(JSON.stringify(Object.assign(JSON.parse(
+        Buffer.from(parts[1], 'base64url')), { agent_registration:
+        described({ name: 'Altered' }) }))).toString('base64url');
+      await refused('3. an altered software statement',
+        stated(parts.join('.')), 400, 'invalid_software_statement');
+      await refused('3. a statement signed with another key',
+        stated(statement(claims, other)), 400,
+        'invalid_software_statement');
+      await refused('3. a statement of an issuer nobody trusts',
+        stated(statement(Object.assign({ iss: ISS + '/other' }, claims))),
+        400, 'unapproved_software_statement');
+      await refused('3. … and one beside the member itself',
+        stated(statement(Object.assign({ iss: ISS + '/other' }, claims)),
+          claims), 400, 'unapproved_software_statement');
       const anyone = await byAnyone(described());
       note(anyone.status === 201 && !!idOf(anyone), '3. where the policy ' +
         'says anyone, the request alone is enough',
@@ -223,7 +262,7 @@ function childMain() {
       note(one.status === 201 && !!idOf(one), '4. an instance is registered',
         one.text.slice(0, 300));
       await refused('4. the same instance again',
-        byPublisher(described({ instance_id: 'i-1' })), 400,
+        () => byPublisher(described({ instance_id: 'i-1' })), 400,
         'invalid_client_metadata');
       const unsigned = await byAnyone(described({ instance_id: 'i-1' }));
       note(unsigned.status === 201 &&
@@ -231,18 +270,21 @@ function childMain() {
         'request does not take a publisher\'s instance',
       unsigned.text.slice(0, 300));
       const before = made().length;
+      const clients = applications.count();
       const both = await Promise.all([1, 2].map(() =>
         byPublisher(described({ instance_id: 'i-2' }))));
       note(both.filter((got) => got.status === 201).length === 1 &&
-        made().length === before + 1, '4. one instance twice at once is one ' +
-        'agent', both.map((got) => got.status).join(' '));
+        made().length === before + 1 && applications.count() === clients + 1,
+      '4. one instance twice at once is one agent and one client',
+      both.map((got) => got.status).join(' '));
       const waiting = () => made().filter((row) =>
         row.lifecycle === 'pending').length;
       config.setOverride('agents.registrationsWaiting', waiting() + 1);
       const last = await byPublisher(described());
       note(last.status === 201, '4. the last place is taken',
         last.text.slice(0, 200));
-      await refused('4. one more than may wait', byPublisher(described()),
+      await refused('4. one more than may wait',
+        () => byPublisher(described()),
         503, 'temporarily_unavailable');
       w.must(agents.act('activate', { id: idOf(last) }, 'agk'),
         'an administrator activates one');
@@ -261,9 +303,14 @@ function childMain() {
         client_id: first.json.client_id,
         agent_registration: described({ owner: bob }) }), token);
       const gone = await request('DELETE', path, undefined, token);
+      const sponsored = await request('PUT', path, Object.assign({}, plain, {
+        client_id: first.json.client_id, owner: bob, sponsor: bob,
+        lifecycle: 'active' }), token);
       const after = agents.one(id);
       note(put.status === 403 && gone.status === 403 &&
-        after.lifecycle === 'pending' && same(after.owner, alice),
+        sponsored.status === 403 && after.lifecycle === 'pending' &&
+        same(after.owner, alice) && same(after.sponsor, alice) &&
+        !!applications.get(first.json.client_id),
       '5. it neither changes nor deletes it, and the agent stays pending',
       put.status + ' ' + gone.status + ' ' + JSON.stringify(after));
 
