@@ -419,6 +419,10 @@
     "en": "c7a460440d529bfc",
     "text": "full: jedes Mitglied, das Abschnitt 2 definiert, dazu ein wirklich signiertes signed_metadata. Ausgeliefert auf dem Well-Known-Pfad und mit einem angehängten Pfadbestandteil des Issuers."
   },
+  "stsmetadata.specs.txn-tokens.coverage": {
+    "en": "6e55b4e84ff73ca6",
+    "text": "partial: am Token-Endpunkt für einen authentifizierten Client, den die Richtlinie des Vertrauensbereichs zulässt, ausgestellt und ersetzt, aus einem Zugriffstoken dieses Vertrauensbereichs oder einem Transaction Token. Ein Aktualisierungstoken, ein ID Token, eine SAML-Assertion und unsigned_json werden als Subjekt abgelehnt. Die Vertrauensdomäne ist der Aussteller des Vertrauensbereichs."
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial: der Grant wird am Token-Endpunkt akzeptiert, und das Subject-Token wird die Identität im ausgestellten Token. Und die Ausstellungsrichtlinie entscheidet, wer für wen und als was handeln darf (#186): die Semantik nach Vorrang (der Parameter exchange_semantics dieses Dienstes, die Vorgaben von Actor und Subject, delegation.defaultSemantics), die Semantik, die jede Partei zulässt, die Befugnis des Subjects für die Anwendung, appAllowedToDelegateTo / appAllowedToActOnBehalfOf zwischen S und R, geschützte Subjects, may_act und genau eine registrierte Audience — invalid_request oder invalid_target (Abschnitt 2.2.2) im product-Modus, im development-Modus festgehalten. `act` wird verschachtelt (Abschnitt 4.1); `may_act` (Abschnitt 4.4) wird aus dem eigenen stsMayAct der Person ausgestellt und in jedem Modus beachtet; product lehnt einen Austausch ab, der den Scope des subject_token erweitert. SEIT #130 WERDEN DIE TOKEN-TYPEN GELESEN (Abschnitt 2.1): subject_token_type ist erforderlich, actor_token_type genau dann, wenn ein actor_token gesendet wird, jedes muss access_token, refresh_token, id_token oder jwt sein, und ein Token, das dieser Vertrauensbereich geprüft hat, muss SEIN deklarierter Typ sein — jedes abgelehnt mit invalid_request; und der Actor mit Device-Secret von OpenID Connect Native SSO ist ein eigenes Profil. Es fehlt: ein requested_token_type außer Access- und Refresh-Tokens wird mit einem Access-Token beantwortet, und Assertions nach SAML werden nicht ausgetauscht."
@@ -1346,6 +1350,26 @@
   "stsmetadata.endpoints./scim/v2/Groups/:id.effect": {
     "en": "590332223e3866ae",
     "text": "PUT und PATCH schreiben einen Gruppeneintrag um; DELETE entfernt ihn"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.what": {
+    "en": "bb9a58ae0f952c72",
+    "text": "Standardmäßig aus (scim.agents): 501. Das Agentenregister über SCIM, mit denselben Handlungen wie /admin-api/agents. Eine Liste braucht neben dem Lese-Scope ADMIN_READ oder ADMIN_WRITE, ein Erstellen neben dem Schreib-Scope ADMIN_WRITE. Die Namen sind die von draft-wzdk-scim-agent-resource-00, einem abgelaufenen individuellen Entwurf; Konformität damit wird nicht behauptet. scim.agentGovernance fügt zu denselben Bedingungen die Erweiterung von draft-kushwaha-scim-agent-governance-00 hinzu."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.effect": {
+    "en": "9cdde9ce077fb5ad",
+    "text": "POST registriert einen Agenten und aktiviert ihn, wenn active true ist"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/.search.what": {
+    "en": "c960a7077b4dd5ff",
+    "text": "Abschnitt 3.4.3, für Agenten. Aus, wenn scim.agents aus ist."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.what": {
+    "en": "c09e31d1bc4ec992",
+    "text": "Für einen Administrator oder für den Eigentümer oder Betreiber dieses Agenten. Ein Agent wird abgelehnt, was immer sein Client hat. active: false setzt aus, active: true aktiviert oder setzt fort, und nichts hebt eine Einschränkung auf oder belebt einen beendeten Agenten wieder. Ein PUT lässt unverändert, was es zur eigenen Erweiterung dieses Dienstes nicht angibt."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.effect": {
+    "en": "6a13b3e26d2fda66",
+    "text": "PUT und PATCH aktualisieren den Agenten, und active verschiebt seinen Lebenszyklus; DELETE beendet ihn"
   },
   "stsmetadata.endpoints./scim/v2/.search.what": {
     "en": "1507f0a2e16f557f",
@@ -2467,21 +2491,205 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). Was Verzeichnis → Agenten zeigt: die Agenten, die dieser Bereich registriert hat, jeder ein eigener Eintrag unter ou=agents, seitenweise und gefiltert nach einer Teilzeichenkette, einem Lebenszyklus und einem Eigentümer. Ein Agent ist keine Person, kein Client, kein Dienstkonto und kein Gerät. Eine Id ist ein Agent. Spiegelt GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
+    "en": "e22529cfa6bdf2fb",
+    "text": "NON-SPEC (#3028). Wie viele gültige Zugriffs- und Aktualisierungstoken das Aufzeichnen eines OAuth-Clients für einen Agenten widerrufen würde und bei wie vielen Personen, nur als Zahlen. Die Konsole fragt dies ab, bevor sie einen aufzeichnet, mit dem Scope, den das Aufzeichnen erfordert. Es ändert nichts. Spiegelt POST /admin/agents."
+  },
   "stsmetadata.endpoints./admin-api/agents/:action.what": {
-    "en": "f0869886ab0507a2",
-    "text": "NON-SPEC (#3028). create legt einen Agenten als pending an. update ändert seinen Namen, seinen Zweck, seine Beschreibung, seinen Ablauf, seinen Eigentümer oder seinen Sponsor. activate, suspend, resume, restrict, expire, revoke und terminate verschieben den Lebenszyklus, und ein Aussetzen, ein Ablauf, ein Widerruf oder eine Beendigung ändert auch die Berechtigungsnachweise. issueCredential, rotateCredential, activateCredential, suspendCredential und revokeCredential zeichnen eine Referenz auf. attestWorkload speichert einen Digest. resolveCredential nennt den Agenten, an den eine noch gültige Referenz gebunden ist. Ein Berechtigungsnachweis verleiht keine Befugnis. Hier ändert nichts ein Token. Spiegelt POST /admin/agents."
+    "en": "6c547e41c3a89202",
+    "text": "NON-SPEC (#3028). create legt einen Agenten als pending an. update ändert seinen Namen, Zweck, seine Beschreibung, seinen Beginn, seinen Ablauf, seine Autonomiestufe, seinen Eigentümer, Stellvertreter, seine Betreiber oder seinen Sponsor. activate, suspend, resume, restrict, unrestrict, quarantine, releaseQuarantine, expire, revoke und terminate verschieben den Lebenszyklus, und jede davon, die den Agenten stoppt, ändert auch die Berechtigungsnachweise. askSponsor bittet eine Person, als sein Sponsor zu übernehmen. review zeichnet auf, was ein Prüfer zum Agenten und zu jeder gültigen Delegierung gesagt hat, und führt es aus. runDrill setzt den Agenten aus, misst bei jeder Tür die Zeit, bis sie ablehnt, und stellt den Agenten wieder her. issueCredential, rotateCredential, activateCredential, suspendCredential und revokeCredential zeichnen eine Referenz auf. attestWorkload speichert einen Digest. resolveCredential nennt den Agenten, an den eine noch gültige Referenz gebunden ist. Ein Berechtigungsnachweis verleiht keine Befugnis. Hier ändert nichts ein Token. Spiegelt POST /admin/agents."
   },
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "registriert einen Agenten, verschiebt seinen Lebenszyklus oder zeichnet einen Berechtigungsnachweis auf"
   },
+  "stsmetadata.endpoints./admin-api/agent-delegations.what": {
+    "en": "ca1e5961d790ec0f",
+    "text": "NON-SPEC (#3028). Eine Seite der Delegierungen des genannten Agenten und der genannten Person oder die neuesten des Vertrauensbereichs, im angefragten Zustand. Mit relationship eine einzelne: ihre Grenzen, ihr Status, ihr Verlauf, die Kette über ihr, was von ihr weitergegeben wurde, ihre offenen Sitzungen und ihre Genehmigungen. Spiegelt GET /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.effect": {
+    "en": "eeeb80a0fb82c7ae",
+    "text": "listet die Delegierungen eines Agenten oder einer Person auf oder liest eine"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.what": {
+    "en": "c491100cf1e49c4e",
+    "text": "NON-SPEC (#3028). grant zeichnet auf, für wen ein Agent handelt, in welchen Grenzen, für welche Vorgänge und bis wann. Eine untergeordnete Delegierung kann die übergeordnete nicht erweitern. unattended lässt den Agenten laufen, ohne dass jemand anwesend ist, und nur sein Sponsor erteilt dies. complete führt die Vorgänge einer Delegierung auf, die ohne solche gespeichert wurde und bis dahin kein Token erhält. Der Widerruf einer übergeordneten Delegierung widerruft, was auf ihr beruht. suspend, resume und revoke nehmen einen Grund für den Verlauf entgegen. Hier stellt nichts ein Token aus. Spiegelt POST /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.effect": {
+    "en": "9d813eda2daecef9",
+    "text": "erteilt, setzt aus, setzt fort, vervollständigt oder widerruft eine Delegierung"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.what": {
+    "en": "8d45c284241c4ea5",
+    "text": "NON-SPEC (#3028). Jede Registrierung: der Aussteller, der Grant, für den sie gilt, ihre Schlüssel, ihr Sponsor und ihre Grenzen. Spiegelt GET /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.effect": {
+    "en": "4e95b28fa2e158d9",
+    "text": "listet die Plattformen auf, deren Agenten-Assertions der Vertrauensbereich einlöst"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.what": {
+    "en": "119f6bb8f1b4488f",
+    "text": "NON-SPEC (#3028). Einem Sicherheitsadministrator vorbehalten. Eine Registrierung besagt, wem geglaubt wird, und autorisiert nichts: Ein eingelöster Grant braucht weiterhin eine gültige Delegierung. Spiegelt POST /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.effect": {
+    "en": "a53b42c34a9fb180",
+    "text": "registriert, ändert, setzt aus oder entfernt eine Agentenplattform"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.what": {
+    "en": "23f209785da5f959",
+    "text": "NON-SPEC (#3028). Eine Sitzung nennt den Agenten, die Delegierung und die Zielgruppe, für die sie geöffnet wurde, ob sie aktiv ist, die Sitzung, die sie fortsetzt, und den Workload-Berechtigungsnachweis, den der Agent darin vorgelegt hat. Eine beendete bleibt eine Zeit lang lesbar. Spiegelt GET /admin/agent-sessions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.effect": {
+    "en": "759d3d4f8d5228b6",
+    "text": "listet die Ausführungssitzungen der Agenten des Vertrauensbereichs auf oder liest eine"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.what": {
+    "en": "885ecf4c7b324dd9",
+    "text": "NON-SPEC (#3028). Eine Sitzung verleiht keine Befugnis: Die Delegierung wird weiterhin bei jeder Ausstellung gelesen. Spiegelt POST /admin/agent-sessions/open."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.effect": {
+    "en": "2c3f111fd21352d7",
+    "text": "öffnet eine Ausführungssitzung für einen Agenten"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.what": {
+    "en": "4835e74547c4fc5b",
+    "text": "NON-SPEC (#3028). Die Delegierung und die anderen Sitzungen des Agenten bleiben, wie sie sind. Spiegelt POST /admin/agent-sessions/terminate."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.effect": {
+    "en": "5fb5eac9209277bf",
+    "text": "beendet eine Ausführungssitzung"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.what": {
+    "en": "4c921ae59ebc7b6d",
+    "text": "NON-SPEC (#3028). Eine Entscheidung anhand ihrer ID oder die neuesten eines Agenten, einer Sitzung oder des Vertrauensbereichs: die Frage, die Delegierung, die Sitzung, die Fakten, die Richtlinie mit ihrer Revision und ihrem Digest und der Grund. 30 Tage aufbewahrt. Spiegelt GET /admin/agent-decisions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
+    "en": "439ee77e85f2649d",
+    "text": "liest, warum Agenten zugelassen oder abgelehnt wurden"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.what": {
+    "en": "651bf85b7bbc9465",
+    "text": "NON-SPEC (#3028). Eine Zeile für jeden Agenten des Vertrauensbereichs: Zweck, Reichweite, Personen, Grenzen, letzte Übung und letzte Überprüfung, und ob jede Zeile noch dem entspricht, was die verantwortliche Person unterzeichnet hat. Spiegelt GET /admin/agent-accountability."
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.effect": {
+    "en": "190b02c8d8d81f9d",
+    "text": "liest, wer für jeden Agenten verantwortlich ist und ob dies unterzeichnet ist"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.what": {
+    "en": "fb806ba6b0661b35",
+    "text": "draft-sharif-agent-audit-trail-12, ein individueller Internet-Draft (#3028). JSON Lines: Jeder Eintrag nennt den Digest des vorhergehenden und ist mit einem Schlüssel des Vertrauensbereichs signiert. Die Kette entsteht beim Export. Standardmäßig aus (agents.auditTrailExport)."
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.effect": {
+    "en": "9cb2a33c605be78d",
+    "text": "exportiert, was über einen Agenten oder eine Sitzung aufbewahrt wird"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing.what": {
+    "en": "b238fe2c513b378a",
+    "text": "NON-SPEC (#3028). Was Personen Agenten wiederholen lassen, das Neueste zuerst. Hier wird keine erteilt: Sie entsteht aus der eigenen Genehmigung der Person im Benutzerportal. Spiegelt GET /admin/agent-standing."
+  },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
-    "en": "f97a0f5287db317a",
-    "text": "NON-SPEC (#3028). Die nächste passende Ausführung wird abgelehnt. Spiegelt POST /admin/agent-standing/revoke."
+    "en": "d50f55521016a1c1",
+    "text": "NON-SPEC (#3028). Bei der nächsten Anfrage des Agenten wird die Person gefragt. Spiegelt POST /admin/agent-standing."
   },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
-    "en": "7c8350d949eeb93f",
-    "text": "widerruft eine dauerhafte Genehmigung"
+    "en": "5974910c2d02bd09",
+    "text": "beendet eine dauerhafte Genehmigung endgültig"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.what": {
+    "en": "1fe7b3ce876d7d31",
+    "text": "NON-SPEC (#3028). Nach einer Überprüfung. Eine widerrufene bleibt widerrufen. Spiegelt POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": {
+    "en": "6bd8f90d5d335475",
+    "text": "stellt eine wieder her, die wegen eines Fehlers oder wegen des Risikos endete"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": {
+    "en": "ceb9277d2d11d3e6",
+    "text": "NON-SPEC (#3028). Nur wo die Richtlinie agent-approval einen Administrator wählen lässt, und nie länger, als die Person genehmigt hat. Spiegelt POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": {
+    "en": "383a48ba526c5041",
+    "text": "gibt einer weniger Tage oder weniger Ausführungen"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk.what": {
+    "en": "809f0ffb72cd5428",
+    "text": "NON-SPEC (#3028). Die Risikostufe eines Agenten, ob er als kompromittiert markiert ist, und die Bewertungen dahinter. Ohne genannten Agenten die markierten Agenten. Spiegelt GET /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.what": {
+    "en": "c05f8bf33804b37f",
+    "text": "NON-SPEC (#3028). Ein Score, nie eine Stufe: Was die Stufe ändert, besagt die Agentenautorisierungs-Richtlinie. Ein markierter Agent ist ausgesetzt und wird überall abgelehnt, und nur ein Sicherheitsadministrator entfernt die Markierung. Spiegelt POST /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.effect": {
+    "en": "b23929f9a63c8ffa",
+    "text": "vergibt einem Agenten einen Score oder setzt oder entfernt die Kompromittierungsmarkierung"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts.what": {
+    "en": "1faeaa42b3d7c5c3",
+    "text": "NON-SPEC (#3028). Die Hosts, auf denen die Agenten dieses Vertrauensbereichs laufen, und ihre Sitzungszähler. ?host= ist ein einzelner Host. Spiegelt GET /admin/agent-hosts."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
+    "en": "8066bb7f1a105cfb",
+    "text": "NON-SPEC (#3028). Ein Administrator benennt die Eigentümer und Betreiber, jeweils eine Person oder eine Gruppe im Verzeichnis. Spiegelt POST /admin/agent-hosts/create."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
+    "en": "d6db5246da585097",
+    "text": "erstellt einen Agentenhost"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
+    "en": "13bc00f3046cfdee",
+    "text": "NON-SPEC (#3028). Der letzte Eigentümer kann nicht entfernt werden. Spiegelt POST /admin/agent-hosts/update."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
+    "en": "6f9a7fd8bb8a7509",
+    "text": "ändert einen Agentenhost"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
+    "en": "4c77b508534f4349",
+    "text": "NON-SPEC (#3028). Seine Sitzungen und Sperren werden mit ihm gelöscht, und seine Agenten werden mangels Host abgelehnt. Spiegelt POST /admin/agent-hosts/delete."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
+    "en": "b1fafd289b2cc1a0",
+    "text": "löscht einen Agentenhost"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
+    "en": "67c06c80afafb724",
+    "text": "NON-SPEC (#3028). Die beendete ID bleibt in der Zählung der eindeutigen Sitzungen. Spiegelt POST /admin/agent-hosts/end-session."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
+    "en": "4c86241f9f0d9b72",
+    "text": "beendet eine Agentenhost-Sitzung"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds.what": {
+    "en": "06d124b32d185ee4",
+    "text": "NON-SPEC (#3028). Eine Seite der Einschränkungssperren auf den Agentenhosts dieses Vertrauensbereichs, die bestehenden zuerst, nach ?host=, ?agent=, ?delegation=, ?platform=, ?person= und ?state=. Eine Sperre gilt für eine Person auf einem Host. Spiegelt GET /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.what": {
+    "en": "1689b34e66b4f11e",
+    "text": "NON-SPEC (#3028). Stoppt in jedem Prozess die Agenten, die auf einem Agentenhost für eine Person handeln, und benachrichtigt die Person und jeden Administrator. Spiegelt POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.effect": {
+    "en": "b6c4b5f76c26a6fb",
+    "text": "verhängt eine Einschränkungssperre"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
+    "en": "f3f4120de2aeba95",
+    "text": "NON-SPEC (#3028). Hebt eine Sperre einmal auf und behält die dauerhaften Genehmigungen darunter. Spiegelt POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
+    "en": "51b9668d71fe3ad4",
+    "text": "hebt eine Einschränkungssperre auf"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/check.what": {
+    "en": "9853cc0b8187fc0f",
+    "text": "NON-SPEC (#3028). Ob ein Agent auf einem Host fortfahren darf. Kein Host bedeutet Ablehnung. Keine Konsolenseite bietet dies: Ein Gateway oder ein Skript fragt."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
+    "en": "d9a8168017bfd06e",
+    "text": "NON-SPEC (#3028). Sendet einen einmalig verwendbaren Link per E-Mail an den Eigentümer des Agenten, einen Betreiber oder einen Administrator, an die im Verzeichnis hinterlegte Adresse. Spiegelt POST /admin/agent-evidence/offer."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
+    "en": "b5203db9e56c00d7",
+    "text": "sendet einen Link für einen Workload-Nachweis per E-Mail"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",

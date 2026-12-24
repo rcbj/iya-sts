@@ -419,6 +419,10 @@
     "en": "c7a460440d529bfc",
     "text": "full: كل عضو يعرّفه القسم 2، إضافة إلى signed_metadata موقَّع فعلًا. يُقدَّم في المسار well-known ومع إلحاق مكوّن مسار المُصدِر."
   },
+  "stsmetadata.specs.txn-tokens.coverage": {
+    "en": "6e55b4e84ff73ca6",
+    "text": "partial: يُصدَر ويُستبدل عند نقطة الرمز لعميل مصادَق عليه تسمح به سياسة نطاق الثقة، انطلاقًا من رمز وصول لهذا النطاق أو من Transaction Token. ويُرفض رمز التحديث وID Token وتأكيد SAML وunsigned_json بوصفها صاحب الرمز. ومجال الثقة هو جهة الإصدار لنطاق الثقة."
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial: تُقبل المنحة في نقطة نهاية الرمز ويصبح رمز الموضوع هو الهوية في الرمز الصادر. تقرّر سياسة الإصدار من يجوز له أن يتصرف نيابة عن من وبأي صفة (#186): الدلالات بحسب الأسبقية (معامل exchange_semantics الخاص بهذه الخدمة، وافتراضيات الفاعل والموضوع، وdelegation.defaultSemantics)، والدلالات التي يسمح بها كل طرف، وسلطة الموضوع على التطبيق، وappAllowedToDelegateTo / appAllowedToActOnBehalfOf بين S وR، والموضوعون المحميون، وmay_act، وجمهور مسجّل واحد بالضبط — ويكون الجواب invalid_request أو invalid_target (القسم 2.2.2) في وضع المنتج، ويُسجَّل في وضع التطوير. يتداخل `act` (القسم 4.1)؛ ويُصدر `may_act` (القسم 4.4) من stsMayAct الخاص بالشخص نفسه ويُحترم في كل وضع؛ ويرفض وضع المنتج تبادلًا يوسّع نطاق صلاحية subject_token. ومنذ #130 تُقرأ أنواع الرموز (القسم 2.1): subject_token_type مطلوب، ولا يُطلب actor_token_type إلا عند إرسال actor_token، ويجب أن يكون كل منهما access_token أو refresh_token أو id_token أو jwt، والرمز الذي تحقق منه نطاق الثقة هذا يجب أن يكون من نوعه المصرَّح به — ويُرفض كل إخلال بـ invalid_request؛ وفاعل device-secret في OpenID Connect Native SSO ملف تعريف قائم بذاته. الغائب: يُجاب عن requested_token_type إذا لم يكن رمز وصول أو رمز تحديث برمز وصول، ولا تُتبادل تأكيدات SAML."
@@ -1346,6 +1350,26 @@
   "stsmetadata.endpoints./scim/v2/Groups/:id.effect": {
     "en": "590332223e3866ae",
     "text": "PUT وPATCH يعيدان كتابة مدخل مجموعة؛ وDELETE يزيله"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.what": {
+    "en": "bb9a58ae0f952c72",
+    "text": "متوقف افتراضيًا (scim.agents): 501. سجل الوكلاء عبر SCIM، بالإجراءات نفسها التي في /admin-api/agents. تحتاج القائمة إلى ADMIN_READ أو ADMIN_WRITE إلى جانب نطاق القراءة، ويحتاج الإنشاء إلى ADMIN_WRITE إلى جانب نطاق الكتابة. والأسماء هي أسماء draft-wzdk-scim-agent-resource-00، وهي مسودة فردية منتهية الصلاحية؛ ولا يُدَّعى التوافق معها. ويضيف scim.agentGovernance امتداد draft-kushwaha-scim-agent-governance-00 بالشروط نفسها."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.effect": {
+    "en": "9cdde9ce077fb5ad",
+    "text": "يسجّل POST وكيلًا، وينشّطه عندما تكون قيمة active هي true"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/.search.what": {
+    "en": "c960a7077b4dd5ff",
+    "text": "القسم 3.4.3، للوكلاء. يتوقف مع scim.agents."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.what": {
+    "en": "c09e31d1bc4ec992",
+    "text": "للمسؤول، أو لمن يملك ذلك الوكيل أو يشغّله. ويُرفض الوكيل نفسه، مهما كان ما يحمله عميله. وتعلّق active: false الوكيل، وتنشّطه active: true أو تستأنفه، ولا شيء يرفع تقييدًا أو يعيد إحياء وكيل أُنهي. ويترك PUT ما لا يذكره من امتداد هذه الخدمة الخاص كما هو."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.effect": {
+    "en": "6a13b3e26d2fda66",
+    "text": "يحدّث PUT وPATCH الوكيل، وينقل active دورة حياته؛ وينهيه DELETE"
   },
   "stsmetadata.endpoints./scim/v2/.search.what": {
     "en": "1507f0a2e16f557f",
@@ -2467,21 +2491,205 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). ما تعرضه صفحة الدليل → الوكلاء: الوكلاء الذين سجّلهم هذا النطاق، كل واحد إدخال خاص به تحت ou=agents، مقسّمون إلى صفحات ومصفّون بسلسلة فرعية ودورة حياة ومالك. الوكيل ليس شخصًا ولا عميلًا ولا حساب خدمة ولا جهازًا. معرّف واحد هو وكيل واحد. تعكس GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
+    "en": "e22529cfa6bdf2fb",
+    "text": "NON-SPEC (#3028). كم رمز وصول ورمز تحديث ساريًا سيُبطله تسجيل عميل OAuth لوكيل، ولكم شخص، بالأرقام فقط. تطلبه وحدة التحكم قبل أن تسجّل واحدًا، بالنطاق الذي يتطلبه ذلك التسجيل. ولا يغيّر شيئًا. تعكس POST /admin/agents."
+  },
   "stsmetadata.endpoints./admin-api/agents/:action.what": {
-    "en": "f0869886ab0507a2",
-    "text": "NON-SPEC (#3028). ينشئ create وكيلًا في حالة pending. يغيّر update اسمه أو غرضه أو وصفه أو انتهاءه أو مالكه أو راعيه. تنقل activate وsuspend وresume وrestrict وexpire وrevoke وterminate دورة الحياة، كما يغيّر التعليق أو الانتهاء أو الإبطال أو الإنهاء بيانات الاعتماد. تسجّل issueCredential وrotateCredential وactivateCredential وsuspendCredential وrevokeCredential مرجعًا. يخزّن attestWorkload ملخّصًا. يسمّي resolveCredential الوكيل الذي يرتبط به مرجع حي. لا يمنح الاعتماد أي سلطة. لا يغيّر شيء هنا رمزًا. تعكس POST /admin/agents."
+    "en": "6c547e41c3a89202",
+    "text": "NON-SPEC (#3028). ينشئ create وكيلًا في حالة pending. ويغيّر update اسمه أو غرضه أو وصفه أو بدايته أو انتهاءه أو مستوى استقلاليته أو مالكه أو نائبه أو مشغّليه أو راعيه. وتنقل activate وsuspend وresume وrestrict وunrestrict وquarantine وreleaseQuarantine وexpire وrevoke وterminate دورة الحياة، وكل ما يوقف الوكيل منها يغيّر بيانات الاعتماد أيضًا. ويطلب askSponsor من شخص أن يتولى رعايته. ويسجّل review ما قاله المُراجع عن الوكيل وعن كل تفويض سارٍ، وينفّذه. ويعلّق runDrill الوكيل، ويقيس الوقت الذي يستغرقه كل باب حتى يرفض، ثم يعيد الوكيل. وتسجّل issueCredential وrotateCredential وactivateCredential وsuspendCredential وrevokeCredential مرجعًا. ويخزّن attestWorkload ملخّصًا. ويسمّي resolveCredential الوكيل الذي يرتبط به مرجع سارٍ. ولا تمنح بيانات الاعتماد أي سلطة. ولا يغيّر شيء هنا رمزًا. تعكس POST /admin/agents."
   },
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "يسجّل وكيلًا، أو ينقل دورة حياته، أو يسجّل اعتمادًا"
   },
+  "stsmetadata.endpoints./admin-api/agent-delegations.what": {
+    "en": "ca1e5961d790ec0f",
+    "text": "NON-SPEC (#3028). صفحة من تفويضات الوكيل والشخص المسمّيين، أو الأحدث في نطاق الثقة، بالحالة المطلوبة. ومع relationship تفويض واحد: حدوده وحالته وتاريخه والسلسلة التي فوقه وما مُرِّر منه وجلساته المفتوحة وموافقاته. تعكس GET /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.effect": {
+    "en": "eeeb80a0fb82c7ae",
+    "text": "يسرد تفويضات وكيل أو شخص، أو يقرأ واحدًا"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.what": {
+    "en": "c491100cf1e49c4e",
+    "text": "NON-SPEC (#3028). يسجّل grant نيابةً عمّن يتصرف الوكيل، وضمن أي حدود، ولأي عمليات، وحتى متى. ولا يستطيع التفويض الفرعي توسيع التفويض الذي نشأ عنه. ويتيح unattended للوكيل أن يعمل دون حضور أحد، ولا يمنحه إلا راعيه. ويسرد complete عمليات تفويض خُزّن بلا أي عملية، وهو لا يحصل على رمز حتى ذلك الحين. وإبطال التفويض الأصل يُبطل ما يقوم عليه. وتقبل suspend وresume وrevoke سببًا يُدوَّن في التاريخ. ولا يُصدر شيء هنا رمزًا. تعكس POST /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.effect": {
+    "en": "9d813eda2daecef9",
+    "text": "يمنح تفويضًا أو يعلّقه أو يستأنفه أو يكمله أو يبطله"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.what": {
+    "en": "8d45c284241c4ea5",
+    "text": "NON-SPEC (#3028). كل تسجيل: جهة الإصدار، والمنحة المخصَّص لها، ومفاتيحه، وراعيه، وحدوده. تعكس GET /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.effect": {
+    "en": "4e95b28fa2e158d9",
+    "text": "يسرد المنصات التي يستبدل نطاق الثقة تأكيدات وكلائها"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.what": {
+    "en": "119f6bb8f1b4488f",
+    "text": "NON-SPEC (#3028). من اختصاص مسؤول الأمن. يحدد التسجيل مَن يُصدَّق ولا يخوّل شيئًا: فالمنحة المستبدَلة تظل بحاجة إلى تفويض سارٍ. تعكس POST /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.effect": {
+    "en": "a53b42c34a9fb180",
+    "text": "يسجّل منصة وكلاء أو يغيّرها أو يعلّقها أو يزيلها"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.what": {
+    "en": "23f209785da5f959",
+    "text": "NON-SPEC (#3028). تذكر الجلسة الوكيل والتفويض والجهة المستهدفة التي فُتحت لها، وهل هي سارية، والجلسة التي تتابعها، وبيانات اعتماد عبء العمل التي قدّمها الوكيل فيها. وتظل الجلسة المنتهية قابلة للقراءة مدة من الزمن. تعكس GET /admin/agent-sessions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.effect": {
+    "en": "759d3d4f8d5228b6",
+    "text": "يسرد جلسات تنفيذ الوكلاء في نطاق الثقة، أو يقرأ واحدة"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.what": {
+    "en": "885ecf4c7b324dd9",
+    "text": "NON-SPEC (#3028). لا تمنح الجلسة أي سلطة: فالتفويض يظل يُقرأ عند كل إصدار. تعكس POST /admin/agent-sessions/open."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.effect": {
+    "en": "2c3f111fd21352d7",
+    "text": "يفتح جلسة تنفيذ لوكيل"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.what": {
+    "en": "4835e74547c4fc5b",
+    "text": "NON-SPEC (#3028). يبقى التفويض وجلسات الوكيل الأخرى كما هي. تعكس POST /admin/agent-sessions/terminate."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.effect": {
+    "en": "5fb5eac9209277bf",
+    "text": "ينهي جلسة تنفيذ واحدة"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.what": {
+    "en": "4c921ae59ebc7b6d",
+    "text": "NON-SPEC (#3028). قرار واحد بحسب معرّفه، أو أحدث قرارات وكيل أو جلسة أو نطاق الثقة: السؤال، والتفويض، والجلسة، والوقائع، والسياسة مع مراجعتها وملخّصها، والسبب. يُحتفظ بها 30 يومًا. تعكس GET /admin/agent-decisions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
+    "en": "439ee77e85f2649d",
+    "text": "يقرأ سبب السماح للوكلاء أو رفضهم"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.what": {
+    "en": "651bf85b7bbc9465",
+    "text": "NON-SPEC (#3028). صف لكل وكيل في نطاق الثقة: غرضه، ومدى وصوله، والمعنيون به، وحدوده، وآخر تدريب وآخر مراجعة، وهل لا يزال كل صف مطابقًا لما وقّعه الشخص المسؤول. تعكس GET /admin/agent-accountability."
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.effect": {
+    "en": "190b02c8d8d81f9d",
+    "text": "يقرأ من المسؤول عن كل وكيل، وهل وُقّع ذلك"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.what": {
+    "en": "fb806ba6b0661b35",
+    "text": "draft-sharif-agent-audit-trail-12، وهي Internet-Draft فردية (#3028). JSON Lines: يذكر كل سجل ملخّص السجل الذي قبله ويُوقَّع بمفتاح من نطاق الثقة. وتُنشأ السلسلة عند تصديرها. متوقف افتراضيًا (agents.auditTrailExport)."
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.effect": {
+    "en": "9cb2a33c605be78d",
+    "text": "يصدّر ما يُحتفظ به عن وكيل واحد أو جلسة واحدة"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing.what": {
+    "en": "b238fe2c513b378a",
+    "text": "NON-SPEC (#3028). ما يسمح الأشخاص للوكلاء بتكراره، الأحدث أولًا. ولا تُمنح أي موافقة هنا: فهي تأتي من موافقة الشخص نفسه في بوابة المستخدم. تعكس GET /admin/agent-standing."
+  },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
-    "en": "f97a0f5287db317a",
-    "text": "NON-SPEC (#3028). يُرفض التشغيل المطابق التالي. تعكس POST /admin/agent-standing/revoke."
+    "en": "d50f55521016a1c1",
+    "text": "NON-SPEC (#3028). يُسأل الشخص عند طلب الوكيل التالي. تعكس POST /admin/agent-standing."
   },
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
-    "en": "7c8350d949eeb93f",
-    "text": "يبطل موافقة دائمة واحدة"
+    "en": "5974910c2d02bd09",
+    "text": "ينهي موافقة دائمة واحدة نهائيًا"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.what": {
+    "en": "1fe7b3ce876d7d31",
+    "text": "NON-SPEC (#3028). بعد مراجعة. والموافقة المُبطَلة تبقى مُبطَلة. تعكس POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": {
+    "en": "6bd8f90d5d335475",
+    "text": "يعيد موافقة انتهت بسبب خطأ أو بسبب المخاطر"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": {
+    "en": "ceb9277d2d11d3e6",
+    "text": "NON-SPEC (#3028). فقط حيث تتيح سياسة agent-approval للمسؤول الاختيار، ولا تتجاوز أبدًا المدة التي وافق عليها الشخص. تعكس POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": {
+    "en": "383a48ba526c5041",
+    "text": "يمنح إحداها أيامًا أقل أو مرات تشغيل أقل"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk.what": {
+    "en": "809f0ffb72cd5428",
+    "text": "NON-SPEC (#3028). مستوى مخاطر وكيل واحد، وهل وُسم بأنه مخترَق، والتقييمات التي يستند إليها ذلك. وإن لم يُسمَّ وكيل، فالوكلاء الموسومون. تعكس GET /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.what": {
+    "en": "c05f8bf33804b37f",
+    "text": "NON-SPEC (#3028). درجة، لا مستوى أبدًا: فسياسة صلاحيات الوكلاء هي التي تحدد ما يغيّره المستوى. والوكيل الموسوم يُعلَّق ويُرفض في كل مكان، ولا يزيل الوسم إلا مسؤول الأمن. تعكس POST /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.effect": {
+    "en": "b23929f9a63c8ffa",
+    "text": "يعطي وكيلًا درجة، أو يضع وسم الاختراق أو يزيله"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts.what": {
+    "en": "1faeaa42b3d7c5c3",
+    "text": "NON-SPEC (#3028). المضيفون الذين يعمل عليهم وكلاء نطاق الثقة هذا وعدّادات جلساتهم. ?host= مضيف واحد. تعكس GET /admin/agent-hosts."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
+    "en": "8066bb7f1a105cfb",
+    "text": "NON-SPEC (#3028). يسمّي المسؤول المالكين والمشغّلين، وكل منهم شخص أو مجموعة في الدليل. تعكس POST /admin/agent-hosts/create."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
+    "en": "d6db5246da585097",
+    "text": "ينشئ مضيف وكيل"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
+    "en": "13bc00f3046cfdee",
+    "text": "NON-SPEC (#3028). لا يمكن إزالة المالك الأخير. تعكس POST /admin/agent-hosts/update."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
+    "en": "6f9a7fd8bb8a7509",
+    "text": "يغيّر مضيف وكيل"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
+    "en": "4c77b508534f4349",
+    "text": "NON-SPEC (#3028). تزول معه جلساته وحجوزاته، ويُرفض وكلاؤه لعدم وجود مضيف. تعكس POST /admin/agent-hosts/delete."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
+    "en": "b1fafd289b2cc1a0",
+    "text": "يحذف مضيف وكيل"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
+    "en": "67c06c80afafb724",
+    "text": "NON-SPEC (#3028). يبقى المعرّف المنتهي في عدد الجلسات الفريدة. تعكس POST /admin/agent-hosts/end-session."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
+    "en": "4c86241f9f0d9b72",
+    "text": "ينهي جلسة مضيف وكيل واحدة"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds.what": {
+    "en": "06d124b32d185ee4",
+    "text": "NON-SPEC (#3028). صفحة من حجوزات التقييد على مضيفي الوكلاء في نطاق الثقة هذا، القائمة منها أولًا، بحسب ?host= و?agent= و?delegation= و?platform= و?person= و?state=. والحجز يكون على شخص واحد في مضيف واحد. تعكس GET /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.what": {
+    "en": "1689b34e66b4f11e",
+    "text": "NON-SPEC (#3028). يوقف، في كل عملية، الوكلاء الذين يتصرفون نيابةً عن شخص واحد في مضيف وكيل واحد، ويُبلغ الشخص وكل مسؤول. تعكس POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.effect": {
+    "en": "b6c4b5f76c26a6fb",
+    "text": "يفرض حجز تقييد"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
+    "en": "f3f4120de2aeba95",
+    "text": "NON-SPEC (#3028). يرفع الحجز مرة واحدة ويُبقي الموافقات الدائمة الخاضعة له. تعكس POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
+    "en": "51b9668d71fe3ad4",
+    "text": "يرفع حجز تقييد"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/check.what": {
+    "en": "9853cc0b8187fc0f",
+    "text": "NON-SPEC (#3028). هل يجوز للوكيل المتابعة في مضيف. وعدم وجود مضيف يعني الرفض. ولا توجد له صفحة في وحدة التحكم: بل تسأل بوابة عبور أو برنامج نصي."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
+    "en": "d9a8168017bfd06e",
+    "text": "NON-SPEC (#3028). يرسل بالبريد رابطًا يُستخدم مرة واحدة إلى مالك الوكيل أو أحد مشغّليه أو أحد المسؤولين، على العنوان المحفوظ في الدليل. تعكس POST /admin/agent-evidence/offer."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
+    "en": "b5203db9e56c00d7",
+    "text": "يرسل بالبريد رابطًا لدليل عبء العمل"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
