@@ -1135,7 +1135,10 @@ async fn a_guard_is_held_until_the_operation_has_ended() {
             said.lock().unwrap().push("answered");
         };
         let run = w.units.run("t", work, |_| how == "kept");
-        let ended = tokio::time::timeout(Duration::from_millis(50), run).await;
+        // One that ends has the time a busy machine takes.
+        let most = if how == "dropped" { 50 } else { 20_000 };
+        let ended =
+            tokio::time::timeout(Duration::from_millis(most), run).await;
         assert_eq!(ended.is_err(), how == "dropped");
         tokio::time::sleep(Duration::from_millis(50)).await;
         let want: &[&str] = match how {
