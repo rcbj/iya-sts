@@ -153,6 +153,31 @@ class K8sWorkloadAttestor {
     }
   }
 
+  // A CA FILE THAT CANNOT BE USED REFUSES (2026-12-22). It was read as an
+  // optional file, so one that was missing, unreadable or empty was "no CA",
+  // and the dialler then applied the federation family's anchors to a request
+  // carrying a bearer token. SPIRE fails the same way.
+  /**
+   * Reads the CA file a Kubernetes server is verified against.
+   *
+   * @param path - the file's path
+   * @returns its PEM
+   * @throws an Error carrying a sentence when it holds no certificate
+   */
+  private requiredCa(path: string): string {
+    const { log } = this.deps;
+    log.debug("Entering K8sWorkloadAttestor.requiredCa(). " + path);
+    const pem = this.readOptional(path);
+    if (pem.indexOf('-----BEGIN CERTIFICATE-----') < 0) {
+      log.debug("Leaving K8sWorkloadAttestor.requiredCa(). Refused.");
+      // error-code: none — reported by the table under STS-SPIFFE-0111
+      throw new Error('the CA file "' + path + '" cannot be read or holds ' +
+                      'no certificate, so the server cannot be verified');
+    }
+    log.debug("Leaving K8sWorkloadAttestor.requiredCa().");
+    return pem;
+  }
+
   // The kubelet's pod list; throws a sentence.
   /**
    * Reads the kubelet's pod list, over the read-only port or the secure port.
@@ -190,9 +215,9 @@ class K8sWorkloadAttestor {
       answer = await outbound.requestConfigured('https://' +
         (nodeName || '127.0.0.1') + ':' + port + '/pods', {
           headers: headers, skipVerify: skip, chainOnly: !skip && !nodeName,
-          ca: skip ? undefined : this.readOptional(String(
+          ca: skip ? undefined : this.requiredCa(String(
             config.value('spiffe.k8sKubeletCaFile') || IN_CLUSTER +
-            '/ca.crt')) || undefined,
+            '/ca.crt')),
           cert: certFile ? this.readOptional(certFile) : undefined,
           key: certFile ? this.readOptional(String(
             config.value('spiffe.k8sPrivateKeyFile') || '')) : undefined });
@@ -231,7 +256,7 @@ class K8sWorkloadAttestor {
       (host.indexOf(':') >= 0 ? '[' + host + ']' : host) + ':' +
       String(env.KUBERNETES_SERVICE_PORT || '443') + '/api/v1/namespaces/' +
       encodeURIComponent(namespace), {
-        ca: this.readOptional(IN_CLUSTER + '/ca.crt') || undefined,
+        ca: this.requiredCa(IN_CLUSTER + '/ca.crt'),
         headers: token ? { 'Authorization': 'Bearer ' + token } : {} });
     if (!answer.ok) {
       log.debug("Leaving K8sWorkloadAttestor.namespaceLabels(). Failed.");

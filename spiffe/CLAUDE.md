@@ -1654,11 +1654,12 @@ authority is active. `tests/spiffe_renewal_and_listeners.js`.
   waits, and a ban or a delete landing in that wait was lost: the SVID was
   handed out, and recording the renewal made the deleted agent again.
   `AttestAgent` always read `recordAttestation()`'s answer; this now does.
-* **An assigned truststore that cannot be used refuses the kubelet and the
-  API server** (`OutboundTls.assignedCa()`, `STS-PKI-0336` where it holds
-  nothing). Both attestors went back to the CA file, or to the federation
-  family's anchors, with the bearer token on the request.
-  `tests/outbound_assigned_trust.js`.
+* **A Kubernetes CA file that cannot be used refuses the attestation**
+  (`requiredCa()`): `spiffe.k8sKubeletCaFile`, or the service account's
+  `ca.crt` where it is empty, refuses when it is missing or holds no
+  certificate. It was read as "no CA", and the federation family's anchors
+  then stood in on a request that carries a bearer token.
+  `tests/spiffe_workload_attestation.js`.
 
 ## The description page is a static surface's shell (#584, 2026-10-12)
 

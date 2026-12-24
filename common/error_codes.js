@@ -5375,13 +5375,6 @@ const CODES = [
       'exempt every host of a top-level domain from the internal-address ' +
       'check (#2403). Such an entry set elsewhere is ignored.',
     spec: 'the setting write\'s refusal' },
-  { code: 'STS-PKI-0336',
-    summary: 'The truststores assigned to an outbound use case whose own ' +
-      'CA replaces every other (the kubelet, the Kubernetes API server, ' +
-      'the external AuthZEN PDP) hold no certificate, so the connection ' +
-      'was refused rather than made over other anchors.',
-    spec: 'an internal reason; the attestation or the decision asked for ' +
-      'is refused under its own code' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
