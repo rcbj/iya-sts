@@ -540,8 +540,7 @@ class AgentQuestion {
       String(hosts.hostForClient(one) || '');
     const given = asking.hostIds || (asking.clientIds ?
       asking.clientIds.map(forClient) : null);
-    const refs = credentials.filter((one) => one.kind === 'oauth-client' &&
-      one.status === 'active').map((one) => String(one.ref));
+    const refs = AgentQuestion.clientsIn(credentials);
     const own = ids(refs.map(forClient)
       .concat(this.platformHosts(credentials)));
     // A door that names the host has said which of them the client is on. An
@@ -570,6 +569,44 @@ class AgentQuestion {
       }
     }
     log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
+  }
+
+  // The OAuth clients an agent authenticates as now.
+  private static clientsIn(credentials: Json[]): string[] {
+    helpers.log.debug("Entering AgentQuestion.clientsIn().");
+    const out = credentials.filter((one) => one.kind === 'oauth-client' &&
+      one.status === 'active').map((one) => String(one.ref));
+    helpers.log.debug("Leaving AgentQuestion.clientsIn(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Every host a hold stops this agent at, whichever door it comes to: the
+   * same hosts `hosts()` asks about for a request that names none.
+   *
+   * @param agentId - the agent, by its id or its urn
+   * @returns the ids of the hosts, or null when they could not be read
+   */
+  hostsOf(agentId: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.hostsOf().");
+    let out: string[] | null = null;
+    try {
+      // A party is an agent by its urn only; a bare id would be nobody, and
+      // so at no host.
+      const urn = /^urn:/i.test(agentId) ? agentId : 'urn:uuid:' + agentId;
+      const facts: Partial<AgentFacts> = { agentId: urn, parties: [] };
+      const credentials = this.agent(facts).credentials;
+      const at = this.platformHosts(credentials).concat(
+        ...AgentQuestion.clientsIn(credentials).map((one): string[] =>
+          this.deps.hosts().hostsOfClient(one)));
+      out = Array.from(new Set(at.filter((one) => !!one)));
+    } catch (e) {
+      log.debug("Caught in AgentQuestion.hostsOf(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentQuestion.hostsOf(). " + (out && out.length));
+    return out;
   }
 
   // Where an outside platform runs the agent: the host its registration names.
@@ -769,7 +806,8 @@ const shared = new AgentQuestion(AgentQuestion.defaultDeps());
  */
 const api = {
   AgentQuestion: AgentQuestion,
-  gather: (asking: Asking): Gathered => shared.gather(asking)
+  gather: (asking: Asking): Gathered => shared.gather(asking),
+  hostsOf: (agentId: string): string[] | null => shared.hostsOf(agentId)
 };
 
 export = api;

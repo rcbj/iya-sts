@@ -964,7 +964,23 @@ lifted, if it has not expired. A hold on any host of the agent stops it. `restor
 takes the `holdId` and clears it. A hold already restored is refused, and of
 several restores at once one succeeds. `check` answers whether an agent may
 proceed; a check that names no user is refused while anybody is held on that
-host, and so is one that names a user the directory cannot identify. `GET /admin-api/agent-holds` lists the holds.
+host, and so is one that names a user the directory cannot identify.
+
+`place` and `restore` take a `reason`, one line of at most 1024 characters. It
+is kept on the hold and in the audit log, as the words of whoever gave it.
+
+`GET /admin-api/agent-holds` lists the holds, held ones first, by `host`,
+`person` and `state`. **A hold is never on an agent, a delegation or a
+platform.** `agent`, `delegation` and `platform` answer the holds at the hosts
+these run on, and those hosts. The answer says which holds the caller may
+restore and where they may place one.
+
+**Directory → Agent holds** in the console is that list, and it places and
+restores holds. The page of an agent, of a delegation and of a platform leads
+to it. A hold leaves alone what the same agents do for somebody else, or on
+another host. To stop more, suspend the
+[delegation](agent-delegation.md#in-the-console), suspend or quarantine the
+agent, or suspend the [platform](#agent-platforms).
 
 An administrator places and restores holds. So does an owner or an operator
 of that host, with a token that carries `owner:write`, on that host alone; an

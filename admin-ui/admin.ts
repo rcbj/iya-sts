@@ -1548,6 +1548,12 @@ const SECTIONS = [
                'chain above it, its limits, its open sessions, its ' +
                'approvals and its history. Suspend, resume or revoke it ' +
                'here, with a reason.' },
+      // AGENT HOLDS (#3028, section 14): whose agents are stopped on which
+      // host. Drawn by `admin-ui/web_agent_holds.ts`.
+      { path: '/admin/agent-holds', label: 'Agent holds',
+        blurb: 'Whose agents are stopped on which agent host, by whom and ' +
+               'why. Find the holds that stop an agent, a delegation or a ' +
+               'platform, place one, and restore one after review.' },
       // AGENT PLATFORMS (#3028): whose assertions about agents are
       // redeemed. Drawn by `admin-ui/web_agent_platforms.ts`.
       { path: '/admin/agent-platforms', label: 'Agent platforms',

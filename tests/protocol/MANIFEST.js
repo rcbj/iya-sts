@@ -269,6 +269,12 @@ const JOBS = [
   // Two realms, which the runner removes when it passed.
   { file: 'sts_agent_delegations_console.js', browser: true, local: true,
     timeoutMs: 600000 },
+  // AND THE ONE OF THE RESTRICTION HOLDS (#3028, section 14), in Chrome:
+  // from an agent and from a delegation to the holds where it runs, placed
+  // and restored with a reason, by whoever may and offered to nobody else.
+  // One realm, which the runner removes when it passed.
+  { file: 'sts_agent_holds_console.js',  browser: true, local: true,
+    timeoutMs: 600000 },
   // AN EXECUTION SESSION (#3028). Terminating one leaves another
   // that names the same delegation live, and the ended row stays
   // readable. A missing id is refused. `local: true`: the routes

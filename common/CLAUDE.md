@@ -20140,7 +20140,9 @@ none of these is an identity.
 2. **Require the module in `protocol_stack.ts`, beside the agent register.**
    A store first declared by a request is declared after persistence has
    restored, so its rows are not there after a restart, and nothing says so.
-   `tests/agent_hosts_nodes.js` G holds it.
+   A process that has not declared it also hears no other process's writes
+   of it. `tests/agent_accountability_nodes.js` holds it for every agent
+   store of the source.
 3. Write through `put()` and `change()` only. A row edited in place is not
    journalled.
 4. Give every lookup a request makes an index key, and use `keys()`, or

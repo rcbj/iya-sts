@@ -232,6 +232,10 @@ with its chain, limits, open sessions, approvals and history, and suspends,
 resumes or revokes it with a reason. `GET /admin-api/agent-delegations` answers
 that list, and a page of the newest when nothing is named.
 
+**Directory → Agent holds** finds the restriction holds that stop an agent, a
+delegation's agent or a platform's, places one and restores one, each with a
+reason. It offers only what the caller may do.
+
 A restriction hold covers every agent of one person on one host. An owner or
 an operator of the host may place and restore it without being an
 administrator, and an agent may not. A hold already restored is refused. The
