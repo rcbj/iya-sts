@@ -22,8 +22,7 @@
 //! sector, or ephemeral per authentication.
 //!
 //! WHAT IS NOT HERE, and what is answered meanwhile: the enterprise claims,
-//! the Claims Providers, `cnf` for `bound_key`, and
-//! `oauth2.breakIdTokenNonce`.
+//! the Claims Providers, and `oauth2.breakIdTokenNonce`.
 //!
 //! A POST-QUANTUM ALGORITHM (ML-DSA, SLH-DSA, the composites) is signed with
 //! the realm's `pqKeys`, made on first use and stored in Node's format
@@ -53,8 +52,8 @@ pub struct CoreIdTokens {
     /// Where each one is recorded, as every other token issued is.
     pub register: Arc<TokenRegister>,
     pub encryption: crate::id_token_encryption::ClientEncryption,
-    /// The `did` claim, decided after every other.
-    pub did: Arc<crate::did_claim::DidClaim>,
+    /// The `did` claim and the languages asked for, last of all.
+    pub release: Option<Arc<crate::claim_release::ClaimRelease>>,
 }
 
 fn s(v: Option<&Json>) -> String {
@@ -181,11 +180,17 @@ impl CoreIdTokens {
         alg: &str,
         registered: &Json,
     ) -> Result<(String, String), String> {
+        // Key Binding section 4: a bound ID Token says so in its header, so
+        // it can never be mistaken for an ordinary one.
+        let typ = match claims.get("cnf") {
+            Some(cnf) if !cnf.is_null() => "dpop+id_token",
+            _ => "JWT",
+        };
         let signed = client_signature(
             &self.settings,
             self.signer.as_ref(),
             claims,
-            "JWT",
+            typ,
             alg,
             registered,
         )
@@ -357,6 +362,11 @@ impl CoreIdTokens {
             let half = Self::half(&device_secret, &alg);
             p.insert("ds_hash".into(), json!(half));
         }
+        // OpenID Connect Key Binding section 4 (#150): the key the token
+        // request proved, where `bound_key` was granted.
+        if let Some(jwk) = issuing.get("bound_jwk").filter(|k| k.is_object()) {
+            p.insert("cnf".into(), json!({ "jwk": jwk }));
+        }
         let device = s(issuing.get("device_id"));
         if !device.is_empty() {
             p.insert("device_id".into(), json!(device));
@@ -387,14 +397,18 @@ impl CoreIdTokens {
         if !state.is_empty() {
             p.insert("s_hash".into(), json!(Self::half(&state, &alg)));
         }
-        let username = s(user.get("username"));
-        let scope = s(issuing.get("scope"));
-        let whose = crate::did_claim::Asked {
-            username: &username,
-            client: &client_id,
-            scope: &scope,
-        };
-        self.did.apply(&mut p, &whose, "ID Token");
+        if let Some(release) = &self.release {
+            let released = crate::claim_release::Released {
+                username: &s(user.get("username")),
+                client_id: &client_id,
+                scope: &s(issuing.get("scope")),
+                locales: &crate::claim_release::listed(
+                    issuing.get("claims_locales"),
+                ),
+                place: "ID Token",
+            };
+            release.finish(&mut p, &released);
+        }
         match self.sealed(&p, &alg, &registered).await {
             Ok((signed, token)) => {
                 self.record(p, &signed, issuing);

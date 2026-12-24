@@ -1392,3 +1392,12 @@ On the cutover release's list (D21) as well.
   the sign-in that made the change always was.
 * `reevaluate()` of conditional access gives an error where the risk could not
   be read or the sessions not ended.
+
+### 11.9 A deliberate difference in a listener's certificate
+
+On the cutover release's list (D21) as well.
+
+* **A listener cannot have an Ed448 certificate.** The setting is refused, and
+  the refusal names the algorithms there are (`STS-TLS-0103`); a service set to
+  one does not start. Node issues it. TLS clients that take one are few, and
+  Ed25519 and the post-quantum algorithms stay.

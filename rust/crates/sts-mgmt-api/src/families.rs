@@ -202,6 +202,9 @@ pub fn family_of(path: &str) -> &'static str {
         one if one.starts_with("tls/trust/") => {
             return "client-truststore";
         }
+        "hardware-tokens/enrol-piv"
+        | "hardware-tokens/recover-key"
+        | "hardware-tokens/escrowed" => return "piv-escrow",
         // `common/credential_graph.ts`, over the same register's acts.
         "tokens/credential" => return "delegation",
         // A claim set, beside the tokens' and the assertions'.

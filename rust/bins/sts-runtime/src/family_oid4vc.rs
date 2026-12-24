@@ -9,7 +9,6 @@
 #[cfg(test)]
 mod admin_tests;
 mod claims_admin;
-mod did_claim;
 mod dids_admin;
 pub(crate) mod fetched;
 mod issuer;
@@ -24,6 +23,7 @@ mod sign_in;
 mod sign_out;
 mod status_admin;
 mod stores;
+mod token_lists;
 mod vc_api;
 mod verifier;
 mod verifier_config;
@@ -50,6 +50,7 @@ use sts_oid4vc::algorithms::Algorithms;
 use sts_oid4vc::ports::SystemRandom;
 use sts_trust::rules::Rules;
 
+use crate::access_token_status::{AGGREGATION_PATH, LIST_PATH};
 use crate::admin_families::views::with_protocol_endpoints;
 use crate::family::{Family, Opened, Shared};
 use keys::Keys;
@@ -198,7 +199,6 @@ impl Vc {
         let api_issued = vc_api::Issued::new(&d.lifecycle, &d.handles);
         api_issued.register(&d.caches);
         let keys = Keys::over(d);
-        did_claim::fill(&shared);
         let stores = Arc::new(stores);
         let offers = Arc::new(redeemed::Redeemed {
             settings: d.settings.clone(),
@@ -432,6 +432,8 @@ impl Family for Vc {
         route!(get, LINKAGE, Vc::did_configuration);
         route!(get, "/applications/{id}/did.json", Vc::application_did);
         route!(get, "/users/{rid}/did.json", Vc::person_did);
+        route!(get, AGGREGATION_PATH, Vc::access_token_lists);
+        route!(get, LIST_PATH, Vc::access_token_list);
         route!(get, "/oid4vci/status-lists", Vc::status_aggregation);
         route!(get, "/oid4vci/status-lists/1", Vc::token_status_list);
         route!(get, "/oid4vci/status-lists/mdoc", Vc::mdoc_status_list);

@@ -725,6 +725,10 @@ pub const ENROLLMENT_PROFILE_IDS: &[&str] = &[
     "email",
     "timestamping",
     "smartcard-logon",
+    "piv-auth",
+    "piv-sign",
+    "piv-key-management",
+    "piv-card-auth",
 ];
 
 /// `POLICY_REFERENCES`: the attributes naming a named policy.

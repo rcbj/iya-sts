@@ -3479,6 +3479,7 @@ impl AuthorizationEndpoint {
                         with_id: types.iter().any(|t| t == "id_token"),
                         scope_claims: types.len() == 1,
                         claims: claims_request.clone(),
+                        claims_locales: claims_locales.clone(),
                         // Asked of the code; what is minted here is held to
                         // the same.
                         caps,

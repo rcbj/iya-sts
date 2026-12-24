@@ -41,10 +41,13 @@ pub struct IssueSpec {
     pub key_alg: String,
     pub via: String,
     pub replaces: String,
-    /// The request's id-aa-attestation values, a device's alone.
+    /// The request's id-aa-attestation values.
     pub attestations: Vec<Vec<u8>>,
     /// The handle in EST's nonce cookie.
     pub attestation_session: String,
+    /// The two PEM texts of the PIV form: the slot's attestation
+    /// certificate, and the f9 one.
+    pub piv_form: Option<(String, String)>,
 }
 
 impl IssueSpec {
@@ -431,6 +434,41 @@ impl Core {
             }
             add(&mut names, "email", &resolved.mail);
         }
+        // THE PIV SLOT PROFILES: a person's only, since a card is
+        // somebody's; the two for mail carry it as `email` does.
+        if super::piv::slot_of(profile).is_some() && entry.kind != "person" {
+            return Err(Refusal::new(
+                codes::STS_ENROLL_0056,
+                400,
+                format!(
+                    "A {profile} certificate is a PIV card holder's, and the \
+                     {} is not a person.",
+                    entry.label()
+                ),
+            ));
+        }
+        if matches!(profile, "piv-sign" | "piv-key-management")
+            && want.emails.is_empty()
+        {
+            if resolved.mail.is_empty() {
+                return Err(Refusal::new(
+                    codes::STS_ENROLL_0055,
+                    400,
+                    format!(
+                        "A {profile} certificate carries the holder's email \
+                         address, and the {} has no mail attribute.",
+                        entry.label()
+                    ),
+                ));
+            }
+            add(&mut names, "email", &resolved.mail);
+        }
+        if profile == "piv-auth"
+            && want.upns.is_empty()
+            && !resolved.upn.is_empty()
+        {
+            add(&mut names, "upn", &resolved.upn);
+        }
         if profile == "smartcard-logon" && want.upns.is_empty() {
             let upn = if resolved.upn.is_empty() {
                 &resolved.mail
@@ -655,12 +693,19 @@ impl Core {
                 ),
             ));
         }
+        let escrow = self
+            .piv_escrows(&profile, asked)
+            .map_err(|r| self.audit_refusal(family, asked, r))?;
         let names = self
             .names_for(&resolved, &profile, &asked.requested)
             .map_err(|r| self.audit_refusal(family, asked, r))?;
         if let Some(under) = self.rsa_floor_refusal(&profile, &asked.key_alg) {
             return Err(self.audit_refusal(family, asked, under));
         }
+        let attested = self
+            .piv_evidence(&profile, asked)
+            .await
+            .map_err(|r| self.audit_refusal(family, asked, r))?;
         let now = now_ms();
         let existing = parse_json_values(&resolved.held("certificate"));
         let replacing = if asked.replaces.is_empty() {
@@ -715,10 +760,24 @@ impl Core {
         if !country.is_empty() {
             subject.push(json!({ "name": "C", "value": country }));
         }
-        let san: Vec<Json> = names
+        let mut san: Vec<Json> = names
             .iter()
             .map(|(k, v)| json!({ "kind": k, "value": v }))
             .collect();
+        let mut shown: Vec<String> =
+            names.iter().map(|(k, v)| format!("{k}:{v}")).collect();
+        // PKINIT finds the holder's principal in the certificate itself.
+        let principal = (profile == "piv-auth")
+            .then(|| self.d.piv.principal(&resolved.entry.id))
+            .flatten();
+        if let Some(one) = principal {
+            use base64::Engine;
+            let value =
+                base64::engine::general_purpose::STANDARD.encode(one.der);
+            san.push(json!({ "kind": "otherName", "oid": "1.3.6.1.5.2.2",
+                             "value": value }));
+            shown.push(one.label);
+        }
         let holder = if resolved.entry.kind == "person" {
             self.d.entries.subject_for_name(&resolved.entry.id)
         } else {
@@ -790,12 +849,12 @@ impl Core {
             .as_ref()
             .map(|c| dn_rfc4514(&c.subject_der))
             .unwrap_or_default();
-        let record = json!({
+        let mut record = json!({
             "serialHex": normal_serial(&issued.serial_hex),
             "family": family,
             "profile": profile,
             "subject": if subject_dn.is_empty() { issued.subject.clone() } else { subject_dn.clone() },
-            "names": names.iter().map(|(k, v)| format!("{}:{}", k, v)).collect::<Vec<_>>(),
+            "names": shown,
             "thumbprint": thumbprint,
             "keyAlg": asked.key_alg,
             "notBefore": issued.not_before,
@@ -803,11 +862,21 @@ impl Core {
             "issuedAt": iso(now),
             "requestedBy": asked.principal.as_ref().map(Principal::requested_by),
             "via": if asked.via.is_empty() { family.to_string() } else { asked.via.clone() },
-            "keySource": if asked.key_source == "server" { "server" } else { "client" },
+            "keySource": match (asked.key_source.as_str(), &attested) {
+                ("server", _) => "server",
+                (_, Some(_)) => "attested-hardware",
+                (_, None) => "client",
+            },
             "replaces": if replacing.is_empty() { Json::Null } else { Json::from(replacing.clone()) },
             "certificatePem": issued.certificate_pem,
             "chainPem": issued.issuer_chain_pem,
         });
+        if let Some(facts) = &attested {
+            record["attestation"] = facts.clone();
+        }
+        if escrow {
+            record["escrowed"] = json!(true);
+        }
         let serial = str_of(&record, "serialHex").to_string();
         let kind = resolved.entry.kind.clone();
         if asked.key_source == "server" {
@@ -816,11 +885,18 @@ impl Core {
             } else {
                 "application-private-key"
             };
-            let Some(sealed) = self.seal_text(
-                &asked.private_key_pem,
-                label,
-                if kind == "person" { "cell" } else { "" },
-            ) else {
+            let plain = &asked.private_key_pem;
+            let tier = if kind == "person" { "cell" } else { "" };
+            let sealed = if escrow {
+                // Sealed whatever the mode: never as it came.
+                let class = super::piv::ESCROW_KEY;
+                self.d.keystore.seal(plain, class, tier).filter(|kept| {
+                    sts_crypto::secrets::is_encrypted_with_kek(kept)
+                })
+            } else {
+                self.seal_text(plain, label, tier)
+            };
+            let Some(sealed) = sealed else {
                 return Err(self.audit_refusal(
                     family,
                     asked,
@@ -903,6 +979,9 @@ impl Core {
                         "keySource": record["keySource"], "via": record["via"],
                         "notAfter": record["notAfter"] },
         }));
+        if let Some(facts) = attested.as_ref().filter(|_| kind == "person") {
+            self.piv_token(&resolved.entry, &record, facts, &asked.actor());
+        }
         self.d.signals.certificate_changed(&json!({
             "username": if kind == "person" { resolved.entry.id.clone() } else { String::new() },
             "application": if kind == "application" { resolved.entry.id.clone() } else { String::new() },
@@ -1056,6 +1135,12 @@ impl Core {
         let mut issued = self.issue(&spec).await?;
         issued.private_key_pem = private_pem;
         Ok(issued)
+    }
+
+    /// Tells the holder of a credential what was done with it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn told_of_credential(&self, change: &Json) {
+        self.d.signals.credential_changed(change);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

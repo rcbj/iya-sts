@@ -338,6 +338,7 @@ impl Authority {
             .unwrap_or(0);
         row["crlNumbers"][ca] = Json::from(n + 1);
         self.save_row(&id, &row);
+        self.status_changed(&serial_hex);
         tracing::info!(
             "pki: certificate {} issued by the \"{}\" authority in \"{}\" was REVOKED ({}). It \
              is on that authority's CRL and its OCSP responder answers `revoked` for it from \
@@ -352,6 +353,12 @@ impl Authority {
             entry,
             already: false,
         })
+    }
+
+    fn status_changed(&self, serial: &str) {
+        if let Some(heard) = self.status_heard.get() {
+            heard(serial);
+        }
     }
 
     /// `release()`: a `certificateHold` taken off; every other reason is
@@ -404,6 +411,7 @@ impl Authority {
             .unwrap_or(0);
         row["crlNumbers"][ca] = Json::from(n + 1);
         self.save_row(&id, &row);
+        self.status_changed(&wanted);
         tracing::info!(
             "pki: the hold on certificate {} ({}, \"{}\") was RELEASED.",
             wanted,
@@ -500,6 +508,18 @@ impl Authority {
                         "issuing-ca",
                         format!("{} Issuing CA", named),
                     );
+                    // And each certificate a renewal replaced over the same
+                    // key (#2220): a client may still hold a chain with it.
+                    let old = tier["previous"].as_array();
+                    for one in old.into_iter().flatten() {
+                        add(
+                            str_of(one, "serialHex"),
+                            str_of(one, "subject"),
+                            str_of(one, "notAfter"),
+                            "issuing-ca",
+                            format!("{} Issuing CA", named),
+                        );
+                    }
                 }
             }
         }
@@ -524,6 +544,16 @@ impl Authority {
                         "intermediate-ca",
                         format!("{} Intermediate CA", named),
                     );
+                    let old = int["previous"].as_array();
+                    for one in old.into_iter().flatten() {
+                        add(
+                            str_of(one, "serialHex"),
+                            str_of(one, "subject"),
+                            str_of(one, "notAfter"),
+                            "intermediate-ca",
+                            format!("{} Intermediate CA", named),
+                        );
+                    }
                 }
             }
         }

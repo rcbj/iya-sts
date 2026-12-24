@@ -50,11 +50,7 @@ impl MariadbDriver {
         column: &SealedColumn,
         swaps: &[Swap],
     ) -> StoreResult<u64> {
-        let mut tx = self
-            .pool
-            .start_transaction(TxOpts::default())
-            .await
-            .map_err(err)?;
+        let mut tx = self.begin().await?;
         let at: Vec<String> = quoted(column.keys)
             .into_iter()
             .map(|k| format!("{k} = ?"))
@@ -83,11 +79,7 @@ impl MariadbDriver {
 
     async fn swap_entries_once(&self, swaps: &[EntrySwap]) -> StoreResult<u64> {
         let txn = self.txns.next();
-        let mut tx = self
-            .pool
-            .start_transaction(TxOpts::default())
-            .await
-            .map_err(err)?;
+        let mut tx = self.begin().await?;
         let places: Vec<(String, String)> = swaps
             .iter()
             .map(|s| (s.row.realm.clone(), s.row.key.clone()))

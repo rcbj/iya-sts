@@ -217,6 +217,73 @@ pub fn split_pem_certificates(text: &str) -> Vec<String> {
     out
 }
 
+/// The certificates a listener may present, each with the kind of key it
+/// has (`TLS_CERTIFICATE_ALGORITHMS`). `ed448` is Node's too and is not made
+/// here.
+const CERTIFICATE_ALGORITHMS: [(&str, &str); 11] = [
+    ("rsa", "RSA"),
+    ("rsa-2048", "RSA"),
+    ("rsa-3072", "RSA"),
+    ("rsa-4096", "RSA"),
+    ("ec-p256", "ECDSA"),
+    ("ec-p384", "ECDSA"),
+    ("ec-p521", "ECDSA"),
+    ("ed25519", "ed25519"),
+    ("ml-dsa-44", "ml-dsa-44"),
+    ("ml-dsa-65", "ml-dsa-65"),
+    ("ml-dsa-87", "ml-dsa-87"),
+];
+
+fn kind_of(algorithm: &str) -> Option<&'static str> {
+    let known = CERTIFICATE_ALGORITHMS.iter();
+    let mut found = known.filter(|(id, _)| *id == algorithm);
+    found.next().map(|(_, kind)| *kind)
+}
+
+/// Whether a listener's certificate can have such a key here.
+#[tracing::instrument(level = "debug")]
+pub fn is_certificate_algorithm(algorithm: &str) -> bool {
+    kind_of(algorithm).is_some()
+}
+
+/// `tlsCertificateAlgorithmsProblem()`: why one listener cannot present
+/// certificates of all of these. OpenSSL keeps one of each kind of key, so a
+/// second RSA size or a second curve would replace the first in silence.
+#[tracing::instrument(level = "debug")]
+pub fn certificate_algorithms_problem(named: &[String]) -> Option<String> {
+    let named: Vec<String> = named
+        .iter()
+        .map(|one| one.trim().to_ascii_lowercase())
+        .filter(|one| !one.is_empty())
+        .collect();
+    if named.is_empty() {
+        return Some("it names no certificate algorithm".into());
+    }
+    let unknown: Vec<&str> = named
+        .iter()
+        .map(String::as_str)
+        .filter(|one| kind_of(one).is_none())
+        .collect();
+    if !unknown.is_empty() {
+        return Some(format!(
+            "\"{}\" is not a server certificate algorithm; they are {}",
+            unknown.join("\", \""),
+            CERTIFICATE_ALGORITHMS.map(|(id, _)| id).join(", ")
+        ));
+    }
+    named.iter().enumerate().find_map(|(at, one)| {
+        let kind = kind_of(one)?;
+        let mut before = named[..at].iter();
+        let first = before.find(|other| kind_of(other) == Some(kind))?;
+        Some(format!(
+            "\"{first}\" and \"{one}\" are both {kind} keys, and OpenSSL \
+             keeps one certificate per key type on a listener, so the second \
+             would replace the first. Name at most one RSA size and at most \
+             one ECDSA curve"
+        ))
+    })
+}
+
 fn generate_key(algorithm: &str, rsa_bits: u32) -> PkiResult<PKey<Private>> {
     let a = algorithm.to_ascii_lowercase();
     if let Some(bits) = a.strip_prefix("rsa-") {
@@ -288,7 +355,7 @@ pub fn bootstrap(
     identity: &ListenerIdentity,
     algorithm: &str,
 ) -> PkiResult<ListenerCertificate> {
-    let rsa = algorithm == "rsa";
+    let rsa = algorithm.starts_with("rsa");
     let key = generate_key(algorithm, identity.rsa_bits)?;
     let (private_pem, public_pem) = pem_pair(&key)?;
     let now = Utc::now();
@@ -550,6 +617,49 @@ impl ProcessBranch {
         &self.root.cert_pem
     }
 
+    /// The certificate a node stored over `one`'s key, to be presented again
+    /// (`heldCertificateIsCurrent()`): signed by this branch as it is now,
+    /// over that key, and with more than a third of its life left. What was
+    /// revoked is the caller's to ask.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn present_again(
+        &self,
+        one: &ListenerCertificate,
+        cert_pem: &str,
+        chain_pem: &[&str],
+    ) -> Option<ListenerCertificate> {
+        let cert = Certificate::from_pem(cert_pem).ok()?;
+        let key =
+            PKey::private_key_from_pem(one.private_key_pem.as_bytes()).ok()?;
+        let held = ListenerCertificate {
+            algorithm: one.algorithm.clone(),
+            private_key_pem: one.private_key_pem.clone(),
+            fingerprint256: fingerprint_colon_hex(
+                &crate::x509::keys::pem_to_der(cert_pem).ok()?,
+            ),
+            cert_pem: cert_pem.to_string(),
+            chain_pem: chain_pem.iter().map(ToString::to_string).collect(),
+            anchor_pem: Some(self.root.cert_pem.clone()),
+            provenance: Provenance::Issued,
+            not_before: cert.not_before,
+            not_after: cert.not_after,
+        };
+        let is_current = self.issued(&held)
+            && key.public_key_to_der().ok()? == cert.spki
+            && !held.renewal_due(Utc::now());
+        is_current.then_some(held)
+    }
+
+    /// Whether `one` is presented with this branch's own chain and Root.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn issued(&self, one: &ListenerCertificate) -> bool {
+        one.anchor_pem.as_ref() == Some(&self.root.cert_pem)
+            && one
+                .chain_pem
+                .iter()
+                .eq([&self.issuing.cert_pem, &self.intermediate.cert_pem])
+    }
+
     /// `certify()` for the `tls:server` slot: a leaf of the TLS Issuing CA
     /// over the bootstrap's own key, for the same names, `leaf_days` long
     /// (clamped to the Issuing CA's own expiry, as `pki.leafLifetimeDays`
@@ -570,7 +680,7 @@ impl ProcessBranch {
         if not_after > self.issuing.not_after {
             not_after = self.issuing.not_after;
         }
-        let usages: Vec<&str> = if bootstrap.algorithm == "rsa" {
+        let usages: Vec<&str> = if bootstrap.algorithm.starts_with("rsa") {
             vec!["digitalSignature", "keyEncipherment"]
         } else {
             vec!["digitalSignature"]
@@ -690,6 +800,22 @@ fn authority(
     })
 }
 
+// Whether the key is the elliptic one that the unit names.
+fn holds(pem: &str, unit: &str) -> bool {
+    use openssl::nid::Nid;
+    let Ok(key) = PKey::private_key_from_pem(pem.as_bytes()) else {
+        return false;
+    };
+    let curve = key.ec_key().ok().and_then(|k| k.group().curve_name());
+    match unit {
+        "ec-p256" => curve == Some(Nid::X9_62_PRIME256V1),
+        "ec-p384" => curve == Some(Nid::SECP384R1),
+        "ec-p521" => curve == Some(Nid::SECP521R1),
+        "ed25519" => key.id() == openssl::pkey::Id::ED25519,
+        _ => false,
+    }
+}
+
 /// `storedKeyProblem()`: why a listener key a node stored
 /// (`tls.listenerKeys`) may not be used for this unit now, or `""` when it
 /// may — another unit, a key that will not parse, another type, an RSA
@@ -703,14 +829,21 @@ pub fn stored_key_problem(unit: &str, row: &Json, rsa_bits: u32) -> String {
     if held != unit {
         return format!("the row is for \"{}\"", held);
     }
-    if unit == "rsa" {
+    if unit.starts_with("rsa") {
+        // `rsa-3072` and its siblings name their own size.
+        let own = unit.strip_prefix("rsa-").and_then(|n| n.parse().ok());
+        let (rsa_bits, by) = match own {
+            Some(bits) => (bits, "its algorithm says"),
+            None => (rsa_bits, "tls.selfSignedKeyBits is"),
+        };
         return match PKey::private_key_from_pem(pem.as_bytes()) {
             Err(e) => format!("the key will not parse ({})", e),
             Ok(key) => match key.rsa() {
                 Err(_) => "it is not an RSA key".to_string(),
                 Ok(rsa) if rsa.size() * 8 != rsa_bits => format!(
-                    "it is {} bits and tls.selfSignedKeyBits is {}",
+                    "it is {} bits and {} {}",
                     rsa.size() * 8,
+                    by,
                     rsa_bits
                 ),
                 Ok(_) => String::new(),
@@ -724,6 +857,7 @@ pub fn stored_key_problem(unit: &str, row: &Json, rsa_bits: u32) -> String {
             Some(id) => {
                 format!("it is a {} key, not {}", id.to_lowercase(), unit)
             }
+            None if holds(pem, unit) => String::new(),
             None => format!("it is not a {} key", unit),
         },
     }
@@ -1075,6 +1209,43 @@ mod tests {
             organisation: "iya-sts".into(),
             rsa_bits: 2048,
             self_signed_years: 2,
+        }
+    }
+
+    #[test]
+    fn one_listener_presents_one_certificate_of_a_kind_of_key() {
+        let of = |named: &[&str]| {
+            let named: Vec<String> =
+                named.iter().map(|n| n.to_string()).collect();
+            certificate_algorithms_problem(&named)
+        };
+        assert_eq!(of(&["rsa", "ec-p384", "ed25519", " ML-DSA-65"]), None);
+        assert!(of(&[" "]).unwrap().contains("names no"));
+        assert!(of(&["rsa", "ed448", "dsa"])
+            .unwrap()
+            .starts_with("\"ed448\", \"dsa\" is not"));
+        assert!(of(&["rsa", "rsa-4096"]).unwrap().contains("both RSA keys"));
+        assert!(of(&["ec-p256", "ec-p384"]).unwrap().contains("ECDSA"));
+        assert!(of(&["ml-dsa-65", "ml-dsa-65"]).is_some());
+    }
+
+    #[test]
+    fn a_stored_key_is_the_one_its_unit_names() {
+        for (unit, _) in CERTIFICATE_ALGORITHMS {
+            let made = bootstrap(&identity(), unit).unwrap();
+            let pem = made.private_key_pem;
+            let of = |unit: &str| {
+                let row = json!({ "unit": unit, "privateKeyPem": pem });
+                stored_key_problem(unit, &row, 2048)
+            };
+            assert_eq!(of(unit), "", "{unit}");
+            for (other, _) in CERTIFICATE_ALGORITHMS {
+                // `rsa` is 2048 bits here.
+                let same = [unit, other]
+                    .iter()
+                    .all(|one| ["rsa", "rsa-2048"].contains(one));
+                assert_eq!(of(other).is_empty(), same || other == unit);
+            }
         }
     }
 

@@ -399,11 +399,16 @@ impl sts_oauth::token_endpoint::GrantSessions for NoSessions {
     fn ended(&self, _sid: &str) -> String {
         "ended".into()
     }
+
+    fn act_while_live(&self, _: &str) {}
 }
 
 struct RecordedClients(Json);
 
 impl sts_oauth::clients::Clients for RecordedClients {
+    fn http_signatures_of(&self, _: &str) -> (bool, bool) {
+        (false, false)
+    }
     fn permissions_held_by(&self, _: &str) -> Vec<String> {
         Vec::new()
     }
@@ -567,7 +572,6 @@ async fn token_endpoint() {
                 offers: none_offered(),
                 uma: Default::default(),
                 fine: Arc::default(),
-                did: Arc::default(),
                 servers: None,
                 sightings: Default::default(),
             };

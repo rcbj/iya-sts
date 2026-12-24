@@ -18,6 +18,8 @@
 //!   `issue-certificate` (#380).
 //! * [`Audit`], [`Signals`] and [`Monitor`] are `audit.js`,
 //!   `ssf/account_signals.ts` and `common/enrollment_monitor.ts`.
+//! * [`PivDoor`] is what a PIV card's attestation is held to and where
+//!   its token is recorded.
 //! * [`Devices`] is the register of devices, for the `device` profile.
 
 use serde_json::Value as Json;
@@ -307,4 +309,37 @@ pub trait Devices: Send + Sync {
     /// Keeps the certificate on its device, in place of an older one of the
     /// same key.
     async fn keep(&self, certificate: DeviceCertificate) -> Outcome<()>;
+}
+
+/// The path an attestation was validated along, the slot's certificate
+/// first, and where its anchors are from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PivPath {
+    pub chain: Vec<Vec<u8>>,
+    /// `configured` or `shipped`.
+    pub source: &'static str,
+}
+
+/// A person's id-pkinit-san (RFC 4556 section 3.2.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrincipalSan {
+    /// How the certificate's record names it.
+    pub label: String,
+    pub der: Vec<u8>,
+}
+
+/// What issuing for a PIV card asks of the rest of the service.
+#[async_trait::async_trait]
+pub trait PivDoor: Send + Sync {
+    /// The slot's attestation certificate to an anchor of the realm; why
+    /// not, as the refusal says it.
+    async fn path(
+        &self,
+        slot: &[u8],
+        above: &[Vec<u8>],
+    ) -> Result<PivPath, String>;
+    /// `pkinitSanFor()`; `None` where the realm has no Kerberos realm.
+    fn principal(&self, person: &str) -> Option<PrincipalSan>;
+    /// `hardware_tokens.recordAttested()`.
+    fn record_token(&self, token: &Json) -> Result<(), String>;
 }

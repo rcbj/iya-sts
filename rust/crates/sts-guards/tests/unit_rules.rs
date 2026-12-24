@@ -42,6 +42,7 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 
 /// `file|kind`, once for each.
 const DEPARTS: &[&str] = &[
+    "bins/sts-runtime/src/access_token_status.rs|independent",
     "bins/sts-runtime/src/admin_identity.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
@@ -142,6 +143,23 @@ const JOBS: &[(&str, &str)] = &[
         "bins/sts-runtime/src/family_report/passkeys.rs|job",
         "the baseline whole at the end, then the day's row; a run that stops \
          leaves the old one",
+    ),
+    (
+        "bins/sts-runtime/src/family_authorizations.rs|jobs",
+        "a page of tokens at a time, each a unit of its own, and where it \
+         stopped goes last",
+    ),
+    (
+        "bins/sts-runtime/src/family_ca_renewal.rs|jobs",
+        "each certificate authority that is renewed is a unit of its own",
+    ),
+    (
+        "bins/sts-runtime/src/main.rs|register_listener_renewal",
+        "a row for each listener's key, written over the same key",
+    ),
+    (
+        "bins/sts-runtime/src/stapling.rs|job",
+        "it stores nothing: the responses are this process's",
     ),
     (
         "bins/sts-runtime/src/family_conditional_access.rs|sweep_job",

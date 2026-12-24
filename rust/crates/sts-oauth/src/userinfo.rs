@@ -99,6 +99,15 @@ pub struct UserinfoAsk {
     /// Whether the token may be for any audience: the groups endpoint's,
     /// which answers the reference the token itself carries.
     pub any_audience: bool,
+    /// The query, as it was sent: a claims request on the call itself.
+    pub query: String,
+}
+
+/// What a UserInfo request asked for itself; `locales` is `None` where it
+/// sent no `claims_locales`, and empty where none of what it sent is a tag.
+struct Direct {
+    request: Option<Json>,
+    locales: Option<Vec<String>>,
 }
 
 /// The token a request presented, as `presentedAccessToken()` answers it.
@@ -208,7 +217,8 @@ fn header_safe(text: &str) -> String {
 }
 
 /// `vciError(res, status, error, description)`: JSON, no `no-store`.
-fn vci_error(
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn vci_error(
     code: ErrorCode,
     status: u16,
     error: &str,
@@ -246,6 +256,8 @@ pub struct UserInfo {
     pub tokens: Arc<TokenEndpoint>,
     pub directory: Arc<dyn ClaimDirectory>,
     pub pairwise: Option<Arc<crate::pairwise::PairwiseSubjects>>,
+    /// The `did` claim and the languages asked for, last of all.
+    pub release: Option<Arc<crate::claim_release::ClaimRelease>>,
 }
 
 impl UserInfo {
@@ -460,6 +472,13 @@ impl UserInfo {
                 {
                     return Err(challenged);
                 }
+                self.hold_to_signatures(
+                    &ask.base,
+                    &scheme,
+                    &bound.claims,
+                    r#where,
+                )
+                .await?;
                 return Ok(PresentedToken {
                     access_token: token,
                     claims: bound.claims,
@@ -545,6 +564,69 @@ impl UserInfo {
             }
         }
         claims_named(self.directory.as_ref(), user, &wanted)
+    }
+
+    /// `directClaimsRequest(req)`: a claims request on the call itself, this
+    /// service's own debugging aid: `claims` is Core 5.5's structure and
+    /// `claim` names one, as often as wanted. The query is asked before the
+    /// body.
+    fn direct(&self, ask: &UserinfoAsk) -> Result<Direct, String> {
+        let gathered = |text: &str| {
+            let mut out: Map<String, Json> = Map::new();
+            for (name, value) in crate::js::form_decode(text) {
+                match out.get_mut(&name) {
+                    None => {
+                        out.insert(name, json!(value));
+                    }
+                    Some(Json::Array(list)) => list.push(json!(value)),
+                    Some(one) => *one = json!([one.clone(), value]),
+                }
+            }
+            out
+        };
+        let query = gathered(&ask.query);
+        let q = crate::model::check("userinfo-claims", &query, "query")
+            .map_err(|no| no.detail)?;
+        let form = ask.method == "POST"
+            && ask
+                .content_type
+                .to_ascii_lowercase()
+                .starts_with("application/x-www-form-urlencoded");
+        let body = if form {
+            gathered(&ask.body)
+        } else {
+            Map::new()
+        };
+        let said = |name: &str| q.get(name).or_else(|| body.get(name));
+        let words = |value: &Json| match value {
+            Json::Array(list) => {
+                list.iter().map(|one| s(Some(one))).collect::<Vec<_>>()
+            }
+            one => vec![s(Some(one))],
+        };
+        let locales = said("claims_locales")
+            .map(|raw| sts_http::i18n::ui_locales(&words(raw).join(" ")));
+        let mut request = match (said("claims"), &self.tokens.requested) {
+            (Some(raw), Some(requested)) => requested.parse(Some(raw))?,
+            _ => None,
+        };
+        let names: Vec<String> = [q.get("claim"), body.get("claim")]
+            .into_iter()
+            .flatten()
+            .flat_map(words)
+            .map(|name| name.trim().to_string())
+            .filter(|name| !name.is_empty())
+            .collect();
+        if !names.is_empty() {
+            let whole = request.get_or_insert_with(|| json!({}));
+            if !whole["userinfo"].is_object() {
+                whole["userinfo"] = json!({});
+            }
+            for name in names {
+                whole["userinfo"][name] = Json::Null;
+            }
+        }
+        Ok(Direct { request, locales })
     }
 
     /// `userinfoResponse(req, res)`.
@@ -644,6 +726,18 @@ impl UserInfo {
                 ", scope=\"openid\"",
             );
         }
+        let direct = match self.direct(ask) {
+            Ok(direct) => direct,
+            Err(why) => {
+                return challenge(
+                    codes::STS_OAUTH_0176,
+                    400,
+                    "invalid_request",
+                    &why,
+                    "",
+                )
+            }
+        };
         let sub = s(claims.get("sub"));
         // A subject that names nobody now is a person who was deleted
         // (#2402), and the username beside it is no fallback: a new person
@@ -693,7 +787,7 @@ impl UserInfo {
             let request =
                 crate::requested_claims::RequestedClaims::merged_userinfo(
                     claims.get("claims").filter(|c| c.is_object()),
-                    None,
+                    direct.request.as_ref(),
                 );
             if request.is_some() {
                 let mut asked = requested.answer(
@@ -740,16 +834,20 @@ impl UserInfo {
             }
         };
         body.insert("sub".into(), json!(client_sub));
-        // Decided again on every call: a consent withdrawn since the token
-        // was issued takes it out now.
-        let whose = crate::did_claim::Asked {
-            username: &name,
-            client: &client_id,
-            scope: &scope,
-        };
-        self.tokens
-            .did
-            .apply(&mut body, &whose, "UserInfo response");
+        // Decided again on every call, so a consent withdrawn or a mark
+        // cleared since the token was issued takes the DID out now.
+        if let Some(release) = &self.release {
+            let released = crate::claim_release::Released {
+                username: &name,
+                client_id: &client_id,
+                scope: &scope,
+                locales: &direct.locales.unwrap_or_else(|| {
+                    crate::claim_release::listed(claims.get("claims_locales"))
+                }),
+                place: "UserInfo response",
+            };
+            release.finish(&mut body, &released);
+        }
         let registered = self.tokens.clients.client_config_of(&client_id);
         let protected = self
             .protect(Json::Object(body), &registered, &ask.base, &client_id)

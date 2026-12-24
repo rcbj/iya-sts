@@ -7,7 +7,7 @@
 use std::net::IpAddr;
 
 use mysql_async::prelude::Queryable;
-use mysql_async::{Params, TxOpts, Value};
+use mysql_async::{Params, Value};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use tokio_postgres::types::{ToSql, Type};
@@ -519,7 +519,7 @@ async fn mariadb_read(
     Ok(rows.iter().map(mariadb_cells).collect())
 }
 
-struct MariadbHeld(mysql_async::Transaction<'static>);
+struct MariadbHeld(crate::in_hand::Held<mysql_async::Transaction<'static>>);
 
 impl Held for MariadbHeld {
     const POSTGRES: bool = false;
@@ -543,18 +543,13 @@ impl Held for MariadbHeld {
         sql: String,
         args: Vec<Arg<'t>>,
     ) -> StoreFuture<'t, Vec<Cells>> {
-        Box::pin(async move { mariadb_read(&mut self.0, &sql, &args).await })
+        Box::pin(async move { mariadb_read(&mut *self.0, &sql, &args).await })
     }
 }
 
 impl MariadbDriver {
     async fn risk_step(&self, one: Locked<'_>) -> StoreResult<Done> {
-        let tx = self
-            .pool
-            .start_transaction(TxOpts::default())
-            .await
-            .map_err(crate::mariadb::err)?;
-        let mut held = MariadbHeld(tx);
+        let mut held = MariadbHeld(self.begin().await?);
         let done = async {
             if one.fenced() {
                 self.check_origin_fence(&mut held.0).await?;
@@ -796,7 +791,7 @@ impl Engine for MariadbDriver {
     ) -> StoreFuture<'a, Vec<Cells>> {
         Box::pin(async move {
             let mut conn = self.conn().await?;
-            mariadb_read(&mut conn, &sql, &args).await
+            mariadb_read(&mut *conn, &sql, &args).await
         })
     }
 

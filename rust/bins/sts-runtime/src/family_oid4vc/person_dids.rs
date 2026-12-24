@@ -1076,20 +1076,6 @@ impl PersonDids {
         done.unwrap_or_else(|| Err(NOT_STORED.to_string()))
     }
 
-    /// `preferredSubjectOf()`: the DID its person proved and chose, or ''.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub(crate) fn preferred(&self, username: &str) -> String {
-        let all = self.list(username).unwrap_or_default();
-        all.into_iter()
-            .find(|one| {
-                one.preferred
-                    && one.proof.releasable()
-                    && one.subject.starts_with("did:")
-            })
-            .map(|one| one.subject)
-            .unwrap_or_default()
-    }
-
     /// `selfIssuedSubjectsJson()`: what the console and `/admin-api` list.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(crate) fn subjects_json(&self, who: &str) -> Json {
