@@ -637,5 +637,8 @@
   "step.refused": "未获得进行此更改的权限：",
   "step.other": "该登录属于另一个账户，因此未发送任何内容。",
   "step.failed": "无法获得进行此更改的权限。",
-  "page.turnedOff": "此页面已在此领域中关闭。"
+  "page.turnedOff": "此页面已在此领域中关闭。",
+  "attention.heading": "需要您处理",
+  "attention.message": "{value, select, agent-approval {一个代理想要执行某项操作，正在等待您的答复。} agent-notice {您的一个代理有新消息。} agent-sponsorship {请您为一个代理承担责任。} sign-in-request {一个应用程序正在等待您的答复。} shared-access {有人请求访问您共享的内容。} other {有事项正在等待您。}}",
+  "attention.open": "打开"
 }

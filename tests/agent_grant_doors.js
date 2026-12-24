@@ -161,7 +161,7 @@ function childMain() {
     };
     const dn = personOf(ALICE);
     const bobDn = personOf(BOB);
-    const clientOf = function (name) {
+    const clientOf = function (name, more) {
       const id = 'agd-' + name + '-' + stamp;
       const made = applications.createApplication({ identifier: id,
         protocols: ['oauth2', 'oidc'], fields: {
@@ -174,7 +174,8 @@ function childMain() {
           oauthGrantType: [JWT_GRANT, SAML_GRANT, EXCHANGE, 'password',
             'refresh_token', 'client_credentials', 'authorization_code',
             'urn:ietf:params:oauth:grant-type:device_code',
-            'urn:openid:params:grant-type:ciba']
+            'urn:openid:params:grant-type:ciba'],
+          ...more
         } });
       note(made.ok === true, 'fixture: the client ' + name,
         JSON.stringify(made.errors));
@@ -193,8 +194,8 @@ function childMain() {
         oauthClientSecret: 'secret-agd-tool-' + stamp,
         oauthTokenEndpointAuthMethod: 'client_secret_post',
         oauthAudience: [AUDIENCE] } });
-    const agentOf = function (name) {
-      const client = clientOf(name);
+    const agentOf = function (name, more) {
+      const client = clientOf(name, more);
       const id = agents.act('create', { owner: ALICE, sponsor: ALICE,
         purpose: name + ' ' + stamp }, 'agd').agent.id;
       const ready = [agents.act('activate', { id: id }, 'agd'),
@@ -1027,6 +1028,156 @@ function childMain() {
     note(shutApi === [OFF, OFF, OFF].join(' '), '6. nor for an API the ' +
       'person may no longer use', shutApi);
 
+    // --- 7. An approval asked for over CIBA (#3322).
+    const approvals = require(ROOT_DIR + '/common/agent_approvals');
+    const ciba7 = agentOf('ciba7');
+    const row7 = delegate(ciba7, { approval: 'ciba' });
+    const detail7 = function (id, extra) {
+      return JSON.stringify([Object.assign({ type: 'agent_transaction',
+        transaction_id: id, actions: ['read'], identifier: AUDIENCE },
+      extra || {})]);
+    };
+    const ask7 = function (client, details, extra) {
+      return send('POST', '/oauth2/bc-authorize', Object.assign({
+        client_id: client, client_secret: 'secret-' + client,
+        scope: 'openid ' + READ, login_hint: ALICE, resource: AUDIENCE,
+        authorization_details: details }, extra || {}));
+    };
+    const poll7 = function (got) {
+      return as(ciba7.client, { grant_type:
+        'urn:openid:params:grant-type:ciba',
+      auth_req_id: got.json.auth_req_id });
+    };
+    const waiting7 = function (id) {
+      return approvals.waitingFor(ALICE).filter(function (one) {
+        return one.transactionId === id;
+      });
+    };
+    const oauthCiba = require(ROOT_DIR + '/oauth-oidc/ciba');
+    const asked7 = await ask7(ciba7.client, detail7('t1'),
+      { binding_message: 'Invoice 7' });
+    note(asked7.status === HttpStatus.OK && !!asked7.json.auth_req_id &&
+      waiting7('t1').length === 1 && waiting7('t1')[0].message === 'Invoice 7',
+    '7. a request makes one approval, with the client\'s message',
+    brief(asked7) + JSON.stringify(waiting7('t1')));
+    note(oauthCiba.pendingFor(ALICE).every(function (one) {
+      return !one.agentApproval;
+    }), '7. and is no sign-in request');
+    const again7 = await ask7(ciba7.client, detail7('t1'));
+    note(again7.status === HttpStatus.OK && waiting7('t1').length === 1,
+      '7. asked for twice, it is one approval', brief(again7));
+    const other7 = await ask7(ciba7.client, detail7('t1',
+      { details: { note: 'other' } }));
+    note(other7.status >= 400 && !other7.json.auth_req_id,
+      '7. the same id for something else is refused', brief(other7));
+    const early7 = await poll7(asked7);
+    note(refusedAs(early7, 400, 'authorization_pending'),
+      '7. nothing is issued before the answer', brief(early7));
+    const both7 = await Promise.all([true, false].map(function (yes) {
+      return approvals.answer(waiting7('t1')[0].id, ALICE, yes, { amr: [] });
+    }));
+    note(both7.filter(function (one) {
+      return one.ok === true;
+    }).length === 1, '7. of two answers at once one counts',
+    JSON.stringify(both7));
+    const yes7 = both7[0].ok === true;
+    const all7 = await Promise.all([poll7(asked7), poll7(again7)]);
+    note(all7.filter(function (one) {
+      return !!one.json.access_token;
+    }).length === (yes7 ? 1 : 0), '7. and is worth one token at most',
+    all7.map(brief).join(' | '));
+    const t2 = await ask7(ciba7.client, detail7('t2'));
+    await approvals.answer(waiting7('t2')[0].id, ALICE, true, { amr: [] });
+    const got7 = await poll7(t2);
+    const claims7 = claimsOf(got7);
+    note(got7.status === HttpStatus.OK && claims7.relationshipId === row7 &&
+      claims7.scope === READ && !got7.json.id_token &&
+      !got7.json.refresh_token && got7.json.expires_in <=
+        Number(config.value('agents.approvedTokenLifetimeS')) &&
+      JSON.stringify(claims7.authorization_details || '')
+        .indexOf('"t2"') > 0,
+    '7. an approved one is a short token for that transaction, with no ID ' +
+      'Token and no refresh token', brief(got7));
+    const spent7 = await poll7(t2);
+    note(refusedAs(spent7, 400, 'invalid_grant'), '7. once', brief(spent7));
+    const t3 = await ask7(ciba7.client, detail7('t3'));
+    await approvals.answer(waiting7('t3')[0].id, ALICE, false, {});
+    const no7 = await poll7(t3);
+    note(refusedAs(no7, 400, 'access_denied'), '7. a denial is access_denied',
+      brief(no7));
+    const t4 = await ask7(ciba7.client, detail7('t4'));
+    await approvals.answer(waiting7('t4')[0].id, ALICE, true, { amr: [] });
+    delegations.revoke(row7);
+    const gone7 = await poll7(t4);
+    note(gone7.status === HttpStatus.BAD_REQUEST && !gone7.json.access_token,
+      '7. an approval outlives no delegation', brief(gone7));
+    const bad7 = [await ask7(plain, detail7('t5')),
+      await ask7(ciba7.client, detail7('t5')),
+      await ask7(ciba7.client, JSON.stringify(JSON.parse(detail7('t6'))
+        .concat({ type: 'other' }))),
+      await ask7(ciba7.client, detail7('t7', { unknown: 'x' }))];
+    note(bad7.every(function (one) {
+      return one.status >= 400 && !one.json.auth_req_id &&
+        one.text.indexOf('STS-') < 0;
+    }), '7. an ordinary client, a revoked delegation, a second detail and ' +
+      'an unknown member are refused', bad7.map(brief).join(' | '));
+
+    // Ping and push: the client is told of a yes, a no and an expiry, once
+    // each. What would be sent is kept here in place of sending it.
+    const queue7 = oauthCiba.Ciba.prototype.queue;
+    let sent7 = [];
+    oauthCiba.Ciba.prototype.queue = function (record, body) {
+      sent7.push(body);
+      return {};
+    };
+    for (const mode of ['ping', 'push']) {
+      const it = agentOf('ciba7' + mode, {
+        oauthBackchannelTokenDeliveryMode: mode,
+        oauthBackchannelClientNotificationEndpoint:
+          'https://client.example/' + mode });
+      delegate(it, { approval: 'ciba' });
+      for (const end of ['approved', 'denied', 'expired']) {
+        sent7 = [];
+        const id = mode + '-' + end;
+        const made = await ask7(it.client, detail7(id),
+          { client_notification_token: 'a-notification-token-' + stamp });
+        const silent = sent7.length === 0 && waiting7(id).length === 1;
+        if (end === 'expired') {
+          (oauthCiba.get(made.json.auth_req_id) || {}).expiresAt = 1;
+          await oauthCiba.sweep();
+          await oauthCiba.sweep();
+        } else {
+          await approvals.answer(waiting7(id)[0].id, ALICE,
+            end === 'approved', { amr: [] });
+        }
+        const one = sent7[0] || {};
+        const claims = claimsOf({ json: one });
+        const right = mode === 'ping'
+          ? Object.keys(one).join() === 'auth_req_id'
+          : end === 'approved'
+            ? !!claims.relationshipId && !one.id_token && !one.refresh_token &&
+              JSON.stringify(claims.authorization_details || '')
+                .indexOf('"' + id + '"') > 0
+            : !one.access_token && one.error === (end === 'denied'
+              ? 'access_denied' : 'expired_token');
+        note(silent && sent7.length === 1 && right &&
+          one.auth_req_id === made.json.auth_req_id,
+        '7. ' + mode + ', ' + end + ': the client is told once',
+        brief(made) + JSON.stringify(sent7).slice(0, 700));
+        if (mode === 'ping') {
+          const got = await as(it.client, { grant_type:
+            'urn:openid:params:grant-type:ciba',
+          auth_req_id: made.json.auth_req_id });
+          note(end === 'approved' ? !!got.json.access_token
+            : refusedAs(got, 400, end === 'denied' ? 'access_denied'
+              : 'expired_token'),
+          '7. ping, ' + end + ': and what it then asks for is answered so',
+          brief(got));
+        }
+      }
+    }
+    oauthCiba.Ciba.prototype.queue = queue7;
+
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
@@ -1062,7 +1213,7 @@ async function run(t) {
   } catch (e) {
     log.debug('Caught in run(): ' + ((e && e.message) || e));
   }
-  if (t.check(Array.isArray(findings) && findings.length >= 106,
+  if (t.check(Array.isArray(findings) && findings.length >= 128,
     'the child process reported every finding',
     'exit ' + result.status + ' ' + (findings || []).length + ' ' +
       String(result.stderr || '').slice(-800)) || findings) {

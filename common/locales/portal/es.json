@@ -637,5 +637,8 @@
   "step.refused": "No se concedió permiso para hacer este cambio: ",
   "step.other": "Ese inicio de sesión era de otra cuenta, así que no se envió nada.",
   "step.failed": "No se pudo obtener permiso para hacer este cambio.",
-  "page.turnedOff": "Esta página está desactivada para este dominio."
+  "page.turnedOff": "Esta página está desactivada para este dominio.",
+  "attention.heading": "Se necesita su atención",
+  "attention.message": "{value, select, agent-approval {Un agente quiere hacer algo y espera su respuesta.} agent-notice {Hay novedades sobre uno de sus agentes.} agent-sponsorship {Se le pide que se haga responsable de un agente.} sign-in-request {Una aplicación espera su respuesta.} shared-access {Alguien pide acceso a algo que usted comparte.} other {Algo espera su respuesta.}}",
+  "attention.open": "Abrir"
 }

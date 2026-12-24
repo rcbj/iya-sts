@@ -26,6 +26,11 @@
 //  5. A person who is not in the directory, a missing scope, something that
 //     is not an agent, and one too many are refused.
 //  6. How many agents in a row is at most what the realm allows a person.
+//  7. The form offers what is configured: the person's own agents by name,
+//     the permissions its client may ask for in the application's words, and
+//     what the realm's rules ask about each time. A grant of one names no
+//     audience and has the right ones, and the page draws no id and no
+//     address outside its folded part.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -390,6 +395,109 @@ function depth(t, ask, alice) {
   log.debug('Leaving depth().');
 }
 
+function offering(t, ask, alice, bob) {
+  log.debug('Entering offering().');
+  t.log.info('=== 7. the form offers what is configured ===');
+  const applications = require('../common/applications');
+  const actions = require('../admin-core/admin_actions');
+  const pages = require('../portal/web_agent_delegations');
+  const at = function (name) {
+    log.debug('Entering at().');
+    log.debug('Leaving at().');
+    return 'https://adp-' + name + '-' + RUN + '.example/';
+  };
+  const app = function (name, more) {
+    log.debug('Entering app().');
+    const id = 'adp-' + name + '-' + RUN;
+    actions.applicationsAction(Object.assign({ action: 'create',
+      identifier: id, name: name, 'field.oauthClientId': id,
+      'field.oauthAudience': at(name) }, more), ['oauth2']);
+    log.debug('Leaving app().');
+    return id;
+  };
+  const add = function (id, attribute, value) {
+    log.debug('Entering add().');
+    const said = actions.applicationsAction({ action: 'add',
+      application: id, attribute: attribute, value: value });
+    log.debug('Leaving add().');
+    return said;
+  };
+  const payroll = app('payroll', { 'field.oauthPermissionBaseUri':
+    at('payroll'), 'field.oauthPermission': 'read|Read payroll entries' });
+  add(payroll, 'oauthPermission', 'pay|Pay somebody');
+  add(payroll, 'oauthPermission', 'close|Close the books');
+  const bridge = app('bridge', {});
+  const client = app('client', {});
+  // Another agent's client, which this one's requests go through.
+  const middle = app('middle', {});
+  const other = agentOf(bob, 'between ' + RUN);
+  agents.act('issueCredential', { id: other.replace('urn:uuid:', ''),
+    kind: 'oauth-client', ref: middle }, ADMIN);
+  [payroll, bridge, middle].forEach(function (one) {
+    add(client, 'appAllowedToDelegateTo', one);
+  });
+  ['read', 'pay'].forEach(function (one) {
+    add(client, 'oauthDelegatedPermission', at('payroll') + one);
+  });
+  t.check(applications.permissionsOf(applications.get(payroll)).length === 3,
+    'fixture: an application with three permissions');
+  const urn = agentOf(alice, 'offered ' + RUN);
+  agents.act('issueCredential', { id: urn.replace('urn:uuid:', ''),
+    kind: 'oauth-client', ref: client }, ADMIN);
+  config.setOverride('agents.operationClasses',
+                     'read=read,pay=consequential');
+  try {
+    const list = ask(alice, 'GET', LIST).body;
+    t.check(list.offer === null && list.agents.some(function (one) {
+      return one.id === urn && one.name === 'offered ' + RUN;
+    }), '7. her agent is there by its name', JSON.stringify(list.agents));
+    t.check(!ask(bob, 'GET', LIST).body.agents.some((one) => one.id === urn),
+      '7. and is not in another person\'s list');
+    const view = ask(alice, 'GET', LIST, { agent: urn }).body;
+    const offer = view.offer || { permissions: [], operations: [] };
+    t.equal(offer.permissions.map((one) => one.description + '=' +
+      one.scopes.join()).sort().join(' '),
+    'Pay somebody=' + at('payroll') + 'pay Read payroll entries=' +
+      at('payroll') + 'read',
+    '7. what its client may ask for, as the application describes it, and ' +
+      'not what it may not');
+    t.equal(offer.operations.map((one) => [one.name, one.class,
+      one.asks].join(':')).join(' '), 'read:read:false ' +
+      'pay:consequential:true', '7. with what she is asked about each time');
+    t.check(offer.through.length === 1, '7. and what it passes through',
+      JSON.stringify(offer.through));
+    t.equal((offer.agents || []).map((one) => one.id).join(), other,
+      '7. and the agent it works through, which is not a place');
+    const html = pages.render(view, { t: { html: (key, values) => key + ' ' +
+      Object.values(values || {}).join(' ') }, query: {} });
+    const form = html.slice(html.indexOf('id="agent-offer"'));
+    t.check(form.indexOf('Read payroll entries') > 0 &&
+      !/type="text"/.test(form) &&
+      form.replace(/<[^>]*>/g, ' ').indexOf('https://') < 0,
+    '7. the form has nothing to type and shows no address', form);
+    const made = ask(alice, 'POST', LIST, { agent: urn,
+      scopes: [at('payroll') + 'read'], operations: ['read'],
+      expiresInDays: 1 });
+    const row = made.status === HttpStatus.OK ?
+      delegations.read(made.body.id).relationship : { audiences: [] };
+    t.equal(row.audiences.slice().sort().join(' '),
+      [at('bridge'), at('payroll')].join(' '),
+      '7. a grant that names no audience has the right ones');
+    const shown = made.status === HttpStatus.OK ?
+      ask(alice, 'GET', ONE, { id: made.body.id }).body.delegation : {};
+    t.equal([shown.allows, shown.places && shown.places.length].join('/'),
+      'Read payroll entries/2', '7. and is read back in words');
+    t.equal(ask(alice, 'POST', LIST, { agent: urn, scopes: [],
+      operations: ['read'], expiresInDays: 1 }).code, 'STS-AGENT-0412',
+    '7. a form with no box checked is refused');
+    t.check(ask(alice, 'GET', LIST, { agent: nodeCrypto.randomUUID() })
+      .body.offer === null, '7. an id nobody has offers nothing');
+  } finally {
+    config.clearOverride('agents.operationClasses');
+  }
+  log.debug('Leaving offering().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   const alice = person('alice');
@@ -402,6 +510,7 @@ function run(t) {
   ending(t, ask, alice);
   refusing(t, ask, alice);
   depth(t, ask, alice);
+  offering(t, ask, alice, bob);
   log.debug('Leaving run().');
 }
 

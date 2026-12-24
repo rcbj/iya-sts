@@ -4785,6 +4785,7 @@ Raised from: ssf/.
 | `STS-SSF-0173` | Signals this service received are still to be decided on: the signal-response policy, what the person holds or the cluster's claim store could not be read. They are kept in the order they arrived, and the ssf.owed-signals job asks again every minute. | none (logged) |
 | `STS-SSF-0174` | A received signal nobody could decide on was not accepted, because as many as are kept for one receiver are waiting already. The transmitter is asked to send it again, or keeps it for the next poll. Put the signal-response policy right. | HTTP 503 with Retry-After; a poll neither acknowledges nor refuses it |
 | `STS-SSF-0175` | A received signal waited longer to be decided on than this service remembers the reactions it took, and was given up. Nothing more is done about it. | none (logged) |
+| `STS-SSF-0176` | A person could not be told in the user portal they have open that something waits for them, or was answered (#3322): building or sending the attention event failed. What waits is stored and is on its page. | none: logged |
 
 ## STS-RISK
 
@@ -5800,6 +5801,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
+| `STS-AGENT-0873` | A backchannel authentication request named an agent_transaction and cannot be a request for an approval: the client is no agent's own, or the detail did not come alone or is malformed. Nobody was asked (#3322). | RFC 9396 invalid_authorization_details |
 | `STS-AGENT-0880` | An Agent Supervisor was refused an act that lifts a restriction, or a review, on an agent, a delegation or a hold that is their own: they own, operate, sponsor, delegated or are held by it (#3271). | HTTP 403 |
 | `STS-AGENT-0881` | The Agent Supervisors of a realm could not be read, so its administrators were told about an agent instead (#3271). | — |
 | `STS-AGENT-0882` | An Agent Supervisor acted on an agent, a delegation or a hold that somebody else had changed since the page was drawn. Nothing was done, and the answer says who changed it (#3271). | HTTP 409 |

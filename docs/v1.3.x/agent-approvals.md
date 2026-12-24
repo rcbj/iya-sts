@@ -37,7 +37,7 @@ exchange, waits while a person decides, and then gets one token for it.
 4. The agent repeats its request. Once approved, it is issued one short token.
 
 The email that says something waits names the same agents, by the names they
-are registered under. What they want to do is only on the page.
+are registered under, and links to the page.
 
 The agent never handles the person's credential, and the realm's
 [CIBA](oauth-oidc.md#backchannel-sign-in-openid-connect-ciba-core-10) setting
@@ -66,7 +66,22 @@ address in the directory is asked, and the first answer decides. Not available
 means that the account is disabled, or that nobody answered in the first half
 of the time. With nobody to ask, the action is refused.
 
-The mail only says that something is waiting. The answer is given signed in.
+#### How they are told
+
+Nobody has to keep a page open and look. Each person who is asked is told in
+two ways at once:
+
+| Where | What happens |
+|---|---|
+| By email | A message says that something waits, names the agents, and says which operation is asked for on which application. Its link opens **Agents**, tab **Approvals**, in the user portal, after the sign-in |
+| In the user portal, if it is open | A banner at the top of any page says so and links to the page. Whoever has the page itself open sees the request appear in the list. When somebody else has answered, it goes from the list the same way |
+
+The email needs [mail](mail.md) to be set up, and the realm needs
+`global.publicBaseUrl` for the link; without that address the message goes out
+without a link. The details, such as an amount, are only on the page. The link
+signs nobody in and approves nothing: the answer is given signed in.
+
+The portal is told by a [Shared Signals event](shared-signals.md#something-waits-for-a-person).
 
 Approving needs a sign-in of the last five minutes, and with `webauthn` one
 with a passkey or a security key. An approval that the agent has not used yet
@@ -218,6 +233,47 @@ Alice is asked about that one.
 Alice's assistant pays the same contractor 400 USD every Friday. She approves
 that once and lets it repeat. When the invoice is 450 USD, she is asked about
 that payment.
+
+## With CIBA
+
+An agent does not have to repeat its token request until somebody has
+answered. Its client can ask for the approval at the backchannel
+authentication endpoint (OpenID Connect CIBA Core 1.0), and is then told by
+poll, ping or push, as it registered:
+
+```
+POST /oauth2/bc-authorize
+Content-Type: application/x-www-form-urlencoded
+
+scope=openid payroll.pay
+&login_hint=alice
+&binding_message=Invoice 4711
+&authorization_details=[{"type":"agent_transaction",
+  "transaction_id":"pay-4711","actions":["pay"],
+  "identifier":"https://payroll.example.com",
+  "payee":"contractor","amount":"100.00","currency":"USD"}]
+```
+
+`login_hint` names the person the agent acts for. `resource` names the service
+where the delegation has more than one, and `agent_session` the execution
+session. The client is the agent's own.
+
+- **It is the same approval.** The request appears under **Agents >
+  Approvals**, goes to the same people, and one answer counts, however it was
+  asked for. A token exchange that names the same transaction finds it.
+- The page shows the `binding_message` as the agent's own words, beside the
+  transaction. What is approved is the transaction.
+- The token is for that one transaction. No refresh token comes with it, and no
+  ID Token: a backup approver may have answered, so the answer proves nothing
+  about how the person signed in.
+- A denial is `access_denied`, and a request nobody answered in time is
+  `expired_token`. A client that registered for ping is notified of those too,
+  and one that registered for push is sent the error.
+- An operation that needs nobody's approval is refused here: ask for its token
+  directly.
+
+Iya-STS has no phone app of its own, so nothing is pushed to a phone. People
+are told [as for every approval](#how-they-are-told).
 
 ## With GNAP
 

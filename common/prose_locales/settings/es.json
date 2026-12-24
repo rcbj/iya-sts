@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "Cuántas solicitudes de autenticación por canal secundario pueden esperar a una persona a la vez; las demás se rechazan con access_denied, para que ningún cliente pueda inundar la página de solicitudes de inicio de sesión de alguien."
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA avisa a la persona por correo"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "Si una persona recibe un correo electrónico, con un enlace a su página de solicitudes de inicio de sesión, cuando la espera una solicitud de autenticación por canal secundario (#3322). Requiere que el correo esté configurado. Desactivado de forma predeterminada. El portal de usuario que tenga abierto lo indica en cualquier caso, y la solicitud de aprobación de un agente se envía por correo sea cual sea este valor."
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "Tiempo de espera de notificación CIBA (ms)"

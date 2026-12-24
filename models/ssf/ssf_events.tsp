@@ -739,3 +739,21 @@ model AnnouncementEvent {
   event_timestamp?: numeric;
 }
 
+@event(#{
+  uri: "urn:iya:sts:secevent:event-type:attention",
+  family: "sts",
+  name: "Attention",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#3322). Something waits for the person the subject names, or no longer does. Sent on the user portal's stream only, whose open tabs say so.",
+  cite: "this service's own (#3028)"
+})
+model AttentionEvent {
+  @eventMember(#{ what: "What waits: \"agent-approval\", \"agent-notice\", \"agent-sponsorship\", \"sign-in-request\" or \"shared-access\"." })
+  kind: string;
+
+  @eventMember(#{ what: "\"waiting\" or \"settled\"." })
+  state: string;
+
+  @eventMember(#{ what: "When it was sent, in seconds since the epoch." })
+  event_timestamp?: numeric;
+}

@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "Nombre de requêtes d’authentification par canal de retour pouvant attendre une même personne simultanément ; les suivantes sont refusées par access_denied, afin qu’aucun client ne puisse inonder la page des demandes de connexion de quelqu’un."
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA prévient la personne par e-mail"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "Indique si une personne reçoit un e-mail, avec un lien vers sa page de demandes de connexion, lorsqu’une demande d’authentification par canal secondaire l’attend (#3322). La messagerie doit être configurée. Désactivé par défaut. Le portail utilisateur ouvert le signale dans tous les cas, et la demande d’approbation d’un agent est envoyée par e-mail quelle que soit cette valeur."
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "Délai d’expiration des notifications CIBA (ms)"

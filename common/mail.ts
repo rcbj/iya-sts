@@ -1560,7 +1560,7 @@ class Mail {
         return out;
       }
       const base = spec.links.length ? this.linkBase() : '';
-      if (spec.links.length && !base) {
+      if (spec.links.length && !base && !spec.linkOptional) {
         names.forEach(function (name) {
           out.refused.push(self.refuse(req, name, 'STS-MAIL-0015',
             'a link is mailed only on global.publicBaseUrl, which is empty ' +

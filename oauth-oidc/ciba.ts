@@ -449,7 +449,8 @@ class Ciba {
         self.expire(record);
         return;
       }
-      if (record.state === 'pending' &&
+      // One an agent waits for is answered as the approval it is.
+      if (record.state === 'pending' && !record.agentApproval &&
           String(record.username || '').toLowerCase() === who) {
         out.push(record);
       }
@@ -485,7 +486,9 @@ class Ciba {
       return { ok: false, error: 'access_denied', code: undelegated.code,
                description: undelegated.sentence };
     }
-    const waiting = this.pendingFor(spec.username).length;
+    // Approvals have a limit of their own, and are on a page of their own.
+    const approval = spec.agentApproval || null;
+    const waiting = approval ? 0 : this.pendingFor(spec.username).length;
     if (waiting >= this.setting('oauth2.cibaMaxPendingPerPerson')) {
       log.debug("Leaving Ciba.create(). Too many waiting.");
       return { ok: false, error: 'access_denied', code: 'STS-OAUTH-0635',
@@ -496,8 +499,12 @@ class Ciba {
     }
     const maxExpiry = this.setting('oauth2.cibaMaxExpiryS');
     const asked = Number(spec.requestedExpiry);
-    const expiresIn = asked > 0 ? Math.min(Math.floor(asked), maxExpiry) :
+    const usual = asked > 0 ? Math.min(Math.floor(asked), maxExpiry) :
       Math.min(this.setting('oauth2.cibaDefaultExpiryS'), maxExpiry);
+    // It waits as long as the approval does, and no longer than asked for.
+    const expiresIn = approval && approval.waitsMs
+      ? Math.max(1, Math.min(asked > 0 ? Math.floor(asked) : Infinity,
+                             Math.floor(approval.waitsMs / 1000))) : usual;
     // Stamped with the minting cell (#98 D10): the client polls the cell
     // nearest it, which relays here.
     const id = cellLocator.stamp(stsCrypto.randomBytes(32)
@@ -530,15 +537,80 @@ class Ciba {
       expiresAt: now() + expiresIn * 1000,
       interval: this.setting('oauth2.cibaIntervalS'),
       lastPolledAt: 0,
-      approval: null
+      approval: null,
+      // What an agent asks a person to approve (#3322): the request, the
+      // delegation and the session. The approval's own row holds the answer.
+      ...(approval ? { agentApproval: approval.ask } : {})
     };
+    if (approval && !approval.waitsMs) {
+      // A standing approval covers it, or it was approved before.
+      record.state = 'approved';
+      record.finishedAt = now();
+      record.approval = Ciba.answeredElsewhere(now());
+    }
     this.save(record);
+    if (approval) {
+      log.debug("Leaving Ciba.create(). For an approval.");
+      return { ok: true, record: Object.assign({}, record, { id: id }),
+               stored: record, expiresIn: expiresIn };
+    }
+    // The person is told where they are (#3322): in the portal they have
+    // open, and by mail in a realm that asks for it. Neither throws, and the
+    // request waits either way.
+    if (!config.value('oauth2.cibaMailPerson')) {
+      require('../common/attention').ask([record.username],
+                                         'sign-in-request');
+    } else {
+      require('../common/mail_uses').accessRequested(record.username, {
+        client: record.clientName, rights: record.bindingMessage ||
+          record.scope,
+        expiresMinutes: Math.max(1, Math.floor(expiresIn / 60)),
+        dedupKey: 'ciba:' + record.key });
+    }
     log.info('ciba: "' + record.clientId + '" asked to authenticate ' +
              record.username + ' (' + record.mode + ', expires in ' +
              expiresIn + ' s).');
     log.debug("Leaving Ciba.create().");
     return { ok: true, record: Object.assign({}, record, { id: id }),
              expiresIn: expiresIn };
+  }
+
+  // What a request answered as an agent's approval carries in place of the
+  // approving session: that session may be another approver's.
+  private static answeredElsewhere(at: number): Json {
+    helpers.log.debug("Entering Ciba.answeredElsewhere().");
+    helpers.log.debug("Leaving Ciba.answeredElsewhere().");
+    return { acr: '', amr: [], authTime: Math.floor(at / 1000),
+             sessionId: '' };
+  }
+
+  /**
+   * Tells the client that waits for an agent's approval that a person
+   * answered it. The approval's own claim allowed one answer, so this is
+   * called once. Never rejects.
+   *
+   * @param key - the request's key
+   * @param approve - whether it was approved
+   * @returns a promise that settles when the notification is queued
+   */
+  async approvalAnswered(key: string, approve: boolean): Promise<void> {
+    const { log, now } = this.deps;
+    log.debug("Entering Ciba.approvalAnswered(). " + approve);
+    try {
+      const record = requests.get(key);
+      if (record && record.agentApproval && record.state === 'pending') {
+        record.state = approve ? 'approved' : 'denied';
+        record.finishedAt = now();
+        record.approval = approve ? Ciba.answeredElsewhere(now()) : null;
+        this.save(record);
+        await this.notifyAnswered(record);
+      }
+    } catch (e) {
+      log.debug("Caught in Ciba.approvalAnswered(): " +
+                ((e && (e as Error).message) || e));
+      // The answer stands, and the client can still poll or ask again.
+    }
+    log.debug("Leaving Ciba.approvalAnswered().");
   }
 
   private expire(record: Json): void {
@@ -551,6 +623,9 @@ class Ciba {
       this.queue(record, { auth_req_id: record.authReqId,
         error: 'expired_token',
         error_description: 'The person did not answer in time.' });
+    } else if (record.mode === 'ping' && record.agentApproval) {
+      // An agent that waits for an approval is told that nobody gave one.
+      this.queue(record, { auth_req_id: record.authReqId });
     }
     this.forgetId(record);
     log.debug("Leaving Ciba.expire().");
@@ -669,7 +744,8 @@ class Ciba {
     const { log, now } = this.deps;
     log.debug("Entering Ciba.answerable().");
     const record = this.get(id);
-    if (!record || String(record.username || '').toLowerCase() !==
+    if (!record || record.agentApproval ||
+        String(record.username || '').toLowerCase() !==
         String(username || '').toLowerCase()) {
       log.debug("Leaving Ciba.answerable(). Not theirs.");
       return { ok: false, why: 'no such sign-in request is waiting for you.' };
@@ -781,6 +857,19 @@ class Ciba {
     }
     if (record.state === 'pending' && record.expiresAt <= now()) {
       this.expire(record);
+    }
+    if (record.state === 'pending' && record.agentApproval) {
+      // The approval's own row is what decides, wherever it was answered.
+      const answer = require('../common/agent_approvals').answerOf({
+        relationshipId: record.agentApproval.relationshipId,
+        transactionId: record.agentApproval.transaction.transaction_id });
+      if (answer) {
+        record.state = answer;
+        record.finishedAt = now();
+        record.approval = answer === 'approved'
+          ? Ciba.answeredElsewhere(now()) : null;
+        this.save(record);
+      }
     }
     if (record.state !== 'pending') {
       log.debug("Leaving Ciba.poll(). " + record.state);
@@ -1098,6 +1187,7 @@ export = {
   answer: slot.forward('answer'),
   answerAndNotify: slot.forward('answerAndNotify'),
   notifyAnswered: slot.forward('notifyAnswered'),
+  approvalAnswered: slot.forward('approvalAnswered'),
   poll: slot.forward('poll'),
   redeem: slot.forward('redeem'),
   queue: slot.forward('queue'),

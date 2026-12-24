@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "Ilang backchannel authentication request ang puwedeng sabay na maghintay sa iisang tao; ang sobra ay tinatanggihan ng access_denied, para walang client na makabaha sa pahina ng mga sign-in request ng isang tao."
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "Nag-e-email ang CIBA sa tao"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "Kung padadalhan ng email ang isang tao, na may link sa pahina ng kanyang mga kahilingan sa pag-sign in, kapag may naghihintay sa kanyang kahilingan sa backchannel authentication (#3322). Kailangang naka-configure ang mail. Naka-off bilang default. Sinasabi pa rin ito ng user portal na bukas sa kanya, at ini-email ang kahilingan ng ahente para sa pag-apruba anuman ang nakatakda rito."
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "Timeout ng CIBA notification (ms)"

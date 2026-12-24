@@ -637,5 +637,8 @@
   "step.refused": "لم يُمنح الإذن بإجراء هذا التغيير: ",
   "step.other": "كان تسجيل الدخول ذلك لحساب آخر، لذا لم يُرسَل شيء.",
   "step.failed": "تعذّر الحصول على إذن لإجراء هذا التغيير.",
-  "page.turnedOff": "هذه الصفحة متوقفة لهذا النطاق."
+  "page.turnedOff": "هذه الصفحة متوقفة لهذا النطاق.",
+  "attention.heading": "نحتاج إليك",
+  "attention.message": "{value, select, agent-approval {يريد وكيل أن يفعل شيئًا وينتظر ردك.} agent-notice {هناك أخبار عن أحد وكلائك.} agent-sponsorship {يُطلب منك تحمّل المسؤولية عن وكيل.} sign-in-request {ينتظر تطبيق ردك.} shared-access {يطلب شخص الوصول إلى شيء تشاركه.} other {هناك شيء ينتظرك.}}",
+  "attention.open": "فتح"
 }

@@ -496,13 +496,27 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+model AccountAnnouncements {
+  `now`: numeric;
+  `everyMs`: numeric;
+  `announcements`: (WithIdAtMessage)[];
+  @js(#{`description`:"What waits for you (`waiting`), and what was answered since your tab first asked (`settled`). `path` is the page, below the portal."})
+  `attention`: {
+    `id`: string;
+    `at`: string;
+    `kind`: string;
+    `state`: "waiting" | "settled";
+    `path`: string;
+  }[];
+}
+
 @endpoint("/account-api/announcements",
   "get",
   #{
     `operationId`:"getAnnouncements",
     `tags`:#["API"],
     `summary`:"Announcements for everybody signed in to the portal",
-    `description`:"What an administrator broadcast to the user portal after `since` — the `now` this operation answered your tab's first ask with — within `ssf.announcementKeepS`, oldest first. With no `since` it answers only `now`, so a tab shows what arrived after it signed in. `everyMs` is how often to ask again.",
+    `description`:"What an administrator broadcast to the user portal after `since` — the `now` this operation answered your tab's first ask with — within `ssf.announcementKeepS`, oldest first. With no `since` it answers only `now`, so a tab shows what arrived after it signed in. `everyMs` is how often to ask again. `attention` is what waits for you: a request to answer, or a notice to read, with the portal page it is on.",
     `parameters`:#[
       #{
         `name`:"since",
@@ -538,7 +552,7 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
     `x-access`:"person"
   })
 op `getAnnouncements`(@js(#{`pattern`:"^[0-9]{1,16}$"}) `parameters/0/schema`: string,
-  `responses/200/content/application~1json/schema`: WithNowEveryMsAnnouncements,
+  `responses/200/content/application~1json/schema`: AccountAnnouncements,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
