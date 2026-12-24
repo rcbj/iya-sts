@@ -12515,8 +12515,24 @@ if (typeof xacmlPepRegistry.setDirectory === 'function') {
     allPeps: allPeps,
     writePep: writePep,
     deletePep: deletePep,
-    certificateIdentity: function (certificate) {
+    // `holder` is `{ kind, username }` for a certificate this service issued:
+    // the entry is that holder's as they are NOW, found by kind and name, and
+    // never one the certificate's common name happens to spell (#33's rule,
+    // as `tls_server.js` applies it on the main port).
+    certificateIdentity: function (certificate, holder) {
       log.debug('Entering certificateIdentity().');
+      if (holder && holder.username) {
+        const theirs = holder.kind === 'application'
+          ? applicationEntry(holder.username)
+          : existingUserEntry(holder.username);
+        const name = theirs ? String(holder.username) : '';
+        const shown = (certificate || {}).subject;
+        log.debug('Leaving certificateIdentity(). The holder: ' +
+                  (theirs ? theirs.dn : 'no entry') + '.');
+        return { dn: theirs ? theirs.dn : '', commonName: name,
+                 subject: typeof shown === 'string' ? shown
+                                                    : dnRfc4514(shown) };
+      }
       // **THE SUBJECT HAS TO BE A STRING BEFORE IT GETS HERE, AND NODE HANDS
       // BACK AN OBJECT.** `getPeerCertificate()` returns `subject` as a
       // null-prototype object of RDN types, and `certificatePlan()` does

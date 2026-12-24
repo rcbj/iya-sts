@@ -653,6 +653,9 @@ interface ScimAuthDeps {
   audit: typeof audit;
   clusterClaims: typeof clusterClaims;
   scopePolicy: typeof scopePolicy;
+  // Whether the person a credential names may use any: a disabled account,
+  // or a registration status that blocks sign-in.
+  accountBlocked(username: string): boolean;
   // `common/tls_client_certificates.js`, required when first asked for — see
   // attemptClientCertificate().
   loadTlsClientCertificates(): { checkSocket(socket: any,
@@ -894,6 +897,13 @@ class ScimAuth {
         helpers.log.debug("Entering loadTlsClientCertificates().");
         helpers.log.debug("Leaving loadTlsClientCertificates().");
         return require('../common/tls_client_certificates');
+      },
+      accountBlocked: function (username: string): boolean {
+        helpers.log.debug("Entering accountBlocked().");
+        const blocked = credentials.accountDisabled(username) ||
+          require('../common/registration_gate').blocks(username);
+        helpers.log.debug("Leaving accountBlocked(). " + blocked);
+        return !!blocked;
       },
       digestNonces: digestNonces,
       digestCounts: digestCounts,
@@ -2739,6 +2749,23 @@ class ScimAuth {
                ' (' + certificate.fingerprint256 + ')' : '')
       };
     }
+    // A PERSON'S CERTIFICATE THIS REALM ISSUED IS THAT PERSON, AS THEY ARE
+    // CALLED NOW (2026-12-23), which is what the gate answered. The subject
+    // carries the name they had when it was issued, and somebody else may
+    // have it since.
+    if (identity && identity.accepted && identity.issuedHere === true &&
+        identity.kind === 'person' && identity.username) {
+      const holder = String(identity.username);
+      log.debug("Leaving ScimAuth.attemptClientCertificate(). The person " +
+                holder + ", who holds the certificate.");
+      return {
+        ok: true, scheme: 'clientcert', principal: holder, isClient: false,
+        scopes: '',
+        note: 'a TLS client certificate this realm issued to ' + holder +
+              (certificate.fingerprint256 ?
+               ' (' + certificate.fingerprint256 + ')' : '')
+      };
+    }
     log.debug("Leaving ScimAuth.attemptClientCertificate(). " + subject +
               " is accepted.");
     return {
@@ -3398,6 +3425,22 @@ class ScimAuth {
     // be ABLE to map an authenticated client to such a policy — not that the
     // policy be elaborate.
     const row = this.schemeById(decision.scheme);
+    // AN ACCOUNT THAT MAY NOT SIGN IN HAS NO CREDENTIAL HERE (2026-12-23),
+    // whichever scheme it came by. Basic asked, through
+    // `credentials.verify()`; a Digest, a HOBA signature and a client
+    // certificate did not, and a disabled administrator's went on reading
+    // and writing the directory. Asked at the one place every credential is
+    // accepted, so a scheme added later asks too.
+    if (!decision.anonymous && !decision.isClient && !decision.application &&
+        decision.principal && this.deps.accountBlocked(decision.principal)) {
+      log.info('scim: ' + decision.principal + ' presented a ' +
+               decision.scheme + ' credential, and the account may not ' +
+               'sign in.');
+      log.debug("Leaving ScimAuth.settleDecision(). The account is blocked.");
+      return this.coded('STS-SCIM-0096', this.refusal(HttpStatus.UNAUTHORIZED,
+        'This credential was not accepted.',
+        { 'WWW-Authenticate': this.challenges(req) }));
+    }
     if (row && row.scoped && wanted !== 'none') {
       const required = wanted === 'write' ? this.scopeWrite() :
         this.scopeRead();
