@@ -80,6 +80,7 @@
 // ---------------------------------------------------------------------------
 
 const nodeCrypto = require('crypto');
+const jsonldBounds = require('./crypto_impl/jsonld_bounds');
 const zlib = require('zlib');
 const forge = require('node-forge');
 // FORGE'S GENERATOR IS NODE'S (#65, section 13). forge keeps a Fortuna DRBG
@@ -16554,6 +16555,11 @@ async function zcapVerifyDelegation(doc, options) {
   log.debug("Entering zcapVerifyDelegation(). " + o.cryptosuite);
   let result;
   try {
+    // Before the library reads it: the capability is the presenter's.
+    const tooLarge = jsonldBounds.problemWith(doc);
+    if (tooLarge) {
+      throw new Error(tooLarge);
+    }
     const lib = await zcapLibraries();
     let verifyOptions;
     if (o.cryptosuite === ZCAP_LEGACY_SUITE) {
@@ -19032,6 +19038,10 @@ function certificateNameMatches(cert, expected) {
  * @namespace
  */
 module.exports = {
+  // How large a JSON-LD document may be, and what of it nothing would sign:
+  // `common/crypto_impl/jsonld_bounds.js`.
+  jsonldProblem: jsonldBounds.problemWith,
+  jsonldDropped: jsonldBounds.droppedReference,
   // --- section 18: certificate field checks (#1360) ---
   CERTIFICATE_ROLES: CERTIFICATE_ROLES,
   KEY_USAGE_BITS: KEY_USAGE_BITS,

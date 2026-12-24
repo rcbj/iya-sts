@@ -19761,6 +19761,19 @@ const CODES = [
     summary: 'The cluster claim store could not be asked whether a deferred ' +
       'credential was already collected, so it was not issued.',
     spec: 'server_error (HTTP 503)' },
+  { code: 'STS-VC-0204',
+    summary: 'A JSON-LD document had more values, nesting, text or proofs than ' +
+      'this service processes, so it was refused before it was read.',
+    spec: 'the caller\'s own refusal of a document or proof' },
+  { code: 'STS-VC-0205',
+    summary: 'A member of a JSON-LD document refers to nothing under its ' +
+      'context. A signature would not have covered it, so the document was ' +
+      'neither signed nor accepted.',
+    spec: 'the caller\'s own refusal of a document or proof' },
+  { code: 'STS-VC-0206',
+    summary: 'A BBS proof was about more messages than any credential issued ' +
+      'here has, so it was refused before any of it was computed.',
+    spec: 'the presentation is refused' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
