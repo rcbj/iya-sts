@@ -17,6 +17,12 @@
 //   3. What the read brings is in the answer: a person's state, a grant, a
 //      SAML session, a pushed request to delete.
 //   4. The cell that asked: no answer is told apart from "not active".
+//   5. EVERY operation of the service is in one of two lists here, so a new
+//      one is not left unjudged.
+//   6. An operation a sign-in waits for makes no read where nothing was
+//      written, and makes one wherever that is not known.
+//   7. `revoke-subject` fails while something it holds is not ended, keeps the
+//      person until then, and answers when it is done.
 //
 // The operations are the real ones, reached through `answerOp()` with a
 // request and a response made here; the read itself is a stand-in.
@@ -34,6 +40,21 @@ const BEHIND = 'STS-CELL-0229';
 const UUID = '5f0c0f3e-2f0a-4c7e-9d53-0a4f3f1f7a01';
 // A key a pushed request is held under: a digest, never a reference.
 const PUSHED = 'https://sts.example/par/somebody';
+
+// What rests on nothing the cell stored, or is decided by the store itself:
+// the reasons are in the table of `common/CLAUDE.md`.
+const NO_READ = ['adopt-pushed-request', 'adopt-session', 'cell-ping',
+  'cluster-summary', 'gnap-grant-moved', 'kdc-message',
+  'projection-write-guarded'];
+
+const READS = ['acme-held', 'adopt-person', 'conditional-access-signal',
+  'directory-people', 'drop-pushed-request', 'federation-link-home',
+  'federation-partner-signout', 'federation-provider-notification',
+  'fetch-attributes', 'gnap-locate', 'gnap-return-grant',
+  'gnap-surrender-grant', 'ldap-bind', 'person-did-document',
+  'projection-write', 'refresh-projection', 'revoke-subject',
+  'saml-session-holder', 'scim-client-act', 'scim-client-group-share',
+  'scim-client-summary', 'subject-state'];
 
 // The channel the modules registered with, which the module does not export.
 function realChannel() {
@@ -199,7 +220,10 @@ async function theAskingCell(t) {
   const dematerialize = CellSessions.dematerialize;
   const authn = require('../authn/authn');
   const setSession = authn.sessions.set;
+  const logout = require('../logout/logout');
+  const terminate = logout.terminate;
   try {
+    logout.terminate = () => ({ terminated: [] });
     cells.isMulti = () => true;
     CellSessions.prototype.isProjected = () => true;
     CellSessions.materialize = () => {};
@@ -226,15 +250,146 @@ async function theAskingCell(t) {
     CellSessions.materialize = materialize;
     CellSessions.dematerialize = dematerialize;
     authn.sessions.set = setSession;
+    logout.terminate = terminate;
   }
   log.debug('Leaving theAskingCell().');
 }
 
+// --- 5.
+async function everyOperation(t) {
+  log.debug('Entering everyOperation().');
+  const channel = realChannel();
+  t.equal(channel.opNames().join(), NO_READ.concat(READS).sort().join(),
+    '5. every operation is judged');
+  const { CellChannel } = require('../common/cell_channel');
+  const upToDate = CellChannel.upToDate;
+  try {
+    CellChannel.upToDate = async () => false;
+    const answered = [];
+    for (const name of READS) {
+      const got = await ask(channel, name, {});
+      if (got.status !== HttpStatus.SERVICE_UNAVAILABLE) {
+        answered.push(name + ' ' + got.status);
+      }
+    }
+    t.equal(answered.join(), '',
+      '5. and none that needs the read is answered without it');
+  } finally {
+    CellChannel.upToDate = upToDate;
+  }
+  log.debug('Leaving everyOperation().');
+}
+
+// --- 6.
+async function whatItCosts(t) {
+  log.debug('Entering whatItCosts().');
+  const { CellChannel } = require('../common/cell_channel');
+  const pool = require('../common/request_pool');
+  const cluster = require('../cluster/cluster');
+  const kept = { upToDate: CellChannel.upToDate, heard: pool.writesHeard,
+                 enabled: cluster.enabled };
+  const channel = realChannel();
+  let reads = 0;
+  let heard = 7;
+  let clustered = false;
+  const readsFor = async function (times) {
+    reads = 0;
+    for (let i = 0; i < times; i += 1) {
+      await ask(channel, 'ldap-bind', {});
+    }
+    return reads;
+  };
+  try {
+    CellChannel.upToDate = async () => {
+      reads += 1;
+      return true;
+    };
+    pool.writesHeard = () => heard;
+    cluster.enabled = () => clustered;
+    t.equal(await readsFor(3), 1, '6. one read, and none while nothing is new');
+    heard = 8;
+    t.equal(await readsFor(2), 1, '6. a write is read once');
+    heard = null;
+    t.equal(await readsFor(2), 2, '6. what is not known is read');
+    heard = 8;
+    clustered = true;
+    t.equal(await readsFor(2), 2, '6. and so is every time in a cluster');
+  } finally {
+    CellChannel.upToDate = kept.upToDate;
+    pool.writesHeard = kept.heard;
+    cluster.enabled = kept.enabled;
+  }
+  log.debug('Leaving whatItCosts().');
+}
+
+// --- 7.
+async function theRevocation(t) {
+  log.debug('Entering theRevocation().');
+  const cells = require('../common/cells');
+  const { CellChannel } = require('../common/cell_channel');
+  const { CellSessions } = require('../common/cell_sessions');
+  const authn = require('../authn/authn');
+  const logout = require('../logout/logout');
+  const kept = { isMulti: cells.isMulti, upToDate: CellChannel.upToDate,
+    terminate: logout.terminate, set: authn.sessions.set,
+    materialize: CellSessions.materialize,
+    dematerialize: CellSessions.dematerialize };
+  const channel = realChannel();
+  const sessions = new CellSessions({ channel: () => channel });
+  sessions.install();
+  let failing = true;
+  try {
+    cells.isMulti = () => true;
+    CellChannel.upToDate = async () => true;
+    CellSessions.materialize = () => {};
+    CellSessions.dematerialize = () => {};
+    authn.sessions.set = () => {};
+    logout.terminate = function (name, selection, opts) {
+      if (failing) {
+        opts.failures.push('session:one');
+      }
+      return { terminated: failing ? [] : [{ id: 'session:one' }] };
+    };
+    await ask(channel, 'adopt-session', { realm: '',
+      session: { id: 'reads-second' }, projection: { uuid: UUID,
+        dn: 'uid=reads-second', name: 'reads-second', home: 'b',
+        attributes: {} } });
+    const revoke = { realm: '', uuid: UUID, reason: 'disabled' };
+    let got = await ask(channel, 'revoke-subject', revoke);
+    t.check(got.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+      sessions.isProjected('', 'uuid', UUID),
+    '7. something is not ended: a failure, and the person is kept',
+    JSON.stringify(got));
+    failing = false;
+    got = await ask(channel, 'revoke-subject', revoke);
+    t.check(got.status === HttpStatus.OK && got.body.ended === 1 &&
+      !sessions.isProjected('', 'uuid', UUID),
+    '7. the next try ends it, says so, and the person is gone',
+    JSON.stringify(got));
+    got = await ask(channel, 'revoke-subject', revoke);
+    t.check(got.status === HttpStatus.OK && got.body.ended === 0,
+      '7. and one more finds nothing to end', JSON.stringify(got));
+  } finally {
+    cells.isMulti = kept.isMulti;
+    CellChannel.upToDate = kept.upToDate;
+    logout.terminate = kept.terminate;
+    authn.sessions.set = kept.set;
+    CellSessions.materialize = kept.materialize;
+    CellSessions.dematerialize = kept.dematerialize;
+  }
+  log.debug('Leaving theRevocation().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
+  // The whole stack, so that every operation there is is registered.
+  require('../common/protocol_stack');
   await theRead(t);
   await operations(t);
   await theAskingCell(t);
+  await everyOperation(t);
+  await whatItCosts(t);
+  await theRevocation(t);
   log.debug('Leaving run().');
 }
 

@@ -17024,6 +17024,31 @@ SCIM client across cells*):
 | `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused), and a GUARDED write to it decided at home (`projection-write-guarded`, #2503: the visiting flush waits for home's answer, and a home that cannot decide refuses, `STS-CELL-0214`; `persistence/CLAUDE.md`, *A guarded directory write*); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. |
 | `cell_attributes.ts` | `fetch-attributes` (#98 section 5): a cell serving a token ABOUT a person homed elsewhere — a WS-Trust OnBehalfOf / ActAs served at its requester's home — asks their home, which answers `cell_sessions.ts`'s credential-free projection only when `cell_transfer.ts`'s `releaseDecision()` (purpose `attributes`) permits; no decision available is a refusal. The projection is held in this process's directory for ONE synchronous call (`withPerson()`) and never stored. Home refusing (`STS-CELL-0124`) or unreachable (`STS-CELL-0125`) refuses the token (D6). |
 
+**WHICH OPERATIONS READ THE STORE FIRST (#3312).** An operation whose answer
+rests on what the cell stored is registered with `reads` (`cell_channel.ts`).
+The read is one page of the change log, on its index, and usually an empty
+one; `upToDate()` bounds it. `reads: 'unless-current'` is for the two a sign-in
+waits for, `ldap-bind` and `federation-link-home`: on a node that is alone in
+its cell they make no read unless a worker announced a write since the last
+one (`request_pool.writesHeard()`). **A node of a cluster cannot know that
+without asking**, so there each of them costs the read, which is what a bind
+or a request that arrives at that node itself pays (`cluster_barrier.js`).
+Without the read the operation is not run: the asking cell sees a failure, and
+a delivery (`cell_deliveries.ts`) is tried again. These need no read, and
+`tests/cell_reads_first.js` fails on an operation in neither list:
+
+| Operation | Why it needs none |
+|---|---|
+| `adopt-session`, `adopt-pushed-request`, `gnap-grant-moved` | they only record what they are sent |
+| `projection-write-guarded` | the store itself decides the compare (`guardDirectoryWrite()`); an old copy can only make it refuse |
+| `kdc-message` | the KDC catches up by itself, in a worker by the pool's barrier or here (`catchUpWithCluster()`) |
+| `cluster-summary` | it asks the store and the nodes |
+| `cell-ping` | it names the cell and the time |
+
+**`revoke-subject` answers when what it ended is stored**
+(`writeScope.durably()`), and fails while anything that can be ended was not (`logout.terminate()`'s
+`failures`), keeping the projection so that home's next try finds the person.
+
 **D9, THE TRAVELLER'S SIGN-IN, IS `authn.ts`'s** (`restartAtHome()`): the
 login form asks the routing index for the typed name before anything is
 verified, and a person homed elsewhere is pinned to home and sent back to

@@ -145,9 +145,13 @@ interface OpContext {
 
 type OpHandler = (body: any, ctx: OpContext) => Promise<any> | any;
 
-/** `reads`: the answer rests on what this cell stored (`upToDate()`). */
+/**
+ * `reads`: the answer rests on what this cell stored (`upToDate()`).
+ * `'unless-current'` is for one a sign-in waits for: no read is made where
+ * this process knows that nothing was written since its last one.
+ */
 interface OpOptions {
-  reads?: boolean;
+  reads?: boolean | 'unless-current';
 }
 
 // What `status()` counts.
@@ -780,7 +784,8 @@ class CellChannel {
                       'name ([a-z0-9-]+).');
     }
     this.ops.set(String(name), opts && opts.reads
-      ? CellChannel.afterReading(handler) : handler);
+      ? CellChannel.afterReading(handler, opts.reads === 'unless-current')
+      : handler);
     log.debug("Leaving CellChannel.registerOp().");
   }
 
@@ -820,12 +825,44 @@ class CellChannel {
     return out;
   }
 
+  // What the workers had written when this process last read the store.
+  private static readAt: number | null = null;
+
+  // The writes of this node's workers, as this process heard of them, or null
+  // where only the store can tell: a node of a cluster hears of no other
+  // node's before it asks.
+  private static heard(): number | null {
+    log.debug("Entering CellChannel.heard().");
+    log.debug("Leaving CellChannel.heard().");
+    return require('../cluster/cluster').enabled() ? null
+      : require('./request_pool').writesHeard();
+  }
+
+  // `upToDate()`, without the read where nothing was written since the last.
+  private static async current(): Promise<boolean> {
+    log.debug("Entering CellChannel.current().");
+    // Taken before the read, so a write during it is not counted as read.
+    const heard = CellChannel.heard();
+    if (heard !== null && heard === CellChannel.readAt) {
+      log.debug("Leaving CellChannel.current(). Nothing was written.");
+      return true;
+    }
+    const out = await CellChannel.upToDate();
+    if (out) {
+      CellChannel.readAt = heard;
+    }
+    log.debug("Leaving CellChannel.current(). " + out);
+    return out;
+  }
+
   // The handler, run only when what this cell stored has been read.
-  private static afterReading(handler: OpHandler): OpHandler {
+  private static afterReading(handler: OpHandler,
+                              unlessCurrent: boolean): OpHandler {
     log.debug("Entering CellChannel.afterReading().");
     log.debug("Leaving CellChannel.afterReading().");
     return async function (body: any, ctx: OpContext) {
-      if (!(await CellChannel.upToDate())) {
+      if (!(await (unlessCurrent ? CellChannel.current()
+        : CellChannel.upToDate()))) {
         throw errorCodes.mark(new Error('this cell has not read what it ' +
                                         'stored; ask again'), BEHIND);
       }
