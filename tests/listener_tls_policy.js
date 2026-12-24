@@ -894,17 +894,22 @@ function childMain() {
     const below = policyWith(4096);
     config.setOverride('http.maxHeaderBytes', '20000');
     const chosen = policyWith(131072);
+    // The default's own value, SET: a decision like any other.
+    config.setOverride('http.maxHeaderBytes', '65536');
+    const same = policyWith(8192);
     config.clearOverride('http.maxHeaderBytes');
     config.setOverride('listenerMain.maxHeaderBytes', '65536');
     const ownRow = policyWith(4096);
     config.setOverride('listenerMain.maxHeaderBytes', '-1');
     Object.defineProperty(nodeHttp, 'maxHeaderSize', nodeSays);
     note(above.maxHeaderBytes === 131072 && below.maxHeaderBytes === 4096,
-         'M15. with the setting at its default a --max-http-header-size ' +
+         'M15. with nothing setting it, a --max-http-header-size ' +
          'decides, higher or lower', JSON.stringify([above, below]));
-    note(chosen.maxHeaderBytes === 20000 && ownRow.maxHeaderBytes === 65536,
-         'M16. and the setting decides once it is changed, for every ' +
-         'listener or for one', JSON.stringify([chosen, ownRow]));
+    note(chosen.maxHeaderBytes === 20000 && same.maxHeaderBytes === 65536 &&
+         ownRow.maxHeaderBytes === 65536,
+         'M16. and the setting decides once it is set, to 65536 as to ' +
+         'anything else, for every listener or for one',
+         JSON.stringify([chosen, same, ownRow]));
     // THE PLAIN-HTTP MAIN PORT (global.https off), registered as `main`.
     const plain = nodeHttp.createServer(function (req, res) {
       res.end('ok');

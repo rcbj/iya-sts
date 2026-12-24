@@ -160,8 +160,8 @@
     "text": "Mga request header, pinakamarami (byte)"
   },
   "http.maxHeaderBytes|description": {
-    "en": "ad8264d70fecadfd",
-    "text": "Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang HTTP/1.1 request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Sa default, ang --max-http-header-size sa NODE_OPTIONS pa rin ang nagpapasya sa halip. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+    "en": "5381d246e0264bad",
+    "text": "Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
   },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
@@ -16408,24 +16408,24 @@
     "text": "Main port: mga request header, pinakamarami (byte)"
   },
   "listenerMain.maxHeaderBytes|description": {
-    "en": "e19d48f78782490c",
-    "text": "Para lang sa listener ng Main port: http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang HTTP/1.1 request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Sa default, ang --max-http-header-size sa NODE_OPTIONS pa rin ang nagpapasya sa halip. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+    "en": "ffb7bd472e7e5fc9",
+    "text": "Para lang sa listener ng Main port: http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
   },
   "listenerDebugger.maxHeaderBytes|label": {
     "en": "c476219af5ae7485",
     "text": "Protocol debugger: mga request header, pinakamarami (byte)"
   },
   "listenerDebugger.maxHeaderBytes|description": {
-    "en": "a4e9e77c50cd696d",
-    "text": "Para lang sa listener ng Protocol debugger: http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang HTTP/1.1 request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Sa default, ang --max-http-header-size sa NODE_OPTIONS pa rin ang nagpapasya sa halip. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+    "en": "3b92eca227ba712a",
+    "text": "Para lang sa listener ng Protocol debugger: http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
   },
   "listenerRevocation.maxHeaderBytes|label": {
     "en": "c5cf076ff2ada812",
     "text": "Revocation (plain HTTP): mga request header, pinakamarami (byte)"
   },
   "listenerRevocation.maxHeaderBytes|description": {
-    "en": "dfb62e1af2861c13",
-    "text": "Para lang sa listener ng Revocation (plain HTTP): http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang HTTP/1.1 request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Sa default, ang --max-http-header-size sa NODE_OPTIONS pa rin ang nagpapasya sa halip. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
+    "en": "134a1f8be00168cf",
+    "text": "Para lang sa listener ng Revocation (plain HTTP): http.maxHeaderBytes. Ang -1, ang default, ay sumusunod sa http.maxHeaderBytes; ang anumang iba ay nagpapasya para sa listener na ito lang. Ilang byte ang maaaring sakupin ng request line at ng lahat ng header ng isang request nang magkasama, kasama ang mga cookie; sinasagot ng 431 ang mas malaking HTTP/1.1 request. Ang 65536, ang default, ay nag-iiwan ng puwang para sa isang access token at isang DPoP proof na nilagdaan gamit ang ML-DSA-87, na mga 18 KB kapag pinagsama. Pareho ang limitasyon ng isang HTTP/2 request, na may dagdag na 32 byte sa bilang para sa bawat header, at tinatanggihan ang stream nito kapag lumampas. Hangga't hindi ito itinatakda, ang --max-http-header-size sa NODE_OPTIONS ang nagpapasya sa halip, at maaari itong mas malaki. May sariling limitasyon ang proxy o load balancer sa harap, madalas ay 8 KB. Agad na sumusunod sa pagbabago ang bagong connection."
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",

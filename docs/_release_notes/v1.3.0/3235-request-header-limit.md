@@ -18,8 +18,8 @@ the service had issued to it. The limit is now 64 KB.
 
 **What to check when you upgrade**
 
-* **`NODE_OPTIONS=--max-http-header-size`** still decides while
-  `http.maxHeaderBytes` is at its default. You can remove it.
+* **`NODE_OPTIONS=--max-http-header-size`** still decides until you set
+  `http.maxHeaderBytes`. You can remove it.
 * **HTTP/2** is held to the same limit. It had none of its own, so a request
   with more than 64 KB of headers may be refused where it was accepted.
 * **A main port on plain HTTP** (`global.https` off, behind a proxy that ends
