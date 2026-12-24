@@ -7268,8 +7268,9 @@ page's.
 ## `/admin/rbac`'s PERSON PICKER IS A SEARCH, NOT A `<select>` (2026-09-13)
 
 The *Grant a role* form picked the person from a `<select>` holding every
-candidate — everybody in the default realm's directory unioned with everybody
-who has signed in (`admin_rbac.candidates()`). Once that directory held
+candidate — everybody in the realm's directory (`admin_rbac.candidates()`;
+until 2026-12-24 also every name that had only signed in, a client's
+included, which a grant refuses as nobody). Once that directory held
 thousands of people the control could not be used. It is `chooserPane()` now,
 the search and paged results pane `/admin/delegation` uses for people and
 applications: `personq` searches, `personfrom` pages twenty at a time with a
