@@ -6,7 +6,7 @@
 //!
 //! * a request that waits for what was committed before it is answered by
 //!   the first pull begun after it, however long a pull takes;
-//! * minted rows are taken in a run at a time, so a node that writes all the
+//! * minted rows and entries are taken in a run at a time, so a node that writes all the
 //!   while does not wait for a flush of its own, and a question of the
 //!   store, at each row;
 //! * a run that cannot be read is read row by row, and none is passed over.
@@ -25,7 +25,8 @@ use serde_json::{json, Map, Value as Json};
 use sts_cluster::coordination::ReadBarrier;
 use sts_store::batch::{FlushAnswer, FlushBatch};
 use sts_store::driver::{
-    ChangeLog, ChangeRow, Directory, Driver, MintedRow, StoreError, StoreFuture,
+    ChangeLog, ChangeRow, Directory, Driver, EntriesRead, MintedRow,
+    StoreError, StoreFuture,
 };
 use sts_store::model::{DirectoryChange, DirectoryOutcome};
 use sts_store::persistence::StoreMode;
@@ -40,7 +41,7 @@ struct Given {
     each: Duration,
     writes: i64,
     last: AtomicI64,
-    /// The numbers of the entries read, and the questions about minted rows.
+    /// The numbers of the entries read, and the questions about rows.
     read: Mutex<Vec<i64>>,
     questions: AtomicU64,
     /// A question about more than one minted row is refused.
@@ -111,6 +112,21 @@ impl ChangeLog for Given {
             tokio::time::sleep(self.each).await;
             self.read.lock().unwrap().push(key.parse().unwrap());
             Ok(None)
+        })
+    }
+    fn read_entries(
+        &self,
+        refs: Vec<(String, String)>,
+    ) -> StoreFuture<'_, EntriesRead> {
+        Box::pin(async move {
+            self.questions.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(self.each).await;
+            if refs.len() > 1 && self.one_by_one.load(Ordering::SeqCst) {
+                return Err(StoreError::new("too many rows"));
+            }
+            let mut read = self.read.lock().unwrap();
+            read.extend(refs.iter().map(|r| r.1.parse::<i64>().unwrap()));
+            Ok(EntriesRead::new())
         })
     }
 }
@@ -198,7 +214,7 @@ impl Driver for Given {
 /// request may wait for thirty.
 #[tokio::test(start_paused = true)]
 async fn a_request_is_answered_by_the_first_pull_begun_after_it() {
-    let store = Given::new("directory", 500, 20);
+    let store = Given::new("directory", 10_000, 20);
     let p = support::process(StoreMode::Postgres, store.clone());
     p.persistence.start().await.unwrap();
     let barrier = ReadBarrier::new(
@@ -221,19 +237,22 @@ async fn a_request_is_answered_by_the_first_pull_begun_after_it() {
 
 /// Two hundred rows of another node, while this one writes without a pause
 /// and a question of the store takes a tenth of a second.
-#[tokio::test(start_paused = true)]
-async fn a_node_that_writes_all_the_while_takes_in_what_others_wrote() {
-    let store = Given::new("minted", 100, 200);
+async fn while_it_writes(kind: &'static str) {
+    let store = Given::new(kind, 100, 200);
     let p = support::process(StoreMode::Postgres, store.clone());
     p.persistence.start().await.unwrap();
     let done = Arc::new(AtomicBool::new(false));
     let (over, minted) = (done.clone(), p.minted.clone());
-    let persistence = p.persistence.clone();
+    let (persistence, directory) = (p.persistence.clone(), p.directory.clone());
     let writes = tokio::spawn(async move {
         let mut n = 0;
         while !over.load(Ordering::SeqCst) {
             n += 1;
             minted.set("mine", json!({ "n": n }));
+            let dn = "uid=mine,dc=example,dc=com";
+            let said = n.to_string();
+            directory.put("default", support::entry(dn, &[("n", &said)]));
+            persistence.directory_changed(Some(dn));
             persistence.flush().await.unwrap();
         }
         n
@@ -253,6 +272,16 @@ async fn a_node_that_writes_all_the_while_takes_in_what_others_wrote() {
     assert!(questions < 20, "{questions} questions for 200 rows");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_node_that_writes_all_the_while_takes_in_minted_rows() {
+    while_it_writes("minted").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_that_writes_all_the_while_takes_in_entries() {
+    while_it_writes("directory").await;
+}
+
 /// The others ended three rows this node holds.
 #[tokio::test(start_paused = true)]
 async fn a_run_that_cannot_be_read_is_read_row_by_row() {
@@ -269,4 +298,15 @@ async fn a_run_that_cannot_be_read_is_read_row_by_row() {
     for name in names {
         assert_eq!(p.minted.get(name), None, "{name}");
     }
+}
+
+/// The same of entries: each of the three is asked for, by itself.
+#[tokio::test(start_paused = true)]
+async fn entries_that_cannot_be_read_together_are_read_one_by_one() {
+    let store = Given::new("directory", 1, 3);
+    let p = support::process(StoreMode::Postgres, store.clone());
+    p.persistence.start().await.unwrap();
+    store.one_by_one.store(true, Ordering::SeqCst);
+    p.persistence.pull_changes().await.unwrap();
+    assert_eq!(*store.read.lock().unwrap(), [1, 2, 3]);
 }

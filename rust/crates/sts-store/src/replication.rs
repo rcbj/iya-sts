@@ -255,10 +255,11 @@ pub trait Applier: Send + Sync {
         Box::pin(async { Ok(()) })
     }
 
-    /// Whether rows of this kind are given to [`Applier::apply_run`], as
-    /// many as follow one another, and not one at a time.
-    fn in_runs(&self, _kind: &str) -> bool {
-        false
+    /// The rows of this kind are given to [`Applier::apply_run`] together
+    /// with others of the same answer, as many as follow one another; `None`
+    /// for a kind that is applied one row at a time.
+    fn run_of(&self, _kind: &str) -> Option<&'static str> {
+        None
     }
 
     /// Applies rows that follow one another: an answer for each, in their
@@ -586,17 +587,17 @@ impl Replication {
         let mut rest = wanted.as_slice();
         let mut since_turn = 0;
         while let Some(row) = rest.first().copied() {
-            // MINTED ROWS ARE MOST OF THE LOG, and a row applied by itself
-            // waits for a flush of this process and may ask the store: on a
-            // node that writes all the while, a page of hundreds took ten
-            // seconds and more, and every reader waited for it.
-            let together = match applier.in_runs(&row.kind) {
-                true => rest
+            // A ROW APPLIED BY ITSELF waits for a flush of this process and
+            // asks the store: on a node that writes all the while, a page of
+            // hundreds took ten seconds and more, and every reader waited
+            // for it.
+            let together = match applier.run_of(&row.kind) {
+                Some(run) => rest
                     .iter()
                     .take(APPLY_YIELD_EVERY)
-                    .take_while(|r| applier.in_runs(&r.kind))
+                    .take_while(|r| applier.run_of(&r.kind) == Some(run))
                     .count(),
-                false => 1,
+                None => 1,
             };
             let (run, after) = rest.split_at(together);
             rest = after;

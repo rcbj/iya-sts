@@ -4043,14 +4043,44 @@ impl ChangeLog for MariadbDriver {
                 .map_err(err)?;
             match row {
                 None => Ok(None),
-                Some(r) => MariadbDriver::entry_of(&self.codec()?, &r).map(Some).ok_or_else(|| {
-                    StoreError::new(format!(
-                        "{}the directory entry {} is sealed and does not open in this process",
-                        tag(codes::STS_STORE_0072),
-                        key
-                    ))
-                }),
+                Some(r) => MariadbDriver::entry_of(&self.codec()?, &r)
+                    .map(Some)
+                    .ok_or_else(|| crate::driver::unopened(key)),
             }
+        })
+    }
+
+    fn read_entries(
+        &self,
+        refs: Vec<(String, String)>,
+    ) -> StoreFuture<'_, crate::driver::EntriesRead> {
+        Box::pin(async move {
+            let mut found = crate::driver::EntriesRead::new();
+            let mut conn = self.conn().await?;
+            let codec = self.codec()?;
+            for chunk in refs.chunks(500) {
+                let values: Vec<Value> = chunk
+                    .iter()
+                    .flat_map(|(r, k)| [r.as_str().into(), k.as_str().into()])
+                    .collect();
+                let sql = format!(
+                    "SELECT {} FROM sts_ldap_entries WHERE (realm, dn_key) IN ({})",
+                    ENTRY_READ,
+                    vec!["(?, ?)"; chunk.len()].join(", ")
+                );
+                let rows: Vec<Row> =
+                    conn.exec(sql, values).await.map_err(err)?;
+                for row in rows {
+                    let at = (
+                        text(&row, "realm").unwrap_or_default(),
+                        text(&row, "dn_key").unwrap_or_default(),
+                    );
+                    let entry = MariadbDriver::entry_of(&codec, &row)
+                        .ok_or_else(|| crate::driver::unopened(&at.1));
+                    found.insert(at, entry);
+                }
+            }
+            Ok(found)
         })
     }
 }

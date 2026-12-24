@@ -377,9 +377,11 @@ impl HeldSeals {
             let Some(next) = next else {
                 return Ok(());
             };
-            let (realm, dn) = &next;
-            let read = self.me.apply_directory_change(&*driver, realm, dn);
-            read.await?;
+            let one = std::slice::from_ref(&next);
+            let read = self.me.apply_directory_changes(&*driver, one);
+            for read in read.await {
+                read?;
+            }
             owed().remove(&next);
         }
     }
@@ -2053,20 +2055,75 @@ impl Persistence {
         f()
     }
 
-    /// Another process's change to one entry: the stored entry, unless this
-    /// process holds a change of its own to it not yet written, which is
-    /// merged with it and written by the next flush.
-    async fn apply_directory_change(
+    /// Other processes' changes to the entries at some `(realm, key)`, an
+    /// answer for each in their order: ONE TURN AGAINST THE FLUSHES AND ONE QUESTION OF THE STORE for
+    /// all of them. A question that fails is asked again for each by itself.
+    async fn apply_directory_changes(
         &self,
         driver: &dyn Driver,
+        rows: &[(String, String)],
+    ) -> Vec<StoreResult<()>> {
+        let Some(log) = driver.change_log() else {
+            return vec![Ok(()); rows.len()];
+        };
+        let mut owed: Vec<String> = Vec::new();
+        let mut answers = Vec::with_capacity(rows.len());
+        {
+            let _flush = self.flush_lock.hold().await;
+            let read = log.read_entries(rows.to_vec()).await;
+            let mut found = match read {
+                Ok(found) => found,
+                Err(e) if rows.len() == 1 => return vec![Err(e)],
+                Err(e) => {
+                    tracing::warn!(
+                        "persistence: {} changed entries could not be read \
+                         in one round trip ({}); each is read on its own.",
+                        rows.len(),
+                        e
+                    );
+                    let mut found = crate::driver::EntriesRead::new();
+                    for row in rows {
+                        match log.read_entry(&row.0, &row.1).await {
+                            Ok(None) => {}
+                            Ok(Some(entry)) => {
+                                found.insert(row.clone(), Ok(entry));
+                            }
+                            Err(e) => {
+                                found.insert(row.clone(), Err(e));
+                            }
+                        }
+                    }
+                    found
+                }
+            };
+            for row in rows {
+                answers.push(match found.remove(row).transpose() {
+                    Err(e) => Err(e),
+                    Ok(theirs) => {
+                        if self.take_entry(&row.0, &row.1, theirs) {
+                            owed.push(row.1.clone());
+                        }
+                        Ok(())
+                    }
+                });
+            }
+        }
+        for key in owed {
+            self.directory_changed(Some(&key));
+        }
+        answers
+    }
+
+    /// Another process's change to one entry: the stored entry (`theirs`,
+    /// read under the flush lock the caller still holds), unless this
+    /// process holds a change of its own to it not yet written, which is
+    /// merged with it. Whether the next flush owes the store that merge.
+    fn take_entry(
+        &self,
         realm: &str,
         key: &str,
-    ) -> StoreResult<()> {
-        let Some(log) = driver.change_log() else {
-            return Ok(());
-        };
-        let _flush = self.flush_lock.hold().await;
-        let theirs = log.read_entry(realm, key).await?;
+        theirs: Option<StoredEntry>,
+    ) -> bool {
         let base = self.shadow().entry(realm, key).map(str::to_string);
         // THE ENTRY REPLACED IS THE ENTRY MERGED. Another thread may write it
         // between the two, and its write is then merged too: on a copy at
@@ -2127,11 +2184,7 @@ impl Persistence {
                 ),
             }
         }
-        if matches!(keep, Some(Some(_))) {
-            drop(_flush);
-            self.directory_changed(Some(key));
-        }
-        Ok(())
+        matches!(keep, Some(Some(_)))
     }
 
     /// What stands of this process's own change to an entry another node
@@ -2623,8 +2676,12 @@ impl crate::replication::Applier for Persistence {
         })
     }
 
-    fn in_runs(&self, kind: &str) -> bool {
-        matches!(kind, "minted" | "minted-own")
+    fn run_of(&self, kind: &str) -> Option<&'static str> {
+        match kind {
+            "directory" => Some("directory"),
+            "minted" | "minted-own" => Some("minted"),
+            _ => None,
+        }
     }
 
     fn apply_run<'a>(
@@ -2632,20 +2689,35 @@ impl crate::replication::Applier for Persistence {
         rows: &'a [&'a crate::driver::ChangeRow],
     ) -> crate::driver::StoreFuture<'a, Vec<StoreResult<()>>> {
         Box::pin(async move {
-            // A run is of the kinds above, or one row of any other.
-            if let [row] = rows {
-                if !self.in_runs(&row.kind) {
-                    return Ok(vec![self.apply(row).await]);
+            let run = rows.first().and_then(|row| self.run_of(&row.kind));
+            match (run, &self.driver, self.minted()) {
+                (Some("directory"), Some(driver), _) => {
+                    let at: Vec<(String, String)> = rows
+                        .iter()
+                        .map(|row| (row.realm.clone(), row.key.clone()))
+                        .collect();
+                    let driver = driver.as_ref();
+                    Ok(self.apply_directory_changes(driver, &at).await)
+                }
+                (Some("minted"), _, Some(minted)) => {
+                    let keys = self.data_keys();
+                    let applied = minted.apply_changes(&keys, rows).await;
+                    let answer = |one: Result<bool, String>| {
+                        one.map(|_| ()).map_err(crate::driver::StoreError::new)
+                    };
+                    Ok(applied.into_iter().map(answer).collect())
+                }
+                // No store, or none of what is minted: nothing to take in.
+                (Some(_), _, _) => Ok(vec![Ok(()); rows.len()]),
+                // Any other kind comes a row at a time.
+                (None, _, _) => {
+                    let mut answers = Vec::with_capacity(rows.len());
+                    for row in rows {
+                        answers.push(self.apply(row).await);
+                    }
+                    Ok(answers)
                 }
             }
-            let Some(minted) = self.minted() else {
-                return Ok(vec![Ok(()); rows.len()]);
-            };
-            let applied = minted.apply_changes(&self.data_keys(), rows).await;
-            let answer = |one: Result<bool, String>| {
-                one.map(|_| ()).map_err(crate::driver::StoreError::new)
-            };
-            Ok(applied.into_iter().map(answer).collect())
         })
     }
 
@@ -2664,19 +2736,11 @@ impl crate::replication::Applier for Persistence {
                 return Ok(());
             };
             match row.kind.as_str() {
-                "directory" => {
-                    self.apply_directory_change(
-                        driver.as_ref(),
-                        &row.realm,
-                        &row.key,
-                    )
-                    .await
-                }
                 "realms" => self.apply_realms_change(driver.as_ref()).await,
                 "appconfig" => {
                     self.apply_appconfig_change(driver.as_ref()).await
                 }
-                "minted" | "minted-own" => {
+                "directory" | "minted" | "minted-own" => {
                     let mut one = self.apply_run(&[row]).await?;
                     one.pop().unwrap_or(Ok(()))
                 }

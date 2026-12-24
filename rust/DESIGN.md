@@ -604,10 +604,10 @@ numbered after it.
 asks for one pull for as long as a request may wait, and is told every 4.6
 seconds how far it is. Asking anew every 4.6 seconds would ask each time for a
 pull later still, and while a pull takes longer than that none would ever do.
-**And a pull takes minted rows in a run at a time**, at most 25: one turn
-against this process's own flushes and one question of the store for the run.
-A row by itself waits for a flush and a question each, which on a node that
-writes all the while came to 12 seconds for 347 rows.
+**And a pull takes minted rows, and directory entries, in a run at a time**, at
+most 25: one turn against this process's own flushes and one question of the
+store for the run. A row by itself waits for a flush and a question each,
+which on a node that writes all the while came to 12 seconds for 347 rows.
 
 **"A store is shared by coordination; a socket, a timer or a listener belongs
 to one process"** becomes `coordination::Topology` (several processes on one
