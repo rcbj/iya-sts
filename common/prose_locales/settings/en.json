@@ -3743,6 +3743,8 @@
   "agents.decisionRetentionDays|description": "How long the record of why an agent was permitted or refused is kept. 184 covers any six months. A record keeps the period that was set when it was written. agents.decisionsKept bounds how many there are, and what that removes earlier is counted, audited and shown with the decisions.",
   "agents.decisionsKept|label": "Most decisions about agents kept",
   "agents.decisionsKept|description": "How many of those records the realm holds. Every process holds them in memory, about one kilobyte each. Past it the oldest tenth is removed, at most 1,000 at once.",
+  "agents.personDelegationDepth|label": "Most agents in a row a person may allow",
+  "agents.personDelegationDepth|description": "How deep a delegation a person may grant in the user portal: how many agents may act one after another on it, the first one and a gateway that exchanges tokens included. An agent that asks another agent through such a gateway needs 3. The access-control policy refuses a deeper one, which an administrator can still grant. A change does not alter a delegation that was granted before it.",
   "agents.approvalLifetimeS|label": "Approval request lifetime (seconds)",
   "agents.approvalLifetimeS|description": "How long a transaction an agent asks a person to approve waits. After half of it, a request its first approver did not answer goes to the group behind them, when there is one.",
   "agents.approvalAuthenticationAgeS|label": "Oldest sign-in that may approve (seconds)",
