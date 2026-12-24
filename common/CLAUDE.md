@@ -6701,12 +6701,12 @@ actor and a self exchange are not asked about it. The second factor
 of the device rule (`admin_device_requirement.ts`) and the credentials of an
 application that holds SECURITY_ADMIN (`security_operations.ts`) ask the same
 question, so do not write a second reading of the roster beside it.
-**What cannot be read is a yes** (`STS-XACML-0361`, logged once until a read
-succeeds): each caller adds a rule for a holder. The one that takes a no is
-the arming, which is for good and for everybody, and it asks with
+**What cannot be read is a yes** (`STS-XACML-0361`, logged once a minute,
+`log_interval.ts`): each caller adds a rule for a holder. The one that takes a
+no is the arming, which is for good and for everybody, and it asks with
 `unread: 'throw'`. For an application it is three reads by name and a walk of
-the applications they list — no index, bounded by the size of one entry.
-**No client confers a console role** (`roles.conferredBy()`): `write()` always
+the applications they list — no index, bounded by the size of one entry. **No
+client confers a console role** (`roles.conferredBy()`): `write()` always
 refused one, and a value the entry holds all the same is left out where the
 role is read and logged once (`STS-XACML-0362`).
 `tests/console_role_question.js` holds all of it.
