@@ -733,7 +733,10 @@ async function test() {
   let ticks = [];
   const until = Date.now() + 200000;
   while (Date.now() < until) {
-    const runs = await send(base + "/admin-api/scheduler?per=500");
+    // The job is named: over a database the whole list is the newest runs of
+    // each realm, and a job that runs every few seconds fills it.
+    const runs = await send(base + "/admin-api/scheduler?per=500" +
+                            "&job=report.schedule");
     ticks = ((runs.body && runs.body.runs) || []).filter(function (run) {
       return run.jobId === "report.schedule" && run.realm === REALM &&
              run.state === "succeeded" && Date.parse(run.startedAt) > madeAt;

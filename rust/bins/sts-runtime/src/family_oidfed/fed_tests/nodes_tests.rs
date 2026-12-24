@@ -166,7 +166,6 @@ const ENTRIES: &str = "sts_ldap_entries";
 
 /// The kids of a realm's key table as this node holds it.
 fn kids(on: &Service, id: &str) -> Vec<String> {
-    use sts_store::persistence::LiveDirectory as _;
     let registry = &on.stack.registry;
     let base = registry.base_dn_of(&registry.get(id).unwrap());
     let dn = format!("cn=keys,ou=oidfed,{base}").to_lowercase();
