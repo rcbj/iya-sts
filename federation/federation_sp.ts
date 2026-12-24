@@ -6704,7 +6704,7 @@ class FederationSp {
         const params = this.authorizationParams(base, got.record,
                                                 this.heldContext(handle));
         return rp.authorizationRequestUrl(got.record, params)
-          .then(function (url) {
+          .then((url) => {
             this.redirectAway(res, url);
             log.debug("Leaving the federation login endpoint. A signed " +
                       "request to an OP in the federation.");
