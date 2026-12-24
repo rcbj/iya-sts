@@ -249,8 +249,6 @@ keys.plaintextTtlS
 saml11.assertionCacheTtlS
 
 [feature] SAML agent | WS-Federation
-wsfed.assertionLifetimeMin
-wsfed.ssoConsent
 
 [fixed] directory agent | the time a wait or a list may take is that built in
 federation.releaseIndexTtlMs
@@ -316,8 +314,6 @@ selfService.defaultGroups
 selfService.defaultRoles
 selfService.deletionRetentionDays
 selfService.emailVerificationRequired
-selfService.identitiesPerProvider
-selfService.identityLinking
 selfService.marketingConsent
 selfService.maxPendingRegistrations
 selfService.maxSignupsPerHour
@@ -418,7 +414,6 @@ report.syncMaxRows
 [feature] directory agent | device-bound sessions
 
 [feature] directory agent | connected accounts
-federation.connectRecentAuthMinutes
 
 [feature] directory agent | the forwarded copy of CSP reports
 cspReports.forwardUrl
@@ -491,41 +486,10 @@ authzen.accessRequestMaxPending
 authzen.accessRequestRetryAfterS
 authzen.accessRequestSignals
 authzen.accessRequestStandingCallbacks
-authzen.batchEnabled
 authzen.callbackAttempts
 authzen.callbackBackoffS
-authzen.callerAuthentication
-authzen.externalPdp
-authzen.externalPdpCaFile
-authzen.externalPdpClientCertFile
-authzen.externalPdpClientKeyFile
-authzen.externalPdpTimeoutMs
-authzen.externalPdpUrl
-authzen.maxBodyBytes
-authzen.maxEvaluations
-authzen.obligationsProfile
-authzen.resolveSubjectTypes
-authzen.returnReasons
-authzen.searchEnabled
-authzen.searchMaxCandidates
-authzen.searchPageSize
-authzen.signedMetadata
-authzen.tokenExchange
 
 [feature] Villanelle | UMA
-uma.authorizationPolicy
-uma.maxOwnerPolicyBytes
-uma.maxOwnerRules
-uma.maxPendingPerOwner
-uma.maxResourceScopes
-uma.maxResourcesPerOwner
-uma.partialRpt
-uma.pctLifetimeS
-uma.pendingLifetimeS
-uma.requestingPartyAttributes
-uma.rptLifetimeS
-uma.rptRefreshToken
-uma.ticketLifetimeS
 
 [feature] Villanelle | the remote policy enforcement points' surface and the PIP
 
@@ -584,7 +548,6 @@ listenerRevocation.maxRequestsPerSocket
 
 [feature] units agent | which application a listener serves
 listeners.adminOnMain
-listeners.applications
 
 [feature] units agent | the global tier, and the database's client certificate and password provider
 persistence.databasePasswordRefreshS
