@@ -234,6 +234,12 @@ interface WsTrustDeps {
   // when a request carries a certificate: that module requires `pki.js`
   // and the revocation walk, which a process that never presents one has
   // no reason to load, and `scim_auth.ts` reaches it the same way.
+  // RFC 8705's comparison of a token's certificate with the connection's
+  // (`oauth-oidc/mtls.js`), lazily: a leaf this module needs for one check.
+  loadMtls: () => {
+    checkBinding(claims: any, req: any, verified: boolean,
+                 noun: string): { description: string } | null;
+  };
   loadTlsClientCertificates: () => {
     checkSocket(socket: any, options?: any): any;
     stillHeld(identity: any): boolean;
@@ -380,6 +386,9 @@ class WsTrust {
       hasSubjectResolver: helpers.hasSubjectResolver,
       userFor: helpers.userFor,
       scopePolicy: scopePolicy,
+      loadMtls: function () {
+        return require('../oauth-oidc/mtls');
+      },
       loadTlsClientCertificates: function () {
         return require('../common/tls_client_certificates');
       }
@@ -1992,6 +2001,17 @@ class WsTrust {
                     "addressed to its holder.");
           return { ok: false, reason: misaddressed,
                    errorCode: 'STS-WSTRUST-0032',
+                   trustFault: 'FailedAuthentication' };
+        }
+        const unproved = this.unprovedConfirmation(read.claims, connection);
+        if (unproved) {
+          log.info(this.deps.errorCodes.tag('STS-WSTRUST-0088') +
+                   'wstrust: a JWT presented as a credential was refused: ' +
+                   unproved);
+          log.debug("Leaving WsTrust.messageCredential(). The JWT's key " +
+                    "was not proved.");
+          return { ok: false, reason: unproved,
+                   errorCode: 'STS-WSTRUST-0088',
                    trustFault: 'FailedAuthentication' };
         }
       }
@@ -3887,6 +3907,44 @@ class WsTrust {
     log.debug("Leaving WsTrust.readOwnJwt(). " + (subject || 'nobody') + ".");
     return { ok: true, claims: claims, subject: subject,
              isClient: !!application };
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE KEY A REQUESTER'S JWT NAMES (RFC 7800 `cnf`).
+  //
+  // A JWT that names a key is a credential only together with proof of that
+  // key, here as at every other door of this realm. One bound to a client
+  // certificate (`x5t#S256`, RFC 8705 section 3) is proved by the connection
+  // being made with it; the thumbprint is compared, and whether the chain
+  // verifies is not asked, as `mtls.checkBinding()` does not. Every other
+  // member (`jkt`, `jwk`, `kid`) needs a proof a SOAP request has no place
+  // for, so it is refused rather than passed over. Product only, on claims
+  // readOwnJwt() verified: development believes the token whole.
+  //
+  // Answers '' where nothing is owed or it was proved, else the sentence.
+  // ---------------------------------------------------------------------------
+  private unprovedConfirmation(claims, connection?): string {
+    const { loadMtls, log } = this.deps;
+    log.debug("Entering WsTrust.unprovedConfirmation().");
+    const cnf = claims ? claims.cnf : undefined;
+    if (cnf === undefined || cnf === null) {
+      log.debug("Leaving WsTrust.unprovedConfirmation(). Not bound.");
+      return '';
+    }
+    const members = typeof cnf === 'object' ? Object.keys(cnf) : [];
+    if (members.length !== 1 || members[0] !== 'x5t#S256') {
+      log.debug("Leaving WsTrust.unprovedConfirmation(). Another key.");
+      return 'The JWT presented as the requester\'s credential is bound to ' +
+             'a key (cnf) that a WS-Trust request cannot prove. Present a ' +
+             'token that is not bound, or one bound to the client ' +
+             'certificate of this connection.';
+    }
+    const socket = connection ? connection.socket : null;
+    const problem = loadMtls().checkBinding(claims, { socket: socket }, true,
+                                            'JWT');
+    log.debug("Leaving WsTrust.unprovedConfirmation(). " +
+              (problem ? 'Not proved.' : 'Proved.'));
+    return problem ? String(problem.description) : '';
   }
 
   // A person's username from the `urn:uuid:` subject this service gave them.
