@@ -12,7 +12,8 @@
 // claim store and one counter store that both share.
 //
 //   A  asked for in both cells at once: one asks the person, the other says
-//      where it was asked for, also after it was used
+//      where it was asked for and what to do, and spends nothing: the first
+//      cell finishes. Also after it was used
 //   B  the same id with other contents is a mismatch in either cell
 //   C  the shared store away: refused as unavailable, nobody is asked and
 //      nothing is issued, and it works once the store is back
@@ -183,13 +184,24 @@ async function asked(t) {
   const holder = codeOf(both[0]) === PENDING ? a : b;
   const other = holder === a ? b : a;
   t.equal((await holder.approve(id)).ok, true, 'A. it is approved');
-  t.equal(codeOf(await other.settle(id)), ELSEWHERE,
-    'A. an approval there issues nothing here');
+  const claimed = JSON.stringify(Array.from(shared.rows));
+  const here = await other.settle(id);
+  t.check(codeOf(here) === ELSEWHERE &&
+    /again where it was first asked for, or start a new/.test(here.errors[0]),
+  'A. approved there it is refused here, with what to do',
+  JSON.stringify(here));
+  const different = await other.settle(id, { format: 'pdf' });
+  t.check(codeOf(different) === MISMATCH &&
+    /first asked for/.test(different.errors[0]) &&
+    JSON.stringify(Array.from(shared.rows)) === claimed &&
+    holder.book.waitingFor('alice')[0].state === 'approved',
+  'A. and neither refusal used or changed anything',
+  JSON.stringify(different));
   const spends = await Promise.all([holder.settle(id), other.settle(id),
                                     holder.settle(id)]);
   t.equal(spends.filter(function (one) {
     return one.ok === true;
-  }).length, 1, 'A. it is used once');
+  }).length, 1, 'A. the first cell finishes it, once');
   const after = await other.settle(id);
   t.check(codeOf(after) === ELSEWHERE && after.error === 'invalid_request' &&
     other.rows.size() === 0, 'A. and afterwards not in the other cell',

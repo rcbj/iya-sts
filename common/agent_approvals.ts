@@ -101,7 +101,8 @@ const EXPIRED = 'Nobody approved the transaction in time.';
 const SPENT = 'That approval was already spent.';
 
 const ELSEWHERE = 'The transaction was asked for in another region of the ' +
-  'service. Ask for it there.';
+  'service. Send the request again where it was first asked for, or start a ' +
+  'new transaction with another transaction_id.';
 
 const UNCONFIRMED = 'The approval could not be confirmed unused.';
 
@@ -1253,7 +1254,8 @@ class AgentApprovals {
     if (claimed.reason !== 'used') {
       refused = this.unconfirmed();
     } else if (known && held[1] !== contents) {
-      refused = this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+      refused = this.refuse(AgentApprovals.CODE_MISMATCH, held[0] === here
+        ? MISMATCH : MISMATCH + ' ' + ELSEWHERE);
     } else if (known && held[0] !== here) {
       refused = this.refuse(AgentApprovals.CODE_ELSEWHERE, ELSEWHERE);
     } else {

@@ -215,7 +215,7 @@ async function uses(realm, w, agent, transfers) {
       job.check('3. the same transaction cannot be asked for at cell B',
         function () {
           assert.ok(other.json.error === 'invalid_request' &&
-            /another region|does not match/.test(other.text),
+            /first asked for/.test(other.text),
           other.status + ' ' + other.text.slice(0, 400));
         });
     }

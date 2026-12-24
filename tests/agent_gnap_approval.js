@@ -26,11 +26,14 @@
 //   F  a hold keeps the grant, an ended delegation ends it, and a standing
 //      approval hears of the error
 //   G  a derived grant waits, and is refused once the original token ended
+//   H  a claim store nobody can ask: 503, the grant goes on, and the same
+//      transaction is issued once the store is back
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 const approvals = require('../common/agent_approvals');
 const standing = require('../common/agent_standing');
 const kit = require('./tools/agent_standing_kit');
@@ -518,6 +521,34 @@ async function firstRefusal(t, grants) {
   log.debug('Leaving firstRefusal().');
 }
 
+async function unavailable(t, grants) {
+  log.debug('Entering unavailable().');
+  const id = next();
+  const grant = made(id);
+  await grants.settle(REQ, grant);
+  await answer(id, true);
+  const minted = state.minted.length;
+  const real = approvals.deps.claims;
+  approvals.deps.claims = Object.assign({}, real, { claim: function () {
+    return Promise.resolve({ ok: false, reason: 'store' });
+  } });
+  let refused = null;
+  try {
+    refused = await grants.settle(REQ, grant);
+  } finally {
+    approvals.deps.claims = real;
+  }
+  t.check(kept(refused, 'STS-AGENT-0496') &&
+    refused.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    refused.gnapError === 'request_denied' && state.minted.length === minted,
+  'H. a store nobody can ask is said to be that, and the grant goes on',
+  brief(refused));
+  const later = await asks(grants, grant, id);
+  t.check(later.ok && !!later.body.access_token, 'H. and then it is issued',
+    brief(later));
+  log.debug('Leaving unavailable().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const restore = surround();
@@ -532,6 +563,7 @@ async function run(t) {
     await strays(t, grants);
     await derived(t, grants);
     await firstRefusal(t, grants);
+    await unavailable(t, grants);
   } finally {
     restore();
   }

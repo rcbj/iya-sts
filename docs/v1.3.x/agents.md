@@ -1191,15 +1191,18 @@ transactions were asked for. It names the cell that has the request and holds
 digests, not what the transaction says.
 
 * **The same transaction in a second cell** is refused with `invalid_request`
-  (`STS-AGENT-0585`), also after it was used. The agent asks again in the first
-  cell, or names a new `transaction_id`.
+  (`STS-AGENT-0585`), also after it was used. The refusal changes nothing: the
+  request still waits, or is still approved, in the first cell. The
+  `error_description` says what to do: send the request again where it was first
+  asked for, or start a new transaction with another `transaction_id`.
 * **The same `transaction_id` with other contents** is refused as a mismatch
   (`STS-AGENT-0491`) in every cell. An agent that has another execution session
   in the second cell gets this answer too, because the session is part of what a
   person approves.
 * **When the shared record cannot be read or written**, nobody is asked and
   nothing is issued. The answer is `temporarily_unavailable` (HTTP 503) with
-  `STS-AGENT-0496`, and the same request can be sent again.
+  `STS-AGENT-0496`, and the same request can be sent again. A GNAP client gets
+  `request_denied` with HTTP 503 and can continue its grant.
 * **A standing approval** is used only in the cell where the person gave it. Its
   runs are counted in the shared record, and a transaction that one of them was
   used for is used in every cell.
@@ -1279,7 +1282,8 @@ agent repeats the same request until it is answered.
 | `expired_token` | Nobody answered in time, or the approval was not used in time |
 | `invalid_grant` | The approval was already spent |
 | `invalid_authorization_details` | A transaction that is not whole, or that the delegation does not cover |
-| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, or an agent that may not act |
+| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, an agent that may not act, or a transaction that [another cell has](#people-in-other-cells) |
+| `temporarily_unavailable` (503) | It could not be read whether the transaction was already used. Nothing was issued or used up |
 
 **An approval covers what the person saw and nothing else**: the agent, the
 delegation, the execution session, the scopes, the audiences and every member
