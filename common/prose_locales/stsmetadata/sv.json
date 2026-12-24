@@ -1880,8 +1880,8 @@
     "text": "show | create | delete | add | remove | assign | unassign — kontrollerna på flikarna Förtroendelager och Användningsfall på /admin/pki/trust (#2118). show tar ett `name` (och `withPem`) och skriver ingenting; create tar ett `name` och en `description`; delete avvisas så länge ett användningsfall litar på lagret; add tar `certificates`, vart och ett genom intagningsregeln och varje avslag namngivet; remove tar ett `fingerprint`; assign tar ett `useCase` och dess ordnade `truststores`, och unassign återställer användningsfallet till sin standard. Ett användningsfall för hela tjänsten tilldelas bara från standardsfären. Kräver admin:write. Skrivs till ou=truststores, så en ändring överlever en omstart."
   },
   "stsmetadata.endpoints./admin-api/pki/run.what": {
-    "en": "8776466db06d78ee",
-    "text": "INTE I NÅGON SPECIFIKATION. Ett `build`, `build-scope` eller `recertify` som skickas med `async` svarar 202 med ett `runId`; detta svarar om den körningen: queued, running, done eller failed, och när den är klar vad åtgärden svarade. Bara den här sfärens körningar."
+    "en": "db71b3b8693993a7",
+    "text": "INTE I NÅGON SPECIFIKATION. Ett `build`, `build-scope` eller `recertify` som skickas med `async` svarar 201 med ett `runId`; detta svarar om den körningen: queued, running, done eller failed, och när den är klar vad åtgärden svarade. Bara den här sfärens körningar."
   },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",

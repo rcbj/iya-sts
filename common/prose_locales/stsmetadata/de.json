@@ -1880,8 +1880,8 @@
     "text": "show | create | delete | add | remove | assign | unassign — die Bedienelemente der Reiter Truststores und Anwendungsfälle von /admin/pki/trust (#2118). show nimmt einen `name` (und `withPem`) und schreibt nichts; create nimmt einen `name` und eine `description`; delete wird abgelehnt, solange ein Anwendungsfall dem Truststore vertraut; add nimmt `certificates`, jedes durch die Aufnahmeregel und jede Ablehnung benannt; remove nimmt einen `fingerprint`; assign nimmt einen `useCase` und seine geordneten `truststores`, und unassign setzt den Anwendungsfall auf seinen Standard zurück. Ein dienstweiter Anwendungsfall wird nur aus der Standard-Realm zugewiesen. Benötigt admin:write. Wird nach ou=truststores geschrieben, eine Änderung übersteht also einen Neustart."
   },
   "stsmetadata.endpoints./admin-api/pki/run.what": {
-    "en": "8776466db06d78ee",
-    "text": "NICHT TEIL EINER SPEZIFIKATION. Ein mit `async` gesendetes `build`, `build-scope` oder `recertify` antwortet mit 202 und einer `runId`; dies gibt Auskunft über diesen Lauf: queued, running, done oder failed, und sobald er beendet ist, was die Aktion geantwortet hat. Nur Läufe dieses Bereichs."
+    "en": "db71b3b8693993a7",
+    "text": "NICHT TEIL EINER SPEZIFIKATION. Ein mit `async` gesendetes `build`, `build-scope` oder `recertify` antwortet mit 201 und einer `runId`; dies gibt Auskunft über diesen Lauf: queued, running, done oder failed, und sobald er beendet ist, was die Aktion geantwortet hat. Nur Läufe dieses Bereichs."
   },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",

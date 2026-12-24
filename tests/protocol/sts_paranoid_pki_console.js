@@ -599,7 +599,7 @@ async function renewAndFollow(driver) {
     return driver.executeScript(
       "return performance.getEntriesByType('resource').some(" +
       "function (one) { return one.name.endsWith(" +
-      "'/admin-api/pki/recertify') && one.responseStatus === 202; });");
+      "'/admin-api/pki/recertify') && one.responseStatus === 201; });");
   };
   await steps.after(start, { settled: queued });
   // The scheduler's tick, the renewal, and a loaded machine.

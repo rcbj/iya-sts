@@ -48,6 +48,7 @@ const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
 const pkiAdminModule = require('../admin-ui/pki_admin');
 const ConsoleRuntime = require('../admin-ui/web_runtime');
+const HttpStatus = require('../common/http_status');
 const kit = require('./scheduler_kit');
 
 const log = require('bunyan').createLogger({ name: 'pki_async_build',
@@ -398,7 +399,7 @@ function follower(answers) {
     polls += 1;
     if (one === 'leave') {
       line.isConnected = false;
-      return { status: 200, json: { ok: true, state: 'running' } };
+      return { status: HttpStatus.OK, json: { ok: true, state: 'running' } };
     }
     return one;
   };
@@ -412,9 +413,11 @@ function follower(answers) {
 async function sectionConsole(t) {
   log.debug('Entering sectionConsole().');
   t.log.info('=== I. the console follows a run ===');
-  const running = { status: 200, json: { ok: true, state: 'running' } };
-  const down = { status: 503, json: { ok: false, errors: ['busy'] } };
-  const done = { status: 200, json: { ok: true, state: 'done',
+  const running = { status: HttpStatus.OK,
+                    json: { ok: true, state: 'running' } };
+  const down = { status: HttpStatus.SERVICE_UNAVAILABLE,
+                 json: { ok: false, errors: ['busy'] } };
+  const done = { status: HttpStatus.OK, json: { ok: true, state: 'done',
                                       answer: { ok: true, why: 'Built.' } } };
   const one = follower([running, down, down, running, done]);
   const said = await one.follow();
@@ -429,7 +432,7 @@ async function sectionConsole(t) {
   t.check(gaveUp && gaveUp.ok === false && dead.polls() === 5,
           'I3. and gives up after five failed polls',
           JSON.stringify([gaveUp, dead.polls()]));
-  const gone = follower([{ status: 404, json: { ok: false,
+  const gone = follower([{ status: HttpStatus.NOT_FOUND, json: { ok: false,
                                                 errors: ['none'] } }]);
   const none = await gone.follow();
   const signedOut = follower([running, null]);

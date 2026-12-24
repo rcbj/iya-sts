@@ -13,7 +13,7 @@
 // request is started by the real leader, runs on a worker, and is answered,
 // finished, to a caller whose polls land anywhere.
 //
-//   A. `POST /admin-api/pki/build` with `async` is 202 with a `runId` and a
+//   A. `POST /admin-api/pki/build` with `async` is 201 with a `runId` and a
 //      `Location`; `GET /admin-api/pki/run` answers it to `done`, and the
 //      chain in its answer is the one `GET /admin-api/pki` then has;
 //   B. a build refused for what it asks is a 400, with nothing queued;
@@ -74,9 +74,9 @@ async function test() {
 
   const asked = await ask(realm, { organisation: "Async " + K.STAMP,
                                    async: true });
-  check("A1. an async build is 202 with its run and where to follow it",
+  check("A1. an async build is 201 with its run and where to follow it",
         function () {
-    assert.strictEqual(asked.status, HttpStatus.ACCEPTED, K.shown(asked));
+    assert.strictEqual(asked.status, HttpStatus.CREATED, K.shown(asked));
     assert.ok(asked.json.accepted && asked.json.runId, K.shown(asked));
     assert.ok(asked.json.run.endsWith(
       encodeURIComponent(asked.json.runId)), K.shown(asked));

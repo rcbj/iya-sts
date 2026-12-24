@@ -1880,8 +1880,8 @@
     "text": "show | create | delete | add | remove | assign | unassign——/admin/pki/trust 的「信任庫」和「使用情境」分頁上的控制項（#2118）。show 接受一個 `name`（及 `withPem`），不寫入任何內容；create 接受一個 `name` 和一個 `description`；只要有使用情境信任該信任庫，delete 就會被拒絕；add 接受 `certificates`，每個都經過准入規則，每次拒絕都會指明；remove 接受一個 `fingerprint`；assign 接受一個 `useCase` 及其有序的 `truststores`，unassign 將使用情境恢復為預設值。適用於整個服務的使用情境只能從預設領域指派。需要 admin:write。寫入 ou=truststores，因此變更在重新啟動後依然存在。"
   },
   "stsmetadata.endpoints./admin-api/pki/run.what": {
-    "en": "8776466db06d78ee",
-    "text": "非規範內容。帶 `async` 傳送的 `build`、`build-scope` 或 `recertify` 回應 202 與一個 `runId`；此處回應該次執行的狀態：queued、running、done 或 failed，結束後還會回應該動作的答案。僅限本領域的執行。"
+    "en": "db71b3b8693993a7",
+    "text": "非規範內容。帶 `async` 傳送的 `build`、`build-scope` 或 `recertify` 回應 201 與一個 `runId`；此處回應該次執行的狀態：queued、running、done 或 failed，結束後還會回應該動作的答案。僅限本領域的執行。"
   },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",

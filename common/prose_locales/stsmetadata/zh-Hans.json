@@ -1880,8 +1880,8 @@
     "text": "show | create | delete | add | remove | assign | unassign——/admin/pki/trust 的“信任库”和“用例”选项卡上的控件（#2118）。show 接受一个 `name`（及 `withPem`），不写入任何内容；create 接受一个 `name` 和一个 `description`；只要有用例信任该信任库，delete 就会被拒绝；add 接受 `certificates`，每个都经过准入规则，每次拒绝都会指明；remove 接受一个 `fingerprint`；assign 接受一个 `useCase` 及其有序的 `truststores`，unassign 将用例恢复为默认值。作用于整个服务的用例只能从默认领域分配。需要 admin:write。写入 ou=truststores，因此更改在重启后依然存在。"
   },
   "stsmetadata.endpoints./admin-api/pki/run.what": {
-    "en": "8776466db06d78ee",
-    "text": "非规范内容。带 `async` 发送的 `build`、`build-scope` 或 `recertify` 返回 202 和一个 `runId`；此处返回该次运行的状态：queued、running、done 或 failed，结束后还返回该操作的应答。仅限本领域的运行。"
+    "en": "db71b3b8693993a7",
+    "text": "非规范内容。带 `async` 发送的 `build`、`build-scope` 或 `recertify` 返回 201 和一个 `runId`；此处返回该次运行的状态：queued、running、done 或 failed，结束后还返回该操作的应答。仅限本领域的运行。"
   },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",

@@ -2209,7 +2209,7 @@ longer than many clients, proxies and load balancers wait. `build`,
 curl -sk -X POST https://localhost:8081/admin-api/pki/build -H "$H" \
   -H 'Content-Type: application/json' \
   -d '{"keyAlg":"slh-dsa-shake-256s","async":true}'
-# 202 {"ok":true,"accepted":true,"runId":"m-…","run":"/admin-api/pki/run?run=m-…", …}
+# 201 {"ok":true,"accepted":true,"runId":"m-…","run":"/admin-api/pki/run?run=m-…", …}
 
 curl -sk "https://localhost:8081/admin-api/pki/run?run=m-…" -H "$H"
 # {"ok":true,"action":"build","state":"running", …}

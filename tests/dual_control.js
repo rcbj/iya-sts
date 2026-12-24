@@ -712,7 +712,7 @@ async function run(t) {
                            authority: 'ADMIN_WRITE' });
   const idK = heldK.request && heldK.request.id;
   const queuedK = await lib.approve(idK, callerOf(bob), function () {
-    return Promise.resolve({ status: HttpStatus.ACCEPTED,
+    return Promise.resolve({ status: HttpStatus.CREATED,
       body: { ok: true, accepted: true, runId: 'm-k' } });
   });
   t.check(queuedK.ok === true && queuedK.queued === 'm-k' &&

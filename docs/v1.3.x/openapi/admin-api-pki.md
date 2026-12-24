@@ -1107,7 +1107,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `altKeyAlg` | one of `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f`, `slh-dsa-shake-128s`, `slh-dsa-shake-128f`, `slh-dsa-shake-192s`, `slh-dsa-shake-192f`, `slh-dsa-shake-256s`, `slh-dsa-shake-256f`, `none` |  | The post-quantum key every authority built here holds beside its classical one (ITU-T X.509 clause 9.8, #68): one of `alternativeKeyAlgorithms` on GET /admin-api/pki, or `none` for a classical-only authority. Defaults to `pki.alternativeKeyAlgorithm`. |
-| `async` | boolean |  | Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 202 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false. |
+| `async` | boolean |  | Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 201 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false. |
 | `cn_intermediate` | string |  | The Intermediate CA's common name. |
 | `cn_issuing` | string |  | The Issuing CA's common name. |
 | `cn_root` | string |  | The Root CA's common name. |
@@ -1290,7 +1290,7 @@ Scope: `admin:write`.
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
 
-**202**: With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.
+**201**: With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1882,7 +1882,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `altKeyAlg` | one of `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f`, `slh-dsa-shake-128s`, `slh-dsa-shake-128f`, `slh-dsa-shake-192s`, `slh-dsa-shake-192f`, `slh-dsa-shake-256s`, `slh-dsa-shake-256f`, `none` |  | The post-quantum key every authority built here holds beside its classical one (ITU-T X.509 clause 9.8, #68): one of `alternativeKeyAlgorithms` on GET /admin-api/pki, or `none` for a classical-only authority. Defaults to `pki.alternativeKeyAlgorithm`. |
-| `async` | boolean |  | Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 202 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false. |
+| `async` | boolean |  | Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 201 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false. |
 | `keyAlg` | one of `rsa-2048`, `rsa-3072`, `rsa-4096`, `ec-p256`, `ec-p384`, `ec-p521`, `ed25519`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f`, `slh-dsa-shake-128s`, `slh-dsa-shake-128f`, `slh-dsa-shake-192s`, `slh-dsa-shake-192f`, `slh-dsa-shake-256s`, `slh-dsa-shake-256f`, `mldsa44-rsa2048-pss-sha256`, `mldsa44-rsa2048-pkcs15-sha256`, `mldsa44-ed25519-sha512`, `mldsa44-ecdsa-p256-sha256`, `mldsa65-rsa3072-pss-sha512`, `mldsa65-rsa3072-pkcs15-sha512`, `mldsa65-rsa4096-pss-sha512`, `mldsa65-rsa4096-pkcs15-sha512`, `mldsa65-ecdsa-p256-sha512`, `mldsa65-ecdsa-p384-sha512`, `mldsa65-ecdsa-brainpoolp256r1-sha512`, `mldsa65-ed25519-sha512`, `mldsa87-ecdsa-p384-sha512`, `mldsa87-ecdsa-brainpoolp384r1-sha512`, `mldsa87-ed448-shake256`, `mldsa87-rsa3072-pss-sha512`, `mldsa87-rsa4096-pss-sha512`, `mldsa87-ecdsa-p521-sha512`, `ml-kem-512`, `ml-kem-768`, `ml-kem-1024`, `ml-kem-768-x25519`, `ml-kem-768-p256`, `ml-kem-1024-p384` |  | The key algorithm every CA in this branch is generated with. |
 | `replaceImported` | boolean |  | Replace an imported authority too. Default false. |
 | `scope` | string |  | A realm id, `*process`, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
@@ -2024,42 +2024,44 @@ Scope: `admin:write`.
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
 
-**202**: With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at. Or: two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+**201**: With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | one of 2 shapes |  |  |
-| `(shape 1)` | object |  | A hierarchy act queued as a run of the scheduler's (#1651): nothing has changed yet. |
-| `(shape 1).accepted` | boolean | yes | Always true: the act runs after this answer. |
-| `(shape 1).alreadyQueued` | boolean |  | The same act was already queued, and this is that run. |
-| `(shape 1).message` | string |  |  |
-| `(shape 1).ok` | boolean | yes |  |
-| `(shape 1).run` | string | yes | The address to follow the run at. |
-| `(shape 1).runId` | string | yes | The run, for GET /admin-api/pki/run. |
-| `(shape 2)` | object |  | Two-person approval is on and this act is one it holds (#2166): it was stored, not done. |
-| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
-| `(shape 2).approval.action` | string |  | The operation's action, the last segment of its path. |
-| `(shape 2).approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
-| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
-| `(shape 2).approval.createdAt` | string |  |  |
-| `(shape 2).approval.decidedAt` | string |  |  |
-| `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
-| `(shape 2).approval.expiresAt` | string |  |  |
-| `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
-| `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
-| `(shape 2).approval.outcome.errors` | list |  |  |
-| `(shape 2).approval.outcome.errors[]` | string |  |  |
-| `(shape 2).approval.outcome.ok` | boolean |  |  |
-| `(shape 2).approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
-| `(shape 2).approval.outcome.status` | integer |  |  |
-| `(shape 2).approval.reason` | string |  |  |
-| `(shape 2).approval.requester` | string | yes | Who asked for it. |
-| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
-| `(shape 2).approval.what` | string |  | What it does, in a sentence. |
-| `(shape 2).message` | string |  |  |
-| `(shape 2).ok` | boolean | yes |  |
-| `(shape 2).pending` | boolean | yes | Always true: the act waits for a second administrator. |
+| `accepted` | boolean | yes | Always true: the act runs after this answer. |
+| `alreadyQueued` | boolean |  | The same act was already queued, and this is that run. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `run` | string | yes | The address to follow the run at. |
+| `runId` | string | yes | The run, for GET /admin-api/pki/run. |
+
+**202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean | yes | Always true: the act waits for a second administrator. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -4577,7 +4579,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `async` | boolean |  | Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 202 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false. |
+| `async` | boolean |  | Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 201 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false. |
 | `scope` | string |  | A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `useCase` | one of `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` | yes | The use case to renew. |
 
@@ -4718,7 +4720,7 @@ Scope: `admin:write`.
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
 
-**202**: With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.
+**201**: With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -6824,7 +6826,7 @@ Scope: `admin:write`.
 
 **One hierarchy act that runs after its answer**
 
-A `build`, `build-scope` or `recertify` sent with `async` (#1651), by the `runId` its 202 named. `state` is `queued`, `running`, `done` or `failed`; once it is over, `answer` is what the same request without `async` would have answered. `answer.chain` is the hierarchy the run built, as it was then. A run of another trust realm is 404 here, as is one the run history no longer keeps (`scheduler.runHistoryCount`, `scheduler.runHistoryHours`).
+A `build`, `build-scope` or `recertify` sent with `async` (#1651), by the `runId` its 201 named. `state` is `queued`, `running`, `done` or `failed`; once it is over, `answer` is what the same request without `async` would have answered. `answer.chain` is the hierarchy the run built, as it was then. A run of another trust realm is 404 here, as is one the run history no longer keeps (`scheduler.runHistoryCount`, `scheduler.runHistoryHours`).
 
 **Mirrors** `GET /admin/pki while an act it queued runs` on the admin console.
 
@@ -6834,7 +6836,7 @@ Scope: `admin:read`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `run` | query | string | yes | The run, as `runId` of the 202 named it. |
+| `run` | query | string | yes | The run, as `runId` of the 201 named it. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 

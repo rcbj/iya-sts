@@ -6461,7 +6461,7 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'One hierarchy act that runs after its answer',
     specs: ['openapi'],
     what: 'NON-SPEC. A `build`, `build-scope` or `recertify` sent with ' +
-          '`async` answers 202 with a `runId`; this answers that run: ' +
+          '`async` answers 201 with a `runId`; this answers that run: ' +
           'queued, running, done or failed, and once it is over what the ' +
           'act answered. Only this realm\'s runs.' },
   { path: '/admin-api/pki/:action', group: 'Management API',

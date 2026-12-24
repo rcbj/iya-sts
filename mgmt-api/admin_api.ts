@@ -10060,7 +10060,7 @@ class AdminApi {
         parameters: [
           { name: 'run', in: 'query', required: true,
             schema: { type: 'string', minLength: 1, maxLength: 128 },
-            description: 'The run, as `runId` of the 202 named it.' }
+            description: 'The run, as `runId` of the 201 named it.' }
         ],
         handler: function (req, res) {
           log.debug("Entering the management API PKI run endpoint.");
@@ -10113,12 +10113,15 @@ class AdminApi {
                                    : '') })
             .then(function (result) {
             // QUEUED (#1651): the act was asked for with `async` and is a
-            // run of the scheduler's now, followed at the address named.
+            // run of the scheduler's now, followed at the address named. 201,
+            // for the run it made: the 202 of `build-scope` has said "held
+            // for a second administrator" since 1.2.0, and a caller that
+            // reads that must not take a queued act for a held one.
             if (result.ok && result.accepted) {
               const run = BASE + '/pki/run?run=' +
                           encodeURIComponent(result.runId);
               res.set('Location', run);
-              self.sendJson(res, HttpStatus.ACCEPTED,
+              self.sendJson(res, HttpStatus.CREATED,
                             Object.assign({}, result, { run: run }));
               log.debug("Leaving the management API PKI action endpoint. " +
                         "Queued " + result.runId + ".");

@@ -1880,8 +1880,8 @@
     "text": "show | create | delete | add | remove | assign | unassign — /admin/pki/trust के ट्रस्टस्टोर और उपयोग-मामले टैब के नियंत्रण (#2118)। show एक `name` (और `withPem`) लेता है और कुछ नहीं लिखता; create एक `name` और एक `description` लेता है; जब तक कोई उपयोग-मामला ट्रस्टस्टोर पर भरोसा करता है, delete अस्वीकार किया जाता है; add `certificates` लेता है, हर एक प्रवेश नियम से गुज़रता है और हर अस्वीकृति का नाम दिया जाता है; remove एक `fingerprint` लेता है; assign एक `useCase` और उसके क्रमबद्ध `truststores` लेता है, और unassign उपयोग-मामले को उसके डिफ़ॉल्ट पर लौटाता है। पूरी सेवा वाला उपयोग-मामला केवल डिफ़ॉल्ट रीयल्म से सौंपा जाता है। admin:write चाहिए। ou=truststores में लिखा जाता है, इसलिए बदलाव पुनरारंभ के बाद भी बना रहता है।"
   },
   "stsmetadata.endpoints./admin-api/pki/run.what": {
-    "en": "8776466db06d78ee",
-    "text": "विनिर्देश से बाहर। `async` के साथ भेजा गया `build`, `build-scope` या `recertify` 202 और एक `runId` से उत्तर देता है; यह उस रन की स्थिति बताता है: queued, running, done या failed, और समाप्त होने पर कार्रवाई का उत्तर। केवल इसी क्षेत्र के रन।"
+    "en": "db71b3b8693993a7",
+    "text": "विनिर्देश से बाहर। `async` के साथ भेजा गया `build`, `build-scope` या `recertify` 201 और एक `runId` से उत्तर देता है; यह उस रन की स्थिति बताता है: queued, running, done या failed, और समाप्त होने पर कार्रवाई का उत्तर। केवल इसी क्षेत्र के रन।"
   },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",

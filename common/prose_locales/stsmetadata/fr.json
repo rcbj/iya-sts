@@ -1880,8 +1880,8 @@
     "text": "show | create | delete | add | remove | assign | unassign — les contrôles des onglets Magasins de confiance et Cas d’usage de /admin/pki/trust (#2118). show prend un `name` (et `withPem`) et n’écrit rien ; create prend un `name` et une `description` ; delete est refusé tant qu’un cas d’usage fait confiance au magasin ; add prend des `certificates`, chacun soumis à la règle d’admission et chaque refus nommé ; remove prend une `fingerprint` ; assign prend un `useCase` et ses `truststores` ordonnés, et unassign ramène le cas d’usage à son défaut. Un cas d’usage à l’échelle du service ne s’attribue que depuis le domaine par défaut. Requiert admin:write. Écrit dans ou=truststores, donc une modification survit à un redémarrage."
   },
   "stsmetadata.endpoints./admin-api/pki/run.what": {
-    "en": "8776466db06d78ee",
-    "text": "HORS SPÉCIFICATION. Un `build`, `build-scope` ou `recertify` envoyé avec `async` répond 202 avec un `runId` ; ceci renseigne sur cette exécution : queued, running, done ou failed, et, une fois terminée, ce que l’action a répondu. Uniquement les exécutions de ce domaine."
+    "en": "db71b3b8693993a7",
+    "text": "HORS SPÉCIFICATION. Un `build`, `build-scope` ou `recertify` envoyé avec `async` répond 201 avec un `runId` ; ceci renseigne sur cette exécution : queued, running, done ou failed, et, une fois terminée, ce que l’action a répondu. Uniquement les exécutions de ce domaine."
   },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",

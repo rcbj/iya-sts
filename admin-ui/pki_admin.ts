@@ -306,7 +306,7 @@ const SCOPED_ACTIONS = ['build-scope', 'reissue-use-case', 'recertify',
 // use case, about fifty signatures for a whole branch, and with a slow
 // SLH-DSA parameter set that is a minute on an idle machine: longer than many
 // a client, proxy or balancer waits. Sent `async: true`, the act is a run of
-// the on-demand job below, the answer is 202 with the run's id, and
+// the on-demand job below, the answer is 201 with the run's id, and
 // `hierarchyRun()` answers the run until it is done or failed.
 //
 // **`async` IS A PREFERENCE AND THE REQUEST THAT DOES NOT SEND IT IS ANSWERED
@@ -2128,7 +2128,7 @@ class PkiAdmin {
    * One asynchronous hierarchy act of this realm: its state, and once it is
    * over what the act answered.
    *
-   * @param runId - the run, as the 202 named it
+   * @param runId - the run, as the 201 named it
    * @returns a promise of the run, or a refusal (404) where this realm has no
    *   such run
    */

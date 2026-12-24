@@ -1880,8 +1880,8 @@
     "text": "show | create | delete | add | remove | assign | unassign — عناصر التحكم في تبويبي مخازن الثقة وحالات الاستخدام في /admin/pki/trust (#2118). يأخذ show قيمة `name` (و`withPem`) ولا يكتب شيئًا؛ ويأخذ create قيمة `name` وقيمة `description`؛ ويُرفض delete ما دامت حالة استخدام تثق بالمخزن؛ ويأخذ add قيمة `certificates`، كل واحدة عبر قاعدة القبول وكل رفض مسمًّى؛ ويأخذ remove قيمة `fingerprint`؛ ويأخذ assign قيمة `useCase` و`truststores` مرتبة، ويعيد unassign حالة الاستخدام إلى قائمتها الافتراضية. حالة الاستخدام التي تسري على الخدمة كلها لا تُسنَد إلا من نطاق الثقة الافتراضي. يحتاج admin:write. يُكتب إلى ou=truststores، فيبقى التغيير بعد إعادة التشغيل."
   },
   "stsmetadata.endpoints./admin-api/pki/run.what": {
-    "en": "8776466db06d78ee",
-    "text": "خارج المواصفات. يجيب `build` أو `build-scope` أو `recertify` المرسل مع `async` بالرمز 202 ومعه `runId`؛ وهذا يجيب عن حالة ذلك التشغيل: queued أو running أو done أو failed، وعند انتهائه بما أجاب به الإجراء. عمليات تشغيل نطاق الثقة هذا فقط."
+    "en": "db71b3b8693993a7",
+    "text": "خارج المواصفات. يجيب `build` أو `build-scope` أو `recertify` المرسل مع `async` بالرمز 201 ومعه `runId`؛ وهذا يجيب عن حالة ذلك التشغيل: queued أو running أو done أو failed، وعند انتهائه بما أجاب به الإجراء. عمليات تشغيل نطاق الثقة هذا فقط."
   },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",

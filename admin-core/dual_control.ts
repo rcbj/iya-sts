@@ -1780,8 +1780,8 @@ class DualControl {
     // AN ACT THAT ANSWERED BEFORE IT RAN (#1651): it is a run of the
     // scheduler's now, and the request says so and names it. What becomes of
     // it is the run's to record, whose row names this request in turn.
-    const queued = ok && status === HttpStatus.ACCEPTED &&
-      answer.body.accepted === true ? String(answer.body.runId || '') : '';
+    const queued = ok && answer.body.accepted === true
+      ? String(answer.body.runId || '') : '';
     let said = queued ? 'was queued as run ' + queued + late
       : ok ? 'ran' + late
       : (failed ? (undone ? 'failed when it ran, and what it changed was ' +

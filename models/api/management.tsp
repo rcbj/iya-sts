@@ -35333,7 +35333,7 @@ op `setTruststoreKeys`(`requestBody/content/application~1json/schema`: {
   #{
     `operationId`:"getPkiRun",
     `summary`:"One hierarchy act that runs after its answer",
-    `description`:"A `build`, `build-scope` or `recertify` sent with `async` (#1651), by the `runId` its 202 named. `state` is `queued`, `running`, `done` or `failed`; once it is over, `answer` is what the same request without `async` would have answered. `answer.chain` is the hierarchy the run built, as it was then. A run of another trust realm is 404 here, as is one the run history no longer keeps (`scheduler.runHistoryCount`, `scheduler.runHistoryHours`).\n\n**Mirrors** `GET /admin/pki while an act it queued runs` on the admin console.",
+    `description`:"A `build`, `build-scope` or `recertify` sent with `async` (#1651), by the `runId` its 201 named. `state` is `queued`, `running`, `done` or `failed`; once it is over, `answer` is what the same request without `async` would have answered. `answer.chain` is the hierarchy the run built, as it was then. A run of another trust realm is 404 here, as is one the run history no longer keeps (`scheduler.runHistoryCount`, `scheduler.runHistoryHours`).\n\n**Mirrors** `GET /admin/pki while an act it queued runs` on the admin console.",
     `tags`:#["PKI"],
     `responses`:#{
       `200`:#{
@@ -35355,7 +35355,7 @@ op `setTruststoreKeys`(`requestBody/content/application~1json/schema`: {
         `in`:"query",
         `required`:true,
         `schema`:null,
-        `description`:"The run, as `runId` of the 202 named it."
+        `description`:"The run, as `runId` of the 201 named it."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
@@ -35378,7 +35378,7 @@ op `getPkiRun`(@js(#{`minLength`:1,`maxLength`:128}) `parameters/0/schema`: stri
         `description`:"The hierarchy that was built, without its private keys.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
-      `202`:#{
+      `201`:#{
         `description`:"With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
@@ -35421,11 +35421,11 @@ op `buildPkiChain`(@js(#{
     @js(#{`description`:"Ten by default."}) `years_intermediate`?: integer;
     @js(#{`description`:"Five by default."}) `years_issuing`?: integer;
     @js(#{
-      `description`:"Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 202 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false."
+      `description`:"Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 201 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false."
     }) `async`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors115`,
-  `responses/202/content/application~1json/schema`: `PkiRunQueued`,
+  `responses/201/content/application~1json/schema`: `PkiRunQueued`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors115`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -35859,8 +35859,12 @@ op `buildPkiRoot`(@js(#{`examples`:#[#{`keyAlg`:"ec-p384",`years`:30}]}) `reques
         `description`:"The branch, and how many certificates were re-minted under it.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `201`:#{
+        `description`:"With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `202`:#{
-        `description`:"With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at. Or: two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -35887,11 +35891,12 @@ op `buildPkiScope`(@js(#{`examples`:#[#{`scope`:"*process",`keyAlg`:"ec-p256"}]}
     }) `altKeyAlg`?: "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "none";
     @js(#{`description`:"Replace an imported authority too. Default false."}) `replaceImported`?: boolean;
     @js(#{
-      `description`:"Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 202 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false."
+      `description`:"Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 201 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false."
     }) `async`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
-  `responses/202/content/application~1json/schema`: `PkiRunQueued` | `DualControlHeld`,
+  `responses/201/content/application~1json/schema`: `PkiRunQueued`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors119`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -35948,7 +35953,7 @@ op `reissuePkiUseCase`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose"}]}) `req
         `description`:"How many certificates were renewed.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
-      `202`:#{
+      `201`:#{
         `description`:"With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
@@ -35968,11 +35973,11 @@ op `recertifyPkiUseCase`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose"}]}) `r
     @js(#{`description`:"A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."}) `scope`?: string;
     @js(#{`description`:"The use case to renew."}) `useCase`: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing";
     @js(#{
-      `description`:"Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 202 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false."
+      `description`:"Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 201 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false."
     }) `async`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
-  `responses/202/content/application~1json/schema`: `PkiRunQueued`,
+  `responses/201/content/application~1json/schema`: `PkiRunQueued`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors119`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
