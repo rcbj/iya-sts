@@ -1,6 +1,6 @@
 ---
 title: "A slow OpenID Federation peer no longer holds up the realm's register"
-kind: fix
+kind: fixed
 issue: 9999
 backport: "1.2.x"
 ---
