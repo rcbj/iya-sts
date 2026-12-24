@@ -16740,8 +16740,7 @@ const SETTINGS = [
     env: 'STS_SSF_FOREIGN_INBOX_MAX', type: 'int', dflt: 500,
     min: 10, max: 100000, runtime: true,
     description: 'The most Security Event Tokens from federation partners ' +
-                 'kept per realm for the page that lists them, the oldest ' +
-                 'dropped first. A replayed SET is recognised without them.' },
+                 'kept per realm, the oldest dropped first.' },
   { key: 'ssf.foreignTimeoutMs', group: 'SSF',
     label: 'Partner signals timeout (ms)',
     env: 'STS_SSF_FOREIGN_TIMEOUT_MS', type: 'int', dflt: 10000,

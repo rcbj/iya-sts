@@ -8748,8 +8748,8 @@
     "text": "保留的合作方 SET 数"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "每个领域保留的来自联合合作方的安全事件令牌的最大数量，最旧的最先丢弃。所保留的内容也用于识别重放的 jti。"
+    "en": "00b3078e9fcebe97",
+    "text": "每个领域保留的来自联合合作方的安全事件令牌的最大数量，最旧的最先丢弃。"
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",

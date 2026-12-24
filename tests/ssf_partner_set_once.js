@@ -57,6 +57,7 @@ function childMain() {
     require(ROOT_DIR + '/common/protocol_stack');
     const config = require(ROOT_DIR + '/common/config');
     const errorCodes = require(ROOT_DIR + '/common/error_codes');
+    const HttpStatus = require(ROOT_DIR + '/common/http_status');
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
     const applications = require(ROOT_DIR + '/common/applications');
     const helpers = require(ROOT_DIR + '/common/helpers');
@@ -270,7 +271,8 @@ function childMain() {
     claimsAnswer = null;
     const whileDown = acts() - before;
     const afterwards = await push(unsure);
-    note(said.status === 503 && Number(said.headers['Retry-After']) > 0 &&
+    note(said.status === 503 &&
+         Number(said.headers['Retry-After']) > 0 &&
          JSON.stringify(said.body).indexOf('STS-') < 0 && whileDown === 0 &&
          afterwards.ok && !afterwards.duplicate && acts() === before + 1,
          'E1. while the claim store cannot be asked a SET is not acted on ' +

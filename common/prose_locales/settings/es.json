@@ -8748,8 +8748,8 @@
     "text": "SET de socios conservados"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "El máximo de Security Event Tokens de socios de federación que se conservan por dominio, descartando primero el más antiguo. Lo que se conserva es también lo que permite reconocer un jti repetido."
+    "en": "00b3078e9fcebe97",
+    "text": "El máximo de Security Event Tokens de socios de federación que se conservan por dominio, descartando primero el más antiguo."
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",
