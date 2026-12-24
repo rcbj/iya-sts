@@ -8439,6 +8439,10 @@ const SETTINGS = [
     label: 'Rotate these clients\' secrets automatically',
     env: 'STS_OAUTH2_CLIENT_SECRET_AUTO_ROTATE', type: 'csv', dflt: '',
     runtime: true,
+    entries: { separator: ',', sign: '=', repeated: 'last',
+      key: { kind: 'text', label: 'Client id' },
+      value: { kind: 'text', label: 'Push to (destination/secret name)',
+               optional: true } },
     description: 'The applications whose client secret the daily ' +
                  'oauth2.client-secret-expiry job ROTATES before it ' +
                  'expires, comma-separated. Each entry is a `client_id`, ' +
@@ -16925,6 +16929,7 @@ const SETTINGS = [
     // its reader turns back into dc+sd-jwt.
     csvValues: ['dc+sd-jwt', 'jwt_vc_json', 'ldp_vc', 'mso_mdoc',
                 'dc sd-jwt'],
+    csvAliases: ['dc sd-jwt'], ordered: true,
     description: 'The credential formats a wallet sign-in asks for, in ' +
                  'order of preference: one DCQL credential query each, and ' +
                  'a credential set saying any one will do. Each signs in ' +
@@ -19865,6 +19870,7 @@ const SETTINGS = [
     // Mirrors ssf/ssf_streams.ts's DELIVERY_METHODS, and the push / poll
     // shorthand offeredDeliveryMethods() maps onto them.
     csvValues: ['urn:ietf:rfc:8935', 'urn:ietf:rfc:8936', 'push', 'poll'],
+    csvAliases: ['push', 'poll'],
     description: 'Which of SSF\'s two delivery methods this transmitter ' +
                  'will agree to, published in delivery_methods_supported ' +
                  'and enforced at stream creation. The values are the RFC ' +
@@ -21308,6 +21314,20 @@ const SETTINGS = [
   { key: 'risk.signalFactors', group: 'Risk',
     label: 'Signal factors',
     env: 'STS_RISK_SIGNAL_FACTORS', type: 'csv', dflt: '', runtime: true,
+    entries: { separator: ',', sign: '=', repeated: 'last',
+      key: { kind: 'text', label: 'Signal',
+        suggestions: ['tor-exit', 'reputation', 'operator-deny',
+                      'operator-allow', 'automated-client', 'new-tls-stack',
+                      'new-device', 'account-failures', 'network-failures',
+                      'network-signups', 'new-federated-provider',
+                      'federated-provider-weight', 'reported-not-me',
+                      'authenticator-compromised', 'totp-replay',
+                      'compromised-device', 'browser-token-replayed',
+                      'browser-token-foreign', 'browser-context-changed',
+                      'non-compliant-device', 'unregistered-device',
+                      'compliant-attested-device', 'compliant-device'] },
+      value: { kind: 'number', label: 'Factor', above: 0,
+               unit: 'times' } },
     description: 'Factors over the built-in ones, as signal=factor, ' +
                  'comma-separated (tor-exit=8,new-device=1.5) — what ' +
                  'Monitoring → Risk Scoring\'s calibration suggests, applied ' +
@@ -23122,6 +23142,9 @@ const SETTINGS = [
     label: 'docker sigstore: allowed signer identities',
     env: 'STS_SPIFFE_DOCKER_SIGSTORE_ALLOWED_IDENTITIES', type: 'csv',
     dflt: '', runtime: true, csvPatterns: 'identity-pairs',
+    entries: { separator: ',', sign: '=', repeated: 'all',
+      key: { kind: 'text', label: 'Issuer' },
+      value: { kind: 'text', label: 'Subject' } },
     description: 'SPIRE\'s allowed_identities, one issuer=subject pair per ' +
                  'element: the OIDC issuer and the subject a keyless ' +
                  'signing certificate must name. Either half containing one ' +
@@ -23416,6 +23439,10 @@ const SETTINGS = [
   { key: 'spiffe.brokers', group: 'SPIFFE',
     label: 'SPIFFE Broker API: authorized brokers',
     env: 'STS_SPIFFE_BROKERS', type: 'string', dflt: '', runtime: true,
+    entries: { separator: ' ', sign: '=', repeated: 'first',
+      key: { kind: 'text', label: 'SPIFFE ID' },
+      value: { kind: 'flags', label: 'Reference types',
+               values: ['pid', 'k8s', '*'] } },
     description: 'Who may call the SPIFFE Broker API, and with which ' +
                  'workload references: entries separated by spaces, each ' +
                  '<SPIFFE ID>=<types>, the types comma-separated from pid ' +
@@ -24856,6 +24883,9 @@ const SETTINGS = [
     label: 'Transfers this realm permits',
     env: 'STS_CELL_PERMITTED_TRANSFERS', type: 'csv', dflt: '',
     runtime: true,
+    entries: { separator: ',', sign: '>', repeated: 'all',
+      key: { kind: 'text', label: 'Home jurisdiction (* for any)' },
+      value: { kind: 'text', label: 'Serving jurisdiction (* for any)' } },
     description: 'The loosenings of the strict default (#98 D4): each ' +
                  'entry is `<home>><serving>` — `us>ca` means a session of a ' +
                  'person homed in `us` may be HELD in a `ca` cell, with the ' +
@@ -29146,6 +29176,25 @@ function selectAllRules(setting) {
 }
 
 /**
+ * The members of a row's closed set that only spell another member again: the
+ * ones the row names, and the URI of a short event name.
+ *
+ * @param setting - the setting's row
+ * @returns the spellings, or undefined where there are none
+ */
+function csvAliasesOf(setting) {
+  log.debug("Entering csvAliasesOf().");
+  const values = setting.csvValues || [];
+  const named = setting.csvAliases || [];
+  const out = values.filter(function (one) {
+    return named.indexOf(one) >= 0 || (/^https:/.test(one) &&
+      values.indexOf(one.slice(one.lastIndexOf('/') + 1)) >= 0);
+  });
+  log.debug("Leaving csvAliasesOf(). " + out.length);
+  return out.length ? out : undefined;
+}
+
+/**
  * Describes one setting in the one shape the console, the management API
  * and the OpenAPI example all use.
  *
@@ -29174,10 +29223,16 @@ function describe(setting) {
     // only where the row declares one — the same absent-unless-meaningful
     // rule as `enumValues` beside it, so every open list describes as before.
     csvValues: setting.csvValues || undefined,
+    // The members of that set which are a second spelling of another one, so
+    // the console does not offer both (#3256).
+    csvAliases: csvAliasesOf(setting),
     // A `csv` row whose ORDER is a preference (2026-10-01), and the sentence
     // drawn beside each of its values — absent on every other row.
     ordered: setting.ordered ? true : undefined,
     csvValueNotes: setting.csvValueNotes || undefined,
+    // A LIST OF PAIRS (#3256): what the two halves of each entry are, for the
+    // console's editor. It changes neither the stored text nor its check.
+    entries: setting.entries || undefined,
     // WHAT AN ORDERED ROW'S SELECT ALL TICKS (#1130), absent on every row
     // that does not narrow it.
     selectAll: setting.selectAll ? selectAllRules(setting) : undefined,

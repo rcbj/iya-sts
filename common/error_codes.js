@@ -32394,6 +32394,12 @@ const CODES = [
       'administrators decide the two, so nothing was changed; send them ' +
       'apart (#3174).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1141',
+    summary: 'A settings save was refused before its check: an entry of a ' +
+      'setting drawn as rows of pairs has an empty part, or holds the ' +
+      'character that separates the entries or the parts, and would have ' +
+      'been stored as something else (#3256). Nothing was saved.',
+    spec: 'none (a console refusal, drawn on the page)' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

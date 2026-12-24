@@ -3963,6 +3963,8 @@ namespace IyaSts.Api.Management {
     @js(#{
       `description`:"Present beside `csvValues` where the setting describes each value: the value mapped to one sentence."
     }) `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `PresentOrderedSettingWhoseSelect`;
     @js(#{
       `description`:"The lowest value POST /config/set will take, on an int setting that declares one."
@@ -5715,6 +5717,8 @@ namespace IyaSts.Api.Management {
     `csvValues`?: (StringOrNumericOrBooleanEtc)[];
     `ordered`?: boolean;
     `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `WithOnlyWhileOnAloneWhileOnKey`;
     `min`?: numeric;
     `max`?: numeric;
@@ -6107,6 +6111,8 @@ namespace IyaSts.Api.Management {
     `csvValues`?: (string)[];
     `ordered`?: boolean;
     @js(#{`description`:"The sentence beside each of a list's values."}) `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `WithOnlyWhileOnAloneWhileOnKey`;
     `min`?: numeric;
     `max`?: numeric;
@@ -6229,6 +6235,8 @@ namespace IyaSts.Api.Management {
     `csvValues`?: (string)[];
     `ordered`?: boolean;
     @js(#{`description`:"The sentence beside each value."}) `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `RulesKindOnlyWhileOnAloneWhileOn`;
     `min`?: numeric;
     `max`?: numeric;
@@ -7472,6 +7480,8 @@ namespace IyaSts.Api.Management {
     `csvValues`?: (string)[];
     `ordered`?: boolean;
     `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `WithOnlyWhileOnAloneWhileOnKey`;
     `min`?: numeric;
     `max`?: numeric;
