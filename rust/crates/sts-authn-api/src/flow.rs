@@ -1032,11 +1032,14 @@ impl SignIn {
                 return Outcome::Unported("continueWithCertificate")
             }
             "passkey" => {
-                return Outcome::Answered(self.passkey_sign_in(
-                    call,
-                    record,
-                    &fields.passkey_credential,
-                ))
+                return Outcome::Answered(
+                    Box::pin(self.passkey_sign_in(
+                        call,
+                        record,
+                        &fields.passkey_credential,
+                    ))
+                    .await,
+                )
             }
             "email-code" | "email-link" => {
                 return Outcome::Unported("signInByEmail")
@@ -2632,12 +2635,17 @@ impl SignIn {
         }
         let credentials = self.credentials.clone();
         let (name, given) = (username.clone(), code.to_string());
-        let verified = self
+        let found = self
             .crypto
-            .run(move || credentials.verify_backup_code(&name, &given))
+            .run(move || credentials.find_backup_code(&name, &given))
             .await;
-        let verdict = match verified {
-            Ok(v) => v,
+        // The comparisons cost, so they are made off this thread; the code
+        // is then spent, once whichever node it is typed at.
+        let verdict = match found {
+            Ok(Ok(found)) => {
+                Box::pin(self.credentials.spend_backup_code(found)).await
+            }
+            Ok(Err(refused)) => refused,
             Err(e) => return Outcome::Answered(SignIn::not_checked(e)),
         };
         if !verdict.ok() && passwordless {

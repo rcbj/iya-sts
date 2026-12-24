@@ -144,14 +144,10 @@ impl Account {
     /// `GET /account-api/activation`: the first step, for a link that holds.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn open_activation(&self, asked: &Asked<'_>) -> Out {
-        let token = asked.headers.get("x-link-token");
         let link = Link {
             asked,
             who: asked.asked("user").trim().to_string(),
-            token: token
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_string(),
+            token: super::link_token(asked),
         };
         let _chosen = self.chosen(&link.who);
         match self.link_holds(&link, true) {
@@ -449,15 +445,17 @@ impl Account {
         if !elsewhere.is_empty() {
             return Err((code, elsewhere.to_string()));
         }
-        let done = signin.keys.confirm_key_enrolment(
-            &link.who,
-            &link.asked.said("enrolment_id"),
-            &ceremony,
-            &json!({
-                "origin":
-                    signin.expected_origin_for(link.asked.base, &ceremony),
-                "rpId": signin.rp_id_of(link.asked.base), "door": DOOR,
-            }),
+        let done = crate::family::asked_of_the_cluster(
+            signin.keys.confirm_key_enrolment(
+                &link.who,
+                &link.asked.said("enrolment_id"),
+                &ceremony,
+                &json!({
+                    "origin":
+                        signin.expected_origin_for(link.asked.base, &ceremony),
+                    "rpId": signin.rp_id_of(link.asked.base), "door": DOOR,
+                }),
+            ),
         );
         if done.ok() {
             return Ok(done.value["credentialId"].clone());
@@ -712,7 +710,8 @@ impl Account {
 
     // `signInHref()`: where realms are used, the default one is named, or
     // the portal asks which.
-    fn sign_in_href(&self) -> String {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn sign_in_href(&self) -> String {
         let registry = &self.shared.deps.registry;
         let id = realm::current_id();
         if id == realm::DEFAULT_ID && registry.active() {

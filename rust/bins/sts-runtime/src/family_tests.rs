@@ -40,6 +40,8 @@ async fn world(atomic: bool) -> World {
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
+    // The job that files everybody once would move rows under an act.
+    while stack.review.backfill()["done"] != true {}
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
     let dn = format!("cn=one,ou=roles,{base}");
     let entry = entry(&dn, "0");

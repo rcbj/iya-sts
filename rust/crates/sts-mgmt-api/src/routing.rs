@@ -207,7 +207,6 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetPivSettings
         | Operation::GetYubiOtpSettings
         | Operation::GetSshUserCaSettings
-        | Operation::ExportPasskeyAttestationEvidence
         | Operation::GetOpenPgpSettings
         | Operation::GetTotpSettings
         | Operation::GetHardwareTokensSettings

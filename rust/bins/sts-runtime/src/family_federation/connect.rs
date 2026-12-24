@@ -43,6 +43,7 @@ use sts_registers::people::encode_uri_component;
 use tokio::runtime::Handle;
 
 use super::finish::LINK_COOKIE;
+use super::people::Alone;
 use super::ports::{relationship, Persons, Rules};
 use super::wire::Arrived;
 use super::{failed, Federation, Step, Turn, Turns};
@@ -58,6 +59,10 @@ pub(crate) struct Wanted<'a> {
     pub session: &'a str,
     /// The realm's address, as the request reached it.
     pub base: &'a str,
+    /// The page of this service the browser comes back to.
+    pub back: &'a str,
+    /// What it is for, where it is not the portal's own page; or ''.
+    pub purpose: &'static str,
 }
 
 /// Where the browser goes, and the cookie that says it is the one.
@@ -132,16 +137,49 @@ impl Federation {
         if !own.is_some_and(|record| record.is_consumer()) {
             return Err(Kept::NotConnected);
         }
-        let _turn = self.shared.door.turn();
+        self.drop_links(rt, username, (id, ""), other)
+    }
+
+    /// Keeps whoever else would take a way in of this person away waiting.
+    #[tracing::instrument(level = "debug", skip(self, rt))]
+    pub(crate) fn ways_in_of(
+        &self,
+        rt: &Handle,
+        username: &str,
+    ) -> Result<Alone, String> {
         // A relationship's id has no space in it, so this is none's.
-        let who = format!("person {}", username.to_lowercase());
+        self.alone(rt, &format!("person {}", username.to_lowercase()))
+    }
+
+    /// Whether a provider signs this person in.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn has_way_in(&self, username: &str) -> bool {
+        let held = self.links_held(username);
+        held.iter().any(|(through, _)| self.lets_in(through))
+    }
+
+    /// The links through one relationship taken away, or the one of a
+    /// subject there.
+    #[tracing::instrument(level = "debug", skip(self, rt, other))]
+    pub(crate) fn drop_links(
+        &self,
+        rt: &Handle,
+        username: &str,
+        (id, subject): (&str, &str),
+        other: &dyn Fn() -> bool,
+    ) -> Result<(), Kept> {
+        let _turn = self.shared.door.turn();
         let alone = self
-            .alone(rt, &who)
+            .ways_in_of(rt, username)
             .map_err(|why| Kept::Failed(codes::STS_FED_0109, why))?;
+        let is_meant = |value: &str| {
+            subject.is_empty()
+                || links::parse(value).is_some_and(|one| one.subject == subject)
+        };
         let (gone, left): (Vec<_>, Vec<_>) = self
             .links_held(username)
             .into_iter()
-            .partition(|(through, _)| through == id);
+            .partition(|(through, value)| through == id && is_meant(value));
         if gone.is_empty() {
             return Err(Kept::NotConnected);
         }
@@ -203,8 +241,13 @@ impl Turn<'_> {
             "session": wanted.session,
             "bindingHash":
                 secrets::credential_digest(&binding).map_err(failed)?,
-            "back": format!("{}{PAGE}", wanted.base),
+            "back": format!("{}{}", wanted.base, wanted.back),
         }));
+        if let (Some(asked), true) =
+            (flow.connect.as_mut(), !wanted.purpose.is_empty())
+        {
+            asked["purpose"] = json!(wanted.purpose);
+        }
         let nonce = sts_federation::relying::consumer::takes_nonce(record);
         let started = flow.start(nonce).map_err(failed)?;
         self.fed.stores.put(&started).map_err(failed)?;

@@ -62,7 +62,7 @@ pub(super) struct Relinked {
 ///
 /// The registers' turn is taken before it, never after: a holder that waited
 /// for the turn would wait for whoever has the turn and waits for this.
-pub(super) struct Alone {
+pub(crate) struct Alone {
     claims: Arc<dyn Claims>,
     persistence: Arc<Persistence>,
     rt: Handle,

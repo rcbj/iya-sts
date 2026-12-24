@@ -1141,6 +1141,10 @@ impl Stack {
                 persistence: persistence.clone(),
             },
         );
+        // The mail channel is made later, of what is made here.
+        let mails: Arc<OnceLock<(Arc<crate::mail::MailChannel>, Arc<Mode>)>> =
+            Arc::default();
+        let resets = mails.clone();
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
                 index: index.clone(),
@@ -1151,6 +1155,11 @@ impl Stack {
                 handles: handles.clone(),
                 directory: directory.clone(),
                 persistence: persistence.clone(),
+                claims: enroll_claims.clone(),
+                resets: Arc::new(move || {
+                    let channel = resets.get();
+                    channel.is_some_and(|(mail, mode)| mail.offers_reset(mode))
+                }),
                 version,
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
@@ -1512,11 +1521,17 @@ impl Stack {
             certifier.clone(),
         );
         conditional.ends_through(logout.logout.clone());
+        if mails.set((admin_stack.mail.clone(), mode.clone())).is_err() {
+            return Err("a service has one mail channel".to_string());
+        }
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
             watch: watch.clone(),
             signals: signals.clone(),
+            mail: admin_stack.mail.clone(),
+            register: admin_stack.register.clone(),
+            register_dir: admin_stack.dir.clone(),
             issuing: custom.clone(),
             policies: policies.clone(),
             conditional: conditional.clone(),
@@ -1561,7 +1576,6 @@ impl Stack {
             clustered,
             cluster: cluster.clone(),
             points: admin_stack.points.clone(),
-            mail: admin_stack.mail.mail.clone(),
             selected,
             forgetters: forgetters.clone(),
             devices: devices.clone(),

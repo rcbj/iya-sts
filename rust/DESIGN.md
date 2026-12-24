@@ -1411,3 +1411,12 @@ On the cutover release's list (D21) as well.
   blocks. Where the first block cannot be leased, Node logs it and numbers in a
   range of its own until the store answers; Rust does that only for a store
   that is lost after the start.
+
+### 11.11 Deliberate differences in a person's own account
+
+* **A way of signing in that a person removes on the self-service page is
+  told and ends its sessions**, as on the page of each credential: the person
+  gets the notice, the receivers get the credential's event, and the sessions
+  the credential opened end. Node's self-service door does neither.
+* **A person who ends one of their sessions there is the one who ended it.**
+  The session's end names the user as its initiator; Node names the system.

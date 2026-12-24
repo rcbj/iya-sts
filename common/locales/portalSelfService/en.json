@@ -40,7 +40,7 @@
   "say.notStored": "The directory did not store that change.",
   "say.field": "That field cannot be set.",
   "say.notYours": "That session is not one of yours.",
-  "say.deleted": "Deletion was requested. This account is disabled, and removal waits for the retention period.",
+  "say.deleted": "Your request for deletion was recorded. This account is disabled.",
   "say.exported": "Your data was exported.",
   "say.nameAttribute": "Name an attribute to change.",
   "say.namedTwice": "The field \"{name}\" is named twice.",
@@ -74,7 +74,7 @@
   "say.editor.format.boolean": "The value for {name} is not TRUE or FALSE.",
   "say.editor.format.email": "The value for {name} is not an email address, such as alice@example.com.",
   "deletionHeading": "Delete this account",
-  "deletionSub": "Asking for deletion disables the account at once. It is removed after the retention period.",
-  "deletionConfirm": "I understand that this account will be disabled now and deleted later.",
+  "deletionSub": "Asking for deletion disables the account at once and records your request.",
+  "deletionConfirm": "I understand that this account will be disabled now.",
   "delete": "Ask for deletion"
 }

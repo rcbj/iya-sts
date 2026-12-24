@@ -413,6 +413,43 @@ impl MemoryDirectory {
         false
     }
 
+    /// A VALUE THAT IS SPENT, OR REPLACED BY WHOEVER HAD READ IT, MOVES ONCE.
+    /// Two units that change one attribute are merged, and the later value
+    /// stands: right for a title, and not for a code, a link or a password
+    /// written over the one that was seen. So the unit that writes over
+    /// `seen` is refused if by its end the committed entry holds another.
+    /// Asked before the write, and once: what the unit itself made of the
+    /// value is its own. Between two nodes a claim says it at once; this
+    /// says it as soon as the other's commit is read.
+    // Hot path (every spent code): no span.
+    pub fn over_the_seen(
+        &self,
+        realm: &str,
+        key: &str,
+        attribute: &str,
+        seen: &str,
+    ) {
+        if !unit::inside() {
+            return;
+        }
+        let rows = self.rows(realm);
+        let (named, attribute) = (key.to_string(), attribute.to_lowercase());
+        let seen = seen.to_string();
+        let what = format!("over {attribute}");
+        let holds = move || {
+            let row = rows.get(&named);
+            let held =
+                row.as_ref().and_then(|row| row.attributes.get(&attribute));
+            held.and_then(|values| values.first())
+                .map_or("", String::as_str)
+                == seen
+        };
+        if holds() {
+            let at = (Arc::as_ptr(&self.rows(realm)) as usize, key.to_string());
+            unit::provided(at, &what, holds);
+        }
+    }
+
     /// Every entry of a realm as it is committed ([`Self::committed_row`]).
     // Hot path (an index is made from it): no span.
     pub fn committed_rows(

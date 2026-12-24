@@ -40,7 +40,7 @@
   "say.notStored": "目录未保存该更改。",
   "say.field": "无法设置该字段。",
   "say.notYours": "该会话不是您的。",
-  "say.deleted": "已请求删除。此账户已停用，删除将在保留期结束后进行。",
+  "say.deleted": "您的删除请求已记录。此账户已停用。",
   "say.exported": "您的数据已导出。",
   "say.nameAttribute": "请指定要更改的属性。",
   "say.namedTwice": "字段 \"{name}\" 被指定了两次。",
@@ -74,7 +74,7 @@
   "say.editor.format.boolean": "{name} 的值不是 TRUE 或 FALSE。",
   "say.editor.format.email": "{name} 的值不是电子邮件地址，例如 alice@example.com。",
   "deletionHeading": "删除此账户",
-  "deletionSub": "申请删除会立即停用账户。账户将在保留期结束后被删除。",
-  "deletionConfirm": "我了解此账户现在会被停用，之后会被删除。",
+  "deletionSub": "申请删除会立即停用账户，并记录您的请求。",
+  "deletionConfirm": "我了解此账户现在会被停用。",
   "delete": "申请删除"
 }

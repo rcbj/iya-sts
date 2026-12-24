@@ -3,16 +3,15 @@
 
 //! The passkey report of two nodes over one store: what each notes of its
 //! own writes is counted at both, and a recount asked of either replaces
-//! it at both.
+//! it at both. And its files, as a running service sends them.
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::http::Request as HttpRequest;
+use axum::http::{HeaderMap, Request as HttpRequest};
 use serde_json::{json, Value as Json};
 use sts_core::settings::Settings;
 use sts_guards::databases::Database;
@@ -32,7 +31,10 @@ struct Node {
 
 impl Node {
     async fn start(settings: Json, realm: &str) -> Node {
-        let settings = Arc::new(Settings::new(settings, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            settings,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         Node {
@@ -56,6 +58,20 @@ impl Node {
         let body = axum::body::to_bytes(answer.into_body(), usize::MAX);
         let body = body.await.unwrap();
         (status, serde_json::from_slice(&body).unwrap_or(Json::Null))
+    }
+
+    /// A download: its status, its headers and its text.
+    async fn file(&self, path: &str) -> (u16, HeaderMap, String) {
+        let request = HttpRequest::builder()
+            .uri(path)
+            .header("host", "sts.example")
+            .body(Body::empty())
+            .unwrap();
+        let answer = self.stack.router().oneshot(request).await.unwrap();
+        let (parts, body) = answer.into_parts();
+        let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        (parts.status.as_u16(), parts.headers, text)
     }
 
     async fn report(&self) -> Json {
@@ -90,14 +106,18 @@ impl Node {
     /// Writes a person of the realm, with a passkey or with none, under the
     /// names the directory files attributes by.
     fn person(&self, n: usize, has_passkey: bool) {
-        let realm = self.stack.registry.get(&self.realm).unwrap();
-        let base = self.stack.registry.base_dn_of(&realm);
-        let dn = format!("uid=p{n},ou=users,{base}");
-        let key = dn.to_lowercase();
         let passkey = json!({
             "credentialId": format!("c{n}"),
             "publicKeyJwk": { "kty": "EC", "crv": "P-256", "alg": "ES256" },
         });
+        self.written(n, has_passkey.then_some(&passkey));
+    }
+
+    fn written(&self, n: usize, passkey: Option<&Json>) {
+        let realm = self.stack.registry.get(&self.realm).unwrap();
+        let base = self.stack.registry.base_dn_of(&realm);
+        let dn = format!("uid=p{n},ou=users,{base}");
+        let key = dn.to_lowercase();
         self.stack
             .directory
             .update_entry(&self.realm, &key, &mut |held| {
@@ -110,12 +130,70 @@ impl Node {
                 };
                 set("objectclass", vec!["inetOrgPerson".to_string()]);
                 set("uid", vec![format!("p{n}")]);
-                let keys = has_passkey.then(|| passkey.to_string());
+                let keys = passkey.map(Json::to_string);
                 set("stswebauthncredential", keys.into_iter().collect());
                 Some(Some(entry))
             });
         self.stack.persistence.directory_changed(Some(&key));
     }
+}
+
+/// Every operation whose answer is a file, asked of a running service: the
+/// evidence is Node's to the byte, under Node's name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_is_sent_whole_and_under_its_name() {
+    let Ok(dir) = std::env::var("STS_CRYPTO_VECTORS") else {
+        eprintln!("STS_CRYPTO_VECTORS is not set: the files not compared");
+        return;
+    };
+    let text = std::fs::read_to_string(format!("{dir}/report-node.json"));
+    let vectors: Json = serde_json::from_str(&text.unwrap()).unwrap();
+    let kept = vectors["sources"]["evidenceFiles"].as_array().unwrap();
+    assert!(!kept.is_empty());
+    let open = json!({ "adminApi": { "authRequired": false } });
+    let node = Node::start(open, "default").await;
+    let encoded = |text: &str| -> String {
+        text.bytes().map(|b| format!("%{b:02X}")).collect()
+    };
+    for one in kept {
+        let id = one["credentialId"].as_str().unwrap();
+        let passkey = json!({
+            "credentialId": id,
+            "publicKeyJwk": { "kty": "EC", "crv": "P-256", "alg": "ES256" },
+            "attestation": { "evidence": one["evidence"] },
+        });
+        node.written(0, Some(&passkey));
+        let path = format!(
+            "/admin-api/passkey-report/evidence?username=p0&credentialId={}",
+            encoded(id)
+        );
+        let (status, headers, body) = node.file(&path).await;
+        let wanted = &one["answer"];
+        assert_eq!(json!(status), wanted["status"], "{body}");
+        for (name, value) in wanted["headers"].as_object().unwrap() {
+            let sent = headers.get(name).unwrap().to_str().unwrap();
+            assert_eq!(json!(sent), *value, "{name}");
+        }
+        assert_eq!(json!(body), wanted["body"]);
+    }
+    // The walk: none of them answers an empty file.
+    for operation in sts_mgmt_api::router::FILES {
+        let row = operation.row();
+        let id = kept.last().unwrap()["credentialId"].as_str().unwrap();
+        let id = encoded(id);
+        let query = format!("username=p0&credentialId={id}");
+        let path = match row.id {
+            "exportPasskeyReport" => row.path.to_string(),
+            _ => format!("{}?{query}", row.path),
+        };
+        let (status, headers, body) = node.file(&path).await;
+        assert_eq!(status, 200, "{}: {body}", row.id);
+        assert!(body.contains("p0"), "{}: {body}", row.id);
+        let named = headers["content-disposition"].to_str().unwrap();
+        assert!(named.starts_with("attachment; filename=\""), "{named}");
+        assert!(headers.contains_key("content-type"), "{}", row.id);
+    }
+    node.stack.stop().await;
 }
 
 fn holding(report: &Json) -> i64 {
