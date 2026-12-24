@@ -71,7 +71,8 @@ exactly as a made-up one is, and nothing says whether it exists. A downloaded
 private key leaves through this operation's answer once (`view.fresh`) and
 through no GET.
 
-**`GET /account-api/delegate/candidates` is the one operation that answers
+**`GET /account-api/delegate/candidates`, and `GET /account-api/agent-people`
+(#3322) over the same `lookUp()`, are the operations that answer
 about OTHER people (2026-10-20, `/portal/delegate`'s search)**, and it is
 built for that: it needs at least three characters, matches only the `uid`,
 answers at most ten native people of the caller's realm, each as uid, cn
@@ -79,6 +80,9 @@ and DN only, and says `more` instead of paging. It is audited
 (`portal.delegation.search`) and has a rate limit of its own:
 `websecurity.attemptShared()`, thirty a person and 120 an address in each
 `security.rateLimitWindowS` window, across the cluster (`STS-PORTAL-0621`).
+`agent-people` answers only somebody the access-control policy lets name a
+person on a form about agents (`STS-AGENT-0874`), is not switched by
+`delegation.enabled`, and is audited as `agent.people.search`.
 The other limits are per door: the reset, the TOTP code, an app password.
 
 **EVERY WRITE COUNTS AGAINST ITS PERSON'S BUDGET (#2167, ASVS 5.0.0

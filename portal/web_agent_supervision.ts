@@ -21,6 +21,7 @@
 
 import kit = require('./web_portal_kit');
 import AgentDelegationPages = require('./web_agent_delegations');
+import PeopleField = require('./web_people_field');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -290,10 +291,8 @@ class AgentSupervisionPages {
     const hosts = (view.hosts || []).map(function (one: Json): string {
       return '<h4>' + kit.esc(one.name) + '</h4>' + (one.mayPlace
         ? AgentSupervisionPages.act(t,
-          { on: 'hold', act: 'place', host: one.id }, true, '<p><label>' +
-          word('holdPerson') + ' <input type="text" name="person" ' +
-          'size="30" maxlength="256" autocomplete="off" required>' +
-          '</label></p>') : '');
+          { on: 'hold', act: 'place', host: one.id }, true,
+          PeopleField.field(word('holdPerson'), 'person', t)) : '');
     }).join('');
     return '<div class="card"><h2>' + kit.esc(agent.name) + '</h2><table>' +
       row(t.html('portalAgents.delegation.status'),

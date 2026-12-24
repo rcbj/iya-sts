@@ -379,7 +379,8 @@ A row opens `/portal/agent-supervision/agent`: the agent, its delegations and
 the agent hosts it runs on. When the agent was resumed and some of its
 credentials or delegations are still suspended, the page says which, and who
 can bring them back. It has a button for each act the access-control
-policy allows at that moment, and a field for the reason. A review answers for
+policy allows at that moment, and a field for the reason. The person a hold is
+for is found by typing part of their username. A review answers for
 the agent and for each delegation. An agent with more than 200 delegations is
 reviewed by an administrator.
 
@@ -392,8 +393,10 @@ twenty at a time.
 
 A name on that list opens `/portal/agent-hosts/host`, with the host's
 id in the query. An owner can change the operators, the other roles
-and the owners, except the last owner. An operator can change roles
-and cannot assign operators. Creating, deleting and renaming a host
+and the owners, except the last owner. To add somebody, type three letters or
+more of their username and choose them from the people found; a Remove button
+stands beside each name. The lists as the directory stores them are under
+*Technical details*. An operator changes nothing here. Creating, deleting and renaming a host
 are not done here. A security-administrator policy is not changed
 here.
 

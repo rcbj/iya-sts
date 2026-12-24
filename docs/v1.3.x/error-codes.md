@@ -4871,7 +4871,7 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 | `STS-MAIL-0007` | A mail secret was read and is empty. | — |
 | `STS-MAIL-0008` | The relay or provider refused the message permanently (an SMTP 5xx, a rejected sender or recipient, a failed Azure operation); it is a dead letter. | — |
 | `STS-MAIL-0009` | A message could not be handed over this time (a timeout, a lost connection, an SMTP 4xx, throttling or a 5xx); it is retried with backoff. | — |
-| `STS-MAIL-0010` | A message was not queued because its recipient reached a rate ceiling (mail.ratePerRecipient or mail.ratePerCategory in mail.rateWindowS). | — |
+| `STS-MAIL-0010` | A message was not queued because its recipient reached a rate ceiling (mail.ratePerRecipient or mail.ratePerCategory in mail.rateWindowS). It is recorded once in that window for a person and a ceiling, however many messages went over it. | — |
 | `STS-MAIL-0011` | A message was not queued because the recipient's entry has no mail address (or, for a self-service reset, no verified one). | — |
 | `STS-MAIL-0012` | A message was not queued because there is no entry for the recipient in the realm. | — |
 | `STS-MAIL-0013` | A message was not queued because the recipient declined its (optional) category. | — |
@@ -5802,6 +5802,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
 | `STS-AGENT-0873` | A backchannel authentication request named an agent_transaction and cannot be a request for an approval: the client is no agent's own, or the detail did not come alone or is malformed. Nobody was asked (#3322). | RFC 9396 invalid_authorization_details |
+| `STS-AGENT-0874` | A person who owns no agent host and is no Agent Supervisor asked the portal's agent pages to find people (#3322). | HTTP 403 |
 | `STS-AGENT-0880` | An Agent Supervisor was refused an act that lifts a restriction, or a review, on an agent, a delegation or a hold that is their own: they own, operate, sponsor, delegated or are held by it (#3271). | HTTP 403 |
 | `STS-AGENT-0881` | The Agent Supervisors of a realm could not be read, so its administrators were told about an agent instead (#3271). | — |
 | `STS-AGENT-0882` | An Agent Supervisor acted on an agent, a delegation or a hold that somebody else had changed since the page was drawn. Nothing was done, and the answer says who changed it (#3271). | HTTP 409 |
