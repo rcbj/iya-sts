@@ -12,6 +12,7 @@ mod support;
 
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
 use sts_store::risk::address::range;
@@ -19,7 +20,7 @@ use sts_store::risk::budgets::{Spend, Spent};
 use sts_store::risk::memory::MemoryRisk;
 use sts_store::risk::*;
 use sts_store::Driver;
-use support::Engine;
+use support::{Engine, Owner};
 
 /// One store as one node sees it.
 enum Node {
@@ -928,6 +929,80 @@ async fn a_budget_is_spent_whole_and_never_past_its_limit() {
         assert_eq!(purged.await.unwrap(), 2);
         let kept = a.tables().purge_budgets("a-test", &realm).await.unwrap();
         assert_eq!(kept, 0);
+    })
+    .await;
+}
+
+/// A budget whose end has passed.
+fn over(realm: &str) -> Spend {
+    let [one, _] = place(realm, "x", 1, 1000);
+    Spend {
+        expires_at: 1,
+        ..one
+    }
+}
+
+/// A purge that has found a row to delete, and waits for whoever holds it,
+/// asks the row for its end again: extended meanwhile, it stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_budget_extended_while_it_is_purged_is_kept() {
+    for engine in [Engine::Postgres, Engine::Mariadb] {
+        let Some(url) = engine.url() else { continue };
+        let driver = engine.driver(&url);
+        driver.open().await.unwrap();
+        let tables = driver.risk().unwrap();
+        for extended in [true, false] {
+            let realm = fresh("extended");
+            let mut row = over(&realm);
+            tables.spend(&[row.clone()]).await.unwrap();
+
+            let holder = Owner::new(engine, &url).await;
+            let to = if extended { 4_102_444_800_000_i64 } else { 2 };
+            holder.run("BEGIN").await;
+            holder
+                .run(&format!(
+                    "UPDATE sts_cluster_budgets SET expires_at = {to} WHERE \
+                     realm = '{realm}'"
+                ))
+                .await;
+            let mut purge = tables.purge_budgets("a-test", &realm);
+            let early =
+                tokio::time::timeout(Duration::from_millis(500), &mut purge);
+            assert!(early.await.is_err(), "it did not wait for the row");
+            holder.run("COMMIT").await;
+            let gone = purge.await.unwrap();
+            assert_eq!(gone, u64::from(!extended), "{realm}");
+
+            // What was spent is still counted where the row was kept.
+            row.expires_at = 4_102_444_800_000;
+            let spent = tables.spend(&[row]).await.unwrap();
+            let count = 1 + i64::from(extended);
+            assert_eq!(spent, Spent::All(vec![(count * 10, count)]));
+        }
+    }
+}
+
+/// The same by a spend at one node and the purge at another: whichever is
+/// first, what the spend was told is what the row holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spend_that_extends_a_budget_is_not_purged() {
+    on_every_store(async |a, b| {
+        for n in 0..20 {
+            let realm = fresh(&format!("race-{n}"));
+            let mut row = over(&realm);
+            a.tables().spend(&[row.clone()]).await.unwrap();
+            row.expires_at = 4_102_444_800_000;
+            let all = [row];
+            let (spent, gone) = tokio::join!(
+                a.tables().spend(&all),
+                b.tables().purge_budgets("a-test", &realm)
+            );
+            let count = 2 - i64::try_from(gone.unwrap()).unwrap();
+            let all_of = |n: i64| Spent::All(vec![(n * 10, n)]);
+            assert_eq!(spent.unwrap(), all_of(count), "{realm}");
+            let next = b.tables().spend(&all).await.unwrap();
+            assert_eq!(next, all_of(count + 1), "{realm}");
+        }
     })
     .await;
 }

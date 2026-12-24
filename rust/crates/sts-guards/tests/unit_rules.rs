@@ -201,6 +201,11 @@ const JOBS: &[(&str, &str)] = &[
          by the next run",
     ),
     (
+        "bins/sts-runtime/src/family_gnap.rs|spend_purge_job",
+        "one DELETE for each realm, of rows whose grant has ended; it writes \
+         no store of ours",
+    ),
+    (
         "bins/sts-runtime/src/family_kerberos.rs|grace_job",
         "one row for a realm, written once under a claim",
     ),
