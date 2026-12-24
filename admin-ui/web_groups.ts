@@ -487,10 +487,8 @@ class GroupsPage {
             t.html('consoleGroups.detail.thStored') + '</th></tr>' +
             memberRows + '</table>' + membersNav.foot
           : kit.note(t.html('consoleGroups.detail.empty'))) +
-        // The attributes are joined with the very markup kit.esc() then
-        // escapes — drawn that way before #539, and kept to the byte.
         kit.note(t.html('consoleGroups.detail.membershipRead', {
-          attributes: group.memberAttributes.join('</code>, <code>'),
+          attributes: group.memberAttributes.join(', '),
           usersDn: info.usersDn })) +
         kit.note(t.html('consoleGroups.detail.usersColumn'))) +
 
