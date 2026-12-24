@@ -32,7 +32,7 @@
 use std::collections::HashMap;
 
 use indexmap::IndexMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -320,6 +320,44 @@ impl Flight {
     }
 }
 
+/// THE TASKS THIS SCHEDULER BEGAN AND THAT HAVE NOT ENDED: an attempt until
+/// its outcome is written, and a body for as long as it runs, past its time
+/// limit too. What is stored after a stop has returned may stand over what
+/// the next start has stored, so a stop asks when there are none.
+#[derive(Default)]
+struct Going {
+    count: AtomicUsize,
+    changed: tokio::sync::Notify,
+}
+
+struct OneGoing(Arc<Going>);
+
+impl Going {
+    fn one(going: &Arc<Going>) -> OneGoing {
+        going.count.fetch_add(1, Ordering::SeqCst);
+        OneGoing(going.clone())
+    }
+
+    async fn none_left(&self) {
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.count.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            changed.await;
+        }
+    }
+}
+
+impl Drop for OneGoing {
+    fn drop(&mut self) {
+        self.0.count.fetch_sub(1, Ordering::SeqCst);
+        self.0.changed.notify_waiters();
+    }
+}
+
 /// A row's `pid` as JavaScript's `'' + pid` writes it.
 fn pid_text(row: &Json) -> String {
     match row.get("pid") {
@@ -351,6 +389,8 @@ pub fn why_of(result: &Json) -> String {
 
 struct State {
     started: Started,
+    /// Between a stop and the next start: nothing more is begun.
+    stopping: bool,
     leading: bool,
     leading_since: f64,
     leader_token: u64,
@@ -420,6 +460,7 @@ pub struct Scheduler {
     /// One request for a run at a time.
     asking: Mutex<()>,
     tick_lock: tokio::sync::Mutex<()>,
+    going: Arc<Going>,
     me: Weak<Scheduler>,
 }
 
@@ -489,6 +530,7 @@ impl Scheduler {
             extras,
             state: Mutex::new(State {
                 started: Started::No,
+                stopping: false,
                 leading: false,
                 leading_since: 0.0,
                 leader_token: 0,
@@ -510,6 +552,7 @@ impl Scheduler {
             }),
             asking: Mutex::new(()),
             tick_lock: tokio::sync::Mutex::new(()),
+            going: Arc::default(),
             me: me.clone(),
         })
     }
@@ -723,6 +766,7 @@ impl Scheduler {
             if st.started != Started::No {
                 return false;
             }
+            st.stopping = false;
             st.started = if per_process_only {
                 Started::PerProcess
             } else {
@@ -744,8 +788,12 @@ impl Scheduler {
         true
     }
 
+    /// Begins nothing more. A run in flight no longer owns itself
+    /// (`still_owner`) and ends at its next step; [`Scheduler::ended`] says
+    /// when.
     pub fn stop(&self) {
         let mut st = self.state();
+        st.stopping = true;
         st.started = Started::No;
         st.leading = false;
         for handle in [st.leader_loop.take(), st.process_loop.take()]
@@ -753,6 +801,16 @@ impl Scheduler {
             .flatten()
         {
             handle.abort();
+        }
+    }
+
+    /// Waits, `limit` at the most, until every run this process began has
+    /// ended, and answers how many tasks of them are still going.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn ended(&self, limit: std::time::Duration) -> usize {
+        match tokio::time::timeout(limit, self.going.none_left()).await {
+            Ok(()) => 0,
+            Err(_) => self.going.count.load(Ordering::SeqCst),
         }
     }
 
@@ -871,7 +929,9 @@ impl Scheduler {
         let Some(me) = self.arc() else {
             return;
         };
+        let going = Going::one(&self.going);
         let handle = tokio::spawn(async move {
+            let _going = going;
             let mut delay = 0.0;
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(
@@ -1627,7 +1687,7 @@ impl Scheduler {
         let exclusive_key = format!("{}|{}", job.id, realm_id);
         {
             let mut st = self.state();
-            if st.in_flight.contains_key(&run_id) {
+            if st.stopping || st.in_flight.contains_key(&run_id) {
                 return;
             }
             let holder = st.exclusive_holders.get(&exclusive_key).cloned();
@@ -1646,7 +1706,9 @@ impl Scheduler {
             return;
         };
         let scope = self.run_scope_of(&job);
+        let going = Going::one(&self.going);
         tokio::spawn(async move {
+            let _going = going;
             let answer = me
                 .deps
                 .claims
@@ -1720,6 +1782,13 @@ impl Scheduler {
                                     &job, &realm_id, &row, "",
                                 );
                             }
+                        }
+                        // Stopped while it asked: another node's to run.
+                        Ok(held) if me.state().stopping => {
+                            drop_holder(&me);
+                            me.state().in_flight.remove(&run_id);
+                            me.deps.claims.release(&claim.handle).await;
+                            me.deps.claims.release(&held.handle).await;
                         }
                         Ok(held) => {
                             me.run_claimed(
@@ -1952,7 +2021,12 @@ impl Scheduler {
         };
         // Its own task: a run past its time limit is fenced out, not
         // cancelled mid-step, and the scheduler does not wait on it.
-        let work = tokio::spawn(realm::run(realm, run(ctx)));
+        let going = Going::one(&self.going);
+        let body = realm::run(realm, run(ctx));
+        let work = tokio::spawn(async move {
+            let _going = going;
+            body.await
+        });
         // THE RUN'S WATCH (#1305, `watchRun()`): every RUN_CHECK_MS, whether
         // the job was switched off while it runs. Not a failure: the body is
         // told it no longer owns the run (`still_owner`) and stops at its

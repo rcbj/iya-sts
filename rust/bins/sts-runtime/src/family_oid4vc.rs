@@ -23,6 +23,7 @@ mod redeemed;
 mod sign_out;
 mod status_admin;
 mod stores;
+mod token_lists;
 mod verifier;
 mod verifier_config;
 mod verifier_ports;
@@ -48,6 +49,7 @@ use sts_oid4vc::algorithms::Algorithms;
 use sts_oid4vc::ports::SystemRandom;
 use sts_trust::rules::Rules;
 
+use crate::access_token_status::{AGGREGATION_PATH, LIST_PATH};
 use crate::admin_families::views::with_protocol_endpoints;
 use crate::family::{Family, Opened, Shared};
 use keys::Keys;
@@ -417,6 +419,8 @@ impl Family for Vc {
         const LINKAGE: &str = "/.well-known/did-configuration.json";
         route!(get, LINKAGE, Vc::did_configuration);
         route!(get, "/applications/{id}/did.json", Vc::application_did);
+        route!(get, AGGREGATION_PATH, Vc::access_token_lists);
+        route!(get, LIST_PATH, Vc::access_token_list);
         route!(get, "/oid4vci/status-lists", Vc::status_aggregation);
         route!(get, "/oid4vci/status-lists/1", Vc::token_status_list);
         route!(get, "/oid4vci/status-lists/mdoc", Vc::mdoc_status_list);

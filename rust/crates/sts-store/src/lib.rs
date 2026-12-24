@@ -31,6 +31,9 @@ pub mod dialect;
 pub mod driver;
 pub mod fan_in;
 mod flush_turn;
+mod in_hand;
+#[cfg(test)]
+mod in_hand_tests;
 pub mod key_sets;
 pub mod keystore;
 pub mod ldif;

@@ -97,6 +97,7 @@ impl Credentials for Asking<'_> {
         let sent = self.sent;
         let ask = UserinfoAsk {
             any_audience: false,
+            query: String::new(),
             base: sent.base.clone(),
             method: sent.method.clone(),
             htu: format!("{}{}", sent.base, sent.path),

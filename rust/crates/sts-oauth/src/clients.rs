@@ -56,6 +56,9 @@ pub trait Clients: Send + Sync {
     fn access_types(&self) -> Map<String, Json> {
         Map::new()
     }
+    /// `httpSignaturesOf(clientId)`: `{known, required}`, whether an
+    /// application registers the client and whether it signs every request.
+    fn http_signatures_of(&self, client_id: &str) -> (bool, bool);
     /// What recording that a client was seen would write
     /// (`applications.seen()`).
     fn sighting(&self, _detail: &Json) -> Sighting {
@@ -363,6 +366,11 @@ pub struct RegisterClients {
 }
 
 impl Clients for RegisterClients {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn http_signatures_of(&self, client_id: &str) -> (bool, bool) {
+        let held = self.registry.http_signatures_of(client_id);
+        (held["known"] == true, held["required"] == true)
+    }
     fn sighting(&self, detail: &Json) -> Sighting {
         self.registry.sighting(detail)
     }

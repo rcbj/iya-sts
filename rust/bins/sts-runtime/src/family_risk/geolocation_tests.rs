@@ -139,12 +139,15 @@ fn seen(map: &Outlines, of: &[(&str, &str)], least: i64) -> Json {
     told(&scope, map, &counted(), least, "default", &json!({}))
 }
 
+/// A query, name by name.
+type Asked = &'static [(&'static str, &'static str)];
+
 /// The SHA-256 of what `web_geo_map.ts` draws from these same rows, which is
 /// what the console puts on its page.
 #[test]
 fn the_map_is_the_one_the_console_draws() {
     let map = outlines();
-    let drawn: [(&[(&str, &str)], i64, &str); 6] = [
+    let drawn: [(Asked, i64, &str); 6] = [
         (
             &[],
             433,

@@ -73,7 +73,7 @@ fn realm_default(settings: &Settings) -> String {
 /// `helpers.usableSigningAlg(alg)`: the algorithm, or the realm's default
 /// where the signature policy no longer signs with it.
 #[tracing::instrument(level = "debug", skip(settings))]
-pub(crate) fn usable_in_realm(settings: &Settings, alg: String) -> String {
+pub fn usable_in_realm(settings: &Settings, alg: String) -> String {
     let policy = sts_crypto::signature_policy::installed();
     let Some(cause) = policy.sign_cause(Surface::Jose, &alg) else {
         return alg;

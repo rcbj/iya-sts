@@ -305,11 +305,11 @@ pub async fn listen_plain(
 
 /// Binds LDAPS over the context the listeners' registry builds for the
 /// `ldaps` kind; `None` (recorded) when it cannot.
-#[tracing::instrument(level = "debug", skip(handlers, context, limits))]
+#[tracing::instrument(level = "debug", skip(handlers, listener, limits))]
 pub async fn listen_tls(
     host: &str,
     port: u16,
-    context: openssl::ssl::SslContext,
+    listener: Arc<crate::listener::TlsListener>,
     handlers: Arc<dyn Handlers>,
     limits: Limits,
 ) -> Option<tokio::task::JoinHandle<()>> {
@@ -334,7 +334,6 @@ pub async fn listen_tls(
         s.ldaps_listening = true;
     });
     tracing::info!("ldap: listening on ldaps://{}:{}", host, port);
-    let context = Arc::new(context);
     Some(tokio::spawn(async move {
         loop {
             let (stream, peer) = match tcp.accept().await {
@@ -345,11 +344,13 @@ pub async fn listen_tls(
                 }
             };
             let (h, l, ctx) =
-                (handlers.clone(), limits.clone(), context.clone());
+                (handlers.clone(), limits.clone(), listener.current());
+            let staples = listener.clone();
             tokio::spawn(async move {
-                let Ok(ssl) = Ssl::new(&ctx) else {
+                let Ok(mut ssl) = Ssl::new(&ctx.context) else {
                     return;
                 };
+                staples.staple(&ctx, &mut ssl).await;
                 let Ok(mut tls) = tokio_openssl::SslStream::new(ssl, stream)
                 else {
                     return;

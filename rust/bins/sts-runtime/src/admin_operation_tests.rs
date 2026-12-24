@@ -313,6 +313,34 @@ async fn a_policy_saved_is_shown_and_kept_while_a_group_names_it() {
     stack.stop().await;
 }
 
+/// Nobody is asked for an activity after signing in yet, and a policy that
+/// asks for one says so where it is set and where it is read.
+#[tokio::test]
+async fn a_post_login_policy_says_that_nobody_is_asked() {
+    use sts_policy::describe::NOT_ASKED;
+    let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
+    let save = |more: Json| {
+        let mut body = json!({ "enabled": false,
+            "activity": "pqc-passkey-migration", "snoozeDays": 7,
+            "graceDays": 0, "noPasskey": "leave", "method": "automatic",
+            "attestation": "any", "noPasskeyFallback": "none" });
+        for (name, value) in more.as_object().unwrap() {
+            body[name] = value.clone();
+        }
+        let done = view(&stack, "", "policies/save-postLogin-policy", &body);
+        assert_eq!(done.status, 200, "{}", done.body);
+        done.body
+    };
+    let says = |of: &Json| of.to_string().contains(NOT_ASKED);
+    let off = save(json!({ "enabled": false }));
+    assert!(!says(&off), "{off}");
+    let on = save(json!({ "pivEnabled": true }));
+    assert!(says(&on["message"]) && says(&on["rules"]), "{on}");
+    let page = view(&stack, "getPolicies", "policies/", &json!({})).body;
+    assert!(says(&page["postLogin"]["rules"]), "{}", page["postLogin"]);
+    stack.stop().await;
+}
+
 #[tokio::test]
 async fn a_group_is_given_an_address_a_policy_and_an_owner() {
     let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
@@ -668,8 +696,14 @@ async fn an_operation_with_a_handler_is_answered_over_http() {
         let body = axum::body::to_bytes(answer.into_body(), usize::MAX);
         let body = body.await.unwrap();
         let text = String::from_utf8_lossy(&body);
-        // An identifier for no operation is refused with 403, as in Node.
-        let own = row.path == "/admin-api/transactions" && status == 403;
+        // An identifier for no operation is refused with 403, as in Node,
+        // and an escrowed key by its own role, which nobody here holds.
+        let own = [
+            "/admin-api/transactions",
+            "/admin-api/hardware-tokens/recover-key",
+        ]
+        .contains(&row.path)
+            && status == 403;
         let refused = [401, 403].contains(&status) && !own;
         assert!(!refused, "{}: {text}", row.path);
         // The page of a path nothing answers, and not an operation's own 404.

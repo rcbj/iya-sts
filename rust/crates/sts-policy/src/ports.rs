@@ -279,6 +279,12 @@ pub trait PolicyEnvironment {
     fn draws_locale(&self, _tag: &str) -> bool {
         false
     }
+    /// Whether anybody is asked for an activity after signing in
+    /// (`common/post_login.ts`). Where nobody is, a policy that asks for one
+    /// says so wherever it is read.
+    fn asks_after_sign_in(&self) -> bool {
+        false
+    }
     /// The person editor's universe, or the reason it could not be asked.
     fn offered_attributes(
         &self,

@@ -331,6 +331,10 @@ impl ApplicationRegister for Tape {
 }
 
 impl PolicyEnvironment for Tape {
+    fn asks_after_sign_in(&self) -> bool {
+        true
+    }
+
     fn setting(&self, realm: &str, k: &str) -> Value {
         self.get(vec![s("setting"), s(realm), s(k)])
             .unwrap_or(Value::Null)

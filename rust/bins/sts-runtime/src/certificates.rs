@@ -18,7 +18,9 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm_store::SharedMap;
-use sts_core::settings::Settings;
+use sts_core::settings::{SettingValue, Settings, WriteRule};
+use sts_pki::authority::catalog::PROCESS_SCOPE;
+use sts_pki::authority::Authority;
 use sts_pki::listener::{
     bootstrap, supplied, BranchOptions, DistributionPoints,
     ListenerCertificate, ListenerIdentity, ProcessBranch,
@@ -34,6 +36,37 @@ pub struct ListenerMaterial {
 }
 
 impl ListenerMaterial {
+    /// The same keys under `branch`, a certificate from a file as it is.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn under(
+        &self,
+        branch: ProcessBranch,
+        days: i64,
+        kept: (&SharedMap<Json>, &str),
+    ) -> sts_pki::PkiResult<ListenerMaterial> {
+        use sts_pki::listener::Provenance;
+        let mut certificates = Vec::new();
+        for one in &self.certificates {
+            if one.provenance == Provenance::Supplied {
+                certificates.push(one.clone());
+                continue;
+            }
+            let issued = branch.certify(one, &self.identity, days)?;
+            remember_listener_certificate(
+                kept.0,
+                kept.1,
+                &issued,
+                &self.identity,
+            );
+            certificates.push(issued);
+        }
+        Ok(ListenerMaterial {
+            certificates,
+            branch: Some(branch),
+            identity: self.identity.clone(),
+        })
+    }
+
     /// The service Root, for the client truststore's issued anchor.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn root_pem(&self) -> Option<String> {
@@ -131,12 +164,95 @@ fn settle_listener_key(
     bootstrap.clone()
 }
 
+/// The certificates the main port presents, on the authority's register:
+/// `server` for the first, `server:<algorithm>` for each beside it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn register_presented(
+    authority: &Authority,
+    presented: &[ListenerCertificate],
+) {
+    for (at, one) in presented.iter().enumerate() {
+        if one.provenance != sts_pki::listener::Provenance::Issued {
+            continue;
+        }
+        let (slot, label) = if at == 0 {
+            ("server".to_string(), "TLS server certificate".to_string())
+        } else {
+            (
+                format!("server:{}", one.algorithm),
+                format!("TLS server certificate ({})", one.algorithm),
+            )
+        };
+        register_listener(authority, &slot, &label, one);
+    }
+}
+
+/// One listener certificate on the register. A failure leaves the listener
+/// its certificate: what is missing is the responder's answer about it.
+#[tracing::instrument(level = "debug", skip(authority, one))]
+pub fn register_listener(
+    authority: &Authority,
+    slot: &str,
+    label: &str,
+    one: &ListenerCertificate,
+) {
+    if let Err(why) = authority.record_listener_certificate(slot, label, one) {
+        tracing::error!(
+            "{}tls: the {label} was issued and could not be put on the \
+             certificate register: {why}. This service's OCSP responder will \
+             answer `unknown` about it.",
+            tag(codes::STS_PKI_0024)
+        );
+    }
+}
+
+/// `issuanceSignature()`: what a certificate was issued for, so one for other
+/// names is not presented again. A row Node wrote spells it otherwise, and
+/// its certificate is replaced once.
+fn issuance_of(identity: &ListenerIdentity) -> String {
+    json!([identity.hostnames, identity.ips, identity.organisation]).to_string()
+}
+
+/// `heldListenerCertificate()`: the certificate this node last took over its
+/// key, where it is still the one to present. A restart then presents what
+/// its clients already know, and the register gains no serial.
+fn held_certificate(
+    held: &Json,
+    boot: &ListenerCertificate,
+    branch: &ProcessBranch,
+    identity: &ListenerIdentity,
+    authority: &Authority,
+) -> Option<ListenerCertificate> {
+    let text = |name: &str| held.get(name).and_then(Json::as_str);
+    if text("privateKeyPem")? != boot.private_key_pem
+        || text("issuedFor")? != issuance_of(identity)
+    {
+        return None;
+    }
+    let chain: Vec<&str> = held
+        .get("chainPem")?
+        .as_array()?
+        .iter()
+        .filter_map(Json::as_str)
+        .collect();
+    let one = branch.present_again(boot, text("certificatePem")?, &chain)?;
+    let serial = sts_pki::x509::read::Certificate::from_pem(&one.cert_pem)
+        .ok()?
+        .serial;
+    let serial: String = serial.iter().map(|b| format!("{b:02x}")).collect();
+    authority
+        .is_revoked(PROCESS_SCOPE, "tls", &serial)
+        .is_none()
+        .then_some(one)
+}
+
 /// `rememberListenerCertificate()`: the certificate taken, on this node's
 /// row beside its key.
 fn remember_listener_certificate(
     map: &SharedMap<Json>,
     node: &str,
     issued: &ListenerCertificate,
+    identity: &ListenerIdentity,
 ) {
     let name = format!("{}@{}", issued.algorithm, node);
     let Some(mut held) = map.get(&name) else {
@@ -149,6 +265,7 @@ fn remember_listener_certificate(
     }
     held["certificatePem"] = Json::from(issued.cert_pem.clone());
     held["chainPem"] = Json::from(issued.chain_pem.clone());
+    held["issuedFor"] = Json::from(issuance_of(identity));
     held["certifiedAt"] = Json::from(
         chrono::Utc::now()
             .format("%Y-%m-%dT%H:%M:%S%.3fZ")
@@ -265,21 +382,44 @@ pub fn distribution_points(settings: &Settings) -> DistributionPoints {
     }
 }
 
+/// `certificateAlgorithmsWriteRule()`: a list that one listener cannot
+/// present is refused at every door that writes it.
+pub(crate) struct AlgorithmsRule;
+
+impl WriteRule for AlgorithmsRule {
+    fn problem(
+        &self,
+        key: &str,
+        parsed: &SettingValue,
+        _in_realm: bool,
+    ) -> Option<(String, ErrorCode)> {
+        if key != "tls.certificateAlgorithms" {
+            return None;
+        }
+        let named = parsed.as_list();
+        if named.iter().all(|one| one.trim().is_empty()) {
+            return None;
+        }
+        let problem = sts_pki::listener::certificate_algorithms_problem(named)?;
+        let said = format!("\"{key}\" cannot be served: {problem}.");
+        Some((said, codes::STS_TLS_0103))
+    }
+}
+
 /// The algorithms `tls.certificateAlgorithms` names, RSA first; an unknown
 /// one is skipped with a warning, and none at all is RSA alone.
 fn algorithms(settings: &Settings) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for a in settings.value_of("tls.certificateAlgorithms").as_list() {
         let a = a.trim().to_ascii_lowercase();
-        if ["rsa", "ml-dsa-44", "ml-dsa-65", "ml-dsa-87"].contains(&a.as_str())
-        {
+        if sts_pki::listener::is_certificate_algorithm(&a) {
             if !out.contains(&a) {
                 out.push(a);
             }
         } else {
             tracing::warn!(
-                "tls: tls.certificateAlgorithms names \"{}\", which is not rsa, ml-dsa-44, ml-dsa-65 or \
-                 ml-dsa-87; it is skipped.",
+                "tls: tls.certificateAlgorithms names \"{}\", which no \
+                 certificate is made with here; it is skipped.",
                 a
             );
         }
@@ -287,7 +427,7 @@ fn algorithms(settings: &Settings) -> Vec<String> {
     if out.is_empty() {
         out.push("rsa".to_string());
     }
-    out.sort_by_key(|a| a != "rsa");
+    out.sort_by_key(|a| !a.starts_with("rsa"));
     out
 }
 
@@ -360,8 +500,20 @@ pub fn settle(
             e
         ),
     };
+    let named = algorithms(settings);
+    if let Some(clash) =
+        sts_pki::listener::certificate_algorithms_problem(&named)
+    {
+        return Err(MaterialProblem {
+            code: codes::STS_TLS_0103,
+            message: format!(
+                "tls.certificateAlgorithms (STS_TLS_CERT_ALGS) cannot be \
+                 served: {clash}."
+            ),
+        });
+    }
     let mut bootstraps = Vec::new();
-    for a in algorithms(settings) {
+    for a in named {
         bootstraps.push(bootstrap(&identity, &a).map_err(fail)?);
     }
     if !settings.value_of("pki.autoBuild").as_bool() {
@@ -384,12 +536,28 @@ pub fn settle(
                 }
                 None => b.clone(),
             };
+            let held = keys.and_then(|(map, node)| {
+                held_certificate(
+                    &map.get(&format!("{}@{}", boot.algorithm, node))?,
+                    &boot,
+                    &branch,
+                    &identity,
+                    authority?,
+                )
+            });
+            if let Some(held) = held {
+                certificates.push(held);
+                continue;
+            }
             let issued =
                 branch.certify(&boot, &identity, days).map_err(fail)?;
             if let Some((map, node)) = keys {
-                remember_listener_certificate(map, node, &issued);
+                remember_listener_certificate(map, node, &issued, &identity);
             }
             certificates.push(issued);
+        }
+        if let Some(authority) = authority {
+            register_presented(authority, &certificates);
         }
         tracing::info!(
             "tls: the listener certificate is a leaf of the process branch's TLS Issuing CA under the \

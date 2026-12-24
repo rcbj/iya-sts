@@ -1,26 +1,27 @@
 // SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `POST /admin-api/pki/{action}`'s acts on a realm's certificate
-//! authority (`admin-ui/pki_admin.ts`): the branch built again, one use
-//! case's Issuing CA reissued or replaced by an operator's own, its
-//! certificates renewed, and the branch removed. After each, whoever holds a certificate under what changed is
-//! told by the Shared Signals family (`service_signals.ts`).
+//! `POST /admin-api/pki/{action}`'s acts on the certificate authority
+//! (`admin-ui/pki_admin.ts`): the Root replaced, a branch built again, one
+//! use case's Issuing CA reissued or replaced by an operator's own, its
+//! certificates renewed, and a realm's branch removed. After each, whoever
+//! holds a certificate under what changed is told by the Shared Signals
+//! family (`service_signals.ts`).
 //!
-//! **THE PROCESS BRANCH AND THE ROOT ARE REFUSED HERE**: the TLS listeners
-//! hold the chain they were opened with, and this runtime does not yet give
-//! them another, so rebuilding either would leave every listener
-//! presenting a chain that is on a revocation list.
+//! **THE LISTENERS FOLLOW THE PROCESS BRANCH** (`Listeners::follow_branch()`)
+//! once the act is stored and before it is answered: presenting a chain that
+//! was replaced is presenting one that is on a revocation list.
 
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::realm::{self, RealmRegistry};
+use sts_core::unit;
 use sts_credentials::js::Object;
 use sts_directory::{EntryExt, Field, LiveIndex};
 use sts_mgmt_api::setup::Answered;
-use sts_pki::authority::catalog::{use_case, PROCESS_SCOPE, SERVICE_SCOPE};
+use sts_pki::authority::catalog::{use_case, PROCESS_SCOPE};
 use sts_pki::authority::hierarchy::BuildOptions;
 use sts_pki::authority::imported::ImportedCa;
 use sts_pki::authority::{Authority, Refusal};
@@ -126,6 +127,8 @@ pub(super) struct PkiActs<'a> {
     pub signals: &'a Signals,
     pub persistence: &'a sts_store::persistence::Persistence,
     pub door: &'a sts_trust::door::Door,
+    /// `None` where this process has no TLS listener.
+    pub listeners: Option<&'a Arc<crate::listeners::Listeners>>,
 }
 
 /// What a change to the hierarchy is told against.
@@ -143,12 +146,15 @@ impl PkiActs<'_> {
     /// `signalsBefore()`: who holds what under the scope. An act is not
     /// refused because the holders could not be read; they are not told.
     fn before(&self, scope: &str, use_case: Option<&str>) -> Before {
+        self.before_all(&[scope.to_string()], use_case)
+    }
+
+    fn before_all(&self, scopes: &[String], use_case: Option<&str>) -> Before {
         let now = chrono::Utc::now().timestamp_millis();
-        let scopes = [scope.to_string()];
-        service_signals::snapshot(&self.seen(), &scopes, use_case, now)
+        service_signals::snapshot(&self.seen(), scopes, use_case, now)
             .map_err(|e| {
                 tracing::warn!(
-                    "pki: the certificates of \"{scope}\" could not be read \
+                    "pki: the certificates of {scopes:?} could not be read \
                      before a change to the hierarchy, so no \
                      credential-change is sent for them: {e}"
                 );
@@ -270,6 +276,9 @@ impl PkiActs<'_> {
     /// `recertifyScope()`: the realm's own signing keys certified under its
     /// new authorities. How many are.
     fn signing_keys(&self, scope: &str) -> usize {
+        if scope == PROCESS_SCOPE {
+            return self.follow_branch(false);
+        }
         let sets = self.persistence.key_sets();
         let Some(set) = sets.and_then(|all| all.open(scope)) else {
             return 0;
@@ -288,6 +297,75 @@ impl PkiActs<'_> {
         }
     }
 
+    /// The listeners' own certificates, issued again once the act is stored:
+    /// one that is undone must leave them on the chain it found. How many
+    /// there are.
+    fn follow_branch(&self, renew: bool) -> usize {
+        let Some(listeners) = self.listeners else {
+            return 0;
+        };
+        let all = listeners.clone();
+        unit::after_commit(move || {
+            all.follow_branch(renew);
+        });
+        listeners.issued_certificates()
+    }
+
+    /// `build-root`: the Root replaced and, in the same act, every branch
+    /// rebuilt under it. A Root with the old Intermediates still hanging
+    /// from the old one is a tree that does not chain to its own anchor.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn build_root(&self, body: &Json) -> Answered {
+        let realms = self.registry.list();
+        let realms: Vec<String> =
+            realms.into_iter().map(|one| one.id.clone()).collect();
+        let before = self.before_all(&realms, None);
+        let asked =
+            |name: &str| Some(text(body, name)).filter(|v| !v.is_empty());
+        let built = self.authority.build_root(&BuildOptions {
+            organisation: Some(
+                self.authority.config().organisation_or_default(),
+            ),
+            key_alg: asked("keyAlg"),
+            alt_key_alg: asked("altKeyAlg"),
+            common_name: asked("commonName"),
+            root_years: BuildOptions::from_json(body).root_years,
+            ..BuildOptions::default()
+        });
+        let root = match built {
+            Ok(root) => root,
+            Err(r) => return refused(r.code, r.errors),
+        };
+        let mut rebuilt = 0;
+        for scope in std::iter::once(PROCESS_SCOPE.to_string()).chain(realms) {
+            if let Err(r) = self.authority.repair_branch(&scope) {
+                tracing::error!(
+                    "{}pki: the \"{scope}\" branch could not be rebuilt under \
+                     the new Root: {}",
+                    sts_core::log::tag(codes::STS_PKI_0104),
+                    r.sentence()
+                );
+                continue;
+            }
+            self.signing_keys(&scope);
+            rebuilt += 1;
+        }
+        let told = self.after(before, "build-root");
+        ok(json!({
+            "ok": true,
+            "why": format!(
+                "A new Root CA was built for this service, and {rebuilt} \
+                 branch(es) were re-issued under it so the whole tree chains \
+                 to it. ANYTHING TRUSTING THE OLD ROOT NO LONGER TRUSTS THIS \
+                 SERVICE — the new Root is on this page and at GET \
+                 /admin-api/pki. The signing keys themselves are unchanged, \
+                 so nothing that verifies against the published JWKS is \
+                 affected.{told}"
+            ),
+            "root": super::describe_root(&root),
+        }))
+    }
+
     /// One of this file's acts, the scope already read off the body.
     #[tracing::instrument(level = "debug", skip(self, body))]
     pub(super) fn act(
@@ -296,27 +374,7 @@ impl PkiActs<'_> {
         scope: &str,
         body: &Json,
     ) -> Answered {
-        if [PROCESS_SCOPE, SERVICE_SCOPE].contains(&scope) {
-            return refused(
-                codes::STS_API_0050,
-                vec!["Changing the process branch or the Root is not ported \
-                      to this runtime yet: its TLS listeners would go on \
-                      presenting the chain that was replaced."
-                    .into()],
-            );
-        }
         let use_case = text(body, "useCase");
-        if action == "import-ca" && use_case == "root" {
-            return refused(
-                codes::STS_API_0050,
-                vec![
-                    "Importing a Root is not ported to this runtime yet: the \
-                      process branch would chain to the one it replaced, and \
-                      its TLS listeners would go on presenting that chain."
-                        .into(),
-                ],
-            );
-        }
         let done = match action {
             "build-scope" => self.build(scope, body),
             "reissue-use-case" => self.reissue(scope, &use_case),
@@ -358,7 +416,8 @@ impl PkiActs<'_> {
 
     fn reissue(&self, scope: &str, id: &str) -> Result<String, Refusal> {
         let before = self.before(scope, Some(id));
-        let done = self.authority.reissue_use_case(scope, id)?;
+        let mut done = self.authority.reissue_use_case(scope, id)?;
+        done.done += self.of_the_listeners(scope, id);
         let told = self.after(before, "reissue-use-case");
         Ok(format!(
             "The {id} Issuing CA was re-issued from this scope's Intermediate \
@@ -371,7 +430,8 @@ impl PkiActs<'_> {
 
     fn recertify(&self, scope: &str, id: &str) -> Result<String, Refusal> {
         let before = self.before(scope, Some(id));
-        let done = self.authority.recertify_use_case(scope, id)?;
+        let mut done = self.authority.recertify_use_case(scope, id)?;
+        done.done += self.of_the_listeners(scope, id);
         let told = self.after(before, "recertify");
         Ok(format!(
             "{} certificate(s) were renewed under the same {id} Issuing CA, \
@@ -381,6 +441,14 @@ impl PkiActs<'_> {
              verifying.{told}",
             done.done
         ))
+    }
+
+    /// The listeners' certificates are the process TLS Issuing CA's.
+    fn of_the_listeners(&self, scope: &str, id: &str) -> usize {
+        match (scope, id) {
+            (PROCESS_SCOPE, "tls") => self.follow_branch(true),
+            _ => 0,
+        }
     }
 
     /// `importCa()`: read, held to the realm's rules for an imported
@@ -400,9 +468,14 @@ impl PkiActs<'_> {
             let pem = tier["certificatePem"].as_str()?;
             (!pem.is_empty()).then(|| Cert::from(pem))
         });
-        let material = Material::of(ca.certificate_pem(), chain.collect());
+        let is_root = id == "root";
+        let chain = if is_root { Vec::new() } else { chain.collect() };
+        let mut material = Material::of(ca.certificate_pem(), chain);
+        material.pinned = is_root;
+        let variant = if is_root { "root" } else { "" };
         let ask = Ask {
-            realm: Some(scope.to_string()),
+            realm: self.registry.get(scope).map(|one| one.id.clone()),
+            variant: variant.to_string(),
             ..Ask::default()
         };
         let verdict =
@@ -420,7 +493,19 @@ impl PkiActs<'_> {
             ));
         }
         let before = self.before(scope, Some(id));
-        let done = self.authority.import_issuing(scope, id, &ca)?;
+        if id == "root" {
+            self.authority.import_root(&ca);
+            let told = self.after(before, "import-ca");
+            return Ok(format!(
+                "That CA is now this service's Root. **EVERY BRANCH MUST BE \
+                 REBUILT UNDER IT** — the Intermediates still hanging from \
+                 the old Root chain to nothing, and until they are rebuilt \
+                 every path check in this service fails. Press Rebuild on \
+                 each scope below.{told}"
+            ));
+        }
+        let mut done = self.authority.import_issuing(scope, id, &ca)?;
+        done.done += self.of_the_listeners(scope, id);
         let told = self.after(before, "import-ca");
         let label = use_case(id).map_or(id, |uc| uc.label);
         Ok(format!(

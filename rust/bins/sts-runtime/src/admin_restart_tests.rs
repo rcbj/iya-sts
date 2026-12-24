@@ -212,14 +212,10 @@ impl Kept {
 fn operator(kept: &Kept, scratch: &Scratch, kind: (&str, bool)) -> Json {
     let mut out = product(&scratch.0);
     out["mode"] = json!(kind.0);
-    // What a start writes is compared, and the lists come some time after it.
-    out["pki"]["publishCrlToDirectory"] = json!(false);
     // The Entity Collection crawl writes what it found, when it is due.
     out["oidfed"] = json!({ "collectionCrawlS": 0 });
-    // A run that makes a key as a start ends may be stored after it, over
-    // the files the next start has written by then.
-    let keys = sts_oidfed::federation_keys::ROTATE_JOB;
-    out["scheduler"] = json!({ "disabledJobs": [keys] });
+    // What a start writes is compared, and the lists come some time after it.
+    out["pki"]["publishCrlToDirectory"] = json!(false);
     if kind.1 {
         out["persistence"]["atomicUnits"] = json!(true);
     }

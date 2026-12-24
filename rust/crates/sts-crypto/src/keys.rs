@@ -553,6 +553,13 @@ pub fn spki_of_jwk(jwk: &Json) -> CryptoResult<Vec<u8>> {
     Ok(key.public_key_to_der()?)
 }
 
+/// The SubjectPublicKeyInfo of a `PUBLIC KEY` PEM, where it is a key
+/// something here verifies with.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn spki_of_public_pem(pem: &str) -> Option<Vec<u8>> {
+    crate::sigstore::spki_from_public_key_pem(pem)
+}
+
 /// `exportJwk(publicKeyOf(spki))`: a SubjectPublicKeyInfo as a public JWK.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn jwk_of_spki(spki: &[u8]) -> CryptoResult<Json> {

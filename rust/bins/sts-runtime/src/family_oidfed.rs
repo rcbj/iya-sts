@@ -184,6 +184,11 @@ impl Oidfed {
             "create" if !changed.restored => RealmEvent::Created { created_ms },
             "remove" => {
                 self.caches.drop_realm(&changed.id);
+                let its = format!(":{}", changed.id);
+                let mut said =
+                    self.said.lock().unwrap_or_else(PoisonError::into_inner);
+                said.retain(|one| !one.ends_with(&its));
+                drop(said);
                 RealmEvent::Removed { created_ms }
             }
             _ => return,

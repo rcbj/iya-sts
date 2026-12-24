@@ -505,7 +505,7 @@ impl Hears for Hearing {
             }
             Change::Credential(change) => Due::Credential(change),
             Change::Compromised(notice) => Due::Compromised(notice),
-            Change::ChangeRequired(notice) => Due::ChangeRequired(notice),
+            Change::Demanded(notice) => Due::ChangeRequired(notice),
             Change::Recovery(notice) => Due::Recovery(notice),
             Change::RecoveryInformation(notice) => {
                 Due::RecoveryInformation(notice)

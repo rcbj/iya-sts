@@ -29,7 +29,7 @@ pub(crate) enum Change {
     /// `credentialCompromised(notice)`.
     Compromised(Json),
     /// `credentialChangeRequired(notice)`.
-    ChangeRequired(Json),
+    Demanded(Json),
     /// `recoveryInformationChanged(notice)`.
     RecoveryInformation(Json),
     /// `recoveryActivated(notice)`.
@@ -177,11 +177,17 @@ struct Heard {
     mail: OnceLock<Arc<dyn Hears>>,
     /// Those that keep rows of their own.
     followers: RwLock<Vec<(Keeps, Arc<dyn Follower>)>>,
+    /// Who ends the tokens that carry a scope withdrawn.
+    withdrawn: OnceLock<Withdrawals>,
 }
 
 /// The one place every register and the directory say it.
 #[derive(Clone, Default)]
 pub struct Signals(Arc<Heard>);
+
+/// Who ends the tokens that carry a scope an application no longer has. It
+/// is told inside the writer's unit, as a [`Follower`] is.
+pub(crate) type Withdrawals = Box<dyn Fn(&Change) + Send + Sync>;
 
 impl Signals {
     /// Installs the listener, at start; the first one stays.
@@ -212,6 +218,14 @@ impl Signals {
         all.push((keeps, follower));
     }
 
+    /// Installs who is told of a scope withdrawn, at start.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn withdrawn_by(&self, told: Withdrawals) {
+        if self.0.withdrawn.set(told).is_err() {
+            tracing::warn!("the withdrawn scopes have their listener already");
+        }
+    }
+
     /// Whether the follower that keeps this is there.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn followed(&self, keeps: Keeps) -> bool {
@@ -240,6 +254,11 @@ impl Signals {
 
     // A hot path (every write of the directory), so it carries no span.
     pub(crate) fn say(&self, change: Change) {
+        if let (Change::ScopeRemoved { .. }, Some(told)) =
+            (&change, self.0.withdrawn.get())
+        {
+            told(&change);
+        }
         if let Some(mail) = self.0.mail.get() {
             match &change {
                 Change::Entries {
@@ -341,7 +360,7 @@ impl WriteObserver for Signals {
 /// not go through a register.
 impl sts_credentials::ports::AccountSignals for Signals {
     fn credential_change_required(&self, facts: &Json) {
-        self.say(Change::ChangeRequired(facts.clone()));
+        self.say(Change::Demanded(facts.clone()));
     }
     fn recovery_information_changed(&self, facts: &Json) {
         self.say(Change::RecoveryInformation(facts.clone()));
@@ -372,7 +391,7 @@ impl rp::AccountSignals for Signals {
         self.say(Change::Credential(change.clone()));
     }
     fn credential_change_required(&self, notice: &Json) {
-        self.say(Change::ChangeRequired(notice.clone()));
+        self.say(Change::Demanded(notice.clone()));
     }
     fn recovery_information_changed(&self, notice: &Json) {
         self.say(Change::RecoveryInformation(notice.clone()));
