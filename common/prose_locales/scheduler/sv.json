@@ -927,6 +927,14 @@
     "en": "e68a7ab4fba5e9f4",
     "text": "Tjänstens egen administratörskonsol och användarportal hämtar de Security Event Tokens som väntar på deras strömmar, i varje sfär, via RFC 8936-pollning från /ssf/poll — verifierade, registrerade, behandlade och kvitterade (#771)."
   },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "Mottagna signaler som ännu ska avgöras"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "Avgör på nytt varje Security Event Token som tjänsten har tagit emot, från sig själv eller från en federationspartner, och som signalresponspolicyn inte kunde besvara när det kom, och utför varje reaktion en gång."
+  },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",
     "text": "Underhåll av Shared Signals-strömmar"

@@ -927,6 +927,14 @@
     "en": "e68a7ab4fba5e9f4",
     "text": "此服務自己的管理主控台與使用者入口網站在每個領域中透過 RFC 8936 輪詢從 /ssf/poll 收取其串流上等待的安全事件權杖（Security Event Token）——經過驗證、記錄、處理並確認（#771）。"
   },
+  "sched.jobs.ssf.owed-signals.title": {
+    "en": "1f3701b1b22afa26",
+    "text": "尚待決定的已接收訊號"
+  },
+  "sched.jobs.ssf.owed-signals.describe": {
+    "en": "e0e22f0eadedc18e",
+    "text": "對本服務從自身或聯盟夥伴收到的每個 Security Event Token，若訊號回應原則在其到達時未能作出答覆，則重新作出決定，並且每項回應只執行一次。"
+  },
   "sched.jobs.ssf.stream-maintenance.title": {
     "en": "7b2875452b588faa",
     "text": "Shared Signals 串流維護"

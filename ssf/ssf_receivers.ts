@@ -111,7 +111,8 @@
 // happened to land on the worker drawing the page; an array merged `replace`
 // would lose an append whenever two workers received at once.
 //
-// One row per SET, keyed `<surface>|<jti>`, written once and never rewritten,
+// One row per SET, keyed `<surface>|<jti>`, written once — and once more by
+// the one job that answers a signal nobody could decide on (`answerOwed()`) —
 // is neither: the change log carries each row to every process and there is no
 // concurrent write to a row to lose. `persistence/CLAUDE.md`'s coordination is
 // doing the work, which is the rule that file states — a store is shared by
@@ -149,6 +150,9 @@ import subjects = require('./ssf_subjects');
 import events = require('./ssf_events');
 import streams = require('./ssf_streams');
 import transport = require('./ssf_http');
+// What nobody could decide on yet. A LIBRARY over the claims and the realms.
+import owedSignals = require('./owed_signals');
+import writeScope = require('../persistence/write_scope');
 // The error-code registry, a LEAF. accept() is handed the request and not the
 // response — the surfaces send their own — so a refusal is marked on
 // `req.res`, the response express attaches to every request, which is the
@@ -282,6 +286,11 @@ const inbox = realms.map({
 // sweep, so no timer is owed.
 // ---------------------------------------------------------------------------
 const announcements = realms.map({ persist: 'ssf_receivers.announcements' });
+
+// What a row says of an event nobody could decide on yet.
+const NOT_YET = 'not decided yet';
+// The one reaction a surface is asked about under the built-in policy.
+const SURFACE_REACTION = 'signal-end-sessions';
 
 // Records since this process last trimmed each realm's surface (#820).
 const recordedSinceTrim = new Map<string, number>();
@@ -1198,11 +1207,15 @@ class SsfReceivers {
                      String(record.iss || '');
     entry.typOk = !read.problem && SsfReceivers.isSetTyp(read.header);
     // WHAT THE SURFACE DOES WITH IT (#62), decided before the row is written
-    // so the row says it: rows are written once and never rewritten.
+    // so the row says it.
     if (figures) {
       step();
     }
-    entry.reactions = this.actOn(surface, entry);
+    const acted = this.actOn(surface, entry);
+    entry.reactions = acted.reactions;
+    const kept = !acted.pending || owedSignals.keep({ receiver: surface.id,
+      jti: entry.jti, claims: claims, pending: acted.pending,
+      why: acted.why });
     if (figures) {
       figures.actMs += step();
     }
@@ -1284,11 +1297,24 @@ class SsfReceivers {
       return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_key', description: entry.verificationNote } };
     }
+    if (!kept) {
+      log.debug("Leaving SsfReceivers.take(). Not kept.");
+      errorCodes.mark(res, 'STS-SSF-0174');
+      if (res) {
+        res.setHeader('Retry-After', String(Math.ceil(
+          SsfProperties.OWED_SIGNALS_EVERY_MS / 1000)));
+      }
+      return { status: HttpStatus.SERVICE_UNAVAILABLE, entry: entry,
+        retry: true, body: { err: 'invalid_request',
+          description: 'This Security Event Token cannot be decided on ' +
+            'now. Send it again shortly.' } };
+    }
     // 202 with an EMPTY body, which is what RFC 8935 section 2.3 says. A
     // document here would be something a transmitter could come to depend on
     // that no receiver has to send.
     log.debug("Leaving SsfReceivers.take(). Accepted.");
-    return { status: HttpStatus.ACCEPTED, entry: entry, body: null };
+    return { status: HttpStatus.ACCEPTED, entry: entry, body: null,
+             owed: !!acted.pending };
   }
 
   // ---------------------------------------------------------------------------
@@ -1401,6 +1427,7 @@ class SsfReceivers {
           pollFigures.waitMs += perfHooks.performance.now() - caughtFrom;
         }
       }
+      let owed = false;
       Object.keys(sets).forEach((jti) => {
         const takenFrom = perfHooks.performance.now();
         const taken = this.acceptPolled(surface.id, sets[jti]);
@@ -1418,6 +1445,10 @@ class SsfReceivers {
         out.received++;
         if (taken.status === HttpStatus.ACCEPTED) {
           ack.push(jti);
+          owed = owed || !!taken.owed;
+        } else if (taken.retry) {
+          // Neither acknowledged nor refused, so it is collected again.
+          out.refused++;
         } else {
           out.refused++;
           setErrs[jti] = { err: String((taken.body || {}).err ||
@@ -1426,6 +1457,22 @@ class SsfReceivers {
                              .description || '') };
         }
       });
+      if (owed) {
+        // WHAT IS OWED IS WRITTEN DOWN BEFORE IT IS ACKNOWLEDGED, for the
+        // transmitter forgets an event once it is.
+        try {
+          await writeScope.outside('ssf.owed-signals', async function () {
+            log.debug("SsfReceivers.pollSurface(): what is owed is kept.");
+          });
+        } catch (e) {
+          log.debug("Caught in SsfReceivers.pollSurface(): " +
+                    ((e && e.message) || e));
+          out.why = 'what it owes could not be written down (' +
+            ((e && e.message) || e) + ')';
+          out.errorCode = 'STS-SSF-0173';
+          break;
+        }
+      }
       if (last || (!answer.json.moreAvailable && !ack.length &&
                    !Object.keys(setErrs).length)) {
         break;
@@ -1525,7 +1572,13 @@ class SsfReceivers {
             continue;
           }
           total.streams++;
-          const one = await this.pollSurface(surface, record, waiting);
+          // Nothing more is collected than can be kept: what is not stays
+          // queued at the transmitter.
+          const one = owedSignals.full(surface.id)
+            ? { requests: 0, received: 0, acknowledged: 0, refused: 0,
+                why: 'as many signals as are kept are waiting to be decided ' +
+                     'on', errorCode: 'STS-SSF-0174' }
+            : await this.pollSurface(surface, record, waiting);
           total.requests += one.requests;
           total.received += one.received;
           total.acknowledged += one.acknowledged;
@@ -1639,42 +1692,42 @@ class SsfReceivers {
   // identifier that does not resolve to the person holding a session ends
   // nothing. Development observes (`mode.observesSignalsOnly()`).
   //
-  // Answers what was done, per event type, for the row. Never throws.
+  // **WHAT IT COULD NOT DECIDE IS KEPT** (`owed_signals.ts`) and asked again
+  // by `answerOwed()`, which hands the reactions it was given and claimed
+  // back in as `given`, event type URI → reactions.
+  //
+  // Answers what was done, per event type, for the row, and what is still
+  // undecided. Never throws.
   // ---------------------------------------------------------------------------
-  private actOn(surface: Loose, entry: Loose): Loose[] {
-    const { log, mode, realms, audit, events } = this.deps;
+  private actOn(surface: Loose, entry: Loose, given?: Loose): Loose {
+    const { log, mode, realms, audit } = this.deps;
     log.debug("Entering SsfReceivers.actOn(). " + surface.id);
     if (entry.problem || !entry.typOk || !entry.issuerOk ||
         !entry.audienceOk || !entry.verified) {
       log.debug("Leaving SsfReceivers.actOn(). " + (entry.verified
         ? 'It failed a check.' : 'Unverified: nothing acts on it.'));
-      return [];
+      return { reactions: [], pending: null, why: '' };
+    }
+    if (!given && owedSignals.has(surface.id, entry.jti)) {
+      log.debug("Leaving SsfReceivers.actOn(). It waits already.");
+      return { reactions: [{ event: '', reaction: '', skipped: NOT_YET }],
+               pending: null, why: '' };
     }
     const payloads = (entry.claims && entry.claims.events) || {};
     const observe = mode.observesSignalsOnly();
     const out: Loose[] = [];
+    const pending: Loose = {};
+    let why = '';
     const self = this;
     Object.keys(payloads).forEach(function (uri: string): void {
-      const family = uri.indexOf(events.CAEP_PREFIX) === 0 ? 'caep'
-        : (uri.indexOf(events.RISC_PREFIX) === 0 ? 'risc'
-          : (uri.indexOf(events.SSF_PREFIX) === 0 ? 'ssf' : ''));
-      const prefix = family === 'caep' ? events.CAEP_PREFIX
-        : (family === 'risc' ? events.RISC_PREFIX
-          : (family === 'ssf' ? events.SSF_PREFIX : ''));
-      const short = prefix ? uri.slice(prefix.length) : uri;
-      const body = payloads[uri] || {};
-      let decided: Loose = { reactions: [] };
-      try {
-        decided = require('../xacml/xacml_signal_pep').decide({
-          event: short, family: family, surface: surface.id,
-          level: String(body.current_level || '') });
-      } catch (e) {
-        log.debug("Caught in SsfReceivers.actOn(): " +
-                  ((e && e.message) || e));
-        // No XACML family in this process: nothing is decided, so nothing
-        // is done.
-        decided = { reactions: [] };
+      if (given && !given[uri]) {
+        return;
       }
+      const { family, short } = self.eventOf(uri);
+      const body = payloads[uri] || {};
+      const decided: Loose = given ? { reactions: given[uri],
+                                       undecided: [] }
+        : self.decideOn(surface, family, short, body, false);
       // WHAT THE EVENT IS ABOUT DECIDES WHICH OF THE SURFACE'S SESSIONS IT
       // CAN END (2026-09-23). The policy says which event types are acted on;
       // two of the defaults need narrowing by what the event itself says,
@@ -1818,6 +1871,12 @@ class SsfReceivers {
       } else if (ownRiscAct()) {
         skip = 'the person\'s own report';
       }
+      // An event about a stream names nobody, so nothing can be owed to it.
+      if (!skip && family !== 'ssf' && decided.undecided.length) {
+        pending[uri] = decided.undecided;
+        why = why || decided.why;
+        out.push({ event: short, reaction: '', skipped: NOT_YET });
+      }
       (decided.reactions || []).forEach(function (reaction: string): void {
         if (skip) {
           out.push({ event: short, reaction: reaction, skipped: skip });
@@ -1876,7 +1935,9 @@ class SsfReceivers {
     const revokedTokens = out.reduce(function (n: number, r: Loose): number {
       return n + (Number(r.revoked) || 0);
     }, 0);
-    if (out.length) {
+    if (out.some(function (r: Loose): boolean {
+      return r.skipped !== NOT_YET;
+    })) {
       audit.audit({ action: 'ssf.event.act', category: 'signals',
         protocol: 'SSF', channel: 'internal', target: entry.jti,
         errorCode: out.some(function (r: Loose): boolean {
@@ -1892,7 +1953,111 @@ class SsfReceivers {
     log.debug("Leaving SsfReceivers.actOn(). " + out.length +
               " reaction(s), " + ended + " ended, " + revokedTokens +
               " token(s) revoked.");
-    return out;
+    return { reactions: out,
+             pending: Object.keys(pending).length ? pending : null,
+             why: why };
+  }
+
+  // What the policy permits for one event at one surface. A process that
+  // cannot ask it at all has decided nothing.
+  private decideOn(surface: Loose, family: string, event: string,
+                   body: Loose, quiet: boolean): Loose {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering SsfReceivers.decideOn(). " + event);
+    try {
+      const decided = require('../xacml/xacml_signal_pep').decide({
+        event: event, family: family, surface: surface.id,
+        level: String(body.current_level || '') }, quiet);
+      log.debug("Leaving SsfReceivers.decideOn().");
+      return decided;
+    } catch (e) {
+      const why = 'the policy could not be asked: ' + ((e && e.message) || e);
+      log.warn(errorCodes.tag('STS-SSF-0110') + 'ssf: no reaction to a ' +
+               event + ' received by the ' + surface.id + ' could be ' +
+               'decided: ' + why + '.');
+      log.debug("Leaving SsfReceivers.decideOn(). It could not be asked.");
+      return { reactions: [], why: why, undecided: [SURFACE_REACTION] };
+    }
+  }
+
+  // An event type URI as its family and its short name.
+  private eventOf(uri: string): Loose {
+    const { log, events } = this.deps;
+    log.debug("Entering SsfReceivers.eventOf(). " + uri);
+    const found = [['caep', events.CAEP_PREFIX], ['risc', events.RISC_PREFIX],
+                   ['ssf', events.SSF_PREFIX]].filter(function (one) {
+      return uri.indexOf(one[1]) === 0;
+    })[0];
+    log.debug("Leaving SsfReceivers.eventOf().");
+    return found ? { family: found[0], short: uri.slice(found[1].length) }
+                 : { family: '', short: uri };
+  }
+
+  /**
+   * Decides again on the signals one surface received in the ambient realm
+   * that nobody could decide on, and takes what is permitted, each reaction
+   * once. What began after the event is left alone, as on arrival.
+   *
+   * @param surfaceId - the surface's id
+   * @returns a promise of `{ answered, owed }`
+   */
+  answerOwed(surfaceId: string): Promise<Loose> {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.answerOwed(). " + surfaceId);
+    const surface = this.surfaceOf(surfaceId);
+    log.debug("Leaving SsfReceivers.answerOwed().");
+    return owedSignals.answer(surfaceId, async (row: Loose,
+                                                asked: Map<string, Loose>) => {
+      if (!surface) {
+        return { pending: null };
+      }
+      const given: Loose = {};
+      const pending: Loose = {};
+      let why = '';
+      for (const uri of Object.keys(row.pending)) {
+        const wanted: string[] = row.pending[uri];
+        const event = this.eventOf(uri);
+        const body = row.claims.events[uri] || {};
+        const question = uri + '|' + String(body.current_level || '');
+        const decided = asked.get(question) ||
+          this.decideOn(surface, event.family, event.short, body, true);
+        asked.set(question, decided);
+        const still = wanted.filter(function (one) {
+          return decided.undecided.indexOf(one) >= 0;
+        });
+        why = why || (still.length ? decided.why : '');
+        given[uri] = [];
+        for (const reaction of wanted) {
+          if (decided.reactions.indexOf(reaction) < 0) {
+            continue;
+          }
+          const claimed = await owedSignals.claim(row, uri, reaction);
+          if (claimed.mine) {
+            given[uri].push(reaction);
+          } else if (claimed.why) {
+            still.push(reaction);
+            why = why || claimed.why;
+          }
+        }
+        if (still.length) {
+          pending[uri] = still;
+        }
+      }
+      const acted = this.actOn(surface, { jti: row.jti, claims: row.claims,
+        verified: true, typOk: true, issuerOk: true, audienceOk: true },
+      given);
+      const left = Object.keys(pending).length > 0;
+      // The page's row says what came of it, while it is still kept.
+      const key = surface.id + '|' + row.jti;
+      const held = inbox.get(key);
+      if (held && (acted.reactions.length || !left)) {
+        inbox.set(key, Object.assign({}, held, { reactions:
+          (held.reactions || []).filter(function (r: Loose): boolean {
+            return left || r.skipped !== NOT_YET;
+          }).concat(acted.reactions) }));
+      }
+      return { pending: left ? pending : null, why: why };
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -2841,6 +3006,7 @@ export = {
   acceptPolled: slot.forward('acceptPolled'),
   authorizesPoll: slot.forward('authorizesPoll'),
   pollAll: slot.forward('pollAll'),
+  answerOwed: slot.forward('answerOwed'),
   lastPollFigures: slot.forward('lastPollFigures'),
   reportPollFigures: slot.forward('reportPollFigures'),
   listFor: slot.forward('listFor'),
