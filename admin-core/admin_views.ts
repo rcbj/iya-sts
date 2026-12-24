@@ -14281,8 +14281,9 @@ class AdminViews {
             const out: Record<string, any> = {};
             federation.SCHEMA.attributes.forEach(function (field) {
               if (field.sensitive) {
-                out[field.name] = record[field.name] ? '(set — not returned)' :
-                                  '';
+                // A list with nothing in it is not set.
+                out[field.name] = [].concat(record[field.name] || []).length
+                  ? '(set — not returned)' : '';
                 return;
               }
               out[field.name] = record[field.name];

@@ -16431,6 +16431,11 @@ const CODES = [
       'the field once fedJwks or fedJwksUri is set; this is the sign-in ' +
       'that began before it was cleared.',
     spec: 'HTTP 401 page' },
+  { code: 'STS-FED-0275',
+    summary: 'An address a relationship would send a person\'s browser to ' +
+      '(fedSsoUrl, fedSloUrl, or one a partner\'s document names) is not ' +
+      'an absolute http or https URL. It is not written, and not followed.',
+    spec: 'refused; HTTP 502 at a sign-in' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
