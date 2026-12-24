@@ -309,7 +309,7 @@ async function main() {
     w.auditor = await person('auditor', 'read');
     w.aliceDn = await kit.personDn(BASE, w.alice.username);
     await kit.admin(BASE, '/applications/create', { identifier: AUDIENCE,
-      kind: 'resource-server', name: 'Payments', protocols: ['oauth2'],
+      kind: 'oauth2-resource-server', name: 'Payments', protocols: ['oauth2'],
       fields: { oauthAudience: [AUDIENCE] } });
     await kit.admin(BASE, '/applications/create', { identifier: CLIENT,
       kind: 'oauth2-client', name: CLIENT, protocols: ['oauth2'],

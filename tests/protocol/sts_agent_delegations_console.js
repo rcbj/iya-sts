@@ -362,7 +362,7 @@ async function main() {
     const bob = mine.people.bob.username;
     const at = mine.base;
     await kit.admin(at, '/applications/create', { identifier: AUDIENCE,
-      kind: 'resource-server', name: 'Ledger', protocols: ['oauth2'],
+      kind: 'oauth2-resource-server', name: 'Ledger', protocols: ['oauth2'],
       fields: { oauthAudience: [AUDIENCE] } });
     const clerk = await agent(at, alice, 'Ledger clerk');
     const helper = await agent(at, alice, 'Ledger helper');
