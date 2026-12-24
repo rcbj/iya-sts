@@ -458,7 +458,7 @@ impl Verifications {
                     .entries
                     .values()
                     .filter(|entry| entry.first(&ida).is_some())
-                    .filter_map(|entry| subject_of(entry))
+                    .filter_map(subject_of)
                     .collect::<Vec<String>>()
             })
         };
