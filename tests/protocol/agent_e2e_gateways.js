@@ -992,7 +992,7 @@ const bifrost = {
   },
   setUp: async function (w) {
     log.debug('Entering setUp().');
-    const state = w.product = { password: secret(),
+    const state = w.product = { password: secret(), checked: [],
                                 key: 'sk-bf-' + secret().slice(4) };
     w.secrets['the gateway\'s key for the agent'] = state.key;
     w.secrets['the gateway administrator\'s password'] = state.password;
@@ -1024,7 +1024,9 @@ const bifrost = {
     log.debug('Entering connect(). ' + who);
     const state = w.product;
     const back = gateways.gatewayUrl(BF);
-    for (const name of names) {
+    for (const name of names.filter(function (one) {
+      return state.checked.indexOf(one) < 0;
+    })) {
       const begun = await state.managed('POST', '/api/mcp/client/' + name +
         '/initiate-verification', {});
       await w.people[who].visit(begun.authorize_url, back);
@@ -1034,6 +1036,7 @@ const bifrost = {
             'authorized';
         });
       await state.managed('POST', begun.complete_url, {});
+      state.checked.push(name);
     }
     const mcp = gateways.mcp(gateways.gatewayUrl(BF) + '/mcp',
                              { 'x-bf-vk': state.key });

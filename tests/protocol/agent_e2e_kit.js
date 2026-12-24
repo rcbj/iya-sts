@@ -291,8 +291,10 @@ function stage(scenario, w, report) {
     log.debug('Entering otherAgrees(). ' + claims.format);
     const kerberos = claims.format === 'kerberos';
     if (facts.person) {
-      assert.strictEqual(claims.sub, w.people[facts.person].username +
-        (kerberos ? '@' + w.kerberosRealm : ''), told);
+      // MIT Kerberos writes an "@" that is part of a name with a backslash.
+      const username = w.people[facts.person].username;
+      assert.strictEqual(claims.sub, kerberos ? username.replace(/@/g,
+        '\\@') + '@' + w.kerberosRealm : username, told);
     }
     if (facts.agents) {
       assert.deepStrictEqual(chainOf(claims), kerberos ? []
