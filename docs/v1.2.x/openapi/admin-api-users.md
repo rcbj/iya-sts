@@ -1765,8 +1765,11 @@ Scope: `admin:read`.
 | `(shape 2).uma.held[].createdAt` | number |  |  |
 | `(shape 2).uma.held[].exp` | number |  |  |
 | `(shape 2).uma.held[].jti` | string |  |  |
-| `(shape 2).uma.held[].permissions` | list, or string |  |  |
-| `(shape 2).uma.held[].permissions[]` | string |  |  |
+| `(shape 2).uma.held[].permissions` | list |  |  |
+| `(shape 2).uma.held[].permissions[].name` | string |  |  |
+| `(shape 2).uma.held[].permissions[].resource` | string |  |  |
+| `(shape 2).uma.held[].permissions[].scopes` | list |  |  |
+| `(shape 2).uma.held[].permissions[].scopes[]` | string |  |  |
 | `(shape 2).uma.held[].requestingParty` | string |  |  |
 | `(shape 2).uma.held[].resourceServer` | string |  |  |
 | `(shape 2).uma.held[].upgradedFrom` | string |  |  |
@@ -1777,8 +1780,11 @@ Scope: `admin:read`.
 | `(shape 2).uma.pending[].id` | string |  |  |
 | `(shape 2).uma.pending[].owner` | string |  |  |
 | `(shape 2).uma.pending[].ownerKind` | string |  |  |
-| `(shape 2).uma.pending[].permissions` | list, or string |  |  |
-| `(shape 2).uma.pending[].permissions[]` | string |  |  |
+| `(shape 2).uma.pending[].permissions` | list |  |  |
+| `(shape 2).uma.pending[].permissions[].name` | string |  |  |
+| `(shape 2).uma.pending[].permissions[].resource` | string |  |  |
+| `(shape 2).uma.pending[].permissions[].scopes` | list |  |  |
+| `(shape 2).uma.pending[].permissions[].scopes[]` | string |  |  |
 | `(shape 2).uma.pending[].requester` | string |  |  |
 | `(shape 2).uma.pending[].resourceServer` | string |  |  |
 | `(shape 2).uma.pending[].state` | string |  |  |
