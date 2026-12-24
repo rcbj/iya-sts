@@ -623,6 +623,9 @@ class Ciba {
       this.queue(record, { auth_req_id: record.authReqId,
         error: 'expired_token',
         error_description: 'The person did not answer in time.' });
+    } else if (record.mode === 'ping' && record.agentApproval) {
+      // An agent that waits for an approval is told that nobody gave one.
+      this.queue(record, { auth_req_id: record.authReqId });
     }
     this.forgetId(record);
     log.debug("Leaving Ciba.expire().");

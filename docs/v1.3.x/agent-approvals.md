@@ -267,7 +267,8 @@ session. The client is the agent's own.
   ID Token: a backup approver may have answered, so the answer proves nothing
   about how the person signed in.
 - A denial is `access_denied`, and a request nobody answered in time is
-  `expired_token`.
+  `expired_token`. A client that registered for ping is notified of those too,
+  and one that registered for push is sent the error.
 - An operation that needs nobody's approval is refused here: ask for its token
   directly.
 

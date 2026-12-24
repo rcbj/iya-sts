@@ -1502,7 +1502,7 @@ Scope: `admin:write`.
 
 **Agent hosts and their counters (#3028)**
 
-Every host's counters. `host` is one host, by the id this service assigned, and that answer is the host rather than the counters. Empty is the list. An unknown id is refused. Session lists are not in either answer.
+One page of the hosts and their counters. `q` finds a host by the beginnings of words of its display name or its client id, or by its whole id. `host` is one host, by the id this service assigned: that answer is the host, a page of its live sessions and a page of the agents that run on it. An unknown id is refused.
 
 **Mirrors** `GET /admin/agent-hosts` on the admin console.
 
@@ -1513,6 +1513,11 @@ Scope: `admin:read`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `host` | query | string |  | One host, by the id this service assigned. Empty is the list of counters. |
+| `q` | query | string |  | Beginnings of words of the display name or the client id, all of which have to match, or a whole host id. |
+| `page` | query | integer |  | Which page of the list to return. A page past the end returns the last one. |
+| `sessionsPage` | query | integer |  | With host: which page of its live sessions. A page past the end returns the last one. |
+| `agentsPage` | query | integer |  | With host: which page of the agents that run on it. A page past the end returns the last one. |
+| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
@@ -1520,6 +1525,21 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `agents` | list, or null |  |  |
+| `agents[].displayName` | string | yes |  |
+| `agents[].id` | string | yes |  |
+| `agents[].lifecycle` | string | yes | The lifecycle a reader sees, so an agent past its expiry is expired. |
+| `agentsPaging` | object, or null |  |  |
+| `agentsPaging.firstRow` | integer | yes |  |
+| `agentsPaging.lastRow` | integer | yes |  |
+| `agentsPaging.noun` | string | yes |  |
+| `agentsPaging.page` | integer | yes |  |
+| `agentsPaging.pages` | integer | yes |  |
+| `agentsPaging.param` | string | yes |  |
+| `agentsPaging.perPage` | integer | yes |  |
+| `agentsPaging.total` | integer | yes |  |
+| `filter` | object |  |  |
+| `filter.q` | string | yes |  |
 | `host` | object |  |  |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
@@ -1545,6 +1565,29 @@ Scope: `admin:read`.
 | `hosts[].realm` | string | yes |  |
 | `hosts[].unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
+| `paging` | object |  |  |
+| `paging.firstRow` | integer | yes |  |
+| `paging.lastRow` | integer | yes |  |
+| `paging.noun` | string | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.param` | string | yes |  |
+| `paging.perPage` | integer | yes |  |
+| `paging.total` | integer | yes |  |
+| `sessions` | list |  | With `host`: a page of its live sessions, newest first. |
+| `sessions[].how` | string | yes | How the host authenticated: its client authentication method, `device`, `gnap` or `wstrust`. |
+| `sessions[].id` | string | yes | What `POST /admin-api/agent-hosts/end-session` takes as `sessionId`. It is a digest: it opens nothing and is no credential. |
+| `sessions[].openedAt` | string | yes |  |
+| `sessions[].usedAt` | string | yes | When the host was last issued a token in it. |
+| `sessionsPaging` | object |  |  |
+| `sessionsPaging.firstRow` | integer | yes |  |
+| `sessionsPaging.lastRow` | integer | yes |  |
+| `sessionsPaging.noun` | string | yes |  |
+| `sessionsPaging.page` | integer | yes |  |
+| `sessionsPaging.pages` | integer | yes |  |
+| `sessionsPaging.param` | string | yes |  |
+| `sessionsPaging.perPage` | integer | yes |  |
+| `sessionsPaging.total` | integer | yes |  |
 
 **400**: The host id was refused.
 
@@ -1570,7 +1613,7 @@ Scope: `admin:read`.
 
 Creates one agent host. The id is assigned here. The body does not choose it, and a session id on the body does not open a session. The realm is the caller's. `owners` omitted is refused and nothing is created, and each owner and operator has to be a person or a group in this realm's directory. A presented token without admin:write is refused before the body is read. A field of the body is not what makes the caller an administrator.
 
-**Mirrors** `POST /admin/agent-hosts/create` on the admin console.
+**Mirrors** `POST /admin/agent-hosts` and `POST /admin/agent-hosts/new` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1600,7 +1643,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `host` | object |  |  |
+| `host` | object | yes |  |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
@@ -1615,15 +1658,6 @@ Scope: `admin:write`.
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
 | `host.unique` | integer | yes |  |
-| `hosts` | list |  |  |
-| `hosts[].clientId` | string | yes |  |
-| `hosts[].displayName` | string | yes |  |
-| `hosts[].ended` | integer | yes |  |
-| `hosts[].id` | string | yes |  |
-| `hosts[].live` | integer | yes |  |
-| `hosts[].oldestEnded` | string | yes |  |
-| `hosts[].realm` | string | yes |  |
-| `hosts[].unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
 
 **400**: The operation was refused; `errors` says why and nothing was created.
@@ -1655,7 +1689,7 @@ Scope: `admin:write`.
 
 Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.
 
-**Mirrors** `POST /admin/agent-hosts/delete` on the admin console.
+**Mirrors** `POST /admin/agent-hosts` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1717,7 +1751,7 @@ Scope: `admin:write`.
 
 Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. The refresh token and the access tokens the session rests on are revoked. This does not open a session and does not delete the host.
 
-**Mirrors** `POST /admin/agent-hosts/end-session` on the admin console.
+**Mirrors** `POST /admin/agent-hosts` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1789,6 +1823,38 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
+## GET /admin-api/agent-hosts/new
+
+`getNewAgentHostForm`
+
+**What an agent host may be created with, and which of it is required**
+
+The create's fields in `createFields`, each with `required` — `displayName` and `owners` are the two the create refuses without (STS-AGENT-0245, STS-AGENT-0249); the rest are optional. **It creates nothing**: the create is `POST /admin-api/agent-hosts/create`.
+
+**Mirrors** `GET /admin/agent-hosts/new` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The fields, and which are required.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `createFields` | list | yes |  |
+| `createFields[]` | object |  | One field of a directory object's create (#1132): the name the create takes it under and whether the create refuses without it. A field is required exactly when the create refuses an empty or absent value; every other field is optional. |
+| `createFields[].name` | string | yes |  |
+| `createFields[].required` | boolean | yes |  |
+| `createFields[].requiredWhen` | object |  | A field required for some choices only: the create refuses without it when `field` holds one of `values` — `*` meaning any value at all, so two fields that go together each name the other — and is otherwise indifferent. `required` is false for such a field. |
+| `createFields[].requiredWhen.field` | string | yes |  |
+| `createFields[].requiredWhen.values` | list | yes |  |
+| `createFields[].requiredWhen.values[]` | string |  |  |
+
 ## POST /admin-api/agent-hosts/update
 
 `updateAgentHost`
@@ -1797,7 +1863,7 @@ Scope: `admin:write`.
 
 Changes the host named by `host`, or by `id` when `host` is absent. The caller is an administrator. An owner or an operator who is not one changes the host in the user portal. The last owner cannot be removed. Counters on the body are not applied. An unknown host is refused.
 
-**Mirrors** `POST /admin/agent-hosts/update` on the admin console.
+**Mirrors** `POST /admin/agent-hosts` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1829,7 +1895,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `host` | object |  |  |
+| `host` | object | yes |  |
 | `host.clientId` | string | yes |  |
 | `host.displayName` | string | yes |  |
 | `host.id` | string | yes |  |
@@ -1844,15 +1910,6 @@ Scope: `admin:write`.
 | `host.spiffeIds` | list | yes |  |
 | `host.spiffeIds[]` | string |  |  |
 | `host.unique` | integer | yes |  |
-| `hosts` | list |  |  |
-| `hosts[].clientId` | string | yes |  |
-| `hosts[].displayName` | string | yes |  |
-| `hosts[].ended` | integer | yes |  |
-| `hosts[].id` | string | yes |  |
-| `hosts[].live` | integer | yes |  |
-| `hosts[].oldestEnded` | string | yes |  |
-| `hosts[].realm` | string | yes |  |
-| `hosts[].unique` | integer | yes |  |
 | `ok` | boolean | yes |  |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
@@ -3598,6 +3655,13 @@ Scope: `admin:read`.
 | `filter.owner` | string | yes |  |
 | `filter.q` | string | yes |  |
 | `found` | boolean |  |  |
+| `hosts` | list, or null |  |  |
+| `hosts[].credential` | string | yes | The credential's id. |
+| `hosts[].hosts` | list | yes | The hosts registered for it. Empty when none is: the agent is then issued nothing through it. |
+| `hosts[].hosts[].displayName` | string | yes |  |
+| `hosts[].hosts[].id` | string | yes |  |
+| `hosts[].kind` | string | yes | `oauth-client` or `workload`. |
+| `hosts[].ref` | string | yes | The client id, or the platform's issuer. |
 | `liveDelegations` | list, or null |  |  |
 | `liveDelegations[].audiences` | list | yes |  |
 | `liveDelegations[].audiences[]` | string |  |  |

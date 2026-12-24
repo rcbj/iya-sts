@@ -66,6 +66,7 @@ Scope: `admin:read`.
 | `(shape 1)` | object |  | Every group the embedded directory holds. |
 | `(shape 1).adminGroups` | object |  |  |
 | `(shape 1).adminGroups.read` | string, or null |  |  |
+| `(shape 1).adminGroups.security` | string, or null |  |  |
 | `(shape 1).adminGroups.write` | string, or null |  |  |
 | `(shape 1).baseDn` | string |  |  |
 | `(shape 1).canWrite` | boolean |  |  |
@@ -195,6 +196,7 @@ Scope: `admin:read`.
 | `(shape 2)` | object |  | One group, with the same directory facts the list carries around it. |
 | `(shape 2).adminGroups` | object |  |  |
 | `(shape 2).adminGroups.read` | string, or null |  |  |
+| `(shape 2).adminGroups.security` | string, or null |  |  |
 | `(shape 2).adminGroups.write` | string, or null |  |  |
 | `(shape 2).baseDn` | string |  |  |
 | `(shape 2).canWrite` | boolean |  |  |
@@ -291,6 +293,7 @@ Scope: `admin:read`.
 | `(shape 4)` | object |  |  |
 | `(shape 4).adminGroups` | object |  |  |
 | `(shape 4).adminGroups.read` | string, or null |  |  |
+| `(shape 4).adminGroups.security` | string, or null |  |  |
 | `(shape 4).adminGroups.write` | string, or null |  |  |
 | `(shape 4).baseDn` | string |  |  |
 | `(shape 4).entryCount` | number |  |  |

@@ -3714,6 +3714,7 @@ Scope: `admin:read`.
 | `scopes` | list |  |  |
 | `scopes[]` | string |  |  |
 | `security` | boolean |  |  |
+| `securityGroup` | string, or null |  |  |
 | `tokenRequired` | boolean |  | Whether this API requires an access token, in force. |
 | `write` | boolean |  |  |
 | `writeGroup` | string, or null |  |  |

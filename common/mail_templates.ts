@@ -115,6 +115,9 @@ interface TemplateSpec {
   // The message says enough without its link, and is sent where no address
   // is configured to build one on.
   linkOptional?: boolean;
+  // Somebody waits for this person's answer, so notices do not use up its
+  // ceiling: `mail.ratePerCategory` counts it by itself (#3322).
+  asks?: boolean;
   subject: string;
   text: string;
   html: string;
@@ -408,7 +411,7 @@ const BUILT_IN: TemplateSpec[] = [
   // it there. The link is the portal page, never anything the client named;
   // the client is its REGISTERED identifier, never a name it declared.
   // -------------------------------------------------------------------------
-  { id: 'access-request', category: 'notification',
+  { id: 'access-request', category: 'notification', asks: true,
     title: 'An application asks for access to your resources',
     values: ['username', 'client', 'rights', 'expiresMinutes'],
     links: ['link'],
@@ -766,8 +769,9 @@ const BUILT_IN: TemplateSpec[] = [
           'your account.</p>' },
   // Something an agent wants to do waits for this person (#3028). It says
   // which agents ask and, as the agent's own words, for which operation on
-  // what. The details are shown to somebody who signed in. The link is the page and signs nobody in.
-  { id: 'agent-approval-waiting', category: 'security',
+  // what. The details are shown to somebody who signed in. The link is the
+  // page and signs nobody in.
+  { id: 'agent-approval-waiting', category: 'security', asks: true,
     title: 'An agent\'s request waits for approval',
     values: ['user', 'agents', 'asks'],
     links: ['link'], linkOptional: true,
@@ -776,8 +780,9 @@ const BUILT_IN: TemplateSpec[] = [
           'approval, and you are one of the people who can answer. Sign ' +
           'in to the user portal and open Agent approvals to see the ' +
           'operation, the resource and the details, and approve or deny ' +
-          'it.\n\nWhat it wants to do, in its own words: {{asks}}\n\nIt came through these agents, in this order: ' +
-          '{{agents}}\n\nNothing happens unless somebody approves it.\n\n{{link}}\n',
+          'it.\n\nWhat it wants to do, in its own words: {{asks}}\n\n' +
+          'It came through these agents, in this order: {{agents}}\n\n' +
+          'Nothing happens unless somebody approves it.\n\n{{link}}\n',
     html: '<p>Hello <strong>{{user}}</strong>,</p><p>An agent wants to do ' +
           'something that needs approval, and you are one of the people ' +
           'who can answer. Sign in to the user portal and open Agent ' +
