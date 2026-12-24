@@ -79,6 +79,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import realms = require('../common/realms');
 import config = require('../common/config');
+import gnapSubject = require('./gnap_subject');
 
 // The parts of a `realms.map()` store this module uses.
 interface ApproverStore {
@@ -405,12 +406,12 @@ class GnapSignals {
     }
     if (one.email) {
       log.debug("Leaving GnapSignals.usernameOf().");
-      return String(one.email).split('@')[0];
+      return gnapSubject.GnapSubject.nameInAddress(one.email) || null;
     }
     if (one.format === 'account' && one.uri) {
-      const match = String(one.uri).match(/^acct:([^@]+)@/);
       log.debug("Leaving GnapSignals.usernameOf().");
-      return match ? match[1] : null;
+      return gnapSubject.GnapSubject.nameInAddress(
+        String(one.uri).replace(/^acct:/, '')) || null;
     }
     log.debug("Leaving GnapSignals.usernameOf().");
     return null;

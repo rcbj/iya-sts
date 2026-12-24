@@ -398,10 +398,11 @@ function hasSubjectResolver() {
  *
  * An object without both `subjectFor()` and `nameFor()` is ignored
  * (STS-CORE-0090). `namesFor(subs)`, many subjects at once, is optional,
- * and so is `subjectsForAsync(names)` (#881).
+ * and so are `subjectsForAsync(names)` (#881) and, since #3215,
+ * `keyFor(name, opts)` and `signInFor(typed)`.
  *
  * @param resolver - `{ subjectFor(name), nameFor(sub), namesFor?(subs),
- *   subjectsForAsync?(names) }`
+ *   subjectsForAsync?(names), keyFor?(name, opts), signInFor?(typed) }`
  */
 function setSubjectResolver(resolver) {
   log.debug("Entering setSubjectResolver().");
@@ -449,6 +450,114 @@ function subjectForName(name) {
               'the person was given no subject: ' + ((e && e.message) || e));
     log.debug("Leaving subjectForName(). The resolver threw.");
     return '';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// WHICH PERSON A NAME IS (#3215). THREE QUESTIONS, THREE FUNCTIONS, and a
+// caller picks the one it is asking:
+//
+//   personKeyOf(name)      A name this service already holds: a session's, a
+//                          token's, a row's, an administrator's. The person
+//                          whose entry answers to the WHOLE name. A name that
+//                          fits nobody is that name, and never a shorter one.
+//   principalNameOf(text)  A Kerberos principal a ticket or a request named,
+//                          which always carries a realm. This realm's own
+//                          realm comes off; another realm's stays on.
+//   signInNameOf(typed)    What somebody typed to be signed in as it, asked
+//                          ONCE at that door before anything is checked.
+//
+// `admin_stats.js`'s `identityOf()` is none of them: it splits a name for a
+// page and for counting. `tests/person_name_resolution.js` holds that no
+// module that decides asks it.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the name of a Kerberos principal of the ambient realm's own
+ * Kerberos realm; any other text is returned as it is. Realm names are
+ * compared exactly (RFC 4120 section 6.1). Asks no directory.
+ *
+ * @param principal - the principal, `name@REALM`
+ * @returns the name without this realm's own Kerberos realm
+ */
+function principalNameOf(principal) {
+  // A hot path (every row of a users page): no Entering/Leaving pair.
+  const text = String(principal == null ? '' : principal).trim();
+  const at = text.lastIndexOf('@');
+  if (at <= 0 || config.value('krb5.enabled') === false ||
+      text.slice(at + 1) !== String(config.value('krb5.realm') || '')) {
+    return text;
+  }
+  return text.slice(0, at);
+}
+
+/**
+ * Returns the key of the person a name is: the name their entry is filed
+ * under where one answers to the whole name, and otherwise the name itself.
+ * Never throws: a directory that cannot answer leaves the whole name.
+ *
+ * @param name - a username, or a subject this service issued
+ * @param opts - `principal: true` where the caller also takes a Kerberos
+ *   principal of this realm, read as one only when nobody holds the whole
+ *   name
+ * @returns the key, or '' for no name
+ */
+function personKeyOf(name, opts) {
+  log.debug("Entering personKeyOf().");
+  let text = String(name == null ? '' : name).trim();
+  if (text.indexOf(LEGACY_SUBJECT_PREFIX) === 0) {
+    text = text.slice(LEGACY_SUBJECT_PREFIX.length);
+  }
+  if (/^urn:uuid:/i.test(text)) {
+    const named = nameForSubject(text);
+    log.debug("Leaving personKeyOf(). A subject.");
+    return named || text;
+  }
+  // A name with no '@' has one reading, and costs no lookup.
+  if (text.indexOf('@') <= 0) {
+    log.debug("Leaving personKeyOf(). As it is.");
+    return text;
+  }
+  if (subjectResolver && typeof subjectResolver.keyFor === 'function') {
+    try {
+      const key = String(subjectResolver.keyFor(text, opts) || text);
+      log.debug("Leaving personKeyOf(). Asked.");
+      return key;
+    } catch (e) {
+      // The whole name is still nobody else's. What the caller asks of the
+      // directory next meets the same failure and is refused there.
+      log.debug("Caught in personKeyOf(): " + ((e && e.message) || e));
+      return text;
+    }
+  }
+  log.debug("Leaving personKeyOf(). No directory.");
+  return opts && opts.principal ? principalNameOf(text) : text;
+}
+
+/**
+ * Returns the username somebody typed to sign in means, for the doors where
+ * a person types one: the sign-in screen, the password grant and a
+ * UsernameToken. Asked once, before anything is checked; what it answers is
+ * the name everything after it uses.
+ *
+ * @param typed - what was typed
+ * @returns the username
+ */
+function signInNameOf(typed) {
+  log.debug("Entering signInNameOf().");
+  const text = String(typed == null ? '' : typed).trim();
+  if (text.indexOf('@') <= 0 || !subjectResolver ||
+      typeof subjectResolver.signInFor !== 'function') {
+    log.debug("Leaving signInNameOf(). As typed.");
+    return text;
+  }
+  try {
+    const name = String(subjectResolver.signInFor(text) || text);
+    log.debug("Leaving signInNameOf().");
+    return name;
+  } catch (e) {
+    log.debug("Caught in signInNameOf(): " + ((e && e.message) || e));
+    log.debug("Leaving signInNameOf(). As typed.");
+    return text;
   }
 }
 
@@ -12263,6 +12372,9 @@ module.exports = {
   setSubjectResolver: setSubjectResolver,
   hasSubjectResolver: hasSubjectResolver,
   subjectForName: subjectForName,
+  personKeyOf: personKeyOf,
+  principalNameOf: principalNameOf,
+  signInNameOf: signInNameOf,
   nameForSubject: nameForSubject,
   subjectIsGone: subjectIsGone,
   warmPeopleAsync: warmPeopleAsync,

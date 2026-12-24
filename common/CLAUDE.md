@@ -5378,7 +5378,7 @@ with `Cannot find module` naming a file the operator never mentioned.
    **TWO INVERSIONS, and each fails rule 3e's test in a different direction.**
    `admin_stats.js` offers `setGroupResolver()` and this module fills it (a
    require the other way closes a cycle, since this module requires that one for
-   `identityKeyOf()`, the set ids and the reserved names); and this module offers
+   `personKeyOf()`, the set ids and the reserved names); and this module offers
    `setDirectory()`, which `ldap_server.js` fills with `groupsOfUser()` — a
    require reaching THAT module would drag every `/ldap` route to the front of
    the router. What it buys is the thing every inversion here buys: NO ISSUANCE
@@ -5991,9 +5991,10 @@ with `Cannot find module` naming a file the operator never mentioned.
 
    It requires `helpers.js`, `config.js`, `realms.js`, `error_codes.js`,
    `persistence/persistence_replication.js` and `admin_stats.js` — that last one
-   for `identityKeyOf()`'s normalisation only, so that `alice`, `alice@REALM`
-   and her `urn:uuid:<entryUUID>` (or the retired `urn:sts:user:alice`) are
-   one person on a chain rather than three.
+   for `identityKeyOf()`'s normalisation only, so that `alice`, her principal
+   in this realm's own Kerberos realm and her `urn:uuid:<entryUUID>` (or the
+   retired `urn:sts:user:alice`) are one person on a chain rather than three.
+   That is a picture's key and decides nothing (#3215).
    `admin_stats.js` requires nothing here, so there is no cycle and none of
    rule 3e's slots is needed. Keep it that way: it is called from the KDC, from
    WS-Trust and from the token endpoint, and anything it required all three
@@ -7137,7 +7138,7 @@ on its own and silently disagreed with an `ldapsearch`. It also means an
 URI.
 
 It requires `helpers.js`, `config.js`, `applications.js`, `error_codes.js` and
-`admin_stats.js` (for `identityKeyOf()`, so that `alice`, `alice@EXAMPLE.COM` and her
+`admin_stats.js` (for `personKeyOf()`, so that `alice` and her
 `urn:uuid:<entryUUID>` — or the retired `urn:sts:user:alice` — are one person
 here exactly as they are one entry in the directory, and for `revokeWhere()`),
 and nothing requires it back. **`oauth-oidc/oauth2_bcp.js` is reached LAZILY**

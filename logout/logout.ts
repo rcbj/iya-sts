@@ -149,7 +149,7 @@ import config = require('../common/config');
 // Whether the TEST CONTROLS are open — `?username=` naming somebody else is one
 // of them. A LEAF (rule 3): it requires only `config`.
 import mode = require('../common/mode');
-// The token registry, its ONE revocation set, and identityKeyOf() — which is
+// The token registry, its ONE revocation set, and personKeyOf() — which is
 // what makes `alice`, `alice@STS.MOCK` and `urn:uuid:<entryUUID>` one person
 // here rather than three, exactly as it does on /admin/users.
 import stats = require('../common/admin_stats');
@@ -769,7 +769,7 @@ class Logout {
                 authn.multipleAccounts();
     const ahead = all ? await this.signedAhead(
       authn.signedInAccounts(req).map(function (one) {
-        return stats.identityKeyOf(one.username);
+        return stats.personKeyOf(one.username);
       }), req ? baseUrlOf(req) : '') : null;
     log.debug("Leaving Logout.signOutAccountsActAsync().");
     return this.withSignedAhead(ahead, () => {
@@ -877,7 +877,7 @@ class Logout {
       log.debug("Leaving Logout.sessionsOfOne(). No such read.");
       return null;
     }
-    // A key that is an unresolved `urn:uuid:` (`identityKeyOf()`'s answer for
+    // A key that is an unresolved `urn:uuid:` (`personKeyOf()`'s answer for
     // a session with no username) is its own subject (#820).
     const subject = /^urn:uuid:/i.test(key) ? key
       : String(helpers.subjectForName(key) || '');
@@ -908,7 +908,7 @@ class Logout {
   //
   // So `heldIdsFor()` and `terminateEach()` build this index ONCE for every key
   // they are given, and the three readers below consult it: the same rule
-  // (`holderKeyOf()`, `identityKeyOf()`), grouped by key instead of compared
+  // (`holderKeyOf()`, `personKeyOf()`), grouped by key instead of compared
   // with one. It lives only for the synchronous call that built it — nothing
   // can be issued or signed in while it stands — and a key it was not built
   // for falls through to the unindexed read, so it can never answer "nothing"
@@ -2878,7 +2878,7 @@ class Logout {
         return;
       }
       const client = String(record.subject || '');
-      const key = stats.identityKeyOf(client);
+      const key = helpers.principalNameOf(client);
       const already = krb5Principals.signedOutAt([key], realm);
       out.push({
         id: 'krb5:' + key + '@' + realm,
@@ -3067,7 +3067,7 @@ class Logout {
   // ---------------------------------------------------------------------------
   // THE INVENTORY: everything live for one identity, across every family.
   //
-  // `key` is the console's identity key — `stats.identityKeyOf()` applied to
+  // `key` is the console's identity key — `stats.personKeyOf()` applied to
   // whatever was presented — so that a person who signed in as `alice`, holds a
   // Kerberos principal `alice@STS.MOCK` and has a token with `sub`
   // `urn:uuid:<entryUUID>` is ONE row set rather than three.
@@ -3082,7 +3082,7 @@ class Logout {
    * Lists everything live for one identity, across every family. A family that
    * cannot be read is reported in its own entry rather than thrown.
    *
-   * @param key - the identity key, `stats.identityKeyOf()` of what was
+   * @param key - the identity key, `stats.personKeyOf()` of what was
    *   presented
    * @param issuer - the issuer a front-channel notification names
    * @returns the key, the families with their rows, and the counts listed and
@@ -3358,7 +3358,7 @@ class Logout {
     const who = String(username || '');
     const kind = String((factor && factor.kind) || '');
     log.debug("Entering Logout.endFactorSessions(). " + who + ", " + kind);
-    const key = who ? stats.identityKeyOf(who) : '';
+    const key = who ? stats.personKeyOf(who) : '';
     const none = { ok: true, sessionsEnded: 0, itemsEnded: 0, failed: 0,
                    sessionIds: [], message: '' };
     if (!key || !kind) {
@@ -4168,8 +4168,8 @@ class Logout {
   //      caller is sent to the authentication service and returned here.
   //
   // The identity KEY is what everything downstream uses
-  // (`stats.identityKeyOf`), and the username as typed is what the page prints.
-  // Keeping both is what makes `alice@STS.MOCK` and `alice` one inventory while
+  // (`stats.personKeyOf`), and the username as typed is what the page prints.
+  // Keeping both is what makes `ALICE` and `alice` one inventory while
   // the page still says which spelling was asked about.
   // ---------------------------------------------------------------------------
   /**
@@ -4208,17 +4208,18 @@ class Logout {
         // would break the page's own forms: every one of them posts the name it
         // was drawn for as a hidden field. So where naming another person is
         // closed, the name is compared with the session's identity — by the
-        // same `identityKeyOf()` normalisation everything downstream uses — and
+        // same `personKeyOf()` normalisation everything downstream uses — and
         // honoured when it is the same person.
         // A sign-out (#2865): found even while the directory cannot say
         // whether the account is disabled, so that it can be ended.
         const own = authn.sessionOf(req, false, true);
         const ownName = own && own.user ? own.user.username : '';
         if (ownName &&
-            stats.identityKeyOf(ownName) === stats.identityKeyOf(asked)) {
+            stats.personKeyOf(ownName) ===
+              stats.personKeyOf(asked, { principal: true })) {
           log.debug("Leaving Logout.subjectOf(). A name was given and it is " +
                     "the caller's own.");
-          return { username: ownName, key: stats.identityKeyOf(ownName),
+          return { username: ownName, key: stats.personKeyOf(ownName),
                    session: own };
         }
         log.debug("Leaving Logout.subjectOf(). A name was given and naming " +
@@ -4227,14 +4228,15 @@ class Logout {
         return { refused: true, asked: asked };
       }
       log.debug("Leaving Logout.subjectOf(). Named: " + asked);
-      return { username: asked, key: stats.identityKeyOf(asked), named: true };
+      return { username: asked, named: true,
+               key: stats.personKeyOf(asked, { principal: true }) };
     }
     const session = authn.sessionOf(req, false, true);
     if (session) {
       const username = (session.user && session.user.username) || '';
       log.debug("Leaving Logout.subjectOf(). From the session cookie: " +
                 username);
-      return { username: username, key: stats.identityKeyOf(username),
+      return { username: username, key: stats.personKeyOf(username),
                session: session };
     }
     log.debug("Leaving Logout.subjectOf(). Nobody.");
@@ -4534,7 +4536,7 @@ class Logout {
     // tokens and codes wherever they are, their credentials spared — one
     // after another, and one result drawn from all of them.
     const results = accounts.map((one) => {
-      return this.terminate(stats.identityKeyOf(one.username), [], {
+      return this.terminate(stats.personKeyOf(one.username), [], {
         issuer: this.issuerFor(req), base: this.deps.baseUrlOf(req),
         browser: true, actor: one.username, initiatingEntity: 'user',
         by: 'the person\'s own sign-out at /logout, of every account in ' +

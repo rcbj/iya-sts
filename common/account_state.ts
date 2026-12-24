@@ -173,8 +173,9 @@ class AccountState {
   }
 
   // THE NAME A DOOR HAS IN HAND, as the directory's key. A token's `sub`, a
-  // Kerberos `alice@REALM` and a plain `alice` are one person; the key is
-  // `admin_stats.identityKeyOf()`'s, which is the one every sign-out uses.
+  // principal of this realm's own Kerberos realm and a plain `alice` are one
+  // person; a name an entry holds whole is that entry's (#3215). The key is
+  // `helpers.personKeyOf()`'s, which is the one every sign-out uses.
   private keyOf(who: unknown): string {
     const { log, stats } = this.deps;
     log.debug("Entering AccountState.keyOf().");
@@ -185,7 +186,7 @@ class AccountState {
     }
     let key = text;
     try {
-      key = String(stats.identityKeyOf(text) || text);
+      key = String(stats.personKeyOf(text, { principal: true }) || text);
     } catch (e) {
       log.debug("Caught in AccountState.keyOf(): " + ((e && e.message) || e));
       key = text;

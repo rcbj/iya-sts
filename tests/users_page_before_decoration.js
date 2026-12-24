@@ -229,10 +229,10 @@ function seed(t) {
       a.stsmailfactor = ['code'];
     }
   }
-  // A person the register knows under another spelling of their name, one
+  // A person the register knows by a principal of this Kerberos realm, one
   // it knows and the directory does not, a client, and a registered
   // application seen only as an artifact's subject.
-  stats.recordAuthentication({ presented: nameOf(5) + '@EXAMPLE.ORG',
+  stats.recordAuthentication({ presented: nameOf(5) + '@EXAMPLE.COM',
                                protocol: 'Kerberos v5', method: 'password' });
   stats.recordAuthentication({ presented: 'upbd-ghost-' + STAMP,
                                protocol: 'OAuth 2.0', method: 'password' });

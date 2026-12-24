@@ -2115,7 +2115,7 @@ class AdminActions {
                                    'one that defaults to whoever is signed ' +
                                         'in.'] });
     }
-    const key = stats.identityKeyOf(user);
+    const key = stats.personKeyOf(user, { principal: true });
 
     if (action === 'global') {
       const result = logoutReader.terminate(key, [], {
@@ -2637,7 +2637,7 @@ class AdminActions {
                message: 'No sign-out module is loaded in this process, so no ' +
                         'session was ended.' };
     }
-    const result = logoutReader.terminate(stats.identityKeyOf(who), [], {
+    const result = logoutReader.terminate(stats.personKeyOf(who), [], {
       actor: ctx.actor || who, channel: ctx.via, initiatingEntity: 'admin',
       by: why + ' (' + (ctx.via === 'api' ? '/admin-api/users'
                                            : 'the admin console') + ')'

@@ -2055,8 +2055,13 @@ class SsfReceivers {
                     ((e && e.message) || e));
         }
       }
-      if (mode.inventsClaimValues()) {
-        add('u:' + value.split('@')[0]);
+      // Only the address invented for the name before the '@': another
+      // domain's address is somebody else's (#3215).
+      const local = value.slice(0, value.lastIndexOf('@'));
+      if (mode.inventsClaimValues() && local.indexOf('@') < 0 &&
+          this.deps.realms.inventedMailOf(local).toLowerCase() ===
+            value.toLowerCase()) {
+        add('u:' + local);
       }
     });
     log.debug("Leaving SsfReceivers.tokenKeysNamed(). " + keys.length +

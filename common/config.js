@@ -13157,8 +13157,9 @@ const SETTINGS = [
     runtime: true,
     description: 'Put in front of the name a `link-at-first-sign-in` ' +
                  'confirm looks up, and the name `any-existing` matches, ' +
-                 'after that value is chosen and reduced to the part ' +
-                 'before the last `@`. EMPTY by default, so a partner ' +
+                 'after that value is chosen. A value nobody here is ' +
+                 'called is reduced to the part before the last `@`. ' +
+                 'EMPTY by default, so a partner ' +
                  'subject `alice@partner.example` confirms the local ' +
                  '`alice`. Set it (for example `fed-`) when that lookup ' +
                  'must not meet a local person. An entry a sign-in ' +
