@@ -9,6 +9,8 @@
   "overridesInForce": "{n} körtidsåsidosättning(ar) gäller, någonstans i tjänsten:",
   "resetAll": "Återställ alla",
   "noOverrides": "Inga körtidsåsidosättningar gäller någonstans i den här tjänsten: varje värde kommer från miljön eller från någon av de två appconfig-filerna.",
+  "realmSettings": "Den här sfären har {n} egna inställning(ar). Några sattes när sfären skapades. Var och en återställs på sin egen rad:",
+  "realmSettingsNone": "Den här sfären har inte satt någon inställning själv: varje värde är hela tjänstens.",
   "resetAllHere": "<strong>Återställ alla finns här och på ingen protokollsida</strong>, eftersom den rensar varje åsidosättning i tjänsten och inte bara dem under den. En knapp som nådde så långt från Kerberos-sidan skulle vara den enda kontrollen i den här konsolen vars sprängradie inte syntes där den trycktes.",
   "whereEdited": "Var varje inställning redigeras",
   "wholeTable": "Hela tabellen, grupp för grupp, i den ordning <code>config.js</code> deklarerar dem. Kolumnen <em>Sida</em> är där gruppens formulär ritas; antalen gäller gruppen, och <em>Åsidosatta</em> är hur många av dem som har en gällande körtidsåsidosättning just nu.",

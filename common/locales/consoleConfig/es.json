@@ -9,6 +9,8 @@
   "overridesInForce": "{n} anulación(es) en tiempo de ejecución vigente(s), en cualquier parte del servicio:",
   "resetAll": "Restablecer todo",
   "noOverrides": "No hay anulaciones en tiempo de ejecución vigentes en ninguna parte de este servicio: cada valor viene del entorno o de uno de los dos archivos appconfig.",
+  "realmSettings": "Este dominio tiene {n} ajuste(s) propio(s). Algunos se definieron al crear el dominio. Cada uno se restablece en su propia fila:",
+  "realmSettingsNone": "Este dominio no ha definido ningún ajuste propio: cada valor es el de todo el servicio.",
   "resetAllHere": "<strong>Restablecer todo está aquí y en ninguna página de protocolo</strong>, porque borra todas las anulaciones del servicio y no solo las de abajo. Un botón con ese alcance desde la página de Kerberos sería el único control de esta consola cuyo radio de impacto no se vería desde donde se pulsa.",
   "whereEdited": "Dónde se edita cada ajuste",
   "wholeTable": "La tabla completa, grupo por grupo, en el orden en que <code>config.js</code> los declara. La columna <em>Página</em> es donde se dibuja el formulario de ese grupo; los recuentos son del grupo, y <em>Anulados</em> es cuántos tienen ahora mismo una anulación en tiempo de ejecución vigente.",

@@ -4581,6 +4581,8 @@ class AdminConsole {
       '@media (max-width:56rem){.side{position:static;flex:1 1 100%;' +
       'max-height:none;display:block}nav{overflow-y:visible}' +
       '.side>nav{overflow-y:visible;direction:ltr}' +
+      '.pagehead .pagetools{flex-wrap:wrap;min-width:0}' +
+      '.langpick,.langpick select{max-width:100%}' +
       WebNavSections.narrowCss('#12107c', '11rem') + '}' +
       // ---------------------------------------------------------------------
       // /admin/applications/new's CONDITIONAL FIELDS, and the reason this is
@@ -4792,7 +4794,7 @@ class AdminConsole {
       '.fg-pager{display:flex;gap:.4em;align-items:center;margin-top:.3em;' +
       'font-size:.85em}' +
       'button.fg-findbtn,button.fg-add,button.fg-prev,button.fg-next{' +
-      'padding:2px 8px;line-height:1.2;min-width:0}' +
+      'padding:2px 8px;line-height:1.2;min-width:0;flex:none}' +
       // A SERVICE ACCOUNT'S OWNER SEARCH (#600): the field search's pieces,
       // always shown — it is a section of its own, not a cell in a grid.
       '.sa-find{max-width:46rem;margin:.3em 0 .8em;padding:.4em .6em;' +

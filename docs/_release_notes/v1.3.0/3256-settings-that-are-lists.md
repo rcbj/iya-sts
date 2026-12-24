@@ -19,7 +19,13 @@ are not saved yet are marked, and stay when another tab is opened or saved.
 
 In a trust realm, a setting that the realm set now says so and has a **Reset**.
 Before, the console said that it was derived from another setting and offered no
-way to put it back; only the management API could.
+way to put it back; only the management API could. **Configuration** counts the
+settings that the realm set itself. It has no **Reset all** in a realm, because
+that would also clear what the realm was created with.
+
+A row's **Reset** works again. The console answered it with an error and changed
+nothing. **Enter** in a box now saves the settings; it pressed the first
+**Reset** of the form where there was one.
 
 There is nothing to do after upgrading. Overrides that earlier saves created
 stay until they are reset.
