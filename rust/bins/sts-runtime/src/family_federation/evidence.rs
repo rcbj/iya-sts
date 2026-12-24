@@ -113,7 +113,7 @@ impl Evidence {
 
     /// `noteFederationCertificateOverwrite()`: a write by anybody else of an
     /// entry that was there.
-    // Called for every write of a directory: no span.
+    // A hot path: every write of a directory. No span.
     pub(super) fn overwritten(&self, writes: &[EntryWrite]) {
         for write in writes {
             let Some((held, holds)) = self.by_another(write) else {

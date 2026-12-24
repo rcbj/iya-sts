@@ -56,10 +56,10 @@ fn whoever_names_a_group_is_found_by_its_name_or_dn() {
     );
     let admins = format!("cn=admins,ou=groups,{BASE}");
     let by = Field::GrantingGroup;
-    assert_eq!(found(&tree, by, "ops"), [account.clone()]);
+    assert_eq!(found(&tree, by, "ops"), [account.as_str()]);
     assert_eq!(found(&tree, by, &admins), [owned]);
     assert!(found(&tree, by, "owned").is_empty());
-    assert_eq!(found(&tree, Field::CommonName, "first"), [two.clone()]);
+    assert_eq!(found(&tree, Field::CommonName, "first"), [two.as_str()]);
     assert_eq!(found(&tree, Field::OtherCommonName, "second"), [two]);
     assert!(found(&tree, Field::OtherCommonName, "first").is_empty());
 

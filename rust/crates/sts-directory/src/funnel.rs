@@ -104,7 +104,7 @@ pub fn identity_of(
 /// `<relationship>~<subject>`, which is taken whole though its subject holds
 /// an '@' (#358): two partners' subjects that share a local part are two
 /// people.
-// A question about a text: no span.
+// A hot path: every sign-in asks. No span.
 pub fn names_whole(form: &str) -> bool {
     match (form.find('~'), form.find('@')) {
         (Some(tilde), Some(at)) => tilde > 0 && at > tilde,

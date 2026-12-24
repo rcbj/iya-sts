@@ -304,8 +304,8 @@ impl Account {
                 .then(|| PendingName::of(one))?
         })??;
         let ends = held.expires.trim().parse::<f64>().unwrap_or(0.0);
-        // Written so that what is no number has ended.
-        if !(ends >= now_ms_f64()) {
+        // What is no number has ended.
+        if ends.is_nan() || ends < now_ms_f64() {
             return None;
         }
         let fold = held.address.trim().to_lowercase();
@@ -325,7 +325,7 @@ impl Account {
         let _turn = sts_core::unit::inside().then(|| door.turn());
         let fold = link.address.trim().to_lowercase();
         let alone =
-            Alone::take(&self.shared, &Handle::current(), USERNAME, &fold);
+            Alone::alone(&self.shared, &Handle::current(), USERNAME, &fold);
         let _alone = match alone {
             Ok(alone) => alone,
             Err(why) => {

@@ -89,7 +89,7 @@ impl Drop for Alone {
 impl Alone {
     /// Takes `id` of a claim's scope, or says why it could not be had.
     #[tracing::instrument(level = "debug", skip(shared, rt))]
-    pub(crate) fn take(
+    pub(crate) fn alone(
         shared: &Shared,
         rt: &Handle,
         scope: &str,
@@ -157,7 +157,7 @@ impl Federation {
     /// [`Alone`] in one relationship, or why it could not be had.
     #[tracing::instrument(level = "debug", skip(self, rt))]
     pub(super) fn alone(&self, rt: &Handle, id: &str) -> Result<Alone, String> {
-        Alone::take(&self.shared, rt, CLAIM, id)
+        Alone::alone(&self.shared, rt, CLAIM, id)
     }
 
     /// `writeFederationLink()`: the value given to a person, or taken away.
