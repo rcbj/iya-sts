@@ -256,6 +256,14 @@ class OathTokens {
           label: kind === 'hotp' ? 'HOTP token secret' : 'TOTP token secret',
           retire: function (token: Json, c: Json, ctx: Json): Promise<Json> {
             return self.retire(kind, c, ctx);
+          },
+          // One that cannot be read counts (#3168).
+          holds: function (c: Json, username: string): boolean {
+            const credentials = self.deps.loadCredentials();
+            const one = kind === 'hotp' ? credentials.hotpOf(username)
+                                        : credentials.totpOf(username);
+            return !!one && (!!one.unusable ||
+                             String(one.token || '') === String(c.ref));
           }
         });
       });
@@ -660,22 +668,31 @@ class OathTokens {
       log.debug("Leaving OathTokens.assign(). Not installed.");
       return installed;
     }
-    const recorded = this.deps.loadHardwareTokens().recordAttested({
-      username: username, vendor: row.vendor || 'unknown',
-      serial: row.serial, model: row.model,
-      credential: { kind: row.kind, ref: key,
-                    label: (row.kind === 'hotp' ? 'HOTP' : 'TOTP') +
-                           ' key ' + (row.keyId || '1') },
-      evidence: { source: 'pskc-import', keyId: row.keyId,
-                  detail: 'imported ' + String(row.importedAt || '') },
-      actor: s.actor || username, via: s.via || '' });
+    const tokens = this.deps.loadHardwareTokens();
+    const recorded = await tokens.underDevice({ username: username,
+      vendor: row.vendor || 'unknown', serial: row.serial },
+                                              function (): Json {
+      return tokens.recordAttested({
+        username: username, vendor: row.vendor || 'unknown',
+        serial: row.serial, model: row.model,
+        credential: { kind: row.kind, ref: key,
+                      label: (row.kind === 'hotp' ? 'HOTP' : 'TOTP') +
+                             ' key ' + (row.keyId || '1') },
+        evidence: { source: 'pskc-import', keyId: row.keyId,
+                    detail: 'imported ' + String(row.importedAt || '') },
+        actor: s.actor || username, via: s.via || '' });
+    });
     const blocks = this.deps.loadDeviceBlocks();
     const since = blocks.DeviceBlocks.isRefusal(recorded) ? recorded
       : blocks.refusalFor({ vendor: row.vendor, serial: row.serial });
     if (since) {
       // REPORTED LOST WHILE IT WAS BEING ASSIGNED (#3147): taken back off
       // the person, who has what they had before, and the row left
-      // unassigned for when it is unblocked.
+      // unassigned for when it is unblocked. The former token comes back
+      // even where its own device cannot be told of (STS-HWTOKEN-0019), and
+      // not as `openpgp_keys.ts`'s `putBack()` does: `lostTokenRefusal()`
+      // (`credentials.ts`: `hotpPrepare()`, `totpPrepare()`) asks at every
+      // sign-in and refuses until it can be told.
       if (!putBack()) {
         log.error(this.deps.errorCodes.tag('STS-OATH-0011') + 'oath tokens: ' +
                   'the refused token ' + key + ' could not be taken back ' +

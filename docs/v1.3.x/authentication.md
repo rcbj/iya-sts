@@ -575,6 +575,7 @@ row says `disallow`. See [XACML](xacml.md).
 | `deviceBoundRequired` | off | On, an issuance to an application this profile covers waits until the sign-on session is bound to the browser's key. Refused while `authn.deviceBoundSessions` is off (`STS-AUTHN-0461`). |
 | `credProtect` | `none` | The CTAP 2.1 credential protection a registration asks a security key for: `userVerificationOptional`, `userVerificationOptionalWithCredentialIDList` or `userVerificationRequired`. The level the key reports is recorded on the passkey. See [Passkeys → Credential protection on a security key](passkeys.md#credential-protection-on-a-security-key-credprotect). |
 | `enforceCredProtect` | off | On, the browser is asked to enforce `credProtect`, and a key reporting a lower level is refused (`STS-AUTHN-0559`). Needs `credProtect` set (`STS-AUTHN-0560`). |
+| `allowSharedDevices` | off | On, several people may register credentials on one hardware device; off, product mode refuses a second person (`STS-HWTOKEN-0026`). Set in the `default` policy only, for the whole realm. |
 | `recoveryAssurance` | `any` in development, `not-weaker` in product | Whether recovering an account without its passkey restores access at once (`any`), only once a new passkey has signed the person in (`not-weaker`), or only through an administrator and then only that way (`operator-only`) (below). |
 
 **Both portal buttons ask for a discoverable credential by default.** *Create
@@ -1486,7 +1487,7 @@ lock and ends nothing.
 | A phishing-resistant hardware factor | Asked only where `requireAttestedHardware` is `always` | Asked only where `requireAttestedHardware` is `always`, unless `authn.allowOptionalAttestedHardware` (on by default) is off: then required of a browser sign-in, federation is not asked, and plain Kerberos and SPNEGO are refused |
 | A TOTP code | Accepted one step either side of now (`totp.window` 1) | Accepted in the current time step only (`totp.window` 0) |
 | An unused session | Lasts its lifetime | Ends after 30 idle minutes (`authn.sessionIdleTimeoutS`) |
-| Changing a factor on the portal, an administrator changing a person's credentials, granting or removing a role, changing a trust realm, the PKI, the keys or any setting | Not asked | Needs a sign-in within `account.recentAuthMinutes` (15) |
+| Changing a factor on the portal, an administrator changing a person's credentials, granting or removing a role, changing a trust realm, the PKI, the keys or any setting, running a scheduler job by hand | Not asked | Needs a sign-in within `account.recentAuthMinutes` (15) |
 | An administrator clearing a person's second factor or passkeys | No reason asked | Must say how the person was verified (`evidence`) |
 
 A second factor is asked for only at the sign-in screen. `GET /tls/sign-in`

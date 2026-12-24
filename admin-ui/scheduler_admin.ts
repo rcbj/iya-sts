@@ -303,6 +303,85 @@ class SchedulerAdmin {
   // for a caller that did not come through that gate.
   // -------------------------------------------------------------------------
   /**
+   * Reads a Run now, and refuses one that could not run as asked: a job this
+   * administrator may not run, params the job does not take, or an act whose
+   * confirmation is missing (#3174).
+   *
+   * @param req - the request
+   * @param body - `job`, `realm` and `params`
+   * @returns `{ refusal }`, or `{ jobId, realm, service, params }`, where
+   *   `service` says the job belongs to no realm
+   */
+  readRun(req: Req, body: Json): Json {
+    const { log, scheduler } = this.deps;
+    log.debug("Entering SchedulerAdmin.readRun().");
+    const b = body || {};
+    const jobId = String(b.job || '').trim();
+    const job = scheduler.job(jobId);
+    const realm = this.confinedRealm(req);
+    const wanted = String(b.realm || '').trim() || realms.currentId();
+    const refused = function (code: string, why: string): Json {
+      log.debug("Entering refused(). " + code);
+      log.debug("Leaving refused().");
+      return { refusal: { ok: false, errorCode: code, errors: [why] } };
+    };
+    if (realm && job && (job.scope !== 'realm' || wanted !== realm)) {
+      log.debug("Leaving SchedulerAdmin.readRun(). Confined.");
+      return refused('STS-SCHED-0007', job.scope !== 'realm'
+        ? jobId + ' runs for the whole service, which a realm ' +
+          'administrator of "' + realm + '" does not administer.'
+        : 'That run names the "' + wanted + '" realm, and a realm ' +
+          'administrator of "' + realm + '" may run jobs in that realm ' +
+          'only.');
+    }
+    // A SERVICE JOB RUNS IN NO REALM, so one named with it is not read; a
+    // realm job's must exist, or it would be neither held nor refused here.
+    const service = !!job && job.scope !== 'realm';
+    if (job && !service && !realms.get(wanted)) {
+      log.debug("Leaving SchedulerAdmin.readRun(). Unknown realm.");
+      return refused('STS-SCHED-0012', 'There is no realm "' + wanted + '".');
+    }
+    let params: Json = b.params;
+    if (typeof params === 'string' && params.trim()) {
+      try {
+        params = JSON.parse(params);
+      } catch (e) {
+        log.debug("Caught in SchedulerAdmin.readRun(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving SchedulerAdmin.readRun(). Bad params.");
+        return refused('STS-ADMIN-0012', 'params is not JSON: ' +
+                                         ((e && e.message) || e));
+      }
+    }
+    // ONLY WHAT THE JOB SAYS A PERSON MAY SEND. A job's params are also how
+    // its owner's own code tells it which key was revoked or who asked, and
+    // a caller who could write those would act as that code.
+    const takes = job && job.runParams;
+    if (!params || typeof params !== 'object' || !takes) {
+      params = null;
+    }
+    const stray = Object.keys(params || {}).filter(function (key: string) {
+      return takes.indexOf(key) < 0;
+    });
+    if (stray.length) {
+      log.debug("Leaving SchedulerAdmin.readRun(). Params it does not take.");
+      return refused('STS-ADMIN-0012', jobId + ' takes no ' +
+        stray.slice(0, 5).map(function (key: string): string {
+          return '"' + key.slice(0, 40) + '"';
+        }).join(', ') + ' here. Its params are: ' + takes.join(', ') + '.');
+    }
+    const lacking = job && job.unconfirmed && params
+      ? job.unconfirmed(params) : null;
+    if (lacking) {
+      log.debug("Leaving SchedulerAdmin.readRun(). Unconfirmed.");
+      return refused(lacking.errorCode, lacking.why);
+    }
+    log.debug("Leaving SchedulerAdmin.readRun().");
+    return { jobId: jobId, realm: service ? realms.DEFAULT_ID : wanted,
+             service: service, params: params };
+  }
+
+  /**
    * Takes one of the page's two actions: `run` a job now, or `step-down` the
    * leader.
    *
@@ -347,34 +426,14 @@ class SchedulerAdmin {
         'Unknown action "' + action + '". The actions here are: run, ' +
         'step-down.'] };
     }
-    const jobId = String(b.job || '').trim();
-    const job = scheduler.job(jobId);
-    const wanted = String(b.realm || '').trim() || realms.currentId();
-    if (realm && job && (job.scope !== 'realm' || wanted !== realm)) {
-      log.debug("Leaving SchedulerAdmin.schedulerAction(). Confined.");
-      return { ok: false, errorCode: 'STS-SCHED-0007', errors: [
-        job.scope !== 'realm'
-          ? jobId + ' runs for the whole service, which a realm ' +
-            'administrator of "' + realm + '" does not administer.'
-          : 'That run names the "' + wanted + '" realm, and a realm ' +
-            'administrator of "' + realm + '" may run jobs in that realm ' +
-            'only.'] };
+    const run = this.readRun(req, b);
+    if (run.refusal) {
+      log.debug("Leaving SchedulerAdmin.schedulerAction(). Refused.");
+      return run.refusal;
     }
-    let params: Json = b.params;
-    if (typeof params === 'string' && params.trim()) {
-      try {
-        params = JSON.parse(params);
-      } catch (e) {
-        log.debug("Caught in SchedulerAdmin.schedulerAction(): " +
-                  ((e && e.message) || e));
-        log.debug("Leaving SchedulerAdmin.schedulerAction(). Bad params.");
-        return { ok: false, errorCode: 'STS-ADMIN-0012', errors: [
-          'params is not JSON: ' + ((e && e.message) || e)] };
-      }
-    }
+    const jobId = run.jobId;
     const answer = scheduler.requestRun(jobId, {
-      realm: wanted, params: params && typeof params === 'object'
-        ? params : null,
+      realm: run.realm, params: run.params,
       requestedBy: actor, via: via,
       channel: /management API/.test(via) ? 'http' : 'console' });
     log.debug("Leaving SchedulerAdmin.schedulerAction(). " +
@@ -443,5 +502,7 @@ export = {
   prose: SchedulerAdmin.prose,
   // For `mgmt-api/admin_api.ts` (rule 7): the page's own JSON and action.
   schedulerView: slot.forward('schedulerView'),
+  readRun: slot.forward('readRun'),
+  confinedRealm: slot.forward('confinedRealm'),
   schedulerAction: slot.forward('schedulerAction')
 };

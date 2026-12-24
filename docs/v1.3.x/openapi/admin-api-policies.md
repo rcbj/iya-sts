@@ -655,6 +655,8 @@ Scope: `admin:read`.
 | `passkey.profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `passkey.profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `passkey.profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `passkey.profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `passkey.profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `passkey.profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `passkey.profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `passkey.profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |
@@ -1981,6 +1983,8 @@ Scope: `admin:write`.
 | `profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |
@@ -2064,6 +2068,8 @@ Scope: `admin:write`.
 | `profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |
@@ -3080,6 +3086,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `adminEnrolment` | one of `off`, `on` |  | `off` BY DEFAULT. `on` lets an administrator holding the Admin Write console role enrol a passkey for a person this profile applies to, from the person's page on the console or /admin-api: the registration ceremony runs in the administrator's own browser, against an authenticator they hold (a security key to be handed over, say), under the person's user handle, and is verified exactly as the person's own registration is — attestation, algorithms and this policy's registration rules. Nothing made elsewhere can be imported. The key records which administrator enrolled it and when, and the person is told. Left out of a save, the built-in default is kept. Default `off`. |
 | `aggregateDevices` | boolean, or string | yes | ON BY DEFAULT: one "Use passkey" step whose request lists every one of the person's passkeys, and the browser offers whichever is present. Off, a person with more than one is shown a choice per passkey, by its name, and the request names only that one. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true. |
+| `allowSharedDevices` | boolean, or string |  | OFF BY DEFAULT. In product mode a security key or smart card that holds one person's credential (a passkey, a certificate, an SSH or OpenPGP key, a code token) is refused to anybody else in this realm. On, several people may register credentials on one device; one of them reporting it lost or stolen then removes the credentials of all of them. A device is recognised only where its attestation names its serial number. Devices several people already hold keep working and take no new holder while this is off. Development mode refuses nobody. Set in the default profile only, for the whole realm. Left out of a save, the stored value is kept. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false. |
 | `allowUsernameless` | boolean, or string | yes | ON BY DEFAULT. On, the sign-in screen offers *Sign in with a passkey* and the username field's autofill, which ask the browser for any discoverable credential of this realm (WebAuthn Level 3 section 5.4, `allowCredentials` empty) and sign in the account its user handle names, with user verification required and checked. Off, neither is offered and a sign-in always names the person first. Replaces the setting webauthn.usernameless. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true. |
 | `attestationAlgorithms` | string |  | `none` BY DEFAULT: an attestation is accepted whatever it is signed with. Otherwise a list from post-quantum, ml-dsa-44, ml-dsa-65, ml-dsa-87, slh-dsa and composite-ml-dsa: a passkey registers only with a TRUSTED attestation that carries a certificate, whose statement signature and the signature on every certificate of its chain, from the leaf to the trust anchor, are each one the list allows (`post-quantum` allows any ML-DSA, SLH-DSA or composite ML-DSA signature). Self and none attestation are refused, having no certificate. With enforceAttestationAtSignIn on, every sign-in holds the passkey to it by what its registration recorded, so a passkey registered before the rule stops working. This is the attestation's algorithm, not the passkey's own (postQuantumRequired). Left out of a save, the built-in default is kept. An ordered, comma-separated list of post-quantum, ml-dsa-44, ml-dsa-65, ml-dsa-87, slh-dsa, composite-ml-dsa, or `none`. Default `none`. |
 | `backupEligibility` | one of `allow`, `disallow` | yes | `allow` (the default) accepts any passkey. `disallow` accepts only DEVICE-BOUND ones: a passkey whose authenticator says it may be backed up or synced (the BE flag, WebAuthn Level 3 section 6.1) is refused when it is registered and when it signs somebody in, so a synced passkey enrolled before the realm said no stops working too. BE never changes for a credential. Default `allow`. |
@@ -3125,6 +3132,8 @@ Scope: `admin:write`.
 | `profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |
@@ -3208,6 +3217,8 @@ Scope: `admin:write`.
 | `profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |

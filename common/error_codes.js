@@ -18421,10 +18421,10 @@ const CODES = [
       'security key, an authenticator app, recovery codes, an app ' +
       'password, a signing key pair, a HOBA key, a self-issued subject, ' +
       'the emailed factor, Kerberos keys, a CIBA user code, an enrolment ' +
-      'credential or a device secret). Credentials are written only ' +
-      'through the doors that check them and send CAEP credential-change ' +
-      '(#237), in every mode and for every bind, administrator included; ' +
-      'the refusal names the door.',
+      'credential, a device secret or an OpenPGP key). Credentials are ' +
+      'written only through the doors that check them ' +
+      '(#237, #3189), in every mode and for every bind, administrator ' +
+      'included; the refusal names the door.',
     spec: 'RFC 4511 section 4.1.9 unwillingToPerform (53)' },
   { code: 'STS-LDAP-0112',
     summary: 'The node-ldapjs in use does not support the ' +
@@ -19391,6 +19391,13 @@ const CODES = [
       'the delivery is retried, the service provider is not paused, and a ' +
       'cell asked for its share of such a group refuses to answer.',
     spec: 'none — nothing is sent' },
+  { code: 'STS-SCIMC-0039',
+    summary: 'A process could not catch up with the store before a sweep ' +
+      'of the outbound SCIM deliveries, so due deliveries that hold only ' +
+      'another process\'s change were left for a later sweep. At most one ' +
+      'line per scimClient.summaryS in a process; they are sent once it ' +
+      'catches up.',
+    spec: 'none (a log line)' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -25886,9 +25893,25 @@ const CODES = [
     spec: '' },
   { code: 'STS-HWTOKEN-0025',
     summary: 'The hardware-tokens.block-old-losses job, which blocks the ' +
-      'devices reported lost before 1.3.0, could not read the register or ' +
-      'commit a page of blocks. Its next run goes on from the last page ' +
-      'finished (#3147).',
+      'devices reported lost before 1.3.0 and lists the ones several ' +
+      'people held, could not read the register or commit a page. Its next ' +
+      'run goes on from the last page finished (#3147, #3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0026',
+    summary: 'A credential was refused on a hardware device that holds ' +
+      'another person\'s credential in the realm: product mode, with ' +
+      'allowSharedDevices off in the realm\'s default passkey policy. What ' +
+      'the door had already written was taken back (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0027',
+    summary: 'A credential was refused on a hardware device because ' +
+      'whether somebody else holds the device could not be settled: ' +
+      'another registration on it was under way, or the store could not be ' +
+      'asked (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0028',
+    summary: 'A named passkey policy was not saved: allowSharedDevices is ' +
+      'the realm\'s, set in the default profile only (#3168).',
     spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
@@ -26672,6 +26695,77 @@ const CODES = [
       'AES is table-driven; the mail send records STS-MAIL-0243 with the ' +
       'sentence.',
     spec: 'none — the mail is not sent' },
+  { code: 'STS-OPENPGP-0042',
+    summary: 'The attestation sent with an OpenPGP key (#3148) is not one ' +
+      'to three YubiKey attestation statements with the device\'s ' +
+      'attestation certificate, as PEM. The key was not registered.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0043',
+    summary: 'An attestation statement is of a public key that is not in ' +
+      'the OpenPGP key it was sent with (#3148): the two public keys were ' +
+      'compared, never the fingerprint in the statement, which its owner ' +
+      'can change.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0044',
+    summary: 'An OpenPGP attestation statement does not chain to an OpenPGP ' +
+      'attestation anchor of the realm (openpgp.attestationAnchors, or the ' +
+      'truststores of the use case openpgp-attestation; #3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0045',
+    summary: 'An OpenPGP attestation statement does not say that the key ' +
+      'was generated on the device (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0046',
+    summary: 'An OpenPGP attestation statement names no serial number, or ' +
+      'the statements sent together name two (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0047',
+    summary: 'The realm requires a device attestation of every OpenPGP key ' +
+      'that signs or is encrypted to (openpgp.requireAttestation), and none ' +
+      'was sent or one of them is not attested (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0048',
+    summary: 'A shipped OpenPGP attestation certificate ' +
+      '(common/pki_openpgp_anchors.json) did not match its pinned SHA-256 ' +
+      'and is not used (#3148).',
+    spec: '' },
+  { code: 'STS-OPENPGP-0049',
+    summary: 'Refused under paranoid PKI mode for openpgp-attestation: a ' +
+      'YubiKey OpenPGP key attestation chain; nothing established what the ' +
+      'use case needs, or the use case itself refused (a self-signed leaf, ' +
+      'an anchor out of reach).',
+    spec: 'the use case\'s refusal (#1360, #3148)' },
+  { code: 'STS-OPENPGP-0050',
+    summary: 'An OpenPGP key was written to a person\'s entry, the device ' +
+      'that attested it could not be recorded, and the key could not be ' +
+      'taken back (#3148). The registration was refused; remove the key ' +
+      'under Directory → OpenPGP keys.',
+    spec: '' },
+  { code: 'STS-OPENPGP-0051',
+    summary: 'The OpenPGP key on the entry was replaced or removed while an ' +
+      'attestation of it was being verified (#3148). Nothing was changed.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0052',
+    summary: 'A request to attest a registered OpenPGP key carried no ' +
+      'attestation (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0053',
+    summary: 'An OpenPGP attestation does not cover the key that signed the ' +
+      'challenge (#3148). Anybody can bind another person\'s public ' +
+      'encryption key to their own key, so its statement alone does not ' +
+      'show that they have the device.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0054',
+    summary: 'A registered OpenPGP key cannot be attested because which of ' +
+      'its keys signed the challenge is not known: it was registered before ' +
+      'that was kept and had several signing keys (#3148). Register it again.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0055',
+    summary: 'A refused OpenPGP registration did not put back the key the ' +
+      'person had before (#3148): its device was reported lost or stolen, ' +
+      'or whether it was could not be read. They have to register a key ' +
+      'again.',
+    spec: '' },
   // ===== SVCACCT ===========================================================
   { code: 'STS-SVCACCT-0001',
     summary: 'A service-account policy profile was named with something ' +
@@ -32309,6 +32403,12 @@ const CODES = [
       'could not be asked. Nothing was changed (#3072).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
+  { code: 'STS-ADMIN-1138',
+    summary: 'A change of a realm\'s two-person approval settings was sent ' +
+      'in one request with a setting of the whole service. Different ' +
+      'administrators decide the two, so nothing was changed; send them ' +
+      'apart (#3174).',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

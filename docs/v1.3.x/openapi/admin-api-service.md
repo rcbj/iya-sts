@@ -4673,7 +4673,7 @@ Scope: `admin:read`.
 
 **Queue a run of one job now**
 
-Writes a queued run of `job` (in `realm`, for a realm-scoped job) that the scheduler's leader starts at its next tick, wherever this request was answered — 202 with its `runId` and `href`. A second request while one is queued answers the same run (`alreadyQueued`). Refused 404 for an unknown job, 400 for a job that runs on its schedule only, is off (with the reason: its setting, scheduler.enabled, or development mode), or names a realm that does not exist; 403 to a realm administrator for a service job or another realm.
+Writes a queued run of `job` (in `realm`, for a realm-scoped job) that the scheduler's leader starts at its next tick, wherever this request was answered — 202 with its `runId` and `href`. A second request while one is queued answers the same run (`alreadyQueued`). Refused 404 for an unknown job, 400 for a job that runs on its schedule only, is off (with the reason: its setting, scheduler.enabled, or development mode), or names a realm that does not exist; 403 to a realm administrator for a service job or another realm. A person must have signed in recently. Where the job's own operation needs a confirmation, `params.confirm` must carry it; where that operation is held by two-person approval, so is this, and the 202 says `pending`. A member of `params` the job does not take from a caller is refused.
 
 **Mirrors** `POST /admin/scheduler` on the admin console.
 
@@ -4751,6 +4751,25 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `accepted` | boolean |  |  |
 | `alreadyQueued` | boolean |  |  |
+| `approval` | object |  | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
 | `command` | string |  |  |
 | `error` | string |  |  |
 | `error_description` | string |  |  |
@@ -4763,6 +4782,7 @@ Scope: `admin:write`.
 | `leaderAtRequest.token` | number, or null |  |  |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
+| `pending` | boolean |  | True when two-person approval holds the run: nothing is queued, and `approval` is the held act. |
 | `run` | object |  |  |
 | `run.abandonedOf` | string, or null |  |  |
 | `run.attempt` | integer |  |  |

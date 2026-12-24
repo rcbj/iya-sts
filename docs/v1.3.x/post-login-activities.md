@@ -189,9 +189,10 @@ sign*, sign the text with their new key (`gpg --clearsign`) and paste the
 signed text and the public key. The proof of possession, the user-id rule
 and the allow list are those of the portal's [OpenPGP page](openpgp.md);
 the key's encryption subkey must also be ML-KEM, or it is refused
-(STS-OPENPGP-0033) before anything is written. Recording that an OpenPGP
-signature was made on a card has no draft, so a key this activity
-registers is not marked hardware-bound. For S/MIME, they paste a certificate whose key is ML-KEM
+(STS-OPENPGP-0033) before anything is written. No device
+holds such a key yet, so a key this activity registers is never recorded as
+being on one, and while `openpgp.requireAttestation` is on the step offers
+no OpenPGP key. For S/MIME, they paste a certificate whose key is ML-KEM
 and which names their address (STS-AUTHN-0600 for any other). The step
 issues nothing. This realm issues an ML-KEM S/MIME certificate on the
 portal's **OpenPGP and S/MIME** tab, after an RFC 9810 challenge

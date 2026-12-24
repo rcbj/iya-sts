@@ -14838,6 +14838,20 @@ One record per physical token (a YubiKey, a smart card) per realm, keyed by
 as `{ kind, ref }`. The file's header is the argument; what a maintainer of
 this directory has to know beside it:
 
+* **One person per device, in product (#3168)**: `sharedRefusal()` judges by
+  the credentials their holders still have (`stillHeld()`), never by the
+  record's `holder`. **Only a removed passkey leaves the record by itself**,
+  so each kind's retirer answers `holds(credential, username)`, and a new kind
+  owes one: without it a device of that kind can never be handed on. What
+  cannot be read counts as held, **and most readers answer a failed read as
+  "none"** (`keysOf()`, `enrolledOf()`), so `stillHeld()` first asks that the
+  holder can be found by name. A device handed on keeps the former keys as
+  `formerKeys`, which a loss report blocks. **A new
+  door that records a credential calls it through `underDevice()`**, which
+  holds the serial's claim until the write has committed, takes back what it
+  wrote when `DeviceBlocks.isRefusal()` says so, and asks `sharedRefusalFor()`
+  first where it issues something. `recordAttested()` asks again, so a door
+  that forgets is refused on one node and only the race is open.
 * **The #1955 review**: a certificate is filed by `sha256:<thumbprint>` with
   its serial beside it, and `certificateEvidence()` (the TLS doors, PKINIT,
   the sign-in snapshot, the SSH PIV match) answers only for the
@@ -14906,7 +14920,11 @@ this directory has to know beside it:
   (`blockOldLosses()`, the job `hardware-tokens.block-old-losses`): the cursor
   moves only once a page's blocks are committed, since they are in the global
   tier and it in the cell's, and each block carries its loss's own instant, so
-  a pass made again changes nothing an administrator has done since. A
+  a pass made again changes nothing an administrator has done since. **The
+  same job then lists the devices several people held, in a second pass with a
+  cursor of its own (`shared`, #3168)**: a build between #3161 and #3168 had
+  finished the first pass knowing no shared devices, so hanging the index on
+  that one would have left them out for good. A
   person's reports block at most twenty passkeys with no serial a year
   (`mayBlockSerialless()`), since anybody can make those in software; past
   that the passkey is only removed.
@@ -14943,6 +14961,15 @@ this directory has to know beside it:
   and one person's passkey joined another's token, where either could
   report the other's lost. It only compares: a record keeps its key,
   because keys are stored, answered and named in access policies.
+* **The same serial under another maker (#3182)** is named by a loss report
+  and never blocked: `sameSerialAs()` answers the records in use that
+  `oneDevice()` does not join, on the answer, on each blocked row `list()`
+  draws and on the audit row. Pass `onlyHolder` for a person's own door, or
+  it tells them somebody else holds one: it then reads their records and never
+  the serial's. It reads at most `SAME_SERIAL_READ` records and says when there
+  are more, because a maker may ship one number on every unit; **`siblingsOf()`
+  has no such cap, since what it leaves out would stay live**. An unblocked
+  record keeps `status: 'lost'`, so ask `isBlocked()` whether one is in use.
 * **Two nodes and one token (#3146).** The writer is synchronous up through
   `credentials.addKey()`, so it takes no claim. Two records of one device
   are a normal state: `markLost()` acts on every record `siblingsOf()`
@@ -15177,11 +15204,25 @@ The file's header is the argument; what a maintainer needs beside it:
   expiring, and with no tombstone, since the key is used again: #2787), signed with `gpg --clearsign`; the key's valid user id must carry
   the entry's `mail`; the nonce is spent by a cluster claim before anything is
   written. An administrator's registration takes the PERSON'S signature too.
-* **Nothing is recorded as hardware-bound**, and no `openpgp` credential is put
-  on a token record here: the server cannot see an OpenPGP card. The
-  `openpgp` retirer IS installed (`hardware_tokens.registerRetirer()`, from
-  this module's wire step), so a later phase that records an attested card
-  key gets the lost-key removal for free.
+* **A key is hardware-bound only by a device's attestation of it** (#3148,
+  `common/openpgp_attestation.ts`, whose header lists what is checked and
+  why). `register()` takes one beside the proof and `attest()` takes one for
+  the key registered already; the use case is `openpgp-attestation`, the
+  shipped roots `common/pki_openpgp_anchors.json`. **Compared as public keys**
+  (`crypto.openpgpPublicKeys()`), never by the fingerprint, name or date in
+  the statement, which the admin PIN can overwrite. **The key that signed the
+  challenge must be among those attested** (STS-OPENPGP-0053): a foreign
+  public encryption key can be bound as anybody's subkey, and its statement
+  would otherwise put them on its holder's device. **At registration the
+  entry is written before the device's record, and put back when the record
+  is refused** (`openpgp_keys.ts`'s header argues the order), the former key
+  only when the block register says it is not blocked: nothing asks again
+  when a key is encrypted to or published, as a sign-in does of a code token
+  or a passkey. A removed or
+  replaced key STAYS on the record, because the same OpenPGP key can be
+  registered again and a later loss must block it. No post-quantum OpenPGP
+  key can be attested, so `post_login_mail.ts` offers no OpenPGP key while
+  `openpgp.requireAttestation` is on.
 * **The key is on the entry** (`stsOpenPgpKey`, `-Fingerprint`, `-KeyInfo`,
   `stsMailEncryption`; OIDs 920–923, a jump clear of P2/P4/P7's numbers) and
   written through `setDirectory()`'s narrow writer, filled by

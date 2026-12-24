@@ -19054,6 +19054,70 @@ function describePivAnchors() {
   return out;
 }
 
+// ----- YubiKey OpenPGP key attestation anchors (#3148) -----------------------
+//
+// The same arrangement for `common/openpgp_attestation.ts`, in
+// `pki_openpgp_anchors.json`: "Yubico OpenPGP Attestation CA" before firmware
+// 5.7.4, and "Yubico Attestation Root 1" through the OPGP intermediates from
+// it. A row that does not match its pin is not used, STS-OPENPGP-0048.
+let openpgpAnchors = null;
+const OPENPGP_ANCHOR_KINDS = ['yubicoOpenpgpAttestation',
+                              'yubicoOpenpgpIntermediate'];
+
+function openpgpAnchorTable() {
+  log.debug("Entering openpgpAnchorTable().");
+  if (!openpgpAnchors) {
+    const raw = require('./pki_openpgp_anchors.json');
+    const table = {};
+    OPENPGP_ANCHOR_KINDS.forEach(function (kind) {
+      table[kind] = (raw[kind] || []).filter(function (row) {
+        const one = certificateBundle(row.pem).certificates[0] || null;
+        const digest = one ? stsCrypto.digest('sha256', one.der, 'hex') : '';
+        if (!one || digest !== String(row.sha256 || '').toLowerCase()) {
+          log.error(errorCodes.tag('STS-OPENPGP-0048') + 'pki: the shipped ' +
+                    kind + ' certificate "' + String(row.subject || '') +
+                    '" does not match its pinned SHA-256 and is not used.');
+          return false;
+        }
+        return true;
+      }).map(function (row) {
+        return String(row.pem);
+      });
+    });
+    openpgpAnchors = table;
+  }
+  log.debug("Leaving openpgpAnchorTable().");
+  return openpgpAnchors;
+}
+
+/**
+ * Answers the anchors a YubiKey OpenPGP key attestation must chain to, the
+ * shipped intermediates, and where the anchors came from.
+ *
+ * @param configuredPem - the realm's `openpgp.attestationAnchors`, a PEM
+ *   bundle, which replaces the shipped roots
+ * @returns `{ anchors, intermediates, source }`, as
+ *   `pivAttestationAnchors()` answers them
+ */
+function openpgpAttestationAnchors(configuredPem) {
+  log.debug("Entering openpgpAttestationAnchors().");
+  const table = openpgpAnchorTable();
+  const intermediates = certificateBundle(
+    table.yubicoOpenpgpIntermediate.join('\n')).certificates;
+  const configured = certificateBundle(configuredPem).certificates;
+  if (configured.length) {
+    log.debug("Leaving openpgpAttestationAnchors(). Configured.");
+    return { anchors: configured, intermediates: intermediates,
+             source: 'configured' };
+  }
+  const shipped = certificateBundle(
+    table.yubicoOpenpgpAttestation.join('\n')).certificates;
+  log.debug("Leaving openpgpAttestationAnchors(). " + shipped.length +
+            " shipped.");
+  return { anchors: shipped, intermediates: intermediates,
+           source: shipped.length ? 'shipped' : 'none' };
+}
+
 // ----- The FIDO Metadata Service's BLOB (#62 P5, 2026-09-22) ----------------
 //
 // FIDO MDS3 (FIDO Metadata Service v3.0, section 3.1.8) publishes one signed
@@ -19762,6 +19826,7 @@ module.exports = {
   describeDeviceAnchors: describeDeviceAnchors,
   pivAttestationAnchors: pivAttestationAnchors,
   describePivAnchors: describePivAnchors,
+  openpgpAttestationAnchors: openpgpAttestationAnchors,
   TIERS: TIERS,
   TIER_IDS: TIER_IDS,
   // A GETTER, so a reader of `pki.MAX_OBJECTS` sees `pki.maxStoredObjects`.
