@@ -101,6 +101,11 @@ gateway's own key until it is taken away. Keep the gateway's tokens short,
 and take the key away too. As they are set up here, none of the four receives
 [Shared Signals](agents.md#telling-others-shared-signals) that would tell it.
 
+**After a stop, two of the four want the person back.** When the delegation is
+resumed or the hold lifted, an agent behind agentgateway or ContextForge works
+again by itself. Bifrost and Obot have by then dropped the person's
+authorization, and the person signs in there again.
+
 ### A back end that takes no token
 
 A back end that is older than OAuth2 may take only a SAML assertion or a
