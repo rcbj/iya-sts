@@ -2001,6 +2001,9 @@ const ATTRIBUTE_CHOICES = {
   gnapAccessTokenFormat: function () {
     return settingValues('gnap.accessTokenFormat');
   },
+  oauthAccessTokenFormat: function () {
+    return settingValues('oauth2.accessTokenFormat');
+  },
   // `default` and this realm's named authentication policies (#1148), read
   // when asked: a policy saved a moment ago is a choice at once.
   appAuthnPolicy: function () {
@@ -2125,6 +2128,7 @@ const CHOICES_CHECKED_HERE = ['oauthTokenEndpointAuthMethod',
   'oauthBackchannelTokenDeliveryMode',
   'oauthBackchannelAuthenticationRequestSigningAlg', 'gnapKeyProof',
   'gnapSymmetricAlg', 'gnapInteractionStartModes', 'gnapAccessTokenFormat',
+  'oauthAccessTokenFormat',
   'acmeAllowedProfiles', 'acmeDefaultProfile', 'estAllowedProfiles',
   'estDefaultProfile', 'scepAllowedProfiles', 'scepDefaultProfile',
   'secretDestProvider', 'secretDestPayload', 'appAuthnPolicy',
@@ -2780,6 +2784,7 @@ const FIELD_EXAMPLES = {
                       'emailAddress',
   saml11ArtifactTtlS: '60',
   oauthAccessTokenTtlS: '3600',
+  oauthAccessTokenFormat: 'opaque',
   oauthIdTokenTtlS: '3600',
   oauthRefreshTokenTtlS: '86400',
   oauthRefreshIdleSeconds: '1800',
@@ -16773,6 +16778,9 @@ function buildListing(backing) {
   });
   const listing = {
     items: items,
+    // #3236: whether any application asks for opaque access tokens, so a
+    // door offered an unknown handle knows without a walk of the listing.
+    anyOpaqueFormat: false,
     byClientId: new Map(),
     byAudience: new Map(),
     byAppliesTo: { wstrustAppliesTo: new Map(), samlEntityId: new Map() },
@@ -16827,6 +16835,10 @@ function buildListing(backing) {
         listing.byPermission.set(one.id, { item: item, permission: one });
       }
     });
+    if (String(valuesOf(fields.oauthAccessTokenFormat)[0] || '').trim() ===
+        'opaque') {
+      listing.anyOpaqueFormat = true;
+    }
     const base = permissionBaseOf(fields.oauthPermissionBaseUri);
     if (base) {
       indexInto(listing.byPermissionBase, base, item);
@@ -17132,6 +17144,63 @@ function settingFor(identifier, settingKey, config) {
   log.debug("Leaving settingFor(). " + identifier + " overrides " + settingKey +
             ".");
   return mode.inForce(settingKey, parsed.value, attribute);
+}
+
+// THE FORMAT OF AN OAUTH ACCESS TOKEN, PER APPLICATION (#3236): the resource
+// server's own choice, then the client's, then the realm's — GNAP's order
+// (`chooseFormat()`), and for its reason: the resource server is the one that
+// has to receive the token and read it. Where a token is for several and they
+// disagree it is OPAQUE, because a header a proxy will not carry loses the
+// request, while a handle can be introspected by anybody it is for.
+/**
+ * Returns the format an access token is issued in.
+ *
+ * @param clientId - the client it is issued to
+ * @param audiences - the token's `aud`, one value or a list
+ * @param config - the settings module
+ * @returns `jwt` or `opaque`
+ */
+function accessTokenFormatFor(clientId, audiences, config) {
+  log.debug("Entering accessTokenFormatFor().");
+  const key = 'oauth2.accessTokenFormat';
+  const attribute = OVERRIDE_ATTRIBUTES[key];
+  const asked = [].concat(audiences || []).map(function (audience) {
+    const rs = forAudience(audience);
+    const raw = rs ? String(valuesOf(rs.fields[attribute])[0] || '').trim()
+                   : '';
+    if (!raw) {
+      return '';
+    }
+    // Read through settingFor(), which reports an unusable value. One is no
+    // choice at all: settingFor() answers the realm's for it, and counting
+    // that as the resource server's would put the realm before the client.
+    const format = String(settingFor(rs.identifier, key, config));
+    return config.parseAs(key, raw).ok ? format : '';
+  }).filter(Boolean);
+  if (asked.length) {
+    const chosen = asked.indexOf('opaque') >= 0 ? 'opaque' : asked[0];
+    log.debug("Leaving accessTokenFormatFor(). The resource server: " +
+              chosen);
+    return chosen;
+  }
+  const client = forClientId(clientId);
+  const format = String(settingFor((client && client.identifier) ||
+                                   clientId || '', key, config));
+  log.debug("Leaving accessTokenFormatFor(). " + format);
+  return format;
+}
+
+/**
+ * Says whether any application in the ambient realm asks for opaque access
+ * tokens, read off the kept listing.
+ *
+ * @returns true when one does
+ */
+function anyOpaqueFormat() {
+  log.debug("Entering anyOpaqueFormat().");
+  const kept = listing();
+  log.debug("Leaving anyOpaqueFormat().");
+  return !!(kept && kept.anyOpaqueFormat);
 }
 
 // Which attribute overrides which setting, built ONCE from the schema rows'
@@ -21263,6 +21332,8 @@ module.exports = {
   federationRegistrationTypeOf: federationRegistrationTypeOf,
   get: get,
   settingFor: settingFor,
+  accessTokenFormatFor: accessTokenFormatFor,
+  anyOpaqueFormat: anyOpaqueFormat,
   largestSetting: largestSetting,
   overridableSettings: overridableSettings,
   // #825: the console, the portal and the reports application.

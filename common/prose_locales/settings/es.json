@@ -3124,8 +3124,8 @@
     "text": "Formato del token de acceso"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "Indica si un token de acceso nuevo es un JWT de RFC 9068 (jwt, el valor predeterminado) o un identificador opaco de 256 bits (opaque). Las reivindicaciones de un token opaco permanecen en este dominio; los tokens de actualización siguen siendo JWT anidados y los tokens de identidad siguen siendo JWT. Un token ya emitido conserva la forma con la que se acuñó."
+    "en": "c796970a7063485b",
+    "text": "Indica si un token de acceso nuevo es un JWT de RFC 9068 (jwt, el valor predeterminado) o un identificador opaco de 256 bits (opaque). Las reivindicaciones de un token opaco permanecen en este dominio; los tokens de actualización siguen siendo JWT anidados y los tokens de identidad siguen siendo JWT. Un token ya emitido conserva la forma con la que se acuñó. Antes decide el oauthAccessTokenFormat de una aplicación: primero el del servidor de recursos y después el del cliente."
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3660,8 +3660,8 @@
     "text": "Tokens de acceso opacos recordados (por dominio)"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "Cuántos tokens de acceso opacos recuerda este dominio. Cuando está lleno, se descartan las filas caducadas y se rechaza una emisión más (STS-OAUTH-0979) en lugar de expulsar un token aún vigente. Se aplica cuando oauth2.accessTokenFormat es opaque."
+    "en": "9ed8f5e7da6e0500",
+    "text": "Cuántos tokens de acceso opacos recuerda este dominio. Cuando está lleno, se descartan las filas caducadas y se rechaza una emisión más (STS-OAUTH-0979) en lugar de expulsar un token aún vigente. Se aplica cuando oauth2.accessTokenFormat, o el oauthAccessTokenFormat de una aplicación, es opaque."
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
