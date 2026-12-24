@@ -31,8 +31,7 @@
 
 const fs = require('fs');
 const path = require('path');
-// First: it installs the instances the rest of this reads.
-require('../common/protocol_stack');
+const childProcess = require('child_process');
 const i18n = require('../common/i18n');
 const MailTemplates = require('../common/mail_templates');
 const ConsolePages = require('../admin-ui/web_pages');
@@ -302,6 +301,29 @@ function silent() {
            number: nothing };
 }
 
+// What `/admin-api` answers, read in a process of its own: the operations need
+// the composition root, which refuses to install in a process where an earlier
+// test file has used one of its modules.
+function operations() {
+  log.debug("Entering operations().");
+  const mark = '@operations@';
+  const child = childProcess.spawnSync(process.execPath, ['-e',
+    "require('./common/protocol_stack');" +
+    "const all = require('./mgmt-api/admin_api').operationSummaries('all');" +
+    "require('fs').writeSync(1, '\\n" + mark + "' + JSON.stringify(all));" +
+    'process.exit(0);'],
+  { cwd: path.join(__dirname, '..'), encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024 });
+  const at = String(child.stdout).lastIndexOf(mark);
+  if (at < 0) {
+    log.debug("Leaving operations(). The child gave none.");
+    throw new Error('the operations could not be read: ' +
+      String(child.stderr || child.error).slice(-600));
+  }
+  log.debug("Leaving operations().");
+  return JSON.parse(String(child.stdout).slice(at + mark.length));
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const index = JSON.parse(fs.readFileSync(path.join(ROOT, 'common',
@@ -404,8 +426,7 @@ async function run(t) {
     String(seen));
 
   // D.
-  const table = WebForms.table(require('../mgmt-api/admin_api')
-    .operationSummaries('all'));
+  const table = WebForms.table(operations());
   const lost = Object.keys(forms).filter(function (one) {
     const parts = one.split(' ');
     return !WebForms.resolve(table, parts[0], parts[1]);
