@@ -2053,6 +2053,10 @@ const JOBS = [
   // each, and Obot and ContextForge a minute to start.
   { file: 'sts_agent_e2e_read_only.js', browser: true, local: true,
     timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_hand_off.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_outside_agent.js', browser: true, local: true,
+    timeoutMs: 1200000 },
   // OPENID FEDERATION 1.1 (#132, 2026-09-23): the default realm a Trust
   // Anchor and a throwaway realm its subordinate — Entity Configurations,
   // fetch, list, resolve, Trust Marks, a registered subordinate and the
