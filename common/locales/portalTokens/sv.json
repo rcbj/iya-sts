@@ -21,6 +21,7 @@
   "device.lost": "Jag har tappat bort enheten den finns på",
   "device.stolen": "Den enheten blev stulen",
   "done.notAll": "{n} kunde inte återkallas: be din administratör att ta bort dem.",
+  "done.sameSerial": "En annan av dina enheter har samma serienummer: {keys}. Om det är samma enhet ska du anmäla även den.",
   "done.sessionsEnded": "{n} sessioner som den loggade in avslutades.",
   "done.recovery": "Nästa gång du loggar in utan nyckel ombeds du registrera en ny innan du kan använda någon applikation.",
   "done.noWayIn": "Det var ditt enda sätt att logga in: be din administratör om en aktiveringslänk, eller använd dina återställningskoder.",

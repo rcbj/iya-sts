@@ -4630,7 +4630,10 @@ class Credentials {
         this.removeKey(name, record.credentialId, { lost: true });
         if (upgrading) {
           // The passkey it was to replace, or that was marked as upgraded,
-          // is as it was.
+          // is as it was, whatever the register says of ITS device, and not
+          // as `openpgp_keys.ts`'s `putBack()` does: `lostDeviceRefusal()`
+          // asks at every sign-in with it (`authn/authn.ts`) and refuses a
+          // blocked device and one that cannot be told of.
           const rest = this.keysOf(name).filter(function (one) {
             return String(one.credentialId) !==
                    String(upgrading.credentialId);
@@ -4811,7 +4814,7 @@ class Credentials {
     return claims.claim({
       scope: WEBAUTHN_REGISTRATION_SCOPE, value: credentialId,
       ttlMs: WEBAUTHN_REGISTRATION_CLAIM_MS, realm: realms.currentId()
-    }).then((claimed) => {
+    }).then(async (claimed) => {
       if (!claimed.ok && claimed.reason === 'used') {
         log.warn('credentials: a security key registration for ' + name +
                  ' was REFUSED: its credential id is being registered, or ' +
@@ -4828,7 +4831,18 @@ class Credentials {
         return coded('STS-AUTHN-0194', { ok: false, reason: 'store',
           errors: [Sentence.say('refusals.passkey.notRegisteredNow')] });
       }
-      const stored = this.addKey(username, credential, opts);
+      // The device alone, where it may hold one person's credentials only
+      // (#3168): `addKey()` records it, and takes the key back when the
+      // register refuses it.
+      const att = credential.attestation || {};
+      const named = att.verified === true && att.trusted === true;
+      const tokens = require('./hardware_tokens');
+      const stored = await tokens.underDevice({ username: name,
+        vendor: named ? tokens.HardwareTokens.fidoVendor(att) : '',
+        serial: named ? String(att.deviceSerial || '') : '',
+        aaguid: String(att.aaguid || credential.aaguid || '') }, () => {
+        return this.addKey(username, credential, opts);
+      });
       if (!stored.ok) {
         claims.release(claimed.handle);
       }
@@ -7322,7 +7336,10 @@ class Credentials {
    * @returns a function that puts it back as it was, or removes what is
    *   there when there was none; it answers whether it could. It does
    *   nothing once the token is no longer what is there: somebody has reset
-   *   or replaced it since, and that stands
+   *   or replaced it since, and that stands. A former token whose device is
+   *   blocked is not put back. One that cannot be told IS: every sign-in with
+   *   it asks again and refuses until it can, and dropping it would leave the
+   *   person without their second step
    */
   codeCredentialCopy(username, kind, token) {
     const { log } = this.deps;
@@ -7338,12 +7355,17 @@ class Credentials {
     log.debug("Leaving Credentials.codeCredentialCopy().");
     return () => {
       const now = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
+      let blocked = false;
       try {
         const there = JSON.parse(directory[doors[0]](name) || 'null');
         if (!there || String(there.token || '') !== String(token)) {
           return true;
         }
-        if (!directory[doors[1]](name, raw)) {
+        const old = JSON.parse(raw || 'null') || {};
+        blocked = this.deps.errorCodes.codeOf(this.lostTokenRefusal(
+          kind === 'yubico-otp' ? 'yubico' : old.vendor, old.serial)) ===
+          'STS-HWTOKEN-0018';
+        if (!directory[doors[1]](name, blocked ? null : raw)) {
           return false;
         }
       } catch (e) {
@@ -7354,7 +7376,7 @@ class Credentials {
       if (now && now.publicId) {
         this.yubiStore().dropPublicId(now.publicId, now.id || '');
       }
-      if (prior && prior.publicId) {
+      if (prior && prior.publicId && !blocked) {
         this.yubiStore().indexPublicId(prior.publicId, { username: name,
           credentialId: prior.id || '', serial: prior.serial || '' });
       }

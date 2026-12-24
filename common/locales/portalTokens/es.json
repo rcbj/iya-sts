@@ -21,6 +21,7 @@
   "device.lost": "He perdido el dispositivo en el que está",
   "device.stolen": "Me han robado ese dispositivo",
   "done.notAll": "{n} no se pudieron retirar: pida a su administrador que las elimine.",
+  "done.sameSerial": "Otro de sus dispositivos tiene el mismo número de serie: {keys}. Si es el mismo dispositivo, notifique también ese.",
   "done.sessionsEnded": "Se cerraron {n} sesiones iniciadas con ella.",
   "done.recovery": "Su próximo inicio de sesión sin llave de acceso le pedirá que registre una nueva antes de poder usar cualquier aplicación.",
   "done.noWayIn": "Era su única forma de iniciar sesión: pida a su administrador un enlace de activación o use sus códigos de recuperación.",

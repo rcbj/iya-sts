@@ -1571,6 +1571,18 @@
     "en": "928ac21f7148b553",
     "text": "此类节点会拒绝使用通行密钥、客户端证书或导入的验证码令牌进行登录和注册，直到再次读取其他节点的变更 (STS-HWTOKEN-0019)。无法读取的已阻止设备列表在两种模式下都会导致拒绝。"
   },
+  "mode.requirements.one-person-per-device.what": {
+    "en": "818fc5c3ca42ec87",
+    "text": "一个硬件设备只保存一个人的凭据"
+  },
+  "mode.requirements.one-person-per-device.development": {
+    "en": "5ab447a59535ae93",
+    "text": "多人可以在同一个安全密钥或智能卡上注册凭据。"
+  },
+  "mode.requirements.one-person-per-device.product": {
+    "en": "68ed74db661e8181",
+    "text": "证明中给出序列号的设备，在保存着他人凭据期间会拒绝第二个人（STS-HWTOKEN-0026），除非 realm 的默认通行密钥策略中开启了 allowSharedDevices。此前已由多人共用的设备可继续为他们工作，但不接受新的持有人。"
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "设备证书请求中的 TPM 密钥证明必须是新鲜的"
