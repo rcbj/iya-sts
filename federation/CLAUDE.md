@@ -1992,13 +1992,11 @@ keeps creating. The created uid is `FederationLinks.provisionedName()` —
 `<relationship>~<subject>`, with a `urn:uuid:` subject becoming
 `sub-<uuid>` — and `fedUsernameSource` is only the confirm-link and
 `any-existing` name, so two partners' `alice@a.example` and
-`alice@b.example` no longer collapse through `identityKeyOf()`.
-The authentication funnel keeps that name whole:
-`recordAuthentication()` files a namespaced federated uid that still
-contains `@` under the name as presented, and `subjectForName()` looks
-that name up before it folds, so the session and the directory name the
-same entry. `identityKeyOf()` itself is unchanged, so a confirm-link and
-a Kerberos principal still fold.
+`alice@b.example` are two people.
+Every reader keeps that name whole, as it does any other (#3215,
+`ldap/CLAUDE.md`). The confirm-link and `any-existing` name is the one that
+may be cut, by `FederationMap.lookupName()` and only where no entry here
+holds the whole value: a value somebody here is called is that person.
 `federation.usernamePrefix` is not part of that name. A subject that cannot
 be a DN (empty, or `/[,=+<>#;"\\]/`) is refused `STS-FED-0090` rule
 `namespace` rather than escaped. Nothing else
@@ -2051,7 +2049,7 @@ maps them to** — `fedUsernameSource` (a `preferred_username` or an `email`), o
 subject. That mapped name is the confirm-link lookup and the `any-existing` name.
 **An entry a sign-in CREATES is `<relationship>~<subject>`**
 (`FederationLinks.provisionedName()`), and `fedUsernameSource` does not choose it:
-`identityKeyOf()` strips everything after the last `@`, so two partners' subjects
+the confirm-link name may be cut at the last `@`, so two partners' subjects
 that share a local-part used to become one `rel~alice` (`STS-FED-0098`).
 **A partner's `urn:uuid:` subject becomes `sub-<uuid>`** on both names and is never
 looked up as a raw URN: it names an entry in the PARTNER's namespace, and resolving

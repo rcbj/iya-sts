@@ -837,9 +837,10 @@ one test run.
 
 `federation.usernamePrefix` is **empty by default.** It is put in front of the
 name a `link-at-first-sign-in` confirm looks up, and the name `any-existing`
-matches, after that value has been chosen and reduced to the part before the
-last `@`. Empty means a partner subject `alice@partner.example` confirms the
-local `alice`, which is what a service being pointed at a partner to see what
+matches, after that value has been chosen. A value with an `@` is looked up
+whole first, and only where nobody here is called that is it reduced to the
+part before the last `@`. Empty means a partner subject
+`alice@partner.example` confirms the local `alice`, which is what a service being pointed at a partner to see what
 comes back usually wants: the person proves here that they are that account,
 and a prefixed confirm-name would miss them. Set it (for example `fed-`) when
 that confirm, or `any-existing`, must not meet a local person. Changing it
@@ -2087,7 +2088,7 @@ is served, where, and what its api may dial.
 |---|---|---|---|---|
 | `federation.enabled` | `STS_FEDERATION_ENABLED` | `true` | yes | Whether /federation answers at all. |
 | `federation.max` | `STS_FEDERATION_MAX` | `50` | yes | How many entries may live under ou=federations. |
-| `federation.usernamePrefix` | `STS_FEDERATION_USERNAME_PREFIX` | *(empty)* | yes | Put in front of the confirm-lookup name and the `any-existing` name, after the part before the last `@`. Empty means `alice@partner.example` confirms the local `alice`. An entry created under `link-at-first-sign-in` or `jit-namespaced` is `<relationship>~<subject>` either way. |
+| `federation.usernamePrefix` | `STS_FEDERATION_USERNAME_PREFIX` | *(empty)* | yes | Put in front of the confirm-lookup name and the `any-existing` name. A value nobody here is called is reduced to the part before the last `@`, so empty means `alice@partner.example` confirms the local `alice`. An entry created under `link-at-first-sign-in` or `jit-namespaced` is `<relationship>~<subject>` either way. |
 | `federation.loginButtons` | `STS_FEDERATION_LOGIN_BUTTONS` | `true` | yes | Show a button per usable service-provider-side relationship on /authn/login, so a federated identity can satisfy ANY flow already in progress — an OAuth 2.0 authorization request, a WS-Federation sign-in, a SAML AuthnRequest, the admin console. |
 | `federation.consumerProviders` | `STS_FEDERATION_CONSUMER_PROVIDERS` | `false` | yes | Let this realm federate with consumer and social providers (Google, Discord, GitHub and the rest of the catalogue) as relationships of their own category. Off, a realm cannot be given one, cannot enable one, and refuses a sign-in through one at every door. Enterprise partners are not affected. |
 | `federation.connectRecentAuthMinutes` | `STS_FEDERATION_CONNECT_RECENT_AUTH_MINUTES` | `10` | yes | How recently a person must have authenticated to connect a consumer or social provider to their account on the portal's Connected accounts page. Older, and they are asked to sign in again first. |

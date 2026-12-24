@@ -140,10 +140,9 @@ Five things about it are load-bearing:
   (`urn:uuid:<entryUUID>` since 2026-09-14) in every token that follows — is
   found under, and leaving the realm on would make a typed sign-in and a
   ticket sign-in two entries for one person. A FOREIGN realm is kept whole — `bob@PARTNER.COM` is
-  not this service's `bob` — and the asymmetry is deliberate:
-  `admin_stats.js`'s `identityOf()` folds them onto one DIRECTORY entry anyway,
-  so the directory answers "which human" while the token answers "who am I
-  asserting", and they are allowed to differ.
+  not this service's `bob` — and the asymmetry is deliberate. The directory
+  reads the whole name too (#3215): he is a person of his own where the realm
+  creates people or somebody created him, and otherwise nobody, with no session.
 * **`amr` AND `acr` ARE READ OFF THE TICKET'S OWN FLAGS**, which is the only
   place in this service where they are derived from something a credential
   actually says. `pre-authent` → `pwd` (RFC 4120 section 2.1: the KDC verified

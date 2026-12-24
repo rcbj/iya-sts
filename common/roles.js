@@ -1885,8 +1885,7 @@ function memberNamesOf(kind, name, crossRealm) {
 
 // Case-insensitively, because a username here arrives from a login form, a
 // SAML subject, a Kerberos principal and a client_id, and this service has
-// always treated those as one identity however they were typed —
-// `admin_stats.js`'s `identityKeyOf()` is the same decision one layer up.
+// always treated those as one identity in whichever case they were typed.
 function contains(list, wanted) {
   log.debug("Entering contains().");
   const key = String(wanted).toLowerCase();

@@ -57,7 +57,7 @@
 // none of those requires it back — which
 // is what keeps it out of the cycles rule 2 exists for. In particular
 // `admin_stats.js` CANNOT require it: this file requires that one (for the
-// set ids, the reserved names and `identityKeyOf()`), so a require in the other
+// set ids, the reserved names and `personKeyOf()`), so a require in the other
 // direction would close a loop and node would hand back a half-initialised
 // module whose exports are undefined. The symptom would arrive later and
 // somewhere else as something that is not a function.
@@ -166,7 +166,7 @@ interface GroupClaimsDeps {
     settingFor(identifier: string, settingKey: string, config: any): any;
   };
   stats: {
-    identityKeyOf(value: unknown): string;
+    personKeyOf(value: unknown): string;
     RESERVED_JWT_CLAIMS: string[];
     DEFAULT_SAML11_NAMESPACE: string;
     CLAIM_SET_IDS: string[];
@@ -416,13 +416,12 @@ class GroupClaims {
     }
     try {
       // Normalised for the reason vc_claims.js's directoryAttributes() gives:
-      // the directory files a person under their local name, so an access
-      // token's `urn:uuid:<entryUUID>` and a Kerberos `alice@REALM` would
-      // otherwise look up an entry nothing ever created. identityKeyOf() is
-      // the one place that mapping is made, which is what keeps `alice` one
-      // person here and one person on /admin/users.
+      // the directory files a person under their name, so an access token's
+      // `urn:uuid:<entryUUID>` would otherwise look up an entry nothing ever
+      // created. personKeyOf() answers with the entry that holds the WHOLE
+      // name, or the name itself (#3215).
       log.debug("Leaving GroupClaims.readGroups().");
-      return this.directory.groupsOfUser(stats.identityKeyOf(username)) ||
+      return this.directory.groupsOfUser(stats.personKeyOf(username)) ||
         null;
     } catch (e) {
       log.error(errorCodes.tag('STS-REG-0045') +
@@ -524,7 +523,7 @@ class GroupClaims {
               ", app=" + (app || '(the service-wide defaults)'));
     const out = {
       user: String(username == null ? '' : username),
-      key: stats.identityKeyOf(username),
+      key: stats.personKeyOf(username),
       // WHICH APPLICATION THIS ANSWER IS FOR, reported rather than left
       // implicit: the same person can get two different claim names in two
       // applications, and an answer that did not say which one it was about
