@@ -85,6 +85,8 @@ const OWNER = caller('owner', 'person');
 const READER = caller('owner-read', 'person');
 const ONLOOKER = caller('none', 'person');
 const OPEN = caller('open', 'nobody', { dn: '', keys: [] });
+const REGISTRANT = caller('registrant', 'application',
+  { door: 'registration', dn: '', keys: [] });
 const PERSON = caller('person', 'person', { door: 'portal' });
 // An Agent Supervisor (#3271), and one who asks where the role is not used.
 const WATCH = caller(['person', 'supervisor'], 'person', { door: 'portal' });
@@ -502,7 +504,16 @@ const RULES = [
    'Permit'],
   ['agent-standing', 'revoke', PERSON, {}, 'STS-AGENT-0206'],
   ['agent-standing', 'schedule', PERSON, { relations: ['giver'] }, WRITE],
-  ['agent-standing', 'schedule', ADMIN, {}, 'Permit']
+  ['agent-standing', 'schedule', ADMIN, {}, 'Permit'],
+  ['agent', 'register', REGISTRANT, { state: ['described-by-publisher'] },
+   'Permit'],
+  ['agent', 'register', REGISTRANT, { state: ['described-by-anyone'] },
+   'STS-AGENT-0890', 'registrant'],
+  ['agent', 'register', REGISTRANT, {}, 'STS-AGENT-0890'],
+  ['agent', 'activate', REGISTRANT, { state: ['described-by-publisher'] },
+   'STS-AGENT-0890'],
+  ['agent', 'update', REGISTRANT, { state: ['described-by-publisher'] },
+   'STS-AGENT-0890']
 ];
 
 function rules(t) {
@@ -552,6 +563,8 @@ const CHANGES = [
    { relations: ['owner'], attributes: ['roles'] }],
   [{ agentCredentialRelations: 'self' }, 'agent-credential', 'issue',
    READER, { relations: ['owner'] }],
+  [{ agentRegistrants: 'none' }, 'agent', 'register', REGISTRANT,
+   { state: ['described-by-publisher'] }],
   [{ agentCredentialRelations: 'owner' }, 'agent-credential', 'issue',
    caller('none', 'agent'), { relations: ['self'] }],
   [{ supervisorAgentActions: 'read' }, 'agent', 'suspend', WATCH, {}],
@@ -565,6 +578,8 @@ const CHANGES = [
 const LOOSER = [
   [{ operatorProtectedAttributes: 'owner' }, 'agent', 'update', OWNER,
    { relations: ['operator'], attributes: ['operators'] }],
+  [{ agentRegistrants: 'publisher, anyone' }, 'agent', 'register',
+   REGISTRANT, { state: ['described-by-anyone'] }],
   [{ forbidLiftingOwnHold: 'no' }, 'agent-hold', 'restore', ADMIN,
    { relations: ['held-person'] }],
   [{ agentCredentialRelations: 'self, owner, operator' },
