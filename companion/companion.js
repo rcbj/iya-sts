@@ -108,7 +108,13 @@ function settingsFrom(env) {
     krb5Spn: String(env.COMPANION_KRB5_SPN || ""),
     krb5ServicePort: String(env.COMPANION_KRB5_SERVICE_PORT || "") === "off"
       ? null : Number(env.COMPANION_KRB5_SERVICE_PORT || 8888),
-    krb5KeytabDir: String(env.COMPANION_KRB5_KEYTAB_DIR || "")
+    krb5KeytabDir: String(env.COMPANION_KRB5_KEYTAB_DIR || ""),
+    // #3028: the gateways the lab's agents may dial besides the companion
+    // itself, origins separated by commas.
+    agentOrigins: String(env.COMPANION_AGENT_ORIGINS || "").split(",")
+      .map(function (one) {
+        return one.trim();
+      }).filter(Boolean)
   };
   log.debug("Leaving settingsFrom().");
   return out;
@@ -206,7 +212,12 @@ class Companion {
     // #3028: dials the same two origins, for a realm `_setup` names.
     this.agentLab = new agentLab.AgentLab({ caFile: settings.caFile,
                                             origins: [settings.stsUrl,
-                                              settings.stsPublicUrl] });
+                                              settings.stsPublicUrl],
+                                            publicUrl: settings.publicUrl,
+                                            agentOrigins: [
+                                              settings.publicUrl].concat(
+                                              settings.agentOrigins || [])
+                                          });
     // THE DEMONSTRATIONS. oid4vc stays first: /healthz's demos[0] is it.
     this.demos = [oid4vc, kerberos, social, this.pepApp, payroll,
                   this.agentLab];

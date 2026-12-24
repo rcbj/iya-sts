@@ -95,7 +95,8 @@ async function realm() {
   const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
                             { kid: 'k1', alg: 'ES256', use: 'sig' });
-  const it = { questions: [], forms: [], ids: [], registered: {} };
+  const it = { questions: [], forms: [], ids: [], registered: {},
+               introspected: [], live: true };
   it.sign = function (claims, key, typ) {
     log.debug('Entering sign().');
     const now = Math.floor(Date.now() / 1000);
@@ -169,6 +170,10 @@ async function realm() {
       status = got.error ? HttpStatus.BAD_REQUEST : HttpStatus.OK;
       out = got.error ? { error: got.error }
         : { access_token: it.sign(got.claims), expires_in: 300 };
+    } else if (/introspect$/.test(req.url)) {
+      const form = new URLSearchParams(text);
+      it.introspected.push(form.get('client_id'));
+      out = it.client(form) ? { active: it.live } : { active: false };
     } else if (/evaluation$/.test(req.url)) {
       const question = JSON.parse(text);
       it.questions.push({ asked: question, id: req.headers['x-request-id'] });
@@ -186,7 +191,6 @@ async function realm() {
 async function world() {
   log.debug('Entering world().');
   const it = { realm: await realm() };
-  it.lab = new AgentLab({ origins: [it.realm.base] });
   it.server = await listen(function (req, res) {
     it.lab.handle(req, res).catch(function (e) {
       log.debug('Caught in world(): ' + ((e && e.stack) || e));
@@ -194,10 +198,12 @@ async function world() {
       res.end('{}');
     });
   });
+  it.origin = 'http://127.0.0.1:' + it.server.address().port;
+  it.lab = new AgentLab({ origins: [it.realm.base], publicUrl: it.origin,
+                          agentOrigins: [it.origin] });
   it.at = async function (path, body, headers) {
     log.debug('Entering at(). ' + path);
-    const r = await fetch('http://127.0.0.1:' + it.server.address().port +
-      '/agent-lab' + path, body === undefined ? {} : { method: 'POST',
+    const r = await fetch(it.origin + '/agent-lab' + path, body === undefined ? {} : { method: 'POST',
       headers: headers || {}, body: typeof body === 'string' ? body
         : JSON.stringify(body) });
     const text = await r.text();
@@ -650,5 +656,7 @@ module.exports = {
   describe: 'the companion\'s agent lab (#3028): the gateway asks the realm ' +
     'and remembers nothing, a tool takes its own token once, and seven ' +
     'scripts play',
-  run: run
+  run: run,
+  // The stand-in realm and the lab, for `agent_lab_parties.js`.
+  world: world
 };

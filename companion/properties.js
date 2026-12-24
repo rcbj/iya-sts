@@ -59,6 +59,15 @@ class CompanionProperties {
   static LAB_SPENT = 2000;
   // companion/agent_lab_service.js
   static ASSERTION_LIFE_S = 60;
+  // companion/agent_arrivals.js
+  static LAB_ARRIVALS = 1000;
+  // companion/agent_assistant.js: turns of the model in one task
+  static LAB_TURNS = 8;
+  // companion/agent_assistant.js: a gateway in front of a gateway takes its
+  // time over a first connection
+  static AGENT_TIMEOUT_MS = 60 * 1000;
+  // companion/agent_services.js
+  static LAB_RECORDS = 1000;
   // companion/social_idps.js
   static MAP_CAP = 2000;
 }

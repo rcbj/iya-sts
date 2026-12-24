@@ -262,6 +262,75 @@ class AgentGateway {
   }
 
   /**
+   * In front of a model (#3028): the caller shows a token for this gateway,
+   * and the provider is called with the gateway's own key. Nothing the
+   * caller authenticated with goes further.
+   *
+   * @param {object} headers - the request's headers
+   * @param {object} body - the chat completion that is asked for
+   * @returns {Promise<object>} `{ status, body, headers }`
+   */
+  async complete(headers, body) {
+    log.debug("Entering AgentGateway.complete().");
+    const read = await this.lab.service.agentBearer(headers.authorization,
+      this.lab.config.gateway.audience);
+    const model = this.lab.config.model;
+    this.lab.note(Object.assign({ kind: "completion", ok: !read.why,
+      why: read.why || "", bearer: headers.authorization }, read.caller));
+    if (read.why || !model) {
+      log.debug("Leaving AgentGateway.complete(). Refused.");
+      return { status: HttpStatus.UNAUTHORIZED, headers: {
+        "WWW-Authenticate": "Bearer error=\"invalid_token\"" },
+      body: { error: { message: "The token is not for this gateway." } } };
+    }
+    const r = await this.lab.post("/model/v1/chat/completions",
+      { Authorization: "Bearer " + model.key },
+      Object.assign({}, body, { stream: false }));
+    log.debug("Leaving AgentGateway.complete(). " + r.status);
+    return { status: r.status, headers: {}, body: r.json };
+  }
+
+  /**
+   * In front of an agent that others ask (#3028). It lets through a token
+   * addressed to that agent and no other, as it arrived: the agent it is for
+   * is what it goes to. The card names this gateway as the way in.
+   *
+   * @param {string} name - the peer
+   * @param {string} path - what follows its address
+   * @param {object} request - `{ method, headers, body }`
+   * @returns {Promise<object>} `{ status, body, headers }`
+   */
+  async hand(name, path, request) {
+    log.debug("Entering AgentGateway.hand(). " + name);
+    const peer = this.lab.peers.peers.get(name);
+    if (request.method === "GET") {
+      const card = await this.lab.post("/peers/" + name + path, {}, null);
+      (card.json.supportedInterfaces || []).forEach((one) => {
+        one.url = this.lab.origin + "/a2a/" + name;
+      });
+      log.debug("Leaving AgentGateway.hand(). The card.");
+      return { status: card.status, headers: {}, body: card.json };
+    }
+    const read = await this.lab.service.agentBearer(
+      request.headers.authorization, peer.audience);
+    this.lab.note(Object.assign({ kind: "hand-off", ok: !read.why,
+      why: read.why || "", peer: name,
+      bearer: request.headers.authorization }, read.caller));
+    if (read.why) {
+      log.debug("Leaving AgentGateway.hand(). " + read.why);
+      return { status: HttpStatus.UNAUTHORIZED, headers: {
+        "WWW-Authenticate": "Bearer error=\"invalid_token\"" },
+      body: { error: "invalid_token" } };
+    }
+    const r = await this.lab.post("/peers/" + name + path, {
+      Authorization: request.headers.authorization,
+      "A2A-Version": String(request.headers["a2a-version"] || "") },
+    request.body);
+    log.debug("Leaving AgentGateway.hand(). " + r.status);
+    return { status: r.status, headers: {}, body: r.json };
+  }
+
+  /**
    * The check another gateway asks before it forwards an MCP message: the
    * same questions, and nothing exchanged or called.
    *

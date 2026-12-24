@@ -1,0 +1,383 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_lab_parties.js
+//
+// ===========================================================================
+// THE PARTIES OF A WHOLE SCENARIO IN THE COMPANION'S AGENT LAB (#3028):
+// services with records, a model provider, an agent that works with both, an
+// agent others ask, another organization's issuer, and what reached each.
+// The realm is `agent_lab.js`'s stand-in, and so are its limits.
+//
+// 1. A task: the agent asks the model, calls the service and answers. The
+//    service got a token of its own, the model none, and no answer of the
+//    lab has a token in it.
+// 2. What a service refuses: no token, another's token, a token the realm
+//    says is over, a realm it cannot ask, a tool it lacks, a decision that
+//    is no. It does nothing then.
+// 3. Records: a filter, a person's own, and one that is added.
+// 4. The model provider takes its own key alone, answers in one piece or as
+//    a stream, and names a tool by the name the gateway gave it.
+// 5. MCP in both of its ways, with what each refuses.
+// 6. A2A: the card, a task handed on, another version, somebody else's task,
+//    and the gateway in front, which takes a token for that agent alone.
+// 7. A task that waits goes on once, with the token it already had.
+// 8. An agent dials nobody it was not told it may.
+// 9. An issuer signs as itself, and its private key is never answered.
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const crypto = require('crypto');
+const HttpStatus = require('../common/http_status');
+const base = require('./agent_lab');
+
+const log = require('bunyan').createLogger({ name: 'agent_lab_parties',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const GATEWAY = 'https://gateway.example';
+const KEY = 'sk-provider-' + crypto.randomBytes(8).toString('hex');
+const MODERN = '2026-07-28';
+const PEER = 'https://helper.example';
+
+const SERVICES = [{ name: 'files', client: 'files', tools: [
+  { name: 'find', scope: 'lab.read', operation: 'read', collection: 'all' },
+  { name: 'mine', scope: 'lab.read', operation: 'read', collection: 'all',
+    owned: true },
+  { name: 'add', scope: 'lab.read', operation: 'add', collection: 'all',
+    effect: 'append' }],
+records: { all: [{ id: '1', owner: 'alice', text: 'a red one' },
+  { id: '2', owner: 'bob', text: 'a blue one' }] } }];
+const RULES = [{ when: 'find it', calls: [{ tool: 'find',
+  arguments: { id: '1' } }], say: 'Found: {results}' },
+{ when: 'ask the helper', calls: [{ tool: 'helper',
+  arguments: { message: 'please find it' } }], say: 'It said: {results}' }];
+
+function setup(w, more) {
+  log.debug('Entering setup().');
+  log.debug('Leaving setup().');
+  return w.setup(Object.assign({ tools: [], services: SERVICES,
+    model: { key: KEY, name: 'small', rules: RULES },
+    issuers: [{ name: 'other', issuer: 'https://other.example' }] }, more));
+}
+
+function rpc(w, token, message, headers) {
+  log.debug('Entering rpc().');
+  log.debug('Leaving rpc().');
+  return w.at('/services/files/mcp', Object.assign({ jsonrpc: '2.0', id: 1 },
+    message), Object.assign(token ? { authorization: 'Bearer ' + token } : {},
+    headers));
+}
+
+function call(w, token, name, args) {
+  log.debug('Entering call(). ' + name);
+  log.debug('Leaving call().');
+  return rpc(w, token, { method: 'tools/call',
+                         params: { name: name, arguments: args || {} } });
+}
+
+async function arrived(w, asked) {
+  log.debug('Entering arrived().');
+  const r = await w.at('/_arrived', asked || {});
+  log.debug('Leaving arrived().');
+  return r.json.arrived;
+}
+
+function task(w, more) {
+  log.debug('Entering task().');
+  const lab = w.origin + '/agent-lab';
+  log.debug('Leaving task().');
+  return Object.assign({ message: 'please find it', subjectToken: 'person',
+    tools: [{ name: 'files', url: lab + '/services/files/mcp',
+      access: { audience: lab + '/services/files/mcp',
+                scope: 'lab.read' } }],
+    model: { url: lab + '/ai/v1', name: 'small',
+             access: { audience: GATEWAY, scope: 'lab.read' } } }, more);
+}
+
+async function aTask(t, w) {
+  log.debug('Entering aTask().');
+  const r = await w.at('/agents/worker/task', task(w));
+  t.check(r.json.status === 'done' &&
+    r.json.answer.indexOf('a red one') > 0 &&
+    r.json.answer.indexOf('a blue one') < 0,
+  '1a. the agent asks the model, calls the service and answers', r.text);
+  const seen = await arrived(w, { secrets: { person: 'person', key: KEY } });
+  const service = seen.rows.filter(function (row) {
+    return row.party === 'service:files' && row.asked === 'tools/call';
+  })[0];
+  const model = seen.rows.filter(function (row) {
+    return row.party === 'model';
+  });
+  t.check(service.ok && service.claims.aud ===
+      w.origin + '/agent-lab/services/files/mcp' &&
+    service.tool === 'find' && service.holds.length === 0,
+  '1b. the service got a token of its own', JSON.stringify(service));
+  t.check(model.length === 2 && model.every(function (row) {
+    return row.ok && row.holds.join() === 'key';
+  }), '1c. the model provider got the gateway\'s key and nothing of the ' +
+    'person\'s', JSON.stringify(model));
+  t.check(r.text.indexOf('eyJ') < 0 &&
+    JSON.stringify(seen).indexOf('eyJ') < 0 &&
+    JSON.stringify(seen).indexOf(KEY) < 0,
+  '1d. and no answer has a credential in it', r.text);
+  log.debug('Leaving aTask().');
+}
+
+async function refusals(t, w) {
+  log.debug('Entering refusals().');
+  const own = w.origin + '/agent-lab/services/files/mcp';
+  const good = w.realm.agent(own);
+  const said = {};
+  const why = async function (name, token, tool) {
+    const from = (await arrived(w)).last;
+    const r = await call(w, token, tool || 'add', { id: 'x' });
+    const row = (await arrived(w, { after: from })).rows[0];
+    said[name] = [r.status, row.why, row.ok].join(' ');
+  };
+  await why('none', '');
+  await why('another', w.realm.agent(GATEWAY));
+  w.realm.live = false;
+  await why('over', good);
+  w.realm.live = true;
+  await w.at('/_fault', { party: 'service:files', fault: 'cut-off' });
+  await why('cut off', good);
+  await w.at('/_fault', { party: 'service:files', fault: '' });
+  await why('no tool', good, 'nothing');
+  await why('no scope', w.realm.agent(own, { scope: 'lab.other' }));
+  t.equal(JSON.stringify(said), JSON.stringify({
+    none: '401 no-token false', another: '401 another-audience false',
+    over: '401 not-active false', 'cut off': '401 not-established false',
+    'no tool': '200 no-such-tool false', 'no scope':
+      '200 another-scope false' }),
+  '2a. a service refuses what it should, and says why to the test alone');
+  const all = await call(w, good, 'find');
+  t.check(all.json.result.structuredContent.records.length === 2,
+    '2b. and none of them added anything', all.text);
+  const bare = await rpc(w, '', { method: 'tools/list' });
+  const where = /resource_metadata="([^"]+)"/.exec(
+    bare.headers.get('www-authenticate')) || [];
+  const about = await (await fetch(where[1])).json();
+  t.check(about.resource === own &&
+    about.authorization_servers[0] === w.realm.base,
+  '2c. a refusal says where the service\'s authorization server is',
+  JSON.stringify(about));
+  await setup(w, { services: [Object.assign({ asks: true }, SERVICES[0])] });
+  w.realm.answer = function (question) {
+    return { decision: question.action.name === 'list' };
+  };
+  const from = (await arrived(w)).last;
+  const listed = await rpc(w, good, { method: 'tools/list' });
+  const no = await call(w, good, 'find');
+  const rows = (await arrived(w, { after: from })).rows;
+  t.check(listed.json.result.tools.length === 3 && no.json.error &&
+    rows[1].why === 'not-permitted',
+  '2d. one that asks the realm shows and refuses what it says', no.text);
+  w.realm.reset();
+  await w.at('/_fault', { party: 'service:files', fault: 'down' });
+  const gone = await call(w, good, 'find').catch(function (e) {
+    log.debug('Caught in refusals(): ' + ((e && e.message) || e));
+    return { status: 0 };
+  });
+  await w.at('/_fault', { party: 'service:files', fault: '' });
+  t.equal(gone.status, 0, '2e. one that is down answers nothing');
+  await setup(w);
+  log.debug('Leaving refusals().');
+}
+
+async function records(t, w) {
+  log.debug('Entering records().');
+  const good = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
+  const ids = async function (name, args) {
+    const r = await call(w, good, name, args);
+    return r.json.result.structuredContent.records.map(function (one) {
+      return one.id;
+    }).join();
+  };
+  const said = [await ids('find', { id: '2' }), await ids('mine'),
+    await ids('mine', { id: '2' })];
+  await call(w, good, 'add', { id: '3', text: 'new' });
+  said.push(await ids('find', { id: '3' }));
+  t.equal(said.join(' | '), '2 | 1 |  | 3',
+    '3. a filter, a person\'s own records only, and one that is added');
+  log.debug('Leaving records().');
+}
+
+async function model(t, w) {
+  log.debug('Entering model().');
+  const ask = function (key, body) {
+    return w.at('/model/v1/chat/completions', Object.assign({
+      model: 'small', messages: [{ role: 'user', content: 'find it' }],
+      tools: [{ type: 'function', function: { name: 'lab-files_find' } }] },
+    body), { authorization: 'Bearer ' + key });
+  };
+  const wrong = await ask(w.realm.agent(GATEWAY));
+  t.equal(wrong.status, HttpStatus.UNAUTHORIZED,
+    '4a. the provider takes its own key and no token');
+  const got = (await ask(KEY)).json.choices[0];
+  t.check(got.finish_reason === 'tool_calls' &&
+    got.message.tool_calls[0].function.name === 'lab-files_find',
+  '4b. it names a tool as the gateway does', JSON.stringify(got));
+  const none = (await ask(KEY, { tools: [] })).json.choices[0].message;
+  t.check(!none.tool_calls && /not offered/.test(none.content),
+    '4c. and calls none it was not offered', none.content);
+  const stream = await ask(KEY, { stream: true });
+  t.check(/^data: \{/.test(stream.text) &&
+    /data: \[DONE\]\n\n$/.test(stream.text), '4d. it can answer as a stream',
+  stream.text.slice(0, 200));
+  const models = await fetch(w.origin + '/agent-lab/model/v1/models',
+    { headers: { authorization: 'Bearer ' + KEY } });
+  t.equal((await models.json()).data[0].id, 'small', '4e. and lists itself');
+  log.debug('Leaving model().');
+}
+
+async function protocol(t, w) {
+  log.debug('Entering protocol().');
+  const good = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
+  const old = await rpc(w, good, { method: 'initialize',
+    params: { protocolVersion: '2025-11-25' } });
+  t.equal(old.json.result.protocolVersion, '2025-11-25',
+    '5a. the handshake of 2025-11-25');
+  const now = function (method, version, more, params) {
+    return rpc(w, good, { method: method, params: Object.assign({ _meta: {
+      'io.modelcontextprotocol/protocolVersion': version } }, params) },
+    Object.assign({ 'mcp-protocol-version': version, 'mcp-method': method },
+      more));
+  };
+  const found = await now('server/discover', MODERN);
+  const listed = await now('tools/list', MODERN);
+  t.check(found.json.result.supportedVersions[0] === MODERN &&
+    listed.json.result.resultType === 'complete' &&
+    listed.json.result.cacheScope === 'private' &&
+    listed.json.result.tools.length === 3,
+  '5b. 2026-07-28 with no handshake', listed.text);
+  const codes = [await now('tools/list', '1900-01-01'),
+    await now('tools/list', MODERN, { 'mcp-method': 'ping' }),
+    await now('tools/call', MODERN, { 'mcp-name': 'find' },
+      { name: 'add' }), await now('ping', MODERN)].map(function (r) {
+    return r.status + ' ' + r.json.error.code;
+  }).join();
+  t.equal(codes, '400 -32022,400 -32020,400 -32020,404 -32601',
+    '5c. and what it refuses: a version, headers that differ, a method');
+  log.debug('Leaving protocol().');
+}
+
+async function peers(t, w) {
+  log.debug('Entering peers().');
+  const lab = w.origin + '/agent-lab';
+  const work = task(w);
+  delete work.message;
+  delete work.subjectToken;
+  const bad = await w.at('/_peers', { peers: [{ name: 'x', task: {} }] });
+  t.equal(bad.status, HttpStatus.BAD_REQUEST, '6a. a peer is somebody\'s');
+  await w.at('/_peers', { peers: [{ name: 'helper', agent: 'helper',
+                                    audience: PEER, task: work }] });
+  const card = lab + '/a2a/helper/.well-known/agent-card.json';
+  const asked = await w.at('/agents/worker/task', task(w, { tools: [],
+    message: 'ask the helper', peers: [{ name: 'helper', card: card,
+      access: { audience: PEER, scope: 'lab.read' } }] }));
+  t.check(asked.json.status === 'done' &&
+    /^It said: Found: .*a red one/.test(asked.json.answer),
+  '6b. a task is handed on, done and answered', asked.text);
+  const done = (await w.at('/_arrived', {})).json.tasks[0];
+  const send = async function (path, token, more, message) {
+    return w.at(path, Object.assign({ jsonrpc: '2.0', id: 1,
+      method: 'GetTask', params: { id: done.id } }, message),
+    Object.assign({ authorization: 'Bearer ' + token,
+                    'a2a-version': '1.0' }, more));
+  };
+  const own = w.realm.agent(PEER);
+  const said = [
+    (await send('/peers/helper', w.realm.agent(GATEWAY))).status,
+    (await send('/a2a/helper', w.realm.agent(GATEWAY))).status,
+    (await send('/a2a/helper', own, { 'a2a-version': '0.3' })).json.error
+      .code,
+    (await send('/peers/helper', w.realm.agent(PEER,
+      { sub: 'bob' }))).json.error.code,
+    (await send('/peers/helper', own, {}, { method: 'SendMessage',
+      params: {} })).json.error.code].join();
+  t.equal(said, '401,401,-32009,-32001,-32602', '6c. another\'s token, ' +
+    'another version, somebody else\'s task and an empty message are ' +
+    'refused');
+  log.debug('Leaving peers().');
+}
+
+async function waiting(t, w) {
+  log.debug('Entering waiting().');
+  const held = await w.at('/agents/worker/task', task(w, { pauseAfter: 0 }));
+  t.equal(held.json.status, 'waiting', '7a. a task waits where it was told');
+  const other = await w.at('/agents/helper/task', { run: held.json.run });
+  t.equal(other.status, HttpStatus.BAD_REQUEST,
+    '7b. another agent does not go on with it');
+  const next = await w.at('/agents/worker/task', task(w, { pauseAfter: 0 }));
+  w.realm.live = false;
+  const on = await w.at('/agents/worker/task', { run: next.json.run });
+  w.realm.live = true;
+  const twice = await w.at('/agents/worker/task', { run: next.json.run });
+  t.check(on.json.status === 'done' &&
+    /It was refused/.test(on.json.answer) && on.json.steps.filter(
+    function (one) {
+      return one.step === 'token';
+    }).length === 2 && twice.status === HttpStatus.BAD_REQUEST,
+  '7c. going on, it carries the token it had, which is refused; and it ' +
+    'goes on once', on.text);
+  log.debug('Leaving waiting().');
+}
+
+async function dialling(t, w) {
+  log.debug('Entering dialling().');
+  const r = await w.at('/agents/worker/task', task(w, { model: {
+    url: 'http://127.0.0.1:9/v1', name: 'x', access: {} } }));
+  t.check(r.status === HttpStatus.BAD_REQUEST && /dials only/.test(
+    r.json.reason), '8. an agent dials only where it was told it may',
+  r.text);
+  log.debug('Leaving dialling().');
+}
+
+async function issuers(t, w) {
+  log.debug('Entering issuers().');
+  const set = await setup(w);
+  const jwks = await (await fetch(w.origin +
+    '/agent-lab/issuers/other/jwks')).json();
+  w.realm.forms.length = 0;
+  await w.at('/agents/worker/task', task(w, { subjectToken: undefined,
+    assertion: { issuer: 'other', typ: 'oauth-wag+jwt',
+                 claims: { sub: 'bot' } } }));
+  const parts = w.realm.forms[0].get('assertion').split('.');
+  const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
+  const ok = crypto.verify('sha256', Buffer.from(parts[0] + '.' + parts[1]),
+    { key: crypto.createPublicKey({ key: jwks.keys[0], format: 'jwk' }),
+      dsaEncoding: 'ieee-p1363' }, Buffer.from(parts[2], 'base64url'));
+  t.check(ok && claims.iss === 'https://other.example' &&
+    claims.sub === 'bot' && !jwks.keys[0].d &&
+    JSON.stringify(set.json.issuers.other) === JSON.stringify(jwks),
+  '9. an issuer signs as itself, and only its public key is answered',
+  JSON.stringify(claims));
+  log.debug('Leaving issuers().');
+}
+
+async function run(t) {
+  log.debug('Entering run().');
+  const w = await base.world();
+  try {
+    await setup(w);
+    for (const part of [aTask, refusals, records, model, protocol, peers,
+      waiting, dialling, issuers]) {
+      t.log.info('=== ' + part.name + ' ===');
+      await part(t, w);
+    }
+  } finally {
+    w.server.close();
+    w.realm.server.close();
+  }
+  log.debug('Leaving run().');
+}
+
+module.exports = {
+  name: 'agent_lab_parties',
+  describe: 'the parties of a whole scenario in the companion\'s agent lab ' +
+    '(#3028): services, a model provider, agents and what reached each',
+  run: run
+};

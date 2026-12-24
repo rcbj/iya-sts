@@ -34,6 +34,7 @@ const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token";
 const ASSERTION = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 const EVALUATE = "authzen:evaluate";
+const FOR_SPONSOR = "agent-for-sponsor";
 
 /**
  * A value as the base64url of its JSON.
@@ -207,6 +208,35 @@ class AgentLabService extends PepAppIdentity {
   }
 
   /**
+   * What the realm says of a token now (RFC 7662), as a client of its own.
+   *
+   * @param {string} client - the client that asks
+   * @param {string} token - the token
+   * @returns {Promise<object|null>} the answer, or null when there was none
+   */
+  async introspect(client, token) {
+    log.debug("Entering AgentLabService.introspect(). " + client);
+    let out = null;
+    try {
+      const r = await this.send(this.base + "/oauth2/introspect", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded",
+                   Accept: "application/json" },
+        body: new URLSearchParams({ client_id: client, token: token,
+          client_assertion_type: ASSERTION,
+          client_assertion: this.assertion(client) }).toString() });
+      out = r.status === HttpStatus.OK ? JSON.parse(r.text) : null;
+    } catch (e) {
+      log.debug("Caught in AgentLabService.introspect(): " +
+                ((e && e.message) || e));
+      log.warn("agent lab: introspection did not answer " + client + ": " +
+               ((e && e.stack) || e));
+    }
+    log.debug("Leaving AgentLabService.introspect(). " + !!out);
+    return out;
+  }
+
+  /**
    * One AuthZEN evaluation. Anything but a plain yes is a no.
    *
    * @param {object} question - the evaluation request
@@ -297,6 +327,10 @@ class AgentLabService extends PepAppIdentity {
     const chain = [];
     for (let act = c.act; act && act.sub; act = act.act) {
       chain.push(String(act.sub));
+    }
+    // An agent with nobody behind it is the subject, and names no actor.
+    if (!chain.length && c.situation === FOR_SPONSOR) {
+      chain.push(String(c.sub));
     }
     if (!chain.length || !c.relationshipId || !c.sessionId) {
       log.debug("Leaving AgentLabService.agentBearer(). No agent.");
