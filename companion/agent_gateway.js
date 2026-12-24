@@ -94,6 +94,10 @@ class AgentGateway {
     log.debug("Entering AgentGateway.enter().");
     const read = await this.lab.service[anybody ? "bearer" : "agentBearer"](
       authorization, audience);
+    if (anybody && !read.why) {
+      // Nobody acts for the person: they came themselves.
+      read.caller = { subject: String(read.claims.sub), chain: [] };
+    }
     if (this.lab.faultOf("gateway") === "signature-only") {
       log.debug("Leaving AgentGateway.enter(). On the token alone.");
       return read;
