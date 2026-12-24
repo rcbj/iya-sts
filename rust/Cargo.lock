@@ -5893,6 +5893,7 @@ dependencies = [
  "sts-deliveries",
  "sts-directory",
  "sts-http",
+ "sts-oidfed",
  "sts-pdp",
  "sts-registers",
  "sts-store",
@@ -5917,6 +5918,20 @@ dependencies = [
  "sts-credentials",
  "sts-crypto",
  "sts-oauth",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sts-oidfed"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
  "tokio",
  "tracing",
  "url",
@@ -6054,6 +6069,7 @@ dependencies = [
  "sts-mgmt-api",
  "sts-oauth",
  "sts-oid4vc",
+ "sts-oidfed",
  "sts-pap",
  "sts-pdp",
  "sts-pki",

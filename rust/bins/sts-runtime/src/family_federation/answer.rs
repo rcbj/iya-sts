@@ -101,6 +101,14 @@ impl Turn<'_> {
             return self.assertion(&record, &params);
         }
         self.release_cookie(oauth::sent(&params, "state"));
+        let record = if record.is_anchored() && record.protocol() == "oidc" {
+            self.anchored(&record).map_err(|(code, why)| {
+                let what = "The OpenID Provider could not be trusted";
+                Refused::new(502, code, what, why)
+            })?
+        } else {
+            record
+        };
         self.oauth_answer(record, &params)
     }
 

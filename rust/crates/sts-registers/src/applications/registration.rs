@@ -394,7 +394,8 @@ impl Writing<'_> {
 
 impl ApplicationRegistry {
     // `applyRegistrationFields(record, registration, statement, options)`.
-    fn apply_registration(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn apply_registration(
         &self,
         record: &mut Record,
         meta: &Map<String, Value>,
@@ -416,7 +417,8 @@ impl ApplicationRegistry {
     }
 
     // The document's `client_name` as the application's name.
-    fn name_from(record: &mut Record, meta: &Map<String, Value>) {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn name_from(record: &mut Record, meta: &Map<String, Value>) {
         if let Some(name) = meta.get("client_name").filter(|n| js::truthy(n)) {
             record.name = js::string(name);
         }

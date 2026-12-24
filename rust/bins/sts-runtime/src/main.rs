@@ -91,6 +91,7 @@ mod family_issuance;
 mod family_kerberos;
 mod family_launch;
 mod family_oid4vc;
+mod family_oidfed;
 mod family_page;
 mod family_policy;
 mod family_saml;

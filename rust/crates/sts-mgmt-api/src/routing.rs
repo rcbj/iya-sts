@@ -488,6 +488,25 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetVerifications
         | Operation::GetLastCredentialRequest
         | Operation::GetCredentialNotification
+        | Operation::GetOidfed
+        | Operation::AddOidfedSubordinate
+        | Operation::RemoveOidfedSubordinate
+        | Operation::SuspendOidfedSubordinate
+        | Operation::ReinstateOidfedSubordinate
+        | Operation::CrawlOidfedCollection
+        | Operation::AddOidfedTrustAnchor
+        | Operation::RemoveOidfedTrustAnchor
+        | Operation::AddOidfedMarkType
+        | Operation::RemoveOidfedMarkType
+        | Operation::SetOidfedMarkPolicy
+        | Operation::RemoveOidfedMarkPolicy
+        | Operation::IssueOidfedTrustMark
+        | Operation::RevokeOidfedTrustMark
+        | Operation::AddOidfedHeldMark
+        | Operation::RemoveOidfedHeldMark
+        | Operation::ResolveOidfedEntity
+        | Operation::RotateOidfedKey
+        | Operation::RevokeOidfedKey
         | Operation::GetSsf
         | Operation::GetSsfDeadLetters
         | Operation::SetSsfStreamStatus

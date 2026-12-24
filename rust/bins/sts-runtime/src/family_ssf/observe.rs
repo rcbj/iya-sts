@@ -974,6 +974,50 @@ impl Here {
         Ok(out)
     }
 
+    /// `serviceKeyChanged(kind, notice)`: this service's own event for a key
+    /// relying parties pin, to every stream of the realm that takes it, with
+    /// the address to fetch again.
+    #[tracing::instrument(level = "debug", skip(self, rt))]
+    pub fn service_key_changed(
+        &self,
+        rt: &Handle,
+        kind: &str,
+        rotated: &str,
+        reason: &str,
+    ) -> Result<Emitted, StoreError> {
+        let (name, member, path) = match kind {
+            "federation" => (
+                "federation-key-rotated",
+                "entity_configuration_uri",
+                "/.well-known/openid-federation",
+            ),
+            other => {
+                return Err(StoreError(format!("no such kind of key: {other}")))
+            }
+        };
+        let uri = format!("{STS_PREFIX}{name}");
+        let id = realm::current_id();
+        let mut values =
+            json!({ "realm": id, "reason": reason, "rotated": rotated });
+        values[member] = json!(format!("{}{path}", self.own_base_url()));
+        let to = self.takers_of(&uri)?;
+        if to.is_empty() {
+            tracing::debug!("ssf: a {name} is due and no stream takes it.");
+            return Ok(Emitted::default());
+        }
+        let payload = Payload {
+            body: generate(self.world(), &uri, &values),
+            ..Payload::default()
+        };
+        let sent = self.send_all(rt, &to, &self.event_of(&uri, &payload, None));
+        tracing::info!(
+            "ssf: {name} for the \"{id}\" realm went to {} of {} stream(s).",
+            sent.sent,
+            sent.streams
+        );
+        Ok(sent)
+    }
+
     /// `emitProtocolEvent(asked)`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn protocol_event(

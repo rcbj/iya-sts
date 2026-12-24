@@ -66,6 +66,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "caep"
             | "risc"
             | "signals"
+            | "oidfed"
             | "saml2"
             | "saml11"
             | "wsfed"
@@ -182,6 +183,7 @@ pub fn family_of(path: &str) -> &'static str {
         "risc" => "risc",
         "signals" => "signals",
         "spiffe" => "spiffe",
+        "oidfed" => "oidfed",
         "federation" => "federation",
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",

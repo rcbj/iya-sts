@@ -35,6 +35,8 @@ pub enum Database {
     Version,
     /// MariaDB, the same.
     VersionMariadb,
+    /// And one for OpenID Federation's two nodes, the same way.
+    Oidfed,
     /// PostgreSQL, empty and with nobody connected: a template each test of
     /// a restart copies for itself.
     Seed,
@@ -54,6 +56,7 @@ impl Database {
             Database::Federation => "STS_TEST_FEDERATION_DATABASE_URL",
             Database::Version => "STS_TEST_VERSION_DATABASE_URL",
             Database::VersionMariadb => "STS_TEST_VERSION_MARIADB_URL",
+            Database::Oidfed => "STS_TEST_OIDFED_DATABASE_URL",
             Database::Seed => "STS_TEST_SEED_DATABASE_URL",
             Database::ServicesMariadb => "STS_TEST_SERVICES_MARIADB_URL",
             Database::SeedMariadb => "STS_TEST_SEED_MARIADB_URL",
