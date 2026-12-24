@@ -462,7 +462,10 @@ const PROTOCOL_TABS: Record<string, string[]> = {
   '/admin/audit-export': ['destinations', 'add', 'status', 'settings'],
   '/admin/error-codes': ['subsystems', 'codes'],
   '/admin/realms': ['realms', 'define', 'settings'],
-  '/admin/config': ['index', 'settings'],
+  // A tab per settings group `SETTING_HOMES` puts on the page (#3256), as
+  // `SettingsForms.tabOf()` names it.
+  '/admin/config': ['index', 'global', 'key-material', 'web-security',
+                    'signing-algorithms', 'reporting', 'transactions'],
   '/admin/mode': ['requirements', 'development', 'notyet', 'dualcontrol'],
   '/admin/persistence': ['settings'],
   '/admin/cluster': ['settings'],
@@ -2034,10 +2037,14 @@ class WebPages {
     const blocks = ['div', 'form', 'table', 'details', 'section', 'ul', 'ol',
                     'fieldset', 'nav', 'dl', 'p', 'aside'];
     // A block marked `data-outside-tabs` — the certificate details dialog —
-    // is drawn after the tabs, not inside whichever one it followed.
+    // is drawn after the tabs, not inside whichever one it followed. One
+    // marked `data-before-tabs` — the Configuration page's box that finds a
+    // setting in any of them (#3256) — is drawn above.
     const outside: string[] = [];
+    const above: string[] = [];
     let text = String(html || '');
-    let cut = /<([a-zA-Z0-9]+)\b[^>]*\bdata-outside-tabs\b[^>]*>/.exec(text);
+    const placed = /<([a-zA-Z0-9]+)\b[^>]*\bdata-(outside|before)-tabs\b[^>]*>/;
+    let cut = placed.exec(text);
     while (cut) {
       const inner = /<(\/?)([a-zA-Z0-9]+)\b[^>]*?(\/?)>/g;
       inner.lastIndex = cut.index;
@@ -2054,9 +2061,9 @@ class WebPages {
         }
         one = inner.exec(text);
       }
-      outside.push(text.slice(cut.index, end));
+      (cut[2] === 'before' ? above : outside).push(text.slice(cut.index, end));
       text = text.slice(0, cut.index) + text.slice(end);
-      cut = /<([a-zA-Z0-9]+)\b[^>]*\bdata-outside-tabs\b[^>]*>/.exec(text);
+      cut = placed.exec(text);
     }
     const tag = /<(\/?)([a-zA-Z0-9]+)\b[^>]*?(\/?)>/g;
     const sections: Json[] = [{ level: 0, tab: null, at: 0, start: 0 }];
@@ -2114,7 +2121,7 @@ class WebPages {
         ? '<span id="' + WebKit.esc(one.id) + '"></span>' : '') +
         text.slice(one.start, stop);
     });
-    return WebKit.tabbedPanels(slug + '-pages', [
+    return above.join('') + WebKit.tabbedPanels(slug + '-pages', [
       { id: slug + '-tab-metadata',
         label: t.text('consoleProtocolSettings.metadataHeading'),
         html: metadata }

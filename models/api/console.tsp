@@ -455,6 +455,8 @@ namespace IyaSts.Api.Console {
     `csvValues`?: (string)[];
     `ordered`?: boolean;
     @js(#{`description`:"A sentence per value of the row."}) `csvValueNotes`?: Record<string>;
+    @js(#{`description`:"Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`)."}) `entries`?: { `separator`?: string; `sign`?: string; `repeated`?: string; `key`?: { `kind`?: string; `label`?: string; `suggestions`?: (string)[] }; `value`?: { `kind`?: string; `label`?: string; `values`?: (string)[]; `optional`?: boolean; `above`?: numeric; `unit`?: string } };
+    @js(#{`description`:"The members of `csvValues` that are a second spelling of another member."}) `csvAliases`?: (string)[];
     `selectAll`?: `WithOnlyWhileOnAloneWhileOnKey`;
     `min`?: numeric;
     `max`?: numeric;

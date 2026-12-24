@@ -109,6 +109,8 @@ Scope: `admin:read`.
 | `seconds.{key}` | number, or null |  |  |
 | `settings` | list |  |  |
 | `settings[].appconfigPath` | string |  |  |
+| `settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings[].csvAliases[]` | string |  |  |
 | `settings[].csvValueNotes` | map |  | The sentence beside each value. |
 | `settings[].csvValueNotes.{key}` | string |  |  |
 | `settings[].csvValues` | list |  |  |
@@ -118,6 +120,23 @@ Scope: `admin:read`.
 | `settings[].description` | string |  |  |
 | `settings[].editRefusal` | string |  |  |
 | `settings[].editable` | boolean |  |  |
+| `settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings[].entries.key` | object |  |  |
+| `settings[].entries.key.kind` | string |  |  |
+| `settings[].entries.key.label` | string |  |  |
+| `settings[].entries.key.suggestions` | list |  |  |
+| `settings[].entries.key.suggestions[]` | string |  |  |
+| `settings[].entries.repeated` | string |  |  |
+| `settings[].entries.separator` | string |  |  |
+| `settings[].entries.sign` | string |  |  |
+| `settings[].entries.value` | object |  |  |
+| `settings[].entries.value.above` | number |  |  |
+| `settings[].entries.value.kind` | string |  |  |
+| `settings[].entries.value.label` | string |  |  |
+| `settings[].entries.value.optional` | boolean |  |  |
+| `settings[].entries.value.unit` | string |  |  |
+| `settings[].entries.value.values` | list |  |  |
+| `settings[].entries.value.values[]` | string |  |  |
 | `settings[].enumValues` | list |  |  |
 | `settings[].enumValues[]` | string |  |  |
 | `settings[].env` | string, or null |  |  |
@@ -189,6 +208,8 @@ An empty object.
 | `ok` | boolean | yes |  |
 | `settings` | list |  |  |
 | `settings[].appconfigPath` | string |  |  |
+| `settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings[].csvAliases[]` | string |  |  |
 | `settings[].csvValueNotes` | map |  | The sentence beside each value. |
 | `settings[].csvValueNotes.{key}` | string |  |  |
 | `settings[].csvValues` | list |  |  |
@@ -198,6 +219,23 @@ An empty object.
 | `settings[].description` | string |  |  |
 | `settings[].editRefusal` | string |  |  |
 | `settings[].editable` | boolean |  |  |
+| `settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings[].entries.key` | object |  |  |
+| `settings[].entries.key.kind` | string |  |  |
+| `settings[].entries.key.label` | string |  |  |
+| `settings[].entries.key.suggestions` | list |  |  |
+| `settings[].entries.key.suggestions[]` | string |  |  |
+| `settings[].entries.repeated` | string |  |  |
+| `settings[].entries.separator` | string |  |  |
+| `settings[].entries.sign` | string |  |  |
+| `settings[].entries.value` | object |  |  |
+| `settings[].entries.value.above` | number |  |  |
+| `settings[].entries.value.kind` | string |  |  |
+| `settings[].entries.value.label` | string |  |  |
+| `settings[].entries.value.optional` | boolean |  |  |
+| `settings[].entries.value.unit` | string |  |  |
+| `settings[].entries.value.values` | list |  |  |
+| `settings[].entries.value.values[]` | string |  |  |
 | `settings[].enumValues` | list |  |  |
 | `settings[].enumValues[]` | string |  |  |
 | `settings[].env` | string, or null |  |  |
@@ -242,6 +280,8 @@ An empty object.
 | `ok` | boolean | yes |  |
 | `settings` | list |  |  |
 | `settings[].appconfigPath` | string |  |  |
+| `settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings[].csvAliases[]` | string |  |  |
 | `settings[].csvValueNotes` | map |  | The sentence beside each value. |
 | `settings[].csvValueNotes.{key}` | string |  |  |
 | `settings[].csvValues` | list |  |  |
@@ -251,6 +291,23 @@ An empty object.
 | `settings[].description` | string |  |  |
 | `settings[].editRefusal` | string |  |  |
 | `settings[].editable` | boolean |  |  |
+| `settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings[].entries.key` | object |  |  |
+| `settings[].entries.key.kind` | string |  |  |
+| `settings[].entries.key.label` | string |  |  |
+| `settings[].entries.key.suggestions` | list |  |  |
+| `settings[].entries.key.suggestions[]` | string |  |  |
+| `settings[].entries.repeated` | string |  |  |
+| `settings[].entries.separator` | string |  |  |
+| `settings[].entries.sign` | string |  |  |
+| `settings[].entries.value` | object |  |  |
+| `settings[].entries.value.above` | number |  |  |
+| `settings[].entries.value.kind` | string |  |  |
+| `settings[].entries.value.label` | string |  |  |
+| `settings[].entries.value.optional` | boolean |  |  |
+| `settings[].entries.value.unit` | string |  |  |
+| `settings[].entries.value.values` | list |  |  |
+| `settings[].entries.value.values[]` | string |  |  |
 | `settings[].enumValues` | list |  |  |
 | `settings[].enumValues[]` | string |  |  |
 | `settings[].env` | string, or null |  |  |
@@ -343,6 +400,8 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `settings` | list |  |  |
 | `settings[].appconfigPath` | string |  |  |
+| `settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings[].csvAliases[]` | string |  |  |
 | `settings[].csvValueNotes` | map |  | The sentence beside each value. |
 | `settings[].csvValueNotes.{key}` | string |  |  |
 | `settings[].csvValues` | list |  |  |
@@ -352,6 +411,23 @@ Scope: `admin:write`.
 | `settings[].description` | string |  |  |
 | `settings[].editRefusal` | string |  |  |
 | `settings[].editable` | boolean |  |  |
+| `settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings[].entries.key` | object |  |  |
+| `settings[].entries.key.kind` | string |  |  |
+| `settings[].entries.key.label` | string |  |  |
+| `settings[].entries.key.suggestions` | list |  |  |
+| `settings[].entries.key.suggestions[]` | string |  |  |
+| `settings[].entries.repeated` | string |  |  |
+| `settings[].entries.separator` | string |  |  |
+| `settings[].entries.sign` | string |  |  |
+| `settings[].entries.value` | object |  |  |
+| `settings[].entries.value.above` | number |  |  |
+| `settings[].entries.value.kind` | string |  |  |
+| `settings[].entries.value.label` | string |  |  |
+| `settings[].entries.value.optional` | boolean |  |  |
+| `settings[].entries.value.unit` | string |  |  |
+| `settings[].entries.value.values` | list |  |  |
+| `settings[].entries.value.values[]` | string |  |  |
 | `settings[].enumValues` | list |  |  |
 | `settings[].enumValues[]` | string |  |  |
 | `settings[].env` | string, or null |  |  |
@@ -396,6 +472,8 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `settings` | list |  |  |
 | `settings[].appconfigPath` | string |  |  |
+| `settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings[].csvAliases[]` | string |  |  |
 | `settings[].csvValueNotes` | map |  | The sentence beside each value. |
 | `settings[].csvValueNotes.{key}` | string |  |  |
 | `settings[].csvValues` | list |  |  |
@@ -405,6 +483,23 @@ Scope: `admin:write`.
 | `settings[].description` | string |  |  |
 | `settings[].editRefusal` | string |  |  |
 | `settings[].editable` | boolean |  |  |
+| `settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings[].entries.key` | object |  |  |
+| `settings[].entries.key.kind` | string |  |  |
+| `settings[].entries.key.label` | string |  |  |
+| `settings[].entries.key.suggestions` | list |  |  |
+| `settings[].entries.key.suggestions[]` | string |  |  |
+| `settings[].entries.repeated` | string |  |  |
+| `settings[].entries.separator` | string |  |  |
+| `settings[].entries.sign` | string |  |  |
+| `settings[].entries.value` | object |  |  |
+| `settings[].entries.value.above` | number |  |  |
+| `settings[].entries.value.kind` | string |  |  |
+| `settings[].entries.value.label` | string |  |  |
+| `settings[].entries.value.optional` | boolean |  |  |
+| `settings[].entries.value.unit` | string |  |  |
+| `settings[].entries.value.values` | list |  |  |
+| `settings[].entries.value.values[]` | string |  |  |
 | `settings[].enumValues` | list |  |  |
 | `settings[].enumValues[]` | string |  |  |
 | `settings[].env` | string, or null |  |  |

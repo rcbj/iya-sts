@@ -789,7 +789,7 @@ none nests a form.
 
 ### What `/admin/config` is now
 
-The `Global` form, and the index: every group, its size, how many of its
+The groups no protocol page draws, and the index: every group, its size, how many of its
 settings are restart-only, how many carry a runtime override right now, and the
 page that draws it. Two things deliberately did NOT move:
 
@@ -803,6 +803,37 @@ page that draws it. Two things deliberately did NOT move:
   one. It gained `homes` (where each group is drawn) and `homeProblems` (what
   `checkSettingHomes()` found, normally empty). **The page narrowed; the
   resource did not.**
+
+**EACH GROUP IS A TAB, AND A LIST IS CONTROLS (#3256, rcbj, 2026-12-24).**
+
+* **The tabs** are `PROTOCOL_TABS['/admin/config']` in `web_pages.ts`, one per
+  group `SETTING_HOMES` puts on the page, named by `SettingsForms.tabOf()`. A
+  group moved here owes its name there; `tests/setting_entries.js` fails
+  without it. `#config-tab-settings`, the one tab's address until then, is an
+  anchor in the first group.
+* **The box that finds a setting** (`ConfigPage.finder()`, `matches()`) is
+  above the tabs through `data-before-tabs`, which `protocolTabs()` cuts as it
+  does `data-outside-tabs`. It reads the view's own `groups` and `homes`, so it
+  asks the server nothing.
+* **A list of pairs** declares `entries` on its row in `common/config.js`:
+  `separator`, `sign`, `repeated` (which of two equal keys the READER takes:
+  `first`, `last` or `all`), and what `key` and `value` are (`text`, `number`
+  with `above` and `unit`, `choice` or `flags` with `values`). The declaration
+  changes what is drawn and nothing else. `repeated` is a claim about code
+  elsewhere: read the reader before writing it.
+* **An unordered closed set** (`csv`, `csvValues`, not `ordered`) is check
+  boxes, with nothing to declare. `csvAliases` names the members that only
+  spell another one again; they are drawn only where they are stored.
+* **The fold is on the server** (`SettingEntries.fold()`, called by
+  `AdminActions.foldListFields()`), beside `foldOrderedChoices()`. It refuses
+  what the text could not carry (STS-ADMIN-1141) and judges nothing else: the
+  setting's own check is still the one authority.
+* **A Save sends the settings that were changed** (`web_setting_changes.ts`),
+  on every page that draws `SettingsForms.row()`. It used to post the group,
+  so every row became an override and a page left open put old values back.
+  The rows changed and not saved are carried over a drawing of the same page
+  for the same person, by copying the value's cell: a copy has no listeners,
+  so the page's wiring runs on it as on a new one.
 
 ### The eight new pages, and why they are a table and a loop
 

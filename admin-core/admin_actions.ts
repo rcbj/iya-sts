@@ -135,6 +135,7 @@
 import helpers = require('../common/helpers');
 import configDump = require('./config_dump');
 import SettingsForms = require('../admin-ui/web_settings');
+import SettingEntries = require('../admin-ui/web_setting_entries');
 import DomainClasses = require('../common/domain_classes');
 import DomainMap = require('../common/domain_map');
 import InstanceSlot = require('../common/instance_slot');
@@ -12781,6 +12782,33 @@ class AdminActions {
               markers.length + " folded.");
     return refusal;
   }
+  // A LIST DRAWN AS ROWS OR AS CHECK BOXES (#3256): its fields become the
+  // setting's one text, before that text is checked as any other is.
+  /**
+   * Folds the fields of the settings drawn as entries or as check boxes into
+   * their text.
+   *
+   * @param body - the parsed form body, changed in place
+   * @returns a refusal (STS-ADMIN-1141), or null
+   */
+  foldListFields(body) {
+    const { log, errorCodes, config } = this.deps;
+    log.debug("Entering AdminActions.foldListFields().");
+    const problem = SettingEntries.fold(body, function (key: string) {
+      const row = (config.SETTINGS || []).filter(function (setting) {
+        return setting.key === key;
+      })[0];
+      return row ? config.describe(row) : null;
+    });
+    if (problem) {
+      log.debug("Leaving AdminActions.foldListFields(). Refused.");
+      return errorCodes.mark({ ok: false, errors: [problem +
+        ' Nothing was saved.'] }, 'STS-ADMIN-1141');
+    }
+    log.debug("Leaving AdminActions.foldListFields().");
+    return null;
+  }
+
   // WHETHER A SETTINGS OVERRIDE JUST WRITTEN OUTLIVES THIS PROCESS (rcbj,
   // 2026-10-07). Every reply below used to end "gone on restart", which was
   // true for the whole life of this service until 2026-08-27 and has been
@@ -12868,10 +12896,11 @@ class AdminActions {
     if (resetKey) {
       body = { action: 'reset', key: resetKey, from: body.from };
     } else if (body) {
-      const refused = this.foldOrderedChoices(body);
+      const refused = this.foldOrderedChoices(body) ||
+        this.foldListFields(body);
       if (refused) {
-        log.debug("Leaving AdminActions.configAction(). An ordered choice " +
-                  "was refused.");
+        log.debug("Leaving AdminActions.configAction(). A list was " +
+                  "refused.");
         return refused;
       }
     }

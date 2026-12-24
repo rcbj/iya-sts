@@ -18,5 +18,8 @@
   "thOverridden": "Na-override",
   "thPage": "Pahina",
   "pagesAnd": " at ",
-  "overJson": "Ang buong table sa JSON — bawat setting, alinmang pahina ang nag-e-edit nito — ay nasa <code>/admin/config?format=json</code> at <code>GET /admin-api/config</code>; ang apat na aksyon sa mga pahinang ito ay <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> at <code>/reset-all</code>."
+  "overJson": "Ang buong table sa JSON — bawat setting, alinmang pahina ang nag-e-edit nito — ay nasa <code>/admin/config?format=json</code> at <code>GET /admin-api/config</code>; ang apat na aksyon sa mga pahinang ito ay <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> at <code>/reset-all</code>.",
+  "find": "Maghanap ng setting",
+  "found": "{n} setting ang nahanap.",
+  "foundMore": "{n} setting ang nahanap; ipinapakita ang unang {shown}."
 }

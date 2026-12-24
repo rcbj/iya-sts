@@ -2192,6 +2192,12 @@ const JOBS = [
   // delegate search's Choose posts into the realm and names the delegate.
   // Its default-realm console user is removed in a `finally`.
   { file: 'sts_realm_late_forms.js', browser: true, local: true },
+  // A SETTING THAT IS A LIST, EDITED IN THE CONSOLE, IN A BROWSER (#3256):
+  // the box that finds a setting, a line added and removed from the
+  // keyboard, the mark for what is not saved, the text a Save stores, an
+  // entry the editor cannot read, an old address, a narrow window and
+  // Arabic. A throwaway realm.
+  { file: 'sts_setting_entries_console.js', browser: true, local: true },
   // EVERY SAML 2.0, SAML 1.1, WS-TRUST AND WS-FEDERATION DOCUMENT THIS
   // SERVICE EMITS, AGAINST THE PUBLISHED OASIS AND W3C XML SCHEMAS (#188,
   // 2026-09-24): metadata, Responses on every binding, the ArtifactResponse,

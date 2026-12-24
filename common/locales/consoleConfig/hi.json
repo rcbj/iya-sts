@@ -18,5 +18,8 @@
   "thOverridden": "ओवरराइड",
   "thPage": "पृष्ठ",
   "pagesAnd": " और ",
-  "overJson": "पूरी तालिका JSON पर — प्रत्येक सेटिंग, चाहे कोई भी पृष्ठ उसे संपादित करे — <code>/admin/config?format=json</code> और <code>GET /admin-api/config</code> पर है; इन पृष्ठों की चार क्रियाएँ हैं <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> और <code>/reset-all</code>।"
+  "overJson": "पूरी तालिका JSON पर — प्रत्येक सेटिंग, चाहे कोई भी पृष्ठ उसे संपादित करे — <code>/admin/config?format=json</code> और <code>GET /admin-api/config</code> पर है; इन पृष्ठों की चार क्रियाएँ हैं <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> और <code>/reset-all</code>।",
+  "find": "सेटिंग खोजें",
+  "found": "{n} सेटिंग मिलीं।",
+  "foundMore": "{n} सेटिंग मिलीं; पहली {shown} दिखाई गई हैं।"
 }

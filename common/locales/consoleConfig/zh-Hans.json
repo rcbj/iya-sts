@@ -18,5 +18,8 @@
   "thOverridden": "已覆盖",
   "thPage": "页面",
   "pagesAnd": " 和 ",
-  "overJson": "完整表格的 JSON 形式——每一项设置，无论由哪个页面编辑——位于 <code>/admin/config?format=json</code> 和 <code>GET /admin-api/config</code>；这些页面上的四个操作是 <code>POST /admin-api/config/set</code>、<code>/set-many</code>、<code>/reset</code> 和 <code>/reset-all</code>。"
+  "overJson": "完整表格的 JSON 形式——每一项设置，无论由哪个页面编辑——位于 <code>/admin/config?format=json</code> 和 <code>GET /admin-api/config</code>；这些页面上的四个操作是 <code>POST /admin-api/config/set</code>、<code>/set-many</code>、<code>/reset</code> 和 <code>/reset-all</code>。",
+  "find": "查找设置",
+  "found": "找到 {n} 项设置。",
+  "foundMore": "找到 {n} 项设置；显示前 {shown} 项。"
 }

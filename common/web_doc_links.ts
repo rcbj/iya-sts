@@ -245,6 +245,8 @@ const CONSOLE: Record<string, string> = {
 // explains a different page than the one it sits on. Checked before the
 // slug of the page.
 const EXACT: Record<string, string> = {
+  // Server configuration's own tabs (#3256).
+  'config-tab-index': 'configuration.html#editing-settings-in-the-console',
   'oauth-tab-metadata': 'oauth-oidc.html',
   'oauth-tab-global-settings': 'oauth-oidc.html',
   'oauth-tab-authorization-servers':
