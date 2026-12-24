@@ -833,7 +833,8 @@ off by default):
   request must arrive over TLS;
 * `expires_in` is the AP-REQ's own window (`krb5.clockSkew`);
 * there is no refresh token and no ID Token;
-* a delegation's `act` chain becomes the ticket's `S4U_DELEGATION_INFO`;
+* a delegation's `act` chain becomes the ticket's `S4U_DELEGATION_INFO`, each
+  party by its Kerberos or application name ([Kerberos](kerberos.md));
 * a target in another Kerberos realm is reached through the
   [trusts](configure-kerberos.md), as in WS-Trust.
 

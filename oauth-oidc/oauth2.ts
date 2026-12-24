@@ -10696,8 +10696,12 @@ class OAuth2Server {
     const kerberosNameOf = function (sub: string): string {
       log.debug("Entering kerberosNameOf().");
       const raw = String(sub || '');
+      // An agent is named by its own client, as any other party is (#3028).
+      // One with no client keeps its id, the only name it has.
       const clientId = /^urn:sts:client:/.test(raw)
-        ? raw.slice('urn:sts:client:'.length) : raw;
+        ? raw.slice('urn:sts:client:'.length)
+        : (/^urn:uuid:/i.test(raw) &&
+           require('../common/agents').clientOf(raw)) || raw;
       // EVERY APPLICATION THAT REGISTERS THE client_id, AND THE KERBEROS
       // SERVICE AMONG THEM FIRST. S4U_DELEGATION_INFO's TransitedServices
       // are principal names (MS-PAC section 2.9), so a party with
