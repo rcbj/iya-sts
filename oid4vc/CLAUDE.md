@@ -271,9 +271,9 @@ carrying a one-time `response_code` (OpenID4VP section 8.2; its hash is kept)
 carrying one must carry the right one (`STS-VC-0065`). The `redirect_uri`
 names a second-factor step's `mfa` too since #574, which the wait page must
 name to be admitted. The
-transaction lives `oid4vp.signInTtlS` — enforced at the response endpoint too,
-for a sign-in only (`STS-VC-0056`; the bar door's late answers are still
-verified as before) — and is answered once and finished once (above).
+transaction lives `oid4vp.signInTtlS` — enforced at the response endpoint too
+(`STS-VC-0056`; every other transaction's expiry is as well since 2026-12-22,
+`STS-VC-0036`) — and is answered once and finished once (above).
 
 ~~**The cross-device relay is not prevented, and says so**~~ — **answered in
 the follow-ups**: the plain QR code is the one path it works on, it is OFF by
@@ -1844,18 +1844,32 @@ redemption, the proof, or the wrong-code attempt uncounted.
 `tests/cluster_single_use_protocols.js` section 2 holds each against a node
 still holding the value, with the empty-store control.
 
-**The bar door's OpenID4VP transactions are not in this list, and not by
-omission.** Its `request_uri` is served as often as it is fetched and a second
-`direct_post` response overwrites the verdict — neither is single-use even in
-one process, so there is no "once" for a cluster to break.
+**The bar door's `request_uri` is not in this list, and not by omission**: it
+is served as often as it is fetched. Its VERDICT is since 2026-12-22, below.
 
 **A SIGN-IN'S TRANSACTION IS, since 2026-09-17 (#38)** — scope
 `oid4vp.sign-in`, the same capability. The response endpoint refuses a second
 `direct_post` for it (`STS-VC-0057`), because there the verdict decides whom a
 waiting browser is signed in as, and `/authn/wallet/wait` claims the state before it
 starts a session, so two polls on two nodes cannot both sign somebody in
-(`STS-VC-0062`; a store that cannot be asked, `STS-VC-0063`). The bar door's
-behaviour is unchanged.
+(`STS-VC-0062`; a store that cannot be asked, `STS-VC-0063`).
+
+**THE ANSWER ITSELF IS CLAIMED since 2026-12-22** (`takeAnswer()`, scope
+`oid4vp.answer`). "Already answered" was read off a verdict that is written
+only once an awaited verification has finished, so two answers arriving
+together both passed and the later was recorded. A sign-in's is claimed
+BEFORE it is verified, since its verdict has always been final, good or bad.
+Any other verification's is claimed when an answer has VERIFIED: a refusal
+may be tried again and what was accepted is not replaced. Both, and the
+Digital Credentials API door, refuse with `STS-VC-0057`; a store that cannot
+be asked, `STS-VC-0200`.
+
+**A DEFERRED CREDENTIAL IS CLAIMED TOO** (scope `oid4vci.deferred`,
+`STS-VC-0203` when the store cannot be asked), and is its holder's: the
+transaction keeps the access token's digest, subject and client, and another
+token collects it only for the same subject and client, because section 9.1
+lets a wallet return with a refreshed one. Anybody else is answered as for a
+transaction nobody issued (`STS-VC-0202`).
 
 ## WHAT THE STORES KEEP: DIGESTS, NOT CREDENTIALS (#614, 2026-10-13)
 
@@ -2268,3 +2282,13 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## THREE THINGS READ TOO KINDLY (2026-12-22)
+
+* **A proof's `iat` must be a number.** Every comparison with NaN is false,
+  so one that was no number was always inside the window.
+* **A proof's `jwk` may carry no private member** (Appendix F.1,
+  `STS-VC-0201`; `PRIVATE_JWK_MEMBERS`): it is copied into the credential's
+  `cnf`, which everyone the credential is shown to reads.
+* **An encrypted answer belongs to the transaction whose key opened it**; an
+  inner `state` naming another is refused (`STS-VC-0096`).
