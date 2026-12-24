@@ -519,6 +519,15 @@ impl Keys {
         format!("krbtgt/{0}@{0}", ctx.kerberos.realm)
     }
 
+    /// The krbtgt key there is: its version, and a hash of what is stored.
+    #[cfg(test)]
+    pub(super) fn krbtgt_mark(&self, ctx: &Context) -> Option<(i64, String)> {
+        let record = self.read_krbtgt(ctx).unwrap()?;
+        let kept = record.0.to_string();
+        let mark = sts_crypto::content_hash::sha256_hex(kept.as_bytes());
+        Some((record.0["kvno"].as_i64()?, mark))
+    }
+
     // `readKrbtgt()`: the record, or why the one there cannot be used;
     // neither where there is none.
     fn read_krbtgt(
@@ -786,12 +795,14 @@ impl Keys {
 
     /// `ensureKrbtgtKey()` and `ensureAcceptorKey()`, in the ambient realm:
     /// what a KDC keyed at random needs before it answers, made once
-    /// however many nodes start together.
+    /// however many nodes start together. `false` where that is not known to
+    /// be done, so that it is asked again.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn ensure(&self, ctx: &Context) {
+    pub async fn ensure(&self, ctx: &Context) -> bool {
         if !ctx.kerberos.active {
-            return;
+            return true;
         }
+        let mut done = true;
         if !ctx.krbtgt_from_password {
             let there = || match self.read_krbtgt(ctx) {
                 Ok(record) => record.is_some(),
@@ -800,50 +811,58 @@ impl Keys {
                     true
                 }
             };
-            self.make_once(
-                Making {
-                    scope: "krb5.krbtgt-create",
-                    value: ctx.kerberos.realm.clone(),
-                    what: format!("the krbtgt key of {}", ctx.kerberos.realm),
-                    lost: codes::STS_KRB_0162,
-                    unasked: codes::STS_KRB_0163,
-                },
-                &there,
-                &|| {
-                    self.create_krbtgt(ctx, "startup");
-                },
-            )
-            .await;
+            done &= self
+                .make_once(
+                    Making {
+                        scope: "krb5.krbtgt-create",
+                        value: ctx.kerberos.realm.clone(),
+                        what: format!(
+                            "the krbtgt key of {}",
+                            ctx.kerberos.realm
+                        ),
+                        lost: codes::STS_KRB_0162,
+                        unasked: codes::STS_KRB_0163,
+                    },
+                    &there,
+                    &|| {
+                        self.create_krbtgt(ctx, "startup");
+                    },
+                )
+                .await;
         }
         if self.acceptor_wanted(ctx) {
             let spn = format!("{}@{}", ctx.service.spn, ctx.kerberos.realm);
-            self.make_once(
-                Making {
-                    scope: "krb5.acceptor-create",
-                    what: format!("the acceptor key of {spn}"),
-                    value: spn,
-                    lost: codes::STS_KRB_0211,
-                    unasked: codes::STS_KRB_0212,
-                },
-                &|| self.acceptor_keyed(ctx),
-                &|| self.create_acceptor(ctx),
-            )
-            .await;
+            done &= self
+                .make_once(
+                    Making {
+                        scope: "krb5.acceptor-create",
+                        what: format!("the acceptor key of {spn}"),
+                        value: spn,
+                        lost: codes::STS_KRB_0211,
+                        unasked: codes::STS_KRB_0212,
+                    },
+                    &|| self.acceptor_keyed(ctx),
+                    &|| self.create_acceptor(ctx),
+                )
+                .await;
         }
+        done
     }
 
+    // `false` where no key is there and none was tried: somebody else is
+    // making it, or whether there is one could not be known.
     async fn make_once(
         &self,
         making: Making,
         there: &(dyn Fn() -> bool + Send + Sync),
         make: &(dyn Fn() + Send + Sync),
-    ) {
+    ) -> bool {
         if there() {
-            return;
+            return true;
         }
         if !self.persistence.coordinates() {
             make();
-            return;
+            return true;
         }
         let id = realm::current_id();
         let mine = format!("{}|{id}", making.scope);
@@ -853,7 +872,7 @@ impl Keys {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(mine.clone())
         {
-            return;
+            return false;
         }
         // Whatever way this ends, the next call may try again.
         let _done = Done(&self.making, mine);
@@ -868,7 +887,8 @@ impl Keys {
                 if let Err(why) = self.sync().await {
                     tracing::debug!("Caught in make_once(): {why}");
                 }
-                if !there() {
+                let found = there();
+                if !found {
                     tracing::warn!(
                         "{}krb5-keys: another node is making {what} and it \
                          has not reached this one yet; it is refused here \
@@ -876,7 +896,7 @@ impl Keys {
                         tag(making.lost)
                     );
                 }
-                return;
+                return found;
             }
             Err(ClaimRefused::Store(why)) => {
                 tracing::error!(
@@ -884,7 +904,7 @@ impl Keys {
                      be asked whether another node is making it ({why}).",
                     tag(making.unasked)
                 );
-                return;
+                return false;
             }
         };
         // Without what the other nodes stored, a key that is there looks
@@ -896,7 +916,7 @@ impl Keys {
                 tag(making.unasked)
             );
             self.claims.release(&claim.handle).await;
-            return;
+            return false;
         }
         if !there() {
             make();
@@ -910,6 +930,7 @@ impl Keys {
             );
         }
         self.claims.release(&claim.handle).await;
+        true
     }
 
     async fn sync(&self) -> Result<(), String> {
