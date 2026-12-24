@@ -4178,6 +4178,8 @@ function forgetUnheld(row, handle, realmId, key, image) {
     }
   }
   writers.delete(demandId(handle, realmId, key));
+  // What the store has under it was not ended after all.
+  endedKeys.delete(demandId(handle, realmId, key));
   if (typeof row.residentAdd === 'function') {
     residentIn(row, realmId, key, image.resident);
   }
