@@ -180,7 +180,7 @@ class AgentStandingApi {
     const row = function (action: string, operationId: string): Json {
       return { method: 'POST', path: BASE + '/' + action,
         tag: 'Directory', operationId: operationId,
-        mirrors: 'POST /admin/agent-standing/' + action,
+        mirrors: 'POST /admin/agent-standing',
         handler: function (req: Json, res: Json): Promise<void> {
           return self.act(action, req, res);
         } };

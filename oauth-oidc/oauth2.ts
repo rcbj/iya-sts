@@ -10790,6 +10790,10 @@ class OAuth2Server {
     const sessionClaim = this.agentClaimText(c.agentSession);
     if (sessionClaim) {
       minted.sessionId = sessionClaim;
+      // A ticket carries no session claim, so its issuance is known by this
+      // row alone, as one WS-Trust issues is (#3028).
+      require('../common/agent_correlation').append(sessionClaim, 'issuance',
+        minted.keyIdentifier);
     }
     log.debug("Leaving OAuth2Server.kerberosExchangeToken(). " +
               minted.servicePrincipal);

@@ -2638,6 +2638,8 @@ class Agents {
         'changed unassessedRisk', { changed: ['unassessedRisk'],
           previous: held.unassessedRisk || 'default',
           next: risk || 'default' });
+      require('../risk/agent_facts').restated(held.identifier,
+                                              held.unassessedRisk);
     }
     log.debug("Leaving Agents.sayUnassessedRisk().");
     return { ok: true,

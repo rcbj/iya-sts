@@ -59,9 +59,6 @@ const kit = require('./agent_job_kit.js');
 const doors = require('./agent_stop_door_kit.js');
 const worlds = require('./agent_exchange_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
-const authnSignin = require('./authn_signin.js');
-const consoleSignin = require('./console_signin.js');
-const fixtures = require('./oauth_fixtures.js');
 const portalSignin = require('./portal_signin.js');
 const reportSignin = require('./report_signin.js');
 const passkeys = require('./passkey_wire_kit.js');
@@ -731,6 +728,83 @@ async function pauses(c) {
   log.debug('Leaving pauses().');
 }
 
+// Runs the pause rules, and answers once they have been run on all of the
+// realm's agents. Another agent meeting its rule is what says so: `sure`
+// says when it has.
+async function rulesRun(sure) {
+  log.debug('Entering rulesRun().');
+  const started = await kit.call('POST', ROOT + '/admin-api/scheduler/run',
+                                 { job: 'agents.pause', realm: REALM });
+  log.debug('the job was asked for: ' + started.status);
+  const until = Date.now() + 150000;
+  let done = await sure();
+  while (!done && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    done = await sure();
+  }
+  log.debug('Leaving rulesRun(). ' + done);
+  return done;
+}
+
+// The rule on an agent's risk, with assessments made as an administrator
+// makes them.
+async function pausedByRisk(c) {
+  log.debug('Entering pausedByRisk().');
+  const rule = 'suspend:risk';
+  const assess = async function (agent, score) {
+    const made = await kit.admin(BASE, '/agent-risk/assess',
+      { agent: agent.id, score: score, reason: 'a test' });
+    return made.risk;
+  };
+  const ruled = async function (name) {
+    const agent = await running(c, name);
+    await act('update', { id: agent.id, pauseRules: [rule] });
+    return agent;
+  };
+  const stopped = async (agent) =>
+    (await read(agent)).lifecycle === 'suspended';
+  const agent = await ruled('risk');
+  const calm = await ruled('calm');
+  await assess(calm, 0);
+  // Above any line a realm of the suite reads a score by.
+  const high = await assess(agent, 100000);
+  assert.strictEqual(high.level, 'HIGH', JSON.stringify(high));
+  await rulesRun(() => stopped(agent));
+  const first = await read(agent);
+  const other = await read(calm);
+  job.check('11. a HIGH assessment suspends the agent, and the record names ' +
+    'it; one that is LOW runs on', function () {
+    assert.strictEqual(first.lifecycle, 'suspended');
+    assert.ok(first.lifecycleChange.reason.indexOf(high.assessmentId) >= 0,
+              JSON.stringify(first.lifecycleChange));
+    assert.strictEqual(other.lifecycle, 'active');
+  });
+  await act('resume', { id: agent.id });
+  // Two more meet the rule one after the other. What stopped the second
+  // began after the agent was resumed, whenever a run was under way.
+  for (const name of ['witness', 'witness-again']) {
+    const witness = await ruled(name);
+    await assess(witness, 100000);
+    const ran = await rulesRun(() => stopped(witness));
+    assert.ok(ran, 'the pause rules did not run');
+  }
+  const kept = await read(agent);
+  job.check('11. resumed over that assessment, it stays resumed', function () {
+    assert.strictEqual(kept.lifecycle, 'active',
+                       JSON.stringify(kept.lifecycleChange));
+  });
+  const next = await assess(agent, 100000);
+  await rulesRun(() => stopped(agent));
+  const again = await read(agent);
+  job.check('11. and a new HIGH assessment suspends it again', function () {
+    assert.notStrictEqual(next.assessmentId, high.assessmentId);
+    assert.strictEqual(again.lifecycle, 'suspended');
+    assert.ok(again.lifecycleChange.reason.indexOf(next.assessmentId) >= 0,
+              JSON.stringify(again.lifecycleChange));
+  });
+  log.debug('Leaving pausedByRisk().');
+}
+
 async function reviews(c) {
   log.debug('Entering reviews().');
   const agent = await running(c, 'review');
@@ -781,48 +855,9 @@ async function report(session, document) {
   return JSON.parse(r.text).rows;
 }
 
-// Until a development realm's bootstrap administrator signs in to its console,
-// everybody signed in holds Admin Read there and would read every agent.
-async function claimConsole() {
-  log.debug('Entering claimConsole().');
-  // The realm learns the application's callback at the name this run uses
-  // when the application is opened, as a browser does first.
-  const opened = await fetch(BASE + '/report');
-  assert.strictEqual(opened.status, HttpStatus.OK, 'GET /report answered ' +
-                     opened.status);
-  const before = await kit.call('GET', BASE + '/admin-api/rbac');
-  if (before.json.openToAnyone === false) {
-    log.debug('Leaving claimConsole(). It is open to nobody.');
-    return;
-  }
-  const pkce = fixtures.pkce();
-  const query = new URLSearchParams({ response_type: 'code',
-    client_id: 'sts-report', redirect_uri: BASE + '/report/callback',
-    scope: 'openid', code_challenge: pkce.challenge,
-    code_challenge_method: 'S256', state: 'claim-' + STAMP });
-  const at = await fetch(BASE + '/oauth2/authorize?' + query.toString(),
-                         { redirect: 'manual' });
-  const where = new URL(String(at.headers.get('location') || ''),
-                        BASE + '/').toString();
-  const password = 'Claim-' + STAMP + '-Aa1!-console';
-  const said = await authnSignin.signIn(BASE, where,
-    { action: 'login', username: 'admin', password: 'anything' }, {});
-  if (said.next === 'password-change') {
-    await authnSignin.changePassword(BASE, said.location,
-      { new_password: password, confirm_password: password },
-      { cookie: said.cookie });
-  }
-  await consoleSignin.signInToTheConsole(BASE, 'admin', null,
-                                         { password: password });
-  const roster = await kit.call('GET', BASE + '/admin-api/rbac');
-  assert.strictEqual(roster.json.openToAnyone, false,
-                     roster.text.slice(0, 300));
-  log.debug('Leaving claimConsole().');
-}
-
 async function inventory(c) {
   log.debug('Entering inventory().');
-  await claimConsole();
+  await kit.claimConsole(BASE);
   const agent = await running(c, 'inventory');
   await kit.admin(BASE, '/agents/update', { id: agent.id,
     purpose: 'files the records of the archive' });
@@ -1025,7 +1060,8 @@ async function main() {
     const problems = [];
     for (const part of [starts, quarantine, deputy, onePerson, leaves,
                         operations, delegates, classes, never, drill,
-                        restricted, pauses, reviews, inventory, record,
+                        restricted, pauses, pausedByRisk, reviews, inventory,
+                        record,
                         trail]) {
       try {
         await part(c);
@@ -1035,7 +1071,7 @@ async function main() {
       }
     }
     assert.deepStrictEqual(problems, [], problems.join('\n'));
-    assert.ok(job.checks >= 91, 'only ' + job.checks + ' checks ran');
+    assert.ok(job.checks >= 94, 'only ' + job.checks + ' checks ran');
   } catch (e) {
     failed = e;
   }
