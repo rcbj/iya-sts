@@ -107,6 +107,8 @@ interface DecisionDeps {
   sessions(): Json;
   hosts(): Json;
   approvals(): Json;
+  // Scopes of a token for these audiences, as a delegation spells them.
+  spelled(scopes: string[], audiences: string[]): string[];
   approvers(): Json;
   // Whether the realm has an agent at all.
   hasAgents(): boolean;
@@ -164,6 +166,10 @@ class AgentDecision {
       },
       approvals: function (): Json {
         return require('../common/agent_approvals');
+      },
+      spelled: function (scopes: string[], audiences: string[]): string[] {
+        return require('../oauth-oidc/agent_renewal')
+          .identifiers(scopes, audiences);
       },
       approvers: function (): Json {
         return require('../common/agent_approvers');
@@ -413,15 +419,24 @@ class AgentDecision {
       return null;
     }
     const read = approvals.readTransaction(named.transaction);
-    const hash = read && read.transaction ? approvals.transactionHash({
-      agentId: agentId, relationshipId: String(relationship.id),
-      sessionId: sessionId, scopes: named.scopes || [],
-      audiences: named.audiences || [], transaction: read.transaction }) : '';
-    const out = !!hash && approvals.isApproved({ agentId: agentId,
-      relationshipId: String(relationship.id),
-      transactionHash: hash }) === true ? {
-        operation: String(read.transaction.actions[0]),
-        resource: String(read.transaction.identifier) } : null;
+    // The caller read a token, where a permission of the token's one API is a
+    // bare name. The approval has the scopes as they were asked for, which is
+    // the permission's identifier. Both name the same right.
+    const audiences = named.audiences || [];
+    const scopes = named.scopes || [];
+    const approved = !!read && !!read.transaction && [scopes,
+      this.deps.spelled(scopes, audiences)].some(function (one): boolean {
+      const hash = approvals.transactionHash({
+        agentId: agentId, relationshipId: String(relationship.id),
+        sessionId: sessionId, scopes: one, audiences: audiences,
+        transaction: read.transaction });
+      return !!hash && approvals.isApproved({ agentId: agentId,
+        relationshipId: String(relationship.id),
+        transactionHash: hash }) === true;
+    });
+    const out = approved ? {
+      operation: String(read.transaction.actions[0]),
+      resource: String(read.transaction.identifier) } : null;
     log.debug("Leaving AgentDecision.approvalOf(). " + !!out);
     return out;
   }

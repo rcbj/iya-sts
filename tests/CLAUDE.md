@@ -1631,6 +1631,7 @@ Three rules that are not optional here:
 | `yubiotp.js` | **YUBICO OTP, CHECKED HERE** (#1955 P5): the published AES-128-ECB block and the published YK-VAL HMAC-SHA1; `open()` of that block once a public identity is in front of it, a 32-character ciphertext refused by shape, and a composite of zero refused before the store; enrolment's two steps through `verifyTotpAsync()` (`kind` `yubiotp`, `hardware` false, the confirmation spent, the same OTP a replay, a non-modhex code told the shape, `secondFactor` still the one-time-code step); YK-VAL off answering `OPERATION_NOT_ALLOWED` unsigned, and on answering OK, `REPLAYED_OTP`, and a bad HMAC as `BAD_SIGNATURE` unsigned; the refusals in Yubico's reference server's order (#2094), so an unknown client with a malformed OTP is `BAD_OTP` (`STS-YUBIOTP-0033`) and not `MISSING_PARAMETER`, a malformed nonce `MISSING_PARAMETER` (`0034`) before the lookup, and a known client's missing `h` `MISSING_PARAMETER` after it. The programming line is not logged. |
 | `pskc.js` | **RFC 6030 PSKC SEED FILES, READ** (#1955 P4): the RFC's own Figures 2 to 7 with their published pre-shared key and password (each secret RFC 4226's test key), a PIN key and a key by reference skipped, and the refusals — a wrong key, a wrong password, no key, an altered ValueMAC and an altered ciphertext (the MAC's, before padding), a DTD, a foreign namespace, a certificate-encrypted file, and plaintext in product mode unless allowed — plus a container generated in the run (TOTP, AES-256-CBC, HMAC-SHA256) and a CBC value without a ValueMAC. Exports the figures for `oath_tokens.js`. |
 | `device_blocks_store.js` | **#3147, in a child process**: the blocked devices read through the real on-demand map and reader over a connection the test makes fail. A device nobody reported is answered with no read at all, a stalled store included; for one that was, a failed read, a row that will not open and no connection each refuse (STS-HWTOKEN-0019); another node's report refuses once its key arrives; an ordinary on-demand store still answers absent |
+| `device_duplicates.js` | **ONE DEVICE ON TWO RECORDS** (#3195): a seed file that names no maker imported with a warning, refused while its number is on a lost or another person's device, and given once its maker is named; one serial in two cases as one device; the ones that may be recorded twice listed; a merge, one that finds the device lost, one that stops half way and done again, two at once; and the pass over an earlier release's records |
 | `shared_devices.js` | **ONE PERSON PER HARDWARE DEVICE, IN PRODUCT** (#3168): the policy switch, a passkey, a PIV certificate, HOTP, TOTP and a YubiKey OTP refused on somebody else's device with what was written taken back, the devices shared before, a device handed on once nothing of its last holder's is left on it, three people at once, and the administrator's list. SSH is in `ssh_user_ca.js`, OpenPGP in `openpgp_attestation.js` (11), two nodes in `hardware_token_nodes.js` (G) |
 | `device_blocks.js` | **A LOST OR STOLEN DEVICE IS REFUSED IN ITS REALM** (#3147): one cycle for each application (passkey, PIV, SSH, HOTP, TOTP, YubiKey OTP, OpenPGP) — registered, reported, gone, the device and the key refused, unblocked by an administrator, used again — then a shared device, a passkey whose device gave no serial, a loss from before the register, a race, another realm, and a register that cannot be read. The devices are invented: makers *Example Keys Ltd.* and *Sample Tokens Inc.*, and a PIV chain under a root made in the run. |
 | `oath_tokens.js` | **THE IMPORTED OATH TOKEN INVENTORY** (#1955 P4): import into unassigned rows with no secret in any answer, a duplicate skipped; assignment by an administrator (the person's HOTP credential, the register's `pskc-import` evidence, a code EARNING `hwk`, while a QR-enrolled one never does); a person's claim (one refusal for a wrong serial and a wrong code, the claim's code spent) for HOTP and TOTP tokens; the lost-key act running the `hotp` retirer, and the `totp` one when the token is named by the key the import answered (#2095), another person refused it by that key with the key they gave; removal; and realm isolation (not assigned, claimed or listed in another realm). |
@@ -2471,7 +2472,7 @@ on.**
 | `tests/protocol/sts_agent_e2e_read_only.js` **(ours)** | **USE CASE 14.1 OF THE AGENT WHITE PAPER, END TO END** (#3028; *THE AGENT USE CASES* below): an administrator registers an agent and a person delegates to it on the pages; it reads through an MCP gateway and asks a model through an AI gateway; then a tool, a scope and an audience outside the grant, a service and a realm that cannot be reached, a suspended grant, and one revoked while the agent works. Over the companion's gateway, and the four products where the run has them |
 | `tests/protocol/sts_agent_e2e_unattended.js` **(ours)** | **USE CASE 14.4, END TO END** (#3028): an agent runs at night on the grant of its sponsor, who let it run with nobody present, and is the subject of every token; then a tool outside the grant, an act that waits for a person, a grant paused in the middle of a run, a sponsor whose account is disabled, and a grant that was revoked, made again without the term, or ran out |
 | `tests/protocol/sts_agent_e2e_retrieval.js` **(ours)** | **USE CASE 14.5, END TO END** (#3028): a person's own documents reach a model, and the model's provider is given nobody's token. The lab's gateway reads them on the way to the model; behind the products, which cannot, the agent reads them. A second person gets their own documents, and a document that tells the model to publish something publishes nothing |
-| `tests/protocol/sts_agent_e2e_workload.js` **(ours)** | **USE CASE 14.10, END TO END** (#3028): the realm's policy wants workload evidence for a deployment, and the agent shows a JWT-SVID it got from the realm's Workload API; then none, another agent's, one bound to nobody, one that runs out in the middle of a run, one suspended there, and a valid one with no delegation. Not in product |
+| `tests/protocol/sts_agent_e2e_workload.js` **(ours)** | **USE CASE 14.10, END TO END** (#3028): the realm's policy wants workload evidence for a deployment, and the agent shows a JWT-SVID it got from the realm's Workload API; then none, another agent's, one bound to nobody, one that runs out in the middle of a run, one suspended there, and a valid one with no delegation. |
 | `tests/protocol/sts_agent_e2e_discovery.js` **(ours)** | **USE CASE 14.6, END TO END** (#3028): what a gateway lists and what it lets an agent call are two decisions; a tool that is hidden, one listed and refused, one that does not exist, and a restriction made while the agent works |
 | `tests/protocol/sts_agent_e2e_withdrawn.js` **(ours)** | **USE CASE 14.7, END TO END** (#3028): an agent's authority ends while it runs, by each way there is (a delegation suspended or revoked, a hold, the agent suspended or compromised, the person disabled), and with the Shared Signals event lost |
 | `tests/protocol/sts_agent_e2e_legacy.js` **(ours)** | **USE CASE 14.9, END TO END** (#3028): an agent reaches back ends that take a SAML assertion and a Kerberos ticket, through a bridge for each; the ticket is opened with the back end's key; one policy refuses for every kind of credential |
@@ -4133,11 +4134,29 @@ companion's own gateway and each of the four above that the run has. **Without
 the gateway profile a job runs over the lab's alone, and says so for each
 other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
 
-* **The kit is five files.** `agent_e2e_kit.js` plays a scenario over the
+* **The kit is eight files.** `agent_e2e_kit.js` plays a scenario over the
   gateways and checks its steps; `agent_e2e_gateways.js` has the capability
   table, an adapter for each product and the proofs; `agent_e2e_world.js`
   makes the realm with its people, agents and services; `agent_e2e_people.js`
-  is a person on the pages; `agent_e2e_report.js` writes the run down.
+  is a person on the pages; `agent_e2e_front.js` is https in front of what
+  the lab has in the clear; `agent_e2e_program.js` states an administrator's
+  acts before it makes them; `agent_e2e_modes.js` asks for what product
+  refuses and development lets through; `agent_e2e_report.js` writes the run
+  down.
+* **BOTH MODES, ONE SETUP.** The realm is in the service's own mode, or in
+  `E2E_MODE`'s. In product the kit puts back what the suite's stack turns down
+  for its other jobs (`AS_SHIPPED`), and everybody has a second factor from
+  their first sign-in. Everything else product asks for is done in both modes,
+  as an administrator would: each scope is a PERMISSION of its API, granted by
+  its full identifier while a token has the short name (`s.permissions()`
+  turns the second into the first); the applications say who may act for whom;
+  a person signs in to their application, and agents exchange THAT token.
+  Nothing of the service is opened for this. A scenario writes scopes by the
+  short name, except where it speaks to an endpoint itself.
+* **THE KIT MEETS NO REFUSAL OF PRODUCT'S, SO ONE JOB ASKS FOR THEM.** The
+  read-only job ends with `modes.differences()`: an exchange, a permission, a
+  delegated scope and a sign-in that nobody registered, each refused under its
+  code in product and let through in development.
 * **ONE STEP, FOUR WITNESSES.** `s.step()` takes the facts once and holds the
   page, the token, what arrived and the audit log to them. None can be left
   out: a step where one has nothing to say writes `{ none: 'why' }`, and the

@@ -178,7 +178,8 @@ async function tokenFor(base, options) {
   return mint(base, secret, options);
 }
 
-module.exports = { tokenFor: tokenFor, audienceFor: audienceFor, mint: mint };
+module.exports = { tokenFor: tokenFor, audienceFor: audienceFor, mint: mint,
+  secretFor: secretFor };
 
 if (require.main === module) {
   const base = process.argv[2] || process.env.WSTRUST_STS_URL ||

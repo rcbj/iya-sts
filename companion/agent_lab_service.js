@@ -27,7 +27,11 @@ const { PepAppIdentity } = require("./pep_app_identity.js");
 const { ProofCheck } = require("./agent_key.js");
 const CompanionProperties = require("./properties");
 // Not common/http_status, for `pep_app_identity.js`'s reason.
-const HttpStatus = { OK: 200 };
+const HttpStatus = { OK: 200, UNAUTHORIZED: 401, SERVICE_UNAVAILABLE: 503 };
+
+// Why a token was not let in where the realm's keys could not be read. It is
+// no word against the token, so whoever refuses with it answers 503.
+const NOT_ASKED = "not-asked";
 
 const log = util.logger("iya-sts-companion-agent-lab-service");
 
@@ -64,6 +68,7 @@ class AgentLabService extends PepAppIdentity {
     this.issuer = "";
     this.pep = "";
     this.keys = new Map();
+    this.secrets = new Map();
     this.held = { token: "", until: 0 };
     this.proofs = new ProofCheck();
     log.debug("Leaving AgentLabService.constructor().");
@@ -238,9 +243,11 @@ class AgentLabService extends PepAppIdentity {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded",
                    Accept: "application/json" },
-        body: new URLSearchParams({ client_id: client, token: token,
+        body: new URLSearchParams(Object.assign({ client_id: client,
+          token: token }, this.secrets.has(client) ? {
+          client_secret: this.secrets.get(client) } : {
           client_assertion_type: ASSERTION,
-          client_assertion: this.assertion(client) }).toString() });
+          client_assertion: this.assertion(client) })).toString() });
       out = r.status === HttpStatus.OK ? JSON.parse(r.text) : null;
     } catch (e) {
       log.debug("Caught in AgentLabService.introspect(): " +
@@ -309,6 +316,8 @@ class AgentLabService extends PepAppIdentity {
     let why = "";
     if (!read) {
       why = "no-token";
+    } else if (read.unread) {
+      why = NOT_ASKED;
     } else if (!read.verified) {
       why = "not-signed-by-the-realm";
     } else if (read.payload.iss !== this.issuer) {
@@ -375,4 +384,18 @@ class AgentLabService extends PepAppIdentity {
   }
 }
 
-module.exports = { AgentLabService: AgentLabService };
+/**
+ * What a door answers a caller whose token it did not let in.
+ *
+ * @param {string} why - as `bearer()` says it
+ * @returns {number} 503 where the token could not be looked at, else 401
+ */
+function refusalStatus(why) {
+  log.debug("Entering refusalStatus(). " + why);
+  log.debug("Leaving refusalStatus().");
+  return why === NOT_ASKED ? HttpStatus.SERVICE_UNAVAILABLE
+    : HttpStatus.UNAUTHORIZED;
+}
+
+module.exports = { AgentLabService: AgentLabService, NOT_ASKED: NOT_ASKED,
+                   refusalStatus: refusalStatus };
