@@ -18,6 +18,8 @@
 //! key set or cleared, a name, the one-way retiring mark — so two nodes
 //! changing different settings of one realm do not overwrite each other.
 
+use std::collections::HashMap;
+
 use indexmap::IndexMap;
 use serde_json::{Map, Value as Json};
 
@@ -29,6 +31,26 @@ use crate::model::StoredEntry;
 pub trait EntryLookup {
     /// The entry at a normalised DN in one realm, or `None`.
     fn entry_at(&self, realm: &str, key: &str) -> Option<StoredEntry>;
+}
+
+/// Entries that were looked up already, by realm and normalised DN.
+#[derive(Default)]
+pub struct Looked(HashMap<String, HashMap<String, StoredEntry>>);
+
+impl Looked {
+    /// Hot path (every entry of a flush): no span.
+    pub fn note(&mut self, realm: &str, key: &str, entry: Option<StoredEntry>) {
+        if let Some(entry) = entry {
+            let of = self.0.entry(realm.to_string()).or_default();
+            of.insert(key.to_string(), entry);
+        }
+    }
+}
+
+impl EntryLookup for Looked {
+    fn entry_at(&self, realm: &str, key: &str) -> Option<StoredEntry> {
+        self.0.get(realm)?.get(key).cloned()
+    }
 }
 
 /// Realm id to normalised DN to entry, in the directory's own order.
@@ -387,8 +409,15 @@ impl Shadow {
                         realm: realm.clone(),
                         key: key.clone(),
                     }));
-                    out.removed_realms.push(realm.clone());
                 }
+                // Removed from the store whatever of it this process held:
+                // another may have written what this one never saw.
+                out.removed_realms.extend(
+                    removals
+                        .iter()
+                        .filter(|id| !live.contains_key(*id))
+                        .cloned(),
+                );
             }
         }
         out.order_touched();

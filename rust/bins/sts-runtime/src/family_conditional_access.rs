@@ -90,11 +90,12 @@ impl ConditionalAccessFamily {
             let given = async move { claims.release(&claim.handle).await };
             drop(unit::background("a claim given back", given));
         });
-        match deps.persistence.sync_now().await {
-            Some(synced) if synced.coordinating && !synced.caught_up => {
+        match deps.persistence.caught_up(unit::time()).await {
+            Ok(()) => Ok(turn),
+            Err(why) => {
+                tracing::debug!("conditional access: not caught up: {why:?}");
                 Err("what other nodes stored could not be read".to_string())
             }
-            _ => Ok(turn),
         }
     }
 

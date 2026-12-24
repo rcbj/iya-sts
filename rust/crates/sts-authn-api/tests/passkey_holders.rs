@@ -130,6 +130,7 @@ fn stack_over(
         binding: None,
         gate: Arc::new(gate),
         signals: Arc::new(sts_credentials::ports::NoSignals),
+        attested: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
         transactions: sts_transactions::Transactions::new(
             sts_transactions::Parts::alone(settings.clone()),
         ),

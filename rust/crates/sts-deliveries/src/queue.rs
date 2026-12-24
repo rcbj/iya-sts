@@ -13,6 +13,7 @@ use sts_cluster::schedule::BoxFuture;
 use sts_cluster::scheduler::{ClaimRefused, Claims, Realms};
 use sts_core::errors::ErrorCode;
 use sts_core::realm;
+use sts_core::realm_lifecycle::ForgetsRealm;
 use sts_core::realm_store::RealmMap;
 use sts_core::settings::Settings;
 use sts_core::unit;
@@ -219,7 +220,9 @@ pub struct Deliveries {
     pub(crate) rows: RealmMap<Json>,
     pub(crate) hooks: Arc<dyn Hooks>,
     pub(crate) ports: Ports,
+    // realm: forgotten with it (`ForgetsRealm`).
     pub(crate) tallies: Mutex<HashMap<String, Tally>>,
+    // realm: forgotten with it (`ForgetsRealm`).
     pub(crate) summed_at: Mutex<HashMap<String, f64>>,
     /// For a thread that is none of the runtime's: a unit's effects run on
     /// whichever ends it, and an act of the management API on a crypto
@@ -246,6 +249,23 @@ fn put(row: &mut Json, fields: &Json) {
         for (name, value) in fields {
             row.insert(name.clone(), value.clone());
         }
+    }
+}
+
+/// What was counted in a realm that is removed is not said of one made
+/// again under its name.
+impl ForgetsRealm for Deliveries {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        let mut tallies =
+            self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
+        tallies.remove(id);
+        drop(tallies);
+        let mut summed = self
+            .summed_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        summed.remove(id);
     }
 }
 

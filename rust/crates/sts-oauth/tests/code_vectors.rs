@@ -174,6 +174,9 @@ impl Facts {
 }
 
 impl sts_oauth::clients::Clients for Facts {
+    fn permissions_held_by(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn client_config_of(&self, client_id: &str) -> Json {
         match self.of(client_id).get("config") {
             Some(c) if c.get("known") == Some(&json!(true)) => c.clone(),
@@ -802,6 +805,8 @@ async fn the_code_flow() {
             ciba: None,
             consents: None,
             offers: none_offered(),
+            uma: Default::default(),
+            fine: Arc::default(),
             servers: None,
             sightings: Default::default(),
         };

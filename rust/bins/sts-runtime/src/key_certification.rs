@@ -39,6 +39,7 @@ pub struct Certifier {
     /// ONE CERTIFICATION OF A REALM'S SET AT A TIME: two would each sign
     /// for the same slot, and the second replace a certificate already
     /// published.
+    // realm: forgotten with it.
     turns: Mutex<BTreeMap<String, Turn>>,
 }
 
@@ -152,5 +153,15 @@ impl Certifier {
             .get()
             .and_then(|a| a.raw_row_for(scope))
             .or_else(|| self.persistence.upgrade()?.key_sets()?.pki_row(scope))
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for Certifier {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.turns
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
     }
 }

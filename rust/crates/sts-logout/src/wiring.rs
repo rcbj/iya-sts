@@ -22,7 +22,7 @@
 //! * every other family answers as Node answers where that family has
 //!   nothing configured ([`Unported`]): nobody is notified through
 //!   WS-Federation or a federation partner;
-//!   and there is no grant of Grant Management's, no UMA token and no
+//!   and there is no grant of Grant Management's and no
 //!   directory connection, because this runtime makes none.
 
 use std::sync::{Arc, OnceLock, Weak};
@@ -895,6 +895,9 @@ pub struct LogoutParts {
     pub grants: Arc<sts_oauth::grants::GrantStores>,
     /// The GNAP grants a person gave; `None` in a process without GNAP.
     pub gnap: Option<Arc<dyn GnapPort>>,
+    /// The claims tokens clients keep of a person; `None` in a process
+    /// without UMA.
+    pub uma: Option<Arc<dyn UmaPort>>,
 }
 
 /// The sign-out, built.
@@ -995,7 +998,7 @@ impl LogoutStack {
             ldap: unported.clone(),
             gnap: parts.gnap.unwrap_or_else(|| unported.clone()),
             grants: unported.clone(),
-            uma: unported,
+            uma: parts.uma.unwrap_or(unported),
             host: Arc::new(Host {
                 settings: parts.settings.clone(),
                 mode: parts.mode.clone(),

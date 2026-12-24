@@ -697,6 +697,111 @@ the cutover rather than shown by a Node service that would ignore them.
   figures are not kept (`cluster/node_snapshots.ts`), so both answers are this
   node's alone.
 
+### 4.6.2 The order of the locks
+
+Three standstills came from two locks taken in both orders: a directory copy's
+tree and what it was made of (`LiveCopy`), one request of the scheduler and its
+look at finished runs (`recall_finished_slots`), and two rows of `sts_keys` in
+the database. None was seen by a test that ran once. So the order is one list,
+and **a debug build holds every thread to it**: `sts_core::order::holding(rank)`
+is called before a lock is waited for, and panics where the thread holds one
+that comes after, whether or not another thread is there to wait for. A test
+that takes the two locks once finds it.
+
+The list, the outermost first. A lock may be taken under any that stands above
+it and under none below; two of one place are never held together, but for
+`WriteSet`.
+
+| Place (`Rank`) | The lock | Why it stands there |
+|---|---|---|
+| `Publication` | what holds commits off while a view is made | A commit is seen whole: a view is made under it, and a commit puts every one of its rows under it |
+| `Tree` | `SharedDirectory` | A copy's tree: whoever takes the tree has it changed over to them there, which reads what the copy is made of |
+| `CopyMadeAt`, `CopyPassedOver`, `CopyLayers` | `LiveCopy`, `OwnRows` | What the copy is made of: asked only by who holds the tree or is about to give it back |
+| `LiveIndex` | `sts-directory`'s index of the live entries | The live index: it reads the change list and the rows to catch up |
+| `RunAsked` | `Scheduler::request_run` | Whether a run is asked for: one asker at a time looks at the queue and adds to it |
+| `Audit` | its rings | The audit log: a row is put into its store under it, so nothing is audited under a store's own locks |
+| `WriteSet` | `Staged` | A unit's own rows: a look at a row goes through the unit's to the committed one. A part of a unit holds its set and the unit's: the one place that may be held twice |
+| `Rows` | `Cells`, one lock for each store and realm | The committed rows: a write tells the store's journal under it, so that no flush reads the row before the note |
+| `ChangeList` | `MemoryDirectory`'s log | The directory's newest writes: noted under the row it is about |
+| `Scheduler` | its state | The scheduler: a row's expiry is asked under its store's lock, and the answer may be in the state. Its list of jobs is no place: a reader takes the list as it is and holds nothing, since a job's own `off` reads stores |
+| `Replication` | what was read and what is next | The change log's reader: it is let go of before a row is applied; it stands here for what it asks |
+| `Persistence`, then `Minted`, then `Shadow` | the flush's state, the minted rows not stored yet, what the store holds | What is to be flushed: a journal's note asks for a flush |
+| `Settings` | the process-wide overrides | The settings: anybody asks a setting, whatever they hold |
+
+**Around these, and not checked**, because each is a tokio lock or is held by
+one caller only:
+
+* **The turn** (`AdminStack`'s `serial` and every `SerialTurn`) comes before
+  all of them, and is given up for as long as somebody outside is waited for
+  (`unit::waiting()`). `Door`'s own lock comes after the turn and before the
+  tree. The names a create holds are waited for with the turn taken, never the
+  other way round.
+* **The keystore's `writing`** comes before the store, and a signing key's own
+  turn (`KeyQueue`) before a connection of the pool. `KeySets::making` comes
+  before the keys it fills.
+* **A register's own lock** (the applications' cache, the sections a view is
+  made of) is let go of before a store is asked, or stands before every place
+  of the list.
+
+**In the database** the rule is the same with other names:
+
+* The rows of one statement or one transaction are locked in the order of their
+  key. `sts_keys` is the case that stood still: two processes wrapped the same
+  data keys in different orders.
+* **A transaction waits for no second connection.** With every connection of
+  the pool in a transaction that asks for one more, all of them wait for ever.
+  What a transaction reads, it reads on its own connection; what must be
+  written whatever becomes of it goes over the two connections set aside.
+* The claim of a one-time value comes first in a commit, then the entries, then
+  the rest, as `committer.rs` writes them.
+
+**A new lock** that is held while another is taken gets a place, with a row
+here, in the same change. One nothing is taken under needs neither. No lock of
+the list is held over an `.await`: the guard does not leave its thread, so the
+compiler refuses that in a task that moves.
+
+### 4.6.3 What a data key seals: counted, and sealed anew
+
+`sts-store/src/sealed_rows.rs` is the store's part of data-key rotation
+(`Persistence::sealed_rows()`), on both databases. The keystore's part, with
+the jobs and the operations, calls it and never a driver.
+
+* **A key is destroyed on a count of zero, so a count is never a guess.** A
+  table that cannot be read is an error, and so is a directory in which an
+  entry does not say yet what it is sealed under (STS-STORE-0080). The entries
+  are counted by the index kept beside them, everything else by one pass over
+  each table, whatever the number of keys.
+* **`COLUMNS` is the list of what holds sealed values.** A new column that does
+  gets its row there in the same change; a test compares the list with Node's.
+* **A page is a transaction of its own**, not a part of a request's unit. Every
+  value is compared with what was read as it is replaced: a write that came in
+  between stands, and is counted as lost to this run. No place is stored: what
+  is done names the old key no more. Rows that open for nobody are passed over
+  by the key of the last row read, where Node reads the same ones again.
+* **The process that seals anew reads its own copy again** before a count is
+  given, since the change log tells the others only. An entry left as it was in
+  memory would be written back under the old key.
+* The audit log is counted and never sealed anew. The realms' key sets are
+  counted here and sealed anew by the keystore.
+
+### 4.6.4 A start that waits
+
+Node gives the read of the change log before its bootstrap 4.6 seconds, once,
+and goes on with what it restored. Rust does not go on, because a second node
+would build the realm again: it waits for the read it began, however long a
+slow database takes, and says at every 4.6 seconds how far it is. Three reads
+in a row that fail and bring nothing end the start (`STS-AUTHN-0064`).
+
+While it waits (`starting.rs`):
+
+* a stop is answered. SIGTERM is listened for from the first moment, because
+  process 1 of a container does not get a signal that it does not listen for;
+* the main port is not bound, so that a balancer takes the node for not ready;
+* the plain-HTTP port (`pki.httpPort`), which Node binds last, is bound first
+  and answers 503, `{"message":"Starting"}` and `Retry-After` to every path,
+  `/healthcheck` among them. A check that asks there can tell a start from a
+  process that is gone.
+
 ### 4.7 Phase 3 end-to-end: Rust opens a store Node wrote (2026-11-14)
 
 `tests/tools/rust-store-e2e.sh <postgres|mariadb> <node image> <rust image>

@@ -26,21 +26,23 @@ const DISABLED: &str =
     "https://schemas.openid.net/secevent/risc/event-type/account-disabled";
 const SET: &str = "application/secevent+jwt";
 
-struct Answer {
-    status: u16,
+pub(crate) struct Answer {
+    pub(crate) status: u16,
     head: String,
     /// As it was sent.
     raw_head: String,
-    text: String,
+    pub(crate) text: String,
 }
 
 impl Answer {
-    fn json(&self) -> Json {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn json(&self) -> Json {
         serde_json::from_str(&self.text)
             .unwrap_or_else(|e| panic!("{e}: {} {}", self.status, self.text))
     }
     /// A header's value, or ''.
-    fn header(&self, name: &str) -> String {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn header(&self, name: &str) -> String {
         self.raw_head
             .lines()
             .filter_map(|line| line.split_once(": "))
@@ -58,15 +60,16 @@ impl Answer {
     }
 }
 
-struct Service {
-    stack: Stack,
+pub(crate) struct Service {
+    pub(crate) stack: Stack,
     port: u16,
     serving: tokio::task::JoinHandle<()>,
 }
 
 impl Service {
     /// A stack answering on a port of its own, with a second realm, `acme`.
-    async fn start(more: Json) -> Service {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn start(more: Json) -> Service {
         Service::start_over(more, sts_tls::ConnectionFacts::default()).await
     }
 
@@ -102,12 +105,14 @@ impl Service {
         }
     }
 
-    async fn stop(self) {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn stop(self) {
         self.serving.abort();
         self.stack.stop().await;
     }
 
-    async fn send(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn send(
         &self,
         method: &str,
         path: &str,
@@ -685,7 +690,7 @@ async fn a_permission_is_asked_for_where_its_token_is_issued() {
 
 mod account_tests;
 mod change_tests;
-mod claim_tests;
+pub(crate) mod claim_tests;
 mod device_tests;
 mod door_tests;
 mod partner_act_tests;

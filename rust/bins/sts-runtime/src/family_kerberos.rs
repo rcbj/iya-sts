@@ -133,6 +133,7 @@ pub struct KerberosFamily {
     /// What the acceptor and SPNEGO keep.
     spnego: spnego::Stores,
     /// The realms made ready, by the context they were ready for.
+    // realm: forgotten with it.
     ready: Mutex<HashMap<String, Arc<Context>>>,
     /// Holds one realm's preparation at a time.
     preparing: tokio::sync::Mutex<()>,
@@ -1324,7 +1325,7 @@ impl KdcRecords for Asked {
                 }
             }
             KdcEvent::Activity { username } => {
-                tracing::debug!("krb5: {username} is active");
+                p.records.note_activity(&username, "");
             }
         }
     }

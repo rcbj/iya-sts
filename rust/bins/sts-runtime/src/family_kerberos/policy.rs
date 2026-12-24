@@ -364,6 +364,7 @@ impl Policies {
         caches: Option<&sts_cache::CacheRegistry>,
     ) -> Policies {
         let store = Arc::new(PolicyStore::new(world.clone(), caches, None));
+        world.lifecycle.forgotten_by(&store);
         let engine = Arc::new(Engine::new(
             store.clone(),
             world.clone(),

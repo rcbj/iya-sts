@@ -238,6 +238,37 @@ impl<'a> Resolver<'a> {
     }
 }
 
+/// The directory's answers to a policy a PERSON wrote: an attribute of the
+/// subject the realm lists, and nothing else. Roles, owners and every other
+/// attribute are answered as absent, or a resource owner could read of a
+/// stranger what the directory does not show them.
+pub struct Bounded<'a> {
+    pub(crate) inner: Resolver<'a>,
+    pub(crate) allowed: &'a [String],
+}
+
+impl AttributeResolver for Bounded<'_> {
+    fn resolve(&self, designator: &Designator) -> Vec<Typed> {
+        if designator.category != category::ACCESS_SUBJECT
+            || designator.attribute_id == v::ROLE
+            || designator.attribute_id == names::OWNER_IDENTITY
+        {
+            return Vec::new();
+        }
+        let name = directory_attribute_for(&designator.attribute_id);
+        let is_listed = name.is_some_and(|name| {
+            self.allowed
+                .iter()
+                .any(|one| one.eq_ignore_ascii_case(name))
+        });
+        if is_listed {
+            self.inner.resolve(designator)
+        } else {
+            Vec::new()
+        }
+    }
+}
+
 /// An owner's DN as the comparison spells it: lower case, and no space
 /// around a comma.
 fn plain_dn(dn: &str) -> String {

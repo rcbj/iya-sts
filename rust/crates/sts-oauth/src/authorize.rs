@@ -2660,10 +2660,21 @@ impl AuthorizationEndpoint {
             words(&s(q.get("prompt"))).iter().any(|p| p == "consent");
         let details = self.details_of(q);
         if let Some(tokens) = &self.tokens {
-            let undecided = tokens.rich().undecided(&json!(details));
-            if let Err((code, why)) = undecided {
+            // Above consent, so nobody agrees to what will not be issued.
+            let decided = tokens.rich().fine_grained(
+                &json!(details),
+                &crate::fine_grained::Asked {
+                    stage: "authorize",
+                    client: &client_id,
+                    subject: &username,
+                    subject_kind: "user",
+                    grant_type: crate::fine_grained::grant_of(types),
+                    is_dry_run: false,
+                },
+            );
+            if let Err(no) = decided {
                 return self
-                    .fail(ask, q, true, code, "server_error", &why)
+                    .fail(ask, q, true, no.code, no.at_the_front(), &no.why)
                     .await;
             }
         }
@@ -3862,13 +3873,32 @@ impl AuthorizationEndpoint {
                 )
                 .is_err();
         let asked = q.get("authorization_details");
-        if let Err((code, why)) = tokens.rich().parse(asked, &client_id) {
-            return refuse(400, "invalid_authorization_details", &why, code);
-        }
+        let details = match tokens.rich().parse(asked, &client_id) {
+            Ok(details) => json!(details.unwrap_or_default()),
+            Err((code, why)) => {
+                return refuse(400, "invalid_authorization_details", &why, code)
+            }
+        };
         if let Some((code, error, description)) =
             self.push_refusal(ask, &q, &client_id)
         {
             return refuse(400, error, &description, code);
+        }
+        // Nobody has signed in yet, so the question names no subject.
+        let decided = tokens.rich().fine_grained(
+            &details,
+            &crate::fine_grained::Asked {
+                stage: "par",
+                client: &client_id,
+                grant_type: crate::fine_grained::grant_of(&words(&s(
+                    q.get("response_type")
+                ))),
+                ..crate::fine_grained::Asked::default()
+            },
+        );
+        if let Err(no) = decided {
+            let (status, error) = no.at_the_back();
+            return refuse(status, error, &no.why, no.code);
         }
         if let Some(o) = once.as_ref() {
             if let Err((status, (code, error, description))) =

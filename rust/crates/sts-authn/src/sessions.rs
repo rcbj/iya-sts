@@ -2646,7 +2646,20 @@ impl Sessions {
         {
             return None;
         }
+        self.note_session_activity(&session);
         Some(self.note_session_used(id, session))
+    }
+
+    /// `noteSessionActivity()`: a session honoured is its person using it.
+    fn note_session_activity(&self, session: &Value) {
+        let said = |member: &str| session["user"][member].as_str();
+        let chosen = session.get("chosen") != Some(&Value::Bool(false));
+        let real = session.get("authenticated") != Some(&Value::Bool(false));
+        let name = said("username").filter(|n| !n.is_empty());
+        if let Some(name) = name.filter(|_| chosen && real) {
+            let subject = said("sub").unwrap_or("");
+            self.deps.records.note_activity(name, subject);
+        }
     }
 
     /// `noteSessionUsed()`: only with an idle timeout in force, and at most
@@ -3227,6 +3240,22 @@ impl Sessions {
         self.drop_session(id, via, false, None, initiating_entity)
     }
 
+    /// `endEverySessionIn(realm, via, initiatingEntity)`, of the ambient
+    /// realm: each ends as a sign-out ends it, and is reported so. How many.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn end_every_session(
+        &self,
+        via: &str,
+        initiating_entity: &str,
+    ) -> usize {
+        let held = self.here().entries();
+        held.iter()
+            .filter(|(id, _)| {
+                self.end_session_by_id(id, via, initiating_entity).is_some()
+            })
+            .count()
+    }
+
     /// `expireSession(store, id, session, via, why)`: the one place a
     /// session ends by RUNNING OUT, for the two lazy lookups, the sweep and
     /// the caps. The delete is local and at once; the report (audit row,
@@ -3545,5 +3574,12 @@ impl Sessions {
             self.end_in_steps(units, ids, why, &mut shed).await?;
         }
         Ok(shed)
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for Sessions {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.accounts.forget_realm(id);
     }
 }

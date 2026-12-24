@@ -654,6 +654,7 @@ pub(crate) mod tests {
             status: Status {
                 code,
                 message: None,
+                missing: None,
             },
             obligations: obligations
                 .iter()

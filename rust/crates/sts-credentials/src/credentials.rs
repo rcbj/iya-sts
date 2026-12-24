@@ -61,6 +61,7 @@ mod activation;
 mod census;
 mod one_time;
 mod own_factors;
+pub mod portable;
 mod reset_links;
 pub use activation::ActivationLink;
 pub use one_time::{
@@ -2351,6 +2352,21 @@ impl Credentials {
             "algorithm": live.algorithm, "digits": js::num(live.digits),
             "period": js::num(live.period), "uri": uri,
             "expiresAt": js::num(self.now() + live.enrolment_ttl_ms) }))
+    }
+
+    /// `forgetPending(username)`'s half of the one-time codes: every
+    /// enrolment begun under the name, and the recovery codes shown and not
+    /// saved, of somebody whose entry was deleted.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn forget_pending(&self, username: &str) {
+        self.abandon_totp_enrolment(username);
+        self.abandon_hotp_enrolment(username);
+        self.abandon_yubi_enrolment(username);
+        self.d
+            .pending
+            .backup_codes
+            .in_realm(&self.d.env.realm_id())
+            .delete(&Credentials::pending_key_of(username));
     }
 
     /// `pendingTotpFor(username)`.

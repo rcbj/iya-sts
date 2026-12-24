@@ -30,6 +30,8 @@ pub(crate) enum Change {
     Compromised(Json),
     /// `credentialChangeRequired(notice)`.
     ChangeRequired(Json),
+    /// `recoveryInformationChanged(notice)`.
+    RecoveryInformation(Json),
     /// `recoveryActivated(notice)`.
     Recovery(Json),
     /// `deviceEvent(notice)`: a CAEP event about a registered device.
@@ -101,8 +103,12 @@ pub(crate) struct Reshaped {
 /// Whoever tells the receivers. It is called where the change is made,
 /// perhaps under a lock of the writer's and inside a unit of work that may
 /// yet be put back: it keeps what it is told and works on it later.
-pub(crate) trait Listener: Send + Sync {
+pub(crate) trait Hears: Send + Sync {
     fn changed(&self, change: Change);
+}
+
+/// The family that tells the receivers, and shows a person what it told.
+pub(crate) trait Listener: Hears {
     /// The events the portal took in about one person: `received`, and
     /// `why`, the reasons nothing more arrives.
     fn inbox_about(&self, person: &Holder<'_>) -> Json;
@@ -127,28 +133,64 @@ pub(crate) trait Follower: Send + Sync {
     fn wrote(&self, realm: &str, writes: &[EntryWrite]);
 }
 
+// A hot path (asked of every entry written), so it carries no span.
+/// The address an entry had, and the one it has now, where they differ. An
+/// entry that is gone, or had none, has nobody to tell.
+pub(crate) fn former_address(one: &EntryWrite) -> Option<(&str, &str)> {
+    fn mail(entry: &sts_store::model::StoredEntry) -> Option<&str> {
+        entry.attributes.get("mail")?.first().map(String::as_str)
+    }
+    let (before, after) = (one.before.as_ref()?, one.after.as_ref()?);
+    let was = mail(before).filter(|was| !was.is_empty())?;
+    let now = mail(after).unwrap_or("");
+    (was.to_lowercase() != now.to_lowercase()).then_some((was, now))
+}
+
+/// Who hears it.
+#[derive(Default)]
+struct Heard {
+    /// Shared Signals.
+    receivers: OnceLock<Arc<dyn Listener>>,
+    /// The mail channel, which tells the person: of the entries written,
+    /// only those whose address moved.
+    mail: OnceLock<Arc<dyn Hears>>,
+    /// Those that keep rows of their own.
+    follower: OnceLock<Arc<dyn Follower>>,
+}
+
 /// The one place every register and the directory say it.
 #[derive(Clone, Default)]
-pub struct Signals(
-    Arc<OnceLock<Arc<dyn Listener>>>,
-    Arc<OnceLock<Arc<dyn Follower>>>,
-);
+pub struct Signals(Arc<Heard>);
 
 impl Signals {
     /// Installs the listener, at start; the first one stays.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn heard_by(&self, listener: Arc<dyn Listener>) {
-        if self.0.set(listener).is_err() {
+        if self.0.receivers.set(listener).is_err() {
             tracing::warn!("the account signals have their listener already");
+        }
+    }
+
+    /// Installs the mail channel, at start.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn mailed_by(&self, listener: Arc<dyn Hears>) {
+        if self.0.mail.set(listener).is_err() {
+            tracing::warn!("the account signals have their channel already");
         }
     }
 
     /// Installs the follower of the entries, at start; the first one stays.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn followed_by(&self, follower: Arc<dyn Follower>) {
-        if self.1.set(follower).is_err() {
+        if self.0.follower.set(follower).is_err() {
             tracing::warn!("the entries have their follower already");
         }
+    }
+
+    /// Whether somebody follows the entries.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn followed(&self) -> bool {
+        self.0.follower.get().is_some()
     }
 
     /// Says which setting shaped a claim otherwise
@@ -171,7 +213,30 @@ impl Signals {
 
     // A hot path (every write of the directory), so it carries no span.
     pub(crate) fn say(&self, change: Change) {
-        if let Some(listener) = self.0.get() {
+        if let Some(mail) = self.0.mail.get() {
+            match &change {
+                Change::Entries {
+                    realm,
+                    writes,
+                    reason,
+                } => {
+                    let moved: Vec<EntryWrite> = writes
+                        .iter()
+                        .filter(|one| former_address(one).is_some())
+                        .cloned()
+                        .collect();
+                    if !moved.is_empty() {
+                        mail.changed(Change::Entries {
+                            realm: realm.clone(),
+                            writes: moved,
+                            reason: reason.clone(),
+                        });
+                    }
+                }
+                other => mail.changed(other.clone()),
+            }
+        }
+        if let Some(listener) = self.0.receivers.get() {
             listener.changed(change);
         }
     }
@@ -180,19 +245,22 @@ impl Signals {
     /// family hears.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn inbox_about(&self, person: &Holder<'_>) -> Json {
-        self.0.get().map_or(Json::Null, |l| l.inbox_about(person))
+        self.0
+            .receivers
+            .get()
+            .map_or(Json::Null, |l| l.inbox_about(person))
     }
 
     /// The person's participation in RISC.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(crate) fn participation(&self, username: &str) -> Option<Json> {
-        self.0.get()?.participation(username)
+        self.0.receivers.get()?.participation(username)
     }
 
     /// The person's own move of it.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(crate) fn move_participation(&self, username: &str, act: &str) {
-        if let Some(listener) = self.0.get() {
+        if let Some(listener) = self.0.receivers.get() {
             listener.move_participation(username, act);
         }
     }
@@ -223,7 +291,7 @@ pub(crate) fn because<R>(reason: &str, work: impl FnOnce() -> R) -> R {
 
 impl WriteObserver for Signals {
     fn wrote(&self, realm: &str, writes: Vec<EntryWrite>) {
-        if let Some(follower) = self.1.get() {
+        if let Some(follower) = self.0.follower.get() {
             follower.wrote(realm, &writes);
         }
         self.say(Change::Entries {
@@ -237,6 +305,15 @@ impl WriteObserver for Signals {
 /// What a sign-in and the credentials themselves change: the doors that do
 /// not go through a register.
 impl sts_credentials::ports::AccountSignals for Signals {
+    fn credential_change_required(&self, facts: &Json) {
+        self.say(Change::ChangeRequired(facts.clone()));
+    }
+    fn recovery_information_changed(&self, facts: &Json) {
+        self.say(Change::RecoveryInformation(facts.clone()));
+    }
+    fn recovery_activated(&self, facts: &Json) {
+        self.say(Change::Recovery(facts.clone()));
+    }
     fn credential_changed(&self, facts: &Json) {
         self.say(Change::Credential(facts.clone()));
     }
@@ -247,11 +324,11 @@ impl sts_credentials::ports::AccountSignals for Signals {
     // events switched off too.
     fn credential_compromised(&self, facts: &Json) -> bool {
         self.say(Change::Compromised(facts.clone()));
-        self.0.get().is_some()
+        self.0.receivers.get().is_some()
     }
     // A hot path (an accessor), so it carries no span.
     fn heard(&self) -> bool {
-        self.0.get().is_some()
+        self.0.receivers.get().is_some()
     }
 }
 
@@ -261,6 +338,9 @@ impl rp::AccountSignals for Signals {
     }
     fn credential_change_required(&self, notice: &Json) {
         self.say(Change::ChangeRequired(notice.clone()));
+    }
+    fn recovery_information_changed(&self, notice: &Json) {
+        self.say(Change::RecoveryInformation(notice.clone()));
     }
     fn recovery_activated(&self, notice: &Json) {
         self.say(Change::Recovery(notice.clone()));

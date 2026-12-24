@@ -68,6 +68,7 @@ mod exchange_assertion;
 mod native_sso;
 pub mod pre_authorized;
 pub mod proxied;
+pub mod uma;
 
 /// What a token request is.
 #[derive(Debug, Clone, Default)]
@@ -318,6 +319,11 @@ pub struct TokenEndpoint {
     /// fills in after this endpoint exists. Empty, the pre-authorized code
     /// grant is neither advertised nor answered.
     pub offers: Arc<pre_authorized::OffersSlot>,
+    /// User-Managed Access, which its family fills in likewise.
+    pub uma: Arc<uma::UmaSlot>,
+    /// The policies of the applications that enforce fine-grained
+    /// authorization; empty, a detail one governs is refused.
+    pub fine: Arc<crate::fine_grained::FineGrainedSlot>,
     /// Where the clients seen here are written; empty, nowhere.
     /// The named authorization servers, whose tokens may be signed with an
     /// algorithm of their own.
@@ -519,6 +525,9 @@ impl TokenEndpoint {
             .as_bool()
         {
             out.push("urn:ietf:params:oauth:grant-type:device_code".into());
+        }
+        if self.offers_uma() {
+            out.push(uma::GRANT.into());
         }
         if self.bcp_mode().enabled {
             // The response types left after the mode drops `token` still
@@ -1215,6 +1224,7 @@ impl TokenEndpoint {
             pre_authorized::GRANT => {
                 self.pre_authorized_grant(&issuing, &resources).await
             }
+            uma::GRANT => self.uma_grant(&issuing).await,
             "password" if self.passwords.is_some() => {
                 self.password_grant(&issuing, &scope, &resources).await
             }
@@ -1440,6 +1450,23 @@ impl TokenEndpoint {
                     &json!({ "acr": f.acr, "amr": f.amr }),
                 )
                 .map_err(|(code, why)| self.details_refused(code, &why))?;
+            // Decided, and recorded, at the authorization endpoint; asked
+            // again so that nothing is minted here undecided.
+            self.fine_grained(
+                &f.details,
+                &crate::fine_grained::Asked {
+                    stage: "authorize",
+                    client: &f.client_id,
+                    subject: &opts.username,
+                    subject_kind: "user",
+                    grant_type: if f.code.is_empty() {
+                        "implicit"
+                    } else {
+                        "authorization_code"
+                    },
+                    is_dry_run: true,
+                },
+            )?;
             let opts = Mint { most_s, ..opts };
             let under = IssuedUnder {
                 grant: f.grant.clone(),
@@ -1749,21 +1776,28 @@ impl TokenEndpoint {
             clients: self.clients.clone(),
             offers: self.offers.clone(),
             servers: self.servers.clone(),
+            fine: self.fine.clone(),
         }
     }
 
-    /// Details that are not granted. One that could not be DECIDED is a
-    /// fault, and not the client's.
+    /// Details that are not granted.
     fn details_refused(
         &self,
         code: sts_core::errors::ErrorCode,
         why: &str,
     ) -> Answer {
-        if code == codes::STS_FGA_0015 {
-            self.refusal(code, 500, "server_error", why)
-        } else {
-            self.refusal(code, 400, "invalid_authorization_details", why)
-        }
+        self.refusal(code, 400, "invalid_authorization_details", why)
+    }
+
+    fn fine_grained(
+        &self,
+        details: &Json,
+        asked: &crate::fine_grained::Asked<'_>,
+    ) -> Result<(), Answer> {
+        self.rich().fine_grained(details, asked).map_err(|no| {
+            let (status, error) = no.at_the_back();
+            self.refusal(no.code, status, error, &no.why)
+        })
     }
 
     /// What a code or a refresh token authorized, narrowed to what this
@@ -2904,6 +2938,16 @@ impl TokenEndpoint {
                 Act::superseded(),
             );
         }
+        // A refresh is the person still using the grant: one that signs in
+        // once and refreshes for months is no dormant account.
+        let person = s(claims.get("username"));
+        if let Some(records) = self
+            .records
+            .as_ref()
+            .filter(|_| refreshed.is_ok() && !person.is_empty())
+        {
+            records.note_activity(&person, &s(claims.get("sub")));
+        }
         self.respond(refreshed)
     }
 
@@ -2940,6 +2984,21 @@ impl TokenEndpoint {
         issuing: &Issuing<'_>,
         mut opts: Mint,
     ) -> Result<Json, Answer> {
+        self.admitted(issuing, &mut opts).map_err(|refused| {
+            let code = refused.token_code;
+            self.refusal(code, 400, refused.token_error, &refused.why)
+        })?;
+        self.issue_admitted(issuing, opts).await
+    }
+
+    /// Whether the issuance policy lets this grant's tokens be issued, with
+    /// what it is asked about settled first. What conditional access holds
+    /// them to is kept in `opts`, for whoever issues them.
+    fn admitted(
+        &self,
+        issuing: &Issuing<'_>,
+        opts: &mut Mint,
+    ) -> Result<(), crate::issuance::Refused> {
         let declared = issuing
             .flows
             .as_ref()
@@ -2959,9 +3018,9 @@ impl TokenEndpoint {
         // Before the policy is asked: a role may be held by an
         // authenticated application alone.
         opts.client_authenticated = issuing.observed_authenticated;
-        opts.device = self.device_of(issuing, &opts, "");
+        opts.device = self.device_of(issuing, opts, "");
         let subject = opts.issuance_subject();
-        opts.caps = match crate::issuance::check_tokens(
+        opts.caps = crate::issuance::check_tokens(
             self.issuance.as_ref(),
             &crate::issuance::Question {
                 kind: crate::issuance::Kind::AccessToken,
@@ -2978,17 +3037,16 @@ impl TokenEndpoint {
                 device: &opts.device,
             },
             opts.with_refresh,
-        ) {
-            Ok(caps) => caps,
-            Err(refused) => {
-                return Err(self.refusal(
-                    refused.token_code,
-                    400,
-                    refused.token_error,
-                    &refused.why,
-                ))
-            }
-        };
+        )?;
+        Ok(())
+    }
+
+    /// What `issue()` does once the policy has permitted it.
+    async fn issue_admitted(
+        &self,
+        issuing: &Issuing<'_>,
+        mut opts: Mint,
+    ) -> Result<Json, Answer> {
         if let Some(r) =
             crate::sender_constraints::public_client_issuance_refusal(
                 &opts.client_id,
@@ -3163,6 +3221,32 @@ impl TokenEndpoint {
                 &json!({ "acr": opts.acr, "amr": opts.amr }),
             )
             .map_err(|(code, why)| self.details_refused(code, &why))?;
+        // EVERY GRANT THAT YIELDS DETAILS MINTS THROUGH HERE, so a refresh
+        // is decided against the policy of today.
+        self.fine_grained(
+            &opts.details,
+            &crate::fine_grained::Asked {
+                stage: match opts.grant.as_str() {
+                    "refresh_token" => "refresh",
+                    "token exchange" => "exchange",
+                    _ => "token",
+                },
+                client: &opts.client_id,
+                subject: &subject.name,
+                subject_kind: if subject.application {
+                    "application"
+                } else {
+                    "user"
+                },
+                grant_type: &opts.grant,
+                is_dry_run: false,
+            },
+        )?;
+        // The grant's own cap, where something outside named one.
+        let life = match (life, opts.most_s) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         // What the refresh token remembers is what was GRANTED: the scope as
         // it was narrowed, and the audience the scope named, so a scope
         // taken away later cannot readdress the next token to this
@@ -3176,7 +3260,10 @@ impl TokenEndpoint {
         let opts = &Mint {
             scope: scope.clone(),
             resources,
-            most_s: life,
+            most_s: [life, opts.cap_s.map(|cap| cap as f64)]
+                .into_iter()
+                .flatten()
+                .reduce(f64::min),
             ..opts.clone()
         };
         if opts.x5t.is_empty() {
@@ -3965,10 +4052,13 @@ struct Mint {
     /// none, and the whole grant's where a request narrowed them.
     details: Json,
     grant_details: Json,
-    /// The longest its details let the access token live, in seconds.
+    /// The longest the access token may live, in seconds: what its details
+    /// allow, or an external decision point.
     most_s: Option<f64>,
     /// What conditional access holds the tokens to.
     caps: crate::issuance::Caps,
+    /// The longest the grant lets it live, in seconds.
+    cap_s: Option<i64>,
     /// The registered device the request proved, `Null` for none.
     device: Json,
     /// Native SSO's secret: the one the second application exchanged.

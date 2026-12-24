@@ -42,7 +42,9 @@ use crate::assets::PublicAssets;
 use crate::branding::Branding;
 use crate::files::{self, BuiltFile, WebRoot};
 use crate::scripts::ScriptBytes;
-use crate::shell::{ServeOptions, Shell, ShellSpec, Surfaces};
+use crate::shell::{
+    LateLocales, LocaleDefaults, ServeOptions, Shell, ShellSpec, Surfaces,
+};
 use crate::{Ask, Routes};
 
 /// Express 4's path matching (`path-to-regexp` 0.1): case-insensitive, an
@@ -724,7 +726,7 @@ const DESCRIPTION: &str = "/description.js";
 // `/xacml/description.js` is not here: everything under `/xacml` is behind
 // the XACML family's client-certificate gate, so that family serves it
 // ([`SurfaceHost::description_script`]).
-const DESCRIBED: &[&str] = &["saml2", "saml11", "ssf", "scim", "spiffe"];
+const DESCRIBED: &[&str] = &["saml2", "saml11", "ssf", "scim", "spiffe", "uma"];
 
 /// The surfaces' stylesheets, held to Node's bytes by the harness.
 const STYLESHEETS: &[(&str, &str)] = &[
@@ -767,9 +769,11 @@ impl Bundles {
 pub struct SurfaceHost {
     shells: Shells,
     assets: Arc<PublicAssets>,
-    branding: Arc<Branding>,
+    pub branding: Arc<Branding>,
     bundles: Arc<Bundles>,
     gates: RwLock<Arc<dyn SurfaceGates>>,
+    /// The slot its pages' locale policy is given to.
+    locales: std::sync::OnceLock<Arc<LateLocales>>,
 }
 
 /// The not-a-form refusal a static application answers a POST with.
@@ -851,6 +855,7 @@ impl SurfaceHost {
             branding,
             bundles,
             gates: RwLock::new(Arc::new(NoGates)),
+            locales: std::sync::OnceLock::new(),
         })
     }
 
@@ -863,10 +868,11 @@ impl SurfaceHost {
         registry: Arc<RealmRegistry>,
         root: WebRoot,
     ) -> Arc<SurfaceHost> {
-        let catalogs = Arc::new(crate::i18n::Catalogs::load(
+        let catalogs = crate::i18n::Catalogs::shared(
             &crate::i18n::Catalogs::dir_in(&root.0),
-        ));
+        );
         let version = sts_core::version::load(&root.0);
+        let locales = Arc::new(LateLocales::default());
         let branding = Branding::new(Some(settings.clone()));
         let surfaces = Arc::new(Surfaces {
             settings: Some(settings.clone()),
@@ -877,7 +883,7 @@ impl SurfaceHost {
                 settings,
                 mode: mode.clone(),
             },
-            locales: Arc::new(crate::shell::EnglishDefault),
+            locales: locales.clone(),
             scripts: ScriptBytes::default(),
         });
         let shells = Shells {
@@ -885,7 +891,17 @@ impl SurfaceHost {
             registry,
             hides_step_ids: mode.hides_step_ids(),
         };
-        SurfaceHost::new(shells, root)
+        let host = SurfaceHost::new(shells, root);
+        host.locales.get_or_init(|| locales);
+        host
+    }
+
+    /// Gives the pages the realm's locale policy.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_locales(&self, policy: Arc<dyn LocaleDefaults>) {
+        if let Some(late) = self.locales.get() {
+            late.fill(policy);
+        }
     }
 
     /// Fills the gates (the realm chooser, the callbacks, the listeners).
@@ -1094,6 +1110,9 @@ impl Routes for SurfaceHost {
                 return Some(
                     self.branding.logo_response(ask.headers, ask.query),
                 );
+            }
+            if m(crate::branding::PREVIEW_PATH).is_some() {
+                return Some(self.branding.preview(ask.query));
             }
             if m("/web/locales/catalogs.json").is_some() {
                 return Some(

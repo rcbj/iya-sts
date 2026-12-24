@@ -21,7 +21,7 @@ use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
 use sts_mgmt_api::families::Asked;
-use sts_mgmt_api::setup::Answered;
+use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::admin_api::{LiveDir, RegisterParts, Registers};
@@ -104,6 +104,18 @@ pub trait Family: Send + Sync {
         row: &serde_json::Value,
     ) -> Option<(&'static str, serde_json::Value)> {
         let _ = row;
+        None
+    }
+
+    /// A read of `/admin-api` that waits for the store, by its
+    /// operationId, at the request's base URL. It is asked in the request's
+    /// realm, and holds no lock.
+    fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        let _ = (operation, base);
         None
     }
 }
@@ -240,6 +252,7 @@ impl Door {
         dir: Arc<LiveDir>,
         serial: Arc<tokio::sync::Mutex<()>>,
     ) -> Door {
+        dir.written_at(&serial);
         Door {
             dir,
             one: Mutex::new(()),
@@ -335,6 +348,7 @@ impl Door {
 /// request asks for only once the name is its own here.
 #[derive(Default)]
 pub struct Names {
+    // realm: only while one request runs.
     held: Mutex<std::collections::HashSet<String>>,
     given_back: std::sync::Condvar,
 }
@@ -448,6 +462,7 @@ impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            lifecycle: deps.lifecycle.clone(),
             devices: deps.devices.clone(),
             signals: deps.signals.clone(),
             claims: deps.claims.clone(),
@@ -471,6 +486,7 @@ impl Shared {
             &registers,
             &deps.watch,
         ));
+        deps.lifecycle.forgotten_by(&engines.store);
         deps.watch.number(crate::policy_watch::Numbering {
             store: engines.store.clone(),
             door: door.clone(),
@@ -503,6 +519,13 @@ impl Shared {
             Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
         if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
             tracing::debug!("the token endpoint writes its clients already");
+        }
+        let policies = Arc::new(crate::fine_grained::ApplicationPolicies {
+            apps: shared.registers.apps.clone(),
+            engines: shared.engines.clone(),
+        });
+        if shared.deps.oauth.tokens.fine.set(policies).is_err() {
+            tracing::debug!("the fine-grained policies are there already");
         }
         shared.deps.oauth.registrations.through(shared.clone());
         shared.deps.signin_gate.set(&shared);
@@ -626,6 +649,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         kerberos,
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
+        crate::family_uma::Uma::family(shared.clone()),
         crate::family_federation::Federation::family(shared.clone()),
         crate::family_conditional_access::ConditionalAccessFamily::family(
             shared.clone(),
@@ -690,6 +714,16 @@ impl Families {
             .iter()
             .filter_map(|f| f.application_page(row))
             .collect()
+    }
+
+    /// The family's read that waits for the store.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        self.0.iter().find_map(|f| f.waits(operation, base))
     }
 }
 

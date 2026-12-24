@@ -496,6 +496,7 @@ mod tests {
             status: Status {
                 code: StatusCode::Ok,
                 message: Some("ignored on a Permit".into()),
+                missing: None,
             },
             obligations: vec![ResolvedObligation {
                 id: "urn:o".into(),

@@ -115,6 +115,7 @@ fn logout_channels(
         }),
         deliveries::ports(parts),
     );
+    parts.lifecycle.forgotten_by(&queue);
     Arc::new(sts_logout::channels::Channels {
         front: Arc::new(sts_logout::frontchannel::FrontChannel {
             settings: parts.settings.clone(),
@@ -182,6 +183,7 @@ pub struct OAuthParts {
     /// The realm's claim sets, as a token is issued from them.
     pub custom: Arc<crate::claim_sets::Issuing>,
     pub gnap: crate::family_gnap::Seam,
+    pub uma: crate::family_uma::Seam,
     /// The register of devices, for the one a token request proves.
     pub devices: Arc<crate::devices::Register>,
 }
@@ -198,7 +200,7 @@ pub struct OAuthStack {
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
-    copy: Arc<crate::live_copy::LiveCopy>,
+    pub(crate) copy: Arc<crate::live_copy::LiveCopy>,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     pub authorize: Arc<AuthorizationEndpoint>,
     pub tokens: Arc<TokenEndpoint>,
@@ -218,10 +220,13 @@ pub struct OAuthStack {
     pub pairwise: Arc<sts_oauth::pairwise::PairwiseSubjects>,
     /// What the rest of the service asks of GNAP, declared after it.
     pub gnap: crate::family_gnap::Seam,
+    pub uma: crate::family_uma::Seam,
     /// The realm's claim sets, as every token is issued from them.
     pub custom: Arc<crate::claim_sets::Issuing>,
     /// The shared used-assertion history (`common/used_assertions.js`).
     pub used: Arc<sts_oauth::used_assertions::UsedAssertions>,
+    /// The pushed authorization requests (RFC 9126).
+    pub pushed: Arc<sts_oauth::par::PushedRequests>,
     /// CIBA's pings and pushes: their queue and its sweep.
     pub ciba_delivery: ciba_delivery::CibaDelivery,
     /// Who is told that a session ended.
@@ -556,6 +561,9 @@ impl sts_oauth::delegation_policy::DelegationDirectory for DelegationEntries {
     fn list(&self) -> Vec<Json> {
         self.apps.list()
     }
+    fn at_dn(&self, dn: &str) -> Option<Json> {
+        self.apps.at_dn(dn)
+    }
     fn roles_of(&self, kind: &str, name: &str) -> Vec<String> {
         self.roles.roles_of(&sts_registers::roles::Who::subject(
             kind == "application",
@@ -867,6 +875,23 @@ impl sts_oauth::used_assertions::UsedStore for StoreUsed {
                 .map_err(|e| e.to_string())
         })
     }
+
+    fn list<'a>(
+        &'a self,
+        realm: &'a str,
+        asked: &'a sts_store::driver::UsedAsked,
+    ) -> sts_oauth::used_assertions::UsedFuture<
+        'a,
+        Result<sts_store::driver::UsedPage, String>,
+    > {
+        Box::pin(async move {
+            let driver = self.0.driver().ok_or("no store")?;
+            driver
+                .list_used_assertions(realm, asked)
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
 }
 
 /// The keystore's data keys for the history's four text columns
@@ -950,6 +975,17 @@ fn header_of(headers: &HeaderMap, name: &str) -> String {
         .to_string()
 }
 
+fn dpop_of(headers: &HeaderMap) -> Option<String> {
+    let sent = headers.get("dpop")?;
+    match sent.to_str() {
+        Ok(proof) => Some(proof.to_string()),
+        Err(e) => {
+            tracing::debug!("a DPoP header is no text: {e}");
+            None
+        }
+    }
+}
+
 /// The random identifiers Node's `randomId()` mints: base64url.
 // A hot path: no span.
 pub(crate) fn random_id(n: usize) -> String {
@@ -970,6 +1006,7 @@ impl OAuthStack {
         let root = sts_core::realm::base_dn_of_domain(domain.as_str());
         let directory = Arc::new(SharedDirectory::from(Directory::new(&root)));
         let gnap = parts.gnap.clone();
+        let uma = parts.uma.clone();
         let apps = Arc::new(ApplicationRegistry::new(
             Some(directory.clone()),
             Arc::new(SealingEnv {
@@ -1064,6 +1101,7 @@ impl OAuthStack {
             }),
             Arc::new(|| chrono::Utc::now().timestamp_millis()),
         ));
+        parts.lifecycle.forgotten_by(&used);
         // WHO MAY ACT FOR WHOM (rule 3az) and the register an exchange is
         // written to (rule 3l), in Node's store.
         let roles = Arc::new(sts_registers::roles::Roles::new(
@@ -1309,6 +1347,8 @@ impl OAuthStack {
             ciba: Some(ciba),
             consents: Some(consents.clone()),
             offers: Default::default(),
+            uma: Default::default(),
+            fine: Default::default(),
             servers: Some(servers.clone()),
             sightings: Default::default(),
         });
@@ -1358,6 +1398,12 @@ impl OAuthStack {
                     "oauth",
                 )
             });
+        let pushed = sts_oauth::par::PushedRequests::declare(
+            &parts.lifecycle,
+            &parts.handles,
+            settings.clone(),
+            Arc::new(sts_core::time::now_ms_f64),
+        );
         let authorize = Arc::new(AuthorizationEndpoint {
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1385,16 +1431,12 @@ impl OAuthStack {
                         parts.trust.outbound.clone(),
                         apps.clone(),
                         &parts.caches,
+                        &parts.lifecycle,
                     )),
                     settings: settings.clone(),
                     mode: mode.clone(),
                     published: capabilities.clone(),
-                    pushed: sts_oauth::par::PushedRequests::declare(
-                        &parts.lifecycle,
-                        &parts.handles,
-                        settings.clone(),
-                        Arc::new(sts_core::time::now_ms_f64),
-                    ),
+                    pushed: pushed.clone(),
                     now_s: Arc::new(|| chrono::Utc::now().timestamp()),
                     seen: Mutex::new(std::collections::HashMap::new()),
                 },
@@ -1466,7 +1508,10 @@ impl OAuthStack {
             logout,
             pairwise,
             gnap,
+            uma,
+            custom: parts.custom,
             used,
+            pushed,
             settings,
             mode,
             registry: parts.registry,
@@ -2341,6 +2386,7 @@ impl OAuthStack {
             body,
             authorization: header_of(&headers, "authorization"),
             accept: header_of(&headers, "accept"),
+            dpop: dpop_of(&headers),
             peer,
         };
         fn sendable<T: Send>(t: T) -> T {
@@ -2371,6 +2417,7 @@ impl OAuthStack {
             body,
             authorization: header_of(&headers, "authorization"),
             accept: header_of(&headers, "accept"),
+            dpop: dpop_of(&headers),
             peer,
         };
         fn sendable<T: Send>(t: T) -> T {
@@ -2392,16 +2439,14 @@ impl OAuthStack {
         let (base, headers, address, body) = self.arrived(&http, &request);
         let peer = self.trust.client_of(connection_of(&request)).await;
         let htu = format!("{}/oauth2/device_authorization", base);
-        let dpop = headers
-            .get("dpop")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
+        let dpop = dpop_of(&headers);
         let ask = sts_oauth::introspection::EndpointAsk {
             base,
             address,
             body,
             authorization: header_of(&headers, "authorization"),
             accept: header_of(&headers, "accept"),
+            dpop: dpop_of(&headers),
             peer,
         };
         fn sendable<T: Send>(t: T) -> T {
@@ -2534,15 +2579,21 @@ impl OAuthStack {
     /// own profile on it or not.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn own_document(&self, profiled: bool) -> Json {
+        self.document_at(&self.own_base(), profiled)
+    }
+
+    /// The same, as it is said to somebody who reached this service at
+    /// `base`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn document_at(&self, base: &str, profiled: bool) -> Json {
         self.reload_directory();
-        let base = self.own_base();
         let own = self.servers.fapi_of(named::DEFAULT_ID);
         let built = named::inside_fapi(own, || {
             sts_oauth::metadata::as_metadata(
                 &sts_oauth::metadata::MetadataInputs {
                     settings: &self.settings,
                     mode: &self.mode,
-                    base: &base,
+                    base,
                     ui_locales: offered(&self.catalogs),
                     grant_types: self.tokens.grant_types_supported(),
                     details_types: self.tokens.rich().types_supported(),
@@ -2550,7 +2601,7 @@ impl OAuthStack {
                         .settings
                         .value_of("global.https")
                         .as_bool(),
-                    realm_base: &base,
+                    realm_base: base,
                 },
             )
         });

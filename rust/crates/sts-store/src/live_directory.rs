@@ -21,12 +21,14 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 
 use indexmap::IndexMap;
 use sts_core::cells::{
     Cells, Kind, Opening, Place, Publication, Row, Settle, Settled, Staged,
 };
+use sts_core::order::{holding, Rank};
+use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::unit;
 
 use crate::merge::{merge_entry, uuid_of, Outcome};
@@ -98,6 +100,7 @@ impl Log {
     /// it logged before it was made would copy the entry it replaced and
     /// believe its copy current from then on.
     fn wrote(&self, realm: &str, key: &str) {
+        let _order = holding(Rank::ChangeList);
         let mut log =
             self.newest.lock().unwrap_or_else(PoisonError::into_inner);
         let n = self.changes.fetch_add(1, Ordering::SeqCst) + 1;
@@ -177,8 +180,10 @@ pub trait WriteObserver: Send + Sync {
 /// The entries of every realm, in memory.
 #[derive(Default)]
 pub struct MemoryDirectory {
+    // realm: forgotten with it.
     realms: Mutex<IndexMap<String, Entries>>,
     log: Arc<Log>,
+    lifecycle: OnceLock<Weak<RealmLifecycle>>,
     /// What units of work are published through, where there are any.
     publication: OnceLock<Arc<Publication>>,
     observers: RwLock<Vec<Arc<dyn WriteObserver>>>,
@@ -246,6 +251,7 @@ impl MemoryDirectory {
     /// far or a realm was replaced whole since. A hot path (asked before
     /// every request a copy is kept for), so it carries no span.
     pub fn changed_since(&self, seen: u64) -> Option<Vec<(String, String)>> {
+        let _order = holding(Rank::ChangeList);
         let log = self
             .log
             .newest
@@ -272,7 +278,39 @@ impl MemoryDirectory {
         Some(out)
     }
 
+    /// The directory of a removed realm goes with it, and work that
+    /// outlived the realm keeps its writes to itself.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn follow(self: &Arc<Self>, lifecycle: &Arc<RealmLifecycle>) {
+        if self.lifecycle.set(Arc::downgrade(lifecycle)).is_err() {
+            tracing::warn!("The directory already follows the realms.");
+            return;
+        }
+        let me = Arc::downgrade(self);
+        lifecycle.on_remove(Arc::new(move |id: &str| {
+            if let Some(me) = me.upgrade() {
+                me.forget_realm(id);
+            }
+        }));
+    }
+
+    fn forget_realm(&self, id: &str) {
+        self.realms
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .shift_remove(id);
+        self.log.wrote(id, "");
+    }
+
     fn rows(&self, realm: &str) -> Entries {
+        let lifecycle = self.lifecycle.get().and_then(Weak::upgrade);
+        if lifecycle.is_some_and(|l| !l.serves(realm)) {
+            return Entries::default();
+        }
+        self.kept(realm)
+    }
+
+    fn kept(&self, realm: &str) -> Entries {
         self.realms
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -301,9 +339,16 @@ impl MemoryDirectory {
                 // The committer marks a key to be written again: this
                 // module does not know the store.
                 journal: Arc::new(|_| {}),
-                // A realm that is gone is the committer's question: its
-                // entries are kept here until its removal is written.
-                there: Arc::new(|| true),
+                there: {
+                    let of = self.lifecycle.get().cloned();
+                    let at = realm.to_string();
+                    Arc::new(move || {
+                        let live = of.as_ref().and_then(Weak::upgrade);
+                        live.is_none_or(|l| {
+                            l.registry().get(&at).is_some() && l.serves(&at)
+                        })
+                    })
+                },
             }
         })
     }
@@ -575,7 +620,8 @@ impl LiveDirectory for MemoryDirectory {
             .iter()
             .map(|(k, e)| (k.clone(), Arc::new(e.clone())))
             .collect();
-        self.rows(realm).replace(held, || self.log.wrote(realm, ""));
+        // The store's own copy, of a realm about to be defined again too.
+        self.kept(realm).replace(held, || self.log.wrote(realm, ""));
         rows
     }
 

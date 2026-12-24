@@ -28,6 +28,7 @@ type ByRealm = BTreeMap<String, ByKey>;
 /// What every other process contributed.
 #[derive(Default)]
 pub struct FanIn {
+    // realm: forgotten with it.
     contributions: Mutex<BTreeMap<String, ByRealm>>,
 }
 
@@ -161,6 +162,15 @@ impl FanIn {
             }
         }
         all.into_iter().collect()
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for FanIn {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        for by_realm in self.map().values_mut() {
+            by_realm.remove(id);
+        }
     }
 }
 

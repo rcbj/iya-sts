@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::order::{holding, Placed, Rank};
 
 use crate::driver::{ChangeRow, Driver};
 
@@ -48,6 +49,16 @@ const MAX_HOLES: usize = 10_000;
 /// How long a read barrier waits for a pull that started after it
 /// (`SYNC_DEADLINE_MS`).
 const SYNC_DEADLINE: Duration = Duration::from_millis(4600);
+/// How long one question of the log, or one row of it, may take before the
+/// pull is given up and the next one begins where it began: a connection
+/// nobody answers on would otherwise keep every later pull waiting.
+const STALLED: Duration = Duration::from_secs(30);
+/// Between two pulls that failed.
+const PULL_AGAIN: Duration = Duration::from_millis(100);
+/// How many pulls in a row may fail before a start gives up, and how long it
+/// waits between two.
+const FAILURES: usize = 3;
+const FAILED_WAIT: Duration = Duration::from_millis(500);
 /// Rows applied between two yields of the runtime (`APPLY_YIELD_EVERY`).
 const APPLY_YIELD_EVERY: usize = 25;
 
@@ -204,6 +215,29 @@ pub struct Synced {
     pub coordinating: bool,
 }
 
+/// Why what other processes committed is not here in time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Behind {
+    /// The store could not be asked.
+    Failed(String),
+    /// It answers, and was still being read.
+    Reading,
+}
+
+impl std::fmt::Display for Behind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Behind::Failed(why) => {
+                write!(f, "what other nodes committed could not be read: {why}")
+            }
+            Behind::Reading => f.write_str(
+                "what other nodes committed was still being read when the \
+                 time was up",
+            ),
+        }
+    }
+}
+
 /// What applies another process's change here.
 pub trait Applier: Send + Sync {
     fn apply<'a>(
@@ -221,6 +255,22 @@ pub trait Applier: Send + Sync {
 
     /// Forgets what [`Applier::prefetch`] read.
     fn end_prefetch(&self) {}
+}
+
+/// `asked`, where it is answered within [`STALLED`].
+async fn in_time<T>(
+    what: &str,
+    asked: impl std::future::Future<Output = T>,
+) -> Result<T, String> {
+    let late = |_| format!("{what} did not answer in {} s", STALLED.as_secs());
+    tokio::time::timeout(STALLED, asked).await.map_err(late)
+}
+
+/// Waits before the next pull; false where `deadline` comes first.
+async fn rests(deadline: tokio::time::Instant) -> bool {
+    let next = tokio::time::Instant::now() + PULL_AGAIN;
+    tokio::time::sleep_until(next.min(deadline)).await;
+    next < deadline
 }
 
 #[derive(Default)]
@@ -268,8 +318,10 @@ impl Replication {
         })
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> Placed<std::sync::MutexGuard<'_, State>> {
+        let order = holding(Rank::Replication);
+        let held = self.state.lock();
+        Placed::new(held.unwrap_or_else(PoisonError::into_inner), order)
     }
 
     /// The last sequence number every row up to which is applied.
@@ -313,9 +365,8 @@ impl Replication {
             loop {
                 let highest = self.state().highest;
                 let asked = Instant::now();
-                let rows = log
-                    .changes_since(highest, PAGE)
-                    .await
+                let rows = in_time("the log", log.changes_since(highest, PAGE))
+                    .await?
                     .map_err(|e| e.to_string())?;
                 self.cost(|c| c.query_ms += ms_since(asked));
                 if rows.is_empty() {
@@ -340,12 +391,13 @@ impl Replication {
                     c.rows += rows.len() as u64;
                     c.applying_since = Some(Instant::now());
                 });
-                self.apply_rows(&rows, &log.origin()).await;
+                let applied = self.apply_rows(&rows, &log.origin()).await;
                 self.cost(|c| {
                     if let Some(at) = c.applying_since.take() {
                         c.apply_ms += ms_since(at);
                     }
                 });
+                applied?;
                 let full = rows.len() as i64 == PAGE;
                 {
                     let mut st = self.state();
@@ -396,9 +448,10 @@ impl Replication {
     ) -> Result<(), String> {
         let asked: Vec<i64> = self.state().holes.keys().copied().collect();
         if !asked.is_empty() {
-            let found =
-                log.changes_at(asked).await.map_err(|e| e.to_string())?;
-            self.apply_rows(&found, &log.origin()).await;
+            let found = in_time("the log", log.changes_at(asked))
+                .await?
+                .map_err(|e| e.to_string())?;
+            self.apply_rows(&found, &log.origin()).await?;
             let mut st = self.state();
             for row in &found {
                 st.holes.remove(&row.seq);
@@ -448,10 +501,15 @@ impl Replication {
     }
 
     /// Applies a page: this process's own rows skipped, each (kind, realm,
-    /// key) once, one failure not stopping the rest.
-    async fn apply_rows(&self, rows: &[ChangeRow], origin: &str) {
+    /// key) once, one failure not stopping the rest. `Err` where one never
+    /// ended: the page is then read again, for none of it may be passed over.
+    async fn apply_rows(
+        &self,
+        rows: &[ChangeRow],
+        origin: &str,
+    ) -> Result<(), String> {
         let Some(applier) = self.applier.upgrade() else {
-            return;
+            return Ok(());
         };
         let mut seen = HashSet::new();
         let mut wanted: Vec<&ChangeRow> = Vec::new();
@@ -516,12 +574,19 @@ impl Replication {
             self.cost(|c| {
                 c.current = Some((row.kind.clone(), row.key.clone(), since))
             });
-            let applied = applier.apply(row).await;
+            let applied = in_time(&row.kind, applier.apply(row)).await;
             self.cost(|c| {
                 *c.kind_ms.entry(row.kind.clone()).or_default() +=
                     ms_since(since);
                 c.current = None;
             });
+            let applied = match applied {
+                Ok(applied) => applied,
+                Err(late) => {
+                    applier.end_prefetch();
+                    return Err(late);
+                }
+            };
             if let Err(e) = applied {
                 tracing::error!(
                     "{}persistence: a \"{}\" change for \"{}\" in realm \"{}\" could not be applied: {}. The rest of \
@@ -535,6 +600,7 @@ impl Replication {
             }
         }
         applier.end_prefetch();
+        Ok(())
     }
 
     fn cost(&self, f: impl FnOnce(&mut PullCost)) {
@@ -556,9 +622,10 @@ impl Replication {
     /// finished; otherwise, at SYNC_DEADLINE, told it did not catch up
     /// (STS-STORE-0039), with where the pull's time went. A pull in flight
     /// is waited out and a new one run; a run of failing pulls is bounded
-    /// by the deadline, not a count.
+    /// by the deadline, not a count. Who has more time than that waits with
+    /// [`Replication::caught_up`].
     #[tracing::instrument(level = "debug", skip(self))]
-    pub async fn sync_now(&self) -> Synced {
+    pub async fn sync_now(self: &Arc<Self>) -> Synced {
         if self.driver.change_log().is_none() {
             return Synced {
                 caught_up: false,
@@ -567,46 +634,105 @@ impl Replication {
                 coordinating: false,
             };
         }
+        let caught_up = self.caught_up(SYNC_DEADLINE).await.is_ok();
+        let st = self.state();
+        Synced {
+            caught_up,
+            applied: st.applied,
+            target: st.highest,
+            coordinating: true,
+        }
+    }
+
+    /// Waits, for `limit` at the most, until everything committed before
+    /// this call is here: until a pull that STARTED after it has finished.
+    ///
+    /// **The pull is nobody's**: it runs in a task of its own, so a reader
+    /// whose time is up, or whose client went away, leaves it running, and
+    /// what it has read is kept for the next one. As a part of its reader it
+    /// was dropped with it, and a page that took longer to apply than one
+    /// reader waits was begun again by each and finished by none.
+    // Hot path (every operation whose standing is asked again): no span.
+    pub async fn caught_up(
+        self: &Arc<Self>,
+        limit: Duration,
+    ) -> Result<(), Behind> {
+        if self.driver.change_log().is_none() {
+            return Ok(());
+        }
         let need = self.state().pulls_started;
-        let deadline = Instant::now() + SYNC_DEADLINE;
+        let deadline = tokio::time::Instant::now() + limit;
+        let mut why = Behind::Reading;
         loop {
-            let (done, applied, highest) = {
-                let st = self.state();
-                (st.last_completed_start_no > need, st.applied, st.highest)
-            };
-            if done {
-                return Synced {
-                    caught_up: true,
-                    applied,
-                    target: highest,
-                    coordinating: true,
-                };
+            if self.state().last_completed_start_no > need {
+                return Ok(());
             }
-            let now = Instant::now();
-            if now >= deadline {
-                tracing::warn!(
-                    "{}persistence: a read barrier gave up at {}: no change pull started after it completed, and \
-                     its caller is told it did not catch up (a request pool barrier asks again, and refuses once \
-                     workers.readBarrierTimeoutMs has passed).{}",
-                    tag(codes::STS_STORE_0039),
-                    highest,
-                    self.cost_text()
-                );
-                return Synced {
-                    caught_up: false,
-                    applied,
-                    target: highest,
-                    coordinating: true,
-                };
+            let me = self.clone();
+            let pull = tokio::spawn(async move { me.pull_past(need).await });
+            match tokio::time::timeout_at(deadline, pull).await {
+                Ok(Ok(Ok(()))) => continue,
+                Ok(Ok(Err(e))) => why = Behind::Failed(e),
+                Ok(Err(e)) => why = Behind::Failed(e.to_string()),
+                Err(_late) => break,
             }
-            // The pull goes on; only the reader stops waiting at the
-            // deadline. A failed pull is the pull's to report.
-            if let Ok(Err(e)) =
-                tokio::time::timeout(deadline - now, self.pull_past(need)).await
-            {
-                tracing::debug!("a pull under a read barrier failed: {}", e);
+            if !rests(deadline).await {
+                break;
             }
         }
+        tracing::warn!(
+            "{}persistence: a read barrier gave up at {} after {} ms: no change pull started after it completed, and \
+             its caller is told it did not catch up (a request pool barrier asks again, and refuses once \
+             workers.readBarrierTimeoutMs has passed). {}.{}",
+            tag(codes::STS_STORE_0039),
+            self.state().highest,
+            limit.as_millis(),
+            why,
+            self.cost_text()
+        );
+        Err(why)
+    }
+
+    /// Caught up before this process serves anything, however long that
+    /// takes a database that answers slowly: a read barrier's deadline is a
+    /// request's, and a pull that needs longer would be begun again at each
+    /// one and never end. False after [`FAILURES`] pulls in a row that
+    /// failed and applied nothing.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn catch_up(&self) -> bool {
+        if self.driver.change_log().is_none() {
+            return true;
+        }
+        let need = self.state().pulls_started;
+        let mut failed = 0;
+        while self.state().last_completed_start_no <= need {
+            let had = self.state().rows_applied;
+            let pull = self.pull_past(need);
+            tokio::pin!(pull);
+            let ended = loop {
+                match tokio::time::timeout(SYNC_DEADLINE, &mut pull).await {
+                    Ok(ended) => break ended,
+                    Err(_) => tracing::info!(
+                        "persistence: catching up with what other processes \
+                         stored, at {}.{}",
+                        self.state().highest,
+                        self.cost_text()
+                    ),
+                }
+            };
+            let Err(why) = ended else {
+                continue;
+            };
+            tracing::debug!("a pull before the start failed: {why}");
+            failed = match self.state().rows_applied > had {
+                true => 0,
+                false => failed + 1,
+            };
+            if failed == FAILURES {
+                return false;
+            }
+            crate::commit::pause(FAILED_WAIT).await;
+        }
+        true
     }
 
     /// What `/admin/database` reports of the coordination.

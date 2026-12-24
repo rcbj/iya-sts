@@ -29,6 +29,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use icu_locale::{Locale, LocaleCanonicalizer, LocaleExpander};
 use serde_json::{Map, Value as Json};
@@ -258,7 +259,26 @@ pub fn js_order(map: Map<String, Json>) -> Map<String, Json> {
     out
 }
 
+/// The catalogs of each directory this process reads them from, while
+/// somebody has them.
+// realm: none; the files are the process's.
+static SHARED: Mutex<BTreeMap<PathBuf, Weak<Catalogs>>> =
+    Mutex::new(BTreeMap::new());
+
 impl Catalogs {
+    /// [`Catalogs::load`], once for everybody who asks for this directory:
+    /// every message in every language is some 80 MB.
+    #[tracing::instrument(level = "debug")]
+    pub fn shared(dir: &Path) -> Arc<Catalogs> {
+        let mut all = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = all.get(dir).and_then(Weak::upgrade) {
+            return held;
+        }
+        let read = Arc::new(Catalogs::load(dir));
+        all.insert(dir.to_path_buf(), Arc::downgrade(&read));
+        read
+    }
+
     /// Reads `<dir>/catalogs.json` and every namespace directory beside it.
     /// A file that cannot be read costs its messages, never the start.
     #[tracing::instrument(level = "debug")]
@@ -585,6 +605,16 @@ impl Translator<'_> {
         put: Put<'_>,
     ) -> String {
         fill(message, params, &self.negotiated.locale, put)
+    }
+
+    /// The message with the branches its arguments choose, for a catalog
+    /// whose messages have them ([`crate::formats::message`]).
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn chosen(&self, key: &str, params: &Map<String, Json>) -> String {
+        match self.find(key) {
+            Some(message) => crate::formats::message(&message, params),
+            None => self.text(key, &[]),
+        }
     }
 }
 

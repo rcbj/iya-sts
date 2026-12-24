@@ -73,6 +73,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use mysql_async::prelude::Queryable;
 use mysql_async::{
@@ -97,9 +98,10 @@ use crate::commit::{
 };
 use crate::dialect::MARIADB_NOW as NOW;
 use crate::driver::{
-    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, Fault,
-    KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow, MintedWrite,
-    PurgeKind, StoreError, StoreFuture, StoreResult,
+    minted_change_key, risk_model, ChangeLog, ChangeRow, Directory, Driver,
+    Fault, KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow,
+    MintedWrite, PurgeKind, RiskModels, StoreError, StoreFuture, StoreResult,
+    RISK_MODELS,
 };
 use crate::merge::{merge_entry, Outcome};
 use crate::model::{
@@ -113,6 +115,9 @@ use crate::postgres::{missing_of, TOMBSTONE};
 use crate::schema::MARIADB;
 use crate::shadow::{AppconfigDelta, RealmsDelta};
 use crate::side::{filed, IndexRow, SessionIndex, SESSIONS_HANDLE};
+
+#[path = "sealed_mariadb.rs"]
+mod sealed;
 
 /// The schema this driver speaks: `mariadb/schema.sql`'s, from the model.
 pub const SCHEMA_VERSION: i32 = MARIADB.version;
@@ -172,7 +177,9 @@ pub const ASKED_ATTRIBUTES: &[&str] = &[
 /// `COUNTED_ATTRIBUTES`: the attributes whose holders are counted.
 pub const COUNTED_ATTRIBUTES: &[&str] = &["userpassword"];
 
-/// The connection settings every session takes (`MARIADB_SESSION`).
+/// The connection settings every session takes (`MARIADB_SESSION`), once: a
+/// pool that reset a connection between two uses would put the server's own
+/// back, and its isolation is REPEATABLE READ.
 const SESSION: &[&str] = &[
     "SET NAMES utf8mb4 COLLATE utf8mb4_nopad_bin",
     "SET time_zone = '+00:00'",
@@ -706,7 +713,12 @@ impl Tally {
                     .or_default() += sign;
             }
         }
-        if let Some(Json::Object(deks)) = &state.dek_keys {
+        self.contribute_deks(state.dek_keys.as_ref(), sign);
+    }
+
+    // The values under each data key, added or taken away.
+    fn contribute_deks(&mut self, dek_keys: Option<&Json>, sign: i64) {
+        if let Some(Json::Object(deks)) = dek_keys {
             for (id, n) in deks {
                 let n = n.as_f64().map_or(0, |f| f.floor() as i64);
                 if !id.is_empty() && n != 0 {
@@ -869,9 +881,14 @@ pub struct MariadbDriver {
     commits: CommitCounts,
     /// The key rows waiting for a transaction.
     waiting_keys: KeyQueue,
+    /// Which realms the store is asked about before a row of theirs.
+    asked: crate::realm_rows::Asked,
 }
 
 type Tx = mysql_async::Transaction<'static>;
+
+/// `persistence.idleTimeoutMs`'s default.
+const IDLE: Duration = Duration::from_secs(30);
 
 impl MariadbDriver {
     /// A pool of at most `pool_max` connections to `url`, over TLS; `ca` is
@@ -893,7 +910,16 @@ impl MariadbDriver {
         }
         let of_at_most = |n| {
             PoolConstraints::new(0, n)
-                .map(|c| PoolOpts::default().with_constraints(c))
+                .map(|c| {
+                    // As Node's pool. What is left open is rolled back
+                    // before another has the connection all the same. Without
+                    // an idle time the pool closes each one as it is given
+                    // back, and every query pays for a new session.
+                    PoolOpts::default()
+                        .with_constraints(c)
+                        .with_reset_connection(false)
+                        .with_inactive_connection_ttl(IDLE)
+                })
                 .ok_or_else(|| err("the pool's bounds are not a range"))
         };
         let opts = OptsBuilder::default()
@@ -916,6 +942,7 @@ impl MariadbDriver {
             txns: TxnNumbers::new()?,
             commits: CommitCounts::default(),
             waiting_keys: KeyQueue::default(),
+            asked: crate::realm_rows::Asked::default(),
         })
     }
 
@@ -1222,6 +1249,7 @@ impl MariadbDriver {
         realm: &str,
         tally: &mut Tally,
     ) -> StoreResult<()> {
+        MariadbDriver::realm_off(tx, realm).await?;
         let mut after = String::new();
         loop {
             let rows: Vec<Row> = tx
@@ -1256,8 +1284,6 @@ impl MariadbDriver {
             "DELETE FROM sts_ldap_entries WHERE realm = ?",
             "DELETE FROM sts_ldap_entry_keys WHERE realm = ?",
             "DELETE FROM sts_ldap_counts WHERE realm = ?",
-            "DELETE FROM sts_realms WHERE id = ?",
-            "DELETE FROM sts_minted WHERE realm = ?",
         ] {
             tx.exec_drop(sql, (realm,)).await.map_err(err)?;
         }
@@ -1752,6 +1778,10 @@ const WRITTEN_MS: &str =
     "CAST(ROUND(UNIX_TIMESTAMP(written_at) * 1000) AS SIGNED) AS written_ms";
 
 impl Driver for MariadbDriver {
+    fn sealed_engine(&self) -> Option<&dyn crate::sealed_rows::SealedEngine> {
+        Some(self)
+    }
+
     fn name(&self) -> &'static str {
         "mariadb"
     }
@@ -2053,6 +2083,64 @@ impl Driver for MariadbDriver {
         Box::pin(async move { self.write_overrides(delta.clone()).await })
     }
 
+    fn risk_models<'a>(
+        &'a self,
+        dataset: &'a str,
+        kind: &'a str,
+        keys: &'a [String],
+    ) -> StoreFuture<'a, Option<RiskModels>> {
+        Box::pin(async move {
+            // No key still asks for the version: '' is never listed.
+            let marks = vec!["?"; keys.len().max(1)].join(", ");
+            let sql = RISK_MODELS.replace(
+                "{keys}",
+                &format!("f.key_kind = ? AND f.authenticator_key IN ({marks})"),
+            ) + "d.dataset = ?";
+            let mut asked = vec![kind.to_string()];
+            asked.extend(keys.iter().cloned());
+            if keys.is_empty() {
+                asked.push(String::new());
+            }
+            asked.push(dataset.to_string());
+            let rows: Vec<Row> =
+                self.conn().await?.exec(sql, asked).await.map_err(err)?;
+            let Some(first) = rows.first() else {
+                return Ok(None);
+            };
+            let said = |r: &Row, name: &str| text(r, name).unwrap_or_default();
+            let model = |r: &Row| {
+                text(r, "key_kind").map(|kind| {
+                    risk_model(
+                        [
+                            kind,
+                            said(r, "authenticator_key"),
+                            said(r, "description"),
+                            said(r, "protocol_family"),
+                            said(r, "certification_level"),
+                            said(r, "latest_status"),
+                        ],
+                        (
+                            int(r, "latest_status_at").unwrap_or(0),
+                            int(r, "compromised").unwrap_or(0) != 0,
+                        ),
+                        json_of(r, "status_reports"),
+                        json_of(r, "metadata_statement"),
+                    )
+                })
+            };
+            Ok(Some(RiskModels {
+                version: said(first, "active_version"),
+                next_update_at: int(first, "due_at").unwrap_or(0),
+                published_at: int(first, "published_at").unwrap_or(0),
+                rows: rows.iter().filter_map(model).collect(),
+            }))
+        })
+    }
+
+    fn follow_realms(&self, of: crate::realm_rows::RealmsOf) {
+        self.asked.follow(of);
+    }
+
     fn load_keys(&self) -> StoreFuture<'_, Vec<(String, String)>> {
         Box::pin(async move {
             let rows: Vec<(String, String)> = self
@@ -2278,6 +2366,57 @@ impl Driver for MariadbDriver {
                 .await
                 .map_err(err)?;
             Ok(found.map(|r| used_row_of(realm, key, &r)))
+        })
+    }
+
+    fn list_used_assertions<'a>(
+        &'a self,
+        realm: &'a str,
+        asked: &'a crate::driver::UsedAsked,
+    ) -> StoreFuture<'a, crate::driver::UsedPage> {
+        Box::pin(async move {
+            let mut conn = self.conn().await?;
+            const MATCHING: &str = "FROM sts_used_assertions WHERE realm = ? \
+                AND expires_at >= ? AND (? = '' OR format = ?) AND (? = '' \
+                OR used_as = ?) AND (? = '' OR state = ?)";
+            let matching = || -> Vec<mysql_async::Value> {
+                vec![
+                    realm.into(),
+                    asked.now_ms.into(),
+                    asked.format.as_str().into(),
+                    asked.format.as_str().into(),
+                    asked.used_as.as_str().into(),
+                    asked.used_as.as_str().into(),
+                    asked.state.as_str().into(),
+                    asked.state.as_str().into(),
+                ]
+            };
+            let mut paged = matching();
+            paged.extend([asked.limit.into(), asked.offset.into()]);
+            let rows: Vec<Row> = conn
+                .exec(
+                    format!(
+                        "SELECT `key`, {USED_READ} {MATCHING} ORDER BY \
+                         used_at DESC LIMIT ? OFFSET ?"
+                    ),
+                    paged,
+                )
+                .await
+                .map_err(err)?;
+            let total: Option<i64> = conn
+                .exec_first(format!("SELECT count(*) {MATCHING}"), matching())
+                .await
+                .map_err(err)?;
+            let live = used_live(&mut conn, realm, asked.now_ms).await?;
+            let rows = rows.iter().map(|r| {
+                let key: String = r.get("key").unwrap_or_default();
+                used_row_of(realm, &key, r)
+            });
+            Ok(crate::driver::UsedPage {
+                rows: rows.collect(),
+                total: total.unwrap_or(0),
+                live,
+            })
         })
     }
 
@@ -2889,6 +3028,14 @@ impl MariadbDriver {
         txn: i64,
     ) -> StoreResult<(FlushAnswer, bool)> {
         self.check_origin_fence(tx).await?;
+        let gone = self.gone_realms(tx, batch).await?;
+        let kept;
+        let batch = if gone.is_empty() {
+            batch
+        } else {
+            kept = crate::realm_rows::without(batch, &gone)?;
+            &kept
+        };
         let mut answer = FlushAnswer::default();
         let mut changes = Changes::default();
         let mut tally = Tally::default();
@@ -2921,6 +3068,77 @@ impl MariadbDriver {
         Ok((answer, !changes.0.is_empty()))
     }
 
+    /// The realms of a batch the registry no longer has, or has as another
+    /// realm; the rows of the others are held against a removal until this
+    /// transaction ends, in one order on every node.
+    async fn gone_realms(
+        &self,
+        tx: &mut Tx,
+        batch: &FlushBatch,
+    ) -> StoreResult<Vec<String>> {
+        let (mut gone, ask) = self.asked.of(batch);
+        if ask.is_empty() {
+            return Ok(gone);
+        }
+        let ids: Vec<Value> =
+            ask.keys().map(|id| Value::from(id.as_str())).collect();
+        let rows: Vec<Row> = tx
+            .exec(
+                format!(
+                    "SELECT r.id, r.created_at, (SELECT k.material FROM \
+                     sts_keys k WHERE k.realm = CONCAT('dek:service:', r.id)) \
+                     AS deks FROM sts_realms r WHERE r.id IN ({}) ORDER BY \
+                     r.id LOCK IN SHARE MODE",
+                    marks(ids.len())
+                ),
+                ids,
+            )
+            .await
+            .map_err(err)?;
+        let stored = rows
+            .iter()
+            .map(|r| (text(r, "id").unwrap_or_default(), int(r, "created_at")))
+            .collect();
+        let missing = crate::realm_rows::missing(&ask, &stored);
+        let deks = rows
+            .iter()
+            .map(|r| {
+                let row = text(r, "deks").unwrap_or_default();
+                (text(r, "id").unwrap_or_default(), row)
+            })
+            .filter(|(id, _)| !missing.contains(id))
+            .collect();
+        crate::realm_rows::keyless(batch, &self.codec()?, &deks)?;
+        gone.extend(missing);
+        Ok(gone)
+    }
+
+    /// Everything a realm has but its directory: its registry row FIRST,
+    /// which waits for whoever is writing rows of it and turns away whoever
+    /// comes after, then its keys and its other rows.
+    async fn realm_off(tx: &mut Tx, realm: &str) -> StoreResult<()> {
+        tx.exec_drop("DELETE FROM sts_realms WHERE id = ?", (realm,))
+            .await
+            .map_err(err)?;
+        tx.exec_drop(
+            "DELETE FROM sts_keys WHERE realm = ? OR realm = \
+             CONCAT('pki:', ?) OR (realm LIKE 'dek:%' AND \
+             SUBSTRING_INDEX(realm, ':', -1) = ?)",
+            (realm, realm, realm),
+        )
+        .await
+        .map_err(err)?;
+        for table in crate::realm_rows::REALM_TABLES {
+            tx.exec_drop(
+                format!("DELETE FROM {} WHERE realm = ?", table),
+                (realm,),
+            )
+            .await
+            .map_err(err)?;
+        }
+        Ok(())
+    }
+
     /// `writeRealm()`: each row under its lock, as the native upsert writes
     /// it — the retiring mark, the domain and the creation time kept once
     /// set, the name and description replaced only when the delta says, the
@@ -2933,9 +3151,7 @@ impl MariadbDriver {
         let whole = part.whole;
         let (removed, upserts) = part.delta.in_order();
         for id in removed {
-            tx.exec_drop("DELETE FROM sts_realms WHERE id = ?", (id.as_str(),))
-                .await
-                .map_err(err)?;
+            MariadbDriver::realm_off(tx, id).await?;
         }
         for one in upserts {
             let row = &one.row;
@@ -4122,6 +4338,10 @@ impl OriginEngine for MariadbDriver {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "mariadb_session_tests.rs"]
+mod session_tests;
 
 #[cfg(test)]
 mod tests {

@@ -84,6 +84,12 @@ pub trait DelegationDirectory: Send + Sync {
     fn required_roles_of(&self, identifier: &str) -> Vec<String>;
     /// `applications.list()`: every application's view.
     fn list(&self) -> Vec<Json>;
+    /// The application whose entry has this DN.
+    fn at_dn(&self, dn: &str) -> Option<Json> {
+        let wanted = normalize_dn(dn);
+        let at = |row: &Json| normalize_dn(&text(row.get("dn"))) == wanted;
+        self.list().into_iter().find(at)
+    }
     /// `roles.rolesOf({ kind, name, authenticated: true })`.
     fn roles_of(&self, kind: &str, name: &str) -> Vec<String>;
     /// `credentials.delegationFactsFor(key)` (`ldap_server.js`'s
@@ -904,30 +910,7 @@ impl DelegationPolicy {
     /// sentences.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn decide(&self, question: &Question) -> Decision {
-        let (facts, decision) = self.decide_with_facts(question);
-        let _ = facts;
-        // THE TOKEN ENDPOINT DOES NOT ASK `outside_opinion()` YET, and an
-        // exchange a realm wants a second opinion on is not issued without
-        // one. The endpoint's call takes the place of this.
-        if decision.allowed
-            && question.protocol == "OAuth 2.0"
-            && self.asks_outside()
-        {
-            tracing::error!(
-                "{}the external AuthZEN PDP was not asked.",
-                sts_core::log::tag(codes::STS_AUTHZEN_0124)
-            );
-            return Decision {
-                allowed: false,
-                enforced: true,
-                refusal: "policy".into(),
-                why: external::fault(codes::STS_AUTHZEN_0124)
-                    .description
-                    .into(),
-                ..decision
-            };
-        }
-        decision
+        self.decide_with_facts(question).1
     }
 
     fn asks_outside(&self) -> bool {
@@ -1165,13 +1148,7 @@ impl DelegationPolicy {
     }
 
     fn claim_for_dn(&self, dn: &str) -> Option<Json> {
-        let wanted = normalize_dn(dn);
-        if let Some(row) = self
-            .directory
-            .list()
-            .into_iter()
-            .find(|row| normalize_dn(&text(row.get("dn"))) == wanted)
-        {
+        if let Some(row) = self.directory.at_dn(dn) {
             let ids = values_of(row["fields"].get("oauthClientId"));
             return Some(json!({
                 "sub": ids.first().cloned()

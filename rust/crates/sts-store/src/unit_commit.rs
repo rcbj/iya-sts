@@ -85,11 +85,8 @@ impl Committer for Commits {
             // committed, not of what has reached this one by its next pull.
             // Before the turn, which applying a change takes.
             if !work.provided.is_empty() {
-                let read = persistence.sync_now().await;
-                if read.is_some_and(|r| r.coordinating && !r.caught_up) {
-                    return Err(Refusal::not_stored(
-                        "what other nodes committed could not be read",
-                    ));
+                if let Err(behind) = persistence.caught_up(work.time).await {
+                    return Err(Refusal::not_stored(behind.to_string()));
                 }
             }
             me.waiting().push(Waiting { work, tell });
@@ -135,7 +132,10 @@ fn entries_of(part: &Arc<dyn Part>) -> Option<Arc<Entries>> {
 
 /// Several units' prepared parts as one batch.
 fn together(units: &[(Waiting, Prepared)]) -> FlushBatch {
-    let mut out = FlushBatch::default();
+    let mut out = FlushBatch {
+        refuse_gone: true,
+        ..FlushBatch::default()
+    };
     let mut change = DirectoryChange::default();
     let mut settings: Option<OverridesPart> = None;
     for (_, one) in units {

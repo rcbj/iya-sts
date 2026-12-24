@@ -73,6 +73,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "devices"
             | "device-compliance"
             | "federation"
+            | "uma"
     )
 }
 
@@ -175,6 +176,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scim" => "scim",
         "gnap" => "gnap",
         "conditional-access" => "conditional-access",
+        "uma" => "uma",
         "xacml" | "pep-audit" => "xacml",
         // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",

@@ -25,6 +25,20 @@ async fn every_slot_is_filled_but_those_known_to_be_missing() {
     stack.stop().await;
 }
 
+/// The entries' follower is a slot of its own: empty, it is named.
+#[test]
+fn nobody_following_the_entries_is_said() {
+    struct Nobody;
+    impl crate::account_events::Follower for Nobody {
+        fn wrote(&self, _: &str, _: &[sts_store::live_directory::EntryWrite]) {}
+    }
+    let signals = crate::account_events::Signals::default();
+    let named = Some("the retention of identity evidence");
+    assert_eq!(crate::stack::not_followed(&signals), named);
+    signals.followed_by(std::sync::Arc::new(Nobody));
+    assert_eq!(crate::stack::not_followed(&signals), None);
+}
+
 /// A deletion through the door SCIM's, LDAP's and the API's share.
 fn delete(stack: &Stack, dn: &str) {
     let gone = stack.admin.act(|tree| {
@@ -48,6 +62,8 @@ async fn a_deleted_person_is_forgotten_by_who_holds_their_approvals() {
     approvers.write("default", "app", all.clone()).unwrap();
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
     let admin = &stack.admin;
+    // Nobody else's turn ends between two of these writes.
+    let one = admin.serial.lock().await;
     let make = |dn: &str, attribute: &str, name: &str| {
         admin.dir.reload();
         admin.act(|t| {
@@ -70,5 +86,6 @@ async fn a_deleted_person_is_forgotten_by_who_holds_their_approvals() {
         delete(&stack, &dn);
         assert_eq!(approvers.read("default", "app"), Some(left));
     }
+    drop(one);
     stack.stop().await;
 }

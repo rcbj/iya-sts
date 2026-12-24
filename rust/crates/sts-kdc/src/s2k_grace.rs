@@ -124,6 +124,7 @@ pub enum Started {
 /// counted, bounded by the realms.
 #[derive(Default)]
 pub struct S2kGrace {
+    // realm: only which log lines were said.
     summarised: Mutex<HashMap<String, String>>,
 }
 

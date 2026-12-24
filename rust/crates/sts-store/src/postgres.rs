@@ -55,9 +55,10 @@ use crate::commit::{
     Lost, TxnNumbers, CONFLICT_RETRIES,
 };
 use crate::driver::{
-    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, Fault,
-    KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow, MintedWrite,
-    PurgeKind, StoreError, StoreFuture, StoreResult,
+    minted_change_key, risk_model, ChangeLog, ChangeRow, Directory, Driver,
+    Fault, KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow,
+    MintedWrite, PurgeKind, RiskModels, StoreError, StoreFuture, StoreResult,
+    RISK_MODELS,
 };
 use crate::merge::{merge_entry, Outcome};
 use crate::model::{
@@ -70,6 +71,9 @@ use crate::origin::{
 use crate::schema::POSTGRES;
 use crate::shadow::{AppconfigDelta, RealmsDelta};
 use crate::side::{filed, IndexRow, SessionIndex, SESSIONS_HANDLE};
+
+#[path = "sealed_postgres.rs"]
+mod sealed;
 
 /// The database's clock, in milliseconds.
 const DB_NOW: &str = crate::dialect::POSTGRES_NOW;
@@ -361,6 +365,8 @@ pub struct PostgresDriver {
     commits: CommitCounts,
     /// The key rows waiting for a transaction.
     waiting_keys: KeyQueue,
+    /// Which realms the store is asked about before a row of theirs.
+    asked: crate::realm_rows::Asked,
 }
 
 /// The advisory lock two joining nodes serialise on (`JOIN_LOCK`).
@@ -535,6 +541,7 @@ impl PostgresDriver {
             txns: TxnNumbers::new()?,
             commits: CommitCounts::default(),
             waiting_keys: KeyQueue::default(),
+            asked: crate::realm_rows::Asked::default(),
         })
     }
 
@@ -898,6 +905,10 @@ fn minted_row(row: &Row) -> MintedRow {
 }
 
 impl Driver for PostgresDriver {
+    fn sealed_engine(&self) -> Option<&dyn crate::sealed_rows::SealedEngine> {
+        Some(self)
+    }
+
     fn name(&self) -> &'static str {
         "postgres"
     }
@@ -908,6 +919,57 @@ impl Driver for PostgresDriver {
 
     fn adopt_data_keys(&self, keys: &Arc<crate::keystore::DataKeys>) {
         self.keys.adopt(keys);
+    }
+
+    fn risk_models<'a>(
+        &'a self,
+        dataset: &'a str,
+        kind: &'a str,
+        keys: &'a [String],
+    ) -> StoreFuture<'a, Option<RiskModels>> {
+        Box::pin(async move {
+            let sql = RISK_MODELS.replace(
+                "{keys}",
+                "f.key_kind = $2 AND f.authenticator_key = ANY($3)",
+            ) + "d.dataset = $1";
+            let rows = self
+                .client()
+                .await?
+                .query(&sql, &[&dataset, &kind, &keys])
+                .await
+                .map_err(err)?;
+            let Some(first) = rows.first() else {
+                return Ok(None);
+            };
+            let model = |r: &tokio_postgres::Row| {
+                let kind: Option<String> = r.get("key_kind");
+                kind.map(|kind| {
+                    risk_model(
+                        [
+                            kind,
+                            r.get("authenticator_key"),
+                            r.get("description"),
+                            r.get("protocol_family"),
+                            r.get("certification_level"),
+                            r.get("latest_status"),
+                        ],
+                        (r.get("latest_status_at"), r.get("compromised")),
+                        r.get("status_reports"),
+                        r.get("metadata_statement"),
+                    )
+                })
+            };
+            Ok(Some(RiskModels {
+                version: first.get("active_version"),
+                next_update_at: first.get("due_at"),
+                published_at: first.get("published_at"),
+                rows: rows.iter().filter_map(model).collect(),
+            }))
+        })
+    }
+
+    fn follow_realms(&self, of: crate::realm_rows::RealmsOf) {
+        self.asked.follow(of);
     }
 
     fn load_keys(&self) -> StoreFuture<'_, Vec<(String, String)>> {
@@ -1132,6 +1194,73 @@ impl Driver for PostgresDriver {
                 .await
                 .map_err(err)?;
             Ok(found.map(|r| used_row_of(realm, key, &r)))
+        })
+    }
+
+    fn list_used_assertions<'a>(
+        &'a self,
+        realm: &'a str,
+        asked: &'a crate::driver::UsedAsked,
+    ) -> StoreFuture<'a, crate::driver::UsedPage> {
+        Box::pin(async move {
+            let client = self.client().await?;
+            const MATCHING: &str = "FROM sts_used_assertions WHERE realm = \
+                $1::text AND expires_at >= $2::bigint AND ($3::text = '' OR \
+                format = $3::text) AND ($4::text = '' OR used_as = $4::text) \
+                AND ($5::text = '' OR state = $5::text)";
+            let rows = client
+                .query(
+                    &format!(
+                        "SELECT key, {USED_READ} {MATCHING} ORDER BY used_at \
+                         DESC LIMIT $6::bigint OFFSET $7::bigint"
+                    ),
+                    &[
+                        &realm,
+                        &asked.now_ms,
+                        &asked.format,
+                        &asked.used_as,
+                        &asked.state,
+                        &asked.limit,
+                        &asked.offset,
+                    ],
+                )
+                .await
+                .map_err(err)?;
+            let count = |matching: String| {
+                format!("SELECT count(*) AS total {matching}")
+            };
+            let total = client
+                .query_one(
+                    &count(MATCHING.to_string()),
+                    &[
+                        &realm,
+                        &asked.now_ms,
+                        &asked.format,
+                        &asked.used_as,
+                        &asked.state,
+                    ],
+                )
+                .await
+                .map_err(err)?
+                .get("total");
+            let live = client
+                .query_one(
+                    "SELECT count(*) AS live FROM sts_used_assertions WHERE \
+                     realm = $1 AND expires_at >= $2",
+                    &[&realm, &asked.now_ms],
+                )
+                .await
+                .map_err(err)?
+                .get("live");
+            let rows = rows.iter().map(|r| {
+                let key: String = r.get("key");
+                used_row_of(realm, &key, r)
+            });
+            Ok(crate::driver::UsedPage {
+                rows: rows.collect(),
+                total,
+                live,
+            })
         })
     }
 
@@ -2061,6 +2190,14 @@ impl PostgresDriver {
         txn: i64,
     ) -> StoreResult<(FlushAnswer, Option<i64>)> {
         self.check_origin_fence(tx).await?;
+        let gone = self.gone_realms(tx, batch).await?;
+        let kept;
+        let batch = if gone.is_empty() {
+            batch
+        } else {
+            kept = crate::realm_rows::without(batch, &gone)?;
+            &kept
+        };
         let mut answer = FlushAnswer::default();
         let mut changes = Changes::default();
         if let Some(part) = &batch.realms {
@@ -2086,6 +2223,76 @@ impl PostgresDriver {
     }
 
     /// The realm rows, in id order on every node.
+    /// The realms of a batch the registry no longer has, or has as another
+    /// realm; the rows of the others are held against a removal until this
+    /// transaction ends, in one order on every node.
+    async fn gone_realms(
+        &self,
+        tx: &deadpool_postgres::Transaction<'_>,
+        batch: &FlushBatch,
+    ) -> StoreResult<Vec<String>> {
+        let (mut gone, ask) = self.asked.of(batch);
+        if ask.is_empty() {
+            return Ok(gone);
+        }
+        let ids: Vec<&str> = ask.keys().map(String::as_str).collect();
+        let stored = tx
+            .query(
+                "SELECT r.id, r.created_at, (SELECT k.material FROM sts_keys \
+                 k WHERE k.realm = 'dek:service:' || r.id) AS deks FROM \
+                 sts_realms r WHERE r.id = ANY($1::text[]) ORDER BY r.id FOR \
+                 KEY SHARE OF r",
+                &[&ids],
+            )
+            .await
+            .map_err(err)?;
+        let mut deks = stored
+            .iter()
+            .map(|r| {
+                let row: Option<String> = r.get("deks");
+                (r.get("id"), row.unwrap_or_default())
+            })
+            .collect::<std::collections::BTreeMap<String, String>>();
+        let stored = stored
+            .iter()
+            .map(|r| (r.get("id"), r.get("created_at")))
+            .collect();
+        let missing = crate::realm_rows::missing(&ask, &stored);
+        deks.retain(|id, _| !missing.contains(id));
+        crate::realm_rows::keyless(batch, &self.codec()?, &deks)?;
+        gone.extend(missing);
+        Ok(gone)
+    }
+
+    /// Everything a realm has but its directory: its registry row FIRST,
+    /// which waits for whoever is writing rows of it and turns away whoever
+    /// comes after, then its keys and its other rows.
+    async fn realm_off(
+        tx: &deadpool_postgres::Transaction<'_>,
+        realm: &str,
+    ) -> StoreResult<()> {
+        tx.execute("DELETE FROM sts_realms WHERE id = $1", &[&realm])
+            .await
+            .map_err(err)?;
+        tx.execute(
+            "DELETE FROM sts_keys WHERE realm = $1 OR realm = 'pki:' || $1 \
+             OR (realm LIKE 'dek:%' AND right(realm, length($1) + 1) = \
+             ':' || $1)",
+            &[&realm],
+        )
+        .await
+        .map_err(err)?;
+        for table in crate::realm_rows::REALM_TABLES {
+            tx.execute(
+                &format!("DELETE FROM {} WHERE realm = $1", table),
+                &[&realm],
+            )
+            .await
+            .map_err(err)?;
+        }
+        Ok(())
+    }
+
     async fn realms_on(
         tx: &deadpool_postgres::Transaction<'_>,
         part: &RealmsPart,
@@ -2094,9 +2301,7 @@ impl PostgresDriver {
         let whole = part.whole;
         let (removed, upserts) = part.delta.in_order();
         for id in removed {
-            tx.execute("DELETE FROM sts_realms WHERE id = $1", &[id])
-                .await
-                .map_err(err)?;
+            PostgresDriver::realm_off(tx, id).await?;
         }
         for one in upserts {
             let row = &one.row;
@@ -2320,17 +2525,13 @@ impl PostgresDriver {
             changes.add("directory", &d.realm, &d.key);
         }
         for realm in &change.removed_realms {
-            for table in ["sts_ldap_entries", "sts_minted"] {
-                tx.execute(
-                    &format!("DELETE FROM {} WHERE realm = $1", table),
-                    &[realm],
-                )
-                .await
-                .map_err(err)?;
-            }
-            tx.execute("DELETE FROM sts_realms WHERE id = $1", &[realm])
-                .await
-                .map_err(err)?;
+            PostgresDriver::realm_off(tx, realm).await?;
+            tx.execute(
+                "DELETE FROM sts_ldap_entries WHERE realm = $1",
+                &[realm],
+            )
+            .await
+            .map_err(err)?;
         }
         Ok(outcomes)
     }

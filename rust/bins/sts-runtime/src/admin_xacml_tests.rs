@@ -468,3 +468,17 @@ async fn the_doors_are_the_management_apis_own() {
     assert_eq!(ask(&stack, "GET", path, None).await.0, 401);
     stack.stop().await;
 }
+
+/// The policy a start writes has no number until somebody asks for the
+/// policies. Numbered behind the start's back it had one or not by when it
+/// was asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_policy_is_numbered_when_it_is_asked_for() {
+    let stack = service(false).await;
+    a_moment(500).await;
+    let first = get(&stack, "/policies").await;
+    assert_eq!(first["revision"], 0, "{first}");
+    assert_eq!(first["policies"][0]["revision"], Json::Null);
+    assert_eq!(numbered(&stack, 0).await, 1);
+    stack.stop().await;
+}

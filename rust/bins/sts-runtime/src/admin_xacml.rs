@@ -441,7 +441,7 @@ const PEPS_ARE: &str =
 
 // `entryObject()` with `withPepLiveness()`, its secrets withheld.
 fn entry_shown(entry: &sts_directory::Entry, rows: &[PepRow]) -> Json {
-    let mut out = super::views::directory_row_of(entry, true);
+    let mut out = super::views::directory_row_of(entry);
     let name = entry.first("cn").map(str::to_string);
     let name = name.unwrap_or_else(|| Directory::username_of_dn(&entry.dn));
     let mut say = |attribute: &str, value: String| {
