@@ -199,6 +199,17 @@ async function one(who, w) {
   check('2. the chain, from the first delegation to this one', function () {
     assert.deepStrictEqual(above, [w.root, w.child]);
   });
+  // Each section is a tab, and pressing it shows that section and no other.
+  for (const tab of ['chain', 'limits', 'use', 'history', 'facts']) {
+    const open = await who.script('document.querySelector(' +
+      '"a[href=\\"#delegation-tab-" + arguments[0] + "\\"]").click();' +
+      'return Array.from(document.querySelectorAll(".delegation-tabs ' +
+      '.tabpanel")).filter(function (one) { return one.offsetParent; })' +
+      '.map(function (one) { return one.id; });', tab);
+    check('2. the tab ' + tab + ' shows its section', function () {
+      assert.deepStrictEqual(open, ['delegation-tab-' + tab]);
+    });
+  }
   await who.open(PAGE + '?relationship=' + w.root);
   const onward = await listed(who, '#delegation-onward');
   const limits = await who.shows('#delegation-limits');
@@ -387,7 +398,7 @@ async function main() {
   }
   assert.deepStrictEqual(failed, [], failed.length + ' of ' + checks +
     ' checks failed');
-  assert.ok(checks >= 30, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 35, 'only ' + checks + ' checks ran');
   log.info('sts_agent_delegations_console: ' + checks +
     ' check(s) passed.');
   log.debug('Leaving main().');

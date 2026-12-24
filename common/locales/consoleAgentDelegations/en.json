@@ -7,6 +7,7 @@
   "apply": "Apply",
   "state": "{state, select, active {active} suspended {suspended} expired {expired} revoked {revoked} superseded {replaced by another delegation} ended {ended} other {{state}}}",
   "head": "{name, select, id {Id} delegator {Delegated by} delegate {Agent} sponsor {Sponsor} operations {Operations} state {State} expires {Until} from {From} depth {Hops it covers} delegates {May be passed on to} approval {Approval} backup {Backup approver group} classes {Operation classes} limit {Limit} granted {Granted} now {Passed on now} session {Session} audience {For} opened {Opened} live {Usable} activity {Activity} asked {Asked} by {Approved by} runs {Runs} when {When} change {Change} who {Who} reason {Their reason} other {{name}}}",
+  "tab": "{name, select, facts {Delegation} chain {Chain} limits {Limits} use {Sessions and approvals} history {History} other {{name}}}",
   "limit": "{name, select, scopes {Permissions} operations {Operations} audiences {Audiences} resources {Resources} other {{name}}}",
   "approval": "{value, select, none {Nobody is asked} ciba {The person approves each use on their device} webauthn {The person approves each use with a passkey} other {{value}}}",
   "live": "{live, select, yes {yes} other {not now}}",

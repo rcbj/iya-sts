@@ -25,6 +25,7 @@
 // A static utility class, on `web_kit.ts`'s terms: it holds no state, logs
 // nothing, and is bundled for a browser because `web_pages.ts` imports it.
 // ---------------------------------------------------------------------------
+import DocLinks = require('../common/web_doc_links');
 import WebKit = require('./web_kit');
 
 type Json = any;
@@ -378,21 +379,31 @@ class AgentDelegationsPage {
   static detail(t: Json, v: Json, write: boolean): string {
     const word = AgentDelegationsPage.word;
     const onward: Json[] = v.onward || [];
-    return WebKit.frame('<p><a href="' + PAGE + '">' +
+    const chain = (v.chain
+      ? AgentDelegationsPage.delegations(t, 'chain', v.chain, 'empty')
+      : WebKit.note(word(t, 'noChain'))) +
+      AgentDelegationsPage.delegations(t, 'onward', onward, 'noOnward') +
+      (Number(v.onwardTotal) > onward.length ? WebKit.note(
+        word(t, 'moreOnward', { shown: onward.length,
+                                total: Number(v.onwardTotal) })) : '');
+    // The acts are on the first tab, which is the one a form's answer opens.
+    const panels: [string, string][] = [
+      ['facts', WebKit.frame(AgentDelegationsPage.facts(t, v)) +
+        (write ? AgentDelegationsPage.acts(t, v) : '')],
+      ['chain', WebKit.frame(chain)],
+      ['limits', WebKit.frame(AgentDelegationsPage.limits(t, v))],
+      ['use', WebKit.frame(AgentDelegationsPage.open(t, v))],
+      ['history', WebKit.frame(AgentDelegationsPage.history(t,
+        v.relationship.history || []))]];
+    return '<p><a href="' + PAGE + '">' +
       t.html('console.nav.agent-delegations') + '</a></p>' +
-      AgentDelegationsPage.facts(t, v)) +
-      (write ? AgentDelegationsPage.acts(t, v) : '') +
-      WebKit.frame((v.chain
-        ? AgentDelegationsPage.delegations(t, 'chain', v.chain, 'empty')
-        : WebKit.note(word(t, 'noChain'))) +
-        AgentDelegationsPage.delegations(t, 'onward', onward, 'noOnward') +
-        (Number(v.onwardTotal) > onward.length ? WebKit.note(
-          word(t, 'moreOnward', { shown: onward.length,
-                                  total: Number(v.onwardTotal) })) : '')) +
-      WebKit.frame(AgentDelegationsPage.limits(t, v)) +
-      WebKit.frame(AgentDelegationsPage.open(t, v)) +
-      WebKit.frame(AgentDelegationsPage.history(t,
-        v.relationship.history || []));
+      WebKit.tabbedPanels('delegation-tabs', panels.map(function (one): Json {
+        // The label is text: tabbedPanels() escapes it.
+        return { id: 'delegation-tab-' + one[0], html: one[1],
+                 docs: DocLinks.forConsolePage(PAGE),
+                 label: t.text('consoleAgentDelegations.tab',
+                               { name: one[0] }) };
+      }));
   }
 
   /**
