@@ -43,9 +43,6 @@ class SsfProperties {
   // ssf/ssf_receivers.ts: a run of the internal poll whose own steps took
   // this long says where at info (#2614)
   static readonly POLL_REPORT_MS = 1000;
-  // ssf/ssf_receivers.ts: how long a SET stays queued because what it ends
-  // cannot be read, before it is taken as failed (#2614)
-  static readonly UNREAD_GIVE_UP_MS = 10 * 60 * 1000;
   // ssf/ssf_stream_rows.ts: far longer than a node can be behind
   static readonly REMOVED_SUBJECT_KEEP_MS = 3600 * 1000;
   // ssf/ssf_stream_rows.ts

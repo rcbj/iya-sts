@@ -28,7 +28,8 @@
 //   I6. a read that fails leaves the SET queued with everything after it,
 //       unrecorded, having revoked what could be read and acknowledged what
 //       came before; the next run begins with it;
-//   I7. ten minutes of that, and it is recorded as failed and acknowledged;
+//   I7. it stays queued for as long as that lasts, hours included, said
+//       once in the log when it begins and once when it ends;
 //   I8. a row that will not open is not waited for: the rest is revoked, and
 //       the event is recorded as failed;
 //   I9. what was ended could not be written down: nothing is acknowledged
@@ -414,23 +415,52 @@ function child() {
 
     // --- I7 ------------------------------------------------------------
     await settle();
-    const never = changed(unread);
+    const token7 = store(tokenOf(unread));
+    const waited = changed(unread);
+    const said = [];
+    const real7 = { error: helpers.log.error, info: helpers.log.info };
+    ['error', 'info'].forEach(function (level) {
+      helpers.log[level] = function (line) {
+        if (/could not collect its events|is collecting its events/
+          .test(String(line))) {
+          said.push(level + ' ' + String(line).slice(0, 16));
+        }
+        return real7[level].apply(helpers.log, arguments);
+      };
+    });
     failing = true;
-    await receivers.pollAll();
-    const stillThere = queued().indexOf(never) >= 0;
     const clock = Date.now;
-    Date.now = function () {
-      return clock() + 11 * 60 * 1000;
+    const seen7 = [];
+    // Each run fails with words of its own, as a store going away does.
+    let words = 0;
+    before = async function (one) {
+      if (failing && one.key.slice(2) === unread.sub) {
+        throw new Error('the store could not be asked, ' + (++words));
+      }
     };
-    await receivers.pollAll();
+    for (const minutes of [0, 11, 100]) {
+      Date.now = function () {
+        return clock() + minutes * 60 * 1000;
+      };
+      await receivers.pollAll();
+      seen7.push(queued().indexOf(waited) >= 0 && !entryOf(waited) &&
+                 !stats.isRevoked(token7));
+    }
     Date.now = clock;
+    failing = false;
+    await receivers.pollAll();
     before = null;
-    const given = entryOf(never);
-    note(stillThere && queued().indexOf(never) < 0 && !!given &&
-         given.reactions.length === 1 && given.reactions[0].failed === true,
-         'I7. one no read answers for in ten minutes is recorded as failed ' +
-         'and acknowledged, and holds the stream no longer',
-         JSON.stringify([stillThere, given && given.reactions]));
+    helpers.log.error = real7.error;
+    helpers.log.info = real7.info;
+    note(seen7.join() === 'true,true,true' && words >= 3 &&
+         queued().indexOf(waited) < 0 && stats.isRevoked(token7) &&
+         entryOf(waited).reactions[0].revoked === 1,
+         'I7. one that cannot be read is still queued a hundred minutes on, ' +
+         'and is acted on once it can be', JSON.stringify([seen7, words]));
+    note(said.length === 2 && /^error STS-SSF-0176/.test(said[0]) &&
+         /^info /.test(said[1]),
+         'I7. said once when it begins and once when it ends',
+         JSON.stringify(said));
 
     // --- I8 ------------------------------------------------------------
     await settle();

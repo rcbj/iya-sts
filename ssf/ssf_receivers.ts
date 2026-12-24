@@ -292,14 +292,6 @@ const recordedSinceTrim = new Map<string, number>();
 // and not between (#771). This process's own; never persisted.
 const pollOutcomes = new Map<string, string>();
 
-// WHEN A SET WAS FIRST LEFT QUEUED BECAUSE WHAT IT ENDS COULD NOT BE READ
-// (#2614), per `<realm>|<surface>|<jti>`: `UNREAD_GIVE_UP_MS` after it, the
-// SET is taken as one that failed, so that one no read will ever answer for
-// does not hold every later event of its stream. This process's own; an
-// entry goes when its SET is taken, and one whose SET another process took
-// goes when it is that old twice over.
-const unreadSince = new Map<string, number>();
-
 // ---------------------------------------------------------------------------
 // WHERE ONE RUN OF THE INTERNAL POLL SPENT ITS THREAD (#2614, second part,
 // 2026-12-19). Over thirteen cluster runs the block report (STS-STORE-0192)
@@ -336,7 +328,6 @@ interface PollFigures {
   longestSetWhere: string;
 }
 const POLL_REPORT_MS = SsfProperties.POLL_REPORT_MS;
-const UNREAD_GIVE_UP_MS = SsfProperties.UNREAD_GIVE_UP_MS;
 // The last finished run's, for `lastPollFigures()` (a test reads it).
 let lastFigures: PollFigures | null = null;
 
@@ -1448,6 +1439,7 @@ class SsfReceivers {
       for (const jti of jtis) {
         await loopSlices.nextTurn();
         if (!stillOwner()) {
+          out.lost = true;
           stop = true;
           break;
         }
@@ -1488,34 +1480,25 @@ class SsfReceivers {
   }
 
   // One SET of a poll's answer: what `acceptPolled()` said of it, or
-  // `{ left }`, the reason it stays queued — what it ends could not all be
-  // read, for less than UNREAD_GIVE_UP_MS so far.
+  // `{ left }`, the reason it stays queued: what it ends could not all be
+  // read. FOR AS LONG AS THAT LASTS (#2614): it may be a revocation, and
+  // while the store cannot be read nothing behind it could be acted on.
   private async takeOne(surface: Loose, jti: string, token: string,
                         figures: PollFigures): Promise<Loose> {
     const { log, realms } = this.deps;
-    log.debug("Entering SsfReceivers.takeOne().");
-    const realmId = realms.currentId();
-    const key = realmId + '|' + surface.id + '|' + jti;
-    const now = Date.now();
-    const since = unreadSince.get(key) || 0;
+    log.debug("Entering SsfReceivers.takeOne(). " + jti);
     const from = perfHooks.performance.now();
     let taken: Loose = {};
     try {
-      taken = await this.acceptPolled(surface.id, token, { figures: figures,
-        leaveQueued: !since || now - since < UNREAD_GIVE_UP_MS });
-      unreadSince.delete(key);
+      taken = await this.acceptPolled(surface.id, token,
+                                      { figures: figures,
+                                        leaveQueued: true });
     } catch (e) {
       if (!(e && e.unread)) {
         log.debug("Leaving SsfReceivers.takeOne(). Thrown.");
         throw e;
       }
       log.debug("Caught in SsfReceivers.takeOne(): " + e.message);
-      unreadSince.forEach(function (at, one) {
-        if (now - at > 2 * UNREAD_GIVE_UP_MS) {
-          unreadSince.delete(one);
-        }
-      });
-      unreadSince.set(key, since || now);
       taken = { left: String(e.message) };
     }
     const spent = perfHooks.performance.now() - from;
@@ -1523,7 +1506,8 @@ class SsfReceivers {
     figures.takeMs += spent;
     if (spent > figures.longestSetMs) {
       figures.longestSetMs = spent;
-      figures.longestSetWhere = surface.id + ' in realm ' + realmId;
+      figures.longestSetWhere = surface.id + ' in realm ' +
+        realms.currentId();
     }
     log.debug("Leaving SsfReceivers.takeOne().");
     return taken;
@@ -1669,7 +1653,11 @@ class SsfReceivers {
           const was = pollOutcomes.get(key) || '';
           if (one.why) {
             total.failed++;
-            if (was !== one.why) {
+            // ONE OUTAGE IS ONE LINE: which event it stopped at, and the
+            // store's words, change while it lasts.
+            const outcome = one.errorCode === 'STS-SSF-0176'
+              ? one.errorCode : one.why;
+            if (was !== outcome) {
               log.error(errorCodes.tag(one.errorCode === 'STS-SSF-0176'
                 ? 'STS-SSF-0176' : 'STS-SSF-0144') + 'ssf: the ' +
                         surface.label + ' could not collect its events in ' +
@@ -1679,8 +1667,8 @@ class SsfReceivers {
                         ' and the next run tries again; this is logged ' +
                         'again only when the outcome changes.');
             }
-            pollOutcomes.set(key, one.why);
-          } else if (was) {
+            pollOutcomes.set(key, outcome);
+          } else if (was && !one.lost) {
             log.info('ssf: the ' + surface.label + ' is collecting its ' +
                      'events in the "' + realms.currentId() + '" realm ' +
                      'again.');
@@ -2033,9 +2021,9 @@ class SsfReceivers {
           unread = unread || short + ' (' + entry.jti + '): ' + why;
           continue;
         }
-        log.warn(errorCodes.tag('STS-SSF-0111') + 'ssf: the ' +
-                 surface.label + ' could not act on ' + short + ' (' +
-                 entry.jti + '): ' + why);
+        log.error(errorCodes.tag('STS-SSF-0111') + 'ssf: the ' +
+                  surface.label + ' could not act on ' + short + ' (' +
+                  entry.jti + '), and the event is not taken again: ' + why);
         out.push({ event: short, reaction: reaction, failed: true,
                    ended: sessions.count, revoked: tokens.count });
       }

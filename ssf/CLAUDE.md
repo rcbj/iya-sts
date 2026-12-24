@@ -626,12 +626,21 @@ SETs were acted on again.
 **"Could not be read" is not "none".** A failed index read used to answer no
 tokens, and the SET was acknowledged having revoked nothing. Now what could be
 read is ended, the SET stays queued unrecorded, and so does everything behind
-it (`STS-SSF-0176`, logged once per change of outcome). After
-`UNREAD_GIVE_UP_MS` (ten minutes, counted by each process from the first time
-it could not read) it is recorded as failed (`STS-SSF-0111`) and acknowledged,
-so one that is never answered does not hold every later event. A row that is
-read and will not open is not waited for at all. A SET pushed to a surface is
+it (`STS-SSF-0176`), **for as long as that lasts**: it may be a revocation, and
+while the store cannot be read nothing behind it could be acted on either. The
+log says so once when it begins and once when it ends, in each process that
+ran the poll meanwhile. A row that is read and will not open is not waited
+for, nor is an act that threw: the event is recorded as failed and
+acknowledged, with an ERROR under `STS-SSF-0111`. A SET pushed to a surface is
 recorded as failed at once: nothing would send it again.
+
+**What bounds that wait is the transmitter's queue.** A stream holds
+`ssf.maxQueuedEvents` (200 by default, 10,000 at most); past it `poll()` (on
+demand) or `enqueue()` (held whole) drops the OLDEST, which here is the event
+being waited for, with a `queue` line in the stream's log and nothing in the
+service's. A row also expires after `QUEUED_KEEP_MS`, seven days. The queue is
+itself in the store: a process that cannot read it sees only what it holds,
+so an outage of the whole store drops nothing because of itself.
 
 **A RUN WHOSE STEPS TAKE A SECOND SAYS WHERE (#2614, 2026-12-19)**, at info:
 finding what is waiting, and per SET reading and verifying, `actOn()`,
