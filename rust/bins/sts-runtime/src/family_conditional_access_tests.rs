@@ -426,28 +426,30 @@ async fn a_turn_whose_writes_are_not_stored_is_not_given_back() {
         let Some(own) = Database::new(engine).await else {
             continue;
         };
-        let (one, two) = two_nodes(mode, &own.url, &kek, false).await;
-        for on in [&one, &two] {
-            on.persistence.flush().await.unwrap();
-        }
-        own.set_away("sts_minted", true).await;
-        let save = json!({ "policy": policy("a", json!({})) });
-        let (status, _, said) = act(&one, "save", save).await;
-        assert!(status >= 500, "{mode}: {status} {said}");
-        let taken = two.claims.is_claimed(
-            "conditional-access.policies",
-            "all",
-            "default",
-        );
-        // One given back is given back a moment later.
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        assert!(taken.await.unwrap(), "{mode}");
-        own.set_away("sts_minted", false).await;
-        one.stop().await;
-        two.stop().await;
+        kept_turn(mode, &own, &kek).await;
         own.gone().await;
     }
     std::fs::remove_file(kek).unwrap();
+}
+
+async fn kept_turn(mode: &str, own: &Database, kek: &std::path::Path) {
+    let (one, two) = two_nodes(mode, &own.url, kek, false).await;
+    for on in [&one, &two] {
+        on.persistence.flush().await.unwrap();
+    }
+    own.set_away("sts_minted", true).await;
+    let save = json!({ "policy": policy("a", json!({})) });
+    let (status, _, said) = act(&one, "save", save).await;
+    assert!(status >= 500, "{mode}: {status} {said}");
+    let taken =
+        two.claims
+            .is_claimed("conditional-access.policies", "all", "default");
+    // One given back is given back a moment later.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(taken.await.unwrap(), "{mode}");
+    own.set_away("sts_minted", false).await;
+    one.stop().await;
+    two.stop().await;
 }
 
 /// A session of ann's, from before anything is asked: its id.
