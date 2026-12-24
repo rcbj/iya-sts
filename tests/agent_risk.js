@@ -50,7 +50,7 @@ function make(rows, over) {
   const made = new agentFacts.constructor(Object.assign({
     setting: (key) => settings[key],
     now: o.now || Date.now,
-    agents: () => ({ one: () => o.entry || null,
+    agents: () => ({ one: () => (o.entry === undefined ? {} : o.entry),
                      noteCompromised: function (id, marked) {
                        if (o.entry && o.entry.away) {
                          return false;
@@ -201,7 +201,7 @@ function unassessed(t) {
   [['LOW', 'LOW'], ['MEDIUM', 'MEDIUM'], ['HIGH', 'HIGH'],
     ['refuse', 'REFUSE'], ['', 'REFUSE'], ['minor', 'REFUSE']].forEach(
     function (row) {
-      const got = at(row[0], null);
+      const got = at(row[0]);
       t.check(got.level === row[1] && got.unassessed === true &&
         got.assessmentId === '' && got.sequence === null,
       '4. ' + JSON.stringify(row[0]) + ' gives ' + row[1],
@@ -209,7 +209,7 @@ function unassessed(t) {
     });
   t.equal(at('refuse', { unassessedRisk: 'MEDIUM' }).level, 'MEDIUM',
     '4. the agent\'s own takes the place of the realm\'s');
-  t.equal(at('LOW', null, 'refuse').level, 'REFUSE',
+  t.equal(at('LOW', undefined, 'refuse').level, 'REFUSE',
     '4. and is read from the question where that has it');
   const facts = make(null, { settings: { 'agents.unassessedRisk': 'refuse' } });
   say(facts, 1);
@@ -265,6 +265,17 @@ function unreadable(t) {
   });
   t.equal(thrown(() => broken('marks').compromised(AGENT)), 'thrown',
     '6. marks that are away are not "not marked"');
+  // What the register answers for an entry it cannot read.
+  const blank = stores();
+  const none = make(blank, { entry: null });
+  t.equal(thrown(() => none.compromised(AGENT)), 'thrown',
+    '6. nor is an entry that cannot be read');
+  t.equal(thrown(() => none.standing(AGENT)), 'thrown',
+    '6. nor does it say what the agent counts as');
+  t.equal(thrown(() => none.compromised('')), 'thrown',
+    '6. and nobody is not an unmarked agent');
+  t.check(none.compromise({ subject: AGENT }).ok === true &&
+    make(blank).compromised(AGENT), '6. though it can still be marked');
   refused(t, say(broken('store'), 1), 'STS-AGENT-0533',
     '6. an assessment that cannot be stored');
   refused(t, broken('marks').compromise({ subject: AGENT }),

@@ -42,7 +42,7 @@ function world(over) {
     log.debug('Entering quiet(). Nothing follows.');
   };
   const facts = new Facts(Object.assign({ now: now,
-    agents: () => ({ one: () => null, noteCompromised: () => true }),
+    agents: () => ({ one: () => ({}), noteCompromised: () => true }),
     metrics: () => ({ record: quiet }),
     response: () => ({ assessed: quiet, marked: quiet }) },
   Facts.localStores()));
@@ -158,7 +158,7 @@ function told(t) {
     sessions: () => ({ forAgent: () => ({ sessions: [] }) }),
     signals: () => ({ emit: (event) => sent.push(event) }) }));
   const facts = new Facts(Object.assign({ response: () => response,
-    agents: () => ({ one: () => null }),
+    agents: () => ({ one: () => ({}) }),
     metrics: () => ({ record: quiet }) }, Facts.localStores()));
   const agent = nodeCrypto.randomUUID();
   [[1, 'service'], [1, 'service'], [3, 'service'], [10, 'service']].forEach(

@@ -721,6 +721,11 @@ class WsTrust {
         confirmation.relationshipId);
       if (relationshipText) {
         claims.relationshipId = relationshipText;
+        const above = require('../oauth-oidc/agent_act_chain')
+          .ancestors(relationshipText);
+        if (above.length) {
+          claims.relationshipAncestors = above;
+        }
       }
       const sessionText = this.agentClaimText(confirmation.sessionId);
       if (sessionText) {
@@ -4144,7 +4149,8 @@ class WsTrust {
                 ((e && e.message) || e));
     }
     if (!claims || (!claims.relationshipId && !claims.sessionId &&
-        !claims.sts_agent)) {
+        !claims.sts_agent &&
+        !require('../oauth-oidc/agent_renewal').former(claims))) {
       log.debug("Leaving WsTrust.agentTokenProblem(). No agent's.");
       return null;
     }

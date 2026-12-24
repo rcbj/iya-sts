@@ -96,6 +96,9 @@ async function body(t, node) {
   [ASSESSMENTS, MARKS].forEach(function (handle) {
     t.check(declared.indexOf(handle) >= 0, 'A. ' + handle + ' is declared');
   });
+  // The subject here is the rows, and the agent is in no register.
+  require('../risk/agent_facts').deps.agents = () => ({
+    one: () => ({}), noteCompromised: () => true });
   await assessments(t, node);
   await marks(t, node);
   log.debug('Leaving body().');

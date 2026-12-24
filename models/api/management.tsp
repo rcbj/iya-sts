@@ -53330,7 +53330,7 @@ op `updateAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
-    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"POST /admin/agents"
   })
 op `setAgentApprovalPolicy`(`requestBody/content/application~1json/schema`: AgentApprovalPolicyBody,
@@ -55291,9 +55291,8 @@ op `checkAgentHold`(
 
 // #3028: AGENT HOSTS (`mgmt-api/agent_hosts_api.ts`). The list is
 // every host's counters. `?host=` is one host, and that answer is
-// the host rather than the counters. open-session does not
-// authenticate the host: the body is not evidence, and the answer
-// is the refusal.
+// the host rather than the counters. No operation opens a session: the
+// host's own authentication does, where its grant is issued.
 @hoisted model AgentHostView {
   `id`: string;
   `displayName`: string;
@@ -55501,30 +55500,6 @@ op `updateAgentHost`(
 op `deleteAgentHost`(
   `requestBody/content/application~1json/schema`: AgentHostIdBody,
   `responses/200/content/application~1json/schema`: AgentHostDeleteOk,
-  `responses/400/content/application~1json/schema`: AgentActNo,
-  `responses/403/content/application~1json/schema`: `RefusalFailure`,
-  `responses/404/content/application~1json/schema`: AgentActNo,
-  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
-
-@endpoint("/admin-api/agent-hosts/open-session",
-  "post",
-  #{
-    `operationId`:"openAgentHostSession",
-    `summary`:"Open an agent-host session (#3028)",
-    `description`:"Refused. This request has not authenticated the host. The body is not evidence: authenticated, a client id, a mechanism, a session and a session id are not read from it and are not copied into the evidence. `host`, or `id` when `host` is absent, only names the host. An unknown host is not found. Any other call is the refusal that the host was not authenticated. A device grant is not invented here, and no session is opened.\n\n**Mirrors** `POST /admin/agent-hosts/open-session` on the admin console.",
-    `tags`:#["Directory"],
-    `responses`:#{
-      `400`:#{`description`:"The host was not authenticated, or the host id was refused. Nothing was opened.",`content`:#{`application/json`:#{`schema`:null}}},
-      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
-      `404`:#{`description`:"No such host.",`content`:#{`application/json`:#{`schema`:null}}},
-      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
-    },
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
-    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
-    `x-mirrors`:"POST /admin/agent-hosts/open-session"
-  })
-op `openAgentHostSession`(
-  `requestBody/content/application~1json/schema`: AgentHostIdBody,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,

@@ -1686,13 +1686,13 @@ async function verify(opts) {
 // endpoint decides for itself — and the list is SHORT where RFC 7523's is
 // twelve, because a SAML assertion keeps its protocol furniture in ELEMENTS
 // rather than in the attribute statement. `scope` is the only one that
-// overlaps at all, beside the four claims by which this service states a
+// overlaps at all, beside the five claims by which this service states a
 // delegation to an agent (#3028; `assertion_grant.js`'s list says why).
 /**
  * The attribute names never copied from an assertion onto an issued token.
  */
 const PROTOCOL_ATTRIBUTES = ['scope', 'sts_agent', 'relationshipId',
-                             'situation',
+                             'relationshipAncestors', 'situation',
                              'sts_origin'];
 
 // ---------------------------------------------------------------------------

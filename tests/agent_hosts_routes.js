@@ -11,13 +11,10 @@
 // The handlers, called with a fake request and response, against the
 // real host store. A control that is reversed fails here: an operator
 // who also holds admin:write cannot set owners, the last owner cannot
-// be removed, authenticated true with a session id from the body does
-// not open a session (live stays 0; passing that flag with the id
-// would store a session), authenticated true with only a client id is
-// STS-AGENT-0255 rather than STS-AGENT-0258, authenticated false does
-// not open, create ignores the body's authenticated flag and session
-// id, create without admin:write on a presented token is forbidden,
-// and a group distinguished name can still change configuration.
+// be removed, no operation opens a session, create and update ignore
+// the body's authenticated flag and session id, create without
+// admin:write on a presented token is forbidden, and a group
+// distinguished name can still change configuration.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -45,12 +42,10 @@ const NO_HOST = 'No such host.';
 const CLIENT_TAKEN = 'Another agent host already has that client.';
 const LAST_OWNER = 'The last owner cannot be removed.';
 const NO_CONFIGURE = 'You cannot configure this host.';
-const NOT_AUTH = 'Authenticate the host before opening a session.';
 
 const CREATE = '/admin-api/agent-hosts/create';
 const UPDATE = '/admin-api/agent-hosts/update';
 const DELETE = '/admin-api/agent-hosts/delete';
-const OPEN = '/admin-api/agent-hosts/open-session';
 const END = '/admin-api/agent-hosts/end-session';
 const LIST = '/admin-api/agent-hosts';
 
@@ -59,7 +54,6 @@ const MISSING = 'STS-AGENT-0248';
 const TAKEN_CODE = 'STS-AGENT-0580';
 const LAST_CODE = 'STS-AGENT-0253';
 const CONFIG_CODE = 'STS-AGENT-0254';
-const AUTH_CODE = 'STS-AGENT-0255';
 const CREATE_CODE = 'STS-AGENT-0246';
 
 const NOBODY = 'uid=nobody,ou=users,dc=example,dc=com';
@@ -275,7 +269,6 @@ function routes(t) {
     ['POST', CREATE],
     ['POST', UPDATE],
     ['POST', DELETE],
-    ['POST', OPEN],
     ['POST', END]
   ];
   let same = table.length === wanted.length &&
@@ -291,7 +284,7 @@ function routes(t) {
       same = false;
     }
   }
-  t.check(same, '1. the six routes are the table, and nothing else',
+  t.check(same, '1. the five routes are the table, and none of them opens a session',
     JSON.stringify(table.map(function (row) {
       return row.method + ' ' + row.path;
     })));
@@ -473,49 +466,29 @@ async function lastOwner(t, store, table) {
 
 async function sessions(t, store, table, id) {
   log.debug('Entering sessions().');
-  const unauthenticated = await call(handler(table, 'POST', OPEN), {
-    body: { host: id, authenticated: false }
+  const changed = await call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(),
+    body: { host: id, authenticated: true, sessionId: 'from-the-body',
+            session: 'from-the-body' }
   });
-  refused(t, unauthenticated, HttpStatus.BAD_REQUEST, AUTH_CODE,
-    NOT_AUTH, '6a. authenticated false does not open a session');
-  t.check(liveOf(store, id) === 0 && uniqueOf(store, id) === 0,
-    '6b. that refusal counted nothing',
-    JSON.stringify(store.get(id).host));
-  const fromBody = await call(handler(table, 'POST', OPEN), {
-    body: {
-      host: id,
-      authenticated: true,
-      sessionId: 'from-the-body'
-    }
-  });
-  refused(t, fromBody, HttpStatus.BAD_REQUEST, AUTH_CODE, NOT_AUTH,
-    '6c. authenticated true and a session id from the body do not ' +
-    'open a session');
   const planted = store.reportSession(id, 'from-the-body');
-  t.check(liveOf(store, id) === 0 && uniqueOf(store, id) === 0 &&
+  t.check(changed.status === HttpStatus.OK &&
+    liveOf(store, id) === 0 && uniqueOf(store, id) === 0 &&
     planted.ok !== true,
-    '6d. live stays 0. Passing authenticated true with that ' +
-    'session id would leave a session',
+    '6a. a body that says the host is authenticated and names a session ' +
+    'changes the host and opens no session',
     JSON.stringify({
+      status: changed.status,
       live: liveOf(store, id),
       unique: uniqueOf(store, id),
       session: planted
     }));
-  const client = await call(handler(table, 'POST', OPEN), {
-    body: { host: id, authenticated: true, clientId: CLIENT }
-  });
-  refused(t, client, HttpStatus.BAD_REQUEST, AUTH_CODE, NOT_AUTH,
-    '6e. authenticated true and a client id are not authentication ' +
-    '(STS-AGENT-0255, not a client id treated as a session)');
-  t.check(liveOf(store, id) === 0 && uniqueOf(store, id) === 0,
-    '6f. the client id was not counted',
-    JSON.stringify(store.get(id).host));
   const missing = await call(handler(table, 'GET', LIST), {
     method: 'GET',
     query: { host: 'no-such-host' }
   });
   refused(t, missing, HttpStatus.NOT_FOUND, MISSING, NO_HOST,
-    '6g. an unknown host is the module\'s not-found refusal');
+    '6b. an unknown host is the module\'s not-found refusal');
   log.debug('Leaving sessions().');
 }
 

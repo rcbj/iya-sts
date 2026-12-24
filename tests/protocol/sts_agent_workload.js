@@ -392,7 +392,7 @@ async function emailedLink() {
     'mail.smtpPort': process.env.MAILPIT_SMTP_PORT || '1025',
     'mail.smtpTls': 'starttls', 'mail.smtpCaFile': CA_FILE,
     'mail.smtpAuth': 'none', 'mail.ratePerCategory': '30',
-    'mail.ratePerRecipient': '30', 'global.publicBaseUrl': base });
+    'mail.ratePerRecipient': '30' });
   assert.strictEqual(set.status, HttpStatus.OK, set.text.slice(0, 300));
   const owner = ('agtwo' + STAMP).slice(0, 30);
   const other = ('agtwx' + STAMP).slice(0, 30);
@@ -583,7 +583,10 @@ async function main() {
   const made = await call('POST', '/admin-api/realms/create', {
     id: REALM, domain: REALM + '.example.net',
     name: 'agent workload (#3028)',
-    overrides: { 'mail.transport': 'off' }
+    // The public address is given with the realm, so that its own clients are
+    // registered at it. One set later is pinned, and a pinned address is not
+    // learned from a request.
+    overrides: { 'mail.transport': 'off', 'global.publicBaseUrl': base }
   });
   check('the realm is created', function () {
     assert.strictEqual(made.status, HttpStatus.OK,

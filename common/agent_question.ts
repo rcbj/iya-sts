@@ -438,7 +438,8 @@ class AgentQuestion {
     if (!held) {
       // Every rule about its lifecycle refuses; there is nothing to read.
       Object.assign(facts, { owner: '', sponsor: '', capabilities: [],
-        workloads: [], attestation: 'none', attestationRequired: true });
+        workloads: [], attestation: 'none', attestationRequired: true,
+        unassessedRisk: '', notedCompromised: false });
       log.debug("Leaving AgentQuestion.agent(). None.");
       return { credentials: [] };
     }
@@ -600,22 +601,6 @@ class AgentQuestion {
     log.debug("Leaving AgentQuestion.riskOf(). " + facts.risk);
   }
 
-  /**
-   * An agent's risk, as its decisions are given it.
-   *
-   * @param agentUrn - the agent
-   * @returns the level; it throws when it cannot be read
-   */
-  risk(agentUrn: string): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentQuestion.risk().");
-    const facts: Partial<AgentFacts> = { agentId: agentUrn,
-                                         basis: 'itself' };
-    this.riskOf(facts);
-    log.debug("Leaving AgentQuestion.risk().");
-    return String(facts.risk);
-  }
-
   // The execution session as it is stored.
   private sessionOf(id: string, rows: Json[],
       facts: Partial<AgentFacts>): void {
@@ -722,8 +707,7 @@ const shared = new AgentQuestion(AgentQuestion.defaultDeps());
  */
 const api = {
   AgentQuestion: AgentQuestion,
-  gather: (asking: Asking): Gathered => shared.gather(asking),
-  riskOf: (agentUrn: string): string => shared.risk(agentUrn)
+  gather: (asking: Asking): Gathered => shared.gather(asking)
 };
 
 export = api;

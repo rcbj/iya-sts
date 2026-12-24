@@ -43,7 +43,7 @@ function world(gone) {
     now: () => clock.at,
     setting: (key) => ({ 'risk.mediumScorePercent': 300,
       'risk.highScorePercent': 1000 })[key] || 'LOW',
-    agents: () => ({ one: () => null, noteCompromised: () => true,
+    agents: () => ({ one: () => ({}), noteCompromised: () => true,
       lifecycleOf: (urn) =>
       ((gone || []).indexOf(urn) >= 0 ? 'missing' : 'active') }),
     metrics: () => ({ record: quiet }),

@@ -266,6 +266,16 @@ answers:
 
 An agent, and a token an agent acts with, administers nothing.
 
+**An agent does not change who answers for it.** An agent that was given a
+right to write people and groups, over [SCIM](scim.md) or in the management
+API, writes all of them but the ones that are its own owner, the owner's
+deputy, its sponsor or an operator. A group that is one counts with each of its
+members and each group nested in it. Creating, changing, disabling, and
+deleting such an entry, and changing its members, are refused with `403`. This
+is asked for every agent the token names. No parameter changes it. While no
+policy decides, or with `permitAgentAdministration` set to `no`, an agent
+writes no person and no group.
+
 **An access-control policy stored before this release** does not hold these
 rules. The built-in ones are then asked beside it, and both have to permit, so
 nothing has to be rebuilt. Store it from the template again to change the
@@ -309,6 +319,18 @@ A live reference is unique across the agents of the realm. Revoking it
 releases the reference, so it can be recorded again. Rotating revokes
 the old reference and records another of the same kind. The agent's id
 does not change.
+
+**Recording an OAuth client ends what the client already holds.** Its access
+tokens and refresh tokens are revoked, the ones people signed in to it for
+included, because none of them names the agent. A code, a device
+request or a backchannel request that is still open is answered like any other
+of an agent's client: only with a live delegation from the person. A token
+that another node was issuing at that moment is refused when it is presented.
+Where the tokens cannot be revoked, the client is not recorded. The audit log
+has the number of tokens, under `oauth2.authorization-change-revoked`. The same
+happens when SCIM, LDAP or an agent platform records the client. A resource
+server that checks a token's signature and never asks this service accepts such
+a token until it expires.
 
 The credential starts **active** only when a reader sees the agent as
 active or restricted. Otherwise it starts **inactive**. It stays inactive
@@ -642,8 +664,8 @@ A realm holds at most 1000 hosts.
 method the client may use: a secret, a signed assertion, a client
 certificate, GNAP's key proof, or a WS-Trust credential in product mode. A
 client registered as public opens one with the device grant, where the
-person who approves the device is who authenticates. Nothing a request says
-opens one, so `open-session` always refuses.
+person who approves the device is who authenticates. Nothing else a
+request says opens one, and no `/admin-api` operation does.
 
 There is one session for each grant. A refresh continues it. It ends when
 its refresh token expires or is revoked. A grant with no refresh token ends

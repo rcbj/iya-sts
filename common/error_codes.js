@@ -26444,7 +26444,9 @@ const CODES = [
   { code: 'STS-AGENT-0395',
     summary: 'A token issued to an agent was answered as inactive, because ' +
       'its delegation, its agent or its execution session has ended, or ' +
-      'the delegator has lost every scope or API it is for (#3028).',
+      'the delegator has lost every scope or API it is for; or a token that ' +
+      'names no agent was presented, and its client has become an agent\'s ' +
+      'since it was issued (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0396',
     summary: 'A request named an execution session that is not a string, or ' +
@@ -27188,6 +27190,17 @@ const CODES = [
       'delegation could have. One that names a record is refused under the ' +
       'agent policies\' own code (#3028).',
     spec: 'OpenID4VP 1.0 section 8.6' },
+  { code: 'STS-AGENT-0680',
+    summary: 'An agent, by some party of its token, asked over SCIM or the ' +
+      'management API to create, change or delete a person or a group that ' +
+      'is its owner, its owner\'s deputy, its sponsor or its operator, or ' +
+      'is in a group that is one. Nothing was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0694',
+    summary: 'An OAuth client was not recorded on an agent, because the ' +
+      'tokens it already held could not be revoked. Nothing was changed ' +
+      '(#3028).',
+    spec: '' },
   // Section 23, the governance of agents: 0700 to 0739.
   { code: 'STS-AGENT-0700',
     summary: 'An agent in quarantine was to be changed or taken out of it ' +
@@ -34406,8 +34419,9 @@ const CODES = [
     spec: 'HTTP 400' },
   { code: 'STS-API-0130',
     summary: 'An unknown action was asked at a management API address ' +
-      'whose form helpers moved to /admin-api/console (#454); the ' +
-      'refusal names the actions the address still declares.',
+      'whose form helpers moved to /admin-api/console (#454), or whose ' +
+      'actions are each a path of their own (#3028); the refusal names ' +
+      'the actions the address declares.',
     spec: 'HTTP 400' },
   { code: 'STS-API-0131',
     summary: 'A management API request to change the Kerberos PAC claim ' +

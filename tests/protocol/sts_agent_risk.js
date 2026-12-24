@@ -518,7 +518,9 @@ async function test() {
   log.debug('Entering test().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent risk (#3028)',
-    overrides: { 'global.mode': 'development', 'mail.transport': 'off' } });
+    // The two lines a score is read by. The suite's stack moves them.
+    overrides: { 'global.mode': 'development', 'mail.transport': 'off',
+      'risk.mediumScorePercent': 300, 'risk.highScorePercent': 1000 } });
   const w = await worlds.world(BASE);
   const agent = await w.agent('one');
   const made = [agent];

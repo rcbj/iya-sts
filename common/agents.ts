@@ -2237,10 +2237,50 @@ class Agents {
   private partyIsAgent(party: string | Pair): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.partyIsAgent().");
+    const yes = this.agentsOfParty(party).length > 0;
+    log.debug("Leaving Agents.partyIsAgent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The ids of the agents a caller is, one for each party its credential
+   * names: `actorIsAgent()`'s question, answered with which. An id read
+   * out of a distinguished name may be no stored agent's.
+   *
+   * @param actor - the token's subject, client and other parties
+   * @returns the ids, each once
+   */
+  agentsOf(actor: Actor): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.agentsOf().");
+    const named: (string | Pair)[] = [actor.name, actor.sub];
+    const ids = named.concat(actor.parties || [])
+      .reduce((all: string[], party) =>
+        all.concat(this.agentsOfParty(party)), [])
+      .concat(this.idsHolding('oauth-client', String(actor.clientId || '')));
+    const out = Array.from(new Set(ids));
+    log.debug("Leaving Agents.agentsOf(). " + out.length);
+    return out;
+  }
+
+  // The ids of the agents that stored a credential, revoked included.
+  private idsHolding(kind: string, ref: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.idsHolding().");
+    const out = kind && ref ? this.holders(kind, ref).map(
+      (held) => held.identifier) : [];
+    log.debug("Leaving Agents.idsHolding(). " + out.length);
+    return out;
+  }
+
+  // The ids of the agents one name is.
+  private agentsOfParty(party: string | Pair): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.agentsOfParty().");
     if (typeof party === 'object') {
       // Another issuer's name is asked with its issuer and never alone.
-      const outside = this.outsiderHeld(party);
-      log.debug("Leaving Agents.partyIsAgent(). A pair: " + outside);
+      const outside = this.outsidersHolding(party);
+      log.debug("Leaving Agents.agentsOfParty(). A pair: " + outside.length);
       return outside;
     }
     const text = String(party || '').trim();
@@ -2251,39 +2291,44 @@ class Agents {
     const client = after('urn:sts:client:');
     const uuid = after('urn:uuid:').toLowerCase();
     const parsed = after('spiffe://') ? spiffeId.parse(text) : null;
-    const yes = !!text && (this.person(text).kind === 'agent' ||
-      !!this.one(uuid || text) ||
-      (!!client && this.credentialHeld('oauth-client', client)) ||
-      (!!parsed && parsed.ok === true &&
-        this.credentialHeld('spiffe', String(parsed.id))));
-    log.debug("Leaving Agents.partyIsAgent(). " + yes);
-    return yes;
+    if (!text) {
+      log.debug("Leaving Agents.agentsOfParty(). Nobody.");
+      return [];
+    }
+    const own = this.one(uuid || text);
+    const out = (own ? [own.identifier] :
+      (this.person(text).kind === 'agent' ? [Agents.agentIdOf(text)] : []))
+      .concat(this.idsHolding('oauth-client', client),
+        parsed && parsed.ok === true ?
+          this.idsHolding('spiffe', String(parsed.id)) : []);
+    log.debug("Leaving Agents.agentsOfParty(). " + out.length);
+    return out;
   }
 
   /**
-   * Whether some agent is known by the name another issuer gave. An issuer
+   * The agents known by the name another issuer gave. An issuer
    * may have several tenants, and the same subject in two of them is two
    * workloads. A name that says its tenant is that one. A name that does not
-   * may be any of them, so one that is an agent is enough.
+   * may be any of them, so every agent that fits is one.
    *
    * @param party - the issuer, the subject and perhaps the tenant
-   * @returns whether an agent holds it
+   * @returns the ids of the agents that hold it
    */
-  private outsiderHeld(party: Pair): boolean {
+  private outsidersHolding(party: Pair): string[] {
     const { log } = this.deps;
-    log.debug("Entering Agents.outsiderHeld().");
-    const yes = party.tenant
-      ? this.credentialHeld(OUTSIDE,
+    log.debug("Entering Agents.outsidersHolding().");
+    const out = party.tenant
+      ? this.idsHolding(OUTSIDE,
         Agents.pairRef(party.issuer, party.subject, party.tenant))
-      : this.holders(SUBJECT_SLOT, party.subject).some(
+      : this.holders(SUBJECT_SLOT, party.subject).filter(
         function (held: Held): boolean {
           const bundle = Agents.bundle(held.records);
           return !!bundle && bundle.credentials.some((cred: Cred) =>
             cred.kind === OUTSIDE && cred.issuer === party.issuer &&
             cred.subject === party.subject);
-        });
-    log.debug("Leaving Agents.outsiderHeld(). " + yes);
-    return yes;
+        }).map((held) => held.identifier);
+    log.debug("Leaving Agents.outsidersHolding(). " + out.length);
+    return out;
   }
 
   /**
@@ -5184,6 +5229,20 @@ class Agents {
     return granted;
   }
 
+  // Every name the application of this OAuth client answers to.
+  private namesOfClient(clientId: string): string[] {
+    const { log, map } = this.deps;
+    log.debug("Entering Agents.namesOfClient().");
+    const applications = require('./applications');
+    const entry: Json = applications.forClientId(clientId) ||
+      applications.get(clientId);
+    const names: string[] = entry ? [String(entry.identifier || '')]
+      .concat(map.fieldOf('OAuthClient', 'clientIds',
+        entry.fields || {}) || []) : [];
+    log.debug("Leaving Agents.namesOfClient(). " + names.length);
+    return names;
+  }
+
   /**
    * Resumes a delegation unless a party is an agent that may not hold one,
    * or its sponsor is not an enabled person. Both doors resume one here.
@@ -5221,19 +5280,14 @@ class Agents {
    */
   private clientHolders(clientId: string):
       { refs: string[], holders: Held[] } {
-    const { log, map } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering Agents.clientHolders().");
     const own = this.holders('oauth-client', clientId);
     if (own.length) {
       log.debug("Leaving Agents.clientHolders(). As named.");
       return { refs: [clientId], holders: own };
     }
-    const applications = require('./applications');
-    const entry: Json = applications.forClientId(clientId) ||
-      applications.get(clientId);
-    const names: string[] = entry ? [String(entry.identifier || '')]
-      .concat(map.fieldOf('OAuthClient', 'clientIds',
-        entry.fields || {}) || []) : [];
+    const names = this.namesOfClient(clientId);
     const refs: string[] = [];
     const found: Held[] = [];
     names.forEach((name: string): void => {
@@ -5248,6 +5302,60 @@ class Agents {
     });
     log.debug("Leaving Agents.clientHolders(). " + found.length);
     return { refs: refs, holders: found };
+  }
+
+  /**
+   * Whether any agent records this OAuth client, whatever became of the
+   * credential. A realm where no agent has a client answers from a count.
+   * Throws as `holders()` does.
+   *
+   * @param clientId - the client a token was issued to
+   * @returns true when one does
+   */
+  recordsClient(clientId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.recordsClient().");
+    const yes = !!clientId && this.anyClient() &&
+      this.clientHolders(clientId).holders.length > 0;
+    log.debug("Leaving Agents.recordsClient(). " + yes);
+    return yes;
+  }
+
+  /**
+   * An agent's entry is about to be stored, by this register or by an LDAP
+   * client. A client it records and did not record before stops being an
+   * ordinary one, so the tokens it holds are revoked first
+   * (`authorization_revocation.ts`), under every name its application has.
+   *
+   * @param id - the agent
+   * @param before - the entry's attributes as they are, or null
+   * @param after - the attributes about to be stored
+   * @returns false when they could not be, and the entry may not be stored
+   */
+  clientsBound(id: string, before: Record<string, unknown> | null,
+      after: Record<string, unknown>): boolean {
+    const { log, map } = this.deps;
+    log.debug("Entering Agents.clientsBound().");
+    const refs = function (attributes: Record<string, unknown> | null):
+        string[] {
+      const bundle = attributes ? Agents.bundle(String(
+        map.fieldOf('Agent', 'records', attributes) || '')) : null;
+      return (bundle ? bundle.credentials : []).filter((cred: Cred) =>
+        cred.kind === 'oauth-client').map((cred: Cred) => cred.ref);
+    };
+    const had = refs(before);
+    const names: string[] = [];
+    refs(after).filter((ref) => had.indexOf(ref) < 0).forEach((ref) => {
+      this.namesOfClient(ref).concat(ref).forEach((name) => {
+        if (name && names.indexOf(name) < 0) {
+          names.push(name);
+        }
+      });
+    });
+    const ok = !names.length || require(
+      '../oauth-oidc/authorization_revocation').clientBound(names, id) === true;
+    log.debug("Leaving Agents.clientsBound(). " + names.length + ' ' + ok);
+    return ok;
   }
 
   /**
@@ -5424,7 +5532,7 @@ class Agents {
    * A REVOKED ONE IS STILL AN AGENT'S. "No agent" is what lets the question
    * be decided as anybody's, so a credential that was taken away answers
    * `ok: false`, as one that two agents hold does. An outside name that says
-   * no tenant may be of any of its issuer's (`outsiderHeld()`), so two that
+   * no tenant may be of any of its issuer's (`outsidersHolding()`), so two that
    * fit answer the same. It throws where the register cannot say
    * (`holders()`).
    *
@@ -5897,6 +6005,7 @@ export = {
   one: slot.forward('one'),
   registered: slot.forward('registered'),
   act: slot.forward('act'),
+  agentsOf: slot.forward('agentsOf'),
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
@@ -5920,6 +6029,8 @@ export = {
   markCounted: slot.forward('markCounted'),
   presentCount: slot.forward('presentCount'),
   holderOfClient: slot.forward('holderOfClient'),
+  recordsClient: slot.forward('recordsClient'),
+  clientsBound: slot.forward('clientsBound'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   agentForOauthClient: slot.forward('agentForOauthClient'),
   agentForReference: slot.forward('agentForReference'),

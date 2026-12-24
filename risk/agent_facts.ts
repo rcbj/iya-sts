@@ -343,9 +343,8 @@ class AgentFacts {
     // A partner's word does not make an agent an assessed one: it counts only
     // where it is worse than what nobody's word is.
     if (current.every((row) => row.reported)) {
-      const held = own === undefined ? this.deps.agents().one(key) : null;
       const least = this.unassessed(own === undefined
-        ? String((held && held.unassessedRisk) || '') : own);
+        ? String(this.entry(key).unassessedRisk || '') : own);
       if (STRICTER.indexOf(least) >= STRICTER.indexOf(level)) {
         top = null;
         level = least;
@@ -375,8 +374,36 @@ class AgentFacts {
     if (noted !== undefined) {
       return noted;
     }
+    return !!this.entry(key).compromised;
+  }
+
+  // An agent whose entry cannot be read is marked all the same.
+  private surelyMarked(key: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.surelyMarked().");
+    let marked = false;
+    try {
+      marked = this.isMarked(key);
+    } catch (e) {
+      log.debug("Caught in AgentFacts.surelyMarked(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentFacts.surelyMarked(). " + marked);
+    return marked;
+  }
+
+  // The agent's entry. The register answers nothing for an entry it cannot
+  // read, and nothing is neither "not marked" nor "nobody assessed it".
+  private entry(key: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.entry().");
     const held = this.deps.agents().one(key);
-    return !!held && !!held.compromised;
+    if (!held) {
+      log.debug("Leaving AgentFacts.entry(). None.");
+      throw new Error('the agent could not be read');
+    }
+    log.debug("Leaving AgentFacts.entry().");
+    return held;
   }
 
   /**
@@ -653,7 +680,7 @@ class AgentFacts {
     let changed = false;
     try {
       const held = marks.get(key);
-      changed = marked !== this.isMarked(key);
+      changed = marked ? !this.surelyMarked(key) : this.isMarked(key);
       // On the entry first when it comes off, and last when it goes on: what
       // fails half way leaves the agent marked.
       if (changed && !marked) {
@@ -697,15 +724,20 @@ class AgentFacts {
   /**
    * Whether an agent is marked as compromised.
    *
-   * @param subject - the agent; nobody is not marked
+   * @param subject - the agent
    * @returns true when it is
-   * @throws where the marks cannot be read: "no" would let a token out
+   * @throws where no agent is named, or its mark or its entry cannot be
+   *   read: "no" would let a token out
    */
   compromised(subject: unknown): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentFacts.compromised().");
     const key = AgentFacts.keyOf(subject);
-    const marked = !!key && this.isMarked(key);
+    if (!key) {
+      log.debug("Leaving AgentFacts.compromised(). Nobody.");
+      throw new Error('no agent was named');
+    }
+    const marked = this.isMarked(key);
     log.debug("Leaving AgentFacts.compromised().");
     return marked;
   }

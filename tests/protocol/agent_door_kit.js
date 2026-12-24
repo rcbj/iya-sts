@@ -95,10 +95,12 @@ async function realm(root, tag, scopes) {
     return issued(r, username + '\'s code');
   }
 
-  async function clientToken(identifier, scope) {
+  // For `resource`, or for what the scope addresses when it is not said.
+  async function clientToken(identifier, scope, resource) {
     log.debug('Entering clientToken(). ' + identifier);
-    const r = await token(identifier, { grant_type: 'client_credentials',
-      scope: scope });
+    const r = await token(identifier, Object.assign({
+      grant_type: 'client_credentials', scope: scope },
+    resource ? { resource: resource } : {}));
     log.debug('Leaving clientToken().');
     return issued(r, identifier + '\'s token');
   }

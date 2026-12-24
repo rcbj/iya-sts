@@ -5647,6 +5647,24 @@ function noteFederationCertificateOverwrite(dn, previous, stored, opts) {
            describe(after) + '. Written from ' + frames + '.');
 }
 
+const AGENT_CLIENT_KEPT = 'The tokens of an OAuth client this entry names ' +
+  'could not be revoked, so it was not made the agent\'s.';
+
+// EVERY WRITE OF AN AGENT'S ENTRY COMES HERE BEFORE IT IS STORED (#3028),
+// from the register, SCIM and the platforms (`writeAgentEntry()`), and from
+// an LDAP add, modify or rename. `common/agents.ts` (`clientsBound()`) revokes
+// the tokens of each OAuth client the entry did not name before; the caller
+// stores the entry in the same turn, or refuses the write when this is false.
+// A row another process wrote is not asked about: that process was.
+function agentClientsTaken(dn, before, after) {
+  log.debug('Entering agentClientsTaken().');
+  const taken = !moduleLoaded || !isAgentDn(dn) ||
+    require('../common/agents').clientsBound(
+      String((after.cn || [])[0] || ''), before, after) === true;
+  log.debug('Leaving agentClientsTaken(). ' + taken);
+  return taken;
+}
+
 // Put an entry in the store. `attributes` is a plain object whose values may be
 // a string or an array; the operational attributes are added here so that every
 // entry has them however it was created.
@@ -5942,6 +5960,15 @@ function putEntry(dn, attributes, options) {
     log.debug('Leaving putEntry(). Refused the Security Administrator ' +
               'roster.');
     return rosterRefusal;
+  }
+  // A CLIENT AN AGENT'S ENTRY TAKES (#3028), last: it revokes that client's
+  // tokens, and nothing below refuses.
+  if (!agentClientsTaken(dn, previous ? previous.attributes : null,
+                         stored.attributes)) {
+    log.debug('Leaving putEntry(). Refused the clients of an agent.');
+    return coded('STS-AGENT-0694', { ok: false, reason: 'agent-client',
+                                     dn: String(dn), attributes: {},
+                                     errors: [AGENT_CLIENT_KEPT] });
   }
   if (!moduleLoaded && (isUnder(dn, groupsDn()) || isUnder(dn, rolesDn()))) {
     seededBeforeLoad.push({ realm: realms.currentId(), dn: String(dn) });
@@ -25411,6 +25438,12 @@ function ldapModifyNow(req, res, next) {
     });
     working.pwdreset = ['TRUE'];
   }
+  if (!agentClientsTaken(stored.dn, stored.attributes, working)) {
+    log.debug('Leaving the LDAP modify handler. The clients of an agent.');
+    return next(ldapRefusal(req, 'STS-AGENT-0694', 'a modify of ' + dn +
+      ' was refused', coded('STS-AGENT-0694',
+        new ldap.UnavailableError(AGENT_CLIENT_KEPT)), dn));
+  }
   working.modifytimestamp = [generalizedTime()];
   stored.attributes = working;
   // THE DN IS NAMED (#754). A modify changes the one entry it names, and a
@@ -25660,6 +25693,13 @@ server.modifyDN('', function (req, res, next) {
   }
   const before = attributeSnapshot(stored);
   const nameBefore = isPersonEntry(stored) ? personNameOf(stored) : '';
+  // Moved under ou=agents, it names its clients for the first time.
+  if (!agentClientsTaken(target, isAgentDn(dn) ? before : null, before)) {
+    log.debug('Leaving the LDAP modifyDN handler. The clients of an agent.');
+    return next(ldapRefusal(req, 'STS-AGENT-0694', 'a rename of ' + dn +
+      ' was refused', coded('STS-AGENT-0694',
+        new ldap.UnavailableError(AGENT_CLIENT_KEPT)), dn));
+  }
   entries.delete(normalizeDn(dn));
   stored.dn = target;
   // The RDN's own attribute has to hold the new value, or the entry no longer

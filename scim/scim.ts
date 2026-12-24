@@ -1179,6 +1179,43 @@ class Scim {
     return refused;
   }
 
+  // ---------------------------------------------------------------------------
+  // NOR DOES IT CHANGE WHO ANSWERS FOR IT (#3028, rcbj 2026-12-23): the
+  // people and groups that are its owner, sponsor or operator. The
+  // access-control policy's answer, asked by `common/agent_stewards.ts`
+  // before anything is written, whatever verb or Bulk operation it came by.
+  // ---------------------------------------------------------------------------
+  /**
+   * The refusal of an agent's write of a person or a group, or null.
+   *
+   * @param req - the request, whose `scimAuth` is the caller
+   * @param kind - `directory-person` or `directory-group`
+   * @param act - `create`, `update` or `delete`
+   * @param dn - the entry as it is, or as a create would name it
+   * @returns the SCIM error to throw, or null
+   */
+  private stewardRefusal(req: ScimRequest,
+                         kind: 'directory-person' | 'directory-group',
+                         act: 'create' | 'update' | 'delete',
+                         dn: string): any {
+    const { log, SCIMMY, errorCodes } = this.deps;
+    log.debug("Entering Scim.stewardRefusal(). " + act);
+    const actor = this.callerActor(req);
+    const refused = actor ? require('../common/agent_stewards').refusal({
+      actor: actor, kind: kind, act: act, dn: dn, door: 'scim' }) : null;
+    if (!refused) {
+      log.debug("Leaving Scim.stewardRefusal(). Not refused.");
+      return null;
+    }
+    log.info(errorCodes.tag(errorCodes.codeOf(refused)) + 'scim: refusing ' +
+             String(actor.name || actor.clientId) + ' to ' + act + ' ' + dn +
+             '.');
+    log.debug("Leaving Scim.stewardRefusal(). Refused.");
+    // error-code: none — the policy's own code, carried by coded()
+    return this.coded(errorCodes.codeOf(refused),
+      new SCIMMY.Types.Error(403, null, refused.errors.join(' ')));
+  }
+
   /**
    * Whether the immediate parent RDN is exactly `ou=agents`.
    *
@@ -1215,26 +1252,36 @@ class Scim {
   private callerIsAgent(req: ScimRequest): boolean {
     const { log } = this.deps;
     log.debug("Entering Scim.callerIsAgent().");
-    const decision: any = (req && req.scimAuth) || null;
-    if (!decision || decision.anonymous) {
-      log.debug("Leaving Scim.callerIsAgent(). Nobody.");
-      return false;
-    }
+    const actor = this.callerActor(req);
     // Loaded at the call. agents.ts registers nothing, and requiring
     // it from the top of this file is not what the write is asking.
     const agents = require('../common/agents');
+    const yes = !!actor && agents.actorIsAgent(actor);
+    log.debug("Leaving Scim.callerIsAgent(). " + yes);
+    return yes;
+  }
+
+  // The caller as `Agents.actorIsAgent()` takes one, or null for nobody.
+  private callerActor(req: ScimRequest): any {
+    const { log } = this.deps;
+    log.debug("Entering Scim.callerActor().");
+    const decision: any = (req && req.scimAuth) || null;
+    if (!decision || decision.anonymous) {
+      log.debug("Leaving Scim.callerActor(). Nobody.");
+      return null;
+    }
+    const agents = require('../common/agents');
     const principal = String(decision.principal || '').trim();
     const clientId = String(decision.clientId || '').trim();
-    const yes = agents.actorIsAgent({
+    log.debug("Leaving Scim.callerActor().");
+    return {
       name: principal,
       kind: decision.isClient ? 'application' : 'person',
       sub: String(decision.sub || '').trim(),
       // A credential other than a token names its client as the principal.
       clientId: clientId || (decision.isClient ? principal : ''),
       parties: agents.Agents.partiesOf(decision.claims)
-    });
-    log.debug("Leaving Scim.callerIsAgent(). " + yes);
-    return yes;
+    };
   }
 
   /**
@@ -2908,6 +2955,13 @@ class Scim {
             'There is no entry at ' + resource.id + ' under ' +
             directory.usersDn() + '.'));
         }
+        // WHO ANSWERS FOR AN AGENT (#3028): see stewardRefusal().
+        const stewardHere = this.stewardRefusal(req, 'directory-person',
+          existing ? 'update' : 'create', existing ? existing.dn :
+            'uid=' + userName + ',' + directory.usersDn());
+        if (stewardHere) {
+          throw stewardHere;
+        }
         // AN ADMINISTRATOR'S ACCOUNT (#2733): see administratorRefusal().
         // A PUT, a PATCH and a 409-adoption PUT by userName all arrive here
         // with the id of the entry they would change.
@@ -3268,6 +3322,13 @@ class Scim {
       }))
       .degress(async (resource, ctx) => {
         log.debug("Entering the SCIM User degress handler. id=" + resource.id);
+        // WHO ANSWERS FOR AN AGENT (#3028): see stewardRefusal().
+        const leaving = directory.readPerson(resource.id);
+        const stewardHere = leaving && this.stewardRefusal((ctx || {}).req,
+          'directory-person', 'delete', leaving.dn);
+        if (stewardHere) {
+          throw stewardHere;
+        }
         // AN ADMINISTRATOR'S ACCOUNT (#2733): see administratorRefusal().
         if (this.protectsAdministrators() &&
             this.entryAdministers(directory.readPerson(resource.id))) {
@@ -3377,6 +3438,14 @@ class Scim {
             new SCIMMY.Types.Error(404, null,
                                    'There is no group at ' + resource.id +
                                    '.'));
+        }
+        // WHO ANSWERS FOR AN AGENT (#3028): see stewardRefusal(). Its
+        // members are who they are, so any write of the group is asked.
+        const stewardHere = this.stewardRefusal(req, 'directory-group',
+          existing ? 'update' : 'create',
+          existing ? existing.dn : directory.groupDnFor(displayName));
+        if (stewardHere) {
+          throw stewardHere;
         }
         // A CONSOLE ROLE GROUP (#2733): see administratorRefusal(). Its
         // name now, by cn and by DN, and the name the write would give it,
@@ -3509,6 +3578,12 @@ class Scim {
       .degress((resource, ctx) => {
         log.debug("Entering the SCIM Group degress handler. id=" + resource.id);
         const doomed = directory.readGroupEntry(resource.id);
+        // WHO ANSWERS FOR AN AGENT (#3028): see stewardRefusal().
+        const stewardHere = doomed && this.stewardRefusal((ctx || {}).req,
+          'directory-group', 'delete', doomed.dn);
+        if (stewardHere) {
+          throw stewardHere;
+        }
         // A CONSOLE ROLE GROUP (#2733): see administratorRefusal().
         if (doomed && this.protectsAdministrators() &&
             this.isRoleGroup([this.groupCnOf(doomed, resource.id),
