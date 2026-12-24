@@ -2,7 +2,7 @@
 title: "A custom attribute cannot take the name of a token's own claim"
 kind: security
 issue: 9999
-backport: "1.2.x"
+backport: "1.2.x, 1.1.x"
 ---
 A custom attribute named as a claim this service sets itself (`typ`, `cnf`,
 `act`, `scope` and the others a typed claim is refused for) was released into

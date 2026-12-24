@@ -2,7 +2,7 @@
 title: "UMA: a revoked RPT is not upgraded, and only an ID Token names a party"
 kind: security
 issue: 9999
-backport: "1.2.x"
+backport: "1.2.x, 1.1.x"
 ---
 A client could present a requesting party token it had revoked, and the
 `uma-ticket` grant upgraded it into a new one. The grant now refuses it. A

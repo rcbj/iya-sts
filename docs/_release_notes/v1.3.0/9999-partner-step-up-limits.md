@@ -2,7 +2,7 @@
 title: "A step-up after a federation partner is answered by a held second factor only"
 kind: security
 issue: 9999
-backport: "1.2.x"
+backport: "1.2.x, 1.1.x"
 ---
 A conditional access policy that asks a second factor of the whole realm
 refused a person a partner had signed in, where it now asks for the factor

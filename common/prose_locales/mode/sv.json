@@ -23,6 +23,18 @@
     "en": "b0da5c4d2cc617e2",
     "text": "Verifieras mot det hashade `userPassword` på personens katalogpost, vid var och en av de dörrarna. En person utan `userPassword` satt kan inte logga in alls. OAuth 2.0-lösenordsbeviljningen finns inte i produktläge, vilket innebär RFC 9700-läge (avsnitt 2.4). WS-Trust kräver en inloggningsuppgift och godtar ett intyg bara när den här sfären signerade det och det ligger inom sina Conditions."
   },
+  "mode.requirements.outside-names.what": {
+    "en": "26a6d1192c4fff87",
+    "text": "Ett namn från en utomstående part avser en person här endast i sin helhet"
+  },
+  "mode.requirements.outside-names.development": {
+    "en": "54f17a2cecf54745",
+    "text": "Namnet bob@partner.example från en deklarerad utfärdare av intyg eller en betrodd Kerberos-sfär jämförs med delen före @, så det är den här sfärens bob."
+  },
+  "mode.requirements.outside-names.product": {
+    "en": "08b6dd6642afa106",
+    "text": "Det avser personen vars namn är hela den strängen, eller, från en utfärdare, bob@ följt av den här sfärens egen domän, och annars ingen: intyget eller biljetten avvisas."
+  },
   "mode.requirements.credential-issuer-tokens.what": {
     "en": "44c70d0922c9471b",
     "text": "En OpenID4VCI-slutpunkt godtar bara en åtkomsttoken som den här sfären kan verifiera"
