@@ -1364,3 +1364,11 @@ header asked for a forwardable ticket, or a forwarded TGT, nobody signed for.
 is true, `false` or `0` false, and an absent `Forwardable` is true. Until
 then `<wst:Delegatable>1</wst:Delegatable>` read as false and
 `<wst:Forwardable>0</wst:Forwardable>` as true.
+
+## A DELEGATED TOKEN IS READ FROM WHAT ITS SIGNATURE COVERED (2026-12-22)
+
+`delegatedSubject()` takes the subject, the token's id, its audiences and its
+delegates from the assertion the verifier returned, not from a second search
+of the request. The search found an unsigned element placed ahead of the
+signed one, and named somebody the issuer had not. `trustNsFor()` answers in
+a trust namespace this STS knows, and never in one a request made up.

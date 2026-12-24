@@ -373,6 +373,19 @@ returns to the realm's front door rather than to the link, because the
 refusal exists so that the address is not used. A new refusal owes a
 sentence in every base catalog. `tests/wsfed_wauth_step_up.js` d3–d4.
 
+* **A `validUntil` that is not a date is refused** (2026-12-22,
+  `STS-WSFED-0039`), and counts as earlier than any in the chain: nothing
+  compares below NaN, so one read first used to hide a later value that had
+  passed. `saml/sp_metadata.ts` had the same reading and takes the same rule.
+
+## The sign-out page links back to a registered address only (2026-12-22)
+
+`signOutReturn()`: the request's `wreply` is offered as a link when it is
+http(s) and, where `mode.acceptsUnregisteredAddresses()` says no, registered
+(`wsfedReplyUrl` or `wsfedSignOutUri`) by the `wtrealm` named or by a relying
+party the session had signed in to. Any other is logged (`STS-WSFED-0043`)
+and the page draws no link. `tests/wsfed_initiation.js` h1 to h3.
+
 ## What no test covers yet
 
 `tests/saml_family_hardcoded.js` pins the 2026-09-12 changes above, and

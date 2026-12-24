@@ -1349,6 +1349,29 @@ topLevelNames: [{ name, enabled }] }`, cross-forest only, `STS-KRB-0237`),
 attribute bit `pim-trust` (with `treat-as-external` and `forest-transitive`,
 `STS-KRB-0217`). Phase 4's form carries all three.
 
+### What a realm passes on is what it accepted (2026-12-22)
+
+* **Evidence is held to its own times** in `resolveS4u()`, as the TGT is:
+  ended, not yet valid or INVALID is refused (`STS-KRB-0277`). Without it a
+  front end acted for a user long after that user's ticket had ended.
+* **A PAC with NO logon information crosses without the buffers rows 18 and
+  19 drop.** MIT's KDC writes one, so it is not refused; it used to be handed
+  on whole. Logon information that does not DECODE is refused
+  (`STS-KRB-0239`), because its SIDs cannot be filtered.
+* **The claims merged with a service's own rows, and the evidence relayed to
+  a third realm, are read from the FILTERED PAC.** Both read the one that
+  arrived, which put back what the trust had dropped.
+* **A TGS reply names the enctype of the SESSION KEY** it is sealed with. It
+  named the presented ticket's, and a client whose TGT held a key of another
+  enctype could not open the reply.
+
+`tests/kerberos_cross_realm_delegation.js` E7, E8, SF-R19b to d, SF-R1-RELAY
+and RE. **There is still no replay cache at the KDC**, as MIT has none: a
+replayed request buys a reply sealed to a key the replayer does not hold.
+**The `krb5-preauth` limit is still read before a guess is checked and
+counted after**, so guesses in flight together each get their check; counting
+first would lock out a client whose clock is wrong.
+
 ## THE TRUSTS IN THE CONSOLE AND `/admin-api` (#430 Phase 4, 2026-10-20)
 
 **The library decides, the two doors share one function each.** Protocols →
@@ -1995,6 +2018,10 @@ at a full stack WILL see is one more entry, PA-FX-FAST (136), in every
 `admin-ui/admin.ts`) — whether a password alone is refused here, FAST, the second
 factor it takes, the indicator — which `GET /admin-api/kerberos` carries as
 `status` (rule 7).
+
+**A ONE-TIME CODE IS ASKED OF THIS REALM'S PERSON ONLY (2026-12-22).** A
+principal of the development partner realm may share a bare name with a
+person here, whose code was then asked for and spent.
 
 **NOT BUILT**: RFC 6113 authentication sets, OTP PIN change and hashed OTP
 values. (PKINIT and anonymous PKINIT armor were on this list until #179 — the
@@ -2964,3 +2991,12 @@ history now.)
 `tests/kerberos_tokens.js` holds it in process (W, D, O, X, S, R), and
 `tests/protocol/sts_kerberos_tokens.js` over TCP 88. The interop jobs (MIT
 `kvno`, Samba) were not extended to present a token to WS-Trust.
+
+## WHOSE A PKINIT CERTIFICATE IS (2026-12-22)
+
+`krb5_pkinit.ts`'s `binding()` compares an id-pkinit-san component by
+component: joined with a slash, the two components `a`, `b` and the one
+component `a/b` read the same. **A lookup that FAILS refuses**
+(`STS-KRB-0278`) rather than falling back on the SAN, since what it would have
+answered may be another person. A SignedData with certificates and no
+signature is refused `STS-KRB-0181` instead of throwing.

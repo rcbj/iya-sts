@@ -1718,3 +1718,19 @@ live conversation recorded no gap. `tests/model_spiffe.js` holds the build's
 refusals, that no modelled sentence, bound, character class, leaf rule, key
 use or unimplemented reason is written in `spiffe/` but the model, that
 every recorded answer and status is its model's, and the holding.
+
+## WHAT AN ATTESTOR PINNED IS WHAT IT CHECKS (2026-12-22)
+
+* **aws_iid**: the signer of the PKCS#7 must BE the pinned AWS certificate,
+  not merely carry a name that matches it, and an attach time that does not
+  parse is refused where a limit on it is set. The client cache's key names
+  the partition and the endpoint as well as the region.
+* **gcp_iit, azure_imds**: the keys and tenant ids are cached by the URL
+  they came from, so a change of setting, or another realm's, never reads
+  the last one's.
+* **A stored selector that cannot be read matches nobody.** It was dropped,
+  which left an entry asking for LESS than was written. It is kept with an
+  empty type and written back unchanged.
+* **A banned agent is never evicted** to make room: eviction forgot the ban.
+* **`validateJwtSvid()` needs a numeric `exp`**, and a `typ` that is JWT or
+  JOSE where there is one (`STS-SPIFFE-0037`; JWT-SVID sections 2 and 3).
