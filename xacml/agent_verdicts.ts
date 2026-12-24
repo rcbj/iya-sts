@@ -701,6 +701,40 @@ class AgentVerdicts {
   }
 
   /**
+   * Which operations the realm's policy has a person approve each time,
+   * whatever a delegation says: it refuses them with the obligation to have
+   * them approved, and permits them as if they were. The boundary is not
+   * asked, as nothing is about to be done. One the policy refuses for
+   * another reason is not named, because what it would say then is unknown.
+   *
+   * @param about - what `agent_question.ts` gathered, with no approval
+   * @param questions - an operation and a resource each
+   * @returns the questions of those operations
+   */
+  approvedEachTime(about: Gathered, questions: Question[]): Question[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentVerdicts.approvedEachTime().");
+    if (about.ok !== true) {
+      log.debug("Leaving AgentVerdicts.approvedEachTime(). Not known.");
+      return [];
+    }
+    const facts = about.facts;
+    const judged = (given: Facts, some: Question[]): Verdict => {
+      const said: Verdict = { ok: false, kept: [], dropped: [], refused: null,
+        policy: { name: '', id: '', revision: 0, digest: '' }, advice: [] };
+      said.kept = this.byRealm(ACTION.ACT, given, some, said, []);
+      return said;
+    };
+    const out = judged(facts, questions).dropped.filter((one) =>
+      !!one.approval).map((one) => one.question).filter((one) =>
+      judged(Object.assign({}, facts, { approval: 'approved', approvedFor: {
+        operation: String(one.operation), resource: String(one.resource) } }),
+      [one]).kept.length === 1);
+    log.debug("Leaving AgentVerdicts.approvedEachTime(). " + out.length);
+    return out;
+  }
+
+  /**
    * What the boundary leaves. It is asked about everything at once. Where
    * its answer names the values that nothing covers, the questions they are
    * of are dropped and it is asked again about the rest; any other answer is
@@ -841,6 +875,8 @@ const api = {
   ask: (asked: Parameters<AgentVerdicts['ask']>[0]): Verdict =>
     shared.ask(asked),
   endsSession: (about: Gathered): boolean => shared.endsSession(about),
+  approvedEachTime: (about: Gathered, questions: Question[]): Question[] =>
+    shared.approvedEachTime(about, questions),
   refusal: (verdict: Verdict, sentence?: string): Json =>
     shared.refusal(verdict, sentence)
 };

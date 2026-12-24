@@ -27,6 +27,10 @@
 //   G  leaving with no window to ask in, and for a step-up: a tick is put
 //      back only on the request it was made on, wherever that now is, and
 //      otherwise the sentence says to check the page
+//   H  a form that may ask in a window of its own: the page stays, the act
+//      goes once more when the sign-in is done, and never when it was given
+//      up or did not do; with no window it leaves, sends nothing, and the
+//      words come back above the button that was pressed, with the focus
 // ===========================================================================
 
 const fs = require('fs');
@@ -381,6 +385,92 @@ async function checkPermission(t) {
   log.debug('Leaving checkPermission().');
 }
 
+// A request's form that may ask in a window, with somewhere to put words.
+function windowed(id) {
+  log.debug('Entering windowed().');
+  const out = request(id, false);
+  out.said = [];
+  out.focused = 0;
+  const plain = out.getAttribute;
+  out.getAttribute = function (name) {
+    return name === 'data-step' ? 'window' : plain(name);
+  };
+  out.insertAdjacentHTML = function (where, html) {
+    out.said.push(where + ' ' + html);
+    out.previousElementSibling = { focus: function () {
+      out.focused += 1;
+    }, scrollIntoView: function () {
+      log.debug('Entering scrollIntoView(). Nothing scrolls here.');
+    } };
+  };
+  log.debug('Leaving windowed().');
+  return out;
+}
+
+async function checkWindow(t) {
+  log.debug('Entering checkWindow().');
+  const step = { acrValues: 'phr', prompt: 'login', maxAge: 300 };
+  // `ends` is how the sign-in ended, and `after` what the API says then.
+  const one = async function (ends, after) {
+    log.debug('Entering one().');
+    let posts = 0;
+    const rt = portal(storage(), { page: REQUESTS, answers: function () {
+      posts += 1;
+      return posts === 1 ? stepUp(HttpStatus.FORBIDDEN, step)() : after;
+    } });
+    const out = { rt: rt, asked: [], answer: null };
+    rt.hasStepWindow = function () {
+      return true;
+    };
+    rt.stepUp = function (resource, scopes, fresh, demand) {
+      out.asked.push([scopes.join(), fresh, demand.acrValues]);
+      return Promise.resolve(ends);
+    };
+    rt.answered = function (_path, answer) {
+      out.answer = answer;
+      return Promise.resolve();
+    };
+    await rt.submit(windowed('one'), button('Approve'));
+    log.debug('Leaving one().');
+    return out;
+  };
+  const good = await one(true, { status: HttpStatus.OK, json: { ok: true } });
+  t.check(good.rt.seen.sent.length === 2 && good.rt.seen.left.length === 0 &&
+          good.answer.json.ok === true &&
+          JSON.stringify(good.asked) === '[["account:manage",true,"phr"]]',
+          'H. one press: the sign-in in its window, then the approval',
+          JSON.stringify([good.rt.seen, good.asked]));
+  const given = await one(false, null);
+  t.check(given.rt.seen.sent.length === 1 &&
+          given.rt.seen.left.length === 0 &&
+          given.answer.json.ok === false && !given.answer.json.stepUp,
+          'H. given up: nothing is sent, and the page says it was refused',
+          JSON.stringify([given.rt.seen, given.answer]));
+  const weak = await one(true, stepUp(HttpStatus.FORBIDDEN, step)());
+  t.check(weak.rt.seen.sent.length === 2 && weak.rt.seen.left.length === 0 &&
+          weak.asked.length === 1 && !weak.answer.json.stepUp,
+          'H. a sign-in that does not do is asked for once',
+          JSON.stringify(weak.rt.seen));
+
+  const left = await press(REQUESTS, 'Approve',
+    stepUp(HttpStatus.FORBIDDEN, step),
+    { forms: [windowed('two'), windowed('one')] });
+  const forms = [windowed('one'), windowed('two')];
+  const back = portal(left.store, { page: REQUESTS, forms: forms,
+                                    buttons: [button('Approve')] });
+  await back.restorePageState();
+  t.check(left.rt.seen.left.length === 1 && left.rt.seen.sent.length === 1 &&
+          back.seen.sent.length === 0 && back.seen.said.length === 0 &&
+          forms[0].said.length === 0 && forms[1].said.length === 1 &&
+          forms[1].said[0].indexOf('beforebegin ') === 0 &&
+          forms[1].said[0].replace(/<[^>]*>/g, '').indexOf(
+            named('Approve')) > 0 && forms[1].focused === 1,
+          'H. with no window the page leaves, and the words are back on ' +
+          'the request that was pressed, with the focus',
+          JSON.stringify([left.rt.seen, forms[0].said, forms[1].said]));
+  log.debug('Leaving checkWindow().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   await checkActs(t);
@@ -389,6 +479,7 @@ async function run(t) {
   await checkReasons(t);
   await checkEnded(t);
   await checkPermission(t);
+  await checkWindow(t);
   log.debug('Leaving run().');
 }
 

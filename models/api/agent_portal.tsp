@@ -234,6 +234,8 @@ model AgentPortalDelegationPage {
   `kind`: "delegation";
   @js(#{`description`:"The delegation, or null when no id was named."})
   `delegation`: AgentPortalDelegation | null;
+  @js(#{`description`:"The delegation's operations that this realm's rules have you approve each time, whatever the delegation says. Empty where none is known to; another delegation of the chain can still ask."})
+  `approvedEachTime`: string[];
   @js(#{`description`:"What the agent passed on, and what was passed on from there: at most twenty."})
   `onward`: AgentPortalDelegation[];
   @js(#{`description`:"Whether there are more than `onward` holds."})
