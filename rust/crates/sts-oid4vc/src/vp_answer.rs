@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
+use sts_core::sentence::{Param, Sentence};
 use sts_crypto::secrets::constant_time_equals;
 use sts_oauth::dpop::thumbprint;
 use sts_oauth::js::{encode_uri_component, node_segment_json, truthy};
@@ -28,6 +29,7 @@ use crate::issued::{IssuedCredential, IssuedRow};
 use crate::js;
 use crate::mdoc::{MdocContext, MdocVerifier};
 use crate::offers::{key_of, random_id};
+use crate::person_did::ProvedKey;
 use crate::ports::{Claimed, OneTimeValues, Randomness, Settings};
 use crate::properties::CLAIM_SKEW_MS;
 use crate::sd_jwt::{self, SdJwtVerifier};
@@ -35,8 +37,8 @@ use crate::siop::IdTokenReport;
 use crate::status_codec::Reference;
 use crate::vp_jwt::VpRequest;
 use crate::vp_request::{
-    DcApi, ResponseKeys, ResponseMode, Transaction, Verdict, DC_API_PROTOCOL,
-    RESPONSE_KID,
+    DcApi, ResponseKeys, ResponseMode, SignIn, Transaction, Verdict,
+    DC_API_PROTOCOL, RESPONSE_KID,
 };
 use crate::VcResult;
 
@@ -447,7 +449,7 @@ impl Answers<'_> {
         let found = self.store.get(state);
         let found = found.filter(|tx| tx.expires_ms >= self.now_ms);
         let offered = found.and_then(|tx| Some((dc_api_of(&tx)?.clone(), tx)));
-        let Some((dc, transaction)) = offered else {
+        let Some((dc, mut transaction)) = offered else {
             return refuse(
                 codes::STS_VC_0083,
                 "this sign-in was not offered through the Digital \
@@ -478,6 +480,9 @@ impl Answers<'_> {
                 refused
             }
         })?;
+        if let Some(sign_in) = &mut transaction.sign_in {
+            sign_in.via_dc_api = true;
+        }
         Ok(Admitted {
             transaction,
             body,
@@ -979,6 +984,21 @@ pub struct Refused {
 }
 
 impl Refused {
+    /// As it is said to a person.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sentence(&self) -> Sentence {
+        if self.key.is_empty() {
+            let why = self.params.first().map_or("", |(_, why)| why.as_str());
+            return Sentence::plain(why);
+        }
+        let params: Vec<(&str, Param)> = self
+            .params
+            .iter()
+            .map(|(name, value)| (name.as_ref(), Param::from(value)))
+            .collect();
+        Sentence::say(&self.key, &params)
+    }
+
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn new(
         code: ErrorCode,
@@ -1005,6 +1025,12 @@ pub struct Person {
     pub acr: Cow<'static, str>,
     pub key_storage: Cow<'static, str>,
     pub format: String,
+    /// The kind of key a credential is bound to: `EC P-256`.
+    #[serde(default)]
+    pub holder_key: String,
+    /// For an enrolment, the key that was proved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proved: Option<ProvedKey>,
 }
 
 /// Whom a sign-in's answer signs in, or why nobody. Only an answer that
@@ -1174,7 +1200,18 @@ fn whom(
         acr,
         key_storage,
         format: format.as_str().to_string(),
+        holder_key: facts.holder_jwk.as_ref().map(kind_of).unwrap_or_default(),
+        proved: None,
     })
+}
+
+fn kind_of(jwk: &Json) -> String {
+    let said = |name: &str| js::or_empty(jwk.get(name));
+    let curve = match said("crv") {
+        crv if crv.is_empty() => said("alg"),
+        crv => crv,
+    };
+    format!("{} {}", said("kty"), curve).trim_end().to_string()
 }
 
 const LEVELS: [&str; 5] = [
@@ -1277,12 +1314,15 @@ impl SignedIn {
     }
 }
 
-/// A subject its person's wallet proved, to be enrolled for them: once, in
-/// the browser that asked. It is no sign-in. Only [`complete`] makes one.
+/// A key its person's wallet proved, to be enrolled for them or to act on
+/// a DID published for them: once, in the browser that asked. It is no
+/// sign-in. Only [`complete`] makes one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proved {
     username: String,
-    subject: String,
+    key: ProvedKey,
+    did_act: String,
+    location: Json,
 }
 
 impl Proved {
@@ -1293,7 +1333,24 @@ impl Proved {
 
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn subject(&self) -> &str {
-        &self.subject
+        &self.key.subject
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn key(&self) -> &ProvedKey {
+        &self.key
+    }
+
+    /// The act on a published DID it was proved for, or empty.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn did_act(&self) -> &str {
+        &self.did_act
+    }
+
+    /// `VcSignin.locationOf()`: where the wallet was.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn location(&self) -> &Json {
+        &self.location
     }
 }
 
@@ -1306,18 +1363,23 @@ pub enum Returned {
     Proved(Proved),
 }
 
-/// `VcSignin.admitted()` and `finish()`.
+fn is_held(value: &str, digest: &str) -> VcResult<bool> {
+    Ok(!value.is_empty()
+        && !digest.is_empty()
+        && constant_time_equals(key_of(value)?.as_bytes(), digest.as_bytes()))
+}
+
+/// `VcSignin.admitted()`: the transaction, for the browser that started it.
 #[tracing::instrument(level = "debug", skip_all)]
-pub async fn complete(
+pub fn admitted(
     state: &str,
     asked: &Returning<'_>,
     store: &dyn TransactionStore,
-    once: &dyn OneTimeValues,
     now_ms: i64,
-) -> VcResult<Result<Returned, Refused>> {
+) -> VcResult<Result<(Transaction, SignIn), Refused>> {
     let refuse = |code, key| Ok(Err(Refused::new(code, key, Vec::new())));
     let found = store.get(state).filter(|tx| tx.expires_ms >= now_ms);
-    let Some(mut tx) = found else {
+    let Some(tx) = found else {
         return refuse(codes::STS_VC_0056, "refusals.wallet.neverStarted");
     };
     let ours = tx.sign_in.clone().filter(|one| {
@@ -1326,18 +1388,10 @@ pub async fn complete(
             && one.mfa_id == asked.mfa_id
             && one.enrol.is_empty() == asked.enrolling.is_none()
     });
-    let Some(mut sign_in) = ours else {
+    let Some(sign_in) = ours else {
         return refuse(codes::STS_VC_0056, "refusals.wallet.neverStarted");
     };
-    let same = |value: &str, digest: &str| -> VcResult<bool> {
-        Ok(!value.is_empty()
-            && !digest.is_empty()
-            && constant_time_equals(
-                key_of(value)?.as_bytes(),
-                digest.as_bytes(),
-            ))
-    };
-    if !same(asked.binding, &sign_in.binding_digest)? {
+    if !is_held(asked.binding, &sign_in.binding_digest)? {
         tracing::warn!(
             "{}oid4vp-signin: a transaction was asked about by a browser \
              that did not start it. Refused.",
@@ -1356,8 +1410,25 @@ pub async fn complete(
             );
         }
     }
+    Ok(Ok((tx, sign_in)))
+}
+
+/// `VcSignin.finish()`, of a transaction [`admitted`] finds.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn complete(
+    state: &str,
+    asked: &Returning<'_>,
+    store: &dyn TransactionStore,
+    once: &dyn OneTimeValues,
+    now_ms: i64,
+) -> VcResult<Result<Returned, Refused>> {
+    let refuse = |code, key| Ok(Err(Refused::new(code, key, Vec::new())));
+    let (mut tx, mut sign_in) = match admitted(state, asked, store, now_ms)? {
+        Ok(found) => found,
+        Err(refused) => return Ok(Err(refused)),
+    };
     if let Some(code) = asked.response_code {
-        if !same(code, &sign_in.response_code_digest)? {
+        if !is_held(code, &sign_in.response_code_digest)? {
             return refuse(
                 codes::STS_VC_0065,
                 "refusals.wallet.responseCodeMismatch",
@@ -1390,13 +1461,22 @@ pub async fn complete(
             );
         }
     }
+    let (did_act, location) = (sign_in.did_act.clone(), sign_in.location());
     sign_in.completed = true;
     tx.sign_in = Some(sign_in);
     store.put(&tx);
     Ok(Ok(if asked.enrolling.is_some() {
+        let Some(key) = person.proved else {
+            return refuse(
+                codes::STS_VC_0094,
+                "refusals.wallet.nobodySignedIn",
+            );
+        };
         Returned::Proved(Proved {
             username: person.username,
-            subject: person.subject,
+            key,
+            did_act,
+            location,
         })
     } else {
         Returned::SignedIn(SignedIn { person })

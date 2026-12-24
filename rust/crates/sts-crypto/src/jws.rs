@@ -899,6 +899,32 @@ fn random(length: usize) -> CryptoResult<Vec<u8>> {
     Ok(bytes)
 }
 
+/// An ECDSA half in -07's form of both (#2545): `(ECPrivateKey, point)`.
+fn ecdsa_halves(
+    traditional: Traditional,
+    group: &openssl::ec::EcGroupRef,
+    scalar: &openssl::bn::BigNumRef,
+) -> CryptoResult<(Vec<u8>, Vec<u8>)> {
+    let half = traditional.private_len() as i32;
+    let mut context = openssl::bn::BigNumContext::new()?;
+    let (mut x, mut y) = (BigNum::new()?, BigNum::new()?);
+    ec_point_of(group, scalar)?.affine_coordinates(
+        group,
+        &mut x,
+        &mut y,
+        &mut context,
+    )?;
+    let mut public = vec![0x04];
+    public.extend(x.to_vec_padded(half)?);
+    public.extend(y.to_vec_padded(half)?);
+    let curve = match traditional {
+        Traditional::Es384 => "P-384",
+        _ => "P-256",
+    };
+    let scalar = scalar.to_vec_padded(half)?;
+    Ok((crate::pq_x509::ec_private_key_der(curve, &scalar)?, public))
+}
+
 /// The traditional half as a composite carries it: `(private, public)`.
 fn traditional_pair(
     traditional: Traditional,
@@ -908,26 +934,7 @@ fn traditional_pair(
             let group =
                 EcGroup::from_curve_name(traditional_curve(traditional))?;
             let key = EcKey::generate(&group)?;
-            let half = traditional.private_len() as i32;
-            let mut context = openssl::bn::BigNumContext::new()?;
-            let (mut x, mut y) = (BigNum::new()?, BigNum::new()?);
-            key.public_key().affine_coordinates(
-                &group,
-                &mut x,
-                &mut y,
-                &mut context,
-            )?;
-            // -07's form of both (#2545).
-            let mut public = vec![0x04];
-            public.extend(x.to_vec_padded(half)?);
-            public.extend(y.to_vec_padded(half)?);
-            let scalar = key.private_key().to_vec_padded(half)?;
-            let curve = match traditional {
-                Traditional::Es384 => "P-384",
-                _ => "P-256",
-            };
-            let der = crate::pq_x509::ec_private_key_der(curve, &scalar)?;
-            Ok((der, public))
+            ecdsa_halves(traditional, &group, key.private_key())
         }
         Traditional::Ed25519 => {
             let key = PKey::generate_ed25519()?;
@@ -948,6 +955,63 @@ pub fn generate_eddsa_key(curve: &str) -> CryptoResult<JwsKey> {
         made.material = Material::Private(PKey::generate_ed448()?);
     }
     Ok(made)
+}
+
+/// `SIGNING_JWK_PAIR_ALGS`: what [`generate_signing_jwk_pair`] makes where
+/// post-quantum signing was not asked for.
+pub const SIGNING_JWK_PAIR_ALGS: [&str; 3] = ["ES256", "ES384", "EdDSA"];
+
+/// `PQ_SIGNING_JWK_PAIR_ALGS`: ML-DSA and its composites. SLH-DSA is not
+/// here: a signature of one takes hundreds of milliseconds.
+#[tracing::instrument(level = "debug")]
+pub fn pq_signing_jwk_pair_algs() -> Vec<String> {
+    let ml_dsa = ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"];
+    let mut out: Vec<String> = ml_dsa.map(str::to_string).to_vec();
+    out.extend(crate::algorithms::Registry::get().composite_jose_names());
+    out
+}
+
+/// `generateSigningJwkPair()`: a new key's public and private JWK, without
+/// a `kid`, which is the caller's thumbprint of it.
+#[tracing::instrument(level = "debug")]
+pub fn generate_signing_jwk_pair(alg: &str) -> CryptoResult<(Json, Json)> {
+    let post_quantum = pq_signing_jwk_pair_algs();
+    let offered = SIGNING_JWK_PAIR_ALGS.contains(&alg)
+        || post_quantum.iter().any(|one| one == alg);
+    if !offered {
+        return Err(CryptoError::new(format!(
+            "the algorithm must be one of {}, {}, not {alg}.",
+            SIGNING_JWK_PAIR_ALGS.join(", "),
+            post_quantum.join(", ")
+        )));
+    }
+    let key = generate_key(alg)?;
+    let mut public = key
+        .public_jwk()?
+        .ok_or_else(|| CryptoError::new("the key has no public form"))?;
+    let mut private = match &key.material {
+        Material::Akp {
+            private: Some(raw), ..
+        } => {
+            let mut jwk = public.clone();
+            jwk["priv"] = Json::from(b64::encode(raw));
+            jwk
+        }
+        Material::Private(key) => {
+            let pem = key.private_key_to_pem_pkcs8()?;
+            let pem = String::from_utf8_lossy(&pem);
+            crate::keys::private_jwk_of_pem(&pem)?
+        }
+        _ => return Err(CryptoError::new("the key has no private form")),
+    };
+    // An AKP key names its algorithm itself.
+    if public.get("alg").is_none() {
+        for jwk in [&mut public, &mut private] {
+            jwk["alg"] = Json::from(alg);
+            jwk["use"] = Json::from("sig");
+        }
+    }
+    Ok((public, private))
 }
 
 /// A fresh key for `alg`: an HMAC secret of the hash's size, RSA-2048, a key
@@ -1000,6 +1064,102 @@ pub fn generate_key(alg: &str) -> CryptoResult<JwsKey> {
         }
     };
     Ok(JwsKey::of(material))
+}
+
+/// `(private, public)` of a traditional half made from 64 secret bytes: a
+/// scalar in `[1, n-1]`, whose bias is below 2^-128 over 64 bytes, or an
+/// EdDSA key's leading bytes.
+fn traditional_from(
+    traditional: Traditional,
+    material: &[u8],
+) -> CryptoResult<(Vec<u8>, Vec<u8>)> {
+    match traditional {
+        Traditional::Es256 | Traditional::Es384 => {
+            let group =
+                EcGroup::from_curve_name(traditional_curve(traditional))?;
+            let mut context = openssl::bn::BigNumContext::new()?;
+            let (mut order, mut limit) = (BigNum::new()?, BigNum::new()?);
+            group.order(&mut order, &mut context)?;
+            let one = BigNum::from_u32(1)?;
+            limit.checked_sub(&order, &one)?;
+            let (mut left, mut scalar) = (BigNum::new()?, BigNum::new()?);
+            let material = BigNum::from_slice(material)?;
+            left.nnmod(&material, &limit, &mut context)?;
+            scalar.checked_add(&left, &one)?;
+            ecdsa_halves(traditional, &group, &scalar)
+        }
+        Traditional::Ed25519 | Traditional::Ed448 => {
+            let raw = &material[..traditional.private_len()];
+            let key = traditional_private(traditional, raw)?;
+            Ok((raw.to_vec(), key.raw_public_key()?))
+        }
+    }
+}
+
+/// A post-quantum key derived from an EC private key that is kept: the
+/// scalar at the field's width, through HKDF-SHA-384 with no salt and an
+/// `info` that names the use, is what [`key_from_seed`] makes it of
+/// (`vcApiCompositeKeyFor()`).
+#[tracing::instrument(level = "debug", skip(base))]
+pub fn derived_key(
+    base: &JwsKey,
+    info: &str,
+    alg: &str,
+) -> CryptoResult<JwsKey> {
+    let Material::Private(base) = &base.material else {
+        return Err(CryptoError::new(
+            "a key is derived from a private EC key alone.",
+        ));
+    };
+    let base = base.ec_key()?;
+    let width = i32::try_from(base.group().degree().div_ceil(8))
+        .map_err(|e| CryptoError::new(e.to_string()))?;
+    let mut secret = base.private_key().to_vec_padded(width)?;
+    let material = crate::secrets::hkdf_sha384(&secret, info.as_bytes(), 96);
+    secret.fill(0);
+    let mut material = material?;
+    let key = key_from_seed(alg, &material);
+    material.fill(0);
+    key
+}
+
+/// `generateFromSeed()`: the key a secret names, the same every time. The
+/// first 32 bytes are the ML-DSA seed and, for a composite, the 64 after
+/// them its traditional half.
+#[tracing::instrument(level = "debug", skip(material))]
+pub fn key_from_seed(alg: &str, material: &[u8]) -> CryptoResult<JwsKey> {
+    let short = || {
+        CryptoError::new(format!(
+            "a {} key is not made from {} bytes.",
+            alg,
+            material.len()
+        ))
+    };
+    let seed = material.get(..32).ok_or_else(short)?;
+    let (public, private) = match alg_row(alg)?.family {
+        Family::MlDsa { name, .. } => {
+            (ml_dsa_private(name, seed)?.raw_public_key()?, seed.to_vec())
+        }
+        Family::Composite(composite) => {
+            let rest = material.get(32..96).ok_or_else(short)?;
+            let mut public =
+                ml_dsa_private(composite.ml_dsa, seed)?.raw_public_key()?;
+            let (half, point) = traditional_from(composite.traditional, rest)?;
+            public.extend(point);
+            (public, [seed, &half[..]].concat())
+        }
+        _ => {
+            return Err(CryptoError::new(format!(
+                "{} is not a composite or ML-DSA algorithm.",
+                alg
+            )))
+        }
+    };
+    Ok(JwsKey::of(Material::Akp {
+        alg: Some(alg.into()),
+        public,
+        private: Some(private),
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -1759,6 +1919,27 @@ pub fn ec_alg_for_crv(crv: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_signing_pair_is_two_halves_of_one_key() {
+        let quantum = pq_signing_jwk_pair_algs();
+        let classical = SIGNING_JWK_PAIR_ALGS.map(str::to_string);
+        for alg in classical.iter().chain(&quantum) {
+            let (public, private) = generate_signing_jwk_pair(alg).unwrap();
+            assert_eq!(public["alg"], alg.as_str());
+            for name in ["d", "priv"] {
+                assert!(public.get(name).is_none(), "{alg} publishes {name}");
+            }
+            let read = JwsKey::from_jwk(&private).unwrap();
+            let again = read.public_jwk().unwrap().unwrap();
+            for name in ["x", "y", "pub"] {
+                assert_eq!(again.get(name), public.get(name), "{alg} {name}");
+            }
+        }
+        for alg in ["RS256", "HS256", "SLH-DSA-SHA2-128s", "none"] {
+            assert!(generate_signing_jwk_pair(alg).is_err(), "{alg}");
+        }
+    }
 
     fn generated(alg: &str) -> JwsKey {
         generate_key(alg).unwrap()

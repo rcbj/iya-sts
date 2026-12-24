@@ -217,9 +217,6 @@ oidcRp.backChannelTimeoutS
 oidcRp.maxFlows
 oidcRp.renewBeforeExpiryS
 
-[feature] directory agent | the portal's list of recent sign-ins
-audit.authenticationHistoryDays
-
 [feature] directory agent | mail: notices, resets and a second DKIM key
 mail.expiryReminderDays
 mail.expiryReminderKinds
@@ -236,11 +233,6 @@ malwareScan.caFile
 devices.browserReissueGraceSeconds
 devices.browserTokenCertificateHeader
 devices.browserTokenLifetimeDays
-
-[feature] directory agent | a person's published DID
-did.personCustody
-did.personKeyAlgorithm
-did.personMaxPerPerson
 
 [feature] directory agent | OpenPGP keys
 openpgp.algorithms
@@ -445,20 +437,12 @@ oauth2.clientSecretAutoRotateDays
 [feature] OAuth agent | claims providers
 oauth2.claimsAggregation
 
-[feature] OAuth agent | identity assurance kept by itself
-oauth2.idaAutomaticVerifications
-
 [feature] OAuth agent | Enterprise Extensions, their claims for everybody
 oauth2.enterpriseClaimsAlways
 
 [feature] OAuth agent | the VC API, the trusted list and the wallet of another device
 oid4vci.trustedListLifetimeH
 oid4vci.trustedListTerritory
-oid4vp.signInCrossDevice
-oid4vp.signInPollS
-oid4vp.signInTtlS
-vcApi.enabled
-vcApi.maxPerWindow
 
 [feature] trust agent | keys kept in an HSM
 keys.pkcs11CompositeKeys
@@ -519,7 +503,6 @@ mode.redactsRequestLog
 mode.grantsUndeclaredScopes
 
 [feature] directory agent | a person's DID and picture under an address of their own
-mode.mintsPersonDidsOnRequestAddress
 mode.mintsPhotoAddressesOnRequestAddress
 
 [feature] units agent | the operations of the directory's own listener

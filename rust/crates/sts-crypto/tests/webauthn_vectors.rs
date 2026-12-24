@@ -325,8 +325,8 @@ fn webauthn_matches_node() {
             (_, Some(pem)) => cose::CoseSigningKey::Private(pem),
             _ => unreachable!(),
         };
-        let ours =
-            cose::cose_sign1_sign(alg, key, &message, &AcceptAll).unwrap();
+        let ours = cose::cose_sign1_sign(alg, key, &message, &AcceptAll, None)
+            .unwrap();
         if r["deterministic"] == true {
             check(
                 ours == sig,
@@ -347,6 +347,7 @@ fn webauthn_matches_node() {
         cose::CoseSigningKey::PostQuantum(b""),
         &message,
         &AcceptAll,
+        None,
     );
     check(
         rs1.is_err_and(|e| e.0 == sign1["rs1Refusal"].as_str().unwrap()),

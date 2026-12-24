@@ -224,10 +224,7 @@ impl DirectoryPorts {
     /// NAME and never found, so a disabled person's live session and their
     /// `/admin-api` token were both honoured.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn person(
-        &self,
-        name: &str,
-    ) -> Option<(String, String, StoredEntry)> {
+    pub fn person(&self, name: &str) -> Option<(String, String, StoredEntry)> {
         if name.trim().is_empty() {
             return None;
         }
@@ -250,6 +247,17 @@ impl DirectoryPorts {
         // #644), in the realm's users container (#444, the `apis5` slice).
         let wanted = name.trim().to_lowercase();
         self.person_filed(Field::Name, &wanted, &|_| true)
+    }
+
+    /// The person of the ambient realm filed under a value of the index.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn person_holding(
+        &self,
+        field: Field,
+        value: &str,
+    ) -> Option<StoredEntry> {
+        let found = self.person_filed(field, value, &|_| true);
+        found.map(|(_, _, entry)| entry)
     }
 
     // The first person directly under the realm's users container filed
@@ -1719,6 +1727,7 @@ impl SignInStack {
             https: parts.settings.value_of("global.https").as_bool(),
             sign_out: std::sync::OnceLock::new(),
             consent: std::sync::OnceLock::new(),
+            wallet: std::sync::OnceLock::new(),
             transactions: parts.transactions,
         });
         SignInStack {

@@ -77,6 +77,7 @@ const nodeCrypto = require("crypto");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
+const ownPassword = require("./own_password.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -188,11 +189,18 @@ async function person(realm, username, attributes) {
   log.debug("Entering person(). " + username);
   const made = await ok(rb(realm) + "/admin-api/users/create", {
     username: username, invent: false, credential: "password",
-    password: PASSWORD,
+    password: ownPassword.temporaryFor(PASSWORD),
     attributes: Object.assign({ cn: "Person " + username, givenName: "Pr",
                                 sn: username, mail: username +
                                   "@pr.example.test" }, attributes || {}) },
     "created " + username + " in " + realm);
+  // Their own (#2160): one an administrator typed is changed at the first
+  // sign-in where passwords are verified.
+  await ownPassword.ownPassword(rb(realm), username, PASSWORD,
+    function (user, password) {
+      return send("POST", rb(realm) + "/admin-api/users/set-password",
+                  { user: user, password: password });
+    });
   log.debug("Leaving person().");
   return made;
 }

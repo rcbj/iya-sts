@@ -22,6 +22,7 @@ use std::sync::LazyLock;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde_json::{json, Value as Json};
+use sts_core::bounds::check_document;
 use sts_core::errors::{codes, ErrorCode};
 use sts_crypto::jws::VerifyOptions;
 use sts_crypto::keys::{JwsKey, KeyPolicy};
@@ -153,72 +154,6 @@ pub fn decode_b64url(text: &str, allow_empty: bool) -> Option<Vec<u8>> {
 // A hot path: every identifier and nonce; no span.
 pub fn b64u(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
-}
-
-/// `validation.checkDocument(value, what, { maxDepth, maxKeys })`.
-fn check_document(
-    value: &Json,
-    what: &str,
-    max_depth: usize,
-    max_keys: usize,
-) -> Result<(), String> {
-    const POLLUTING: &[&str] = &["__proto__", "constructor", "prototype"];
-    fn walk(
-        node: &Json,
-        depth: usize,
-        path: &str,
-        what: &str,
-        max_depth: usize,
-        max_keys: usize,
-        keys: &mut usize,
-    ) -> Result<(), String> {
-        if depth > max_depth {
-            return Err(format!(
-                "the {} is nested more than {} levels deep. Nothing this service accepts is, \
-                 and what reads it next would recurse as far as the document says.",
-                what, max_depth
-            ));
-        }
-        match node {
-            Json::Array(a) => {
-                for v in a {
-                    walk(v, depth + 1, path, what, max_depth, max_keys, keys)?;
-                }
-                Ok(())
-            }
-            Json::Object(o) => {
-                for (name, v) in o {
-                    *keys += 1;
-                    if *keys > max_keys {
-                        return Err(format!(
-                            "the {} carries more than {} members.",
-                            what, max_keys
-                        ));
-                    }
-                    if POLLUTING.contains(&name.as_str()) {
-                        return Err(format!(
-                            "the {} carries a member named \"{}\"{}. It is a property of every \
-                             object in javascript, and a document that sets it is not \
-                             describing anything this service offers.",
-                            what,
-                            name,
-                            if path.is_empty() { String::new() } else { format!(" under \"{}\"", path) }
-                        ));
-                    }
-                    let next = if path.is_empty() {
-                        name.clone()
-                    } else {
-                        format!("{}.{}", path, name)
-                    };
-                    walk(v, depth + 1, &next, what, max_depth, max_keys, keys)?;
-                }
-                Ok(())
-            }
-            _ => Ok(()),
-        }
-    }
-    let mut keys = 0;
-    walk(value, 0, "", what, max_depth, max_keys, &mut keys)
 }
 
 /// `readJsonObject(bytes, what)`.

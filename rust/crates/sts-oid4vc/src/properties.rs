@@ -36,3 +36,12 @@ pub const STATUS_SIGNING_SKEW_MS: i64 = 60 * 1000;
 
 /// How much of a wallet's own name for itself is kept.
 pub const REPORTED_NAME_MAX: usize = 80;
+
+/// How random a published DID's id is, in bytes.
+pub const RID_BYTES: usize = 16;
+/// How long a key's authorization of a change waits for the new key.
+pub const PENDING_TTL_S: i64 = 600;
+/// How many versions a published DID keeps.
+pub const MAX_VERSIONS: usize = 50;
+/// How many DIDs may be published for a person, deactivated ones counted.
+pub const MAX_RECORDS: usize = 25;

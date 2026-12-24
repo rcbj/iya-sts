@@ -1152,6 +1152,19 @@ impl Directory {
             .find(|e| e.values(attribute).iter().any(|v| v == wanted))
     }
 
+    /// Whom a self-issued subject is enrolled for in the realm, by the name
+    /// they sign in under, or "" (`Siop.ownerOf()`, by the index).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn self_issued_owner(&self, r: usize, subject: &str) -> String {
+        let Some(realm) = self.realms.get(r) else {
+            return String::new();
+        };
+        let found = realm.entries.holding(Field::SelfIssued, subject);
+        found
+            .first()
+            .map_or_else(String::new, |(_, e)| Self::person_name_of(e))
+    }
+
     // A HOT PATH: asked by every handler and every rule, so no span.
     /// `locateEntry()`'s lookup half: a subject, a DN (or the certificate
     /// subject an entry recorded), a DID, a SPIFFE ID, or a name.
