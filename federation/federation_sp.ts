@@ -7610,6 +7610,7 @@ class FederationSp {
       fedId: record.fedId, sessionId: String(session.id),
       token: held.token, iss: held.iss, sub: held.sub,
       endpoints: held.endpoints || null, refreshes: 0,
+      at: held.at || null,
       dpopKey: String(held.dpopKey || ''),
       dpopNonce: String(held.dpopNonce || ''),
       dpopResourceNonce: String(held.dpopResourceNonce || ''),
@@ -7734,10 +7735,48 @@ class FederationSp {
     return outcome;
   }
 
+  // The address a sign-in was asked for at, kept for what is done about it
+  // later with no request in hand: this service names itself by it.
+  private static addressOf(req): any {
+    helpers.log.debug("Entering FederationSp.addressOf().");
+    const from = helpers.forwardedFrom(req);
+    helpers.log.debug("Leaving FederationSp.addressOf().");
+    return { proto: from.proto, host: from.host };
+  }
+
+  // A request as one arriving there would read, as far as a base URL goes.
+  private static requestAt(at): any {
+    helpers.log.debug("Entering FederationSp.requestAt().");
+    const from = at || {};
+    helpers.log.debug("Leaving FederationSp.requestAt().");
+    return { protocol: from.proto || 'https', headers: {}, url: '/',
+             originalUrl: '/', params: {}, query: {}, socket: {},
+             get: function (name: string): string | undefined {
+               helpers.log.debug("Entering get().");
+               helpers.log.debug("Leaving get().");
+               return String(name).toLowerCase() === 'host'
+                 ? from.host || undefined : undefined;
+             } };
+  }
+
+  // A refresh that could not be made: tried again a minute later.
+  private retryRefresh(record, entry, why: string): string {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering FederationSp.retryRefresh().");
+    log.warn(errorCodes.tag('STS-FED-0210') + 'federation: ' +
+             record.fedId + ' could not be asked to refresh session ' +
+             entry.sessionId + ' (' + why + '); trying again in ' +
+             'a minute.');
+    partnerRefresh.set(String(entry.sessionId), Object.assign({}, entry,
+      { due: Date.now() + 60000 }));
+    log.debug("Leaving FederationSp.retryRefresh().");
+    return 'retried';
+  }
+
   // One held token: `refreshed`, `ended` (the session), `dropped` (no
   // session or relationship to refresh for) or `retried` (not made).
   private async refreshOne(entry): Promise<string> {
-    const { federation, fedHttp, authn, log, errorCodes } = this.deps;
+    const { federation, fedHttp, authn, log } = this.deps;
     log.debug("Entering FederationSp.refreshOne(). session=" +
               entry.sessionId);
     const session = authn.sessionById(entry.sessionId);
@@ -7748,7 +7787,22 @@ class FederationSp {
       log.debug("Leaving FederationSp.refreshOne(). Dropped.");
       return 'dropped';
     }
-    const record = Object.assign({}, stored, entry.endpoints || {});
+    let record = Object.assign({}, stored, entry.endpoints || {});
+    // AN OP FOUND THROUGH A FEDERATION (#134) HAS NO ADDRESSES OF ITS OWN ON
+    // THE RELATIONSHIP: what its Trust Chain says NOW is where the token is
+    // refreshed and what the answer is verified against, as at the sign-in.
+    // Without it every refresh was "not made", a minute apart, for as long as
+    // the session lasted.
+    const rp = this.deps.oidfedRp();
+    if (rp.isFederated(stored)) {
+      const got: any = await rp.effectiveRecord(
+        FederationSp.requestAt(entry.at), stored);
+      if (!got.ok) {
+        log.debug("Leaving FederationSp.refreshOne(). Not resolved.");
+        return this.retryRefresh(stored, entry, String(got.why));
+      }
+      record = got.record;
+    }
     const token = federation.openPartnerToken(entry.token);
     if (!token) {
       log.debug("Leaving FederationSp.refreshOne(). The token will not open.");
@@ -7828,14 +7882,8 @@ class FederationSp {
         return this.endForRefresh(session, record, entry, 'STS-FED-0210',
           'the partner refused the refresh (' + answer.why + ')');
       }
-      log.warn(errorCodes.tag('STS-FED-0210') + 'federation: ' +
-               record.fedId + ' could not be asked to refresh session ' +
-               entry.sessionId + ' (' + answer.why + '); trying again in ' +
-               'a minute.');
-      partnerRefresh.set(String(entry.sessionId), Object.assign({}, entry,
-        { due: Date.now() + 60000 }));
       log.debug("Leaving FederationSp.refreshOne(). Retried.");
-      return 'retried';
+      return this.retryRefresh(record, entry, String(answer.why));
     }
     const tokens = answer.json;
     // The sign-in's rule again (#931's review): a 2.x profile's refreshed
@@ -11255,6 +11303,7 @@ class FederationSp {
       ? { token: sealedRefresh.value, expiresIn: Number(tokens.expires_in) ||
           0, iss: String(payload.iss || ''), sub: String(payload.sub || ''),
           endpoints: context.discovered || null,
+          at: FederationSp.addressOf(req),
           dpopKey: '', dpopNonce: '', dpopResourceNonce: '' }
       : null;
     // THE DPoP KEY (#931), sealed with the refresh token and nowhere else.

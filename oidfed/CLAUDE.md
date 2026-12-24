@@ -312,3 +312,22 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## A name in a statement is data, and a walk has bounds of its own (2026-12-23)
+
+`metadata_policy.ts` reads a member only where the object HOLDS it (`held()`)
+and writes one so that it becomes the object's own (`put()`): entity types and
+parameter names are a participant's, and `constructor` read off an ordinary
+object was found and written to. A new read or write by such a name goes
+through the two.
+
+The fetch budget does not bound a walk, because a statement is fetched once
+while every path through the same entities is a chain. `trust_chain.ts` counts
+steps and chains, and refuses a presented chain past `MAX_CHAIN_STATEMENTS`.
+An entity's Trust Marks share one walk (`TrustChain.newWalk()`), so they share
+one budget. `tests/oidfed_trust_chain.js` 4d and 4e.
+
+A held partner refresh resolves the partner again (`federation_sp.ts`
+`refreshOne()`): an anchored relationship has no token address of its own. The
+job has no request, so the address the sign-in arrived at is kept with the
+token and names this service again.
