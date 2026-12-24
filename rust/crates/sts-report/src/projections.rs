@@ -9,7 +9,7 @@
 //! Every row of a source is made here, so nothing below carries a span.
 
 use serde_json::{json, Map, Value as Json};
-use sts_credentials::js::number_opt;
+use sts_credentials::js::{num, number_opt};
 use sts_xacml::js::js_text;
 
 use crate::js::{self, date_parse, member};
@@ -443,4 +443,86 @@ pub fn passkey_day(day: &Json) -> Vec<Row> {
         out.push(algorithm("attestation", &one));
     }
     out
+}
+
+const DAY_MS: f64 = 86_400_000.0;
+
+/// `Number(row[name]) || 0`.
+fn count_of(row: &Json, name: &str) -> f64 {
+    let n = number_opt(row.get(name));
+    if n.is_nan() {
+        0.0
+    } else {
+        n
+    }
+}
+
+/// `reportPostLoginRow()`: a row of `postLoginProgress`, of what is held of
+/// one person and one activity, and where they stand at `now`.
+///
+/// A row says which profile it was written under and the days that allowed.
+/// One written before rows did is read under `profile_now`'s, a profile's
+/// name and its days.
+pub fn post_login_progress(
+    username: &str,
+    activity: &str,
+    held: &Json,
+    now: f64,
+    profile_now: impl FnOnce() -> (String, f64),
+) -> Row {
+    let word = |name: &str| match &held[name] {
+        Json::Null | Json::Bool(false) => String::new(),
+        said => js_text(said),
+    };
+    let at = |name: &str| js::iso_or_null(Some(count_of(held, name)));
+    let counted = |name: &str| num(count_of(held, name));
+    let recorded = held["profile"].as_str().filter(|name| !name.is_empty());
+    let (profile, allowed) = match recorded {
+        Some(name) => (name.to_string(), 0.0),
+        None => profile_now(),
+    };
+    let days = if held["graceDays"].is_null() {
+        allowed
+    } else {
+        count_of(held, "graceDays")
+    };
+    let invited = count_of(held, "invitedAt");
+    let deadline = if days > 0.0 && invited != 0.0 {
+        invited + days * DAY_MS
+    } else {
+        0.0
+    };
+    let is_done = count_of(held, "doneAt") > 0.0;
+    let has_ended = deadline > 0.0 && !is_done && now >= deadline;
+    let progress = if is_done {
+        "done"
+    } else if has_ended {
+        "past-grace"
+    } else if count_of(held, "snoozedUntil") > now {
+        "snoozed"
+    } else if invited <= 0.0 && count_of(held, "mails") > 0.0 {
+        "mailed"
+    } else {
+        "asked"
+    };
+    row(json!({
+        "username": username,
+        "activity": activity,
+        "profile": profile,
+        "role": word("role"),
+        "progress": progress,
+        "invitedAt": at("invitedAt"),
+        "snoozedUntil": at("snoozedUntil"),
+        "asks": counted("asks"),
+        "skips": counted("skips"),
+        "done": is_done,
+        "doneAt": at("doneAt"),
+        "deadline": js::iso_or_null(Some(deadline)),
+        "graceEnded": has_ended,
+        "askedBy": word("askedBy"),
+        "mailedBy": word("mailedBy"),
+        "mails": counted("mails"),
+        "firstMailedAt": at("firstMailedAt"),
+        "lastMailedAt": at("lastMailedAt"),
+    }))
 }

@@ -185,6 +185,32 @@ fn an_attribute_source_is_the_row_node_makes_of_it() {
     same_rows(&made, &of["rows"], "attributeSources");
 }
 
+#[test]
+fn a_persons_progress_is_the_row_node_makes_of_it() {
+    let Some(vectors) = vectors() else { return };
+    let of = &vectors["postLoginProgress"];
+    if of.is_null() {
+        eprintln!("report-node.json has no progress: not checked");
+        return;
+    }
+    let now = of["now"].as_f64().unwrap();
+    let days = of["profile"]["graceDays"].as_f64().unwrap();
+    let made: Vec<Row> = list(&of["entries"])
+        .iter()
+        .map(|one| {
+            projections::post_login_progress(
+                one["username"].as_str().unwrap(),
+                one["activity"].as_str().unwrap(),
+                &one["row"],
+                now,
+                || (of["profile"]["name"].as_str().unwrap().into(), days),
+            )
+        })
+        .collect();
+    assert!(made.len() > 10);
+    same_rows(&made, &of["rows"], "postLoginProgress");
+}
+
 fn counts(value: &Value) -> Counts {
     let all = value.as_object().unwrap().iter();
     all.map(|(facet, n)| (facet.clone(), n.as_i64().unwrap()))

@@ -8,7 +8,8 @@
 // THE ROWS OF THE REPORTS' SOURCES (#444, `rust/crates/sts-report`): people's
 // entries and what `report/sources.ts` made of each, as `users` and as
 // `credentialHolders`; audit events as `authActivity` and
-// `passkeyCeremonies`; stored days as `passkeyHistory`; which filters an
+// `passkeyCeremonies`; stored days as `passkeyHistory`; the steps after a
+// sign-in as `postLoginProgress`; which filters an
 // index answers; and, for the console's passkey report, what one person's
 // keys count for, the sums and the tables (`common/passkey_report.ts`).
 //
@@ -355,6 +356,60 @@ function passkeyReport(PasskeyReport, entries, keys) {
 }
 
 /**
+ * Progress rows, and what the source makes of each at one instant.
+ *
+ * @param {any} sources - `report/sources`
+ * @param {any} PostLogin - `common/post_login`'s class
+ * @returns {any} the vectors
+ */
+function postLoginProgress(sources, PostLogin) {
+  log.debug("Entering postLoginProgress().");
+  const now = Date.UTC(2026, 11, 1);
+  const day = 86400000;
+  const row = function (username, more) {
+    log.debug("Entering row().");
+    log.debug("Leaving row().");
+    return { username: username, activity: 'pqc-passkey-migration',
+             row: Object.assign({ invitedAt: now - 10 * day, snoozedUntil: 0,
+               asks: 2, skips: 1, doneAt: 0, mails: 0, firstMailedAt: 0,
+               lastMailedAt: 0, askedBy: 'policy', profile: 'staff',
+               graceDays: 30 }, more) };
+  };
+  const entries = [
+    row('asked', {}),
+    row('snoozed', { snoozedUntil: now + day }),
+    row('snoozeEnds', { snoozedUntil: now }),
+    row('done', { doneAt: now - day, snoozedUntil: now + day }),
+    row('doneLate', { doneAt: now - day, graceDays: 1 }),
+    row('past', { graceDays: 1, snoozedUntil: now + day }),
+    row('atTheDeadline', { graceDays: 10 }),
+    row('noTime', { graceDays: 0 }),
+    row('aPart', { graceDays: '2.5' }),
+    row('mailed', { invitedAt: 0, asks: 0, skips: 0, mails: 2,
+      mailedBy: 'pla-1', firstMailedAt: now - 2 * day,
+      lastMailedAt: now - day, askedBy: '' }),
+    row('neither', { invitedAt: 0, askedBy: null }),
+    row('oldNoStamp', { profile: undefined, graceDays: undefined,
+      askedBy: undefined, role: 'mfa', invitedAt: now - 40 * day }),
+    row('oldEmptyProfile', { profile: '', graceDays: null }),
+    row('oldHalf', { profile: '', graceDays: 5 }),
+    row('odd', { asks: 'x', skips: '3', mails: 1.5, invitedAt: 'soon' }),
+    { username: 'nothing', activity: 'mail', row: {} }];
+  const register = new PostLogin(Object.assign({}, { log: log,
+    now: function () {
+      return now;
+    } }));
+  const profile = { name: 'default', graceDays: 30 };
+  const rows = entries.map(function (entry) {
+    return sources.postLoginRow(entry, register, function () {
+      return profile;
+    });
+  });
+  log.debug("Leaving postLoginProgress().");
+  return { now: now, profile: profile, entries: entries, rows: rows };
+}
+
+/**
  * Builds the section.
  *
  * @param {string} root - the repository
@@ -448,6 +503,8 @@ async function build(root) {
   const held = attributeSources();
   out.attributeSources = { definitions: held,
                            rows: sources.attributeSourceRows(held) };
+  out.postLoginProgress = postLoginProgress(sources,
+    real('common/post_login').PostLogin);
   out.passkeyReport = passkeyReport(
     real('common/passkey_report').PasskeyReport, entries, keys);
   out.evidenceFiles = evidenceFiles(

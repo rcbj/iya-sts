@@ -1609,6 +1609,7 @@ impl Stack {
             devices: devices.clone(),
             binding: binding.clone(),
             passkeys: signin.profiles.clone(),
+            post_login: signin.post_login.clone(),
             transactions: transactions.clone(),
             risk: risk.clone(),
         })?;

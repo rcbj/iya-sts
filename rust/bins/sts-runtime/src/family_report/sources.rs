@@ -56,8 +56,8 @@ const APPLICATION: &str = "sts-report";
 
 /// Reads the plan's source.
 ///
-/// Refused as not available, for having nothing behind them here: the
-/// metrics of the service, and the progress of the post-login activities.
+/// Refused as not available, for having nothing behind it here: the metrics
+/// of the service.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn read(
     here: &Here,
@@ -119,8 +119,30 @@ pub(super) fn read(
             let jobs = jobs.unwrap_or_default();
             offer.all(jobs.iter().map(projections::job))
         }
+        "postLoginProgress" => progress(here, &mut offer),
         other => Err(narrow::not_available(other).into()),
     }
+}
+
+// `reportReadPostLogin()`: as many rows as people were asked or mailed.
+fn progress(here: &Here, offer: &mut Offer<'_, '_, '_>) -> Read {
+    let register = &here.shared.deps.post_login;
+    let now = sts_core::time::now_ms_f64();
+    let mut ended = Ok(());
+    register.each_progress(|username, activity, held| {
+        let row = projections::post_login_progress(
+            username,
+            activity,
+            held,
+            now,
+            || register.allowed_now(username, activity),
+        );
+        let next = offer.row(&row);
+        let goes_on = matches!(next, Ok(true));
+        ended = next.map(|_| ());
+        goes_on
+    });
+    ended
 }
 
 /// `reportReadAuthzen()`: one AuthZEN search (#1176), asked as the report's
