@@ -2053,6 +2053,12 @@ const JOBS = [
   // each, and Obot and ContextForge a minute to start.
   { file: 'sts_agent_e2e_read_only.js', browser: true, local: true,
     timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_unattended.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_retrieval.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_workload.js', browser: true, local: true,
+    timeoutMs: 1200000 },
   // OPENID FEDERATION 1.1 (#132, 2026-09-23): the default realm a Trust
   // Anchor and a throwaway realm its subordinate — Entity Configurations,
   // fetch, list, resolve, Trust Marks, a registered subordinate and the
@@ -3912,6 +3918,8 @@ const LOCAL_HELPERS = [
   'agent_e2e_world.js',
   'agent_e2e_people.js',
   'agent_e2e_report.js',
+  // A workload's JWT-SVID from the Workload API, as a workload asks.
+  'agent_svid_kit.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain
