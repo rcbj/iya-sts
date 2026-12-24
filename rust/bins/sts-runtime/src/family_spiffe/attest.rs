@@ -3,9 +3,9 @@
 
 //! WHO A WORKLOAD IS: the attestors this runtime has, asked about a process
 //! on a Unix socket or one a broker refers to, and about a pod a broker
-//! refers to. The docker and systemd attestors are not in this runtime: a
-//! realm that names one has it in `unknownConfigured`, and nothing it would
-//! have established is a selector.
+//! refers to. The systemd attestor is not in this runtime: a realm that names
+//! it has it in `unknownConfigured`, and nothing it would have established is
+//! a selector.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +16,7 @@ use sts_spiffe::registry::Selector;
 use sts_spiffe::workload::{
     container_info, PeerFacts, WorkloadAttestation, WorkloadAttestor,
 };
+use sts_spiffe::workload_docker::{self, DockerContainers};
 use sts_spiffe::workload_k8s::{K8sPods, PodReference, Resolved, VERIFIES};
 
 use super::attest_unix::Unix;
@@ -47,12 +48,44 @@ impl WorkloadAttestor for Kubernetes<'_> {
         if !self.of.visible {
             return Ok(Vec::new());
         }
-        let file = format!("{}/{}/cgroup", self.of.proc_root, self.of.pid);
-        let cgroup = std::fs::read_to_string(&file).unwrap_or_else(|e| {
-            tracing::debug!("spiffe: {file}: {e}");
-            String::new()
-        });
+        let cgroup = cgroup_of(self.of);
         self.pods.attest(&container_info(&cgroup, true)?).await
+    }
+}
+
+/// The process's `/proc/<pid>/cgroup`, '' where it cannot be read.
+fn cgroup_of(of: &Observed) -> String {
+    let file = format!("{}/{}/cgroup", of.proc_root, of.pid);
+    std::fs::read_to_string(&file).unwrap_or_else(|e| {
+        tracing::debug!("spiffe: {file}: {e}");
+        String::new()
+    })
+}
+
+/// The `docker` attestor of one process.
+struct Docker<'a> {
+    of: &'a Observed,
+    containers: DockerContainers,
+}
+
+#[async_trait]
+impl WorkloadAttestor for Docker<'_> {
+    // A hot path, a constant: no span.
+    fn kind(&self) -> &'static str {
+        "docker"
+    }
+
+    // A hot path, a constant: no span.
+    fn verifies(&self) -> &'static str {
+        workload_docker::VERIFIES
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn attest(&self, _facts: &PeerFacts) -> Result<Vec<String>, String> {
+        if !self.of.visible {
+            return Ok(Vec::new());
+        }
+        self.containers.attest(&cgroup_of(self.of)).await
     }
 }
 
@@ -80,6 +113,11 @@ impl Spiffe {
             path: value("spiffe.unixDiscoverWorkloadPath").as_bool(),
             size_limit: value("spiffe.unixWorkloadSizeLimit").as_int(),
         }))?;
+        let containers = DockerContainers {
+            settings: pods.settings.clone(),
+            api: self.evidence()?,
+        };
+        table.register(Box::new(Docker { of, containers }))?;
         table.register(Box::new(Kubernetes { of, pods }))?;
         Ok(table)
     }

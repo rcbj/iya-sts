@@ -23,8 +23,8 @@ use sts_pki::x509::keys::{der_to_pem, pem_to_der};
 use sts_spiffe::authority::bundle::FederationTrust;
 use sts_spiffe::authority::SpiffeAuthority;
 use sts_spiffe::ports::{
-    Deployment, Outbound, OutboundAnswer, OutboundAsk, PathAsk, SshAuthorities,
-    Trust,
+    Deployment, LocalApi, LocalRefusal, Outbound, OutboundAnswer, OutboundAsk,
+    PathAsk, SshAuthorities, Trust,
 };
 use sts_trust::checks::Ask;
 use sts_trust::files::ConfinedFiles;
@@ -319,6 +319,23 @@ impl Evidence {
             )),
             status => Err(format!("it answered {status}")),
         }
+    }
+}
+
+#[async_trait]
+impl LocalApi for Evidence {
+    async fn get(
+        &self,
+        socket: &str,
+        path: &str,
+    ) -> Result<Vec<u8>, LocalRefusal> {
+        let answered = self.trust.outbound.get_local(socket, path).await;
+        let status = answered.as_ref().map_or(0, |answer| answer.status);
+        let answer = Self::success(answered).map_err(|why| LocalRefusal {
+            refused: (400..500).contains(&status),
+            why,
+        })?;
+        Ok(answer.body)
     }
 }
 

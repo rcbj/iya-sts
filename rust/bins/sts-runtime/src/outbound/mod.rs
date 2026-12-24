@@ -32,6 +32,7 @@
 #![allow(dead_code)]
 
 mod ldap;
+mod local;
 mod tls;
 
 use std::collections::HashMap;
@@ -969,6 +970,19 @@ impl OutboundDoor {
     ) -> Result<Answer, Unanswered> {
         let request = request_of(&asked)?;
         let connection = self.connect(&asked.to, asked.effect).await?;
+        Self::converse(connection, request, asked.timeout, asked.cap, into)
+            .await
+    }
+
+    /// One request and its answer over a connection that is made, `wait`
+    /// between two parts of it and `cap` bytes of body at most.
+    async fn converse(
+        connection: impl AsyncRead + AsyncWrite + Unpin + Send,
+        request: Request<Body>,
+        wait: Duration,
+        cap: usize,
+        into: Keep<'_>,
+    ) -> Result<Answer, Unanswered> {
         let (mut sender, conversation) =
             hyper::client::conn::http1::Builder::new()
                 .max_buf_size(ANSWER_HEADERS_MAX)
@@ -978,14 +992,11 @@ impl OutboundDoor {
         let quiet = || {
             Unanswered::new(
                 How::TimedOut,
-                format!(
-                    "nothing was received for {} ms",
-                    asked.timeout.as_millis()
-                ),
+                format!("nothing was received for {} ms", wait.as_millis()),
             )
         };
         let work = async {
-            let answer = timeout(asked.timeout, sender.send_request(request))
+            let answer = timeout(wait, sender.send_request(request))
                 .await
                 .map_err(|_| quiet())?
                 .map_err(network)?;
@@ -1003,19 +1014,15 @@ impl OutboundDoor {
                 _ => None,
             };
             let mut received = 0;
-            while let Some(part) = timeout(asked.timeout, body.next())
-                .await
-                .map_err(|_| quiet())?
+            while let Some(part) =
+                timeout(wait, body.next()).await.map_err(|_| quiet())?
             {
                 let part = part.map_err(network)?;
                 received += part.len();
-                if received > asked.cap {
+                if received > cap {
                     return Err(Unanswered::new(
                         How::TooLarge,
-                        format!(
-                            "it answered with more than {} bytes",
-                            asked.cap
-                        ),
+                        format!("it answered with more than {} bytes", cap),
                     ));
                 }
                 match &mut file {

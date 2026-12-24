@@ -1411,3 +1411,12 @@ On the cutover release's list (D21) as well.
   blocks. Where the first block cannot be leased, Node logs it and numbers in a
   range of its own until the store answers; Rust does that only for a store
   that is lost after the start.
+
+### 11.11 A difference while image signatures are not verified
+
+For as long as the Sigstore verifier is not ported (the eight
+`spiffe.dockerSigstore…` settings nothing reads):
+
+* **With `spiffe.dockerSigstoreEnabled` on, the `docker` workload attestor
+  refuses a process in any container**, and with it the connection. It has no
+  verifier, and an image nobody verified must not have selectors.

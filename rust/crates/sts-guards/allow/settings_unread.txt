@@ -429,9 +429,6 @@ tls.mainPortSharedTickets
 tls.sessionTicketRotationS
 
 [feature] SPIFFE agent | the attestation of a container
-spiffe.dockerApiVersion
-spiffe.dockerPodmanSocketPath
-spiffe.dockerPodmanSocketPathTemplate
 spiffe.dockerSigstoreAllowedRegistries
 spiffe.dockerSigstoreIgnoreAttestations
 spiffe.dockerSigstoreIgnoreSct
@@ -440,7 +437,6 @@ spiffe.dockerSigstoreSkipTlog
 spiffe.dockerSigstoreSkippedImages
 spiffe.dockerSigstoreTufRefreshS
 spiffe.dockerSigstoreTufUrl
-spiffe.dockerSocketPath
 
 [unchecked] directory agent | product asks nobody for attested hardware at a sign-in
 
