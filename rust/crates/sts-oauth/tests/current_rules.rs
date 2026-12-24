@@ -42,6 +42,9 @@ impl Clock for Pinned {
 /// `declares` lists `openid tickets`; every other client declares nothing.
 struct Declared;
 impl sts_oauth::clients::Clients for Declared {
+    fn http_signatures_of(&self, _: &str) -> (bool, bool) {
+        (false, false)
+    }
     fn permissions_held_by(&self, _: &str) -> Vec<String> {
         Vec::new()
     }
@@ -111,6 +114,8 @@ impl sts_oauth::token_endpoint::GrantSessions for NoSessions {
     fn ended(&self, _: &str) -> String {
         String::new()
     }
+
+    fn act_while_live(&self, _: &str) {}
 }
 
 struct NoClaims;
@@ -138,6 +143,13 @@ impl sts_cluster::scheduler::Claims for NoClaims {
 /// Every token is an access token about the subject it names.
 struct Accepts;
 impl sts_oauth::token_endpoint::Signer for Accepts {
+    fn sign_octets<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a (dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync),
+    ) -> Awaited<'a, Result<(String, Vec<u8>), String>> {
+        Box::pin(async { Err("no octets here".to_string()) })
+    }
     fn sign<'a>(
         &'a self,
         _: &'a Map<String, Json>,
@@ -363,6 +375,7 @@ fn userinfo(w: &World, people: Arc<Dora>) -> UserInfo {
         tokens: Arc::new(endpoint(w, people)),
         directory: Arc::new(NoDirectory),
         pairwise: None,
+        release: None,
     }
 }
 
@@ -571,6 +584,9 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
 /// A client with a secret, which it authenticates with by any method.
 struct WithSecret;
 impl sts_oauth::clients::Clients for WithSecret {
+    fn http_signatures_of(&self, _: &str) -> (bool, bool) {
+        (false, false)
+    }
     fn permissions_held_by(&self, _: &str) -> Vec<String> {
         Vec::new()
     }

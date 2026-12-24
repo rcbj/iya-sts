@@ -60,7 +60,8 @@ pub fn bound_key_proof_refusal(
 }
 
 impl TokenEndpoint {
-    fn key_binding_on(&self) -> bool {
+    // A hot path (every token request): no span.
+    pub(super) fn key_binding_on(&self) -> bool {
         !matches!(
             self.settings.value_of("oauth2.keyBinding"),
             sts_core::settings::SettingValue::Bool(false)
