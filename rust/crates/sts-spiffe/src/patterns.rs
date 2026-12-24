@@ -22,8 +22,12 @@
 //! here: a stored pattern holding one admits nobody, which is the direction
 //! an allow-list must fail in.
 
+use std::sync::Arc;
+
 use regex::Regex;
 use serde_json::Value as Json;
+use sts_core::errors::{codes, ErrorCode};
+use sts_core::settings::{SettingValue, Settings, Source, WriteRule};
 
 use crate::js;
 
@@ -51,6 +55,61 @@ impl PatternSetting {
             }
             _ => None,
         }
+    }
+}
+
+/// THE RULE EVERY WRITE OF THE TWO SETTINGS IS CHECKED AGAINST, whichever
+/// door it came through. A value read back from the store is not asked.
+pub struct PatternRule;
+
+impl PatternRule {
+    /// The settings a rule answers for.
+    const KEYS: [&'static str; 2] = [
+        "spiffe.httpChallengeAllowedDnsPatterns",
+        "spiffe.dockerSigstoreAllowedIdentities",
+    ];
+
+    /// The rule added to the settings, and a value the environment or a file
+    /// gave WARNED about: it is used as configured, and refused on its next
+    /// save.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn install(settings: &Settings) {
+        settings.add_write_rule(Arc::new(PatternRule));
+        for key in Self::KEYS {
+            let given = matches!(
+                settings.source_named(key),
+                Source::Env
+                    | Source::EnvLegacy
+                    | Source::Appconfig
+                    | Source::Defaults
+            );
+            let held = settings.value_of(key);
+            if let Some(why) = Self::why(key, &held).filter(|_| given) {
+                tracing::warn!(
+                    "{}config: \"{key}\" {why}. It is used as configured; \
+                     /admin/config and the management API refuse it on the \
+                     next save.",
+                    sts_core::log::tag(codes::STS_CORE_0184)
+                );
+            }
+        }
+    }
+
+    fn why(key: &str, value: &SettingValue) -> Option<String> {
+        let list = value.as_list().iter().map(|one| Json::from(one.as_str()));
+        problem_of(PatternSetting::of(key)?, &Json::Array(list.collect()))
+    }
+}
+
+impl WriteRule for PatternRule {
+    fn problem(
+        &self,
+        key: &str,
+        parsed: &SettingValue,
+        _in_realm: bool,
+    ) -> Option<(String, ErrorCode)> {
+        let why = Self::why(key, parsed)?;
+        Some((format!("\"{key}\" {why}."), codes::STS_CORE_0183))
     }
 }
 
@@ -529,5 +588,37 @@ fn literal(c: char) -> String {
         c.to_string()
     } else {
         format!("\\x{{{:x}}}", u32::from(c))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// A write is held to the rule; what the environment gave and what the
+    /// store holds are not.
+    #[test]
+    fn a_write_is_refused_and_a_value_already_held_is_read() {
+        let key = "spiffe.httpChallengeAllowedDnsPatterns";
+        let runaway = "^(a+)+$";
+        let settings = Settings::new(
+            json!({}),
+            std::collections::HashMap::from([(
+                "STS_SPIFFE_HTTP_CHALLENGE_ALLOWED_DNS_PATTERNS".to_string(),
+                runaway.to_string(),
+            )]),
+        );
+        PatternRule::install(&settings);
+        assert_eq!(settings.value_of(key).as_list(), [runaway]);
+        let refused = settings.check_override(key, &json!(runaway), None);
+        assert_eq!(refused.unwrap().code, codes::STS_CORE_0183);
+        let stored = settings.check_stored_override(key, &json!(runaway), None);
+        assert!(stored.is_none());
+        let fine = settings.check_override(key, &json!("^a+$"), None);
+        assert!(fine.is_none());
     }
 }

@@ -934,6 +934,8 @@ impl Stack {
         sts_credentials::webauthn::write_rules::WebauthnWriteRules::install(
             &settings,
         );
+        // What a SPIFFE setting that holds regular expressions may hold.
+        sts_spiffe::patterns::PatternRule::install(&settings);
         // The HTTP layer, the static surfaces' host, and the write rule
         // that holds a realm's colours to WCAG 2.2 AA.
         settings.add_write_rule(sts_http::branding::ContrastRule::new(

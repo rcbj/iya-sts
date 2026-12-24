@@ -292,13 +292,13 @@ impl Branch for Hierarchy {
             );
         }
     }
-    async fn reissue(&self, _realm: &str) -> Result<(), String> {
-        // `pki.reissueUseCase()` is not in `sts-pki` yet, and rebuilding the
-        // whole branch would replace every other use case's authority.
-        Err(
-            "This runtime cannot re-issue one Issuing CA yet, so the SPIFFE \
-             Issuing CA stays the one it was."
-                .into(),
-        )
+    /// The one act the console's Reissue is: a new key for this use case,
+    /// the authority before it superseded on its Intermediate's list.
+    async fn reissue(&self, realm: &str) -> Result<(), String> {
+        let scope = sts_core::realm_store::partition_id(realm);
+        self.pki
+            .reissue_use_case(scope, sts_spiffe::authority::USE_CASE)
+            .map(|_| ())
+            .map_err(|refused| refused.sentence())
     }
 }

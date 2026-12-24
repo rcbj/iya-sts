@@ -30,10 +30,11 @@
 //   * the workload: selected by its address (`transport:tcp, peer:…`), and
 //     the Broker API's process is pid 1 where the service runs, selected by
 //     the uid STS_SPIFFE_BROKER_PID_UID says (10001);
-//   * the number of entries, which the child's realm began with some of.
+//   * the number of entries, which the child's realm began with some of;
+//   * what a gRPC library may write either way (`transport()`).
 //
 // The in-process file's decoding, its placeholders and its comparison are
-// its own, copied unchanged. The Broker API's steps are left out, with a
+// its own, copied over. The Broker API's steps are left out, with a
 // line in the log, where this runner cannot reach that port.
 //
 // OWNED HERE (local: true). Its realm is left standing with SPIFFE off.
@@ -448,7 +449,7 @@ async function administrator(realm) {
 
 // Every certificate as its leaf, less its issuer, and an authority as the
 // word: what a chain holds above the leaf is the place's. A bundle's key
-// follows its authority, so its curve is.
+// follows its authority, so its curve is. An object's members have no order.
 function leaves(value) {
   log.debug("Entering leaves().");
   let out = value;
@@ -464,7 +465,7 @@ function leaves(value) {
     out = others.length ? others : items;
   } else if (value && typeof value === "object") {
     out = {};
-    Object.keys(value).forEach(function (name) {
+    Object.keys(value).sort().forEach(function (name) {
       out[name] = leaves(value[name]);
     });
     if (value.certificate) {
@@ -475,6 +476,27 @@ function leaves(value) {
     }
   }
   log.debug("Leaving leaves().");
+  return out;
+}
+
+// What a gRPC library may write either way (gRPC over HTTP/2): a call that
+// succeeded with no message or with `OK`, and a refusal in the response's
+// headers, with its content type, or in trailers after them, without. And
+// the sentence on a signature of the wrong size, which a JOSE library says.
+function transport(one) {
+  log.debug("Entering transport().");
+  const out = Object.assign({}, one);
+  if (out.code === K.status.OK && out.details === "") {
+    out.details = "OK";
+  }
+  if (out.trailers) {
+    out.trailers = Object.assign({}, out.trailers);
+    delete out.trailers["content-type"];
+  }
+  if (out.step === "a bad signature" && out.details) {
+    out.details = "<why the signature is refused>";
+  }
+  log.debug("Leaving transport().");
   return out;
 }
 
@@ -999,8 +1021,8 @@ function firstDifference(a, b, where) {
     }
   }
   log.debug("Leaving firstDifference().");
-  return where + ': ' + JSON.stringify(b).slice(0, 300) + ' where ' +
-    JSON.stringify(a).slice(0, 300) + ' was recorded';
+  return where + ': ' + String(JSON.stringify(b)).slice(0, 300) +
+    ' where ' + String(JSON.stringify(a)).slice(0, 300) + ' was recorded';
 }
 
 
@@ -1056,11 +1078,12 @@ async function test() {
   for (const mode of ["development", "product"]) {
     now.push(...await conversation(mode, realm, at));
   }
-  const wire = leaves(normalise({ wire: asRecorded(realm, now) }).wire);
+  const wire = leaves(normalise({ wire: asRecorded(realm, now) }).wire)
+    .map(transport);
   const recorded = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8")).wire
     .filter(function (one) {
       return broker || one.service !== "broker";
-    }).map(atThisDoor);
+    }).map(atThisDoor).map(transport);
   check("the conversation has as many steps as recorded", function () {
     assert.strictEqual(wire.length, recorded.length);
   });
