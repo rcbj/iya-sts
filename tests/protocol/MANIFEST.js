@@ -1886,6 +1886,10 @@ const JOBS = [
   // A peer that is slow to answer holds up no other write of the realm's
   // register, with an https peer of the job's own.
   { file: 'sts_oidfed_slow_peer.js', browser: false, local: true },
+  // What answers a policy that asks more of somebody a partner signed in, and
+  // what does not; and conditional access's cap on a remote PEP's token.
+  { file: 'sts_federation_step_up_limits.js', browser: false, local: true },
+  { file: 'sts_pep_identity_restrictions.js', browser: false, local: true },
   // A STATUS REFERENCE ON EVERY PRESENTED CREDENTIAL (#165, 2026-09-23): a
   // foreign credential naming none refused unless its issuer is exempted by
   // certificate thumbprint or the rule is own-only, the ldp_vc query asking
