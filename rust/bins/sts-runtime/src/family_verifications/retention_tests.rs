@@ -26,6 +26,7 @@ fn due_over(days: i64, live: Arc<MemoryDirectory>) -> Due {
         rows: RealmMap::new(&lifecycle, &handles, StoreSpec::memory()),
         people: LiveIndex::new(live),
         settings: Arc::new(settings),
+        owed: Arc::new(|_| {}),
     }
 }
 
@@ -306,6 +307,29 @@ async fn filed_while_written(runs: &Stack, writes: &Stack) {
     }
 }
 
+/// Stored in the moment between an entry's write and whoever wrote it
+/// saying so: the other node has the entry wherever it has the row.
+async fn a_row_brings_its_entry(runs: &Stack, writes: &Stack) {
+    let time = "2027-03-04T00:00:00Z";
+    let one = person(writes, PEOPLE, time);
+    let key = one.dn.to_lowercase();
+    writes
+        .directory
+        .update_entry("default", &key, &mut |_| Some(Some(one.clone())));
+    writes.persistence.flush().await.unwrap();
+    let read = runs.persistence.caught_up(unit::time()).await;
+    read.unwrap();
+    let store = runs.handles.handle_for(HANDLE).unwrap();
+    let subject = format!("urn:uuid:0000-{PEOPLE}");
+    assert!(store.access.read("default", &subject).is_some());
+    assert!(runs.directory.row("default", &key).is_some());
+    // Nobody the job is asked to count.
+    writes
+        .directory
+        .update_entry("default", &key, &mut |_| Some(None));
+    writes.persistence.directory_changed(Some(&key));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_written_while_the_job_files_them_has_the_later_row() {
     for atomic in [false, true] {
@@ -317,6 +341,63 @@ async fn a_person_written_while_the_job_files_them_has_the_later_row() {
         filed_while_written(&stack, &stack).await;
         stack.stop().await;
     }
+}
+
+/// People are deleted, and written to, while the job takes their evidence
+/// off: no request is refused for the job's sake.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_request_about_a_person_does_not_lose_to_the_job() {
+    const SOME: usize = 40;
+    let stack = crate::admin_api::first_start::tests::started(json!({
+        "persistence": { "mode": "memory", "atomicUnits": true },
+        "adminApi": { "authRequired": false },
+        "oauth2": { "idaEvidenceRetentionDays": 30 },
+        "global": { "publicBaseUrl": "https://sts.example" },
+    }))
+    .await;
+    stack.scheduler.stop();
+    for n in 0..SOME {
+        write(&stack, person(&stack, n, "2026-06-01T00:00:00Z")).await;
+    }
+    let is_deleted = |n: usize| n % 2 == 0;
+    let asking = async {
+        for n in 0..SOME {
+            let who = format!("held{n}");
+            let (act, body) = if is_deleted(n) {
+                ("delete", json!({ "user": who }))
+            } else {
+                let mail = format!("{who}@sts.example");
+                ("set-mail", json!({ "user": who, "mail": mail }))
+            };
+            let path = format!("/admin-api/users/{act}");
+            let ask = axum::http::Request::post(path)
+                .header("host", "sts.example")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body.to_string()));
+            let sent = tower::ServiceExt::oneshot(stack.router(), ask.unwrap());
+            let answer = sent.await.unwrap();
+            let status = answer.status();
+            let said = axum::body::to_bytes(answer.into_body(), 1 << 20);
+            let said = said.await.unwrap();
+            let said = String::from_utf8_lossy(&said);
+            assert_eq!(status, 200, "{act} {n}: {said}");
+        }
+    };
+    let (ran, ()) = tokio::join!(run(&stack), asking);
+    assert_eq!(ran["failed"], 0, "{ran}");
+    let again = run(&stack).await;
+    assert_eq!(again["failed"], 0, "{again}");
+    for n in 0..SOME {
+        let key = dn_of(&stack, n).to_lowercase();
+        let held = stack.directory.row("default", &key);
+        assert_eq!(held.is_none(), is_deleted(n), "{n}");
+        if let Some(held) = held {
+            let records = &held.attributes["stsidaverification"][0];
+            let records = ida::records_of(records, "");
+            assert_eq!(ida::oldest_evidence(&records), None, "{n}");
+        }
+    }
+    stack.stop().await;
 }
 
 /// The same with the job at one node and the writer at another, of one
@@ -349,6 +430,9 @@ async fn a_person_written_at_another_node_has_the_later_row() {
             one.scheduler.stop();
             two.scheduler.stop();
             eprintln!("{mode}, units {atomic}");
+            if !atomic {
+                a_row_brings_its_entry(&one, &two).await;
+            }
             filed_while_written(&one, &two).await;
             one.stop().await;
             two.stop().await;

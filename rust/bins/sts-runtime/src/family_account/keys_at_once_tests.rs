@@ -47,6 +47,27 @@ fn person(stack: &Stack, keys: &[&str], password: bool) {
     stack.directory.apply_entry("default", &dn, Some(entry));
 }
 
+/// An operation of the management API, and what it answers.
+async fn asked(stack: &Stack, act: &str, body: Option<Json>) -> Json {
+    let ask = axum::http::Request::builder()
+        .method(if body.is_some() { "POST" } else { "GET" })
+        .uri(format!("/admin-api/{act}"))
+        .header("host", "sts.example")
+        .header("content-type", "application/json")
+        .body(body.map_or_else(axum::body::Body::empty, |body| {
+            axum::body::Body::from(body.to_string())
+        }));
+    let router = stack.router();
+    let answer = tower::ServiceExt::oneshot(router, ask.unwrap()).await;
+    let answer = answer.unwrap();
+    let status = answer.status();
+    let said = axum::body::to_bytes(answer.into_body(), 1 << 24).await;
+    let said = said.unwrap();
+    let text = String::from_utf8_lossy(&said);
+    assert_eq!(status, 200, "{act}: {text}");
+    serde_json::from_slice(&said).unwrap()
+}
+
 /// Both at the same moment.
 fn at_once(
     stack: &Stack,
@@ -136,9 +157,15 @@ async fn a_pending_token_is_stored_and_forgotten_by_each_database() {
                 "atomicUnits": true,
                 "databaseTlsRejectUnauthorized": false },
             "yubiotp": { "offered": true },
+            "adminApi": { "authRequired": false },
         }))
         .await;
         person(&stack, &[], true);
+        let held = asked(&stack, "policies", None).await;
+        let mut policy = held["authn"]["defaults"].clone();
+        policy["profile"] = json!("default");
+        policy["yubicoOtpSecondFactor"] = json!(true);
+        asked(&stack, "policies/save-authn-policy", Some(policy)).await;
         let credentials = &stack.signin.signin.credentials;
         let act = |act: fn(&Credentials)| {
             let one = stack.registry.default_realm();

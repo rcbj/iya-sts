@@ -249,6 +249,22 @@ out does not begin it again for the next. A read that fails is asked again ten
 times a second. At the limit the unit is not kept, and the refusal says which
 it was: a log that could not be read, or one that was still being read.
 
+**A request does not lose to the service's own housekeeping.** A job that
+writes a row a request writes too gives way, one of four ways. A row that is
+written once, or only ever moves on, has a `merge_row`, so two that take it
+out both succeed (`uma.rpts`, `report.waiting`, `devices.androidRecheck`). A
+sweep takes a row out by `evict()`, outside its unit, and passes over one that
+an operation has written and not ended with (conditional access's signals and
+restrictions). A job that edits a row people edit takes the same lock, held to
+the end of the unit (`report.definitions`). And a job over the people is a
+unit per person, tried again over what was written meanwhile (evidence
+retention). A lock and a mark are one process's: at two nodes the later
+commit of the two is still refused where the store has no merge.
+
+**An index row is not stored before what it was made from.** Outside a unit a
+flush takes whatever is marked by then, so whoever files a row from an entry
+says first that the entry is owed (`directory_changed()`).
+
 ### 5.4 What is not in the write set
 
 * **Independent stores** keep Node's declaration, at the store: replay caches,

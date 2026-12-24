@@ -75,6 +75,8 @@ pub(crate) struct Due {
     rows: RealmMap<Json>,
     people: Arc<LiveIndex>,
     settings: Arc<Settings>,
+    /// Says that an entry, by its key, is still to be stored.
+    owed: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 fn text<'a>(row: &'a Json, name: &str) -> &'a str {
@@ -180,8 +182,18 @@ impl Follower for Due {
     fn wrote(&self, realm: &str, writes: &[EntryWrite]) {
         // Each once: a rename is an entry gone and the same one under
         // another name.
-        let who: BTreeSet<String> =
-            writes.iter().flat_map(moved).flatten().collect();
+        let mut who = BTreeSet::new();
+        for write in writes {
+            let moved = moved(write);
+            // NO ROW IS STORED BEFORE ITS ENTRY. Outside a unit each is
+            // stored by whichever flush comes next, and a job at another
+            // node that had the row and not the entry would file the person
+            // from the entry it has, over this row, and not look again.
+            if moved.iter().any(Option::is_some) {
+                (self.owed)(&write.key);
+            }
+            who.extend(moved.into_iter().flatten());
+        }
         for subject in who {
             let now = chrono::Utc::now().timestamp_millis();
             if !self.file_now(realm, &subject, now).1 {
@@ -204,10 +216,14 @@ impl Due {
             )),
             ..StoreSpec::persisted(HANDLE)
         };
+        let persistence = deps.persistence.clone();
         Arc::new(Due {
             rows: RealmMap::new(&deps.lifecycle, &deps.handles, spec),
             people: LiveIndex::new(deps.live.clone()),
             settings: deps.settings.clone(),
+            owed: Arc::new(move |key| {
+                persistence.directory_changed(Some(key));
+            }),
         })
     }
 

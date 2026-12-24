@@ -146,6 +146,10 @@ impl Stores {
             tickets: map(short("uma.tickets")),
             pcts: map(short("uma.pcts")),
             rpts: map(StoreSpec {
+                // Written once, under an id of its own: two rows are one
+                // row. Two that take it out both mean it is gone, and a
+                // person's deletion does not lose to the sweep.
+                merge_row: Some(Arc::new(|mine, _| mine.clone())),
                 expires_at: Some(expiry_field(Some("exp"), 1000.0)),
                 ..StoreSpec::persisted("uma.rpts")
             }),
