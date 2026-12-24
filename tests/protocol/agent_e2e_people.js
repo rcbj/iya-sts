@@ -31,7 +31,7 @@ const assert = require('assert');
 const crypto = require('crypto');
 const { Builder, By } = require('selenium-webdriver');
 const chrome = require('selenium-webdriver/chrome');
-const { VirtualAuthenticatorOptions, Transport, Protocol } =
+const { Credential, VirtualAuthenticatorOptions, Transport, Protocol } =
   require('selenium-webdriver/lib/virtual_authenticator');
 const browserFlags = require('./browser_flags.js');
 const consoleSteps = require('./console_steps.js');
@@ -80,6 +80,9 @@ function person(who) {
   const unsent = [];
   const presses = [];
   let windowless = '';
+  // The passkey, and the authenticator that holds it in each window.
+  let passkey = null;
+  const holders = {};
 
   function script(text) {
     log.debug('Entering script().');
@@ -138,6 +141,9 @@ function person(who) {
       steps = consoleSteps.forDriver(driver, { log: log,
         credentials: function () {
           return { username: who.username, password: who.password };
+        },
+        passkey: function () {
+          return passkey ? hold() : null;
         } });
     }
     log.debug('Leaving begin().');
@@ -499,10 +505,14 @@ function person(who) {
     log.debug('Leaving noWindows().');
   }
 
-  /** Gives this person a passkey, held by a virtual authenticator. */
-  async function enrol() {
-    log.debug('Entering enrol().');
-    await begin();
+  // An authenticator in this window, in place of the one it had.
+  async function authenticator() {
+    log.debug('Entering authenticator().');
+    const here = await driver.getWindowHandle();
+    if (holders[here]) {
+      driver.authenticatorId_ = holders[here];
+      await driver.removeVirtualAuthenticator();
+    }
     const options = new VirtualAuthenticatorOptions();
     options.setProtocol(Protocol.CTAP2);
     options.setTransport(Transport.INTERNAL);
@@ -511,6 +521,25 @@ function person(who) {
     options.setIsUserVerified(true);
     options.setIsUserConsenting(true);
     await driver.addVirtualAuthenticator(options);
+    holders[here] = driver.virtualAuthenticatorId();
+    log.debug('Leaving authenticator().');
+  }
+
+  // Has the passkey in this window. Its counter is the clock, so that it
+  // rises from one window to the next as one authenticator's would.
+  async function hold() {
+    log.debug('Entering hold().');
+    await authenticator();
+    await driver.addCredential(Credential.prototype.fromDict(Object.assign(
+      {}, passkey, { signCount: Math.floor(Date.now() / 1000) })));
+    log.debug('Leaving hold().');
+  }
+
+  /** Gives this person a passkey, held by a virtual authenticator. */
+  async function enrol() {
+    log.debug('Entering enrol().');
+    await begin();
+    await authenticator();
     await open('/portal/keys');
     const listed = function () {
       return script('return document.querySelectorAll("li > .ico").length;');
@@ -523,6 +552,7 @@ function person(who) {
     await until('the page lists the passkey', async function () {
       return await listed() > before;
     });
+    passkey = (await driver.getCredentials())[0].toDict();
     log.debug('Leaving enrol().');
   }
 

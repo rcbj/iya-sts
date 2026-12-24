@@ -261,10 +261,20 @@ A person sees what is waiting, approves or denies it, and revokes what still
 repeats on `/portal/agent-approvals`. Notices about their agents are on
 `/portal/agent-notifications`. Sign-in requests stay on their own page.
 
-An approval can need a newer sign-in, or a passkey. The portal then sends the
-person to sign in and comes back to this page. **Nothing is approved yet at
-that point.** The page says that the approval was not sent, and the person
-presses **Approve** again.
+An approval can need a newer sign-in, or a passkey. The page says so above the
+button. After **Approve**, the page stays and says why it needs the sign-in.
+**Continue** opens a window for it, and the approval is sent when the person
+has signed in there. When they cancel, nothing is sent.
+
+A browser that opens no window goes to the sign-in instead and comes back to
+this page. **Nothing is approved yet at that point.** The request says that the
+approval was not sent, and the person presses **Approve** again.
+
+The page of a delegation, under `/portal/agent-delegations`, says who else can
+ask. A delegation with `approval` `none` does not end the asking: the realm's
+policy can need an approval for an operation, and so can another delegation of
+the chain. Where the realm's policy asks each time for an operation the
+delegation lists, the page names that operation.
 
 ## When something goes wrong
 

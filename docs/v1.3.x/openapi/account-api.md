@@ -2199,6 +2199,8 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvedEachTime` | list | yes | The delegation's operations that this realm's rules have you approve each time, whatever the delegation says. Empty where none is known to; another delegation of the chain can still ask. |
+| `approvedEachTime[]` | string |  |  |
 | `delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `delegation.agentName` | string | yes | The agent's registered name, or empty. |
@@ -2393,6 +2395,8 @@ Scope: `account:manage`.
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `view` | object | yes |  |
+| `view.approvedEachTime` | list | yes | The delegation's operations that this realm's rules have you approve each time, whatever the delegation says. Empty where none is known to; another delegation of the chain can still ask. |
+| `view.approvedEachTime[]` | string |  |  |
 | `view.delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `view.delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `view.delegation.agentName` | string | yes | The agent's registered name, or empty. |

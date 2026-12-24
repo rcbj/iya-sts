@@ -292,8 +292,8 @@ class WebPageState {
    *   `crypto`, and `now` where a test gives one
    * @param key - the storage key
    * @param facts - `{ prefix, path, subject }`: the realm, the page and the
-   *   person; with `notSent`, an act was pressed and not sent, and `act` the
-   *   words on its button
+   *   person; with `notSent`, an act was pressed and not sent, `act` the
+   *   words on its button and `form` the form it is of
    * @returns whether anything was kept
    */
   static async save(env: Json, key: string, facts: Json): Promise<boolean> {
@@ -318,6 +318,8 @@ class WebPageState {
     if (facts.notSent) {
       record.notSent = true;
       record.act = String(facts.act || '');
+      record.pressed = facts.form
+        ? await WebPageState.identityOf(env, salt, facts.form) : '';
     }
     try {
       env.sessionStorage.setItem(key, JSON.stringify(record));
@@ -341,7 +343,8 @@ class WebPageState {
    *   for this page), `other` (another person signed in), `restored`
    *   (every choice was put back), `unplaced` (some was not), or `notSent`
    *   (an act was not sent, and not every choice, or none, was put back),
-   *   which has `act`, the words of a button the page shows, or ''
+   *   which has `act`, the words of a button the page shows, or ''. Where
+   *   an act was not sent, `form` is the one form it was pressed on, or null
    */
   static async take(env: Json, key: string, facts: Json): Promise<Json> {
     const none = { state: 'none', restored: 0, unplaced: 0 };
@@ -367,7 +370,10 @@ class WebPageState {
                          : none;
     }
     const doc = env.document;
-    const done = await WebPageState.putBack(env, saved);
+    const done: Json = await WebPageState.putBack(env, saved);
+    if (saved.notSent) {
+      done.form = await WebPageState.formOf(env, saved);
+    }
     if (saved.notSent && (done.unplaced || !done.restored)) {
       const buttons = doc && doc.querySelectorAll
         ? doc.querySelectorAll('button') : [];
@@ -380,6 +386,21 @@ class WebPageState {
     }
     return Object.assign({ state: done.unplaced ? 'unplaced'
       : (done.restored ? 'restored' : 'none') }, done);
+  }
+
+  // The one form drawn that is the form an act was pressed on, or null.
+  private static async formOf(env: Json, saved: Json): Promise<Json> {
+    const doc = env.document;
+    const forms = saved.pressed && doc && doc.querySelectorAll
+      ? doc.querySelectorAll('form') : [];
+    const found: Json[] = [];
+    for (let i = 0; i < forms.length; i++) {
+      if (await WebPageState.identityOf(env, saved.salt, forms[i]) ===
+          saved.pressed) {
+        found.push(forms[i]);
+      }
+    }
+    return found.length === 1 ? found[0] : null;
   }
 
   // Puts each kept form's choices back where one form drawn is that form.
