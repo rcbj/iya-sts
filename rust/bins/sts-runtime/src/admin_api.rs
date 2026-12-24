@@ -211,6 +211,8 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
+    /// Where a person stands, for their page.
+    pub(crate) risk: Arc<crate::risk::Risk>,
     /// The register of devices.
     pub(crate) devices: Arc<crate::devices::Register>,
     pub trust: Arc<crate::trust::Trust>,
@@ -1489,7 +1491,8 @@ impl PersonWriter {
                 if let Some(refusal) = refusal {
                     return rp::Marked {
                         value: json!({ "ok": false,
-                                       "errors": [refusal.message] }),
+                                       "errors": [refusal.message],
+                                       "missing": refusal.names }),
                         code: Some(codes::STS_LDAP_0162),
                     };
                 }
@@ -2605,6 +2608,9 @@ impl SetupPorts for Setup {
     fn application_fga(&self, identifier: &str) -> Option<Json> {
         self.views.fga.state(identifier)
     }
+    fn application_passkey_policies(&self, row: &Json) -> Option<Json> {
+        Some(self.views.policies.passkeys_of_application(row))
+    }
     fn application_software_statements(&self, row: &Json) -> Option<Json> {
         self.families.application_software_statements(row)
     }
@@ -2950,6 +2956,9 @@ impl Registers {
             Some(Arc::new(RoleDir(dir.clone(), settings.clone()))),
             Arc::new(RegSettings(settings.clone())),
         ));
+        sts_registers::registration_rules::RegistrationRules::install(
+            &settings, &roles,
+        );
         roles.set_selection_reader(Arc::new(parts.forgetters.clone()));
         // THE OWNERSHIP REGISTER (rule 3cn), which the owner roles are
         // computed from and the access policy's owner PIP reads.
@@ -3005,6 +3014,19 @@ impl Registers {
 
     /// The role permissions (`role_permissions.ts`) over these registers.
     #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn permissions_in(
+        &self,
+        mode: &Arc<Mode>,
+        registry: &Arc<sts_core::realm::RealmRegistry>,
+        audit: Arc<sts_audit::AuditLog>,
+    ) -> Arc<sts_registers::role_permissions::RolePermissions> {
+        let mode = RegMode {
+            mode: mode.clone(),
+            registry: registry.clone(),
+        };
+        self.permissions(Arc::new(mode), audit)
+    }
+
     fn permissions(
         &self,
         mode: Arc<RegMode>,
@@ -3103,6 +3125,8 @@ pub struct AdminStack {
     pub(crate) points: Arc<crate::pep_ports::PepShared>,
     /// What a start finds missing.
     first: first_start::FirstStart,
+    /// The policies' page.
+    pub(crate) policies: Arc<policies::ConsolePolicies>,
     /// The roles and applications that name who is deleted or renamed.
     pub(crate) registers: sts_registers::cascade::Registers,
     /// The mail channel.
@@ -3113,6 +3137,14 @@ pub struct AdminStack {
 /// client may take its time over it. One that is too long, or that breaks
 /// off, is none, as the handlers read it.
 async fn received(request: axum::extract::Request) -> axum::extract::Request {
+    // A dataset's file is left where it is: it is read with the turn given
+    // up.
+    if sts_http::body::is_streamed_upload(
+        request.method(),
+        request.uri().path(),
+    ) {
+        return request;
+    }
     let (head, body) = request.into_parts();
     let body = axum::body::to_bytes(body, sts_http::body::LIMIT).await;
     let body = body.unwrap_or_else(|e| {
@@ -3433,6 +3465,17 @@ impl AdminStack {
             &apps,
             &dir,
         );
+        let policies = Arc::new(policies::ConsolePolicies {
+            mail: mail.mail.clone(),
+            dir: dir.clone(),
+            apps: apps.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+            registry: parts.registry.clone(),
+            audit: parts.audit.clone(),
+            webauthn: parts.webauthn.clone(),
+            catalogs: parts.catalogs.clone(),
+        });
         let services = Arc::new(Services {
             passwords: Arc::new(crate::breach_ranges::Screen(
                 parts.breached.clone(),
@@ -3494,6 +3537,7 @@ impl AdminStack {
                 builder,
                 seeder: seeder.clone(),
                 views: Arc::new(views::Views {
+                    people: people.clone(),
                     review: parts.review.clone(),
                     person_acts: person_acts.clone(),
                     mode: mode.clone(),
@@ -3556,17 +3600,7 @@ impl AdminStack {
                         identities: identity_register.clone(),
                         settings: settings.clone(),
                     },
-                    policies: policies::ConsolePolicies {
-                        mail: mail.mail.clone(),
-                        dir: dir.clone(),
-                        apps: apps.clone(),
-                        settings: settings.clone(),
-                        mode: mode.clone(),
-                        registry: parts.registry.clone(),
-                        audit: parts.audit.clone(),
-                        webauthn: parts.webauthn.clone(),
-                        catalogs: parts.catalogs.clone(),
-                    },
+                    policies: policies.clone(),
                     registry: parts.registry.clone(),
                     pushed: parts.oauth.pushed.clone(),
                     appearance: appearance.clone(),
@@ -3582,6 +3616,7 @@ impl AdminStack {
                     register: identity_register,
                     audit: parts.audit.clone(),
                     persistence: parts.persistence.clone(),
+                    risk: parts.risk.clone(),
                     artifacts: parts.artifacts.clone(),
                     gnap: parts.oauth.gnap.clone(),
                     uma: parts.oauth.uma.clone(),
@@ -3640,6 +3675,7 @@ impl AdminStack {
             families,
             points,
             first,
+            policies,
             registers,
             serial,
             announcements,

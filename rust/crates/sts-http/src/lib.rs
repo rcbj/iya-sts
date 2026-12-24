@@ -1124,6 +1124,7 @@ async fn serve_inner(
     let over_tls = request.extensions().get::<cookie_wire::OverTls>().is_some();
     let path = request.uri().path().to_string();
     let rules = layer.in_realm_of(&path, || layer.wire_rules(over_tls));
+    let own = layer.registry.match_path(&path).map(|f| f.realm.clone());
     cookie_wire::on_request(request.headers_mut(), rules);
     request.extensions_mut().insert(OriginalPath(path.clone()));
     let found = layer.registry.match_path(&path);
@@ -1166,6 +1167,12 @@ async fn serve_inner(
         express::finish(&method, &request_headers, response).await;
     flush_headers(&mut response);
     cookie_wire::on_response(response.headers_mut(), rules);
+    // Last, over what is sent: a signature covers the status, the headers
+    // and the content as they leave.
+    let response = match own {
+        Some(own) => realm::run(own, call_log::signed(response)).await,
+        None => call_log::signed(response).await,
+    };
     if let Some(code) = code_of(&response) {
         tracing::debug!("{}http: refused.", sts_core::log::tag(code));
     }
@@ -1372,6 +1379,10 @@ async fn below_security(
                     .get::<body::ParsedBody>()
                     .and_then(|p| p.text.clone())
                     .unwrap_or_default();
+                let sent_to = request.extensions().get::<OriginalPath>();
+                let sent_to = sent_to.map_or(path.clone(), |p| p.0.clone());
+                let prefix = layer.registry.current_prefix();
+                call_log::keep_received(&request, &sent_to, prefix);
                 let repeats =
                     layer.mode.as_ref().is_some_and(|m| {
                         m.refuses_repeated_protocol_parameters()

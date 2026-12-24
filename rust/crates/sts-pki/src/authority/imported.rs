@@ -15,7 +15,9 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_crypto::pq_x509;
 
-use super::catalog::{scope_id, use_case, USE_CASES};
+use super::catalog::{
+    scope_id, use_case, DEFAULT_ORGANISATION, SERVICE_SCOPE, USE_CASES,
+};
 use super::hierarchy::{now_ms, str_of, thumbprint_of, Authority, Refusal};
 use super::merge::normal_serial;
 use super::renewal::Recertified;
@@ -143,8 +145,8 @@ impl ImportedCa {
             .as_ref()
             .map(|d| default_signature_algorithm(d.kind(), d.curve(), d.pqc()));
         json!({
-            "tier": "issuing",
-            "useCase": id,
+            "tier": if id == "root" { "root" } else { "issuing" },
+            "useCase": (id != "root").then_some(id),
             "label": format!("{label} CA"),
             "scope": scope,
             "keyAlg": desc.as_ref().map(key_alg_id).unwrap_or_default(),
@@ -164,6 +166,33 @@ impl ImportedCa {
 }
 
 impl Authority {
+    /// `importCa()` for the service Root. The branches are left hanging from
+    /// the one it replaces until each is rebuilt.
+    #[tracing::instrument(level = "debug", skip(self, imported))]
+    pub fn import_root(&self, imported: &ImportedCa) {
+        let _one = self.lock_builds();
+        let record = imported.record(SERVICE_SCOPE, "root", "Root");
+        let mut row = self
+            .raw_row_for(SERVICE_SCOPE)
+            .filter(Json::is_object)
+            .unwrap_or_else(|| json!({}));
+        if str_of(&row, "organisation").is_empty() {
+            row["organisation"] = json!(DEFAULT_ORGANISATION);
+        }
+        row["version"] = json!(2);
+        row["scope"] = json!(SERVICE_SCOPE);
+        row["keyAlg"] = record["keyAlg"].clone();
+        row["signatureAlg"] = record["signatureAlg"].clone();
+        row["createdAt"] = json!(now_ms());
+        row["root"] = record;
+        self.save_row(SERVICE_SCOPE, &row);
+        tracing::warn!(
+            "pki: THE SERVICE ROOT WAS REPLACED BY AN IMPORTED CA. Every \
+             branch must be rebuilt under it or the tree does not chain to \
+             its own anchor."
+        );
+    }
+
     /// `importCa()` for a use case's Issuing CA: stored in the branch, and
     /// what the one before had signed made again under it.
     ///

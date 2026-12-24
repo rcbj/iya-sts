@@ -354,13 +354,24 @@ pub fn metadata_xml(i: &MetadataInputs) -> String {
             ]
         )
     );
-    let extensions = format!(
-        "<md:Extensions><cm:CryptoMetadataLocation \
-         xmlns:cm=\"urn:iya:sts:crypto-metadata:1\">{}\
-         </cm:CryptoMetadataLocation>{}</md:Extensions>",
-        escape(&format!("{}/crypto/metadata.xml", i.pki_base)),
-        i.algorithm_support
-    );
+    let location = if i.pki_base.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<cm:CryptoMetadataLocation \
+             xmlns:cm=\"urn:iya:sts:crypto-metadata:1\">{}\
+             </cm:CryptoMetadataLocation>",
+            escape(&format!("{}/crypto/metadata.xml", i.pki_base)),
+        )
+    };
+    let extensions = if location.is_empty() && i.algorithm_support.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<md:Extensions>{location}{}</md:Extensions>",
+            i.algorithm_support
+        )
+    };
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?><md:EntityDescriptor \
          xmlns:md=\"{}\"{}>{}</md:EntityDescriptor>",

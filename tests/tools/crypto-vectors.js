@@ -6687,11 +6687,22 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./people-vectors.js').build(ROOT);
                    } },
+                 // The reports' grammar, rows and formats (#444):
+                 // tests/tools/report-vectors.js.
+                 { file: 'report-node.json',
+                   build: function () {
+                     return require('./report-vectors.js').build(ROOT);
+                   } },
                  // The register of devices (#444):
                  // tests/tools/device-vectors.js.
                  { file: 'devices-node.json',
                    build: function () {
                      return require('./device-vectors.js').build(ROOT);
+                   } },
+                 // The risk scoring (#444): tests/tools/risk-vectors.js.
+                 { file: 'risk-node.json',
+                   build: function () {
+                     return require('./risk-vectors.js').build(ROOT);
                    } },
                  // The registers over the directory (#444, phase 4):
                  // tests/tools/registers-vectors.js.

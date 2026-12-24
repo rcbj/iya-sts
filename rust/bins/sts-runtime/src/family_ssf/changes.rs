@@ -67,6 +67,7 @@ enum Due {
     },
     Device(Json),
     SessionsRevoked(Json),
+    Risk(Json),
     Withdrawn(Withdrawn),
     ServiceKey {
         kind: &'static str,
@@ -110,6 +111,7 @@ impl Due {
             | Due::RecoveryInformation(change)
             | Due::Device(change)
             | Due::SessionsRevoked(change)
+            | Due::Risk(change)
             | Due::Certificate(change) => of(change),
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
@@ -254,6 +256,7 @@ impl Here {
             Due::SessionsRevoked(notice) => {
                 self.raised(rt, &sessions_revoked(&object(notice)))
             }
+            Due::Risk(notice) => self.risk_event(rt, &notice),
             Due::Compromised(notice) => {
                 self.raised(rt, &credential_compromised(&object(notice)))
             }
@@ -510,6 +513,7 @@ impl Hears for Hearing {
             Change::Device(notice) => Due::Device(notice),
             Change::SessionsRevoked(notice) => Due::SessionsRevoked(notice),
             Change::Certificate(change) => Due::Certificate(change),
+            Change::Risk(notice) => Due::Risk(notice),
             Change::Grant(ended) => Due::Grant(ended),
             Change::ApplicationRemoved {
                 identifier,
@@ -565,14 +569,14 @@ impl Hears for Hearing {
 }
 
 impl Listener for Hearing {
-    fn inbox_about(&self, person: &Holder<'_>) -> Json {
-        let about = About {
+    fn inbox_of(&self, surface: &str, person: Option<&Holder<'_>>) -> Json {
+        let about = person.map(|person| About {
             username: person.username.to_string(),
             sub: person.sub.to_string(),
             mail: person.mail.to_string(),
-        };
+        });
         let ssf = self.0.upgrade();
-        ssf.map_or(Json::Null, |ssf| ssf.inbox_about(&about))
+        ssf.map_or(Json::Null, |ssf| ssf.inbox_of(surface, about.as_ref()))
     }
 
     fn participation(&self, username: &str) -> Option<Json> {

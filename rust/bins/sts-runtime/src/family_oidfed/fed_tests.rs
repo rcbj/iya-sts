@@ -6,7 +6,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value as Json};
@@ -190,7 +189,10 @@ fn plain(units: bool) -> Json {
 
 impl Service {
     async fn start(operator: Json) -> Service {
-        let settings = Arc::new(Settings::new(operator, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            operator,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();

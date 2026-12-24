@@ -11,7 +11,6 @@
 //! **WHAT IS NOT HERE REFUSES**, before a browser is sent
 //! anywhere and again when an answer arrives:
 //!
-//! * a sign-in whose risk has to be decided on: there is no risk engine;
 //! * a group a partner names: nobody is put into one.
 
 mod admin;
@@ -39,13 +38,14 @@ mod saml_answer;
 mod signout;
 mod slo;
 mod start;
+mod step_up;
 mod stores;
 mod wire;
 
 #[cfg(test)]
 mod federation_tests;
 
-pub(crate) use ports::{record_of, Keys};
+pub(crate) use ports::{record_of, relationships, Keys};
 
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -75,7 +75,7 @@ use sts_registers::js::locale_compare;
 use tokio::runtime::Handle;
 
 use self::pages::Pages;
-use self::ports::{entry_of, relationships, Rules};
+use self::ports::{entry_of, Rules};
 use self::stores::Stores;
 use self::wire::Arrived;
 use crate::admin_api::LiveDir;
@@ -589,6 +589,10 @@ impl Family for Federation {
                 axum::routing::post(at(|turn| turn.notified())).fallback(none),
             )
             .route(&one("link"), get(at(|turn| turn.link())).fallback(none))
+            .route(
+                &one("stepup"),
+                get(at(|turn| turn.step_up())).fallback(none),
+            )
             .route(
                 &one("profile"),
                 get(at(|turn| turn.profile()))

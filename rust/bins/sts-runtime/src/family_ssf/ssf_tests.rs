@@ -87,7 +87,10 @@ impl Service {
             // Such a store keeps the people of every run before this one.
             operator["ldap"]["maxEntries"] = json!(1_000_000);
         }
-        let settings = Arc::new(Settings::new(operator, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            operator,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         // Another node may have made it.

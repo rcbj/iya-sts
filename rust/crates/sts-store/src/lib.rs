@@ -31,6 +31,9 @@ pub mod dialect;
 pub mod driver;
 pub mod fan_in;
 mod flush_turn;
+mod in_hand;
+#[cfg(test)]
+mod in_hand_tests;
 pub mod key_sets;
 pub mod keystore;
 pub mod ldif;
@@ -47,6 +50,8 @@ pub mod persistence;
 pub mod postgres;
 pub mod realm_rows;
 pub mod replication;
+pub mod report_artifacts;
+pub mod risk;
 pub mod schema;
 pub mod sealed_rows;
 pub mod sealed_settings;

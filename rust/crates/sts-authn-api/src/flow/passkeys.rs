@@ -477,7 +477,7 @@ impl SignIn {
         let verdict = self.webauthn.sign_in_verdict(
             key,
             username,
-            self.metadata.metadata(),
+            self.metadata.as_ref(),
         );
         if verdict.ok() {
             return None;
@@ -839,7 +839,11 @@ impl SignIn {
             "assertion",
         );
         let mut response = Response::default();
+        let earned = self
+            .credentials
+            .fido_amr(&owner, &text(known.get("credentialId")));
         let started = Evidence::discoverable_passkey(credential_said)
+            .with_key(earned)
             .start_session(
                 &self.sessions,
                 &mut response,
@@ -2226,6 +2230,10 @@ impl SignIn {
         } else {
             Evidence::key_after(&step, Json::Object(credential))
         };
+        let evidence = evidence.with_key(
+            self.credentials
+                .fido_amr(&username, &text(answered.get("id"))),
+        );
         let application = step
             .get("authn")
             .map(|a| text(a.get("application")))

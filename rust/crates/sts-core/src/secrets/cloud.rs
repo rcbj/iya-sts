@@ -28,7 +28,7 @@ impl Secrets {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn read_aws(
         &self,
-        spec: &'static Spec,
+        spec: &Spec<'_>,
     ) -> Result<Secret, Failure> {
         let (secret_id, borrowed) = self.location_of(spec, |s| s.ref_);
         #[cfg(not(feature = "aws"))]
@@ -65,7 +65,7 @@ impl Secrets {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn read_gcp(
         &self,
-        spec: &'static Spec,
+        spec: &Spec<'_>,
     ) -> Result<Secret, Failure> {
         let (name, borrowed) = self.location_of(spec, |s| s.ref_);
         #[cfg(not(feature = "gcp"))]
@@ -121,7 +121,7 @@ impl Secrets {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn read_azure(
         &self,
-        spec: &'static Spec,
+        spec: &Spec<'_>,
     ) -> Result<Secret, Failure> {
         let (name, borrowed) = self.location_of(spec, |s| s.ref_);
         #[cfg(not(feature = "azure"))]
@@ -176,7 +176,7 @@ impl Secrets {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn aws_kms(
         &self,
-        spec: &'static Spec,
+        spec: &'static Spec<'static>,
     ) -> Result<Secret, Failure> {
         let (key_id, _) = self.location_of(spec, |s| s.ref_);
         if key_id.is_empty() {
@@ -219,7 +219,7 @@ impl Secrets {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn gcp_kms(
         &self,
-        spec: &'static Spec,
+        spec: &'static Spec<'static>,
     ) -> Result<Secret, Failure> {
         let (given, _) = self.location_of(spec, |s| s.ref_);
         let name = given.trim_end_matches('/').to_string();
@@ -277,7 +277,7 @@ impl Secrets {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn azure_keys(
         &self,
-        spec: &'static Spec,
+        spec: &'static Spec<'static>,
     ) -> Result<Secret, Failure> {
         let (name, _) = self.location_of(spec, |s| s.ref_);
         let vault = self.reach_of(spec, |s| s.vault);

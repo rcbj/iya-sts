@@ -207,8 +207,11 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetPivSettings
         | Operation::GetYubiOtpSettings
         | Operation::GetSshUserCaSettings
+        | Operation::ExportPasskeyAttestationEvidence
         | Operation::GetOpenPgpSettings
         | Operation::GetTotpSettings
+        | Operation::GetHardwareTokensSettings
+        | Operation::GetOathTokensSettings
         | Operation::GetOid4vpSettings
         | Operation::GetOid4vciSettings
         | Operation::GetOauth2Settings
@@ -446,6 +449,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::ReissuePkiUseCase
         | Operation::RecertifyPkiUseCase
         | Operation::ImportPkiCa
+        | Operation::BuildPkiRoot
         | Operation::ClearPkiChain
         | Operation::IssuePkiKeyPair
         | Operation::RevokePkiKeyPair
@@ -515,6 +519,9 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::IssueEstServerKey
         | Operation::ReissueScepRa
         | Operation::GetPki
+        | Operation::EnrolPivCertificate
+        | Operation::RecoverEscrowedPivKey
+        | Operation::GetEscrowedPivKeys
         | Operation::GetOutboundDeliveries
         | Operation::RetryOutboundDelivery
         | Operation::GetAcme
@@ -526,6 +533,18 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScim
         | Operation::GetScimMonitor
         | Operation::GetGnap
+        | Operation::GetHardwareTokens
+        | Operation::ReportHardwareTokenLost
+        | Operation::GetOathTokens
+        | Operation::GetYubiOtpTokens
+        | Operation::ImportYubiOtpCsv
+        | Operation::AssignYubiOtp
+        | Operation::RemoveYubiOtp
+        | Operation::AddYkvalClient
+        | Operation::RemoveYkvalClient
+        | Operation::ImportPskcSeedFile
+        | Operation::AssignOathToken
+        | Operation::RemoveOathToken
         | Operation::GetGnapMonitor
         | Operation::RevokeGnapGrant
         | Operation::DeleteGnapResourceSet
@@ -727,11 +746,32 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetUserVerifications
         | Operation::RecordUserVerification
         | Operation::RemoveUserVerification
+        | Operation::GetAttributeSources
+        | Operation::AddAttributeSource
+        | Operation::UpdateAttributeSource
+        | Operation::RemoveAttributeSource
+        | Operation::TestAttributeSource
+        | Operation::RefreshAttributeSource
+        | Operation::RefreshAttributeSourcePerson
+        | Operation::GetNewAttributeSourceForm
+        | Operation::GetNewDeviceForm
+        | Operation::GetPasskeyReport
+        | Operation::ExportPasskeyReport
+        | Operation::ExportPasskeyAttestationEvidence
+        | Operation::RecountPasskeyReport
+        | Operation::GetRisk
+        | Operation::GetRiskMetrics
+        | Operation::UploadRiskDataset
+        | Operation::ImportRiskDataset
+        | Operation::ActivateRiskDataset
+        | Operation::ReloadRiskDatasetVersion
+        | Operation::RollbackRiskDataset
+        | Operation::AcceptRiskProviderTerms
+        | Operation::DeleteRiskDatasetVersion
         | Operation::ApproveAuthzenAccessRequest
         | Operation::DenyAuthzenAccessRequest
         | Operation::RevokeAuthzenAccessRequest
-        | Operation::CancelAuthzenAccessRequest
-        | Operation::GetNewDeviceForm => Some(Handler::Family),
+        | Operation::CancelAuthzenAccessRequest => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus
         | Operation::PostAdminTransactionsRevoke
@@ -775,6 +815,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/gnap/:action"
+        | "/admin-api/hardware-tokens/:action"
         | "/admin-api/uma/:action"
         | "/admin-api/scep/:action"
         | "/admin-api/verifier-request/:action"
@@ -800,8 +841,11 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action"
+        | "/admin-api/risk/:action"
         | "/admin-api/conditional-access/:action"
-        | "/admin-api/devices/:action" => Some(Handler::Family),
+        | "/admin-api/attribute-sources/:action"
+        | "/admin-api/devices/:action"
+        | "/admin-api/passkey-report/:action" => Some(Handler::Family),
         _ => None,
     }
 }

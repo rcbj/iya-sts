@@ -219,6 +219,10 @@ impl ConsoleTokens {
             row["expiresAtMs"] = json!(exp * 1000.0);
             row["identifier"] = json!(text(row, "jti"));
             row["revocationReach"] = json!("protocol");
+            if let Some(members) = row.as_object_mut() {
+                let named = sts_mgmt_api::document::issued_members();
+                members.retain(|name, _| named.contains(name));
+            }
         }
         rows.extend(artifact_rows(&self.artifacts));
         for (order, row) in rows.iter_mut().enumerate() {

@@ -23,6 +23,39 @@ use sts_core::errors::ErrorCode;
 use sts_core::sentence::Sentence;
 use sts_credentials::ports::AccountSignals;
 
+pub type BoxFuture<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+/// Why a sign-in whose session was started is not to go on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceRefusal {
+    pub code: ErrorCode,
+    pub why: String,
+}
+
+/// THE DATABASES A SIGN-IN READS THE PERSON FROM (#94), as
+/// `authn.afterSignIn()` asks them: once the session exists, because
+/// somebody new has no entry until then, and before the browser is sent
+/// back, which is before anything is issued. An `Err` where one that says
+/// `refuse` could not be read; the caller ends the session. `address` is the
+/// request's, for what is audited.
+pub trait SignInSources: Send + Sync {
+    fn at_sign_in<'a>(
+        &'a self,
+        username: &'a str,
+        address: &'a str,
+    ) -> BoxFuture<'a, Result<(), SourceRefusal>>;
+
+    /// The same for a caller on a thread of the blocking pool, which waits
+    /// on it: were it to wait for another thread of the pool, a pool full of
+    /// such callers would wait for ever.
+    fn at_sign_in_here(
+        &self,
+        rt: &tokio::runtime::Handle,
+        username: &str,
+    ) -> Result<(), SourceRefusal>;
+}
+
 /// A password's screen, to be waited for: whether it is a breached one.
 pub type Screened<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>>;
@@ -79,12 +112,15 @@ pub trait SignInFacts: AccountSignals {
         -> Result<(), (String, ErrorCode)>;
     /// `gate.check({ application, kind: SESSION, subject, … })`:
     /// `{ allowed, why, message, retiring }`, `message` the catalog's key
-    /// and values where `why` is one of its sentences.
+    /// and values where `why` is one of its sentences. `risk` is what the
+    /// sign-in was assessed at, told to the policy; `None` where it was not
+    /// assessed, and the person's standing is read instead.
     fn gate_session(
         &self,
         application: &str,
         username: &str,
         authenticated: bool,
+        risk: Option<&Json>,
     ) -> Json;
     /// `mfaAllowedFor(application, username)`: the second factors an
     /// application narrows a sign-in to (#475); empty for every one.

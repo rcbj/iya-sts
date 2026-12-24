@@ -9,9 +9,8 @@
 //! on the crypto pool. The read barrier and the commit gate are the HTTP
 //! layer's, as for every route.
 //!
-//! NO RISK IS ASSESSED: this runtime has no risk engine. Where a sign-in's
-//! risk has to be decided on, no session is started, as the KDC issues no
-//! ticket there (`Policies::refused_on_risk()`).
+//! Nothing here asks the risk of the sign-in: the session's start assesses
+//! it, as it does for every door that does not.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -20,7 +19,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value as Json};
 use sts_authn::ports as authn;
-use sts_authn_api::flow::Call;
+use sts_authn_api::flow::{Call, SignIn, StartedHere};
 use sts_core::errors::codes;
 use sts_core::realm as ambient;
 use sts_core::realm_store::{RealmMap, RealmView, Reason, Retain, StoreSpec};
@@ -507,24 +506,66 @@ impl KerberosFamily {
             ),
         )
         .await??;
-        Ok(self.answered(&page, told))
+        let mut session = authn::Response::default();
+        let mut response = self.answered(&page, told, &mut session);
+        if let Some(record) = &page.record {
+            self.sources_read(&page, record, &session, &mut response)
+                .await;
+        }
+        Ok(response)
+    }
+
+    // Before the browser is sent back (#94): where a source refuses the
+    // sign-in, whoever was waiting for it is told so instead.
+    async fn sources_read(
+        &self,
+        page: &Pages<'_>,
+        record: &Json,
+        session: &authn::Response,
+        response: &mut Response,
+    ) {
+        let Some(started) = StartedHere::of(session, record) else {
+            return;
+        };
+        let signin = &self.shared.deps.signin;
+        let call = page.call();
+        let read = signin.read_sources(&started, &call.request).await;
+        let Err(refused) = read else {
+            return;
+        };
+        let target = SignIn::refused_target(
+            &page.record_text("returnTo"),
+            "access_denied",
+            &refused.why,
+        );
+        let location = signin.location_of(&call, &target);
+        let mut back =
+            sts_http::redirect_with(StatusCode::SEE_OTHER, &location);
+        for line in &session.cookies {
+            put(back.headers_mut(), "Set-Cookie", line, false);
+        }
+        *response = sts_http::mark(back, refused.code);
     }
 
     // What each verdict is answered with, its headers on every one of them.
-    fn answered(self: &Arc<Self>, page: &Pages<'_>, told: Told) -> Response {
+    fn answered(
+        self: &Arc<Self>,
+        page: &Pages<'_>,
+        told: Told,
+        session: &mut authn::Response,
+    ) -> Response {
         let Told {
             verdict,
             headers,
             names,
         } = &told;
-        let mut session = authn::Response::default();
         let status = StatusCode::from_u16(verdict.status)
             .unwrap_or(StatusCode::UNAUTHORIZED);
         for (_, line) in headers.iter().filter(|(n, _)| *n == "Set-Cookie") {
             session.append_cookie(line.clone());
         }
         let mut response = if verdict.ok() && !verdict.mutual_off {
-            self.start(page, verdict, names, &mut session)
+            self.start(page, verdict, names, session)
         } else if verdict.ok() {
             let client = verdict.client.as_deref().unwrap_or("");
             tracing::info!(
@@ -639,33 +680,15 @@ impl KerberosFamily {
         });
         let mut detail = detail.as_object().cloned().unwrap_or_default();
         let request = page.arrived.session_request();
-        let risk = self.policies.refused_on_risk(client);
-        let session = if let Some(refused) = risk {
-            p.audit.audit(&json!({
-                "action": "session.refuse", "actor": username,
-                "errorCode": refused.error_code.to_string(),
-                "protocol": VIA, "channel": "http", "target": "",
-                "summary": format!(
-                    "a session for {username} was refused on risk at the \
-                     {VIA} door"
-                ),
-                "detail": {
-                    "application": application, "method": factors.method,
-                    "why": "no risk engine is there to assess it",
-                },
-            }));
-            None
-        } else {
-            p.sessions.start_session(
-                response,
-                username,
-                &factors.amr,
-                factors.acr,
-                VIA,
-                &mut detail,
-                Some(&request),
-            )
-        };
+        let session = p.sessions.start_session(
+            response,
+            username,
+            &factors.amr,
+            factors.acr,
+            VIA,
+            &mut detail,
+            Some(&request),
+        );
         let Some(session) = session else {
             tracing::info!(
                 "krb5-spnego-authn: the issuance policy refused a session \
@@ -707,7 +730,7 @@ impl KerberosFamily {
             factors.acr
         );
         if let Some(record) = &page.record {
-            return self.complete(page, record, response, &request);
+            return self.complete(page, record, response);
         }
         let view = json!({
             "door": "spnego", "kind": "signed-in",
@@ -729,7 +752,6 @@ impl KerberosFamily {
         page: &Pages<'_>,
         record: &Json,
         response: &authn::Response,
-        request: &authn::Request,
     ) -> Response {
         let signin = &self.shared.deps.signin;
         let id = record["id"].as_str().unwrap_or("");
@@ -739,12 +761,7 @@ impl KerberosFamily {
             id,
             &page.record_text("returnTo"),
         );
-        let call = Call {
-            request: request.clone(),
-            base: page.arrived.base.clone(),
-            prefix: page.arrived.prefix.clone(),
-        };
-        let location = signin.location_of(&call, &target);
+        let location = signin.location_of(&page.call(), &target);
         sts_http::redirect_with(StatusCode::SEE_OTHER, &location)
     }
 }
@@ -782,6 +799,14 @@ impl Pages<'_> {
     fn record_text(&self, name: &str) -> String {
         let value = self.record.as_ref().and_then(|r| r[name].as_str());
         value.unwrap_or("").to_string()
+    }
+
+    fn call(&self) -> Call {
+        Call {
+            request: self.arrived.session_request(),
+            base: self.arrived.base.clone(),
+            prefix: self.arrived.prefix.clone(),
+        }
     }
 
     // `pendingView()`.

@@ -24,16 +24,7 @@ macro_rules! not_yet_ported {
         | Operation::GetListeners
         | Operation::SetListeners
         | Operation::SetListenerApplications
-        | Operation::GetRisk
-        | Operation::GetRiskMetrics
         | Operation::GetGeolocation
-        | Operation::UploadRiskDataset
-        | Operation::ImportRiskDataset
-        | Operation::ActivateRiskDataset
-        | Operation::ReloadRiskDatasetVersion
-        | Operation::RollbackRiskDataset
-        | Operation::AcceptRiskProviderTerms
-        | Operation::DeleteRiskDatasetVersion
         | Operation::GetCaches
         | Operation::GetDatabase
         | Operation::GetSecrets
@@ -62,7 +53,6 @@ macro_rules! not_yet_ported {
         | Operation::SignApplicationDomainLinkage
         | Operation::RefreshApplicationMetadata
         | Operation::LoadProtectedResourceMetadata
-        | Operation::BuildPkiRoot
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
         | Operation::GetPolicyTransfer
@@ -79,22 +69,11 @@ macro_rules! not_yet_ported {
         | Operation::UpdateClaimProvider
         | Operation::RemoveClaimProvider
         | Operation::RevokeClaimSourceLink
-        | Operation::GetAttributeSources
-        | Operation::AddAttributeSource
-        | Operation::UpdateAttributeSource
-        | Operation::RemoveAttributeSource
-        | Operation::TestAttributeSource
-        | Operation::RefreshAttributeSource
-        | Operation::RefreshAttributeSourcePerson
         | Operation::GetSecretDestinations
         | Operation::AddSecretDestination
         | Operation::UpdateSecretDestination
         | Operation::RemoveSecretDestination
         | Operation::TestSecretDestination
-        | Operation::GetPasskeyReport
-        | Operation::ExportPasskeyReport
-        | Operation::ExportPasskeyAttestationEvidence
-        | Operation::RecountPasskeyReport
         | Operation::GetPostLoginActivities
         | Operation::StartPostLoginActivity
         | Operation::PausePostLoginActivity
@@ -129,22 +108,8 @@ macro_rules! not_yet_ported {
         | Operation::ApproveHeldAct
         | Operation::RefuseHeldAct
         | Operation::WithdrawHeldAct
-        | Operation::GetHardwareTokensSettings
-        | Operation::GetOathTokensSettings
         | Operation::RekeyPkiCaIntoHsm
-        | Operation::GetNewAttributeSourceForm
         | Operation::GetNewSecretDestinationForm
-        | Operation::GetHardwareTokens
-        | Operation::ReportHardwareTokenLost
-        | Operation::GetOathTokens
-        | Operation::ImportPskcSeedFile
-        | Operation::AssignOathToken
-        | Operation::RemoveOathToken
-        | Operation::ImportYubiOtpCsv
-        | Operation::AssignYubiOtp
-        | Operation::RemoveYubiOtp
-        | Operation::AddYkvalClient
-        | Operation::RemoveYkvalClient
         | Operation::GetOpenPgpKeys
         | Operation::IssueOpenPgpChallenge
         | Operation::RegisterOpenPgpKey
@@ -153,13 +118,9 @@ macro_rules! not_yet_ported {
         | Operation::WithdrawOpenPgpKey
         | Operation::SetMailEncryption
         | Operation::SetSmimeCertificate
-        | Operation::EnrolPivCertificate
-        | Operation::RecoverEscrowedPivKey
         | Operation::RevokeUserSshCertificate
         | Operation::IssueUserSshCertificate
-        | Operation::GetYubiOtpTokens
         | Operation::GetUserSshCertificates
-        | Operation::GetEscrowedPivKeys
         | Operation::GetCspReports
         | Operation::GetRegistrationPending
         | Operation::PostRegistrationApprove

@@ -500,7 +500,8 @@ impl SamlStack {
             wsfed_role: role.unwrap_or_default(),
             elsewhere: Vec::new(),
             want_authn_requests_signed: need.required().0,
-            pki_base: base.to_string(),
+            // Nothing answers `/crypto/metadata.xml` here yet.
+            pki_base: String::new(),
             algorithm_support: support,
             organization: metadata::organization_element(
                 s.value_of("saml.organizationName").as_str(),
@@ -584,13 +585,15 @@ pub(crate) fn script(text: &'static str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
 
     use super::*;
     use serde_json::json;
 
     fn signs(settings: serde_json::Value, surface: &str) -> String {
-        let settings = Arc::new(Settings::new(settings, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            settings,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = crate::stack::Stack::build(settings).unwrap();
         let saml = &stack.saml;
         let policy = xml_policy(&saml.settings, &saml.mode);

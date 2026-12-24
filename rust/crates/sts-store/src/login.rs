@@ -126,9 +126,16 @@ pub(crate) struct Held<P> {
     pub pool: P,
 }
 
+struct Current<P> {
+    held: Arc<Held<P>>,
+    /// The store is closed: a pool that takes this one's place gives no
+    /// connection out either.
+    closed: bool,
+}
+
 /// The pool new connections come from.
 pub(crate) struct Dialled<P> {
-    now: RwLock<Arc<Held<P>>>,
+    now: RwLock<Current<P>>,
     read: OnceLock<ReadAgain>,
 }
 
@@ -136,7 +143,10 @@ impl<P> Dialled<P> {
     // Hot path (once a store): no span.
     pub(crate) fn new(with: Credentials, pool: P) -> Dialled<P> {
         Dialled {
-            now: RwLock::new(Arc::new(Held { with, pool })),
+            now: RwLock::new(Current {
+                held: Arc::new(Held { with, pool }),
+                closed: false,
+            }),
             read: OnceLock::new(),
         }
     }
@@ -146,15 +156,34 @@ impl<P> Dialled<P> {
         self.now
             .read()
             .unwrap_or_else(PoisonError::into_inner)
+            .held
             .clone()
     }
 
-    /// The one before, to be let go of.
+    /// The one before, to be let go of. After the close the next one is
+    /// `shut` before anybody sees it: it is there for its credentials.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn replace(&self, with: Credentials, pool: P) -> Arc<Held<P>> {
+    pub(crate) fn replace(
+        &self,
+        with: Credentials,
+        pool: P,
+        shut: impl FnOnce(&P),
+    ) -> Arc<Held<P>> {
         let next = Arc::new(Held { with, pool });
         let mut now = self.now.write().unwrap_or_else(PoisonError::into_inner);
-        std::mem::replace(&mut now, next)
+        if now.closed {
+            shut(&next.pool);
+        }
+        std::mem::replace(&mut now.held, next)
+    }
+
+    /// No pool gives a connection out from here on; the one that is current,
+    /// for the caller to close.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn close(&self) -> Arc<Held<P>> {
+        let mut now = self.now.write().unwrap_or_else(PoisonError::into_inner);
+        now.closed = true;
+        now.held.clone()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

@@ -63,7 +63,7 @@ async fn mariadb_waits_so_long_and_no_longer() {
     let one = driver.conn().await.unwrap();
     let two = driver.conn().await.unwrap();
     let asked = Instant::now();
-    let e = driver.conn().await.unwrap_err().to_string();
+    let e = driver.conn().await.err().unwrap().to_string();
     assert!(e.contains("persistence.poolWaitMs"), "{e}");
     assert!(asked.elapsed() < Duration::from_secs(3));
     drop((one, two));
@@ -97,7 +97,7 @@ async fn a_server_that_says_nothing_is_not_waited_for() {
     assert!(e.contains("persistence.connectTimeoutMs"), "{e}");
     let url = format!("mysql://a:b@127.0.0.1:{port}/c");
     let driver = MariadbDriver::new(&url, false, "", 2).unwrap();
-    let e = driver.pooled(how).unwrap().conn().await.unwrap_err();
+    let e = driver.pooled(how).unwrap().conn().await.err().unwrap();
     let e = e.to_string();
     assert!(e.contains("persistence.connectTimeoutMs"), "{e}");
     assert!(asked.elapsed() < Duration::from_secs(4), "{asked:?}");

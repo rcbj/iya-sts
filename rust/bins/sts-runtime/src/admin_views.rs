@@ -246,7 +246,7 @@ pub struct Views {
     /// An application's own fine-grained policy (`admin_fga.rs`).
     pub fga: super::fga::FgaSwitch,
     /// Directory > Policies (`admin_policies.rs`).
-    pub policies: super::policies::ConsolePolicies,
+    pub policies: Arc<super::policies::ConsolePolicies>,
     /// The service accounts (`admin_service_accounts.rs`).
     pub service_accounts: super::service_accounts_views::ConsoleServiceAccounts,
     /// Who holds which second factor (`admin_factors.rs`).
@@ -277,11 +277,15 @@ pub struct Views {
     /// The audit log `GET /admin-api/audit` reads (`sts-audit`).
     pub audit: Arc<sts_audit::AuditLog>,
     pub persistence: Arc<sts_store::persistence::Persistence>,
+    /// Where a person stands, for their page.
+    pub risk: Arc<crate::risk::Risk>,
     /// What was issued that is no JWT (`artifacts.rs`).
     pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     /// A person's GNAP grants, from that family.
     pub gnap: crate::family_gnap::Seam,
     pub uma: crate::family_uma::Seam,
+    /// The person's editor, as its acts read it.
+    pub people: Arc<sts_registers::people::People>,
 }
 
 /// What `auditView()` reads from outside the log, for one request: the
@@ -409,6 +413,9 @@ impl Views {
                     asked.body,
                     &by.unwrap_or_default(),
                 ));
+            }
+            "exportPasskeyAttestationEvidence" => {
+                return Some(self.factors.passkey_evidence(asked))
             }
             "grantAdminRole" | "revokeAdminRole" => {
                 return Some(self.rbac_action(asked))
@@ -1980,6 +1987,7 @@ impl Views {
             "ldap": self.ldap_object(&wanted),
             "factors": self.factors.of(&wanted),
             "serviceAccount": self.service_accounts.one(&wanted),
+            "risk": self.standing_of(&subject),
             "federationLinks": links,
             "federationLinksPaging": paging,
             // `userPageData()`, in part.
@@ -1993,10 +2001,22 @@ impl Views {
             out["gnapGrantsCells"] = gnap["cells"].clone();
         }
         out["uma"] = json!(self.uma.person_view(&key));
+        out["attributeEditor"] = json!(self.people.editor_for(&key));
         let sessions = self.session_rows_for(&key)?;
         let tokens = self.tokens_held_by(&key);
         person_sessions::put_activity(&mut out, asked.query, &sessions, tokens);
         Ok(out)
+    }
+
+    /// `riskFor(query)`: null for a person never assessed, and where the
+    /// store could not say.
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn standing_of(&self, subject: &str) -> Json {
+        let read = self.risk.settle(self.risk.engine.standing_for(subject));
+        read.unwrap_or_else(|why| {
+            tracing::debug!("risk: a standing not read: {why}");
+            Json::Null
+        })
     }
 
     /// `sessionRowsFor(key)`: the live sign-on sessions of one person,

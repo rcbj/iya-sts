@@ -340,9 +340,8 @@ impl Account {
             "generate-codes" => self.generate_codes(asked),
             "confirm-codes" => self.keep_codes(asked),
             "discard-codes" => self.discard_codes(asked),
-            "yubiotp-claim" | "email-factor-on" | "email-factor-off" => {
-                return None
-            }
+            "yubiotp-claim" => return self.claim_yubikey(asked),
+            "email-factor-on" | "email-factor-off" => return None,
             _ => self.mfa_refused(
                 asked,
                 400,
@@ -465,6 +464,56 @@ impl Account {
             && kind.factor != "yubiotp";
         let end = if bare { "SetUpNoCodes" } else { "SetUp" };
         self.done(who, &format!("portal.done.{}{end}", kind.factor))
+    }
+
+    /// A YubiKey an administrator imported, taken by its serial and an OTP
+    /// it types now.
+    fn claim_yubikey(&self, asked: &Asked<'_>) -> Option<Out> {
+        let family = self.shared.hardware_tokens.get()?.upgrade()?;
+        let who = asked.who();
+        let allowed = self.attempt("mfa-code", asked);
+        if !allowed.ok() {
+            let or = (codes::STS_PORTAL_0018, "");
+            return Some(self.mfa_refused(asked, 429, &allowed, or));
+        }
+        let (serial, otp) = (asked.said("serial"), asked.said("code"));
+        let done = family.yubi.claim(who, &serial, &otp);
+        if let Err(no) = Handle::current().block_on(done) {
+            self.record(
+                asked,
+                json!({
+                    "action": "portal.yubiotp.claim-refused",
+                    "outcome": "failure", "errorCode": no.code.as_str(),
+                    "summary": "a YubiKey OTP was not claimed",
+                }),
+            );
+            let none = Verdict::of(json!({ "ok": false }));
+            let or = (no.code, no.why.as_str());
+            return Some(self.mfa_refused(asked, 400, &none, or));
+        }
+        let by = sts_credentials::oath_tokens::Actor {
+            name: who.to_string(),
+            via: "claim".into(),
+        };
+        family.yubi.register_with(&family.tokens, &serial, who, &by);
+        self.succeeded("mfa-code", asked);
+        self.record(
+            asked,
+            json!({
+                "action": "portal.yubiotp.claimed",
+                "summary": format!("{who} claimed a YubiKey OTP"),
+            }),
+        );
+        self.changed(
+            who,
+            json!({
+                "credentialType": YUBI.credential, "changeType": "create",
+                "reasonAdmin": format!("{who} claimed a YubiKey OTP."),
+                "reasonUser": "You claimed a YubiKey OTP.",
+            }),
+        );
+        let message = self.said(who, "portal.done.yubiotpClaimed");
+        Some(Out::ok(json!({ "ok": true, "message": message })))
     }
 
     fn resynchronised(&self, asked: &Asked<'_>) -> Out {

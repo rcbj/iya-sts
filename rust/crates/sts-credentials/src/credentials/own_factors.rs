@@ -5,8 +5,6 @@
 //! administrator: the authenticator app removed, a passkey removed or
 //! renamed, and a passkey in the words a page shows (`credentials.ts`).
 //!
-//! The hardware token inventory is not told of a passkey removed
-//! (`hardware_tokens.forgetCredential()`): no crate has it yet.
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
@@ -261,6 +259,10 @@ impl Credentials {
             return refusal;
         }
         tracing::info!("credentials: a passkey was removed for {name}.");
+        // One reported lost stays on its token's record, as retired.
+        if let Some(register) = self.register().filter(|_| !lost) {
+            register.forget(&name, "fido", credential_id);
+        }
         Verdict::of(json!({ "ok": true, "remaining": kept.len() }))
     }
 

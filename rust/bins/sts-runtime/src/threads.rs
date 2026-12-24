@@ -34,8 +34,9 @@ const PROBE_MS: f64 = 1000.0;
 /// a diagnosis of a process in trouble, not something to tune.
 const LATE_WARN_MS: f64 = 5000.0;
 
-/// How long a stop waits for the requests it finds in flight.
-const DRAIN: Duration = Duration::from_secs(5);
+/// How long a stop waits for the requests it finds in flight, and for the
+/// runs of the scheduler.
+pub(crate) const DRAIN: Duration = Duration::from_secs(5);
 
 /// The pools, and what measures them.
 #[derive(Clone)]

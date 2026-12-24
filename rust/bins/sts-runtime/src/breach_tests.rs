@@ -22,7 +22,7 @@ use sts_tls::policy::{policy_for, ListenerKind};
 use tokio::sync::Semaphore;
 use tower::ServiceExt;
 
-use crate::admin_api::first_start::tests::{product, started, Scratch};
+use crate::admin_api::first_start::tests::{product, started_in, Scratch};
 use crate::listener::{build_context, TlsListener};
 use crate::stack::Stack;
 
@@ -139,7 +139,10 @@ pub(crate) async fn world_with(name: &str, more: Json) -> World {
     operator["security"] = json!({ "outboundAllowedHosts": "127.0.0.1",
                                    "fileRoots": place.0 });
     operator["adminApi"] = json!({ "clientSecret": SECRET });
-    let stack = started(operator).await;
+    // The one peer it asks is the test's own (`risk.breachApiUrl`).
+    let mut env = crate::test_environment::dials_nobody();
+    env.remove("STS_RISK_BREACH_CHECK");
+    let stack = started_in(operator, env).await;
     let router = stack.router();
     let basic = base64::engine::general_purpose::STANDARD
         .encode(format!("sts-api-client:{SECRET}"));

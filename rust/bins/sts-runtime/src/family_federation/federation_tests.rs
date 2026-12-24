@@ -34,6 +34,7 @@ mod people_tests;
 mod profile_tests;
 mod saml_tests;
 mod slo_tests;
+mod step_up_tests;
 mod told_tests;
 mod two_tests;
 
@@ -268,7 +269,10 @@ impl Run {
                 operator[group][name] = value.clone();
             }
         }
-        let settings = Arc::new(Settings::new(operator, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            operator,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         for id in [THEIRS, "acme"] {
@@ -303,15 +307,19 @@ impl Run {
 
     // The sessions there are once what a write is followed by has been done.
     async fn sessions_come_to(&self, wanted: usize) {
-        let store = self.stack.signin.sessions.store().in_realm("default");
-        let live = || store.pick(|_, row| !row["user"].is_null()).len();
         for _ in 0..200 {
-            if live() == wanted {
+            if self.live() == wanted {
                 return;
             }
             a_moment().await;
         }
-        assert_eq!(live(), wanted);
+        assert_eq!(self.live(), wanted);
+    }
+
+    /// How many sessions somebody is signed in to.
+    fn live(&self) -> usize {
+        let store = self.stack.signin.sessions.store().in_realm("default");
+        store.pick(|_, row| row["authenticated"] == true).len()
     }
 
     async fn stop(self) {

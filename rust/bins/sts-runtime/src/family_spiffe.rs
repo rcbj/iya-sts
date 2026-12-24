@@ -304,6 +304,7 @@ impl Spiffe {
             gate: services.gate.clone(),
             units: services.units.clone(),
             load: services.load.clone(),
+            scheduler: services.scheduler.clone(),
             challenges: services.challenges.clone(),
         };
         let made = Arc::new(made);

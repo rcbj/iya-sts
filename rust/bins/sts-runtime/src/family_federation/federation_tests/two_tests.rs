@@ -27,11 +27,6 @@ impl Run {
         two.peer.clone_from(&self.peer);
         two
     }
-
-    fn live(&self) -> usize {
-        let store = self.stack.signin.sessions.store().in_realm("default");
-        store.pick(|_, row| !row["user"].is_null()).len()
-    }
 }
 
 async fn once_at_two_nodes(url: &str, units: bool) {

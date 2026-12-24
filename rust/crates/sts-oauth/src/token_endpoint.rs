@@ -34,7 +34,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_cluster::scheduler::release_unless_committed;
-use sts_core::errors::codes;
+use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 use sts_crypto::signer::{
@@ -91,20 +91,36 @@ pub struct TokenAsk {
     pub address: String,
 }
 
-/// An access token's status-list entry (draft-ietf-oauth-status-list,
-/// `access_token_status.ts`'s allocation).
-pub trait StatusList: Send + Sync {
-    /// `{ idx, uri }` for a token about to be minted.
-    fn allocate(
-        &self,
-        jti: &str,
-        base: &str,
-        expires_at_ms: i64,
-    ) -> (u64, String);
+/// An access token about to be minted, for its place in the status list.
+pub struct StatusEntry<'a> {
+    pub jti: &'a str,
+    /// `oauth` or `gnap`.
+    pub kind: &'static str,
+    /// Any base URL of the ambient realm.
+    pub base: &'a str,
+    pub expires_at_ms: i64,
 }
 
-/// One process's allocation: indexes counted up from a random start, the
-/// list at `<base>/status-lists/access-tokens`.
+/// Why a token has no place in the list, and so is not minted.
+#[derive(Debug, Clone)]
+pub struct StatusRefused {
+    pub code: ErrorCode,
+    pub why: String,
+}
+
+/// The realm's access-token status list (draft-ietf-oauth-status-list,
+/// `access_token_status.ts`).
+pub trait StatusList: Send + Sync {
+    /// The `idx` and the `uri` the token carries. No two live tokens of a
+    /// realm have one index, whichever nodes minted them.
+    fn allocate<'a>(
+        &'a self,
+        wanted: StatusEntry<'a>,
+    ) -> Awaited<'a, Result<(u64, String), StatusRefused>>;
+}
+
+/// The indexes of one process that publishes no list: counted up from a
+/// random start. For a test of what a token says.
 pub struct LocalStatusList(std::sync::atomic::AtomicU64);
 
 impl Default for LocalStatusList {
@@ -117,14 +133,13 @@ impl Default for LocalStatusList {
 }
 
 impl StatusList for LocalStatusList {
-    fn allocate(
-        &self,
-        _jti: &str,
-        base: &str,
-        _expires_at_ms: i64,
-    ) -> (u64, String) {
+    fn allocate<'a>(
+        &'a self,
+        wanted: StatusEntry<'a>,
+    ) -> Awaited<'a, Result<(u64, String), StatusRefused>> {
         let idx = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        (idx, format!("{}/status-lists/access-tokens", base))
+        let uri = format!("{}/status-lists/access-tokens", wanted.base);
+        Box::pin(std::future::ready(Ok((idx, uri))))
     }
 }
 
@@ -140,6 +155,13 @@ pub trait Signer: Send + Sync {
         typ: &'a str,
         alg: &'a str,
     ) -> Awaited<'a, Result<String, String>>;
+    /// Octets that are no JWS, signed with the realm's key for `alg`: the
+    /// key's published `kid`, and the signature.
+    fn sign_octets<'a>(
+        &'a self,
+        alg: &'a str,
+        octets: &'a (dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync),
+    ) -> Awaited<'a, Result<(String, Vec<u8>), String>>;
     /// The realm's refresh-token encryption keys
     /// (`refreshTokenEncKeys` of the key set).
     fn refresh_keys(&self) -> Json {
@@ -380,6 +402,9 @@ pub trait GrantSessions: Send + Sync {
     /// '' while the session is live, else why it is not (`ended` when it
     /// is gone).
     fn ended(&self, sid: &str) -> String;
+    /// What is issued on the session is kept only where it is still there
+    /// when the request ends.
+    fn act_while_live(&self, sid: &str);
 }
 
 impl GrantSessions for sts_authn::Sessions {
@@ -388,6 +413,10 @@ impl GrantSessions for sts_authn::Sessions {
             None => "ended".to_string(),
             Some(held) => self.session_ended(Some(&held), 0.0),
         }
+    }
+
+    fn act_while_live(&self, sid: &str) {
+        sts_authn::Sessions::act_while_live(self, sid);
     }
 }
 
@@ -1508,6 +1537,7 @@ impl TokenEndpoint {
                 amr: f.amr.clone(),
                 acr: f.acr.clone(),
                 claims: f.claims.clone(),
+                claims_locales: f.claims_locales.clone(),
                 caps: f.caps.clone(),
                 with_refresh: false,
                 ..Mint::default()
@@ -1579,6 +1609,7 @@ impl TokenEndpoint {
                     "session_id": f.session_id, "grant": f.grant,
                     "set_id": set_id, "access_token": out.access_token,
                     "code": f.code, "scope": f.scope,
+                    "claims_locales": f.claims_locales,
                     "session_authenticated": f.session_authenticated,
                     "device_id": self.device_claim(&Mint {
                         client_id: f.client_id.clone(),
@@ -2256,6 +2287,17 @@ impl TokenEndpoint {
         let Some(record) = record else {
             return self.replay_or_refuse(&key).await;
         };
+        // THE SIGN-OUT ENDED IT, whichever door that came through and
+        // whether or not it saw this code: what the code buys belongs to
+        // the session, and would outlive it.
+        let session = s(record.get("session_id"));
+        if !session.is_empty() {
+            if self.sessions.ended(&session) == "ended" {
+                self.grants.codes.delete(&key);
+                return self.replay_or_refuse(&key).await;
+            }
+            self.sessions.act_while_live(&session);
+        }
         if js::to_number(&record["expires"]) < self.clock.now_ms() as f64 {
             self.grants.codes.delete(&key);
             return self.refusal(
@@ -2353,6 +2395,15 @@ impl TokenEndpoint {
                 return self.refusal(codes::STS_OAUTH_0205, 400, "invalid_grant", &format!(
                     "This authorization code is bound to DPoP key {}, but the proof was signed by {}.", bound, issuing.dpop_jkt));
             }
+        }
+        // OpenID Connect Key Binding section 2: `c_s256` over this code.
+        if let Some((code, why)) = device::bound_key_proof_refusal(
+            self.key_binding_on(),
+            &s(record.get("scope")),
+            &code,
+            (!issuing.dpop_jkt.is_empty()).then_some(&issuing.dpop_claims),
+        ) {
+            return self.refusal(code, 400, "invalid_dpop_proof", &why);
         }
         let granted: Vec<String> = values_of(record.get("resources"));
         let requested = &issuing.resources;
@@ -2790,6 +2841,7 @@ impl TokenEndpoint {
                     "This refresh token was granted without offline_access, so it lasts only as long as the sign-on session it came from, and that session has {}. Ask for offline_access with prompt=consent for access while the person is not signed in (OIDC Core section 11).",
                     ended));
             }
+            self.sessions.act_while_live(&grant_session);
         }
         let bound_to = s(claims.get("cnf").and_then(|c| c.get("jkt")));
         if !bound_to.is_empty() {
@@ -3476,6 +3528,12 @@ impl TokenEndpoint {
                     "refresh_token": body.get("refresh_token"),
                     "device_secret": secret,
                     "device_id": self.device_claim(opts),
+                    "claims_locales": opts.claims_locales,
+                    "bound_jwk": if self.binds_a_key(&scope) {
+                        issuing.dpop_jwk.clone()
+                    } else {
+                        Json::Null
+                    },
                 });
                 let held = ids.id_token(base, &issuing_facts, &opts.caps);
                 if let Some(id) = held.await {
@@ -3484,6 +3542,12 @@ impl TokenEndpoint {
             }
         }
         Ok(Json::Object(body))
+    }
+
+    /// Whether an ID Token of this scope names the key the request proved.
+    fn binds_a_key(&self, scope: &str) -> bool {
+        self.key_binding_on()
+            && scope.split_whitespace().any(|one| one == "bound_key")
     }
 
     /// The claims the `id_token` member of the claims request names, for
@@ -3607,8 +3671,15 @@ impl TokenEndpoint {
         if !grant_type.is_empty() {
             p.insert("grant_type".into(), json!(grant_type));
         }
-        if !opts.kb_jkt.is_empty() {
-            p.insert("kb_jkt".into(), json!(opts.kb_jkt));
+        // The key a bound ID Token names, apart from `cnf`: a confidential
+        // client's refresh token is not bound to one (RFC 9449 section 5),
+        // and its ID Token must stay with ONE key.
+        let bound = match opts.kb_jkt.as_str() {
+            "" if self.binds_a_key(&opts.scope) => &issuing.dpop_jkt,
+            held => held,
+        };
+        if !bound.is_empty() {
+            p.insert("kb_jkt".into(), json!(bound));
         }
         p.insert(crate::grants::FAMILY_CLAIM.into(), json!(family));
         let signed = self
@@ -3780,7 +3851,15 @@ impl TokenEndpoint {
         let ttl = opts.most_s.map_or(ttl, |most| ttl.min(most as i64));
         let ttl = crate::issuance::capped(ttl, &opts.caps);
         let scope = crate::issuance::constrained(scope, &opts.caps);
-        let (idx, uri) = self.status.allocate(&jti, base, (iat + ttl) * 1000);
+        let entry = StatusEntry {
+            jti: &jti,
+            kind: "oauth",
+            base,
+            expires_at_ms: (iat + ttl) * 1000,
+        };
+        let (idx, uri) = self.status.allocate(entry).await.map_err(|no| {
+            self.refusal(no.code, 500, "server_error", &no.why)
+        })?;
         let aud = match audiences.len() {
             0 => json!(
                 crate::jwt_access_token::JwtAccessTokens::default_audience_for(
@@ -3964,7 +4043,6 @@ struct Issuing<'a> {
     dpop_jkt: String,
     /// `presentedThumbprint()`: the connection's client certificate, or `""`.
     x5t: String,
-    #[allow(dead_code)]
     dpop_jwk: Json,
     /// The verified DPoP proof's claims (`c_s256`, Key Binding).
     dpop_claims: Json,
@@ -3999,6 +4077,8 @@ pub struct FrontChannel {
     pub scope_claims: bool,
     /// The parsed claims request (OIDC Core section 5.5), or null.
     pub claims: Json,
+    /// The languages asked for, or null (OIDC Core section 5.2).
+    pub claims_locales: Json,
     /// What conditional access holds the tokens to.
     pub caps: crate::issuance::Caps,
 }
@@ -4215,6 +4295,24 @@ impl Signer for KeySetSigner {
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(format!("{}.{}", input, sts_crypto::b64::encode(&signature)))
+        })
+    }
+
+    fn sign_octets<'a>(
+        &'a self,
+        alg: &'a str,
+        octets: &'a (dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync),
+    ) -> Awaited<'a, Result<(String, Vec<u8>), String>> {
+        Box::pin(async move {
+            let (key, kid) = self.set.signer_for(alg, "")?;
+            let octets = octets(&kid)?;
+            let scheme =
+                SignatureScheme::jose(alg).map_err(|e| e.to_string())?;
+            let signature = SoftwareKey::new(key, self.threads.clone())
+                .sign(scheme, &octets)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok((kid.to_string(), signature))
         })
     }
 

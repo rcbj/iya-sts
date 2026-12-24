@@ -22,6 +22,7 @@
 //! install sealed is read and issued under, and a row written here is
 //! Node's shape member for member (`tests/pki_authority_vectors.rs`).
 
+pub mod ca_renewal;
 pub mod catalog;
 pub mod config;
 pub mod crl;

@@ -226,6 +226,18 @@ impl Database {
         }
     }
 
+    /// One table of it is gone from here on: a store that cannot answer.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) async fn lose(&self, table: &str) {
+        let gone = format!("DROP TABLE {table}");
+        if let Engine::Mariadb = self.engine {
+            let mut own = connect_mariadb(&self.url).await;
+            own.query_drop(gone).await.unwrap();
+        } else {
+            connect(&self.url).await.batch_execute(&gone).await.unwrap();
+        }
+    }
+
     /// Its tables, and one of this test's that is told of every write of an
     /// entry, whatever the write changed.
     async fn fill_mariadb(from: &str, name: &str, url: &str) {
@@ -309,14 +321,10 @@ impl Kept {
 fn operator(kept: &Kept, scratch: &Scratch, kind: (&str, bool)) -> Json {
     let mut out = product(&scratch.0);
     out["mode"] = json!(kind.0);
-    // What a start writes is compared, and the lists come some time after it.
-    out["pki"]["publishCrlToDirectory"] = json!(false);
     // The Entity Collection crawl writes what it found, when it is due.
     out["oidfed"] = json!({ "collectionCrawlS": 0 });
-    // A run that makes a key as a start ends may be stored after it, over
-    // the files the next start has written by then.
-    let keys = sts_oidfed::federation_keys::ROTATE_JOB;
-    out["scheduler"] = json!({ "disabledJobs": [keys] });
+    // What a start writes is compared, and the lists come some time after it.
+    out["pki"]["publishCrlToDirectory"] = json!(false);
     if kind.1 {
         out["persistence"]["atomicUnits"] = json!(true);
     }
@@ -624,6 +632,34 @@ fn name_of(test: &str) -> String {
     format!("{path}::{test}")
 }
 
+/// Kerberos keys are made once the start is over, so one process may have read
+/// the realm before they were there and the other after. What only one of them
+/// saw is left out; keys that both saw have to be the same.
+fn only_what_both_made(seen: &mut [Entries]) {
+    let [one, two] = seen else {
+        panic!("two processes");
+    };
+    let random = |dn: &String| {
+        dn.starts_with("cn=krbtgt/") || dn.starts_with("cn=http/")
+    };
+    let names: Vec<String> = one.keys().chain(two.keys()).cloned().collect();
+    for dn in names {
+        let (Some(a), Some(b)) = (one.get_mut(&dn), two.get_mut(&dn)) else {
+            if random(&dn) {
+                one.remove(&dn);
+                two.remove(&dn);
+            }
+            continue;
+        };
+        if a.contains_key("stskrb5keys") != b.contains_key("stskrb5keys") {
+            for made in ["stskrb5keys", "stskrb5keyinfo", "modifytimestamp"] {
+                a.remove(made);
+                b.remove(made);
+            }
+        }
+    }
+}
+
 /// TWO PROCESSES ON ONE EMPTY STORE AT ONCE. Whichever builds the realm, what
 /// each holds the moment it has started is the same realm: one secret for
 /// each client, one administrator, one password.
@@ -662,6 +698,7 @@ async fn two_processes(engine: Engine, test: &str) {
             seen.push(of.unwrap());
         }
         assert!(seen[0].len() > 40, "{what}");
+        only_what_both_made(&mut seen);
         let apart = differences(&seen[0], &seen[1]);
         assert_eq!(apart, Vec::<String>::new(), "{what}");
         let files = ["one", "two"].map(|name| {

@@ -34,7 +34,7 @@
 use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
 use std::future::Future;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use indexmap::{IndexMap, IndexSet};
 use serde_json::{json, Map, Value as Json};
@@ -347,6 +347,8 @@ pub struct Persistence {
     /// The secrets every node agrees on (`cluster/cluster_secrets.ts`),
     /// shared through this store once [`Persistence::share_secrets`] ran.
     cluster_secrets: Arc<crate::cluster_secrets::ClusterSecrets>,
+    /// Who is told of a risk row another node wrote.
+    risk_changes: OnceLock<Arc<dyn crate::risk::RiskChanges>>,
     me: Weak<Persistence>,
 }
 
@@ -463,6 +465,7 @@ impl Persistence {
             key_sets: Mutex::new(Some(crate::key_sets::KeySets::ephemeral())),
             handles: Mutex::new(None),
             minted: Mutex::new(None),
+            risk_changes: OnceLock::new(),
             hooks: Mutex::new(StoreHooks::default()),
             cluster_secrets: Arc::new(
                 crate::cluster_secrets::ClusterSecrets::default(),
@@ -1656,6 +1659,16 @@ impl Persistence {
             })
     }
 
+    /// Who hears of a dataset activated, and of a person's standing moved,
+    /// on another node. `false`: somebody hears already.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn hear_risk_changes(
+        &self,
+        by: Arc<dyn crate::risk::RiskChanges>,
+    ) -> bool {
+        self.risk_changes.set(by).is_ok()
+    }
+
     /// Installs the composition root's steps; before [`Persistence::start`].
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_hooks(&self, hooks: StoreHooks) {
@@ -2666,6 +2679,18 @@ impl crate::replication::Applier for Persistence {
                         .map_err(crate::driver::StoreError::new),
                     None => Ok(()),
                 },
+                crate::risk::DATASET_CHANGE => {
+                    if let Some(by) = self.risk_changes.get() {
+                        by.dataset_moved(&row.realm, &row.key);
+                    }
+                    Ok(())
+                }
+                crate::risk::STANDING_CHANGE => {
+                    if let Some(by) = self.risk_changes.get() {
+                        by.standing_moved(&row.realm, &row.key);
+                    }
+                    Ok(())
+                }
                 // Minted rows and the rest arrive with their stores.
                 _ => Ok(()),
             }
