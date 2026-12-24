@@ -210,6 +210,20 @@ function childMain() {
         await another();
       }
     };
+    // A session that opened is scored after its request. What `stir()` opened
+    // is no read of the door that is measured next.
+    const scoring = new Set();
+    const events = require(ROOT_DIR + '/risk/agent_events').deps;
+    const independent = events.independent;
+    events.independent = function (run) {
+      const out = Promise.resolve(independent(run));
+      scoring.add(out);
+      return out;
+    };
+    const quiet = async function () {
+      await Promise.allSettled(Array.from(scoring));
+      scoring.clear();
+    };
     // The writes a realm sees all day, none of them this agent's.
     let stirred = 0;
     const stir = async function () {
@@ -232,6 +246,7 @@ function childMain() {
         if (stirring) {
           await stir();
         }
+        await quiet();
         out[name] = await whole.measure(doors[name]);
       }
       return out;

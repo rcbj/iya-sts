@@ -410,7 +410,8 @@ function partnerAt(tx) {
         { format: "jwk" }), { kid: "tx-1", alg: "ES256", use: "sig" })] },
       "/token": { access_token: "tx-token", token_type: "Bearer",
                   expires_in: 300 },
-      "/stream": { stream_id: "s-1", aud: "realm-receiver", delivery: {
+      "/stream": { stream_id: "s-1", iss: tx.iss, aud: "realm-receiver",
+        delivery: {
         method: POLL, endpoint_url: tx.root + "/poll" } }
     };
     const body = path.indexOf("/.well-known/ssf-configuration") === 0
