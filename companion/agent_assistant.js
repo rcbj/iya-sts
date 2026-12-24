@@ -197,7 +197,8 @@ class AgentAssistant {
         grant_type: JWT_BEARER,
         assertion: this.lab.issuers.sign(run.asked.assertion) }));
     }
-    return this.lab.service.exchange(client, subject, access);
+    return this.lab.service.exchange(client, subject, Object.assign({},
+      access, { workload: run.asked.workload }));
   }
 
   /**

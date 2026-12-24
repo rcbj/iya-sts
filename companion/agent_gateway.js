@@ -266,15 +266,20 @@ class AgentGateway {
    * and the provider is called with the gateway's own key. Nothing the
    * caller authenticated with goes further.
    *
+   * Where the lab names a tool for it, the gateway first reads what the
+   * PERSON who asks may read (`retrieve()`), and adds that to the question.
+   * With nothing read it asks the provider nothing.
+   *
    * @param {object} headers - the request's headers
    * @param {object} body - the chat completion that is asked for
    * @returns {Promise<object>} `{ status, body, headers }`
    */
   async complete(headers, body) {
     log.debug("Entering AgentGateway.complete().");
-    const read = await this.lab.service.agentBearer(headers.authorization,
-      this.lab.config.gateway.audience);
     const model = this.lab.config.model;
+    const retrieves = !!model && !!model.retrieval;
+    const read = await this.lab.service[retrieves ? "bearer" : "agentBearer"](
+      headers.authorization, this.lab.config.gateway.audience);
     this.lab.note(Object.assign({ kind: "completion", ok: !read.why,
       why: read.why || "", bearer: headers.authorization }, read.caller));
     if (read.why || !model) {
@@ -283,11 +288,52 @@ class AgentGateway {
         "WWW-Authenticate": "Bearer error=\"invalid_token\"" },
       body: { error: { message: "The token is not for this gateway." } } };
     }
+    const found = retrieves ? await this.retrieve(read, model.retrieval)
+      : { messages: [] };
+    if (found.reason) {
+      log.debug("Leaving AgentGateway.complete(). " + found.reason);
+      return { status: HttpStatus.FORBIDDEN, headers: {}, body: { error: {
+        message: "Nothing could be read for you.", code: found.reason } } };
+    }
     const r = await this.lab.post("/model/v1/chat/completions",
       { Authorization: "Bearer " + model.key },
-      Object.assign({}, body, { stream: false }));
+      Object.assign({}, body, { stream: false,
+        messages: found.messages.concat(body.messages || []) }));
     log.debug("Leaving AgentGateway.complete(). " + r.status);
     return { status: r.status, headers: {}, body: r.json };
+  }
+
+  /**
+   * Reads what the person behind a token may read. The gateway exchanges the
+   * token for one of its own at the service, and only then can say who acts
+   * on which delegation, so that is when it asks the realm.
+   *
+   * @param {object} read - the person's token, as `bearer()` read it
+   * @param {string} name - the tool
+   * @returns {Promise<object>} `{ messages }`, or `{ reason }`
+   */
+  async retrieve(read, name) {
+    log.debug("Entering AgentGateway.retrieve(). " + name);
+    const tool = this.lab.tool(name);
+    const got = await this.lab.service.exchange(this.lab.config.gateway.client,
+      read.token, { audience: tool.audience, scope: tool.scope });
+    this.lab.note({ kind: "exchange", tool: name, ok: !got.error,
+                    why: got.error || "", audience: tool.audience });
+    const own = got.error ? { why: got.error }
+      : await this.lab.service.agentBearer("Bearer " + got.token,
+                                           tool.audience);
+    if (own.why) {
+      log.debug("Leaving AgentGateway.retrieve(). " + own.why);
+      return { reason: "not-exchanged" };
+    }
+    const decided = await this.decide(own, tool, tool.operation);
+    const out = decided.permit ? await this.forward(name,
+      "Bearer " + own.token, {}, {}, decided.requestId)
+      : { reason: "not-permitted" };
+    log.debug("Leaving AgentGateway.retrieve(). " + (out.reason || "Read."));
+    return out.reason ? { reason: out.reason }
+      : { messages: [{ role: "system",
+                       content: JSON.stringify(out.result.records) }] };
   }
 
   /**
