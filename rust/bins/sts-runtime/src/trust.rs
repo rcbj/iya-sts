@@ -964,6 +964,7 @@ impl Trust {
         from.settings
             .add_write_rule(Arc::new(InternalHostsWriteRule));
         from.settings.add_write_rule(Arc::new(HostListRule));
+        sts_trust::write_rules::KeySettingRules::install(&from.settings);
         from.settings.add_write_rule(Arc::new(ProfilesRule {
             settings: from.settings.clone(),
             builds: Arc::new(LibraryBuilds),

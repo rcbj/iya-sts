@@ -14,10 +14,8 @@
 //! NOT HERE: the person's answer, on `/portal/device` — the portal's
 //! static surface and its `/account-api` operations (`portal_device.ts`),
 //! which are the API slice's crate; they answer through
-//! [`crate::device_authorization::DeviceCodes::answer`]. A named
-//! authorization server's advertised authentication methods are not
-//! asked (the default advertises every method), and the verification URI
-//! is on this base (custom listeners, `rebaseTo()`, are not ported).
+//! [`crate::device_authorization::DeviceCodes::answer`]. The
+//! verification URI is on this base (custom listeners, `rebaseTo()`, are not ported).
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;

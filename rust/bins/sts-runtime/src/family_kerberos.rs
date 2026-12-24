@@ -863,13 +863,16 @@ fn seed_service(view: &View, identifier: &str, fields: &[(&str, Json)]) {
 }
 
 // What the other nodes stored has been read; an `Err` where it has not, and
-// nothing may be decided from this process's copy. At once where the store
-// is this process's alone.
+// nothing may be decided from this process's copy.
 async fn caught_up(
     persistence: &sts_store::persistence::Persistence,
 ) -> Result<(), String> {
-    let read = persistence.caught_up(sts_core::unit::time()).await;
-    read.map_err(|behind| behind.to_string())
+    persistence
+        .caught_up(sts_core::unit::time())
+        .await
+        .map_err(|behind| {
+            format!("what other nodes stored has not been read: {behind:?}")
+        })
 }
 
 /// No trust at all, for an answer that reads none.

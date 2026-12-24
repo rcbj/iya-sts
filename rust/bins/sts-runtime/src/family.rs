@@ -97,16 +97,6 @@ pub trait Family: std::any::Any + Send + Sync {
         None
     }
 
-    /// A member of an application's page that only this family can fill.
-    /// Asked in the application's realm; it reads and writes nothing.
-    fn application_page(
-        &self,
-        row: &serde_json::Value,
-    ) -> Option<(&'static str, serde_json::Value)> {
-        let _ = row;
-        None
-    }
-
     /// A read of `/admin-api` that waits for the store, by its
     /// operationId, at the request's base URL. It is asked in the request's
     /// realm, and holds no lock.
@@ -116,6 +106,16 @@ pub trait Family: std::any::Any + Send + Sync {
         base: &'a str,
     ) -> Option<Retiring<'a>> {
         let _ = (operation, base);
+        None
+    }
+
+    /// A member of an application's page that only this family can fill.
+    /// Asked in the application's realm; it reads and writes nothing.
+    fn application_page(
+        &self,
+        row: &serde_json::Value,
+    ) -> Option<(&'static str, serde_json::Value)> {
+        let _ = row;
         None
     }
 }
@@ -171,6 +171,8 @@ pub struct FamilyDeps {
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
+    /// What runs a job by hand.
+    pub scheduler: Arc<sts_cluster::scheduler::Scheduler>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
     /// The realms' signing keys, with their certificates.
     pub certifier: Arc<crate::key_certification::Certifier>,
@@ -211,8 +213,6 @@ pub struct FamilyDeps {
     pub caches: Arc<sts_cache::CacheRegistry>,
     /// What the realm's credentials assert (`/admin/vc`).
     pub selected: crate::family_oid4vc::SelectedClaims,
-    /// The one scheduler, for a run somebody asks for.
-    pub scheduler: Arc<sts_cluster::scheduler::Scheduler>,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
     /// The transaction registry, asked before a marked operation.
@@ -436,6 +436,11 @@ pub struct Shared {
     /// Whether an application may have something for a person.
     pub issuance: crate::family_issuance::Issuance,
     pub names: Names,
+    /// What this realm says of itself as an OpenID4VP Verifier, which its
+    /// Entity Configuration carries: made by one family, asked by another.
+    pub verifier: OnceLock<VerifierMetadata>,
+    /// How a relationship under a Trust Anchor finds its OP.
+    pub(crate) anchored: OnceLock<Arc<dyn Anchored>>,
     /// Filled by OpenID4VC, for the portal's own wallet page.
     pub(crate) wallet: OnceLock<Arc<crate::family_oid4vc::wallet::Wallet>>,
     /// The accounts a partner's Shared Signals said are not to be let in
@@ -452,6 +457,27 @@ pub struct Shared {
     pub(crate) federation: OnceLock<Weak<crate::family_federation::Federation>>,
     /// The KDC, for the portal's own page. Unset until it is declared.
     pub(crate) kerberos: OnceLock<Weak<crate::family_kerberos::KerberosFamily>>,
+}
+
+/// `federationVerifierMetadata()` of the ambient realm at a base URL.
+pub type VerifierMetadata =
+    Box<dyn Fn(&str) -> Option<serde_json::Value> + Send + Sync>;
+
+/// `oidfedRp.effectiveRecord()`: the ambient realm's relationship with an
+/// OP that is found through a Trust Chain, its endpoints, its keys and this
+/// realm's client_id as the chain has them now. It waits for other
+/// entities, so it is for a thread that may.
+pub(crate) trait Anchored: Send + Sync {
+    /// `root` is the base URL with no realm's segment.
+    fn effective(
+        &self,
+        rt: &tokio::runtime::Handle,
+        root: &str,
+        record: &sts_federation::record::Record,
+    ) -> Result<
+        sts_federation::record::Record,
+        (sts_core::errors::ErrorCode, String),
+    >;
 }
 
 impl Shared {
@@ -515,6 +541,8 @@ impl Shared {
             engines,
             issuance,
             names: Names::default(),
+            verifier: OnceLock::new(),
+            anchored: OnceLock::new(),
             wallet: OnceLock::new(),
             partner_blocks: OnceLock::new(),
         });
@@ -650,6 +678,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),
         kerberos,
+        crate::family_oidfed::Oidfed::family(shared.clone()),
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
         crate::family_uma::Uma::family(shared.clone()),
@@ -717,6 +746,16 @@ impl Families {
             .and_then(|f| f.admin(asked))
     }
 
+    /// The family's read that waits for the store.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        self.0.iter().find_map(|f| f.waits(operation, base))
+    }
+
     /// What the families add to an application's page.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn application_page(
@@ -727,16 +766,6 @@ impl Families {
             .iter()
             .filter_map(|f| f.application_page(row))
             .collect()
-    }
-
-    /// The family's read that waits for the store.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub fn waits<'a>(
-        &'a self,
-        operation: &str,
-        base: &'a str,
-    ) -> Option<Retiring<'a>> {
-        self.0.iter().find_map(|f| f.waits(operation, base))
     }
 }
 

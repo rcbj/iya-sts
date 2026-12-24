@@ -28,6 +28,7 @@ sts-registers.workspace = true
 sts-authn.workspace = true
 sts-authzen.workspace = true
 sts-credentials.workspace = true
+sts-oidfed.workspace = true
 axum.workspace = true
 chrono.workspace = true
 serde.workspace = true

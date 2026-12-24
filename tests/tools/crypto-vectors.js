@@ -6759,6 +6759,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./frontchannel-vectors.js').build(ROOT);
                    } },
+                 // OpenID Connect Session Management (#444):
+                 // tests/tools/session-management-vectors.js.
+                 { file: 'session-management-node.json',
+                   build: function () {
+                     return require('./session-management-vectors.js')
+                       .build(ROOT);
+                   } },
                  // The authorization server's core (#444, phase 5):
                  // tests/tools/oauth-vectors.js.
                  { file: 'oauth-node.json',
@@ -6872,6 +6879,18 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'ssf-node.json',
                    build: function () {
                      return require('./ssf-vectors.js').build(ROOT);
+                   } },
+                 // OpenID Federation's documents (#444, the `oidfed` slice),
+                 // tests/tools/oidfed-vectors.js, and a realm that answers
+                 // with them, tests/tools/oidfed-entity-vectors.js.
+                 { file: 'oidfed-node.json',
+                   build: function () {
+                     return require('./oidfed-vectors.js').build(ROOT);
+                   } },
+                 { file: 'oidfed-entity-node.json',
+                   build: function () {
+                     return require('./oidfed-entity-vectors.js')
+                       .build(ROOT);
                    } },
                  // Transaction replay protection (#444, #2447):
                  // tests/tools/transactions-vectors.js.

@@ -81,6 +81,16 @@ pub(crate) enum Change {
     },
     /// The claim sets, or a setting that shapes a claim.
     Reshaped(Reshaped),
+    /// `serviceSignals.keyChanged()`: a key a relying party pins has moved,
+    /// said in the realm it is of.
+    ServiceKey {
+        /// `federation`, of an OpenID Federation entity.
+        kind: &'static str,
+        /// `<unit> <from> -> <to>`, each.
+        rotated: Vec<String>,
+        /// `scheduled`, `requested` or `emergency`.
+        reason: &'static str,
+    },
     /// `noteAccountChange()`: entries one step of a realm's directory wrote,
     /// and RISC's reason, or ''.
     Entries {

@@ -666,10 +666,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
     (
-        "crates/sts-authn-api/src/wiring.rs|tell",
-        "a password that was accepted already, told to who derives Kerberos keys from it: without that family nobody has any",
-    ),
-    (
         "bins/sts-runtime/src/crl_directory.rs|known",
         "filled as the hierarchy is opened, before anything is served; without an authority there is no list to publish",
     ),
@@ -700,6 +696,10 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-store/src/live_directory.rs|rows",
         "without the lifecycle no realm is being removed, so its rows are shown",
+    ),
+    (
+        "crates/sts-authn-api/src/wiring.rs|tell",
+        "a password that was accepted already, told to who derives Kerberos keys from it: without that family nobody has any",
     ),
     (
         "crates/sts-logout/src/wiring.rs|clear_sign_out",

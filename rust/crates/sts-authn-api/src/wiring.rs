@@ -1500,6 +1500,9 @@ pub struct RuntimeParts {
     pub attested: Arc<dyn crate::passkey_wiring::Outside>,
     /// Tells a session's relying parties that it ended.
     pub backchannel: Option<Arc<dyn authn_ports::Backchannel>>,
+    /// The OP browser state's cookie (OpenID Connect Session Management),
+    /// cleared where a sign-out ends; `None` writes none.
+    pub session_management: Option<Arc<dyn authn_ports::SessionManagement>>,
     /// The transaction registry, one for the process.
     pub transactions: Arc<sts_transactions::Transactions>,
 }
@@ -1541,8 +1544,8 @@ impl SignInStack {
         let ceremonies = Arc::new(Ceremonies::new(Arc::new(
             crate::passkey_wiring::LogAudit(parts.audit.clone()),
         )));
-        let passwords = Arc::new(PasswordSlot::default());
         let breached = Arc::new(BreachedPasswords::new(env.clone()));
+        let passwords = Arc::new(PasswordSlot::default());
         let unconfigured = Arc::new(Unconfigured {
             passwords: passwords.clone(),
             env: env.clone(),
@@ -1603,7 +1606,7 @@ impl SignInStack {
                     None => unconfigured.clone(),
                 },
                 backchannel: parts.backchannel.clone(),
-                session_management: None,
+                session_management: parts.session_management.clone(),
                 risk: None,
                 claims: None,
                 clock: Arc::new(authn_ports::SystemClock),

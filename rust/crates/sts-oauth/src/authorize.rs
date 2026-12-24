@@ -47,8 +47,8 @@
 //!   answered;
 //! * RFC 9396 details, RFC 9470 step-up, Grant Management, FAPI, the
 //!   launch window of an application signed into only from here, OpenID4VCI's
-//!   `issuer_state`, OpenID Federation's automatic registration and
-//!   Session Management's `session_state`: the request is answered as Node
+//!   `issuer_state` and OpenID Federation's automatic registration: the
+//!   request is answered as Node
 //!   answers one using none of them, and one that names a parameter
 //!   only they read (`authorization_details`, `acr_values`, `max_age`,
 //!   `claims`, `grant_management_action`) is answered as if it had not —
@@ -121,6 +121,8 @@ pub struct AuthorizeAsk {
     /// The id_token_hint's verdict (`req.stsIdTokenHint`): `{ ok, sub,
     /// claims }` or `{ ok: false, why }`.
     pub hint: Option<Json>,
+    /// Where a relying party of an OpenID Federation registers itself.
+    pub federation: crate::federated_registration::Door,
 }
 
 /// The session core's doors the endpoint uses (`sts_authn::Sessions`).
@@ -519,6 +521,8 @@ pub struct AuthorizationEndpoint {
     /// The realm's key, for a JWT-secured response (JARM); `None` refuses
     /// one as a response that cannot be made (`STS-OAUTH-0588`).
     pub signer: Option<Arc<dyn crate::token_endpoint::Signer>>,
+    /// `session_state` and the OP browser state written beside it.
+    pub session_states: Arc<crate::session_management::SessionStates>,
     /// `capabilityFor(req, member)`: the authorization server's own
     /// metadata, before the named-server overlay.
     pub capabilities: Arc<dyn Fn(&str) -> Json + Send + Sync>,
@@ -686,6 +690,23 @@ impl AuthorizationEndpoint {
         Answer::refusal(code, status, error, description)
     }
 
+    /// `sessionStateOf(res, redirectUri)`.
+    fn session_state(
+        &self,
+        ask: &AuthorizeAsk,
+        client_id: &str,
+        redirect_uri: &str,
+        scope: &str,
+    ) -> Option<String> {
+        self.session_states.respond(
+            &ask.request,
+            || self.sign_on.session_of(&ask.request),
+            client_id,
+            redirect_uri,
+            scope,
+        )
+    }
+
     /// `usesFragment(types, responseMode)`.
     fn uses_fragment(types: &[String], mode: &str) -> bool {
         mode == "fragment" || types.iter().any(|t| t != "code" && t != "none")
@@ -703,6 +724,7 @@ impl AuthorizationEndpoint {
         fragment: bool,
         mode: &str,
         client_id: &str,
+        scope: &str,
         ui_locales: &str,
     ) -> Answer {
         let mut fields: Vec<(String, String)> = params
@@ -720,6 +742,13 @@ impl AuthorizationEndpoint {
             fields.push(("state".into(), st.to_string()));
         }
         fields.push(("iss".into(), ask.base.clone()));
+        // On every authentication response, an error's and a JWT-secured
+        // one's included (OpenID Connect Session Management section 3).
+        if let Some(state) =
+            self.session_state(ask, client_id, redirect_uri, scope)
+        {
+            fields.push(("session_state".into(), state));
+        }
         if crate::jarm::is_jarm(mode) {
             // `jarmRedirect()`: the fields as one signed `response`, sent
             // by the mode's transport; one that cannot be made is a 400
@@ -1548,6 +1577,18 @@ impl AuthorizationEndpoint {
             query_of(&ask.query)
         };
         let client_id = s(input.get("client_id"));
+        // A relying party of a federation registers with its first request.
+        // One that does not is answered here: no address of it is known.
+        if let Err(no) = ask
+            .federation
+            .register(ask, &client_id, &input, false)
+            .await
+        {
+            let mut a =
+                self.refuse(no.code, no.status, &no.error, &no.description);
+            a.set("Cache-Control", "no-store");
+            return a;
+        }
         let client = self.clients.client_config_of(&client_id);
         // authorizeWithClient(): a JWT-secured request is resolved first,
         // and its parameters are the request from here on.
@@ -1739,6 +1780,12 @@ impl AuthorizationEndpoint {
             json!({ "ok": false, "reason": reason, "params": params,
                     "why": why })
         };
+        // Said once the signature held (#1330): what the hint names is
+        // this service's own word then, and a caller's until then.
+        let signed = |mut refusal: Json| {
+            refusal["signatureVerified"] = json!(true);
+            refusal
+        };
         let parts: Vec<&str> = hint.split('.').collect();
         if parts.len() == 5 {
             return refused("encrypted", json!({}), "the id_token_hint is encrypted (a JWE), and this service reads only the signed ID Token it issued — send that, as section 3.1.2.1 has the client do.".into());
@@ -1828,7 +1875,7 @@ impl AuthorizationEndpoint {
         .issuer_for(&ask.base);
         let iss = s(claims.get("iss"));
         if iss != issuer {
-            return refused(
+            return signed(refused(
                 if iss.is_empty() { "noIssuer" } else { "issuer" },
                 json!({ "iss": iss, "issuer": issuer }),
                 format!(
@@ -1840,7 +1887,7 @@ impl AuthorizationEndpoint {
                     },
                     issuer
                 ),
-            );
+            ));
         }
         let audiences: Vec<String> = match claims.get("aud") {
             Some(Json::Array(l)) => l.iter().map(|a| s(Some(a))).collect(),
@@ -1848,7 +1895,7 @@ impl AuthorizationEndpoint {
             None => Vec::new(),
         };
         if !audiences.iter().any(|a| a == client_id) {
-            return refused(
+            return signed(refused(
                 "audience",
                 json!({ "aud": audiences.join(", "), "client": client_id }),
                 format!(
@@ -1858,18 +1905,18 @@ impl AuthorizationEndpoint {
                     ),
                     client_id
                 ),
-            );
+            ));
         }
         let typ = s(header.get("typ")).to_ascii_lowercase();
         if claims.get("events").is_some()
             || typ.contains("logout+jwt")
             || typ.contains("at+jwt")
         {
-            return refused(
+            return signed(refused(
                 "signature",
                 json!({}),
                 "the id_token_hint is not an ID Token.".into(),
-            );
+            ));
         }
         json!({ "ok": true, "sub": s(claims.get("sub")), "claims": claims })
     }
@@ -1937,6 +1984,7 @@ impl AuthorizationEndpoint {
             Self::uses_fragment(&types, &mode),
             &mode,
             &s(q.get("client_id")),
+            &s(q.get("scope")),
             &s(q.get("ui_locales")),
         )
         .await
@@ -2194,10 +2242,14 @@ impl AuthorizationEndpoint {
         let redirect_uri = s(q.get("redirect_uri"));
         let client_id = s(q.get("client_id"));
         let state = q.get("state").map(|v| s(Some(v)));
-        let fields = vec![
+        let session_state = self
+            .session_state(ask, &client_id, &redirect_uri, &s(q.get("scope")))
+            .map(|v| ("session_state".to_string(), v));
+        let mut fields = vec![
             ("error".to_string(), error.to_string()),
             ("error_description".to_string(), description.to_string()),
         ];
+        fields.extend(session_state.clone());
         let mut target = Self::redirect_target(
             &ask.base,
             &redirect_uri,
@@ -2214,6 +2266,7 @@ impl AuthorizationEndpoint {
                     sanitize_description(description),
                 ),
             ];
+            posted.extend(session_state.clone());
             if let Some(st) = state.as_ref() {
                 posted.push(("state".into(), st.clone()));
             }
@@ -2226,6 +2279,7 @@ impl AuthorizationEndpoint {
                 ("error_description".to_string(), description.to_string()),
                 ("iss".to_string(), ask.base.clone()),
             ];
+            jf.extend(session_state);
             if let Some(st) = state.as_ref() {
                 jf.push(("state".into(), st.clone()));
             }
@@ -3083,6 +3137,7 @@ impl AuthorizationEndpoint {
                 fragment,
                 &mode,
                 &client_id,
+                &s(q.get("scope")),
                 &s(q.get("ui_locales")),
             )
             .await
@@ -3472,6 +3527,7 @@ impl AuthorizationEndpoint {
             fragment,
             &mode,
             &client_id,
+            &s(q.get("scope")),
             &s(q.get("ui_locales")),
         )
         .await
@@ -3689,6 +3745,11 @@ impl AuthorizationEndpoint {
         }
         if client_id.is_empty() {
             return refuse(400, "invalid_request", "A pushed authorization request requires client_id (RFC 9126 section 2.1: \"as a required authorization request parameter, it is similarly required in a pushed authorization request\"), and this one carries none — no client_id parameter, no Authorization: Basic header and no client assertion.", codes::STS_OAUTH_0405);
+        }
+        if let Err(no) =
+            ask.federation.register(ask, &client_id, &body, true).await
+        {
+            return refuse(no.status, &no.error, &no.description, no.code);
         }
         let registered = self.clients.client_config_of(&client_id);
         if !self.mode.issues_to_unregistered_applications()

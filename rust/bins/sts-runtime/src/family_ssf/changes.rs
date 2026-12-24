@@ -68,6 +68,11 @@ enum Due {
     Device(Json),
     SessionsRevoked(Json),
     Withdrawn(Withdrawn),
+    ServiceKey {
+        kind: &'static str,
+        rotated: String,
+        reason: &'static str,
+    },
     /// What the event says of the realm's tickets.
     Tickets(Json),
     Policies(PoliciesMoved),
@@ -114,6 +119,7 @@ impl Due {
             }
             Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
+            Due::ServiceKey { kind, .. } => format!("k {kind}"),
             Due::Tickets(_) => "k".to_string(),
             Due::Policies(of) => format!("a {}", of.application),
             Due::Entry(written) => format!("p {}", written.username),
@@ -303,6 +309,20 @@ impl Here {
             Due::Assurance { username, level } => {
                 self.assurance(rt, &username, &level)
             }
+            Due::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => self
+                .service_key_changed(rt, kind, &rotated, reason)
+                .or_else(|e| {
+                    tracing::error!(
+                        "{}ssf: the event of a {kind} key could not be \
+                         sent: {e}",
+                        tag(codes::STS_SSF_0123)
+                    );
+                    Ok(Emitted::default())
+                }),
         }
     }
 }
@@ -510,6 +530,15 @@ impl Hears for Hearing {
                 scope,
                 audience,
             }),
+            Change::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => Due::ServiceKey {
+                kind,
+                rotated: rotated.join(", "),
+                reason,
+            },
             Change::TicketsInvalidated {
                 kerberos_realm,
                 kvno,

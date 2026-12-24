@@ -1121,6 +1121,11 @@ impl Stack {
                 crypto: threads.crypto.clone(),
                 attested: attested.clone(),
                 backchannel: Some(told.clone()),
+                session_management: Some(Arc::new(
+                    sts_oauth::session_management::BrowserStateCookie(
+                        settings.clone(),
+                    ),
+                )),
                 transactions: transactions.clone(),
             },
         );
@@ -1481,13 +1486,13 @@ impl Stack {
             surfaces: surfaces.clone(),
             audit: audit.clone(),
             claims: enroll_claims.clone(),
+            scheduler: scheduler.clone(),
             oauth: oauth.clone(),
             certifier: certifier.clone(),
             sessions: signin.sessions.clone(),
             signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),
             passwords: signin.passwords.clone(),
-            scheduler: scheduler.clone(),
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),

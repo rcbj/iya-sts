@@ -61,6 +61,7 @@ pub mod shipped;
 pub mod signers;
 pub mod truststores;
 pub mod use_cases;
+pub mod write_rules;
 
 /// Something this crate had to read could not be read: the directory, or a
 /// realm that does not exist. Node throws here, and the caller refuses.
