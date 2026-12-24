@@ -33,9 +33,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
 
 use serde_json::Value as Json;
+use tokio::sync::watch;
 
 use crate::cells::{Cells, Kind, LaterStands, Opening, Place, Reason};
 use crate::errors::{codes, ErrorCode};
+use crate::order::Rank;
 use crate::unit;
 
 /// A setting's name. Made only by the generated constants in [`keys`].
@@ -871,6 +873,8 @@ pub struct Settings {
     gate: OnceLock<std::sync::Weak<dyn WriteGate>>,
     shaped: OnceLock<ClaimsShaped>,
     advertised: OnceLock<Arc<dyn AdvertisedBase>>,
+    /// Moved by every change of an override (`overrideObservers`).
+    changes: watch::Sender<u64>,
 }
 
 /// Told of a setting written that shapes a claim: its key, and what the
@@ -900,7 +904,7 @@ impl Settings {
         Settings {
             operator,
             env,
-            overrides: Arc::default(),
+            overrides: Arc::new(Cells::placed(Rank::Settings)),
             realm: OnceLock::new(),
             rules: RwLock::new(Vec::new()),
             mtls_door: OnceLock::new(),
@@ -908,6 +912,7 @@ impl Settings {
             gate: OnceLock::new(),
             shaped: OnceLock::new(),
             advertised: OnceLock::new(),
+            changes: watch::Sender::new(0),
         }
     }
 
@@ -1464,7 +1469,7 @@ impl Settings {
             self.write_process(key, Some(raw));
             None
         };
-        self.log_level_written();
+        self.written();
         tracing::info!(
             "config: {} is now {} {}",
             key,
@@ -1537,7 +1542,7 @@ impl Settings {
             self.write_process(key, None);
             None
         };
-        self.log_level_written();
+        self.written();
         tracing::info!(
             "config: {} is back to its {} value{}",
             key,
@@ -1614,15 +1619,30 @@ impl Settings {
         row.map(|v| Json::clone(&v))
     }
 
-    /// The log's level follows the setting: at once, or when the unit that
-    /// wrote it is committed.
-    fn log_level_written(&self) {
+    /// `onOverridesChanged()`: what follows the settings waits here. It
+    /// moves once the new value can be read by anybody: at once, when the
+    /// unit that wrote it is committed, or when another node's change was
+    /// applied. It says that something changed and not what, so a follower
+    /// compares what it reads.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    /// The log's level and whoever follows the settings are told: at once,
+    /// or when the unit that wrote is committed.
+    fn written(&self) {
         if !unit::inside() {
             self.apply_log_level();
+            self.changes.send_modify(|n| *n = n.wrapping_add(1));
             return;
         }
         let level = self.log_level();
-        unit::after_commit(move || crate::log::set_level(level));
+        let changes = self.changes.clone();
+        unit::after_commit(move || {
+            crate::log::set_level(level);
+            changes.send_modify(|n| *n = n.wrapping_add(1));
+        });
     }
 
     fn log_level(&self) -> u8 {
@@ -1724,7 +1744,7 @@ impl Settings {
                 gone.join(", ")
             );
         }
-        self.apply_log_level();
+        self.written();
         refused
     }
 

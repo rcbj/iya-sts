@@ -35,6 +35,8 @@ use sts_store::key_sets::KeySets;
 use sts_threads::crypto::CryptoPool;
 use tokio::sync::Notify;
 
+use crate::crl_directory::{CrlNumbers, Saved};
+
 /// The rows held here, written to the keystore behind.
 pub struct StoreRows {
     sets: Arc<KeySets>,
@@ -210,6 +212,8 @@ struct Followed {
     /// Moved on when a scope's Issuing CAs are other ones than before
     /// (`key_certification.rs`).
     branches: Arc<AtomicU64>,
+    /// Whose lists the directory's copies are to be looked at for.
+    saved: Arc<Saved>,
 }
 
 impl RowStore for Followed {
@@ -226,6 +230,7 @@ impl RowStore for Followed {
             self.branches.fetch_add(1, Ordering::AcqRel);
         }
         self.changed.notify_one();
+        self.saved.note(scope);
     }
 
     fn scopes(&self) -> Vec<String> {
@@ -246,6 +251,7 @@ pub fn authority(
     registry: Arc<RealmRegistry>,
     changed: Arc<Notify>,
     branches: Arc<AtomicU64>,
+    saved: Arc<Saved>,
 ) -> Arc<Authority> {
     // Read at each use: a realm's own `pki.*` settings, an override made a
     // moment ago and a realm created since the start all count.
@@ -270,6 +276,7 @@ pub fn authority(
             rows,
             changed,
             branches,
+            saved,
         }),
         read(),
     );
@@ -299,6 +306,7 @@ pub fn routes(
     authority: Arc<Authority>,
     publish_to_directory: bool,
     crypto: Arc<CryptoPool>,
+    numbers: Arc<CrlNumbers>,
 ) -> axum::Router {
     let a = authority;
     let (crl, cer, bare, post, tail, index) =
@@ -311,10 +319,17 @@ pub fn routes(
             "/pki/crl/{scope}/{ca}",
             get(move |Path((scope, ca)): Path<(String, String)>| {
                 let (a, crypto) = (crl.clone(), crl_threads.clone());
+                let numbers = numbers.clone();
                 async move {
+                    let (of, id) = surface::crl_named(&scope, &ca);
+                    // An authority there is not is no counter's key.
+                    let number = match a.tier_for(&of, id) {
+                        Some(_) => numbers.agreed(&a, &of, id).await,
+                        None => Ok(0),
+                    };
                     respond(
                         crypto.run(move || {
-                            surface::crl_for(&a, &scope, &ca)
+                            surface::crl_for(&a, &scope, &ca, number)
                         })
                         .await
                         .unwrap_or_else(|e| internal(&e.to_string())),
@@ -439,6 +454,7 @@ mod tests {
             registry,
             Arc::default(),
             Arc::default(),
+            Arc::default(),
         );
         let started = a.start(&[]);
         assert!(started.built, "{:?}", started);
@@ -452,6 +468,9 @@ mod tests {
             a,
             false,
             sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
+            Arc::new(CrlNumbers::new(Arc::new(
+                sts_core::counters::LocalCounters::default(),
+            ))),
         ));
         let call = |path: &str| Request::get(path).body(Body::empty()).unwrap();
         let r = router

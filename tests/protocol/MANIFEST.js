@@ -689,6 +689,10 @@ const JOBS = [
   // constant; until then the bound says what it costs.
   { file: 'sts_scheduler.js',            browser: false, local: true,
     timeoutMs: 600000 },
+  // THE ERROR-CODE TABLE (#444, D23): GET /admin-api/error-codes page by
+  // page, its filters, and what a realm's audit log has seen, in a throwaway
+  // realm. `local: true`: this repository's own /admin-api.
+  { file: 'sts_error_codes.js',          browser: false, local: true },
   // MONITORING → WORKER POOLS (#327, 2026-09-28): GET /admin-api/worker-pools
   // answers the request and surface pools with the seven figures, adding
   // up, drawn by the front process; no post-quantum pool since #363; the
@@ -2710,6 +2714,12 @@ const JOBS = [
   // enrolment (STS-VC-0093) (multi_account_protocols, multi_account_sessions).
   { file: 'sts_multi_account_rules.js', browser: false, local: true,
     optIn: '444' },
+  // #444: OpenID Connect Session Management with somebody signed in —
+  // session_state over the browser state in every response mode, the
+  // cookie's attributes, a sign-out clearing it, and whose origins may frame
+  // the OP iframe (tests/session_management.js's endpoint half).
+  { file: 'sts_session_management_signed_in.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the portal's API — a realm's custom attributes in a product
   // realm (STS-LDAP-0169/0206/0207/0208/0164, STS-PORTAL-0626..0629), the
   // delegate search (STS-PORTAL-0620, the stsProvisionedBy stamp refused at
@@ -3052,6 +3062,11 @@ const JOBS = [
   { file: 'sts_federation_consumer_providers.js', browser: false,
     optIn: '444',
     local: true },
+  // #444: a person's connected accounts through the portal's own token:
+  // connected, refused, asked to sign in again and taken away. Dialled at
+  // OUTBOUND_TEST_HOST.
+  { file: 'sts_connected_accounts.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): one sign-in through each named social provider's dummy —
   // companion/social_idps.js served by this job, dialled at
   // OUTBOUND_TEST_HOST (social_idp_signins).
@@ -3199,6 +3214,11 @@ const JOBS = [
   // Posts an outside test Root to the client truststore and removes it.
   { file: 'sts_authzen_token_exchange.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the external AuthZEN PDP asked before a token exchange
+  // issues: a listener of this job's is the decision point. Its own realm
+  // (authzen_external_pdp).
+  { file: 'sts_authzen_external_pdp.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the access-control policy as a request reaches it — the
   // portal's own account, a realm's override refusing it, disabled and
   // deleted, xacml.enforceAccess off, and /admin-api/mode's row
@@ -3246,6 +3266,22 @@ const JOBS = [
   // D12 (#444): UMA's PAT refusals and the claims interaction endpoint by
   // code (uma_protection 0103, 0105-0107; uma_claims 0400, 0407).
   { file: 'sts_uma_pat_codes.js', browser: false, local: true,
+    optIn: '444' },
+  // The uma.* settings (#444): twelve of the fifteen, each one acting on
+  // what a client, a resource owner or an administrator is answered (the
+  // other three are sts_uma_codes.js's).
+  { file: 'sts_uma_settings.js', browser: false, local: true,
+    optIn: '444' },
+  // What else decides a UMA permission (#444): the fine-grained and the
+  // issuance policy, an obligation nobody can discharge, a withdrawal
+  // (uma_grant F, I, X2, R1, N4).
+  { file: 'sts_uma_layers.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): conditional access over the wire — its operations and their
+  // refusals, a document refusing one application and no other, a report-only
+  // one, the switch, and a restriction holding what is issued
+  // (conditional_access, conditional_access_doors).
+  { file: 'sts_conditional_access_wire.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
   // /admin-api, in a development and a product realm — the device grant

@@ -126,6 +126,7 @@ fn stack_over(
     }
     SignInStack::declare(RuntimeParts {
         backchannel: None,
+        session_management: None,
         devices: None,
         binding: None,
         gate: Arc::new(gate),

@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value as Json};
-use sts_authn::home_realms::HomeRealmsSlot;
+use sts_authn::home_realms::{Broker, HomeRealms, HomeRealmsSlot};
 use sts_authn::ports::Request;
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
@@ -78,6 +78,19 @@ struct VecSignOn {
     session: Json,
 }
 
+/// A browser that keeps one session.
+struct OneAccount;
+
+impl sts_oauth::session_management::BrowserAccounts for OneAccount {
+    fn multiple_accounts(&self) -> bool {
+        false
+    }
+
+    fn account_sessions_of(&self, _request: &Request) -> Vec<Json> {
+        Vec::new()
+    }
+}
+
 impl SignOn for VecSignOn {
     fn session_of(&self, request: &Request) -> Option<Json> {
         (!self.cookie.is_empty() && request.cookie == self.cookie)
@@ -122,6 +135,24 @@ impl sts_oauth::consent::ConsentDirectory for NoEntries {
 }
 
 struct NoChoices(f64);
+
+/// A realm whose applications name no partner.
+struct NoPartners;
+impl HomeRealms for NoPartners {
+    fn broker_for(&self, _: &str) -> Option<Broker> {
+        None
+    }
+    fn partners_of(&self, _: &str) -> Option<Json> {
+        None
+    }
+    fn home_realm(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn offered(&self) -> Vec<Json> {
+        Vec::new()
+    }
+}
+
 impl AccountChoices for NoChoices {
     fn pending_ttl_ms(&self) -> f64 {
         self.0
@@ -445,6 +476,9 @@ async fn the_code_flow() {
                 &handles,
                 sts_core::realm_store::StoreSpec::memory(),
             );
+        let partners: Arc<dyn HomeRealms> = Arc::new(NoPartners);
+        let homes = Arc::new(HomeRealmsSlot::default());
+        homes.set(&partners);
         let now = Arc::new(Mutex::new(0i64));
         let n1 = now.clone();
         let n2 = now.clone();
@@ -473,7 +507,7 @@ async fn the_code_flow() {
                 pending: pending.clone(),
                 settings: settings.clone(),
                 mechanisms: Arc::new(EveryMechanism),
-                homes: Arc::<HomeRealmsSlot>::default(),
+                homes: homes.clone(),
                 random_id: Arc::new(|n| {
                     sts_crypto::b64::encode(
                         &sts_crypto::random::random_bytes(n).unwrap(),
@@ -525,6 +559,12 @@ async fn the_code_flow() {
                 incident: Arc::new(|| 0),
             }),
             signer: None,
+            session_states: Arc::new(
+                sts_oauth::session_management::SessionStates {
+                    settings: settings.clone(),
+                    accounts: Arc::new(OneAccount),
+                },
+            ),
             capabilities: Arc::new(move |_base| metadata.clone()),
             now_ms: Arc::new(move || *n2.lock().unwrap() as f64),
             random_id: Arc::new(|n| {
@@ -744,12 +784,12 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                register: register.clone(),
                 encryption: sts_oauth::id_token_encryption::ClientEncryption {
                     mode: mode.clone(),
                     keys: Arc::new(NoAssertionKeys),
                 },
                 custom: None,
-                register: register.clone(),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -781,6 +821,8 @@ async fn the_code_flow() {
             ciba: None,
             consents: None,
             offers: none_offered(),
+            uma: Default::default(),
+            fine: Arc::default(),
             servers: None,
             sightings: Default::default(),
         };
@@ -979,8 +1021,12 @@ async fn the_code_flow() {
             ) {
                 swapped.insert(node_rt.clone(), rust_rt.clone());
                 let keys = &realm_row["blob"]["refreshTokenEncKeys"];
-                let rust_jws =
-                    sts_oauth::refresh_crypto::open(&rust_rt, keys).unwrap();
+                let rust_jws = sts_oauth::refresh_crypto::open(
+                    &rust_rt,
+                    keys,
+                    sts_crypto::jwe::JwePolicy::DEVELOPMENT,
+                )
+                .unwrap();
                 let rust_claims = decode(&rust_jws);
                 let node_claims = case["refreshClaims"].clone();
                 if steady_claims(&rust_claims) != steady_claims(&node_claims) {
@@ -992,8 +1038,12 @@ async fn the_code_flow() {
                     ));
                 }
                 // NODE'S refresh token opens and verifies here.
-                let node_jws =
-                    sts_oauth::refresh_crypto::open(&node_rt, keys).unwrap();
+                let node_jws = sts_oauth::refresh_crypto::open(
+                    &node_rt,
+                    keys,
+                    sts_crypto::jwe::JwePolicy::DEVELOPMENT,
+                )
+                .unwrap();
                 // Node signed it as it answered, a moment after the case's
                 // instant was read.
                 let verified = signer.verify_own(
@@ -1058,8 +1108,8 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
     fn check(
         &self,
         _: &sts_oauth::issuance::Question<'_>,
-    ) -> Result<(), sts_oauth::issuance::Refused> {
-        Ok(())
+    ) -> Result<sts_oauth::issuance::Caps, sts_oauth::issuance::Refused> {
+        Ok(None)
     }
     fn role_to_choose(
         &self,
@@ -1115,4 +1165,53 @@ fn none_offered() -> Arc<sts_oauth::token_endpoint::pre_authorized::OffersSlot>
     > = Arc::new(NoneOffered);
     slot.set(filled).ok();
     Arc::new(slot)
+}
+
+/// Where nobody can say whether a partner signs an application's people in,
+/// no sign-in is begun: the screen here would let them past the partner.
+#[test]
+fn no_sign_in_is_begun_while_the_partners_cannot_be_asked() {
+    use sts_oauth::signin::{Begin, SignInHandOff};
+    let (settings, mode) = settings_for("development");
+    let registry = Arc::new(sts_core::realm::RealmRegistry::new(Arc::new(
+        sts_core::realm::SettingsEnvironment::new(settings.clone(), Vec::new()),
+    )));
+    let lifecycle = sts_core::realm_lifecycle::RealmLifecycle::new(
+        registry,
+        settings.clone(),
+        mode,
+    );
+    let handles = sts_core::realm_store::StoreHandles::new();
+    let homes = Arc::new(HomeRealmsSlot::default());
+    let sign_in = PendingSignIns {
+        sessions: Arc::new(NoChoices(60_000.0)),
+        pending: sts_core::realm_store::RealmMap::new(
+            &lifecycle,
+            &handles,
+            sts_core::realm_store::StoreSpec::memory(),
+        ),
+        settings,
+        mechanisms: Arc::new(EveryMechanism),
+        homes: homes.clone(),
+        random_id: Arc::new(|_| "id".to_string()),
+        now_ms: Arc::new(|| 0.0),
+    };
+    let begin = |application: &str, domain_hint: &str| {
+        let begin = Begin {
+            return_to: "/x".into(),
+            application: application.into(),
+            domain_hint: domain_hint.into(),
+            ..Begin::default()
+        };
+        sign_in.begin_authentication(&begin, &Request::default())
+    };
+    for (application, domain) in [("app", ""), ("", "partner.example")] {
+        let why = begin(application, domain).unwrap_err();
+        assert!(why.contains("could not be asked"), "{why}");
+    }
+    assert_eq!(begin("", "").unwrap(), "/authn/login?authn=id");
+    let partners: Arc<dyn HomeRealms> = Arc::new(NoPartners);
+    homes.set(&partners);
+    let to = begin("app", "partner.example").unwrap();
+    assert_eq!(to, "/authn/login?authn=id");
 }

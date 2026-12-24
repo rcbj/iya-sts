@@ -17,6 +17,7 @@ mod access_requests;
 mod activation;
 mod certificates;
 mod claim_locales;
+mod connected;
 mod devices;
 mod factors;
 mod gnap;
@@ -28,6 +29,7 @@ mod person;
 mod person_doors;
 mod resources;
 mod secrets;
+mod sharing;
 mod signals;
 mod signing_keys;
 mod ssh_certificates;
@@ -635,6 +637,7 @@ impl AccountPorts for Account {
             "changeAppPasswords" => self.change_app_passwords(asked),
             "getApplications" => self.applications(asked),
             "getConsents" => self.consents(asked),
+            "withdrawConsent" => self.withdraw_consent(asked),
             "getOwnedRoles" => self.owned(asked, "roles"),
             "getOwnedGroups" => self.owned(asked, "groups"),
             "getOwnedServiceAccounts" => self.owned(asked, "service-accounts"),
@@ -657,6 +660,9 @@ impl AccountPorts for Account {
             }
             "getGnapGrants" => return self.gnap_grants(asked),
             "revokeGnapGrant" => return self.revoke_gnap_grant(asked),
+            "getShared" => return self.shared_resources(asked),
+            "actShared" => return self.act_on_shared(asked),
+            "getSharedWithMe" => return self.shared_with_me(asked),
             "getDevices" => self.devices(asked),
             "actOnDevices" => self.act_on_devices(asked),
             "deviceChallenge" => self.device_challenge(asked),
@@ -665,8 +671,11 @@ impl AccountPorts for Account {
             "moveRiscParticipation" => self.move_participation(asked),
             "listSshCertificates" => self.ssh_certificates(asked),
             "getSignInRequests" => self.sign_in_requests(asked),
+            "answerSignInRequest" => self.answer_sign_in(asked),
             "getCertificates" => return self.certificates(asked),
             "changeCertificates" => return self.change_certificates(asked),
+            "getConnectedAccounts" => self.connected_accounts(asked),
+            "connectAccount" => self.change_connected(asked),
             "getMfa" => self.mfa(asked),
             "changeMfa" => return self.change_mfa(asked),
             "getKeys" => self.keys(asked),

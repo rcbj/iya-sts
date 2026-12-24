@@ -146,6 +146,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetMultiFactor
         | Operation::GetWorkerPools
         | Operation::GetNodeHealth
+        | Operation::GetErrorCodes
+        | Operation::GetScheduler
+        | Operation::RunSchedulerJob
+        | Operation::StepDownScheduler
         | Operation::CollectGarbage
         | Operation::GrantGlobalConsent
         | Operation::GetConsent
@@ -417,6 +421,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AnswerUserCibaRequest
         | Operation::BeginUserPasskeyEnrolment
         | Operation::FinishUserPasskeyEnrolment
+        | Operation::ImportUserU2fKey
         | Operation::IssueApplicationSoftwareStatement
         | Operation::RevokeApplicationRegistration
         | Operation::RevokeApplicationSigningCertificate
@@ -462,6 +467,17 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetGnapMonitor
         | Operation::RevokeGnapGrant
         | Operation::DeleteGnapResourceSet
+        | Operation::GetUma
+        | Operation::GetUmaMonitor
+        | Operation::EnableUmaResourceServer
+        | Operation::DisableUmaResourceServer
+        | Operation::SetUmaOwnsResources
+        | Operation::DeleteUmaResource
+        | Operation::RevokeUmaRpt
+        | Operation::ShareUmaResource
+        | Operation::UnshareUmaResource
+        | Operation::ApproveUmaRequest
+        | Operation::RefuseUmaRequest
         | Operation::GetVerifierRequest
         | Operation::SelectRequestedClaims
         | Operation::AddRequestedClaim
@@ -515,6 +531,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
         | Operation::GetFederationRelationships
+        | Operation::GetFederationMap
         | Operation::LinkUserFederation
         | Operation::UnlinkUserFederation
         | Operation::CreateFederationRelationship
@@ -584,6 +601,14 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddCredentialClaim
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
+        | Operation::GetConditionalAccess
+        | Operation::SaveConditionalAccess
+        | Operation::RemoveConditionalAccess
+        | Operation::ImportConditionalAccess
+        | Operation::ExportConditionalAccess
+        | Operation::SimulateConditionalAccess
+        | Operation::HistoryConditionalAccess
+        | Operation::ClearConditionalAccess
         | Operation::PopulateDirectory
         | Operation::GetDevices
         | Operation::CreateDevice
@@ -640,11 +665,13 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/consent/:action"
         | "/admin-api/saml-attributes/:action"
         | "/admin-api/userinfo-claims/:action"
+        | "/admin-api/scheduler/:action"
         | "/admin-api/xacml/:action"
         | "/admin-api/xacml/authzen/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/gnap/:action"
+        | "/admin-api/uma/:action"
         | "/admin-api/scep/:action"
         | "/admin-api/verifier-request/:action"
         | "/admin-api/verifications/:action"
@@ -667,6 +694,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action"
+        | "/admin-api/conditional-access/:action"
         | "/admin-api/devices/:action" => Some(Handler::Family),
         _ => None,
     }

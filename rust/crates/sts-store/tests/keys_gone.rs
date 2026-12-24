@@ -32,6 +32,11 @@ fn dn(n: &str) -> String {
     format!("uid={n},dc=example,dc=com")
 }
 
+/// Whether what a store holds has a sealed value in it as it was written.
+fn clear(rows: &[String]) -> bool {
+    rows.iter().any(|r| r.contains(VALUE))
+}
+
 fn put(p: &Process, n: &str) {
     let one = entry(&dn(n), &[("uid", n), ("mail", VALUE)]);
     p.directory.put(REALM, one);
@@ -51,7 +56,6 @@ async fn the_keys_go(engine: Engine, atomic: bool) {
     put(&p, "sealed");
     p.persistence.flush().await.unwrap();
     let stored = owner.everything().await;
-    let clear = |rows: &[String]| rows.iter().any(|r| r.contains(VALUE));
     assert!(!clear(&stored), "{stored:?}");
 
     let gone = DataKeys::start(
@@ -247,4 +251,58 @@ async fn postgres_holds_nothing_under_a_key_it_does_not() {
 async fn mariadb_holds_nothing_under_a_key_it_does_not() {
     a_key_is_not_saved(Engine::Mariadb, false).await;
     a_key_is_not_saved(Engine::Mariadb, true).await;
+}
+
+/// A data-key row that is damaged while the service runs: it goes on under
+/// the keys it holds, and does not write over the row. A start is refused,
+/// as Node refuses it: what is sealed under those keys would open no more.
+async fn a_row_is_damaged(engine: Engine, atomic: bool) {
+    let Some(url) = engine.url() else {
+        return;
+    };
+    let _turn = TURN.lock().await;
+    let owner = Owner::new(engine, &url).await;
+    owner.clean().await;
+    let start =
+        || process_with(engine.mode(), Some(engine.driver(&url)), atomic);
+    let p = start();
+    p.persistence.start().await.unwrap();
+    put_all(&p, "before");
+    p.persistence.flush().await.unwrap();
+    let entries = owner.count("sts_ldap_entries").await;
+    let damaged = "SELECT material FROM sts_keys WHERE material = 'damaged'";
+    owner
+        .run(
+            "UPDATE sts_keys SET material = 'damaged' \
+              WHERE realm LIKE 'dek:%'",
+        )
+        .await;
+    let rows = owner.texts(damaged).await.len();
+    assert!(rows > 0, "{engine:?}: nothing was damaged");
+    if atomic {
+        let work = async { put_all(&p, "of-a-unit") };
+        let ended = p.units.run("a unit", work, |()| true).await;
+        assert!(matches!(ended, Ended::Committed(())), "{ended:?}");
+    } else {
+        put_all(&p, "after");
+        p.persistence.flush().await.unwrap();
+    }
+    assert_eq!(owner.count("sts_ldap_entries").await, entries + 1);
+    assert!(!clear(&owner.everything().await), "{engine:?}");
+    assert_eq!(owner.texts(damaged).await.len(), rows, "{engine:?}");
+    p.persistence.stop().await.unwrap();
+    assert!(start().persistence.start().await.is_err(), "{engine:?}");
+    owner.clean().await;
+}
+
+#[tokio::test]
+async fn postgres_a_damaged_key_row_does_not_stop_a_service() {
+    a_row_is_damaged(Engine::Postgres, false).await;
+    a_row_is_damaged(Engine::Postgres, true).await;
+}
+
+#[tokio::test]
+async fn mariadb_a_damaged_key_row_does_not_stop_a_service() {
+    a_row_is_damaged(Engine::Mariadb, false).await;
+    a_row_is_damaged(Engine::Mariadb, true).await;
 }

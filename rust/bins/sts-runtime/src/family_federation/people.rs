@@ -37,11 +37,14 @@ use super::{Federation, Turns};
 use crate::admin_api::LiveDir;
 
 const CLAIM: &str = "federation.people";
-// How long whoever has it may take, where it never says that it is done,
-// and how long another waits for it.
+// How long whoever has it may take, where it never says that it is done.
+// Another waits for it as long at the most: it is free by then, so whoever
+// gives up earlier refuses somebody because a node was slow.
 const CLAIM_MS: f64 = 15_000.0;
-const PATIENCE: Duration = Duration::from_secs(5);
+const PATIENCE: Duration = Duration::from_millis(CLAIM_MS as u64 + 1_000);
 const AGAIN: Duration = Duration::from_millis(40);
+// How much of the claim's time may go to what the other nodes committed.
+const READ_WITHIN: Duration = Duration::from_secs(10);
 
 /// A link as it was left: whose it is, whether anything was written, and
 /// every link they have now.
@@ -88,13 +91,23 @@ impl Federation {
     pub(super) fn alone(&self, rt: &Handle, id: &str) -> Result<Alone, String> {
         let deps = &self.shared.deps;
         let here = realm::current_id();
-        let until = Instant::now() + PATIENCE;
+        let patience = deps.persistence.may_wait(unit::time()).min(PATIENCE);
+        let until = Instant::now() + patience;
         let claims = &deps.claims;
         let claim = rt.block_on(async {
             loop {
                 match claims.claim(CLAIM, id, &here, CLAIM_MS).await {
                     Ok(claim) => return Ok(claim),
-                    Err(ClaimRefused::Store(why)) => return Err(why),
+                    Err(ClaimRefused::Store(why)) => {
+                        // An answer carries what this says, and not what the
+                        // store did.
+                        tracing::error!(
+                            "{}federation: whether another node is writing \
+                             somebody could not be asked: {why}",
+                            tag(codes::STS_CLUSTER_0013)
+                        );
+                        return Err("the store could not be asked".to_string());
+                    }
                     Err(ClaimRefused::Held) if Instant::now() >= until => {
                         return Err("another node is still busy".to_string());
                     }
@@ -108,10 +121,10 @@ impl Federation {
             rt: rt.clone(),
             handle: Some(claim.handle.clone()),
         };
-        let synced = rt.block_on(deps.persistence.sync_now());
-        if synced.is_some_and(|s| s.coordinating && !s.caught_up) {
-            return Err("what other nodes wrote could not be read".to_string());
-        }
+        // It has to be stored too while the claim is this operation's.
+        let time = unit::time().at_most(READ_WITHIN);
+        rt.block_on(deps.persistence.caught_up(time))
+            .map_err(|behind| behind.to_string())?;
         self.shared.door.refresh();
         if unit::inside() {
             // What is written is stored when the operation is, or never.

@@ -227,12 +227,27 @@ refusal that is committed, and each has its answer:
   doors share.
 
 What the unit itself writes does not count: an administrator may lock their
-own account. A unit that wrote nothing is not asked again. With units off
+own account. A unit that wrote nothing is not asked again. Nor is one that
+answers with a refusal (a 4xx): it let nobody act, so what it recorded is kept
+and its answer stands (`unit::let_nobody_act()`). A 4xx that did
+do something for whoever asked is marked `sts_http::acted()` and is asked like
+a success: UMA's `request_submitted` keeps a request for its owner to
+decide. With units off
 there is no end to ask at, as in Node, and a lock committed on another node is
 seen once its change arrives. With units on, a unit that is asked this reads
-the change log before its commit (`Persistence::sync_now()`, one pull, shared
+the change log before its commit (`Persistence::caught_up()`, one pull, shared
 by the units that wait together), so a lock another node had committed by then
-stops it too; where the log cannot be read, the unit is not kept.
+stops it too.
+
+**A store that is only busy costs that unit time, and not a refusal.** Whoever
+would refuse without what the other nodes committed waits in `caught_up()`, and
+nowhere else: for what is left of the request's limit
+(`workers.readBarrierTimeoutMs`), and never past the end of a claim the unit
+won, less the two seconds its write needs (`unit::no_later_than()`, said by the
+store of the claims). The read belongs to nobody, so one waiter's time running
+out does not begin it again for the next. A read that fails is asked again ten
+times a second. At the limit the unit is not kept, and the refusal says which
+it was: a log that could not be read, or one that was still being read.
 
 ### 5.4 What is not in the write set
 
@@ -561,3 +576,164 @@ What an operator or a client sees: a 503 with `Retry-After` always means "not
 done, send it again". Before the cutover it could mean "done a little later".
 The one exception is Node's too: a connection lost at COMMIT whose outcome
 cannot be learned (STS-STORE-0206).
+
+## 11. Stores read on demand (approved, 2026-12-23)
+
+**The goal**: 200 million people with the start time and the memory of one
+thousand. Node reads 27 stores on demand (`onDemand` in its sources), the
+sessions through a window, and people and devices through another. Rust loads
+all of it. What follows is one mechanism for the three.
+
+**11.1 The rows.** The shared copy of a store (`Cells`) gets a third answer.
+A key is held, is known to be absent, or is **not held**, which says nothing.
+A store declares `on_demand: { most, index, sort }` in its `StoreSpec`; the
+numbers and the indexes are Node's. Three questions, all in `sts-store`:
+
+| Question | Asked of | Bound |
+|---|---|---|
+| by key, several stores in one round trip | `sts_minted`'s primary key (`read_many`) | the keys asked |
+| by index (a family, a person, a session) | `sts_minted_index` | a page, and whether there is more |
+| the newest | `sts_minted_index_sort` (`newest`) | a page |
+
+A walk of everything is a page at a time in key order and is for jobs. A bound
+on memory drops what was not used lately (a used bit per row, read without the
+write lock). It writes nothing: dropping is not deleting.
+
+**11.2 Units.** A fetched row goes into the shared copy, and a unit reads it
+from there like any other. So its base, the check at the commit and the merge
+are unchanged, and a unit still reads its own writes first. Three rules:
+
+* **A row somebody uses is not dropped.** The check compares a row with the
+  one the unit first saw, so a dropped row would look like a change. A unit's
+  slot holds the row (or the remembered absence), and what has another holder
+  stays. The same holds for a write not yet stored: with units off, and in an
+  independent store, a key in the journal or in a flush under way is kept, and
+  is never read from the store, which has the old row.
+* **A row is written over what was read.** A `set()` of a key that is not held
+  is refused as in 11.3. A new random key says so: `create(key, value)`, whose
+  base is "absent" without asking.
+* **A fetch is not overtaken.** It is registered before it asks. A change that
+  arrives for a key being fetched marks it, and a marked answer is read again.
+
+**11.3 Who waits.** The door does, once. `on_demand::fetch(&[...])` is
+asynchronous and is called before the plain checks, with every key they need:
+for a token its record, its revocation, its session and its family, in ONE
+statement. Work that runs on a blocking thread already may ask there. No
+runtime thread waits.
+
+**A plain function that misses cannot take it for "absent".** A store on
+demand has no `get() -> Option`. It has `held(key) -> Result<Option<V>,
+NotHeld>`, so each of the callers is found by the compiler when its store
+changes over. And a miss also **condemns the operation**: the unit is refused
+at its end (503, a code of its own, the store and the calling line in the log)
+even if the caller threw the error away, and a debug build stops there. A test
+runs each door with a cache of nothing, so a key the door forgot to fetch
+fails in the test and not under load.
+
+**Many that miss one key make one statement.** A fetch under way is found by
+the next that needs its key, and both wait for the one answer; it belongs to
+nobody, so the first to give up does not end it for the others. A fetch that
+failed is the failure of all who waited, and the next one asks again.
+
+**11.4 A read that fails is a refusal**: `Unread`, 503 with `Retry-After`, and
+nothing is remembered. Node answers "absent" here (STS-STORE-0084), which is
+safe for a token and not for a revocation; Node keeps those keys resident for
+that reason. A row that is there and will not open (0085) refuses that
+credential and is not "absent" either.
+
+**11.5 Another node's change** replaces a row that is held, removes a
+remembered absence, marks a fetch under way, and is otherwise skipped without
+its body being read. An absence is remembered for 60 seconds.
+
+**What a stranger makes up takes no room from what is real.** Absences have a
+bound of their own, and what is dropped to keep it is an absence. And nothing
+is asked for a value that can be refused without the store: its form, its
+length and its signature are checked first, so a made-up token that is signed
+by nobody never becomes a statement. What cannot be checked so (a code, an
+opaque handle, a user name) is asked for, under the rate limits its door has.
+
+**11.6 Revoked tokens.** Node keeps the key of every live revocation in
+memory. A sign-out revokes what its session issued, so with 200 million people
+signing out once a day and tokens that live an hour this is about 25 million
+keys, 600 MB to 1 GB in every process, all read at every start; and refresh
+tokens, which live for days, are among them and multiply it. I propose to keep
+none. The door reads the token's record from the store already, and the
+revocation is one more key in the same statement. A token used again is
+answered from memory: "not revoked" is a remembered absence, and the
+revocation, when it comes, removes it through the change log, which is when
+Node learns of it too. It costs one thing: while the database is away a token
+not seen in the last 60 seconds is refused instead of accepted. The absence of
+a revocation may therefore not outlive the log being read: when the log cannot
+be read (`Behind`), remembered absences of this store do not count.
+
+**11.7 An index that is not complete.** Node's marks, in Node's place
+(`$index-complete$`), so either service can finish what the other began. Until
+the mark is there the store is `whole`: read at the start as today, and "not
+held" means absent. An empty store is on demand at once. The filing is the
+scheduler job that Node has, in slices. One difference: a process that sees
+the mark appear begins to drop rows then, and needs no second start.
+Memory mode and an LDIF store stay whole, through the same calls, which then
+never wait. **With several cells the stores are on demand too**, as in Node,
+which asks only for a database, persisted minted state and sealed keys
+(`onDemandActive()`), and reads each store from its own tier. Only Node's
+session window and directory window need a single cell.
+
+**11.8 The directory.** The same rows, fetch, units, misses and changes carry
+it: people and devices on demand, everything else resident, as in Node. What
+does not carry over is the question. `LiveIndex` holds every value of every
+entry in memory; for people and devices "who has this value" and "who is under
+this name" become statements over the columns Node writes. And most callers
+are plain functions over the whole tree, so this half is much larger than the
+stores. It comes second. A door fetches the caller's entry with their token;
+an act fetches its target before it takes the turn; a search with no index
+goes by pages.
+
+**11.9 Order, and what is measured.** (1) `Cells`, the declaration, `fetch`,
+the refusal of a miss, tested on one store, `oauth2_bcp.refreshFamilies`, which
+has no index. (2) The indexed stores and the job. (3) The token stores with the
+OAuth agent, sessions, account sets, users. (4) The other stores of the list.
+(5) The directory. After each: the start and the memory at 20,000 and 200,000
+people, which must be equal; the number of statements a request makes; and two
+nodes, both engines, with a cache of one row, so that every rule of 11.2 is
+met; and many made-up keys beside real ones, after which the real rows are
+still held. What a request adds is at most one round trip, for a caller not in
+memory.
+
+**11.10 The directory in pieces.** Two agents can work at once after 11.9's
+step 1. The first piece needs nothing of it and goes before.
+
+* **D0, the whole copies.** `live_copy.rs` keeps every entry a second time for
+  the management API and a third for the authorization server, each with an
+  index of its own. First, a small head: `Entries` holds the shared rows
+  (`Arc<StoredEntry>`) instead of copying them, so a copy costs its keys and
+  its index. Then the copies go: the `Directory` a request works in begins
+  EMPTY, takes a row from the shared copy when it is asked for, and holds what
+  the request wrote. Its questions are `LiveIndex`'s, with the request's own
+  rows laid over the answer. The refill, the rows passed over and the lock that
+  every reader of a copy waits for go with them. The request's tree is then the
+  place where a row that is not held is noticed.
+  Files: `sts-directory` (`entries.rs`, `shared.rs`), `live_copy.rs`,
+  `own_rows.rs`, `admin_api.rs`, `oauth.rs`, `family_kerberos/register.rs`.
+* **D1, the questions** (47 places). One interface in `sts-directory`: a field,
+  a value, a page, answered as the keys that hold it; for groups, roles and the
+  rest by `LiveIndex`, for people and devices by a statement over the columns
+  Node writes, with the request's own rows laid over. The statements and their
+  plans on both engines are in `sts-store`, and only this piece touches them.
+  Its callers: `directory.rs`, `back_links.rs`, `identity_values.rs`,
+  `sts-devices`, the two `wiring.rs` of `sts-authn-api`, `identity_funnel.rs`,
+  `person_rules.rs`, `assertion_issuers.rs`, `trust/signers.rs`,
+  `family_ws_trust/ports.rs`, and the 22 walks that want people or devices,
+  which become pages or questions (`admin_views.rs`, `family_scim.rs`,
+  `family_ssf`, `family_federation/ports.rs`, `family_delegation/policy.rs`,
+  `family_kerberos/register.rs`).
+* **D2, the reads by name** (about 65 places in 24 files). The declaration of
+  the container as on demand, the fetch by key for entries, its place at each
+  door (the caller with their token, the target before the turn is taken), and
+  the test with a cache of nothing for each. Its files: the doors, `trust.rs`,
+  `family_ldap`, `family_account`, `family_oid4vc/ports.rs`, `claim_sets.rs`,
+  `family_xacml/caller.rs`, `persistence.rs`, `shadow.rs`.
+
+D1 and D2 meet in one type, the asynchronous fetch, which D1 fills by a value
+and D2 by a key. It is written first, with both forms, in step 1. People and
+devices stay resident until both pieces are in; one switch in the declaration
+turns them, so neither piece can break the other's callers.

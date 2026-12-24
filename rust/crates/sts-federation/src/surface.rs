@@ -247,6 +247,25 @@ pub fn number(name: &str) -> f64 {
     TEXT["numbers"][name].as_f64().unwrap_or(0.0)
 }
 
+/// The key beside the picture of the relationships (`federationMapKey()`),
+/// drawn by Node's own renderer (`export-federation-map-key.js`).
+#[tracing::instrument(level = "debug")]
+pub fn map_key(verifies_credentials: bool) -> &'static str {
+    static KEYS: LazyLock<Json> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("generated/map_key.json"))
+            .unwrap_or_else(|e| {
+                tracing::error!("generated/map_key.json: {e}");
+                Json::Null
+            })
+    });
+    let which = if verifies_credentials {
+        "verifies"
+    } else {
+        "believes"
+    };
+    KEYS[which].as_str().unwrap_or("")
+}
+
 /// A name a partner may send, and where it goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mapping {

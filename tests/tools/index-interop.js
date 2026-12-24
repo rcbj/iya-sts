@@ -7,9 +7,12 @@
 //
 // ---------------------------------------------------------------------------
 // NODE'S HALF OF THE LARGE STORES' PROOF (#444, #820): that Node finds, by
-// family and by session, the tokens the Rust runtime wrote.
+// family and by session, the tokens the Rust runtime wrote; and that Rust
+// revokes by family and by session what Node wrote.
 //
-//   node tests/tools/index-interop.js read <dir>
+//   node tests/tools/index-interop.js read <dir>     after Rust wrote
+//   node tests/tools/index-interop.js write <dir>    before Rust revokes
+//   node tests/tools/index-interop.js revoked <dir>  after it did
 //
 // Node reads the token register, the refresh tokens and what was issued with
 // them on demand: once `$index-complete$` is written for a store, a row is
@@ -20,7 +23,9 @@
 // — of the stores themselves, written by the whole Rust runtime
 // (`rust/bins/sts-runtime/src/minted_index_tests.rs`,
 // `rust_writes_tokens_node_looks_up`, which says what it wrote in
-// <dir>/index-interop-rust.json).
+// <dir>/index-interop-rust.json). `write` records tokens through the register
+// and the rotation's bookkeeping, `rust_revokes_what_node_wrote` revokes one
+// session's and one family's, and `revoked` asks Node which are.
 //
 // The database is STS_TEST_DATABASE_URL, on either engine by the URL's scheme;
 // its certificate is not verified, a throwaway container's. <dir> holds the
@@ -59,6 +64,7 @@ const HANDLES = ['admin_stats.tokens', 'oauth2_bcp.refreshTokens',
  */
 async function started() {
   log.debug('Entering started().');
+  demand();
   const config = require(path.join(ROOT, 'common', 'config.js'));
   const realValue = config.value.bind(config);
   config.value = function (key) {
@@ -78,8 +84,107 @@ async function started() {
   const minted = require(path.join(ROOT, 'persistence',
                                    'persistence_minted.js'));
   minted.setDriver(driver, ENGINE);
+  for (const handle of HANDLES) {
+    await driver.markMintedIndexed(handle);
+  }
+  await minted.restore();
   log.debug('Leaving started().');
   return { driver: driver, minted: minted };
+}
+
+// Whether a store is read on demand is the reader's to say.
+let reader = null;
+
+/**
+ * Keeps the reader that the minted persistence installs.
+ *
+ * @returns {void}
+ */
+function demand() {
+  log.debug('Entering demand().');
+  const realms = require(path.join(ROOT, 'common', 'realms.js'));
+  const install = realms.setOnDemandReader.bind(realms);
+  realms.setOnDemandReader = function (one) {
+    reader = one;
+    return install(one);
+  };
+  log.debug('Leaving demand().');
+}
+
+/**
+ * Records tokens as this service does when it issues them: two of alice's
+ * session and one of bob's, a chain that rotates and one of somebody else's.
+ *
+ * @returns {Promise<void>}
+ */
+async function write() {
+  log.debug('Entering write().');
+  const stats = require(path.join(ROOT, 'common', 'admin_stats.js'));
+  const bcp = require(path.join(ROOT, 'oauth-oidc', 'oauth2_bcp.js'));
+  const realms = require(path.join(ROOT, 'common', 'realms.js'));
+  const s = await started();
+  const now = Math.floor(Date.now() / 1000);
+  const record = function (jti, typ, who) {
+    log.debug('Entering record().');
+    stats.recordJwt({ typ: typ, jti: jti, sub: 'urn:uuid:of-' + who,
+                      username: who, client_id: 'app-one', iat: now,
+                      exp: now + 3600, scope: 'openid' }, 'x.y.z',
+                    { sessionId: 'sid-' + who });
+    log.debug('Leaving record().');
+  };
+  await realms.run(realms.get('default'), async function () {
+    record('n-session-a', 'Bearer', 'alice');
+    record('n-session-r', 'Refresh', 'alice');
+    record('n-other', 'Bearer', 'bob');
+    // Its own session, so that only its family says it is revoked.
+    record('n-family-r1', 'Refresh', 'carol');
+    record('n-family-a1', 'Bearer', 'carol');
+    record('n-family-r2', 'Refresh', 'carol');
+    record('n-family-a2', 'Bearer', 'carol');
+    bcp.noteRefreshIssued('n-family-r1', '', 'app-one', 'n-family',
+                          { access: 'n-family-a1', expSec: now + 3600 });
+    bcp.noteRefreshIssued('n-family-r2', 'n-family-r1', 'app-one', 'n-family',
+                          { access: 'n-family-a2', expSec: now + 3600 });
+  });
+  await s.minted.flush();
+  await s.driver.close();
+  const family = ['n-family-r1', 'n-family-a1', 'n-family-r2', 'n-family-a2'];
+  fs.writeFileSync(path.join(DIR, 'index-interop-node.json'), JSON.stringify({
+    realm: 'default', session: 'sid-alice',
+    tokens: ['n-session-a', 'n-session-r'], family: 'n-family',
+    members: family, kept: ['n-other'] }));
+  console.log('index-interop: Node wrote ' + (family.length + 3) + ' tokens.');
+  log.debug('Leaving write().');
+}
+
+/**
+ * That Node refuses what Rust revoked of the tokens it wrote, and no other.
+ *
+ * @returns {Promise<void>}
+ */
+async function revoked() {
+  log.debug('Entering revoked().');
+  const v = JSON.parse(fs.readFileSync(
+    path.join(DIR, 'index-interop-node.json'), 'utf8'));
+  const stats = require(path.join(ROOT, 'common', 'admin_stats.js'));
+  const realms = require(path.join(ROOT, 'common', 'realms.js'));
+  const s = await started();
+  const wrong = realms.run(realms.get(v.realm), function () {
+    return v.tokens.concat(v.members).filter(function (jti) {
+      return !stats.isRevoked(jti);
+    }).concat(v.kept.filter(function (jti) {
+      return stats.isRevoked(jti);
+    }));
+  });
+  await s.driver.close();
+  if (wrong.length) {
+    console.error('index-interop: Node says otherwise than Rust left it of ' +
+                  wrong.join(', '));
+    process.exitCode = 1;
+  } else {
+    console.log('index-interop: Node refuses every token Rust revoked.');
+  }
+  log.debug('Leaving revoked().');
 }
 
 /**
@@ -94,18 +199,7 @@ async function read() {
   const stats = require(path.join(ROOT, 'common', 'admin_stats.js'));
   const bcp = require(path.join(ROOT, 'oauth-oidc', 'oauth2_bcp.js'));
   const realms = require(path.join(ROOT, 'common', 'realms.js'));
-  // Whether a store is read on demand is the reader's to say.
-  let reader = null;
-  const install = realms.setOnDemandReader.bind(realms);
-  realms.setOnDemandReader = function (one) {
-    reader = one;
-    return install(one);
-  };
   const s = await started();
-  for (const handle of HANDLES) {
-    await s.driver.markMintedIndexed(handle);
-  }
-  await s.minted.restore();
   const failures = [];
   // What is proved is the lookup: a store held whole is walked instead, as
   // each is on MariaDB, where Node reads nothing on demand (the driver has
@@ -157,12 +251,14 @@ async function read() {
 }
 
 if (require.main === module) {
-  if (!URL || !DIR || process.argv[2] !== 'read') {
+  const act = { read: read, write: write,
+                revoked: revoked }[process.argv[2]];
+  if (!URL || !DIR || !act) {
     console.error('usage: STS_TEST_DATABASE_URL=… node ' +
-                  'tests/tools/index-interop.js read <dir>');
+                  'tests/tools/index-interop.js read|write|revoked <dir>');
     process.exit(2);
   }
-  read().then(function () {
+  act().then(function () {
     process.exit(process.exitCode || 0);
   }, function (e) {
     console.error(e);

@@ -39,6 +39,7 @@
 //! reader takes either shape, as Node's does, so the two can meet in one
 //! table.
 
+use std::ops::Range;
 use std::sync::{Arc, PoisonError, RwLock, Weak};
 
 use indexmap::IndexMap;
@@ -294,12 +295,40 @@ pub fn granting_group_keys_of(attrs: &Attributes) -> Vec<String> {
     out
 }
 
-/// The data-key ids of every value sealed inside a text (`SEALED_VALUE`):
+/// The data-key ids of every value sealed inside a text.
+// Hot path (every entry written): no span.
+pub(crate) fn sealed_value_ids(text: &str) -> Vec<String> {
+    let found = sealed_values(text).into_iter();
+    found.map(|(_, id)| text[id].to_string()).collect()
+}
+
+/// A text with some of the values sealed inside it replaced: `next` is
+/// handed each one's data-key id and the value, and answers the new one, or
+/// `None` to leave it. `None` where nothing was replaced.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn with_sealed_values(
+    text: &str,
+    mut next: impl FnMut(&str, &str) -> Option<String>,
+) -> Option<String> {
+    let mut out = String::new();
+    let mut from = 0;
+    for (value, id) in sealed_values(text) {
+        if let Some(new) = next(&text[id], &text[value.clone()]) {
+            out.push_str(&text[from..value.start]);
+            out.push_str(&new);
+            from = value.end;
+        }
+    }
+    (from > 0).then(|| out + &text[from..])
+}
+
+/// Where each value sealed inside a text is, and its data key's id
+/// (`SEALED_VALUE`):
 /// `$aesgcm$2$<id>$…$…$…` or the same with `aessiv`, and version 3 with its
 /// 43-character binding digest after the id, found as the global regular
 /// expression finds them. A value it missed would leave its data key counted
 /// at zero, and a key counted at zero is destroyed.
-fn sealed_value_ids(text: &str) -> Vec<String> {
+fn sealed_values(text: &str) -> Vec<(Range<usize>, Range<usize>)> {
     let bytes = text.as_bytes();
     let id_char =
         |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-');
@@ -347,7 +376,7 @@ fn sealed_value_ids(text: &str) -> Vec<String> {
             }
         }
         if ok {
-            out.push(text[id_start..id_end].to_string());
+            out.push((start..i, id_start..id_end));
             at = i;
         }
     }

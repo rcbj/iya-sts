@@ -11,12 +11,12 @@
 use std::sync::Arc;
 
 use sts_xacml::model::{Decision, StatusCode};
-use sts_xacml::pdp::{EvaluationOptions, Pdp, Repository};
+use sts_xacml::pdp::{AttributeResolver, EvaluationOptions, Pdp, Repository};
 use sts_xacml::policy::PolicyNode;
 use sts_xacml::request::{Request, ResolvedObligation, Response, Status};
 
 use crate::builtin::{BuiltIn, BuiltInPolicies};
-use crate::pip::Resolver;
+use crate::pip::{Bounded, Resolver};
 use crate::ports::{Asked, Environment, Information, Registers};
 use crate::store::{PolicyStore, Snapshot};
 
@@ -187,6 +187,54 @@ impl Engine {
         self.evaluate_with(realm, policy, request, None)
     }
 
+    /// A policy a person wrote, which refers to no other and reads of the
+    /// directory only the subject's attributes `allowed` names.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn evaluate_bounded(
+        &self,
+        realm: &str,
+        policy: &PolicyNode,
+        request: &Request,
+        allowed: &[String],
+    ) -> Response {
+        let resolver = Bounded {
+            inner: self.resolver(realm, request),
+            allowed,
+        };
+        let answer = self.answer(policy, request, Some(&resolver), None);
+        unless_faulted(answer, resolver.inner)
+    }
+
+    fn resolver<'a>(
+        &'a self,
+        realm: &'a str,
+        request: &'a Request,
+    ) -> Resolver<'a> {
+        Resolver::new(
+            self.information.as_ref(),
+            self.registers.as_ref(),
+            realm,
+            request,
+        )
+    }
+
+    fn answer(
+        &self,
+        policy: &PolicyNode,
+        request: &Request,
+        resolver: Option<&dyn AttributeResolver>,
+        repository: Option<&Repository>,
+    ) -> Response {
+        let options = EvaluationOptions {
+            resolver,
+            repository,
+            now: None,
+        };
+        let mut answer = self.pdp.evaluate(policy, request, &options);
+        answer.decision = answer.decision.external();
+        answer
+    }
+
     fn evaluate_with(
         &self,
         realm: &str,
@@ -194,36 +242,9 @@ impl Engine {
         request: &Request,
         repository: Option<&Repository>,
     ) -> Response {
-        let resolver = Resolver::new(
-            self.information.as_ref(),
-            self.registers.as_ref(),
-            realm,
-            request,
-        );
-        let mut answer = self.pdp.evaluate(
-            policy,
-            request,
-            &EvaluationOptions {
-                resolver: Some(&resolver),
-                repository,
-                now: None,
-            },
-        );
-        answer.decision = answer.decision.external();
-        match resolver.fault() {
-            None => answer,
-            // Whatever the engine made of it was made without the entry.
-            Some(fault) => Response {
-                decision: Decision::Indeterminate,
-                status: Status {
-                    code: StatusCode::ProcessingError,
-                    message: Some(fault.0),
-                },
-                obligations: Vec::new(),
-                advice: Vec::new(),
-                policy_identifiers: Vec::new(),
-            },
-        }
+        let resolver = self.resolver(realm, request);
+        let answer = self.answer(policy, request, Some(&resolver), repository);
+        unless_faulted(answer, resolver)
     }
 
     /// `pdp.evaluate(policy, request, {})`: no repository and no PIP, for
@@ -233,10 +254,26 @@ impl Engine {
         policy: &PolicyNode,
         request: &Request,
     ) -> Response {
-        let options = EvaluationOptions::default();
-        let mut answer = self.pdp.evaluate(policy, request, &options);
-        answer.decision = answer.decision.external();
-        answer
+        self.answer(policy, request, None, None)
+    }
+}
+
+/// The answer, unless the directory could not be read: whatever the engine
+/// made of it was then made without the entry.
+fn unless_faulted(answer: Response, resolver: Resolver<'_>) -> Response {
+    match resolver.fault() {
+        None => answer,
+        Some(fault) => Response {
+            decision: Decision::Indeterminate,
+            status: Status {
+                code: StatusCode::ProcessingError,
+                message: Some(fault.0),
+                missing: None,
+            },
+            obligations: Vec::new(),
+            advice: Vec::new(),
+            policy_identifiers: Vec::new(),
+        },
     }
 }
 

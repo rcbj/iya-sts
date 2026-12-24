@@ -440,7 +440,6 @@ crates/sts-cluster/src/scheduler/history.rs to_json
 crates/sts-cluster/src/scheduler/report.rs iso
 crates/sts-cluster/src/scheduler/report.rs recent_runs
 crates/sts-cluster/src/scheduler/report.rs run_view
-crates/sts-cluster/src/scheduler/report.rs status
 crates/sts-core/src/errors.rs describe
 crates/sts-core/src/errors.rs is_known
 crates/sts-core/src/errors.rs is_well_formed

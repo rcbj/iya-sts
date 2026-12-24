@@ -16,7 +16,7 @@
 mod admission;
 mod edge;
 mod requests;
-mod world;
+pub(crate) mod world;
 
 pub(crate) use edge::Edge;
 pub(crate) use requests::{

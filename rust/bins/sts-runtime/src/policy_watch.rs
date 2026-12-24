@@ -16,6 +16,7 @@
 //! numbered, because the process stopped or the counter was out, is numbered
 //! when the policies are next listed.
 
+use std::cell::Cell;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
@@ -49,6 +50,26 @@ const NUMBER_TRIES: usize = 50;
 /// The class that says what the container's two attributes are.
 const REPOSITORY_CLASS: &str = "xacmlPolicyRepository";
 
+thread_local! {
+    /// Set while the first policy of a realm is written.
+    static SEEDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The first policy of a realm being built is no change to number: like one
+/// from before there were numbers it gets its own once the policies are
+/// asked for, and nothing is written behind the start's back.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn seeding<R>(seed: impl FnOnce() -> R) -> R {
+    struct Until(bool);
+    impl Drop for Until {
+        fn drop(&mut self) {
+            SEEDING.set(self.0);
+        }
+    }
+    let _until = Until(SEEDING.replace(true));
+    seed()
+}
+
 /// What the numbering is made of.
 pub struct Numbering {
     pub store: Arc<PolicyStore>,
@@ -65,6 +86,8 @@ pub struct PolicyWatch {
     revisions: OnceLock<(Arc<Revisions>, Arc<Shared>)>,
     /// Tells the remote enforcement points of a realm.
     points: OnceLock<Points>,
+    /// And the embedded ones.
+    embedded: OnceLock<Points>,
 }
 
 /// Given the realm that changed, and what did.
@@ -91,6 +114,7 @@ impl PolicyWatch {
             runtime: Handle::current(),
             revisions: OnceLock::new(),
             points: OnceLock::new(),
+            embedded: OnceLock::new(),
         })
     }
 
@@ -118,11 +142,20 @@ impl PolicyWatch {
         }
     }
 
-    /// `notePepPolicies(what)`: the remote points of a realm are told of a
-    /// change that is not one of its repository.
+    /// And to the points inside an application, another way.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn tell_embedded(&self, points: Points) {
+        if self.embedded.set(points).is_err() {
+            tracing::warn!("xacml: the embedded PEPs were connected already.");
+        }
+    }
+
+    /// `notePepPolicies(what)`: the points of a realm, remote and embedded,
+    /// are told of a change to its repository, or of one that is not in it.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn tell(&self, realm: &str, what: &str) {
-        if let Some(points) = self.points.get() {
+        let told = [self.points.get(), self.embedded.get()];
+        for points in told.into_iter().flatten() {
             points(realm, what);
         }
     }
@@ -134,7 +167,9 @@ impl PolicyWatch {
         let me: Weak<PolicyWatch> = Arc::downgrade(self);
         Arc::new(move |realm, what| {
             if let Some(me) = me.upgrade() {
-                me.soon(realm);
+                if !SEEDING.get() {
+                    me.soon(realm);
+                }
                 me.tell(realm, what);
             }
             Ok(())

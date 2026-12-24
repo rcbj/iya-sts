@@ -38,6 +38,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, JoinHandle};
+use tokio::time::{Duration, Instant};
 
 use crate::cells::{
     check, publish, Conflict, Kind, Opening, Part, Place, Publication, Staged,
@@ -157,6 +158,55 @@ pub struct Work {
     pub publication: Arc<Publication>,
     /// What it was let act on ([`provided`]), and of which row each is.
     pub provided: Vec<(At, Provided)>,
+    pub time: Time,
+}
+
+/// HOW LONG AN OPERATION MAY STILL WAIT for a store that is busy.
+#[derive(Clone, Copy, Debug)]
+pub struct Time {
+    /// When it, or its step, began.
+    began: Instant,
+    /// When the first of the claims it won runs out ([`no_later_than`]).
+    until: Option<Instant>,
+}
+
+impl Default for Time {
+    fn default() -> Time {
+        Time {
+            began: Instant::now(),
+            until: None,
+        }
+    }
+}
+
+/// What is left at the least of a request's own limit: one that has taken
+/// long already may still ask the store once.
+const ONCE_MORE: Duration = Duration::from_secs(5);
+/// What a claim has to last beyond a wait: the write it is for.
+const TO_WRITE: Duration = Duration::from_secs(2);
+
+impl Time {
+    /// What is left of `whole`, a request's limit. A claim is somebody
+    /// else's once it has run out, so nobody waits past that.
+    // Hot path (every operation whose standing is asked again): no span.
+    pub fn left(&self, whole: Duration) -> Duration {
+        let left = whole.saturating_sub(self.began.elapsed());
+        let left = left.max(ONCE_MORE.min(whole));
+        match self.until {
+            Some(until) => {
+                left.min(until.saturating_duration_since(Instant::now()))
+            }
+            None => left,
+        }
+    }
+
+    /// No longer than `most` from now.
+    // Hot path: no span.
+    pub fn at_most(mut self, most: Duration) -> Time {
+        let most = Instant::now() + most;
+        self.until = Some(self.until.map_or(most, |until| until.min(most)));
+        self
+    }
 }
 
 impl Work {
@@ -378,6 +428,8 @@ struct Kept {
     turns: Mutex<IndexMap<usize, Arc<dyn Turn>>>,
     /// The scopes it won a claim of ([`won`]).
     won: Mutex<IndexSet<String>>,
+    /// How long it, or its step, may still wait ([`time`]).
+    time: Mutex<Time>,
     /// What it was let act on ([`provided`]), through all of its steps.
     provided: Mutex<IndexMap<(At, String), Provided>>,
 }
@@ -751,12 +803,14 @@ impl Units {
             .iter()
             .map(|((at, _), holds)| (at.clone(), holds.clone()))
             .collect();
+        let time = *lock(&scope.held.time);
         committer
             .commit(Work {
                 name: scope.name.clone(),
                 parts,
                 publication: self.publication.clone(),
                 provided,
+                time,
             })
             .await
     }
@@ -767,7 +821,7 @@ impl Units {
 async fn finish<T: Send + 'static>(
     work: impl Future<Output = T> + Send + 'static,
 ) -> Option<T> {
-    match tokio::spawn(work).await {
+    match tokio::spawn(boxed(work)).await {
         Ok(out) => Some(out),
         Err(e) => {
             tracing::error!(
@@ -946,7 +1000,9 @@ pub async fn step() -> Result<(), Refusal> {
     let unit = std::mem::replace(&mut *lock(&scope.now), Unit::new(None));
     scope.steps.fetch_add(1, Ordering::Relaxed);
     let units = scope.units.clone();
-    units.end(&scope, unit).await
+    let ended = units.end(&scope, unit).await;
+    *lock(&scope.held.time) = Time::default();
+    ended
 }
 
 /// ONE ITEM OF A REQUEST'S BULK OPERATION, a step of its own (5.7) that is
@@ -1007,6 +1063,38 @@ pub fn provided(
     if let Some(scope) = scope() {
         let key = (of, what.to_string());
         lock(&scope.held.provided).insert(key, Arc::new(holds));
+    }
+}
+
+/// THE OPERATION ANSWERS WITH A REFUSAL, so nobody was let act by it and it
+/// rests on nothing that was [`provided`]: what it recorded (the refusal, an
+/// attempt that is counted) is kept, whoever was signed out or locked
+/// meanwhile. Of two requests with one single-use sign-out the second found
+/// it used; the first had ended the session the second was read under, and
+/// the second was told to come back instead of being refused.
+// Hot path (every refused request): no span.
+pub fn let_nobody_act() {
+    if let Some(scope) = scope() {
+        lock(&scope.held.provided).clear();
+    }
+}
+
+/// How long the caller's operation may still wait; outside a unit it begins
+/// now.
+// Hot path (every operation whose standing is asked again): no span.
+pub fn time() -> Time {
+    scope().map_or_else(Time::default, |scope| *lock(&scope.held.time))
+}
+
+/// The operation has something of its own only until `then`: it waits no
+/// longer than that for anything, its commit included. Said by whoever
+/// answers claims.
+// Hot path (every claim): no span.
+pub fn no_later_than(then: Instant) {
+    if let Some(scope) = scope() {
+        let then = then.checked_sub(TO_WRITE).unwrap_or(then);
+        let mut time = lock(&scope.held.time);
+        time.until = Some(time.until.map_or(then, |until| until.min(then)));
     }
 }
 
@@ -1208,6 +1296,14 @@ pub fn after_commit(effect: impl FnOnce() + Send + 'static) {
     lock(&scope.unit().after).push(effect);
 }
 
+/// The work of a task, its type forgotten. A task is started from hundreds of
+/// places, and each type of future is a copy of the whole of tokio's task:
+/// 30% of all the functions the runtime's build made (2026-12-23).
+// A hot path (every request), so it carries no span.
+fn boxed<T>(work: impl Future<Output = T> + Send + 'static) -> Later<T> {
+    Box::pin(work)
+}
+
 /// Starts a task that is part of the operation: it writes into the unit, and
 /// the unit waits for it. Its panic refuses the operation.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1215,12 +1311,12 @@ pub fn within<T: Send + 'static>(
     work: impl Future<Output = T> + Send + 'static,
 ) -> JoinHandle<T> {
     let Some(scope) = scope() else {
-        return tokio::spawn(realm::run(realm::current(), work));
+        return tokio::spawn(boxed(realm::run(realm::current(), work)));
     };
     let unit = scope.unit();
     let (tx, done) = oneshot::channel();
     let ambient = realm::current();
-    let task = tokio::spawn(SCOPE.scope(
+    let task = tokio::spawn(boxed(SCOPE.scope(
         Some(scope),
         realm::run(ambient, async move {
             let out = work.await;
@@ -1230,7 +1326,7 @@ pub fn within<T: Send + 'static>(
             }
             out
         }),
-    ));
+    )));
     lock(&unit.members).push(Member {
         stop: Some(task.abort_handle()),
         done,
@@ -1296,5 +1392,5 @@ pub fn background<T: Send + 'static>(
     why: &'static str,
     work: impl Future<Output = T> + Send + 'static,
 ) -> JoinHandle<T> {
-    tokio::spawn(work)
+    tokio::spawn(boxed(work))
 }

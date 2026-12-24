@@ -8,6 +8,7 @@
 //! * [`policy`]: every listener's TLS policy and the write rules over it;
 //! * [`definitions`]: the custom listeners an operator defines;
 //! * [`truststore`]: the client truststore;
+//! * [`unserved`]: what is asked of the listeners and refused until it is done;
 //! * [`key_exchange`]: the group a session's key was agreed with;
 //! * [`ConnectionFacts`]: what a request is told about the connection it
 //!   came on — the listener, the peer, and the TLS session with the client
@@ -26,6 +27,7 @@ pub mod definitions;
 pub mod key_exchange;
 pub mod policy;
 pub mod truststore;
+pub mod unserved;
 
 /// The TLS half of a connection, read once the handshake is done.
 #[derive(Debug, Clone, Default)]

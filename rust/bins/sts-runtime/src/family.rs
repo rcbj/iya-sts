@@ -143,6 +143,8 @@ pub struct FamilyDeps {
     /// The issuance policy and the registers it reads, which the token
     /// endpoint asks too: one copy of the directory for both.
     pub policies: Arc<crate::family_kerberos::policy::Policies>,
+    /// Conditional access, which both issuance gates ask.
+    pub conditional: Arc<crate::conditional_access::Conditional>,
     /// What is counted of every decision, and who numbers a policy change.
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The claims one node of the cluster at a time may hold.
@@ -224,6 +226,7 @@ impl Door {
         dir: Arc<LiveDir>,
         serial: Arc<tokio::sync::Mutex<()>>,
     ) -> Door {
+        dir.written_at(&serial);
         Door {
             dir,
             one: Mutex::new(()),
@@ -421,6 +424,9 @@ pub struct Shared {
     /// A partner's Shared Signals, for its relationship's page and acts.
     /// Unset until that family is declared.
     pub(crate) partner_signals: OnceLock<Weak<crate::family_ssf::Ssf>>,
+    /// The partners a person may connect, for the portal's own page. Unset
+    /// until that family is declared.
+    pub(crate) federation: OnceLock<Weak<crate::family_federation::Federation>>,
 }
 
 impl Shared {
@@ -478,6 +484,7 @@ impl Shared {
             intents,
             access_requests,
             partner_signals: OnceLock::new(),
+            federation: OnceLock::new(),
             deps,
             door,
             registers,
@@ -492,6 +499,13 @@ impl Shared {
             Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
         if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
             tracing::debug!("the token endpoint writes its clients already");
+        }
+        let policies = Arc::new(crate::fine_grained::ApplicationPolicies {
+            apps: shared.registers.apps.clone(),
+            engines: shared.engines.clone(),
+        });
+        if shared.deps.oauth.tokens.fine.set(policies).is_err() {
+            tracing::debug!("the fine-grained policies are there already");
         }
         shared.deps.oauth.registrations.through(shared.clone());
         shared.deps.signin_gate.set(&shared);
@@ -615,7 +629,11 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         kerberos,
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
+        crate::family_uma::Uma::family(shared.clone()),
         crate::family_federation::Federation::family(shared.clone()),
+        crate::family_conditional_access::ConditionalAccessFamily::family(
+            shared.clone(),
+        ),
         crate::family_xacml::Xacml::family(shared, saml),
     ]))
 }

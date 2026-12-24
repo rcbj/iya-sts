@@ -35,7 +35,7 @@
 //! (`admin_scope.refusalFor()` answers none for the operations ported).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 #[path = "admin_back_links.rs"]
 pub mod back_links;
@@ -49,6 +49,8 @@ mod claims;
 mod connection;
 #[path = "admin_consents.rs"]
 mod consents;
+#[path = "admin_error_codes.rs"]
+mod error_codes;
 #[path = "admin_factors.rs"]
 mod factors;
 #[path = "admin_fga.rs"]
@@ -73,6 +75,8 @@ mod realm_seed;
 pub(crate) mod remote_peps;
 #[path = "admin_roles.rs"]
 pub(crate) mod roles;
+#[path = "admin_scheduler.rs"]
+mod scheduler;
 #[path = "admin_service_accounts.rs"]
 mod service_accounts_views;
 pub(crate) use roles::application_choices;
@@ -215,6 +219,8 @@ pub struct AdminParts {
     pub audit: Arc<sts_audit::AuditLog>,
     /// What is counted of every decision, and who numbers a policy change.
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
+    /// The jobs, their runs, and who leads them.
+    pub scheduler: Arc<sts_cluster::scheduler::Scheduler>,
     /// The cluster's claims, which the console roster takes one of.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// This process's threads: the work the acts are done on, and what
@@ -245,6 +251,8 @@ pub struct LiveDir {
     pub(crate) devices: Arc<crate::devices::Register>,
     // The small containers read on every request, by realm and `ou`.
     containers: Mutex<HashMap<(String, String), Contained>>,
+    // Where the turns at writing this copy are.
+    turns: std::sync::OnceLock<crate::serial_turn::Serial>,
 }
 
 /// The attributes a group lists people in.
@@ -274,7 +282,25 @@ impl LiveDir {
             tree: tree.clone(),
             copy: LiveCopy::written_back(settings, registry, live, tree),
             containers: Mutex::default(),
+            turns: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Says at which lock the turns at writing this copy are.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn written_at(&self, serial: &crate::serial_turn::Serial) {
+        let here = self.turns.get_or_init(|| serial.clone());
+        debug_assert!(Arc::ptr_eq(here, serial), "two locks for one copy");
+    }
+
+    /// Whether somebody has the turn at this copy. Whoever writes without
+    /// one loses it: the end of another's turn takes out what nobody has
+    /// written back yet ([`LiveDir::drop_unwritten`]). A copy with no lock
+    /// named is nobody's but its owner's, who keeps its own order: the
+    /// scope gating's (`Gating::look`), or a unit test's.
+    // A hot path (every act that writes an entry asks it): no span.
+    fn is_in_turn(&self) -> bool {
+        self.turns.get().is_none_or(|s| s.try_lock().is_err())
     }
 
     /// Whoever asks which groups a person is in decides something by the
@@ -325,7 +351,7 @@ impl LiveDir {
 
     /// The copy itself, held until the guard is dropped.
     // A hot path (every act that writes an entry takes it): no span.
-    pub(crate) fn tree(&self) -> std::sync::MutexGuard<'_, Directory> {
+    pub(crate) fn tree(&self) -> sts_directory::shared::TreeGuard<'_> {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -394,6 +420,7 @@ impl LiveDir {
         if touched.is_empty() {
             return true;
         }
+        debug_assert!(self.is_in_turn(), "a write without a turn at it");
         let owed = self.forget_devices(&mut tree, &touched);
         if !owed.is_empty() {
             touched.extend(self.copy.touched.take());
@@ -2012,6 +2039,7 @@ struct Gate {
     ownership: Arc<sts_registers::ownership::Ownership>,
     dir: Arc<LiveDir>,
     apps: Arc<ApplicationRegistry>,
+    scheduler: Weak<sts_cluster::scheduler::Scheduler>,
 }
 
 /// `securityChangeOf()`'s hooks: what the Security Administrator rules read
@@ -2337,10 +2365,11 @@ impl GatePorts for Gate {
     fn realm_refusal(
         &self,
         _realm: &str,
-        _operation: &ConsoleOperation,
-        _body: Option<&Json>,
+        operation: &ConsoleOperation,
+        body: Option<&Json>,
     ) -> Option<String> {
-        None
+        let jobs = self.scheduler.upgrade()?;
+        scheduler::refused_to_a_realm(&jobs, operation, body)
     }
 }
 
@@ -2368,6 +2397,8 @@ impl KeySource for Keys {
 struct Setup {
     documents: Arc<ApplicationDocuments>,
     node: crate::admin_node::NodeViews,
+    scheduler: scheduler::ConsoleScheduler,
+    audit: Arc<sts_audit::AuditLog>,
     settings: Arc<Settings>,
     families: Arc<crate::admin_families::AdminFamilies>,
     /// A new realm's subtree, applications and native roles
@@ -2514,6 +2545,9 @@ impl SetupPorts for Setup {
         asked: &sts_mgmt_api::families::Asked<'_>,
     ) -> Option<sts_mgmt_api::setup::Answered> {
         let answered = self.node.answer(asked);
+        let answered = answered.or_else(|| self.scheduler.answer(asked));
+        let answered =
+            answered.or_else(|| error_codes::answer(&self.audit, asked));
         let mut answered = answered.or_else(|| self.views.answer(asked))?;
         if asked.operation_id == "getUsers" && answered.body["known"] == true {
             // The key pairs are the enrollment register's, which is made
@@ -3271,12 +3305,14 @@ impl AdminStack {
                 ownership: ownership.clone(),
                 dir: dir.clone(),
                 apps: apps.clone(),
+                scheduler: Arc::downgrade(&parts.scheduler),
             }),
             acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
             transactions: parts.transactions.clone(),
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
+                audit: parts.audit.clone(),
                 documents: Arc::new(ApplicationDocuments {
                     slot: parts.documents.clone(),
                     apps: apps.clone(),
@@ -3284,6 +3320,9 @@ impl AdminStack {
                 }),
                 settings: settings.clone(),
                 families: families.clone(),
+                scheduler: scheduler::ConsoleScheduler(Arc::downgrade(
+                    &parts.scheduler,
+                )),
                 node: crate::admin_node::NodeViews::new(
                     settings.clone(),
                     parts.threads.clone(),
@@ -3375,6 +3414,7 @@ impl AdminStack {
                     audit: parts.audit.clone(),
                     persistence: parts.persistence.clone(),
                     gnap: parts.oauth.gnap.clone(),
+                    uma: parts.oauth.uma.clone(),
                 }),
                 persistence: parts.persistence.clone(),
                 apps,
@@ -3422,6 +3462,8 @@ impl AdminStack {
             eddsa_curve: String::new(),
             now: Arc::new(|| chrono::Utc::now().timestamp()),
         });
+        let serial = Arc::new(tokio::sync::Mutex::new(()));
+        dir.written_at(&serial);
         Arc::new(AdminStack {
             services,
             dir,
@@ -3429,7 +3471,7 @@ impl AdminStack {
             points,
             first,
             registers,
-            serial: Arc::new(tokio::sync::Mutex::new(())),
+            serial,
             announcements,
         })
     }
@@ -3446,6 +3488,22 @@ impl AdminStack {
         out
     }
 
+    /// The turn, for a test that works on the copy as a request does and is
+    /// none.
+    #[cfg(test)]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn a_turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        // Two seconds of a job that has it, such as the one that publishes
+        // the revocation lists; a caller that has it itself goes on.
+        (0..2000).find_map(|_| {
+            let one = self.serial.clone().try_lock_owned();
+            one.inspect_err(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            })
+            .ok()
+        })
+    }
+
     /// Seeds what a start finds missing (`admin_first_start.rs`), once the
     /// store is open and before anything is served.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -3453,6 +3511,7 @@ impl AdminStack {
         &self,
         units: &Arc<sts_core::unit::Units>,
     ) -> Result<(), String> {
+        let _one = self.serial.lock().await;
         self.first.run(units).await
     }
 

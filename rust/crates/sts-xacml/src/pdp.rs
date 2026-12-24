@@ -95,6 +95,7 @@ impl NodeResult {
             status: error.map(|e| Status {
                 code: e.status,
                 message: Some(e.message.clone()),
+                missing: e.missing.clone(),
             }),
             ..NodeResult::of(decision)
         }
@@ -105,6 +106,7 @@ impl NodeResult {
             status: Some(Status {
                 code: StatusCode::SyntaxError,
                 message: Some(message),
+                missing: None,
             }),
             ..NodeResult::of(decision)
         }
@@ -291,7 +293,8 @@ impl Pdp {
                 "The attribute \"{}\" in category \"{}\" is not present, and \
                  the policy requires it (MustBePresent=\"true\").",
                 designator.attribute_id, designator.category
-            )));
+            ))
+            .naming(&designator.category, &designator.attribute_id));
         }
         Ok(Bag::new(&designator.data_type, values))
     }

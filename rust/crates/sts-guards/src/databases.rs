@@ -30,6 +30,11 @@ pub enum Database {
     Gnap,
     /// And PostgreSQL for federation's two nodes, with a key of its own.
     Federation,
+    /// PostgreSQL for the test that makes its store one of a later version,
+    /// which no other test may meet.
+    Version,
+    /// MariaDB, the same.
+    VersionMariadb,
     /// PostgreSQL, empty and with nobody connected: a template each test of
     /// a restart copies for itself.
     Seed,
@@ -47,6 +52,8 @@ impl Database {
             Database::Services => "STS_TEST_SSF_DATABASE_URL",
             Database::Gnap => "STS_TEST_GNAP_DATABASE_URL",
             Database::Federation => "STS_TEST_FEDERATION_DATABASE_URL",
+            Database::Version => "STS_TEST_VERSION_DATABASE_URL",
+            Database::VersionMariadb => "STS_TEST_VERSION_MARIADB_URL",
             Database::Seed => "STS_TEST_SEED_DATABASE_URL",
             Database::ServicesMariadb => "STS_TEST_SERVICES_MARIADB_URL",
             Database::SeedMariadb => "STS_TEST_SEED_MARIADB_URL",
@@ -90,6 +97,8 @@ impl Database {
     pub fn address_of_the_role(self) -> Option<String> {
         let name = match self {
             Database::Mariadb => "STS_TEST_MARIADB_APP_URL",
+            Database::Version => "STS_TEST_VERSION_DATABASE_APP_URL",
+            Database::VersionMariadb => "STS_TEST_VERSION_MARIADB_APP_URL",
             _ => "STS_TEST_DATABASE_APP_URL",
         };
         std::env::var(name).ok().or_else(|| self.address())

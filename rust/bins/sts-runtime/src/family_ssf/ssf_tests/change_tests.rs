@@ -623,7 +623,7 @@ async fn an_act_that_was_undone_is_told_to_nobody() {
     let rows = |handle: &str| {
         let handle = on.stack.handles.handle_for(handle).unwrap();
         let rows = handle.access.dump("default").into_iter();
-        rows.map(|(key, _)| key).collect::<HashSet<String>>()
+        rows.collect::<std::collections::HashMap<String, Json>>()
     };
     let before = (rows("ssf_streams.queued"), rows("risc.register"));
     on.stack.units.commit_through(Arc::new(Gone));
@@ -652,7 +652,9 @@ async fn an_act_that_was_undone_is_told_to_nobody() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(rows("risc.register"), before.1);
     // One of those may have left its queue meanwhile; none joined it.
-    assert!(rows("ssf_streams.queued").is_subset(&before.0));
+    let mut joined = rows("ssf_streams.queued");
+    joined.retain(|key, _| !before.0.contains_key(key));
+    assert!(joined.is_empty(), "{joined:?}");
     drop(ear);
     on.stop().await;
 }

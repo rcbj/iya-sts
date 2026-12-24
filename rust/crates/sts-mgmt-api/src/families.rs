@@ -75,6 +75,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "device-compliance"
             | "federation"
             | "authzen-requests"
+            | "uma"
     )
 }
 
@@ -96,7 +97,8 @@ pub fn family_of(path: &str) -> &'static str {
     match under {
         "users/answer-ciba-request"
         | "users/begin-passkey-enrolment"
-        | "users/finish-passkey-enrolment" => return "person-doors",
+        | "users/finish-passkey-enrolment"
+        | "users/import-u2f-key" => return "person-doors",
         "applications/issue-software-statement"
         | "applications/revoke-registration" => return "registrations",
         "users/issue-signing-certificate"
@@ -109,8 +111,11 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/revoke-tls-client-certificate" => {
             return "signing-certificates";
         }
-        // Two acts on a person that are federation's.
-        "users/federation-link" | "users/federation-unlink" => {
+        // Two acts on a person that are federation's, and its picture, which
+        // is an operation of the console's own.
+        "users/federation-link"
+        | "users/federation-unlink"
+        | "console/federation/map" => {
             return "federation";
         }
         // A person's devices, on the users' routes.
@@ -171,6 +176,8 @@ pub fn family_of(path: &str) -> &'static str {
         "scep" => "scep",
         "scim" => "scim",
         "gnap" => "gnap",
+        "uma" => "uma",
+        "conditional-access" => "conditional-access",
         "xacml" | "pep-audit" => "xacml",
         // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",
@@ -203,6 +210,7 @@ pub fn family_of(path: &str) -> &'static str {
         "devices" => "devices",
         "device-registration" => "device-registration",
         "device-compliance" => "device-compliance",
+        "scheduler" => "scheduler",
         _ => "",
     }
 }

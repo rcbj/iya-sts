@@ -343,6 +343,8 @@ pub trait PasskeyProfile: Send + Sync {
     /// `credProtectRule(profileFor(name)).enforce` (#1955 P7), of the
     /// selected profile.
     fn enforces_cred_protect(&self) -> bool;
+    /// The level that rule names, 0 for none.
+    fn cred_protect_level(&self) -> u8;
     /// `refusalFor(at, facts)`: `{ code, why, reason }`, or none.
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json>;
 }
@@ -465,6 +467,40 @@ fn reasoned(code: ErrorCode, reason: &str, why: &str) -> Verdict {
 
 fn why_of(v: &Verdict) -> String {
     js::string_or_empty(v.value.get("why"))
+}
+
+/// Base64 or base64url, padded or not, as `Buffer.from(text, 'base64')`
+/// reads what the caller's test let through.
+fn either_base64(text: &str) -> Option<Vec<u8>> {
+    let bare = text.strip_suffix("==").or(text.strip_suffix('='));
+    let url = bare.unwrap_or(text).replace('+', "-").replace('/', "_");
+    // The bits past the last whole byte are ignored, as they are there.
+    let engine = base64::engine::GeneralPurpose::new(
+        &base64::alphabet::URL_SAFE,
+        base64::engine::GeneralPurposeConfig::new()
+            .with_encode_padding(false)
+            .with_decode_allow_trailing_bits(true)
+            .with_decode_padding_mode(
+                base64::engine::DecodePaddingMode::RequireNone,
+            ),
+    );
+    engine.decode(url).ok().filter(|bytes| !bytes.is_empty())
+}
+
+/// An uncompressed P-256 point as a JWK, and only one ON THE CURVE.
+fn p256_point(point: &[u8]) -> Option<Json> {
+    if point.len() != 65 || point[0] != 4 {
+        return None;
+    }
+    let jwk = json!({ "kty": "EC", "crv": "P-256",
+                      "x": b64u(&point[1..33]), "y": b64u(&point[33..]) });
+    match sts_crypto::keys::spki_of_jwk(&jwk) {
+        Ok(_) => Some(jwk),
+        Err(e) => {
+            tracing::debug!("a U2F public key is not a P-256 point: {e}");
+            None
+        }
+    }
 }
 
 fn b64u(bytes: &[u8]) -> String {
@@ -1284,6 +1320,95 @@ impl KeyDoors {
         stored
     }
 
+    /// `importU2fKey()`: what a U2F relying party kept of a key, as a key
+    /// of this person: the key handle, the public point, the AppID and the
+    /// counter. `permitted` is `webauthn.u2fAppIds`. Through the claim of
+    /// its credential id, as every registration is, so that two imports at
+    /// once enrol it once.
+    #[tracing::instrument(level = "debug", skip(self, given, by))]
+    pub fn import_u2f_key(
+        &self,
+        username: &str,
+        given: &Json,
+        permitted: &[String],
+        by: Json,
+    ) -> Verdict {
+        let text = |name: &str| {
+            let raw = js::string_or_empty(given.get(name));
+            js::trim(&raw).to_string()
+        };
+        let app_id = text("appId");
+        if !permitted.contains(&app_id) {
+            let why = if permitted.is_empty() {
+                "This realm permits no legacy U2F AppID (webauthn.u2fAppIds \
+                 is empty), so no U2F credential can be imported."
+                    .to_string()
+            } else {
+                let named: String = app_id.chars().take(200).collect();
+                format!(
+                    "The AppID \"{named}\" is not one this realm's \
+                     webauthn.u2fAppIds lists, so a credential registered \
+                     under it cannot be imported."
+                )
+            };
+            return reasoned(codes::STS_AUTHN_0561, "appid", &why);
+        }
+        let handle = either_base64(&text("keyHandle"));
+        let Some(handle) =
+            handle.filter(|bytes| (1..=255).contains(&bytes.len()))
+        else {
+            return reasoned(
+                codes::STS_AUTHN_0562,
+                "key-handle",
+                "The key handle is not base64 or base64url of 1 to 255 \
+                 bytes, which is what a U2F key handle is.",
+            );
+        };
+        let Some(mut jwk) = either_base64(&text("publicKey"))
+            .as_deref()
+            .and_then(p256_point)
+        else {
+            return reasoned(
+                codes::STS_AUTHN_0563,
+                "public-key",
+                "The public key is not an uncompressed P-256 point (65 bytes \
+                 starting 0x04, base64 or base64url), which is what a U2F \
+                 registration recorded.",
+            );
+        };
+        let counter = match text("counter").as_str() {
+            "" => Some(0),
+            raw if raw.len() <= 10
+                && raw.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                raw.parse::<u32>().ok()
+            }
+            _ => None,
+        };
+        let Some(counter) = counter else {
+            return reasoned(
+                codes::STS_AUTHN_0564,
+                "counter",
+                "The counter is not a whole number from 0 to 4294967295, the \
+                 range of a U2F signature counter.",
+            );
+        };
+        jwk["alg"] = json!("ES256");
+        let label: String = text("label").chars().take(60).collect();
+        self.add_key_claimed(
+            username,
+            &json!({
+                "credentialId": b64u(&handle), "publicKeyJwk": jwk,
+                "signCount": counter, "label": js::trim(&label),
+                "attachment": "cross-platform", "aaguid": null,
+                "algorithm": "ES256", "coseAlg": -7, "attestation": null,
+                "backupEligible": false, "backupState": false,
+                "transports": [], "discoverable": false,
+                "userVerified": false, "appid": app_id, "importedBy": by,
+            }),
+        )
+    }
+
     /// `addKey(username, credential)`: THE ONE WRITER of a key.
     #[tracing::instrument(level = "debug", skip(self, credential))]
     pub fn add_key(&self, username: &str, credential: &Json) -> Verdict {
@@ -1338,11 +1463,13 @@ impl KeyDoors {
         }
         let mut facts = Map::new();
         facts.insert("username".into(), json!(name));
-        if let Some(v) = credential.get("minPinLength") {
-            facts.insert("minPinLength".into(), v.clone());
-        }
-        if let Some(v) = credential["attestation"].get("deviceSerial") {
-            facts.insert("serial".into(), v.clone());
+        // Asked about always: a key that reported neither is what the rules
+        // of a PIN's length and of a serial are there to refuse.
+        for (fact, reported) in [
+            ("minPinLength", credential.get("minPinLength")),
+            ("serial", credential["attestation"].get("deviceSerial")),
+        ] {
+            facts.insert(fact.into(), reported.cloned().unwrap_or(Json::Null));
         }
         facts.insert(
             "algorithm".into(),
@@ -1370,6 +1497,26 @@ impl KeyDoors {
         // nothing". WHILE THE LEVEL IS ENFORCED IT MUST BE PROVEN: it is in
         // the authenticator data, which only a trusted attestation vouches
         // for, so an unattested report counts as none.
+        // An imported U2F key ran no ceremony and can prove no level.
+        if super::policy::key_app_id(credential).is_some()
+            && self.d.profile.enforces_cred_protect()
+        {
+            let level = self.d.profile.cred_protect_level();
+            tracing::info!(
+                "credentials: a U2F key was NOT imported for {name}: the \
+                 passkey policy enforces credProtect level {level}, which an \
+                 imported key cannot prove."
+            );
+            let why = sts_core::sentence::Sentence::say(
+                "refusals.passkey.importCredProtect",
+                &[("level", level.to_string().into())],
+            );
+            return coded(
+                codes::STS_AUTHN_0580,
+                json!({ "ok": false, "reason": "cred-protect",
+                        "errors": [why] }),
+            );
+        }
         if let Some(level) = credential.get("credProtect") {
             facts.insert("credProtect".into(), level.clone());
             let att = &credential["attestation"];
@@ -1648,6 +1795,14 @@ impl KeyDoors {
         }
         if let Some(by) = enrolled_by {
             r.insert("enrolledBy".into(), by);
+        }
+        // An assertion's hash is of this AppID only where the client used
+        // the extension; and who vouched for the key.
+        if let Some(app_id) = super::policy::key_app_id(c) {
+            r.insert("appid".into(), json!(app_id));
+            if let Some(by) = c.get("importedBy").filter(|by| js::truthy(by)) {
+                r.insert("importedBy".into(), by.clone());
+            }
         }
         let provider = text("provider");
         let units: Vec<u16> = provider.encode_utf16().take(120).collect();

@@ -95,12 +95,18 @@ pub struct EditableRow {
     /// One the schema requires of every person.
     #[serde(default)]
     pub must: bool,
+    /// What a form calls it; empty for a realm's own, whose definition has
+    /// its label.
+    #[serde(default)]
+    pub label: String,
 }
 
 /// An attribute the editor leaves to another door, and which.
 #[derive(Debug, Clone, Deserialize)]
 pub struct WithheldRow {
     pub name: String,
+    #[serde(default)]
+    pub label: String,
     pub why: String,
 }
 
@@ -123,6 +129,7 @@ impl EditableRow {
             .to_string(),
             choices: None,
             must: false,
+            label: String::new(),
         }
     }
 
@@ -135,6 +142,7 @@ impl EditableRow {
             format: String::new(),
             choices: Some(choices),
             must: false,
+            label: String::new(),
         }
     }
 
@@ -223,6 +231,20 @@ static SHAPES: LazyLock<Option<Compiled>> = LazyLock::new(|| {
 #[tracing::instrument(level = "debug")]
 pub fn tables() -> Option<&'static Tables> {
     TABLES.as_ref()
+}
+
+/// What a form calls an attribute of every realm: the editor's label, or
+/// the one of an attribute it leaves to another door.
+#[tracing::instrument(level = "debug")]
+pub fn label_of(name: &str) -> Option<&'static str> {
+    let t = tables()?;
+    let editable = t.editable.iter().map(|r| (&r.name, &r.label));
+    let withheld = t.withheld.iter().map(|r| (&r.name, &r.label));
+    editable
+        .chain(withheld)
+        .find(|(one, _)| one.eq_ignore_ascii_case(name))
+        .map(|(_, label)| label.as_str())
+        .filter(|label| !label.is_empty())
 }
 
 /// mulberry32 over a seed, as `randomFor()` writes it out.

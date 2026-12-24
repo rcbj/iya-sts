@@ -62,12 +62,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
          revokes is not noted.",
     ),
     (
-        "bins/sts-runtime/src/admin_api.rs|GatePorts for Gate",
-        "realm_refusal",
-        "None hands the question to the crate's own `admin_scope`, which \
-         refuses.",
-    ),
-    (
         "bins/sts-runtime/src/admin_api.rs|SetupPorts for Setup",
         "listeners_of advertised_base",
         "Addresses drawn on a page.",
@@ -81,6 +75,11 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "bins/sts-runtime/src/family_account.rs|AccountPorts for Account",
         "photo_path custom_attributes",
         "A photo and custom attributes, drawn as none.",
+    ),
+    (
+        "bins/sts-runtime/src/conditional_access.rs|Rows for Rows",
+        "new_key",
+        "Draws the key of a new row, which depends on nothing it is given.",
     ),
     (
         "bins/sts-runtime/src/family_issuance.rs|IssuanceFacts for Facts",
@@ -370,8 +369,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-credentials/src/webauthn/policy.rs|trait PolicySource",
-        "person_attribute_values client_rule_for",
-        "a default: no rule matches; `Source` answers the attributes.",
+        "person_attribute_values",
+        "a default: `Source` answers the attributes.",
     ),
     (
         "crates/sts-credentials/src/webauthn/trust.rs|trait AttestationPorts",
@@ -614,6 +613,12 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "a default: nothing to read ahead.",
     ),
     (
+        "crates/sts-store/src/sealed_mariadb.rs|SealedEngine for MariadbDriver",
+        "unindexed",
+        "There is none: MariaDB's schema began with the index of the data \
+         keys.",
+    ),
+    (
         "crates/sts-transactions/src/lib.rs|TokenSessions for NoSessions",
         "session_of",
         "Lets nothing through: a token without a session is given no \
@@ -634,6 +639,14 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// `file|function`, the slots it reads that may be empty, and why the answer
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
+    (
+        "bins/sts-runtime/src/crl_directory.rs|known",
+        "filled as the hierarchy is opened, before anything is served; without an authority there is no list to publish",
+    ),
+    (
+        "bins/sts-runtime/src/crl_directory.rs|publish_lists",
+        "filled as the hierarchy is opened, before anything is served; without an authority there is no list to publish",
+    ),
     (
         "crates/sts-logout/src/wiring.rs|clear_sign_out",
         "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
@@ -783,10 +796,6 @@ const UNFILLED: &[(&str, &str)] = &[
         "the register is named as it is made; without one GNAP reads the application as gone and ends its grants",
     ),
     (
-        "crates/sts-authn/src/home_realms.rs|offered",
-        "filled with the federation family: without it no partner is offered on the sign-in screen",
-    ),
-    (
         "crates/sts-logout/src/wiring.rs|can_tell_partner",
         "filled with the federation family: without it the answer is that no partner can be told, and why",
     ),
@@ -805,6 +814,10 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/family_issuance.rs|bootstrap_name",
         "nobody is left out of the administrators' second factor",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|check_passkey",
+        "the passkey is refused, and says so in the log",
     ),
     (
         "bins/sts-runtime/src/family_issuance.rs|console_roles_of",
@@ -965,6 +978,14 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-logout/src/wiring.rs|cleanup_targets_for",
         "filled with the WS-Federation family; without it nobody holds a sign-in to clean up",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma/seam.rs|delete_pct",
+        "the family joins as the service starts, and Stack::unfilled() names the slot at the start where it did not",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma/seam.rs|pcts_of",
+        "the family joins as the service starts, and Stack::unfilled() names the slot at the start where it did not",
     ),
 ];
 
