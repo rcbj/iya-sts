@@ -137,6 +137,7 @@ interface Row {
   status?: unknown;
   expiresAt?: unknown;
   notBefore?: unknown;
+  unattended?: unknown;
 }
 
 const log = bunyan.createLogger({
@@ -240,7 +241,8 @@ class AgentActChain {
    * The act of a token issued on one stored relationship.
    *
    * The delegates from that row up, until the subject. Where the subject is
-   * itself an agent, who delegated to it follows, as in `build`. A
+   * itself an agent, who delegated to it follows, as in `build`, except a
+   * person who let it run with nobody present: they do not act. A
    * relationship that cannot be read is `issuedAct`'s answer.
    *
    * @param existing - the exchange's own act
@@ -255,12 +257,16 @@ class AgentActChain {
     log.debug("Entering AgentActChain.onRelationship().");
     const actors: string[] = [];
     let above = false;
+    let nobody = false;
     try {
       this.lineage(relationshipId).forEach((row) => {
         const delegate = this.text(row.delegate);
         above = above || this.same(delegate, subject);
         const actor = above ? this.text(row.delegator) : delegate;
-        if (actor && !this.clientActor(actor, clientId)) {
+        if (above && row.unattended === true &&
+            this.party(actor).indexOf('agent:') !== 0) {
+          nobody = true;
+        } else if (actor && !this.clientActor(actor, clientId)) {
           actors.push(this.shown(actor));
         }
       });
@@ -269,8 +275,8 @@ class AgentActChain {
         ((e && (e as Error).message) || e));
       actors.length = 0;
     }
-    const out = actors.length ? this.nest(actors, iss) :
-      this.issuedAct(existing, subject, iss, clientId);
+    const out = actors.length ? this.nest(actors, iss) : (nobody ? existing :
+      this.issuedAct(existing, subject, iss, clientId));
     log.debug("Leaving AgentActChain.onRelationship(). " + actors.length);
     return out;
   }

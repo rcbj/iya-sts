@@ -480,7 +480,11 @@ covers token exchange, a person's sign-in to the agent, assertion grants, the
 agent's own client credentials, GNAP and WS-Trust. A client that is not an
 agent's is not asked about. An agent that asks for its own token acts for
 nobody, so it needs no delegation and no host. Its lifecycle, its workload
-evidence, its risk and a hold at any host it has still decide.
+evidence, its risk and a hold at any host it has still decide. **Once its
+sponsor has let it [run with nobody
+present](agent-delegation.md#an-agent-that-runs-with-nobody-present), it has no
+token of its own**: the same request is decided on that delegation, and needs
+the host.
 
 The realm reads the rest from its own records: the owner, the sponsor, the
 lifecycle, the depth of the delegation, the host and its holds, the execution
@@ -542,6 +546,7 @@ standard `action-id` and `resource-id`, both strings.
 | `urn:sts:xacml:agent:host` | environment | The ids of the hosts the agent runs on |
 | `urn:sts:xacml:agent:risk-level` | environment | `LOW`, `MEDIUM` or `HIGH` |
 | `urn:sts:xacml:agent:approval` | environment | `not-required` or `approved` |
+| `urn:sts:xacml:agent:nobody-present` | environment | Whether the agent acts on a delegation with nobody present, a boolean |
 
 For example, in ALFA, a policy that keeps agents out of one API:
 

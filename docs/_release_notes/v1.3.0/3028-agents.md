@@ -119,6 +119,15 @@ what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
 
+**An agent runs with nobody present only where its sponsor lets it.** A
+delegation has a new limit, `unattended`, off by default and shown in the
+portal as **May run with nobody present**. The agent's client credentials grant
+is then decided on that delegation, and is refused when the delegation is over.
+An operation that needs an approval still needs it.
+[An agent that runs with nobody
+present](agent-delegation.md#an-agent-that-runs-with-nobody-present) has the
+request.
+
 **The governance of agents over SCIM**, off by default. With
 `scim.agentGovernance` and `scim.agents` on, an Agent carries the lifecycle
 state, autonomy level and validity of an individual Internet-Draft,

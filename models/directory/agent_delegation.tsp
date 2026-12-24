@@ -179,6 +179,14 @@ model AgentDelegation {
   })
   stsDelegationOperationClass?: string[];
 
+  // OID 1840.
+  @protectedField(#{why: "It decides whether the agent may act with nobody present."})
+  @attr(#{
+    kind: "single",
+    what: "Whether the agent may run on this relationship with nobody present: TRUE; FALSE where it once could and no longer may; or absent, where it never could. Only the agent's sponsor grants it. A child has it only where its parent does, and is not given it unless it says so."
+  })
+  stsDelegationUnattended?: DirectoryBoolean;
+
   // OID 1731.
   @protectedField(#{why: "A bound of when it may be used."})
   @attr(#{

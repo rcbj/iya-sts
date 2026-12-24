@@ -1130,6 +1130,8 @@ const AGENT_ATTRIBUTE = {
   // the approval the delegation asks for: `none`, `ciba` or `webauthn`.
   PRINCIPAL_KIND: 'urn:sts:xacml:agent:principal-kind',
   APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind',
+  // Whether the agent acts on a delegation with nobody present. A boolean.
+  NOBODY_PRESENT: 'urn:sts:xacml:agent:nobody-present',
   // The classes of the operation asked about, `unclassified` where the realm
   // gave it none; and what is asked for beside what a person approved, each
   // "operation <name>" or "resource <value>".

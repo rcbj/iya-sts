@@ -7903,7 +7903,9 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'grants, suspends, resumes, completes or revokes a delegation',
     what: 'NON-SPEC (#3028). grant records who an agent acts for, within ' +
           'which limits, for which operations and until when. A child ' +
-          'cannot widen its parent. complete lists the operations of a ' +
+          'cannot widen its parent. unattended lets the agent run with ' +
+          'nobody present, and only its sponsor grants it. ' +
+          'complete lists the operations of a ' +
           'delegation stored with none, which gets no token until then. ' +
           'Revoking a parent revokes what stands on it. Nothing here ' +
           'issues a token. Mirrors POST /admin/agent-delegations.' },

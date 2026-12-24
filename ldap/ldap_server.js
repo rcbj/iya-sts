@@ -4013,7 +4013,8 @@ function fileDelegation(index, key, stored) {
     delegator: first('stsdelegationdelegator'),
     delegate: first('stsdelegationdelegate'),
     sponsor: first('stsdelegationsponsor'),
-    parent: first('stsdelegationparent')
+    parent: first('stsdelegationparent'),
+    unattended: first('stsdelegationunattended')
   });
   log.debug('Leaving fileDelegation().');
 }

@@ -910,7 +910,8 @@ class GnapRequest {
     const out = { tokens: [], multiple: false, subject: null, client: null,
                   user: null,
                   interact: null, existingAccessToken: null,
-                  agentSession: '', transaction: null };
+                  agentSession: '', agentDelegation: '',
+                  transaction: null };
     if (body.access_token === undefined && body.subject === undefined) {
       log.debug("Leaving GnapRequest.parseGrantRequest(). Neither " +
                 "access_token nor subject.");
@@ -982,6 +983,19 @@ class GnapRequest {
                             '"existing_access_token".');
       }
       out.agentSession = body.agent_session.trim();
+    }
+    if (body.agent_delegation !== undefined) {
+      // The delegation an agent acts on with nobody present (#3028), this
+      // service's own member. A derivation acts for whom its token names.
+      if (typeof body.agent_delegation !== 'string' ||
+          !body.agent_delegation.trim() || out.existingAccessToken) {
+        log.debug("Leaving GnapRequest.parseGrantRequest(). " +
+                  "agent_delegation refused.");
+        return this.refusal('STS-AGENT-0794', '"agent_delegation" must be a ' +
+                            'non-empty string, sent without ' +
+                            '"existing_access_token".');
+      }
+      out.agentDelegation = body.agent_delegation.trim();
     }
     log.debug("Leaving GnapRequest.parseGrantRequest(). " + out.tokens.length +
               " token request(s), subject=" + !!out.subject + ", interact=" +

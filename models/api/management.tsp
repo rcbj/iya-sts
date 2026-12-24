@@ -53192,7 +53192,9 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   @js(#{`description`:"No later than it is.",`maxLength`:64})
   `expiresAt`?: string;
   @js(#{`description`:"No weaker than it is."})
-  `approval`?: "none" | "ciba" | "webauthn"
+  `approval`?: "none" | "ciba" | "webauthn";
+  @js(#{`description`:"False takes away that the agent may run with nobody present. It is not given here."})
+  `unattended`?: boolean
 }
 
 @hoisted model AgentReviewBody {
@@ -53905,6 +53907,8 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `backupApproverGroup`: string | null;
   @js(#{`description`:"What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does."})
   `operationClasses`: string[];
+  @js(#{`description`:"Whether the agent may run on it with nobody present."})
+  `unattended`: boolean;
   `notBefore`: string | null
 }
 
@@ -53961,6 +53965,8 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `backupApproverGroup`?: string;
   @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class, the agent's and the parents', and can only make an operation stricter. At most 64."})
   `operationClasses`?: string[];
+  @js(#{`description`:"Whether the agent may run on this relationship with nobody present, asking with its own credential alone. False where it is left out, on a child as well. Only the agent's sponsor grants it, and a child has it only where its parent does. An agent that was let once has no token of its own again: with the relationship suspended, expired or revoked it is refused."})
+  `unattended`?: boolean;
   @js(#{`description`:"The parent relationship's id. An agent delegator with none is refused."})
   `parent`?: string;
   @js(#{`description`:"When the relationship may first be used, as an ISO-8601 instant. A child cannot start earlier than the parent."})

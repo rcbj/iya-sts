@@ -55,6 +55,8 @@ interface Link {
   operationsListed: boolean;
   // `operation=class`, as stored.
   operationClasses: string[];
+  // Whether it lets its agent run with nobody present.
+  unattended: boolean;
 }
 
 /** What somebody passes on. A list left out is not a limit of theirs. */
@@ -76,6 +78,15 @@ interface AgentFacts {
   capabilities: string[];
   workloads: string[];
   basis: string;
+  // Whether nobody is present: the agent asked as itself, on a delegation,
+  // now or when its session was opened.
+  unattended: boolean;
+  // Of an agent that asks for itself: whether it was ever let act on such a
+  // delegation instead.
+  hasUnattended: boolean;
+  // Whether the chain begins with the sponsor of its first agent, where a
+  // link lets one run with nobody present.
+  bySponsor: boolean;
   door: string;
   grant: string;
   relationshipId: string;
@@ -329,7 +340,9 @@ class AgentQuestion {
         operations: [].concat(row.operations || []).map(String),
         operationsListed: Array.isArray(row.operations) &&
           row.operations.some((one: unknown) => !!String(one || '').trim()),
-        operationClasses: row.operationClasses || []
+        operationClasses: row.operationClasses || [],
+        // `yes` as it is stored, true as it is shown.
+        unattended: row.unattended === true || row.unattended === 'yes'
       };
     });
     Object.assign(facts, { basis: 'delegation', chain: links,
@@ -341,6 +354,12 @@ class AgentQuestion {
           one.indexOf('agent:') === 0),
       approvalKind: links[0].approval,
       allowedSemantics: [].concat(leaf.semantics || []).map(String) });
+    if (links.some((one) => one.unattended)) {
+      const top = links[links.length - 1].to.replace(/^agent:/, '');
+      const held = this.deps.agents().one(top);
+      facts.bySponsor = !!first && !!held &&
+        this.identity(held.sponsor) === first.identity;
+    }
     const authority = this.deps.authority();
     this.sponsored(rows.map((row) => row.sponsor), facts);
     let held: Json = null;
@@ -645,7 +664,9 @@ class AgentQuestion {
       // For itself: whose agent it is, is its owner.
       Object.assign(facts, { principal: facts.owner, delegator: '',
         relationshipId: '', depth: 0, chain: [], holders: [], standing: [],
-        principalKind: facts.owner ? 'person' : '', approvalKind: 'none' });
+        principalKind: facts.owner ? 'person' : '', approvalKind: 'none',
+        hasUnattended: !asking.proposed &&
+          this.deps.delegations().hadUnattended(facts.agentId) });
     }
     if (asking.only === 'agent') {
       log.debug("Leaving AgentQuestion.read(). The agent.");
@@ -653,6 +674,9 @@ class AgentQuestion {
     }
     this.limits(facts);
     this.sessionOf(String(asking.sessionId || ''), rows, facts);
+    facts.unattended = rows.length > 0 &&
+      (facts.grant === 'client_credentials' ||
+       (!!facts.session && facts.session.unattended === true));
     this.clients(asking, facts);
     this.hosts(evidence.credentials, asking, facts);
     this.riskOf(facts);
@@ -678,6 +702,7 @@ class AgentQuestion {
       semantics: asking.semantics || [],
       allowedSemantics: [], repeat: asking.repeat || null,
       credential: asking.credential, firstUse: asking.firstUse,
+      unattended: false, hasUnattended: false, bySponsor: false,
       chain: [], holders: [], parties: [], standing: [],
       forbidden: { operations: [], resources: [] }, classes: [] };
     let out: Gathered;

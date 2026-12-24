@@ -73,6 +73,7 @@ interface Facts {
   grant?: string;
   principalKind?: string;
   approvalKind?: string;
+  unattended?: boolean;
   // The classes of the operation, what is asked for and what was approved.
   // Not `approvedFor`: a caller that passes `AgentFacts` whole has one, of
   // another shape.
@@ -306,6 +307,8 @@ class AgentToolPolicy {
       .environment(AGENT.GRANT, one(facts.grant || ''))
       .environment(AGENT.PRINCIPAL_KIND, one(facts.principalKind || ''))
       .environment(AGENT.APPROVAL_KIND, one(facts.approvalKind || ''))
+      .environment(AGENT.NOBODY_PRESENT, [facts.unattended === true],
+                   model.TYPE.BOOLEAN)
       .action(AGENT.OPERATION_CLASS, facts.operationClasses || [])
       .environment(AGENT.ASKS_FOR, facts.asksFor || [])
       .environment(AGENT.APPROVED_FOR, facts.approvedActs || []);

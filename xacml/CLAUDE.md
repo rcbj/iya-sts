@@ -4541,6 +4541,11 @@ issue ask through `common/agent_issuance.ts`, a renewal and a use through
 * **A fact is never an answer.** The gatherer says what a register holds, and
   a rule says what follows. **An `if` beside a door that repeats a rule is a
   defect**: it is a second copy that the next change forgets.
+* **NOBODY PRESENT IS A FACT, NOT A DOOR'S CLAIM**: it is a delegation asked
+  about under `client_credentials`, or a session opened that way. Three rules
+  read it (`has-sponsor`, `unattended`, `not-sponsor`). `not-sponsor` holds at
+  the use too, or somebody other than the sponsor could end an agent's own
+  tokens by granting it one delegation.
 * **A register that cannot be read refuses before the PDP is asked.** The
   gatherer answers `ok: false` with a word, and no policy sees a guess.
 * **One question for each value**: one scope, audience, resource, operation or

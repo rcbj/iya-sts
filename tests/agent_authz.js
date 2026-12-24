@@ -43,7 +43,8 @@ function link(id, from, to, over) {
   log.debug('Leaving link().');
   return Object.assign({ id: id, status: 'active', expiresAt: LATER,
     notBefore: '', depth: 1, approval: 'none', from: from, to: to,
-    operationsListed: true, operationClasses: [], delegates: [] }, LISTS, over || {});
+    operationsListed: true, operationClasses: [], delegates: [],
+    unattended: false }, LISTS, over || {});
 }
 
 // A person's delegation to one agent and that agent's to a second one, which
@@ -63,6 +64,7 @@ function facts(change) {
     sponsors: ['enabled'], lifecycles: ['active', 'restricted'], hostIds: ['h'],
     hostCount: 1,
     holds: 0, attestation: 'fresh', attestationRequired: true, risk: 'LOW',
+    unattended: false, hasUnattended: false, bySponsor: true,
     compromised: false, clientAgents: ['agent:b'], sessionId: 's',
     session: { agent: 'agent:b', delegationId: 'child', audience: API,
                expiresAt: LATER, state: 'open' },
@@ -225,6 +227,21 @@ const RULES = Object.freeze({
   'pause-drill': [A.CONTINUE, (f) => {
     f.pause = { drillDue: LONG_AGO };
   }, '0716', []],
+  'has-sponsor': [A.ISSUE, (f) => {
+    Object.assign(f, { basis: 'itself', grant: 'client_credentials',
+      delegator: '', relationshipId: '', chain: [], hasUnattended: true });
+  }, '0791'],
+  'unattended': [A.ISSUE, (f) => {
+    f.unattended = true;
+    f.chain[1].unattended = true;
+  }, '0790'],
+  'not-sponsor': [A.ISSUE, (f) => {
+    f.unattended = true;
+    f.bySponsor = false;
+    f.chain.forEach((one) => {
+      one.unattended = true;
+    });
+  }, '0793'],
   'approval': [A.ISSUE, (f) => {
     f.approvalKind = 'ciba';
     f.approval = 'required';
@@ -369,6 +386,18 @@ function itself(t, d) {
     }, [{ scope: 'archive' }]);
   };
   t.equal(ask().ok, true, '1b. it needs no host');
+  const nobody = function (all) {
+    return d.ask(A.ISSUE, function (f) {
+      f.unattended = true;
+      f.chain.forEach((one, i) => {
+        one.unattended = all || i === 1;
+      });
+    });
+  };
+  t.equal(nobody(true).ok, true, '1b. nobody is present, and every link ' +
+    'says that it may');
+  refused(t, nobody(false), '0790', 'unattended',
+    '1b. one link that does not is enough to refuse');
   refused(t, ask({ holds: 1, hostCount: 1 }), '0223', 'held',
     '1b. a hold at one it has refuses it');
   refused(t, ask({ attestation: 'stale' }), '0372', 'attestation',

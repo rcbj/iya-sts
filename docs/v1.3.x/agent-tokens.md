@@ -307,9 +307,11 @@ A delegation that lists no operations gets none either.
 
 ### A scheduled run
 
-An agent that runs with nobody present has no access token to show. It signs a
-JWT with a key its client registered (`oauthJwks` or `oauthJwksUri`) and sends
-it as the `subject_token`, with the type
+An agent that runs with nobody present, for a person, has no access token of
+theirs to show. For access tokens see [An agent that runs with nobody
+present](agent-delegation.md#an-agent-that-runs-with-nobody-present). For a
+Transaction Token it signs a JWT with a key its client registered (`oauthJwks`
+or `oauthJwksUri`) and sends it as the `subject_token`, with the type
 `urn:ietf:params:oauth:token-type:self_signed`. `authorization_details` names
 the one action. In the JWT:
 

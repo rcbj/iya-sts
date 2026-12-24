@@ -112,6 +112,9 @@ interface SessionRow {
   openedAt: number;
   expiresAt: number;
   mark: string;
+  // Whether it was opened with nobody present. A session of that kind is
+  // never joined by a request with somebody there, nor the other way round.
+  unattended?: boolean;
   endedAt: number;
   endReason: string;
 }
@@ -145,6 +148,7 @@ interface OpenBody {
   agentId?: unknown;
   delegationId?: unknown;
   audience?: unknown;
+  unattended?: unknown;
 }
 
 interface SessionOk {
@@ -783,6 +787,7 @@ class AgentSessions {
       expiresAt: Math.min(Date.parse(relationship.expiresAt),
         at + LIFETIME_MS),
       mark: chain.mark,
+      unattended: body.unattended === true,
       endedAt: 0,
       endReason: ''
     };
@@ -895,6 +900,7 @@ class AgentSessions {
     const out = row ? { agent: 'agent:' + row.agentId,
       delegationId: row.delegationId, audience: row.audience,
       expiresAt: new Date(row.expiresAt).toISOString(),
+      unattended: row.unattended === true,
       state: row.endedAt ? 'ended'
         : (row.mark === mark ? 'open' : 'suspended') } : null;
     log.debug("Leaving AgentSessions.stored(). " + (out && out.state));
@@ -980,8 +986,9 @@ class AgentSessions {
    * delegation, at this audience. It is not replaced by another: an
    * ended session ends what was started in it.
    *
-   * @param input - `agentId`, `delegationId`, `audience`, and the
-   *   optional `named` and `prior` session ids
+   * @param input - `agentId`, `delegationId`, `audience`, `unattended`,
+   *   whether nobody is present, and the optional `named` and `prior`
+   *   session ids
    * @returns the session, or a refusal
    */
   resolve(input: Json): SessionOk | Refused {
@@ -992,13 +999,17 @@ class AgentSessions {
     const delegationId = this.text(body.delegationId);
     const audience = this.text(body.audience);
     const id = this.text(body.named) || this.text(body.prior);
+    const unattended = body.unattended === true;
     if (id) {
       const held = this.get(id);
       let out = held;
       if (held.ok === true) {
         const one = held.session;
         if (one.agentId !== agentId || one.delegationId !== delegationId ||
-            one.audience !== audience) {
+            one.audience !== audience ||
+            // A token presented again stays in the session it was issued in.
+            (!!this.text(body.named) && unattended !==
+             !!(store.get(one.id) as SessionRow).unattended)) {
           out = this.refuse('STS-AGENT-0394', OTHER_SESSION);
         } else if (!one.live) {
           out = this.refuse('STS-AGENT-0092', NOT_LIVE);
@@ -1008,7 +1019,8 @@ class AgentSessions {
       return out;
     }
     const rows = this.ordered(store.keys('open:' + agentId + '\n' +
-      delegationId + '\n' + audience));
+      delegationId + '\n' + audience)).filter((row) =>
+      (row.unattended === true) === unattended);
     for (let i = rows.length - 1; i >= 0; i -= 1) {
       const one = this.view(rows[i]);
       if (one.live) {
@@ -1021,8 +1033,8 @@ class AgentSessions {
     // the other's token names would be gone. One with no token in it gives
     // nobody anything.
     const opened = writeScope.independent(() => this.open({
-      agentId: agentId, delegationId: delegationId, audience: audience })) as
-        SessionOk | Refused;
+      agentId: agentId, delegationId: delegationId, audience: audience,
+      unattended: unattended })) as SessionOk | Refused;
     if (opened.ok === true) {
       this.audited('agent.session.opened',
         store.get(opened.session.id) as SessionRow,

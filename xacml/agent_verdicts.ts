@@ -124,6 +124,9 @@ const UNKNOWN = 'STS-AGENT-0123';
  */
 const CODES: Record<string, Record<string, string>> = Object.freeze({
   'undelegated': { default: 'STS-AGENT-0398' },
+  'has-sponsor': { default: 'STS-AGENT-0791' },
+  'unattended': { default: 'STS-AGENT-0790', use: 'STS-AGENT-0790' },
+  'not-sponsor': { default: 'STS-AGENT-0793', use: 'STS-AGENT-0793' },
   'pause-risk': { default: 'STS-AGENT-0713' },
   'pause-refusals': { default: 'STS-AGENT-0714' },
   'pause-review': { default: 'STS-AGENT-0715' },
@@ -380,6 +383,9 @@ class AgentVerdicts {
     };
     r.action(AGENT.ACTION, [action]);
     env(FACT.BASIS, one(facts.basis));
+    env(AGENT.NOBODY_PRESENT, [facts.unattended === true], TYPE.BOOLEAN);
+    env(FACT.HAS_UNATTENDED, one(facts.hasUnattended), TYPE.BOOLEAN);
+    env(FACT.BY_SPONSOR, one(facts.bySponsor), TYPE.BOOLEAN);
     env(FACT.NOW, [new Date().toISOString()], TYPE.DATETIME);
     env(AGENT.GRANT, one(facts.grant));
     env(AGENT.OWNER, one(facts.owner || undefined));
@@ -481,6 +487,8 @@ class AgentVerdicts {
     env(FACT.LINK_APPROVAL, chain.map((one) => one.approval));
     env(FACT.LISTS_OPERATIONS, chain.filter((one) =>
       one.operationsListed === true).map((one) => one.id));
+    env(FACT.LINK_UNATTENDED, chain.filter((one) =>
+      one.unattended === true).map((one) => one.id));
     env(FACT.PARTY, facts.parties);
     env(FACT.STANDING, facts.standing);
     env(FACT.DELEGATOR, [chain[0].from]);
@@ -517,6 +525,7 @@ class AgentVerdicts {
       margins.push(seconds(parent.expiresAt, child.expiresAt),
         boundary.APPROVALS.indexOf(child.approval) -
           boundary.APPROVALS.indexOf(parent.approval));
+      margins.push(child.unattended && !parent.unattended ? -1 : 0);
       if (parent.notBefore) {
         margins.push(seconds(child.notBefore, parent.notBefore));
       }
