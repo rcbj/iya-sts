@@ -170,8 +170,15 @@ async function permission(t, k) {
   says(t, decide([API + 'settle'], API), '', '7. and the identifier');
   says(t, decide(['settle'], ELSE), 'STS-AGENT-0443',
     '7. the same name at another API is not approved');
+  says(t, decide([ELSE + 'settle'], API), 'STS-AGENT-0443',
+    '7. nor is the other API\'s identifier');
   says(t, decide(['settle', 'openid'], API), 'STS-AGENT-0443',
     '7. nor is more than was approved');
+  for (const both of [[API, ELSE], [ELSE, API]]) {
+    says(t, world.ask(k, w.agent.urn, { named: { transaction: ASKED,
+      scopes: ['settle'], audiences: both } }), 'STS-AGENT-0443',
+    '7. nor a token that is for both APIs');
+  }
   log.debug('Leaving permission().');
 }
 

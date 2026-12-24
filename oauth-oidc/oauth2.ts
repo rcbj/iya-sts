@@ -22090,6 +22090,7 @@ class OAuth2Server {
         requested: (askedSemantics[0] || '') as any,
         actor: actorName,
         subject: subjectName,
+        subjectClient: String(subject.client_id || subject.azp || ''),
         source: subjectAudiences.concat([String(subject.client_id || ''),
                                          String(subject.azp || '')]),
         targets: exchangeAudiences, targetKind: 'audience',
