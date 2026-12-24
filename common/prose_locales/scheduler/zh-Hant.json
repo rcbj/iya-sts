@@ -503,6 +503,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "從 risk.mdsUrl 下載 FIDO MDS3 BLOB，並在其序號比使用中的更新時匯入——驗證到 FIDO 根憑證、檢查其憑證鏈的撤銷狀態，且需有已記錄的 fido-mds3 條款接受紀錄。每日執行（risk.mdsRefreshS），使用中的 BLOB 超過其自身的 nextUpdate 後改為每小時執行。"
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "尚未執行的風險回應"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "e4731f64b3ea5627",
+    "text": "對人員風險的每次變更，若風險回應原則在其發生時未能作出答覆，則重新作出決定，並且每項回應只執行一次。該人員自己的下一次登入會更早完成此事。"
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "存活工作階段的風險重新檢查"

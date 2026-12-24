@@ -1320,7 +1320,9 @@ function firstStatus(results) {
  * an Indeterminate with its message rather than a throw.
  * @param policy - the root Policy or PolicySet
  * @param request - the request
- * @param options - optional; `resolver`, `now` and `repository`
+ * @param options - optional; `resolver`, `now`, `repository` and `extended`,
+ *   which has the response carry the decision before the fold as
+ *   `extendedDecision`
  * @returns the response: `decision`, `status`, `obligations`, `advice`
  *   and `policyIdentifiers`
  */
@@ -1350,6 +1352,11 @@ function evaluate(policy, request, options) {
     policyIdentifiers: request.returnPolicyIdList
       ? context.applicablePolicies : []
   };
+  if (settings.extended) {
+    // For a caller that has to know whether an Indeterminate could have been
+    // a Permit: Indeterminate{D} could not.
+    response.extendedDecision = result.decision;
+  }
   log.debug('Leaving evaluate(). ' + response.decision + '.');
   return response;
 }

@@ -503,6 +503,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "从 risk.mdsUrl 下载 FIDO MDS3 BLOB，当其序列号比当前生效的更新时导入——依据 FIDO 根进行验证、检查其链的吊销状态，并以已记录的对 fido-mds3 条款的接受为前提。每天一次（risk.mdsRefreshS），当前生效的 BLOB 超过其自身 nextUpdate 后改为每小时一次。"
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "尚未执行的风险响应"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "e4731f64b3ea5627",
+    "text": "对人员风险的每次变化，若风险响应策略在其发生时未能作出答复，则重新作出决定，并且每项响应只执行一次。该人员自己的下一次登录会更早完成此事。"
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "活动会话的风险重新检查"

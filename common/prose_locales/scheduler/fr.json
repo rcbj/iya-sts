@@ -503,6 +503,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "Télécharge le BLOB FIDO MDS3 depuis risk.mdsUrl et l’importe lorsque son numéro de série est plus récent que celui du BLOB actif — vérifié jusqu’à la racine FIDO, la révocation de sa chaîne contrôlée, sous une acceptation enregistrée des conditions fido-mds3. Quotidiennement (risk.mdsRefreshS), toutes les heures dès que le BLOB actif a dépassé son propre nextUpdate."
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "Réactions à un risque encore dues"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "e4731f64b3ea5627",
+    "text": "Décide de nouveau de chaque changement du risque d’une personne auquel la politique de réponse au risque n’a pas pu répondre lorsqu’il s’est produit, et exécute chaque réaction une seule fois. La prochaine connexion de la personne le fait plus tôt."
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "Nouvelle évaluation du risque des sessions actives"

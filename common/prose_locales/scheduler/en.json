@@ -125,6 +125,8 @@
   "sched.jobs.risk.dataset-directory.describe": "Imports each dataset an operator put in risk.datasetsDirectory, by its manifest, verifying and activating it; a version already recorded is not loaded again.",
   "sched.jobs.risk.mds-refresh.title": "FIDO metadata download",
   "sched.jobs.risk.mds-refresh.describe": "Downloads the FIDO MDS3 BLOB from risk.mdsUrl and imports it when its serial is newer than the active one — verified to the FIDO root, its chain's revocation checked, under a recorded acceptance of the fido-mds3 terms. Daily (risk.mdsRefreshS), hourly once the active BLOB is past its own nextUpdate.",
+  "sched.jobs.risk.owed-reactions.title": "Reactions to a risk that are still owed",
+  "sched.jobs.risk.owed-reactions.describe": "Decides again about every change of a person's risk that the risk-response policy could not answer when it happened, and takes each reaction once. A person's own next sign-in does so sooner.",
   "sched.jobs.risk.rescore.title": "Risk re-check of live sessions",
   "sched.jobs.risk.rescore.describe": "Re-checks every live sign-on session against the active datasets and the failure history, and raises the risk of one that has become riskier — an address now on a Tor or deny list, a password being guessed — so every token on it is decided on the new risk, and a person crossing into HIGH is answered by the risk-response policy.",
   "sched.jobs.risk.retention.title": "Risk retention",

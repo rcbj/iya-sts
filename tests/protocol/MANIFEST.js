@@ -2801,6 +2801,9 @@ const JOBS = [
   // the identity-provider-initiated doors of WS-Federation, SAML 2.0 and
   // SAML 1.1: stepped up once, refused when still unmet (wsfed_initiation
   // g, saml_initiation D).
+  // A rise of risk its policy could not decide on, answered at the person's
+  // next sign-in or by the risk.owed-reactions job, once.
+  { file: 'sts_risk_owed_reactions.js', browser: false, local: true },
   { file: 'sts_risk_initiation.js', browser: false, local: true,
     optIn: '444' },
   // ---------------------------------------------------------------------

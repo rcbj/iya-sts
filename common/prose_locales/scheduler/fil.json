@@ -503,6 +503,14 @@
     "en": "86a8a6e4f0464f5a",
     "text": "Dina-download ang FIDO MDS3 BLOB mula sa risk.mdsUrl at ini-import ito kapag mas bago ang serial nito kaysa sa aktibo — vine-verify hanggang sa FIDO root, sinusuri ang revocation ng chain nito, sa ilalim ng naka-record na pagtanggap sa mga tuntunin ng fido-mds3. Araw-araw (risk.mdsRefreshS), bawat oras kapag lampas na ang aktibong BLOB sa sarili nitong nextUpdate."
   },
+  "sched.jobs.risk.owed-reactions.title": {
+    "en": "202e6d63e4ab91aa",
+    "text": "Mga reaksyon sa risk na hindi pa nagagawa"
+  },
+  "sched.jobs.risk.owed-reactions.describe": {
+    "en": "e4731f64b3ea5627",
+    "text": "Muling pinagpapasyahan ang bawat pagbabago ng risk ng isang tao na hindi nasagot ng risk-response policy noong nangyari ito, at isinasagawa ang bawat reaksyon nang isang beses. Mas maaga itong ginagawa ng susunod na pag-sign in ng mismong tao."
+  },
   "sched.jobs.risk.rescore.title": {
     "en": "73f6fff62d4516f9",
     "text": "Muling pagsusuri ng risk ng mga live na session"
