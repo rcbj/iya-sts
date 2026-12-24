@@ -312,6 +312,51 @@ function shape(k, w) {
     k.delegations.read(w.relationship).relationship.status]);
 }
 
+// The request that runs a drill is answered after it, and another process
+// hears of a write when the store holds it. So each half is stored by itself.
+async function drillStored(t, k, caller) {
+  log.debug('Entering drillStored().');
+  const writeScope = require('../persistence/write_scope');
+  const { AgentDrills } = require('../common/agent_drills');
+  const run = async function (failsAt) {
+    log.debug('Entering run(). ' + failsAt);
+    const w = world.ready(k);
+    const seen = [];
+    writeScope.setCommitter(async function () {
+      seen.push('stored ' + view(k, w.agent.id).lifecycle);
+      return { failed: seen.length === failsAt ? ['the store is away'] : [],
+               lost: [] };
+    });
+    const drill = new AgentDrills({ wait: async function () {
+      seen.push('held');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    } });
+    let said = null;
+    try {
+      await writeScope.unit('POST /admin-api/agents/runDrill',
+        async function () {
+          said = await drill.run(k.agents.one(w.agent.id), { seconds: 1 },
+                                 caller);
+          seen.push('answered');
+        });
+    } finally {
+      writeScope.setCommitter(null);
+    }
+    log.debug('Leaving run().');
+    return codeOf(said) + ' ' + seen.filter((one, i) =>
+      one !== seen[i - 1]).join();
+  };
+  t.equal(await run(0), ' stored suspended,held,stored active,answered',
+    '5. the suspension is stored before the agent is held, and the ' +
+    'restoration before the answer');
+  t.equal(await run(1), 'STS-AGENT-0006 stored suspended,answered',
+    '5. one whose suspension is not stored is not run');
+  t.equal(await run(3), 'STS-AGENT-0727 stored suspended,held,' +
+    'stored active,answered',
+    '5. one whose restoration is not stored says so');
+  log.debug('Leaving drillStored().');
+}
+
 async function drills(t, k) {
   log.debug('Entering drills().');
   t.log.info('=== 5. the drill ===');
@@ -389,6 +434,7 @@ async function drills(t, k) {
     ADMIN)), 'STS-AGENT-0726', '5. a stopped agent has no drill');
   t.equal(codeOf(await k.agents.act('runDrill', { id: lost.agent.id,
     seconds: 31 }, ADMIN)), 'STS-AGENT-0007', '5. nor one of 31 seconds');
+  await drillStored(t, k, caller);
   log.debug('Leaving drills().');
 }
 

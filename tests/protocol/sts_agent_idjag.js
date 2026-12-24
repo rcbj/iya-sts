@@ -98,6 +98,10 @@ async function setUp() {
       heldScopes: [world.scope, 'openid'],
       audiences: [world.audience, state.own],
       operations: ['read', 'list'] })).id;
+  // A scope the client may ask for and the person did not delegate.
+  await kit.admin(BASE, '/applications/add', {
+    application: state.agent.client, attribute: 'oauthAllowedScope',
+    value: 'email' });
   state.other = await world.agent('other');
   await kit.admin(BASE, '/federation/create', { id: LOGIN,
     role: 'service-provider', protocol: 'oidc',

@@ -22,6 +22,12 @@
 // AuthZEN. The times are those of the node that ran the drill.
 // `tests/protocol/sts_agent_governance.js` asks the doors over HTTP.
 //
+// THE SUSPENSION IS IN THE STORE BEFORE THE FIRST DOOR IS ASKED, and the
+// restoration is an operation of its own after the last. A request's writes
+// reach the store when it is answered, and this one is answered after the
+// drill: until then no other process would have heard of either, and an
+// agent served by another request worker would never have been stopped.
+//
 // THE RECORD IS WRITTEN BEFORE THE AGENT IS TOUCHED, as `running`. A node
 // that stops halfway leaves a suspended agent whose last drill never
 // finished, which a reader is shown as `unfinished`. Nothing resumes it:
@@ -41,6 +47,7 @@ import errorCodes = require('./error_codes');
 import type governance = require('./agent_governance');
 import stsCrypto = require('./crypto');
 import claims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -90,6 +97,8 @@ interface DrillDeps {
   claims: { claim(opts: Json): Promise<Json>;
             release(handle: Json): Promise<Json> };
   audit(): Json;
+  /** Runs an operation of its own, and answers once the store holds it. */
+  durably(name: string, work: () => Json): Promise<Json>;
   wait(ms: number): Promise<void>;
 }
 
@@ -146,6 +155,9 @@ class AgentDrills {
       claims: claims,
       audit: function (): Json {
         return require('./audit');
+      },
+      durably: function (name: string, work: () => Json): Promise<Json> {
+        return writeScope.durably(name, work);
       },
       wait: function (ms: number): Promise<void> {
         return new Promise(function (resolve): void {
@@ -301,6 +313,22 @@ class AgentDrills {
     return out;
   }
 
+  // What `work` answers once the store holds what it wrote, or null where
+  // the store did not take it: what it wrote is put back then.
+  private async stored(name: string, work: () => Json): Promise<Json> {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering AgentDrills.stored(). " + name);
+    let out: Json = null;
+    try {
+      out = await this.deps.durably(name, work);
+    } catch (e) {
+      log.error(codes.tag('STS-AGENT-0006') + 'agents: ' + name +
+        ' was not stored: ' + ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentDrills.stored(). " + !!out);
+    return out;
+  }
+
   private async drill(id: string, holdMs: number, caller: Json):
       Promise<Json> {
     const { log } = this.deps;
@@ -328,16 +356,25 @@ class AgentDrills {
       at: new Date().toISOString(), by: caller.name, from: held.lifecycle,
       state: 'running', longestMs: null, doors: [],
       completedAt: (previous && previous.completedAt) || '' };
-    if (!this.record(id, drill)) {
+    let from = Date.now();
+    const stopped = await this.stored('agents.drill.suspend', (): Json => {
+      if (!this.record(id, drill)) {
+        return null;
+      }
+      from = Date.now();
+      const done = register.act('suspend', { id: id,
+        reason: 'shutdown drill ' + drill.id }, by);
+      if (done.ok !== true) {
+        drill.state = 'not-restored';
+        this.record(id, drill);
+      }
+      return done;
+    });
+    if (!stopped) {
       log.debug("Leaving AgentDrills.drill(). Not stored.");
       return this.refuse('STS-AGENT-0006', 'The agent could not be stored.');
     }
-    const from = Date.now();
-    const stopped = register.act('suspend', { id: id,
-      reason: 'shutdown drill ' + drill.id }, by);
     if (stopped.ok !== true) {
-      drill.state = 'not-restored';
-      this.record(id, drill);
       log.debug("Leaving AgentDrills.drill(). Not suspended.");
       return stopped;
     }
@@ -347,18 +384,21 @@ class AgentDrills {
     drill.longestMs = times.indexOf(null) >= 0 ? null
       : Math.max(...times);
     drill.completedAt = new Date().toISOString();
-    const back = this.restore(id, change, rows.all, credentials, by);
+    const back = await this.stored('agents.drill.restore', (): Json => {
+      const good = this.restore(id, change, rows.all, credentials, by);
+      drill.state = good ? 'restored' : 'not-restored';
+      return this.record(id, drill) && good;
+    }) === true;
     drill.state = back ? 'restored' : 'not-restored';
-    const kept = this.record(id, drill);
     this.deps.audit().audit({ action: 'agent.drill',
-      outcome: back && kept ? 'success' : 'failure',
+      outcome: back ? 'success' : 'failure',
       protocol: 'Management API', channel: 'https', actor: caller.name,
-      target: id, errorCode: back && kept ? '' : 'STS-AGENT-0727',
+      target: id, errorCode: back ? '' : 'STS-AGENT-0727',
       summary: 'a shutdown drill was run on the agent: ' + drill.state,
       detail: { drill: drill.id, longestMs: drill.longestMs,
                 doors: drill.doors, state: drill.state } });
     log.debug("Leaving AgentDrills.drill(). " + drill.state);
-    return back && kept ? { ok: true, message: drill.longestMs === null
+    return back ? { ok: true, message: drill.longestMs === null
       ? 'The drill was run, and a door still answered when it ended. ' +
         'The agent is as it was.'
       : 'The drill was run. Every door refused within ' + drill.longestMs +

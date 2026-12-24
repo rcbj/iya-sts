@@ -149,7 +149,7 @@ async function lab(root, realm) {
     log.debug('Entering application(). ' + identifier);
     secrets[identifier] = 'Secret-' + kit.stamp() + kit.stamp();
     await kit.admin(base, '/applications/create', { identifier: identifier,
-      kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
+      kind: 'oauth2-client', name: identifier, protocols: ['oauth2', 'oidc'],
       fields: Object.assign({ oauthClientId: [identifier],
         oauthConfidential: 'TRUE',
         oauthAllowedScope: permissions.concat('openid'),

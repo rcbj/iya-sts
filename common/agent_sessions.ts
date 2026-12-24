@@ -40,7 +40,8 @@
 // `resolve()` IS THE ONE WAY A TOKEN GETS ITS SESSION, in RFC 8693, GNAP
 // and WS-Trust alike: the session the request names, else the one its
 // subject token was first used in, else the newest live one, else a new
-// one.
+// one. Requests answered at the same moment by several processes, when the
+// agent has none, may each open one. Each is a session like any other.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');

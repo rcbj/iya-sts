@@ -1161,7 +1161,7 @@ async function atOnce() {
   const row = await kit.delegate(BASE, world.alice, agent.urn, world.alice,
     { scopes: [READ], audiences: [AUDIENCE] });
   const people = [];
-  for (let i = 0; i < 2 * AT_ONCE + 1; i += 1) {
+  for (let i = 0; i < 3 * AT_ONCE + 1; i += 1) {
     people.push(await signIn());
   }
   const together = await Promise.all(people.slice(0, AT_ONCE)
@@ -1176,25 +1176,60 @@ async function atOnce() {
         assert.strictEqual(seen.scope, READ_NAME);
       });
     });
-  // Each request writes to the one session's record. None may be rolled back
-  // over another, and none may leave its token out of it.
-  const seen = together.map(function (r) {
-    return payload(issued(r, 'an exchange at once'));
+  const read = function (answers) {
+    log.debug('Entering read().');
+    log.debug('Leaving read().');
+    return answers.map(function (r) {
+      return payload(issued(r, 'an exchange at once'));
+    });
+  };
+  // What the records of the sessions these tokens name say was issued.
+  const recorded = async function (tokens) {
+    log.debug('Entering recorded().');
+    const out = [];
+    for (const id of new Set(tokens.map(function (one) {
+      return one.sessionId;
+    }))) {
+      const kept = await kit.session(BASE, id);
+      kept.correlation.events.forEach(function (event) {
+        if (event.kind === 'issuance') {
+          out.push(id + ' ' + event.ref);
+        }
+      });
+    }
+    log.debug('Leaving recorded(). ' + out.length);
+    return out.sort();
+  };
+  const named = function (tokens) {
+    log.debug('Entering named().');
+    log.debug('Leaving named().');
+    return tokens.map(function (one) {
+      return one.sessionId + ' ' + one.jti;
+    }).sort();
+  };
+  // The first exchanges find no session. Each process that answers one opens
+  // its own, and every token is in the record of the session it names.
+  const first = read(together);
+  const opened = await recorded(first);
+  job.check('18. in a session whose record names it', function () {
+    assert.deepStrictEqual(opened, named(first));
   });
-  const kept = await kit.session(BASE, seen[0].sessionId);
-  job.check('18. in one session, whose record names every token issued',
+  // The next find one, and each request writes to its record. None may be
+  // rolled back over another, and none may leave its token out of it.
+  const next = read(await Promise.all(people.slice(2 * AT_ONCE, 3 * AT_ONCE)
+    .map(function (one) {
+      return exchange(agent.client, one);
+    })));
+  const kept = await recorded(next);
+  job.check('18. the next are in one session, whose record names them all',
     function () {
-      assert.strictEqual(new Set(seen.map(function (one) {
+      assert.strictEqual(new Set(next.map(function (one) {
         return one.sessionId;
       })).size, 1);
-      const named = kept.correlation.events.filter(function (event) {
-        return event.kind === 'issuance';
-      }).map(function (event) {
-        return event.ref;
-      });
-      assert.deepStrictEqual(named.sort(), seen.map(function (one) {
-        return one.jti;
-      }).sort());
+      assert.deepStrictEqual(kept, named(next.concat(first.filter(
+        function (one) {
+          return one.sessionId === next[0].sessionId;
+        }))));
     });
   const racing = people.slice(AT_ONCE, 2 * AT_ONCE).map(function (one) {
     return exchange(agent.client, one);
@@ -1203,7 +1238,7 @@ async function atOnce() {
     { id: row.id });
   const raced = await Promise.all(racing);
   await revoking;
-  const late = await exchange(agent.client, people[2 * AT_ONCE]);
+  const late = await exchange(agent.client, people[3 * AT_ONCE]);
   const bad = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
   job.check('18. with a revoke among them each is issued or refused, and ' +
     'none after it', function () {

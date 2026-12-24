@@ -106,7 +106,7 @@ async function setUp() {
   state.outside = platforms.issuer('https://people-' + STAMP +
     '.example.com');
   await kit.admin(BASE, '/applications/create', { identifier: PORTAL,
-    kind: 'oauth2-client', name: PORTAL, protocols: ['oauth2'],
+    kind: 'oauth2-client', name: PORTAL, protocols: ['oauth2', 'oidc'],
     fields: { oauthClientId: [PORTAL], oauthClientSecret: SECRET,
       oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_post',
