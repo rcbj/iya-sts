@@ -702,16 +702,19 @@ class AgentPlatforms {
   }
 
   /**
-   * A list of scopes, audiences or operations, or null for one that is not usable. A
-   * form's text is one value to a line or a space.
+   * A list of scopes, audiences or operations, or null for one that is not
+   * usable. A text is one value to a line or a space, and so is a member of a
+   * list: the console sends what was typed in one field as a list of one.
    *
    * @param value - a list, or a text
    * @returns the values, or null
    */
   private static listOf(value: unknown): string[] | null {
     helpers.log.debug("Entering AgentPlatforms.listOf().");
-    const raw = typeof value === 'string' ? value.split(/\s+/) : value;
-    const list = Array.isArray(raw) ? raw.filter(function (one) {
+    const raw = typeof value === 'string' ? [value] : value;
+    const list = Array.isArray(raw) ? raw.flatMap(function (one): unknown[] {
+      return typeof one === 'string' ? one.split(/\s+/) : [one];
+    }).filter(function (one) {
       return one !== '';
     }) : null;
     const ok = !!list && list.length <= LIST_MAX && list.every(
