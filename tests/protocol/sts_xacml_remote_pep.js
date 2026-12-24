@@ -3336,12 +3336,40 @@ async function admittedAtTheEdge() {
   return caller;
 }
 
+// How the person signs in to an application of their own, by the code flow, so
+// that a product realm answers it too. That application delegates to the one
+// the agent acts on, which accepts the agent's client.
+async function signedInAtTheirApplication(client) {
+  log.debug("Entering signedInAtTheirApplication().");
+  const web = "pep-agent-web";
+  const site = "https://pep-agent-web.example.test/";
+  const secret = nodeCrypto.randomBytes(24).toString("base64url");
+  await createApplication(web, ["oauth2", "oidc"], { oauthClientId: [web],
+    oauthConfidential: "TRUE", oauthClientSecret: secret,
+    oauthTokenEndpointAuthMethod: "client_secret_post",
+    oauthRedirectUri: [site + "callback"], oauthResponseType: ["code"],
+    oauthGrantType: ["authorization_code"], oauthAudience: [site],
+    oauthAllowedScope: ["openid"], appAllowedToDelegateTo: [EDGE_APP] },
+    "registered the application the person uses");
+  await agentKit.admin(realmUrl(""), "/applications/add", {
+    application: EDGE_APP, attribute: "appAllowedToActOnBehalfOf",
+    value: client });
+  log.debug("Leaving signedInAtTheirApplication().");
+  return function (resource) {
+    return agentKit.personToken(realmUrl(""), { client: web, secret: secret,
+      redirectUri: site + "callback", username: ADMIN_PERSON,
+      password: passwords[ADMIN_PERSON], scope: "openid",
+      resource: resource || site });
+  };
+}
+
 // The agent's token through the reverse proxy: issued by exchange for the
 // person it acts for, on a route whose own policy permits every read and
 // write. `read` is delegated and `write` is not.
 async function anAgentIsNeverForwardedByTheEdge(realm, agent, secret) {
   log.debug("Entering anAgentIsNeverForwardedByTheEdge().");
-  const person = await personsToken(ADMIN_PERSON, EDGE_API);
+  const signIn = await signedInAtTheirApplication(agent.client);
+  const person = await signIn();
   const exchanged = await agentKit.call("POST", realm + "/oauth2/token",
     new URLSearchParams({ grant_type: TOKEN_EXCHANGE,
       client_id: agent.client, client_secret: secret,
@@ -3351,7 +3379,7 @@ async function anAgentIsNeverForwardedByTheEdge(realm, agent, secret) {
             exchanged.json.access_token, "the agent's token exchange " +
     "answered " + exchanged.status + " " + exchanged.text.slice(0, 300));
   const token = exchanged.json.access_token;
-  const own = await personsToken(ADMIN_PERSON, EDGE_API);
+  const own = await signIn(EDGE_API);
   await act("set-pep-proxy", { name: PEP_NAME, proxy: {
     enabled: true, upstream: pep.upstreamUrl, publicBaseUrl: pep.proxyUrl,
     upstreamTimeoutMs: PROXY_TIMEOUT_MS, maxBodyBytes: PROXY_MAX_BODY,
@@ -3605,7 +3633,8 @@ async function anAgentIsNeverDecidedAtTheEdge() {
     oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
     oauthAudience: [EDGE_API], oauthAllowedScope: ["openid"] },
     "registered the application an agent acts on");
-  await createApplication(client, ["oauth2"], {
+  // "oidc" too: its exchange asks for openid, and is answered an ID Token.
+  await createApplication(client, ["oauth2", "oidc"], {
     oauthClientId: [client], oauthConfidential: "TRUE",
     oauthClientSecret: secret,
     oauthTokenEndpointAuthMethod: "client_secret_post",
@@ -6263,6 +6292,9 @@ async function theRealmsCertificateAuthority() {
               (last && last.status) + "), so nothing can be issued in it");
 }
 
+// The password each of them chose, for this run.
+const passwords = {};
+
 // THE TWO PEOPLE THE RBAC POLICY DECIDES ABOUT, created in this run's realm
 // (2026-09-12). They were the seeded `carol` (admin) and `alice` (staff); the
 // requests that assert an `employeeType` still assert the same one, and the PIP
@@ -6272,6 +6304,7 @@ async function createThePeople() {
   for (const one of [[ADMIN_PERSON, "admin", "Admin"],
                      [STAFF_PERSON, "staff", "Staff"]]) {
     const password = "Pep-" + nodeCrypto.randomBytes(18).toString("base64url");
+    passwords[one[0]] = password;
     const r = await postJson(api("/users/create"), {
       username: one[0], invent: false,
       attributes: { cn: "Remote PEP " + one[2] + " Person", givenName: "Remote",
