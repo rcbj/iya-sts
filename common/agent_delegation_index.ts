@@ -42,6 +42,7 @@ const log = bunyan.createLogger({
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const URN_PREFIX = 'urn:uuid:';
+const STORED = /^entryuuid=(?!0{8}-)[0-9a-f-]{36}(?=\+)/;
 
 const KINDS: Record<string, string> = {
   'ou=users': 'person',
@@ -235,7 +236,10 @@ class AgentDelegationIndex {
     const keys = parts.map(function (part: string): string {
       return AgentDelegationIndex.rdnKey(part);
     });
-    let identity = kind + ':' + keys.join(',');
+    // A stored reference is the entry it names (`agent_party.ts`), and the
+    // name beside it only where it names none.
+    const stored = STORED.exec(keys[0]);
+    let identity = kind + ':' + (stored ? stored[0] : keys.join(','));
     if (kind === 'agent') {
       const cn = keys[0].slice(keys[0].indexOf('=') + 1);
       if (UUID.test(cn)) {

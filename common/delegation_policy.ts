@@ -730,8 +730,12 @@ class DelegationPolicy {
       // hold only a role granted to them by name (`alice@PARTNER.TEST`) or
       // to one of their FILTERED SIDs (`roles.js`, THE RESOLVER), so an
       // application requiring only EVERYBODY refuses them (`authority`)
-      // until it is narrowed to a role somebody granted.
-      if (!subject.registered) {
+      // until it is narrowed to a role somebody granted. AN ENTRY UNDER THE
+      // WHOLE NAME changes none of it (#3215): this realm keeps one for a
+      // person of another realm it has seen, and it grants nothing by being
+      // here.
+      if (!subject.registered || (question.subjectRealm &&
+          question.subjectRealm !== question.localRealm)) {
         let foreignRoles: string[] = [];
         try {
           foreignRoles = this.deps.roles.rolesOf({ kind: 'user',

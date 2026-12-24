@@ -98,6 +98,7 @@ interface AgentAdministrationDeps {
   agents: () => Json;
   agentHosts: () => Json;
   accounts: () => Json;
+  cells: () => Json;
   effectiveRoles: (claims: Json, scopes: string[], realm: string) => Json;
   verifyOwnJws: (token: string) => Json;
 }
@@ -310,6 +311,11 @@ class AgentAdministration {
         log.debug("Entering accounts().");
         log.debug("Leaving accounts().");
         return require('./account_state');
+      },
+      cells: function cells(): Json {
+        log.debug("Entering cells().");
+        log.debug("Leaving cells().");
+        return require('./cells');
       },
       effectiveRoles: function effectiveRoles(claims: Json,
           scopes: string[], realm: string): Json {
@@ -617,7 +623,9 @@ class AgentAdministration {
 
   /**
    * Whether a principal can still act: a person is asked for their account,
-   * and a group or an application is there or is not.
+   * and a group or an application is there or is not. In a service of
+   * several cells one who is not here may be homed in another, so nobody
+   * there is said to be gone.
    *
    * @param dn - its DN
    * @returns `active`, `disabled`, `gone`, or `unknown` when the directory
@@ -628,10 +636,12 @@ class AgentAdministration {
     log.debug("Entering AgentAdministration.principalState().");
     const found = this.deps.agents().principal(String(dn));
     let state = found.dn ? 'active' : 'gone';
+    if (!found.dn && this.deps.cells().isMulti()) {
+      state = 'unknown';
+    }
     if (found.kind === 'person') {
-      const match = /^uid=([^,]+)/i.exec(String(found.dn).trim());
       const said = this.deps.accounts()
-        .disabledState(match ? match[1] : found.dn);
+        .disabledState(found.subject || found.dn);
       state = said === 'enabled' ? 'active' : said;
     }
     log.debug("Leaving AgentAdministration.principalState(). " + state);

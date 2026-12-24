@@ -761,7 +761,10 @@ function policyHook(t) {
   // two modules do not load each other at the top.
   const policyMod = require('../common/delegation_policy');
   const HOOK = 'dc=hook,dc=example';
-  const personDn = 'uid=alice,ou=users,' + HOOK;
+  // Somebody of the directory: a relationship names who has the DN.
+  const personDn = require('../ldap/ldap_server').createUser('hook-alice', {
+    invent: false, attributes: { cn: 'hook-alice', givenName: 'Alice',
+      sn: 'Hook', mail: 'hook-alice@example.test' } }).dn;
   const nested = 'uid=carol,ou=users,ou=agents,' + HOOK;
   const secret = 'cn=carol,ou=secret-agents,' + HOOK;
   const smith = 'cn=carol,ou=agentsmith,' + HOOK;

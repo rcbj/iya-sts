@@ -340,10 +340,22 @@ class TransactionToken {
       log.debug("Leaving TransactionToken.issue(). The originator.");
       return { refused: origin.refused };
     }
+    let session = '';
+    try {
+      session = String(subject.sid || subject.session_id ||
+        stats.sessionIdOfJtiOrThrow(subject.jti) || '');
+    } catch (e) {
+      // The policy is told of the session, so it is never told of none.
+      log.debug("Caught in TransactionToken.issue(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving TransactionToken.issue(). The session.");
+      return { refused: this.refuse('STS-AGENT-0871',
+        'temporarily_unavailable', 'The subject_token could not be read ' +
+        'now. Try again later.') };
+    }
     const rests: Rests = {
       jti: String(subject.jti || ''),
-      signOnSession: String(subject.sid || subject.session_id ||
-        stats.sessionIdOfJti(subject.jti) || ''),
+      signOnSession: session,
       agentId: String(subject.sts_agent || ''),
       relationshipId: String(subject.relationshipId || ''),
       sessionId: String(subject.sessionId || ''),

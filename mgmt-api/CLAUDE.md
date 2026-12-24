@@ -1495,12 +1495,13 @@ The server-rendered console held a relying-party session that named the
 sign-on session it came from and ended with it, so a sign-out or an expiry
 closed the console at once. A console that is a client of this API holds a
 token instead, and a token is good until it expires unless somebody asks. The
-gate asks, straight after the revoked-or-disabled check
-(`AdminApi.endedSessionOf()`, 401 `invalid_token`, `STS-API-0126`).
+gate asks, straight after the revoked-or-disabled check, all of it in
+`common/token_standing.ts` (401 `invalid_token`, `STS-API-0126`; 503
+`STS-API-0154` where the token register could not be read).
 
 * **NO TOKEN CARRIES A SESSION IDENTIFIER**, and none was added. The token
   registry was told which session an issuance ran on (`signJwt()`'s third
-  argument) and is asked by `jti` (`stats.sessionIdOfJti()`); the session is
+  argument) and is asked by `jti` (`stats.sessionIdOfJtiOrThrow()`); the session is
   asked of `authn/` through `oauth2.sessionIsLive()`. Both in the realm that
   issued the token, which is where the code flow ran.
 * **IT IS FOR EVERY CLIENT, NOT THE CONSOLE'S ALONE.** An administrative token

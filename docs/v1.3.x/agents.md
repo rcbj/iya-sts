@@ -234,6 +234,18 @@ an administrator to manage it. An access token carrying `owner:write` reaches
 the acts on that agent, and `owner:read` reads it. A member of a group that
 owns the agent counts as an owner.
 
+An agent, a delegation, a platform registration, and an agent host name a person,
+a group, or an application by its entry and not by its name. One that is renamed
+keeps what it had. When it is deleted, they show a distinguished name that says
+who it was and that nobody has, and somebody created later under the same name is
+not the owner, the operator, the deputy, or the delegator. An LDAP client reads
+these attributes as they are stored: `entryUUID=`, the entry's `entryUUID`, `+`,
+and the distinguished name it had. It can write an ordinary distinguished name.
+A name that nobody in the directory has is refused, so an owner is added before
+the agent. In a service of several cells, name a person in the cell they are
+homed in; the other cells show the stored reference and keep it.
+A restriction hold is on the person and not on their name, in the same way.
+
 | | Owner | Operator | Administrator |
 |---|---|---|---|
 | Lifecycle and credential acts, purpose, expiry | yes | yes | yes |

@@ -135,6 +135,7 @@ const DEFAULT_ID = 'default';
 // it sooner; this is the backstop.
 const CommonProperties = require('./properties');
 const ABSENT_MS = CommonProperties.ABSENT_MS;
+const UNREAD_MS = CommonProperties.UNREAD_MS;
 
 /**
  * The default realm's record: built in, never stored, and never removed or
@@ -3922,7 +3923,8 @@ class IndexedMap extends Map {
  * @param {any} [options]
  * @returns {Map<any, any> & { realmMap: (id?: any) => Map<any, any>,
  *   dropHeld: (realmId: string, key: string) => boolean,
- *   lookup: (indexKey: string) => any[], onDemandLive: () => boolean,
+ *   lookup: (indexKey: string) => any[],
+ *   lookupOrThrow: (indexKey: string) => any[], onDemandLive: () => boolean,
  *   lookupCount: (indexKey: string) => number,
  *   lookupFirst: (indexKey: string, limit: number) => any[],
  *   lookupEntries: (indexKey: string) =>
@@ -3933,6 +3935,7 @@ class IndexedMap extends Map {
  *   pageFrom: (after: string) =>
  *     { rows: { key: any, value: any }[], next: string },
  *   warm: (keys: any[]) => Promise<void>, peek: (k: any) => any,
+ *   getOrThrow: (k: any) => any,
  *   lookupEntriesAsync: (indexKey: string, limit?: number) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
  *   newestAsync: (limit: number) =>
@@ -4028,6 +4031,7 @@ function map(options) {
       log.debug("Entering forgetAbsent().");
       if (absentPer) {
         absentPer.of(partitionId(realmId)).delete(k);
+        unreadPer.of(partitionId(realmId)).delete(k);
       }
       warming.forEach(function (touched) {
         touched.add(partitionId(realmId) + '\u0000' + k);
@@ -4203,10 +4207,11 @@ function map(options) {
   // store refuses what it does not find, so a read that fails answers
   // absent; here it THROWS out of `get()`, and the caller says what not
   // knowing means. An index question (`lookup()`) is not strict: such a
-  // store is asked by key. NOT ASKED BEFORE THE RESTORE where it is also
-  // key-resident: until `loadResidentKeys()` has run, every key is absent.
-  // `server.js` restores before it binds a listener, and a request worker
-  // before it takes a request.
+  // store is asked by key, and `lookupOrThrow()` is the one that is. NOT
+  // ASKED BEFORE THE RESTORE where it is also key-resident: until
+  // `loadResidentKeys()` has run, every key is absent. `server.js` restores
+  // before it binds a listener, and a request worker before it takes a
+  // request.
   // -------------------------------------------------------------------------
   const strict = onDemand && options.onDemand.strict === true;
   const demandBound = onDemand && Number(options.onDemand.maxEntries) > 0
@@ -4227,6 +4232,40 @@ function map(options) {
   const absentPer = onDemand ? keyed(function () {
     return new Map();
   }) : null;
+  // -------------------------------------------------------------------------
+  // WHAT COULD NOT BE READ (#3219), apart from what is absent: a read that
+  // failed, or a row that will not open, is remembered for `UNREAD_MS`, at
+  // most `demandBound` of them, and not asked for again until then. Each ask
+  // holds the event loop for the bridge's round trip, and a row that will
+  // not open stays so. Meanwhile a strict question throws and a plain one
+  // answers absent, as the read itself did; a key-resident digest is kept.
+  // Whatever forgets a remembered absence forgets this, and a delete does.
+  // -------------------------------------------------------------------------
+  const unreadPer = onDemand ? keyed(function () {
+    return new Map();
+  }) : null;
+  // Hot path: every on-demand miss. No Entering/Leaving pair.
+  function unreadKnown(k) {
+    const unread = unreadPer();
+    const until = unread.get(k);
+    if (until === undefined) {
+      return false;
+    }
+    if (until > Date.now()) {
+      return true;
+    }
+    unread.delete(k);
+    return false;
+  }
+  // Hot path: every read that failed. No Entering/Leaving pair.
+  function unreadNote(k) {
+    const unread = unreadPer();
+    unread.delete(k);
+    unread.set(k, Date.now() + UNREAD_MS);
+    if (unread.size > demandBound) {
+      unread.delete(unread.keys().next().value);
+    }
+  }
   // -------------------------------------------------------------------------
   // KEY-RESIDENT (#820 part 2): `onDemand: { keysResident: true }`. The
   // process holds the KEY COLUMN of every live row — the keyed digest the
@@ -4295,7 +4334,8 @@ function map(options) {
     }
   }
   // Hot path: every on-demand read. No Entering/Leaving pair.
-  function demandGet(k) {
+  // `must` asks as a strict store is asked, for the one question.
+  function demandGet(k, must) {
     const target = per();
     if (target.has(k) || !demandOn()) {
       return target.get(k);
@@ -4313,15 +4353,30 @@ function map(options) {
     } else if (absentKnown(k)) {
       return undefined;
     }
-    const found = onDemandReader.read(handleName, realmId, k, strict);
+    const hard = strict || !!must;
+    if (unreadKnown(k)) {
+      if (hard) {
+        throw new Error('the on-demand store "' + handleName + '" could not ' +
+                        'be read a moment ago');
+      }
+      return undefined;
+    }
+    let found = null;
+    try {
+      found = onDemandReader.read(handleName, realmId, k, hard);
+    } catch (e) {
+      log.debug("Caught in demandGet(): " + ((e && e.message) || e));
+      unreadNote(k);
+      throw e;
+    }
     if (!found || !found.present) {
-      // A FAILED read is not remembered: only the store's own "absent".
-      if (found && found.present === false) {
-        if (digest) {
-          residentPer().delete(digest);
-        } else {
-          absentNote(k);
-        }
+      // Only the store's own "absent" is remembered as that.
+      if (!found || found.present !== false) {
+        unreadNote(k);
+      } else if (digest) {
+        residentPer().delete(digest);
+      } else {
+        absentNote(k);
       }
       return undefined;
     }
@@ -4380,7 +4435,7 @@ function map(options) {
     // (`options.indexBy`, #766); empty for a store that has no index. On
     // demand, the index's rows as well (#820): each kept as it is read, a
     // key held here as it is, and a delete not yet written left out.
-    lookup: function (indexKey) {
+    lookup: function (indexKey, must) {
       log.debug("Entering lookup().");
       const target = per();
       const held = heldUnder(target, indexKey);
@@ -4390,7 +4445,8 @@ function map(options) {
       }
       const realmId = partitionId(currentId());
       const out = new Set(held);
-      (onDemandReader.byIndex(handleName, realmId, indexKey) || [])
+      (onDemandReader.byIndex(handleName, realmId, indexKey,
+                              must === true) || [])
         .forEach(function (row) {
           // ANOTHER PROCESS'S ROW of a `merge: 'own'` store (#1001) is not
           // a key of this Map: it cannot be `get()`, and cached under the
@@ -4413,6 +4469,13 @@ function map(options) {
       demandTrim(realmId, target);
       log.debug("Leaving lookup(). " + out.size + " key(s).");
       return Array.from(out);
+    },
+    // `lookup()` for a caller that acts on "there are none" (#3028): an index
+    // that could not be read, or a row under it that will not open, throws.
+    lookupOrThrow: function (indexKey) {
+      log.debug("Entering lookupOrThrow().");
+      log.debug("Leaving lookupOrThrow().");
+      return facade.lookup(indexKey, true);
     },
     // How many keys `lookup()` would answer, and the first few of them
     // (#3028). A store held whole copies no more than it answers; one on
@@ -4517,6 +4580,9 @@ function map(options) {
             onDemandReader.journalled(handleName, realmId, k)) {
           return false;
         }
+        if (unreadKnown(k)) {
+          return false;
+        }
         if (keysResident) {
           const digest = digestOf(realmId, k);
           return !digest || residentPer().has(digest);
@@ -4530,8 +4596,10 @@ function map(options) {
       const touched = new Set();
       warming.add(touched);
       let found = null;
+      const unread = [];
       try {
-        found = await onDemandReader.readMany(handleName, realmId, wanted);
+        found = await onDemandReader.readMany(handleName, realmId, wanted,
+                                              unread);
       } catch (e) {
         log.debug("Caught in warm(): " + ((e && e.message) || e));
         found = null;
@@ -4549,6 +4617,9 @@ function map(options) {
         }
         if (found.has(k)) {
           target.set(k, found.get(k));
+        } else if (unread.indexOf(k) >= 0) {
+          // There, and it will not open: not remembered as absent.
+          unreadNote(k);
         } else if (keysResident) {
           const digest = digestOf(realmId, k);
           if (digest) {
@@ -4880,6 +4951,14 @@ function map(options) {
       log.debug("Leaving get().");
       return onDemand ? demandGet(k) : per().get(k);
     },
+    // THE SAME, FOR A CALLER WHO MUST KNOW: a row the store could not read
+    // THROWS here instead of answering absent, as a `strict` store's does.
+    // For the one reader of a store to whom absent lets something in.
+    getOrThrow: function (k) {
+      log.debug("Entering getOrThrow().");
+      log.debug("Leaving getOrThrow().");
+      return onDemand ? demandGet(k, true) : per().get(k);
+    },
     // WHAT THIS PROCESS HOLDS FOR A KEY, AND NEVER A READ OF THE STORE
     // (2026-10-22, #820): for a writer on a hot path that must not block on
     // a miss — `admin_stats.js`'s `noteTokenHolder()`, once per JWT — and
@@ -4901,6 +4980,7 @@ function map(options) {
       noteWrite(handle, k);
       if (absentPer) {
         absentPer().delete(k);
+        unreadPer().delete(k);
       }
       if (keysResident && demandOn()) {
         const digest = digestOf(partitionId(currentId()), k);
@@ -4934,6 +5014,9 @@ function map(options) {
       const target = per();
       holdBefore(partitionId(currentId()), target, k);
       let gone = target.delete(k);
+      if (unreadPer) {
+        unreadPer().delete(k);
+      }
       if (keysResident && demandOn()) {
         const digest = digestOf(partitionId(currentId()), k);
         gone = (!!digest && residentPer().delete(digest)) || gone;

@@ -402,9 +402,12 @@ function sponsorOnly(t, created, state) {
   log.debug('Entering sponsorOnly().');
   t.log.info('=== 4. the sponsor, not the delegator ===');
   const before = state.lists;
-  const sponsorMixed = 'uid=Sponsor-' + nodeCrypto.randomUUID() +
-    ',ou=users,dc=idx,dc=example';
-  const sponsorAsked = sponsorMixed.toLowerCase();
+  // Somebody of the directory: a relationship names who has the DN.
+  const sponsorName = 'sponsor-' + nodeCrypto.randomUUID();
+  const sponsorAsked = require('../ldap/ldap_server').createUser(sponsorName, {
+    invent: false, attributes: { cn: sponsorName, givenName: 'Spo',
+      sn: 'Nsor', mail: sponsorName + '@example.test' } }).dn.toLowerCase();
+  const sponsorMixed = sponsorAsked.replace('uid=sponsor', 'uid=Sponsor');
   const named = grant({
     delegator: person('s4'),
     delegate: urn(agent()),
