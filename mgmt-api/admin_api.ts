@@ -14099,6 +14099,15 @@ class AdminApi {
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });
         }
+        // AN AGENT WORKS IN ONE REALM (#3028): its token is none here.
+        if (standing === 'elsewhere') {
+          errorCodes.mark(res, 'STS-API-0155');
+          res.set('WWW-Authenticate',
+                  'Bearer error="invalid_token", scope="' + scopesWanted + '"');
+          return self.sendJson(res, 401, { error: 'invalid_token', errors: [
+            'That access token was issued to an agent of another realm. An ' +
+            'agent works in its own realm only.'] });
+        }
         // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05).
         // `invalid_token`, as for a revoked one: to the caller it is the
         // same fact, a credential that stopped being one, and the code says
