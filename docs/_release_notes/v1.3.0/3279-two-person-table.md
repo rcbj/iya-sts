@@ -11,9 +11,10 @@ With [two-person approval](admin-console.md#two-person-approval)
 * The group of an administrator role is created with nobody in it. With members
   the create is refused (`STS-ADMIN-1142`), and each member is added
   afterwards, which a second administrator approves.
-* These now wait for a second administrator too: changing which group holds an administrator role: `admin.readGroup`,
-  `admin.writeGroup` or `admin.securityGroup`, set, saved with other settings
-  or reset, whoever is in the group.
+* Changing which group holds an administrator role now waits for a second
+  administrator too: `admin.readGroup`, `admin.writeGroup` or
+  `admin.securityGroup`, set, saved with other settings or reset, whoever is in
+  the group.
 
 An approval is checked again when it is given:
 

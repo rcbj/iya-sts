@@ -415,9 +415,9 @@ async function run(t) {
         });
       });
       t.check(wrong.length === 0 && rolesHeld('kim', id) === '',
-              'A1. creating a role\'s group with members in it is refused, by ' +
-              '`group` or `displayName`, in any case, with a list or one ' +
-              'text, and nobody holds the role', wrong.join(' '));
+              'A1. creating a role\'s group with members in it is refused, ' +
+              'by `group` or `displayName`, in any case, with a list or ' +
+              'one text, and nobody holds the role', wrong.join(' '));
       const free = [{ group: missing[0] }, { group: missing[0], members: [] },
                     { group: missing[0], members: ' , \n' },
                     { group: 'dcd-crew', members: ['kim'] }]
