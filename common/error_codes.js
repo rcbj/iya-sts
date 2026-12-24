@@ -27543,6 +27543,13 @@ const CODES = [
       'store every process shares could not say whether it is bound ' +
       'already. Nothing was changed (#3028).',
     spec: '' },
+  // What the security review of the agent code found: 0870 to 0889.
+  { code: 'STS-AGENT-0871',
+    summary: 'What a presented token rests on (its sign-on session, and ' +
+      'the issuer the work began at) could not be read from the token ' +
+      'register. Nothing was issued and nothing was spent, and the request ' +
+      'can be sent again (#3028).',
+    spec: 'HTTP 503 temporarily_unavailable' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

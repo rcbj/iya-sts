@@ -107,6 +107,7 @@ function fresh(realm) {
     holds: Store.localStore(),
     // Any name is somebody's: these cases are the store's own.
     person: String,
+    dnOf: String,
     log: log,
     errorCodes: errorCodes,
     realms: {
@@ -654,6 +655,7 @@ async function separated(t) {
       return state.id;
     }),
     person: String,
+    dnOf: String,
     log: log,
     errorCodes: errorCodes,
     realms: {
@@ -716,6 +718,7 @@ function baseDeps(extra) {
     holds: holds.constructor.localStore(),
     claims: ownClaims(),
     person: String,
+    dnOf: String,
     log: log,
     errorCodes: errorCodes,
     realms: {

@@ -8989,7 +8989,9 @@ function outstanding(record, predicate, nowMs) {
 // of the index whether or not the register is on demand (`revokeWhere()`
 // walks what this process holds when it is not), so the cost is the rows
 // filed under those keys and nothing else. Every record is still tested by
-// the predicate, so a key may be wider than what is revoked.
+// the predicate, so a key may be wider than what is revoked. A store that
+// cannot be asked throws (#3028): "revoked none" is what lets a client become
+// an agent's, and what ends a job that was to revoke.
 /**
  * Revokes the outstanding tokens filed under index keys that a predicate
  * picks.
@@ -9005,13 +9007,13 @@ function revokeFiledUnder(indexKeys, predicate, via, how) {
   const nowMs = Date.now();
   const keys = new Set();
   (Array.isArray(indexKeys) ? indexKeys : []).forEach(function (indexKey) {
-    tokens.lookup(String(indexKey)).forEach(function (key) {
+    tokens.lookupOrThrow(String(indexKey)).forEach(function (key) {
       keys.add(key);
     });
   });
   let count = 0;
   keys.forEach(function (key) {
-    const record = tokens.get(key);
+    const record = tokens.getOrThrow(key);
     if (outstanding(record, predicate, nowMs) &&
         revoke(record.jti, via, how, record.exp)) {
       count++;
@@ -9088,18 +9090,23 @@ function tokenRecordOf(jti) {
 }
 
 /**
- * Whom another issuer said a token is about, where an assertion was redeemed
- * for it.
+ * What a token rests on, for the token issued from it (#3028): read once, for
+ * a door that issues by it. A register that could not be read throws, rather
+ * than answering that the token rests on nothing.
  *
  * @param jti - the token's jti
- * @returns the issuer and its own subject, or null where the register holds
- *   no such record
+ * @returns `sessionId`, '' for no sign-on session; `sessionAuthenticated`,
+ *   as `sessionAuthenticatedOfJti()` says it; and `assertedBy`, the issuer
+ *   whose assertion was redeemed for it with that issuer's own subject, or
+ *   null
  */
-function assertedByOfJti(jti) {
-  log.debug("Entering assertedByOfJti().");
-  const record = jti ? tokens.get(String(jti)) : null;
-  log.debug("Leaving assertedByOfJti().");
-  return (record && record.assertedBy) || null;
+function restsOnOrThrow(jti) {
+  log.debug("Entering restsOnOrThrow().");
+  const record = (jti && tokens.getOrThrow(String(jti))) || {};
+  log.debug("Leaving restsOnOrThrow().");
+  return { sessionId: String(record.sessionId || ''),
+    sessionAuthenticated: record.sessionAuthenticated !== false,
+    assertedBy: record.assertedBy || null };
 }
 
 /**
@@ -9648,7 +9655,7 @@ module.exports = {
   carriedKey: carriedKey,
   governedKey: governedKey,
   tokenRecordOf: tokenRecordOf,
-  assertedByOfJti: assertedByOfJti,
+  restsOnOrThrow: restsOnOrThrow,
   viewOfTokenRecord: viewOfTokenRecord,
   tokenViewAllowed: tokenViewAllowed,
   TOKEN_VIEW_FALLBACK: TOKEN_VIEW_FALLBACK,

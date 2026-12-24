@@ -9376,20 +9376,44 @@ class OAuth2Server {
   }
 
   /**
-   * The sign-on session a subject token rests on (#3028). An access token
-   * does not say it, so it is read off the token register by the token's
-   * jti; a token this service did not issue on a session has none.
+   * What a presented token rests on (#3028): the sign-on session, which an
+   * access token does not say, and the issuer the work began at. Both are
+   * read off the token register by the token's jti, once and before anything
+   * is spent. A token this service did not issue on a session has none.
    *
-   * @param subject - the verified subject token's claims
-   * @returns the session's id, or ''
+   * @param claims - the verified token's claims
+   * @returns `sessionId`, `sessionAuthenticated` and `assertedBy`, or null
+   *   where the register could not be read: nothing is issued then
    */
-  private subjectSession(subject: Json): string {
-    const { log, stats } = this.deps;
-    log.debug("Entering OAuth2Server.subjectSession().");
-    const out = String(subject.sid || subject.session_id ||
-      stats.sessionIdOfJti(subject.jti) || '');
-    log.debug("Leaving OAuth2Server.subjectSession().");
-    return out;
+  private restsOn(claims: Json): Json | null {
+    const { log, stats, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.restsOn().");
+    try {
+      const out = stats.restsOnOrThrow(claims.jti);
+      out.sessionId = String(claims.sid || claims.session_id ||
+                             out.sessionId || '');
+      log.debug("Leaving OAuth2Server.restsOn().");
+      return out;
+    } catch (e: any) {
+      log.debug("Caught in OAuth2Server.restsOn(): " +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-AGENT-0871') + 'oauth2: what a token ' +
+               'rests on could not be read from the token register, so ' +
+               'nothing was issued from it.');
+      log.debug("Leaving OAuth2Server.restsOn(). Unread.");
+      return null;
+    }
+  }
+
+  // The answer where `restsOn()` could not say.
+  private restsUnread(res: Json): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.restsUnread().");
+    errorCodes.mark(res, 'STS-AGENT-0871');
+    log.debug("Leaving OAuth2Server.restsUnread().");
+    return this.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+      'temporarily_unavailable', 'The token presented could not be read ' +
+      'now. Try again later.');
   }
 
   /**
@@ -20086,6 +20110,12 @@ class OAuth2Server {
                                agentProblem.sentence);
       }
 
+      const rests = self.restsOn(claims);
+      if (!rests) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
+        return self.restsUnread(res);
+      }
+
       const refreshedUser = self.refreshedPerson(claims);
       if (!refreshedUser) {
         log.info('oauth2: a refresh for "' + (claims.username || '') + '" ' +
@@ -20179,16 +20209,15 @@ class OAuth2Server {
         // names no session — so without this every second-generation token
         // would show as sessionless and a session's token list would stop
         // growing the moment a client refreshed.
-        session_id: String(claims.sid || '') ||
-                    stats.sessionIdOfJti(claims.jti),
+        session_id: rests.sessionId,
         // Off the REGISTRY, by the same jti the session id comes from, and for
         // the identical reason: a refresh carries no cookie and no session
         // identifier, so what this grant can say about the person is what was
         // recorded when the token it is refreshing was minted. Without this an
         // unauthenticated session's tokens would come back authenticated on
         // their second generation.
-        sessionAuthenticated: stats.sessionAuthenticatedOfJti(claims.jti),
-        asserted_by: stats.assertedByOfJti(claims.jti),
+        sessionAuthenticated: rests.sessionAuthenticated,
+        asserted_by: rests.assertedBy,
         // OIDC Core section 12.2: the renewed ID Token describes the ORIGINAL
         // authentication, which the refresh token carries forward. See
         // refreshToken().
@@ -22558,6 +22587,11 @@ class OAuth2Server {
                    'access token at ' + lifetimeCapS + ' seconds, so no ' +
                    'refresh token is issued beside it.');
         }
+        const rests = self.restsOn(subject);
+        if (!rests) {
+          log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
+          return self.restsUnread(res);
+        }
         // THE AGENT PROJECTION (#3028). After the issuance policy and
         // after the external PDP, which replaces the scope and would
         // undo a projection that ran first. applies false leaves this
@@ -22592,7 +22626,7 @@ class OAuth2Server {
               audience: self.audienceClaim(finished.audiences), act: act,
               relationshipId: finished.relationshipId,
               sessionId: finished.sessionId,
-              session_id: self.subjectSession(subject),
+              session_id: rests.sessionId,
               withRefresh: false, grant: 'token exchange'
             });
             log.debug("Leaving mayMint().");
@@ -22639,7 +22673,7 @@ class OAuth2Server {
         // WORK THAT BEGAN AT ANOTHER ISSUER keeps its originator, and lives
         // no longer than that issuer's word for it.
         const ownToken = ownSubject && !subjectAssertion && !subjectKerberos;
-        const began = ownToken ? stats.assertedByOfJti(subject.jti) : null;
+        const began = ownToken ? rests.assertedBy : null;
         const origin = AgentPlatformGrant.originOf(ownToken ? subject : null,
                                                    agentName ? began : null);
         if (origin) {
@@ -22763,7 +22797,7 @@ class OAuth2Server {
           // An agent's token rests on the person's sign-on session: signing
           // out ends it, its refresh token does not outlast it, and a second
           // agent it is handed to is asked about the same session.
-          session_id: agentRelationship ? self.subjectSession(subject)
+          session_id: agentRelationship ? rests.sessionId
             : undefined,
           // The PDP's token_lifetime, when it named one. null does not cap:
           // Number(null) is 0, and the cap only shortens a positive life.

@@ -303,6 +303,7 @@ const audit = require('../common/audit');
 const errorCodes = require('../common/error_codes');
 const cacheRegistry = require('../common/cache_registry');
 const AgentDelegationIndex = require('../common/agent_delegation_index');
+const AgentParty = require('../common/agent_party').AgentParty;
 // The PROXY protocol v2 reader (2026-09-14, #46), a LIBRARY: installed on the
 // net.Server and tls.Server ldapjs built, in listen().
 const proxyProtocol = require('../common/proxy_protocol');
@@ -3670,6 +3671,16 @@ let serviceAccountsCount = { hit: function () {}, miss: function () {} };
 // this file.
 let moduleLoaded = false;
 
+// Where the agents' registers name somebody by DN, and what the agent index
+// files such a name under (`bindAgentParties()`).
+const AGENT_PARTY_CONTAINERS =
+  /,ou=(agents|delegations|agentplatforms),/;
+const AGENT_PARTY_ATTRIBUTES = ['owner', 'stsagentsponsor',
+  'stsagentoperator', 'stsagentdeputy', 'stsagentplatformsponsor',
+  'stsdelegationdelegator', 'stsdelegationdelegate', 'stsdelegationsponsor',
+  'stsdelegationbackupapprovergroup'];
+const AGENT_PARTY_SLOTS = ['steward', 'sponsor', 'offered'];
+
 // ---------------------------------------------------------------------------
 // THE BACK-LINKS (#1622): every member's `memberOf` and `stsMemberOfRole`,
 // kept by `ldap/back_links.ts` beside the three notes every membership write
@@ -5925,6 +5936,7 @@ function putEntry(dn, attributes, options) {
   Object.keys(attributes || {}).forEach(function (name) {
     stored.attributes[String(name).toLowerCase()] = valuesOf(attributes[name]);
   });
+  bindAgentParties(dn, stored.attributes, opts.bound);
   // A PIV CARD UUID, normalised and held unique (#1955 P2): before anything
   // is written.
   const cardRefusal = pivCardUuidRefusal(dn, stored.attributes);
@@ -16747,13 +16759,7 @@ function listAgentEntries() {
   log.debug('Entering listAgentEntries().');
   const out = entriesUnder(agentsDn()).filter(function (stored) {
     return normalizeDn(stored.dn) !== normalizeDn(agentsDn());
-  }).map(function (stored) {
-    const attributes = {};
-    Object.keys(stored.attributes).forEach(function (name) {
-      attributes[name] = stored.attributes[name].slice(0);
-    });
-    return { dn: stored.dn, attributes: attributes };
-  });
+  }).map(agentPartyRow);
   log.debug('Leaving listAgentEntries(). ' + out.length + '.');
   return out;
 }
@@ -16779,12 +16785,8 @@ function readAgentEntry(cn) {
     log.debug('Leaving readAgentEntry(). None.');
     return null;
   }
-  const attributes = {};
-  Object.keys(stored.attributes || {}).forEach(function (name) {
-    attributes[name] = stored.attributes[name].slice(0);
-  });
   log.debug('Leaving readAgentEntry(). Found.');
-  return { dn: stored.dn, attributes: attributes };
+  return agentPartyRow(stored);
 }
 
 // The index, with every entry written since it was last asked read again.
@@ -16870,10 +16872,19 @@ function agentEntriesBySlot(slot, text, describe, limit) {
   log.debug('Entering agentEntriesBySlot().');
   const cache = agentIndexNow(describe);
   const rows = [];
-  for (const key of cache.bySlot.get(slot) || []) {
+  const slots = agentSlotsOf(slot);
+  // Two only for a person that a create race left with an alias, so the keys
+  // of one slot are not copied to answer a few of them.
+  let keys = cache.bySlot.get(slots[0]) || new Set();
+  if (slots.length > 1) {
+    keys = new Set(slots.reduce(function (all, one) {
+      return all.concat(Array.from(cache.bySlot.get(one) || []));
+    }, []));
+  }
+  for (const key of keys) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
     if (stored) {
-      rows.push(copiedDeviceEntry(stored));
+      rows.push(agentPartyRow(stored));
     }
     if (limit && rows.length >= limit) {
       break;
@@ -16882,7 +16893,9 @@ function agentEntriesBySlot(slot, text, describe, limit) {
   let unreadable = false;
   cache.unreadable.forEach(function (raw, key) {
     const held = cache.byKey.get(key);
-    if (raw.indexOf(text) >= 0 || (held && held.has(slot))) {
+    if (raw.indexOf(text) >= 0 || (held && slots.some(function (one) {
+      return held.has(one);
+    }))) {
       unreadable = true;
     }
   });
@@ -16950,6 +16963,7 @@ function refreshAgentIndexEntry(cache, container, key, describe) {
   const stored = key !== container && isUnder(key, container)
     ? entries.get(key) : null;
   const told = stored ? describe(copiedDeviceEntry(stored)) : { slots: [] };
+  told.slots = told.slots && told.slots.map(agentSlotStored);
   if (stored) {
     cache.present.add(key);
   } else {
@@ -16987,7 +17001,7 @@ function refreshAgentIndexEntry(cache, container, key, describe) {
   log.debug('Leaving refreshAgentIndexEntry(). ' + told.slots.length + '.');
 }
 
-function writeAgentEntry(cn, attributes) {
+function writeAgentEntry(cn, attributes, bound) {
   log.debug('Entering writeAgentEntry(). cn=' + cn);
   const dn = agentEntryDn(cn);
   const existing = getEntry(dn);
@@ -17002,7 +17016,7 @@ function writeAgentEntry(cn, attributes) {
   // is protected from a write that comes any other way (#2971, #3028).
   const stored = ProtectedFields.asDirectory(function () {
     return putEntry(dn, attributes, {
-      origin: existing ? existing.origin : 'agent'
+      origin: existing ? existing.origin : 'agent', bound: bound
     });
   });
   if (!stored || stored.ok === false) {
@@ -17033,13 +17047,7 @@ function listDelegationEntries() {
   log.debug('Entering listDelegationEntries().');
   const out = entriesUnder(delegationsDn()).filter(function (stored) {
     return normalizeDn(stored.dn) !== normalizeDn(delegationsDn());
-  }).map(function (stored) {
-    const attributes = {};
-    Object.keys(stored.attributes).forEach(function (name) {
-      attributes[name] = stored.attributes[name].slice(0);
-    });
-    return { dn: stored.dn, attributes: attributes };
-  });
+  }).map(agentPartyRow);
   log.debug('Leaving listDelegationEntries(). ' + out.length + '.');
   return out;
 }
@@ -17054,12 +17062,8 @@ function readDelegationEntry(cn) {
     log.debug('Leaving readDelegationEntry(). None.');
     return null;
   }
-  const attributes = {};
-  Object.keys(stored.attributes || {}).forEach(function (name) {
-    attributes[name] = stored.attributes[name].slice(0);
-  });
   log.debug('Leaving readDelegationEntry(). Found.');
-  return { dn: stored.dn, attributes: attributes };
+  return agentPartyRow(stored);
 }
 
 // The application whose entry this is, or '': a delegator is written as a DN
@@ -17076,7 +17080,14 @@ function delegationApplicationAt(dn) {
 // `AgentDelegationIndex.find()`'s. Each is the entry as it is now.
 function findDelegationEntries(by, value) {
   log.debug('Entering findDelegationEntries(). by=' + by);
-  const out = delegationEntriesAt(delegationIndex().find(by, value));
+  const index = delegationIndex();
+  const keys = new Set();
+  delegationIdentities(value).forEach(function (one) {
+    index.find(by, one).forEach(function (key) {
+      keys.add(key);
+    });
+  });
+  const out = delegationEntriesAt(keys);
   log.debug('Leaving findDelegationEntries(). ' + out.length + '.');
   return out;
 }
@@ -17088,11 +17099,7 @@ function delegationEntriesAt(keys) {
   keys.forEach(function (key) {
     const stored = entries.get(key);
     if (stored) {
-      const attributes = {};
-      Object.keys(stored.attributes || {}).forEach(function (name) {
-        attributes[name] = stored.attributes[name].slice(0);
-      });
-      out.push({ dn: stored.dn, attributes: attributes });
+      out.push(agentPartyRow(stored));
     }
   });
   log.debug('Leaving delegationEntriesAt().');
@@ -17103,13 +17110,18 @@ function delegationEntriesAt(keys) {
 // `AgentDelegationIndex.page()`'s, and only the page's entries are read.
 function pageDelegationEntries(asked, offset, limit, now) {
   log.debug('Entering pageDelegationEntries().');
-  const page = delegationIndex().page(asked, offset, limit, now);
+  // A party nobody has the name of is on no row, which is not "any party".
+  const one = function (identity) {
+    return identity ? delegationIdentities(identity)[0] || 'nobody' : '';
+  };
+  const page = delegationIndex().page(Object.assign({}, asked, {
+    party: one(asked.party), other: one(asked.other) }), offset, limit, now);
   log.debug('Leaving pageDelegationEntries(). ' + page.total + '.');
   return { entries: delegationEntriesAt(page.keys), total: page.total,
            more: page.more };
 }
 
-function writeDelegationEntry(cn, attributes) {
+function writeDelegationEntry(cn, attributes, bound) {
   log.debug('Entering writeDelegationEntry(). cn=' + cn);
   const dn = delegationEntryDn(cn);
   const existing = getEntry(dn);
@@ -17124,7 +17136,7 @@ function writeDelegationEntry(cn, attributes) {
   // is protected from a write that comes any other way (#2971, #3028).
   const stored = ProtectedFields.asDirectory(function () {
     return putEntry(dn, attributes, {
-      origin: existing ? existing.origin : 'delegation'
+      origin: existing ? existing.origin : 'delegation', bound: bound
     });
   });
   if (!stored || stored.ok === false) {
@@ -17168,7 +17180,7 @@ function listAgentPlatformEntries() {
   const container = normalizeDn(agentPlatformsDn());
   const out = entriesUnder(agentPlatformsDn()).filter(function (stored) {
     return normalizeDn(stored.dn) !== container;
-  }).map(copiedDeviceEntry);
+  }).map(agentPartyRow);
   log.debug('Leaving listAgentPlatformEntries(). ' + out.length + '.');
   return out;
 }
@@ -17222,11 +17234,168 @@ function isAgentDn(dn) {
   return under;
 }
 
+// WHOM THE AGENTS' REGISTERS NAME (#3028, `common/agent_party.ts`). These
+// attributes are stored as the entry and read as where that entry is now, at
+// this boundary: every write under the three containers binds them
+// (`bindAgentParties()`), whichever door it came by, and every row handed to
+// a register is read through `agentPartyRow()`. An index is kept from what is
+// stored.
+function placeOfParty(stored) {
+  log.debug('Entering placeOfParty().');
+  log.debug('Leaving placeOfParty().');
+  return stored ? { dn: stored.dn, uuids: [entryUuidOf(stored)]
+    .concat(entryUuidAliasesOf(stored)).filter(Boolean) } : null;
+}
+
+function agentPartyAt(dn) {
+  log.debug('Entering agentPartyAt().');
+  log.debug('Leaving agentPartyAt().');
+  return placeOfParty(getEntry(dn));
+}
+
+function agentPartyOf(uuid) {
+  log.debug('Entering agentPartyOf().');
+  log.debug('Leaving agentPartyOf().');
+  return placeOfParty(entryByUuid(uuid));
+}
+
+const agentParty = new AgentParty({ at: agentPartyAt, of: agentPartyOf });
+
+// The parties of a sponsor's offer, which is one JSON value.
+function changedOffer(value, change) {
+  log.debug('Entering changedOffer().');
+  let out = value;
+  try {
+    const offer = JSON.parse(value);
+    ['from', 'to'].forEach(function (side) {
+      if (offer && offer[side]) {
+        offer[side] = change(String(offer[side]));
+      }
+    });
+    out = JSON.stringify(offer);
+  } catch (e) {
+    // Its reader refuses what it cannot parse.
+    log.debug('Caught in changedOffer(): ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving changedOffer().');
+  return out;
+}
+
+// Changes each value that names a party, in place.
+function changeAgentParties(attributes, change) {
+  log.debug('Entering changeAgentParties().');
+  Object.keys(attributes).forEach(function (name) {
+    const lower = name.toLowerCase();
+    if (AGENT_PARTY_ATTRIBUTES.indexOf(lower) >= 0) {
+      // Each once: an LDAP client may add by DN one the entry has already.
+      attributes[name] = Array.from(new Set([].concat(attributes[name])
+        .map(function (value) {
+          return change(String(value));
+        })));
+    } else if (lower === 'stsagentsponsoroffer') {
+      attributes[name] = [].concat(attributes[name]).map(function (value) {
+        return changedOffer(String(value), change);
+      });
+    }
+  });
+  log.debug('Leaving changeAgentParties().');
+}
+
+// What a write under one of the three containers stores. Hot path (every
+// write asks): no Entering/Leaving pair, the exception the code style allows.
+function bindAgentParties(dn, attributes, bound) {
+  if (moduleLoaded && AGENT_PARTY_CONTAINERS.test(normalizeDn(dn))) {
+    changeAgentParties(attributes, function (value) {
+      return agentParty.bind(value, bound);
+    });
+  }
+}
+
+// One stored row as a register reads it. `bound` is what each DN was stored
+// as, and the register's write hands it back: one that was read before a
+// rename is stored as who it was.
+function agentPartyRow(stored) {
+  log.debug('Entering agentPartyRow().');
+  const row = copiedDeviceEntry(stored);
+  row.bound = {};
+  changeAgentParties(row.attributes, function (value) {
+    const now = agentParty.now(value);
+    row.bound[now.trim().toLowerCase()] = value;
+    return now;
+  });
+  log.debug('Leaving agentPartyRow().');
+  return row;
+}
+
+// The slots of the agent index to look in for one a register names by DN.
+function agentSlotsOf(slot) {
+  log.debug('Entering agentSlotsOf().');
+  const at = slot.indexOf('\u0000');
+  const kind = slot.slice(0, at);
+  log.debug('Leaving agentSlotsOf().');
+  return AGENT_PARTY_SLOTS.indexOf(kind) < 0 ? [slot]
+    : agentParty.keys(slot.slice(at + 1)).map(function (key) {
+      return kind + '\u0000' + key;
+    });
+}
+
+// And the slot a stored value is filed under.
+function agentSlotStored(slot) {
+  log.debug('Entering agentSlotStored().');
+  const at = slot.indexOf('\u0000');
+  const kind = slot.slice(0, at);
+  const key = AGENT_PARTY_SLOTS.indexOf(kind) < 0 ? ''
+    : AgentParty.keyOf(slot.slice(at + 1));
+  log.debug('Leaving agentSlotStored().');
+  return key ? kind + '\u0000' + key : slot;
+}
+
+// The identities of the delegation index for one that `party()` gave a DN:
+// `person:uid=...`, a pair of two, or an id, which is left.
+function delegationIdentities(value) {
+  log.debug('Entering delegationIdentities().');
+  const text = String(value || '');
+  const pair = text.split('\n');
+  let out = [text];
+  if (pair.length === 2) {
+    out = [];
+    delegationIdentities(pair[0]).forEach(function (from) {
+      delegationIdentities(pair[1]).forEach(function (to) {
+        out.push(from + '\n' + to);
+      });
+    });
+  } else {
+    const named = /^(person|group|application):(.*)$/s.exec(text);
+    // What is stored is the key already.
+    if (named && named[2].indexOf('entryuuid=') !== 0) {
+      out = agentParty.keys(named[2]).map(function (key) {
+        return named[1] + ':' + key;
+      });
+    }
+  }
+  log.debug('Leaving delegationIdentities(). ' + out.length);
+  return out;
+}
+
 // Who a value names, for an agent's owner or sponsor. A DN under
 // ou=agents (the container included) is an agent, even when no entry
 // sits there yet, and that answer comes before any person lookup. A
-// bare name is only ever a person: an agent's cn is a UUID, and a
-// username that happens to be one is "no such person", not an agent.
+// subject is the person whose it is. A bare name is only ever a person: an
+// agent's cn is a UUID, and a username that happens to be one is "no such
+// person", not an agent.
+//
+// THE PERSON IS ANSWERED WHOLE: the DN, the subject and the username of the
+// one entry. A caller that acts on them asks about the subject, and nobody
+// reads a username out of a DN (#3215).
+function agentPersonAt(stored) {
+  log.debug('Entering agentPersonAt().');
+  const uuid = entryUuidOf(stored);
+  log.debug('Leaving agentPersonAt().');
+  return { kind: 'person', dn: stored.dn,
+           subject: uuid ? 'urn:uuid:' + uuid : '',
+           username: personNameOf(stored) };
+}
+
 function resolveAgentPerson(value) {
   log.debug('Entering resolveAgentPerson().');
   const text = String(value == null ? '' : value).trim();
@@ -17239,18 +17408,22 @@ function resolveAgentPerson(value) {
       log.debug('Leaving resolveAgentPerson(). An agent.');
       return { kind: 'agent', dn: '' };
     }
-    const located = locateEntry(text);
-    if (located.stored && isPersonEntry(located.stored)) {
+    const reference = AgentParty.parse(text);
+    const found = reference ? entryByUuid(reference.uuid)
+      : locateEntry(text).stored;
+    if (found && isPersonEntry(found)) {
       log.debug('Leaving resolveAgentPerson(). A person.');
-      return { kind: 'person', dn: located.stored.dn };
+      return agentPersonAt(found);
     }
     log.debug('Leaving resolveAgentPerson(). Not a person.');
     return { kind: 'none', dn: '' };
   }
-  const dn = personDnOf(text);
-  if (dn) {
+  const subject = /^urn:uuid:/i.test(text) ? entryByUuid(text) : null;
+  const named = subject && isPersonEntry(subject) ? subject
+    : existingUserEntry(text);
+  if (named) {
     log.debug('Leaving resolveAgentPerson(). A person by name.');
-    return { kind: 'person', dn: dn };
+    return agentPersonAt(named);
   }
   log.debug('Leaving resolveAgentPerson(). No such person.');
   return { kind: 'none', dn: '' };
@@ -17590,6 +17763,9 @@ if (typeof credentials.setDirectory === 'function') {
     anyAgentReference: anyAgentReference,
     anyAgentEntry: anyAgentEntry,
     writeAgentEntry: writeAgentEntry,
+    // Whom a register's reference names (`common/agent_party.ts`).
+    agentPartyAt: agentPartyAt,
+    agentPartyOf: agentPartyOf,
     isAgentDn: isAgentDn,
     resolveAgentPerson: resolveAgentPerson,
     // The delegation register (#3028), on the same object. One entry
@@ -25212,7 +25388,7 @@ server.del('', function (req, res, next) {
     forgetOwnerReferences(stored.dn, 'an LDAP delete');
     // A group is not a person, so the person watcher never sees this
     // delete. The sponsor path is the same one a locked person takes.
-    noteSponsorGone(stored.dn);
+    noteSponsorGone(stored);
   } else if (!deletedPerson && isRoleEntry(stored)) {
     noteRoleChange(stored.dn, deletedAttributes, {});
   } else if (!deletedPerson && isPolicyEntryDn(stored.dn)) {
@@ -25617,6 +25793,7 @@ function ldapModifyNow(req, res, next) {
         new ldap.UnavailableError(AGENT_CLIENT_KEPT)), dn));
   }
   working.modifytimestamp = [generalizedTime()];
+  bindAgentParties(stored.dn, working);
   stored.attributes = working;
   // THE DN IS NAMED (#754). A modify changes the one entry it names, and a
   // touch with no DN made the next flush in a windowed process
@@ -25911,6 +26088,7 @@ server.modifyDN('', function (req, res, next) {
     }
   }
   stored.attributes.modifytimestamp = [generalizedTime()];
+  bindAgentParties(target, stored.attributes);
   entries.set(normalizeDn(target), stored);
   touchDirectory();
   // ITS GROUPS AND ROLES FOLLOW IT (2026-11-10): moveGroupMemberships() and
@@ -32268,6 +32446,7 @@ function noteAccountChange(kind, dn, before, after, options) {
         subject: uuid ? 'urn:uuid:' + uuid.replace(/^urn:uuid:/i, '') : '',
         actor: String((options && options.actor) || ''),
         door: String((options && options.door) || 'a directory write'),
+        rehomed: !!(options && options.rehomed),
         before: before || {}, after: after || {} });
     });
   } catch (e) {
@@ -32996,10 +33175,12 @@ function noteApplicationRoleChange(names, role) {
 // entry's DN. A relationship that only names them as delegator is left.
 // Nothing here resumes one. The delete has already succeeded: a throw
 // from the register must not put the entry back.
-function noteSponsorGone(dn) {
+function noteSponsorGone(stored) {
   log.debug('Entering noteSponsorGone().');
   try {
-    require('../common/agents').sponsorWent(String(dn || ''));
+    // Nobody has its DN now, so it is asked for by who it was.
+    require('../common/agents').sponsorWent(stored
+      ? AgentParty.refOf(stored.dn, entryUuidOf(stored)) : '');
   } catch (e) {
     log.debug('Caught in noteSponsorGone(): ' +
               ((e && e.message) || e));
@@ -33016,7 +33197,7 @@ function noteSponsorGone(dn) {
 // ---------------------------------------------------------------------------
 function noteApplicationRemoved(stored, via) {
   log.debug('Entering noteApplicationRemoved(). ' + via);
-  noteSponsorGone(stored && stored.dn);
+  noteSponsorGone(stored);
   const a = (stored && stored.attributes) || {};
   const identifier = String((a.appidentifier || [])[0] || '');
   if (!identifier) {
@@ -34171,7 +34352,9 @@ function removePersonEntry(stored, door, options) {
   // SCIM delete and no account observer, and nothing to end
   // (`consequences: false`). The entry observer's indexes are still told.
   noteAccountChange('deleted:' + goneName, stored.dn, goneAttributes, {},
-                    Object.assign({ door: door }, options && options.actor
+                    Object.assign({ door: door,
+                      rehomed: !!(options && options.moved) },
+                    options && options.actor
                       ? { actor: String(options.actor) } : {},
                     options && options.undo
                       ? { consequences: false, quiet: true } : {}));
@@ -34288,7 +34471,8 @@ function forgetPersonHoldings(name, dn, door, also) {
       require('../common/mail').forgetPerson(name);
     } },
     { what: 'agent notices', act: function () {
-      require('../common/agent_notices').forgetPerson(dn);
+      require('../common/agent_notices').forgetPerson(more.uuid
+        ? 'urn:uuid:' + more.uuid : dn);
     } },
     { what: 'federation blocks', act: function () {
       const federations = require('../federation/federation').list()
@@ -34708,7 +34892,7 @@ function deleteGroupEntry(dn) {
   forgetOwnerReferences(stored.dn, 'a group delete');
   // The LDAP delete handler does not call this function. Both doors
   // tell the sponsor path, after the entry is gone.
-  noteSponsorGone(stored.dn);
+  noteSponsorGone(stored);
   log.debug('Leaving deleteGroupEntry(). ' + entries.size + ' entry/entries ' +
       'left.');
   return { ok: true, dn: stored.dn };

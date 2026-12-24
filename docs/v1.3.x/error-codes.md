@@ -5764,6 +5764,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0831` | How many tokens recording an OAuth client for an agent would revoke could not be read. Nothing was changed (#3028). | HTTP 503 |
 | `STS-AGENT-0850` | A credential reference was not bound to an agent because another request was binding the same reference at that moment. Nothing was changed, and a second try is told what came of it (#3028). | — |
 | `STS-AGENT-0851` | A credential reference was not bound to an agent because the store every process shares could not say whether it is bound already. Nothing was changed (#3028). | — |
+| `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
 
 ## STS-HWTOKEN
 

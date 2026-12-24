@@ -41,12 +41,13 @@ const SESSIONS = 'agents.hostSessions';
 const HOLDS = 'agents.holds';
 const LINKS = 'agents.evidence';
 const NOTICES = 'agents.notices';
-const ASSERTIONS = 30;
+const ASSERTIONS = 31;
 
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 administrator: true, groups: [] };
-const ALICE = 'uid=alice,ou=users,dc=example';
-const BOB = 'uid=bob,ou=users,dc=example';
+// Two people of the directory (`people()`).
+const ALICE = 'uid=alice,ou=users,dc=example,dc=com';
+const BOB = 'uid=bob,ou=users,dc=example,dc=com';
 
 // The same from either side, and the same again after either side again.
 function settles(t, merge, rows, what) {
@@ -71,6 +72,18 @@ function settles(t, merge, rows, what) {
   t.check(!bad.length, 'A. ' + what + ' merge the same from either side, ' +
           'and settle', bad.join(' '));
   log.debug("Leaving settles().");
+}
+
+function people(t) {
+  log.debug("Entering people().");
+  const ldap = require('../ldap/ldap_server');
+  const made = ['alice', 'bob'].map(function (name) {
+    return ldap.createUser(name, { invent: false, attributes: { cn: name,
+      givenName: name, sn: 'Holds', mail: name + '@example.test' } }).dn;
+  });
+  t.check(made.join(' ') === ALICE + ' ' + BOB, 'fixture: two people',
+          made.join(' '));
+  log.debug("Leaving people().");
 }
 
 async function hostCases(t, node) {
@@ -100,7 +113,8 @@ async function hostCases(t, node) {
           both.operators[0] === BOB,
           'B. two nodes editing two fields keep both here',
           JSON.stringify(both));
-  t.check(kept.displayName === 'Gateway West' && kept.operators[0] === BOB,
+  t.check(kept.displayName === 'Gateway West' &&
+          kept.operators[0].endsWith('+' + BOB),
           'B. and in the store', JSON.stringify(kept));
   t.check(hosts.hostForClient('gateway-2') === id &&
           hosts.hostForClient('gateway') === '',
@@ -135,12 +149,10 @@ async function holdCases(t, node, hostId) {
   log.debug("Entering holdCases().");
   const holds = require('../common/agent_holds');
   const Holds = holds.constructor;
-  const alice = require('../ldap/ldap_server').createUser('alice', {
-    invent: false, attributes: { cn: 'alice', givenName: 'Alice', sn: 'Holds',
-      mail: 'alice@example.test' } }).dn;
+  const alice = ALICE;
   const list = [{ id: hostId }];
   let told = 0;
-  const quiet = { person: String, notify: function () {
+  const quiet = { notify: function () {
     told += 1;
   },
                   signals: { emit: function () {} } };
@@ -268,7 +280,7 @@ async function linkCases(t, node) {
         return null;
       },
       person: function (dn) {
-        return { kind: 'person', dn: dn };
+        return { kind: 'person', dn: dn, username: 'alice' };
       },
       list: function () {
         return { kind: 'one', agent: { owner: ALICE, operators: [] } };
@@ -330,6 +342,7 @@ async function body(t, node) {
     t.check(declared.indexOf(handle) >= 0, 'G. ' + handle +
             ' is declared when the service loads, so a restart restores it');
   });
+  people(t);
   const id = await hostCases(t, node);
   await holdCases(t, node, id);
   await noticeCases(t, node, id);

@@ -174,8 +174,13 @@ interface HoldDeps {
   notify(notice: HoldNotice): void;
   /** The ids of a person's standing approvals on a host. */
   standing(userId: string, hostId: string): string[];
-  /** Who a user id is, spelled one way. '' when nobody is known. */
+  /**
+   * Who a user id is, by what a rename does not change: a person's subject,
+   * and the DN of anything else. '' when nobody is known.
+   */
   person(userId: string): string;
+  /** The DN of who `person()` answered, or '' when they are gone. */
+  dnOf(person: string): string;
   holds: AgentStore<HoldRow>;
 }
 
@@ -191,7 +196,8 @@ interface HoldEvent {
 interface HoldRow {
   id: string;
   realm: string;
-  userId: string;
+  /** Who it is, as `HoldDeps.person()` said. */
+  person: string;
   hostId: string;
   hostKey: string;
   /** Places not lifted. The row is held while there is one. */
@@ -319,7 +325,7 @@ const HOLD_ROWS = {
   persist: 'agents.holds',
   indexBy: function (row: HoldRow): string[] {
     return ['host:' + row.hostKey,
-      'user:' + String(row.userId).toLowerCase(),
+      'user:' + row.person.toLowerCase(),
       row.places.length ? 'held:' + row.hostKey : 'cleared',
       row.places.length ? 'held' : 'released'];
   },
@@ -478,7 +484,8 @@ class AgentHolds {
       claims: clusterClaims as unknown as HoldClaims,
       notify: AgentHolds.defaultNotify,
       standing: AgentHolds.standingIds,
-      person: AgentHolds.personDn,
+      person: AgentHolds.personKey,
+      dnOf: AgentHolds.dnNow,
       holds: sharedHolds
     };
     log.debug("Leaving AgentHolds.defaultDeps().");
@@ -486,25 +493,48 @@ class AgentHolds {
   }
 
   /**
-   * The DN a user id names in this realm's directory: a person by username,
-   * DN or subject, or the group or application a delegation begins with.
+   * Who a user id names in this realm's directory: the subject of a person,
+   * by username, DN or subject, or the DN of the group or application a
+   * delegation begins with. A hold is on the person, so it stays on them
+   * when they are renamed, and is not on whoever has their name next.
    * '' when it names nobody, or the directory cannot be read, and then
    * nobody can say whether they are held.
    *
    * @param userId - the user, as a caller spelled it
-   * @returns the DN, or ''
+   * @returns the subject or the DN, or ''
    */
-  private static personDn(userId: string): string {
-    log.debug("Entering AgentHolds.personDn().");
-    let dn = '';
+  private static personKey(userId: string): string {
+    log.debug("Entering AgentHolds.personKey().");
+    let key = '';
     try {
       const found = require('./agents').principal(userId);
-      dn = found && found.kind !== 'agent' ? String(found.dn || '') : '';
+      key = found && found.kind !== 'agent'
+        ? String(found.subject || found.dn || '') : '';
     } catch (e) {
-      log.debug("Caught in AgentHolds.personDn(): " +
+      log.debug("Caught in AgentHolds.personKey(): " +
         ((e && (e as Error).message) || e));
     }
-    log.debug("Leaving AgentHolds.personDn().");
+    log.debug("Leaving AgentHolds.personKey().");
+    return key;
+  }
+
+  /**
+   * The DN that who a hold is on has now.
+   *
+   * @param person - as `personKey()` answered it
+   * @returns the DN, or '' where nobody is there or it cannot be read
+   */
+  private static dnNow(person: string): string {
+    log.debug("Entering AgentHolds.dnNow().");
+    let dn = '';
+    try {
+      dn = String(require('./agents').principal(person).dn || '');
+    } catch (e) {
+      // It is shown by what it is filed under.
+      log.debug("Caught in AgentHolds.dnNow(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentHolds.dnNow().");
     return dn;
   }
 
@@ -553,12 +583,12 @@ class AgentHolds {
       return ready;
     }
     const realm = this.realmNow();
-    const dn = this.deps.person(ready.userId);
-    if (!dn) {
+    const person = this.deps.person(ready.userId);
+    if (!person) {
       logger.debug("Leaving AgentHolds.place(). Nobody by that name.");
       return this.refuse(AgentHolds.CODE_UNRESOLVED, UNRESOLVED);
     }
-    const id = this.idOf(dn, ready.hostKey);
+    const id = this.idOf(person, ready.hostKey);
     const { holds } = this.deps;
     if (!holds.get(id)) {
       if (!this.makeRoom()) {
@@ -569,7 +599,7 @@ class AgentHolds {
       holds.put(id, {
         id: id,
         realm: realm,
-        userId: ready.userId,
+        person: person,
         hostId: ready.hostId,
         hostKey: ready.hostKey,
         places: [],
@@ -786,12 +816,12 @@ class AgentHolds {
         return refusal;
       }
     }
-    const dn = userId ? this.deps.person(userId) : '';
-    if (userId && !dn) {
+    const person = userId ? this.deps.person(userId) : '';
+    if (userId && !person) {
       logger.debug("Leaving AgentHolds.check(). Nobody by that name.");
       return this.refuse(AgentHolds.CODE_UNRESOLVED, UNRESOLVED);
     }
-    if (this.covered(host.key, dn)) {
+    if (this.covered(host.key, person)) {
       const refusal = this.refuse(AgentHolds.CODE_HELD, HELD);
       logger.debug("Leaving AgentHolds.check(). Held.");
       return refusal;
@@ -847,7 +877,8 @@ class AgentHolds {
    * last first. Only the rows of the page are read.
    *
    * @param asked - `hosts`, the ids of the hosts, or null for every host's;
-   *   `userId`, the DN of one person, or ''; and `state`, held, cleared or ''
+   *   `userId`, one person as `check()` takes them, or ''; and `state`, held,
+   *   cleared or ''
    * @param offset - the first row; one past the end answers the last page
    * @param limit - the most rows
    * @returns the holds and how many match
@@ -857,7 +888,10 @@ class AgentHolds {
       { ok: true, holds: HoldView[], total: number } {
     const { log: logger, holds } = this.deps;
     logger.debug("Entering AgentHolds.list().");
-    const user = this.text(asked.userId).toLowerCase();
+    const named = this.text(asked.userId);
+    // One nobody knows matches nothing, never everything.
+    const user = named &&
+      (this.deps.person(named) || named).toLowerCase();
     const held = new Set(holds.keys('held'));
     let keys = user ? holds.keys('user:' + user) :
       holds.keys('released').concat(Array.from(held));
@@ -1222,15 +1256,15 @@ class AgentHolds {
    * The one id a user's hold on a host has. The digest keeps the name
    * out of it.
    *
-   * @param dn - the user's DN, which the caller has resolved
+   * @param person - who, as `HoldDeps.person()` answered it
    * @param hostKey - the host id, lower case
    * @returns the id
    */
-  private idOf(dn: string, hostKey: string): string {
+  private idOf(person: string, hostKey: string): string {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentHolds.idOf().");
     const out = stsCrypto.digest('sha256',
-      JSON.stringify([dn.toLowerCase().replace(/\s*,\s*/g, ','),
+      JSON.stringify([person.toLowerCase().replace(/\s*,\s*/g, ','),
         hostKey]), 'base64url');
     logger.debug("Leaving AgentHolds.idOf().");
     return String(out);
@@ -1241,15 +1275,15 @@ class AgentHolds {
    * the host answers yes.
    *
    * @param hostKey - the host id, lower case
-   * @param dn - the user's DN, or '' when the check did not name one
+   * @param person - who, or '' when the check did not name one
    * @returns true when held
    */
-  private covered(hostKey: string, dn: string): boolean {
+  private covered(hostKey: string, person: string): boolean {
     const { log: logger, holds } = this.deps;
     logger.debug("Entering AgentHolds.covered().");
     let yes = false;
-    if (dn) {
-      const row = holds.get(this.idOf(dn, hostKey));
+    if (person) {
+      const row = holds.get(this.idOf(person, hostKey));
       yes = !!row && row.places.length > 0;
     } else {
       yes = holds.count('held:' + hostKey) > 0;
@@ -1270,7 +1304,7 @@ class AgentHolds {
     logger.debug("Entering AgentHolds.approvalsUnder().");
     let ids: string[] | null = null;
     try {
-      ids = this.deps.standing(row.userId, row.hostId);
+      ids = this.deps.standing(row.person, row.hostId);
     } catch (e) {
       logger.warn(codes.tag(AgentHolds.CODE_STANDING) + 'agent holds: the ' +
         'standing approvals under a hold could not be read: ' +
@@ -1353,7 +1387,7 @@ class AgentHolds {
     const out: HoldView = {
       id: row.id,
       realm: row.realm,
-      userId: row.userId,
+      userId: this.deps.dnOf(row.person) || row.person,
       hostId: row.hostId,
       status: row.places.length ? 'held' : 'cleared',
       actor: last ? last.actor : '',

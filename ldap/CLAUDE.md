@@ -2890,7 +2890,9 @@ mode.
   `ou=users` is found without paging the people. Past 1,000 answers it says so
   (`STS-ADMIN-0923`). A device's `owner` is its holder, not an authority, and
   is left to the device register (whose `forgetOwner()` removes a deleted
-  person's devices, below). `tests/deleted_references.js` holds both.
+  person's devices, below). `tests/deleted_references.js` holds both. What
+  names them among the agents is stored as the entry and follows nothing
+  (#3028, `common/agent_party.ts`).
 
   **AND AN APPLICATION'S OWN ROLES GO WITH IT (rcbj's decision of 2026-11-13
   on #1612).** A role made for one application (#310: `<role>@<app>`,

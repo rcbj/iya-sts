@@ -921,6 +921,12 @@ function issued(t) {
 function onRelationship(t) {
   log.debug('Entering onRelationship().');
   t.log.info('=== 12. the relationship the token was issued on ===');
+  // Of the directory: a relationship names who has the DN.
+  ['sam', 'helen'].forEach(function (name) {
+    require('../ldap/ldap_server').createUser(name, { invent: false,
+      attributes: { cn: name, givenName: name, sn: 'Chain',
+        mail: name + '@example.test' } });
+  });
   const made = [];
   const grant = function (from, to, more) {
     const out = delegations.grant(Object.assign({ delegator: from,

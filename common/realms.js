@@ -3923,7 +3923,8 @@ class IndexedMap extends Map {
  * @param {any} [options]
  * @returns {Map<any, any> & { realmMap: (id?: any) => Map<any, any>,
  *   dropHeld: (realmId: string, key: string) => boolean,
- *   lookup: (indexKey: string) => any[], onDemandLive: () => boolean,
+ *   lookup: (indexKey: string) => any[],
+ *   lookupOrThrow: (indexKey: string) => any[], onDemandLive: () => boolean,
  *   lookupCount: (indexKey: string) => number,
  *   lookupFirst: (indexKey: string, limit: number) => any[],
  *   lookupEntries: (indexKey: string) =>
@@ -4206,10 +4207,11 @@ function map(options) {
   // store refuses what it does not find, so a read that fails answers
   // absent; here it THROWS out of `get()`, and the caller says what not
   // knowing means. An index question (`lookup()`) is not strict: such a
-  // store is asked by key. NOT ASKED BEFORE THE RESTORE where it is also
-  // key-resident: until `loadResidentKeys()` has run, every key is absent.
-  // `server.js` restores before it binds a listener, and a request worker
-  // before it takes a request.
+  // store is asked by key, and `lookupOrThrow()` is the one that is. NOT
+  // ASKED BEFORE THE RESTORE where it is also key-resident: until
+  // `loadResidentKeys()` has run, every key is absent. `server.js` restores
+  // before it binds a listener, and a request worker before it takes a
+  // request.
   // -------------------------------------------------------------------------
   const strict = onDemand && options.onDemand.strict === true;
   const demandBound = onDemand && Number(options.onDemand.maxEntries) > 0
@@ -4433,7 +4435,7 @@ function map(options) {
     // (`options.indexBy`, #766); empty for a store that has no index. On
     // demand, the index's rows as well (#820): each kept as it is read, a
     // key held here as it is, and a delete not yet written left out.
-    lookup: function (indexKey) {
+    lookup: function (indexKey, must) {
       log.debug("Entering lookup().");
       const target = per();
       const held = heldUnder(target, indexKey);
@@ -4443,7 +4445,8 @@ function map(options) {
       }
       const realmId = partitionId(currentId());
       const out = new Set(held);
-      (onDemandReader.byIndex(handleName, realmId, indexKey) || [])
+      (onDemandReader.byIndex(handleName, realmId, indexKey,
+                              must === true) || [])
         .forEach(function (row) {
           // ANOTHER PROCESS'S ROW of a `merge: 'own'` store (#1001) is not
           // a key of this Map: it cannot be `get()`, and cached under the
@@ -4466,6 +4469,13 @@ function map(options) {
       demandTrim(realmId, target);
       log.debug("Leaving lookup(). " + out.size + " key(s).");
       return Array.from(out);
+    },
+    // `lookup()` for a caller that acts on "there are none" (#3028): an index
+    // that could not be read, or a row under it that will not open, throws.
+    lookupOrThrow: function (indexKey) {
+      log.debug("Entering lookupOrThrow().");
+      log.debug("Leaving lookupOrThrow().");
+      return facade.lookup(indexKey, true);
     },
     // How many keys `lookup()` would answer, and the first few of them
     // (#3028). A store held whole copies no more than it answers; one on

@@ -629,9 +629,8 @@ class AgentAdministration {
     const found = this.deps.agents().principal(String(dn));
     let state = found.dn ? 'active' : 'gone';
     if (found.kind === 'person') {
-      const match = /^uid=([^,]+)/i.exec(String(found.dn).trim());
       const said = this.deps.accounts()
-        .disabledState(match ? match[1] : found.dn);
+        .disabledState(found.subject || found.dn);
       state = said === 'enabled' ? 'active' : said;
     }
     log.debug("Leaving AgentAdministration.principalState(). " + state);

@@ -551,7 +551,7 @@ function deputies(t) {
       },
       accounts: function () {
         return { disabledState: function (name) {
-          return state['uid=' + name + ',o=t'];
+          return state[name];
         } };
       } }));
   const { ask } = asker(build(), true);

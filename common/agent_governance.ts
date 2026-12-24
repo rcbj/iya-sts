@@ -103,7 +103,7 @@ interface Taken {
 interface GovernanceDeps {
   log: typeof helpers.log;
   /** `{ kind, dn }` of a name in the ambient realm. */
-  principal(name: string): { kind: string, dn: string };
+  principal(name: string): { kind: string, dn: string, subject?: string };
   accountState(username: string): string;
   /** The realm's review interval in days; 0 is none. */
   reviewDays(): number;
@@ -621,11 +621,10 @@ class AgentGovernance {
     let out = 'unknown';
     try {
       const text = String(name || '').trim();
-      const found = text ? this.deps.principal(text)
-        : { kind: 'none', dn: '' };
-      const uid = /^uid=((?:\\.|[^,\\+])+),/i.exec(found.dn || text);
-      const account = this.deps.accountState(uid
-        ? uid[1].replace(/\\(.)/g, '$1') : text);
+      const found: { kind: string, dn: string, subject?: string } = text
+        ? this.deps.principal(text) : { kind: 'none', dn: '' };
+      const account = this.deps.accountState(
+        found.subject || found.dn || text);
       if (found.kind === 'group' || found.kind === 'application') {
         // Neither has an account that can be disabled.
         out = person ? 'gone' : 'active';

@@ -701,17 +701,18 @@ class AgentEvidenceMail {
   }
 
   /**
-   * The uid on a person's distinguished name.
+   * The username of a person, read from their entry.
    *
-   * @param dn - the distinguished name
-   * @returns the uid, or ''
+   * @param dn - the person's DN
+   * @returns the username, or '' where nobody is there
    */
   private usernameOf(dn: string): string {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.usernameOf().");
-    const matched = /^uid=([^,]+)/i.exec(String(dn || '').trim());
-    logger.debug("Leaving AgentEvidenceMail.usernameOf(). " + !!matched);
-    return matched ? matched[1] : '';
+    const found = this.deps.agents().person(String(dn || '').trim());
+    const username = String((found && found.username) || '');
+    logger.debug("Leaving AgentEvidenceMail.usernameOf(). " + !!username);
+    return username;
   }
 
   /**

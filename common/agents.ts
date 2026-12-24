@@ -81,6 +81,7 @@ import AgentDelegationIndex = require('./agent_delegation_index');
 import InstanceSlot = require('./instance_slot');
 import ModelTables = require('./model_tables');
 import governance = require('./agent_governance');
+import agentParty = require('./agent_party');
 
 type Json = any;
 
@@ -90,6 +91,14 @@ interface AgentDeps {
   errorCodes: typeof errorCodes;
   map: typeof DomainMap;
   properties: typeof CommonProperties;
+}
+
+interface Principal {
+  kind: string;
+  dn: string;
+  /** A person's `urn:uuid:` and username, off their entry. */
+  subject?: string;
+  username?: string;
 }
 
 interface Held {
@@ -116,6 +125,8 @@ interface Held {
   compromised: string;
   // `agent_governance.ts`'s members, kept together.
   governance: ReturnType<typeof governance.none>;
+  // What each DN of the row was stored as (`agent_party.ts`), for the write.
+  bound?: Record<string, string>;
 }
 
 interface TextOk {
@@ -925,14 +936,10 @@ class Agents {
       log.debug("Leaving Agents.ownerActive(). Nobody.");
       return false;
     }
-    const match = /^uid=([^,]+)/i.exec(found.dn.trim());
-    const who = match ? match[1] : found.dn;
     let enabled = false;
     try {
-      const accounts = require('./account_state');
-      enabled = !!accounts &&
-        typeof accounts.isDisabled === 'function' &&
-        accounts.isDisabled(who) === false;
+      enabled = require('./account_state')
+        .disabledState(found.subject || found.dn) === 'enabled';
     } catch (e) {
       // A directory that cannot be asked does not leave the
       // registration open.
@@ -1360,7 +1367,7 @@ class Agents {
    * @param value - a name or a distinguished name
    * @returns the kind and the distinguished name
    */
-  principal(value: string): { kind: string, dn: string } {
+  principal(value: string): Principal {
     const { log } = this.deps;
     log.debug("Entering Agents.principal().");
     const found = this.person(value);
@@ -1458,19 +1465,24 @@ class Agents {
    * Who a value names, through the directory's own person rule.
    *
    * @param value - a username or a distinguished name
-   * @returns `person`, `agent` or `none`, and the person's DN
+   * @returns `person`, `agent` or `none`, and the person's DN, subject and
+   *   username, read from the one entry
    */
-  person(value: string): { kind: string, dn: string } {
+  person(value: string): Principal {
     const { log, credentials } = this.deps;
     log.debug("Entering Agents.person().");
     const found = credentials.agentStore('resolveAgentPerson', [value]) ||
       { kind: 'none', dn: '' };
     const kind = String(found.kind || 'none');
     const dn = kind === 'person' ? String(found.dn || '') : '';
-    const out = {
+    const out: Principal = {
       kind: kind === 'person' || kind === 'agent' ? kind : 'none',
       dn: dn
     };
+    if (dn) {
+      out.subject = String(found.subject || '');
+      out.username = String(found.username || '');
+    }
     log.debug("Leaving Agents.person(). " + out.kind);
     return out;
   }
@@ -1990,8 +2002,8 @@ class Agents {
    * @param row - `{ dn, attributes }` from the directory
    * @returns the agent, or null
    */
-  heldOf(row: { dn?: string,
-      attributes?: Record<string, unknown> }): Held | null {
+  heldOf(row: { dn?: string, attributes?: Record<string, unknown>,
+      bound?: Record<string, string> }): Held | null {
     const { log, map } = this.deps;
     log.debug("Entering Agents.heldOf().");
     const attributes = row.attributes || {};
@@ -2026,6 +2038,9 @@ class Agents {
       compromised: String(concept.compromised || ''),
       governance: governance.fromConcept(concept)
     };
+    if (row.bound) {
+      held.bound = row.bound;
+    }
     log.debug("Leaving Agents.heldOf(). " + held.identifier);
     return held;
   }
@@ -2077,7 +2092,7 @@ class Agents {
     log.debug("Entering Agents.write(). " + held.identifier);
     const before = this.counted(held.identifier);
     const ok = !!credentials.agentStore('writeAgentEntry',
-      [held.identifier, Agents.attributesOf(held)]);
+      [held.identifier, Agents.attributesOf(held), held.bound]);
     if (ok && before && !before.counted) {
       // An entry an LDAP client added, changed here for the first time.
       require('./agent_metrics').met(held.identifier);
@@ -2654,25 +2669,35 @@ class Agents {
 
   /**
    * Whether any agent of this realm has an OAuth client, so that one could
-   * ask for a token. Read from the index `holders()` reads, at no scan. A
-   * register that cannot be asked is a no.
+   * ask for a token. For what is only advertised: a register that cannot be
+   * asked is a no. What decides asks `recordsClient()`, which throws.
    *
    * @returns whether one has
    */
   anyClient(): boolean {
-    const { log, credentials } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering Agents.anyClient().");
     let yes = false;
     try {
-      yes = credentials.agentStore('anyAgentReference',
-        ['oauth-client', (row: Json): Json => {
-          return this.recordedSlots(row);
-        }]) === true;
+      yes = this.clientRecorded();
     } catch (e) {
       log.debug("Caught in Agents.anyClient(): " +
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving Agents.anyClient(). " + yes);
+    return yes;
+  }
+
+  // The same, read from the index `holders()` reads, at no scan. A register
+  // that cannot be asked throws.
+  private clientRecorded(): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.clientRecorded().");
+    const yes = credentials.agentStore('anyAgentReference',
+      ['oauth-client', (row: Json): Json => {
+        return this.recordedSlots(row);
+      }]) === true;
+    log.debug("Leaving Agents.clientRecorded(). " + yes);
     return yes;
   }
 
@@ -5525,7 +5550,7 @@ class Agents {
   recordsClient(clientId: string): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.recordsClient().");
-    const yes = !!clientId && this.anyClient() &&
+    const yes = !!clientId && this.clientRecorded() &&
       this.clientHolders(clientId).holders.length > 0;
     log.debug("Leaving Agents.recordsClient(). " + yes);
     return yes;
@@ -5846,8 +5871,16 @@ class Agents {
       log.debug("Leaving Agents.sponsorChanged(). No dn.");
       return;
     }
+    if (change && change.rehomed) {
+      // They are a person of this realm still, in another cell.
+      log.debug("Leaving Agents.sponsorChanged(). Re-homed.");
+      return;
+    }
     if (change && change.deleted) {
-      this.sponsorWent(dn, String(change.actor || ''),
+      // Nobody has the DN now, so they are asked for by who they were.
+      const uuid = String(change.subject || '').replace(/^urn:uuid:/i, '');
+      this.sponsorWent(uuid ? agentParty.AgentParty.refOf(dn, uuid) : dn,
+        String(change.actor || ''),
         this.managersIn(change.before));
       log.debug("Leaving Agents.sponsorChanged(). Deleted.");
       return;
@@ -5901,7 +5934,8 @@ class Agents {
    * sponsor are suspended and somebody is asked to take over
    * (`agent_handover.ts`).
    *
-   * @param dn - the sponsor's distinguished name
+   * @param dn - the sponsor's distinguished name; of one that was deleted,
+   *   the reference to it (`agent_party.ts`)
    * @param by - who disabled or deleted them, when the caller knows
    * @param managers - the `manager` values of their entry
    */

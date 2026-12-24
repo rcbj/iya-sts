@@ -320,8 +320,9 @@ the holders are sent the notice.
 
 **Pending accounts cannot sign in.** Until the account's status is
 `active`, it is refused at every door: the sign-in screen (with a password
-or a passkey), every token grant, an LDAP bind, Kerberos, the management
-API's bearer check, and every assertion or token the issuance gate decides.
+or a passkey), every token grant, an LDAP bind, Kerberos, the bearer checks
+of the management API, the reports API and the account API, and every
+assertion or token the issuance gate decides.
 The door answers as it answers a wrong password. If the status cannot be
 read, the account is refused. This is the registration status, not the
 disabled-account flag.
