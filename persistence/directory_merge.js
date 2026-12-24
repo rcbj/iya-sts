@@ -100,6 +100,9 @@ const SINGLE = ['userpassword', 'pwdhistory', 'pwdchangedtime',
  * minus what mine removed, plus what mine added.
  */
 const MULTI = ['member', 'uniquemember',
+               // The entryUUIDs of the creations that lost to this one: two
+               // processes that each lost add one at once (#3327).
+               'stsentryuuidalias',
                // The back-links (#1622): each is written by whichever node
                // changed a membership, so two nodes adding one entry to two
                // groups at once must leave both.
@@ -566,7 +569,28 @@ function canonicalJson(entry) {
  * flush.
  * @namespace
  */
+/**
+ * A change made to a creation AFTER it was sent and lost to another
+ * process's (#3327): merged into the entry that won, whose entryUUID all
+ * three then carry, because the two creations are one entry from here on.
+ * Merged as they are, the change is of "a different entry" and is dropped.
+ *
+ * @param sent - the creation as it was sent
+ * @param mine - it as it is here now
+ * @param stored - the entry the store holds
+ * @returns the merged entry
+ */
+function mergeIntoWinner(sent, mine, stored) {
+  const uuid = uuidOf(stored);
+  const as = function (entry) {
+    return Object.assign({}, entry, { attributes:
+      Object.assign({}, entry.attributes, { entryuuid: [uuid] }) });
+  };
+  return mergeEntry(as(sent), as(mine), stored).entry || stored;
+}
+
 module.exports = {
+  mergeIntoWinner: mergeIntoWinner,
   SINGLE: SINGLE,
   MULTI: MULTI,
   mergeEntry: mergeEntry,
