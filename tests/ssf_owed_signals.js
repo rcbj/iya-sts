@@ -50,6 +50,7 @@ function childMain() {
     require(ROOT_DIR + '/common/protocol_stack');
     const config = require(ROOT_DIR + '/common/config');
     const helpers = require(ROOT_DIR + '/common/helpers');
+    const HttpStatus = require(ROOT_DIR + '/common/http_status');
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
     const authn = require(ROOT_DIR + '/authn/authn');
     const claims = require(ROOT_DIR + '/cluster/cluster_claims');
@@ -247,7 +248,8 @@ function childMain() {
             if (!token) {
               asked.push(JSON.parse(o.body));
             }
-            return Promise.resolve({ ok: true, status: 200, why: '',
+            return Promise.resolve({ ok: true, status: HttpStatus.OK,
+                                     why: '',
               body: Buffer.from(S(token
                 ? { access_token: 't', expires_in: 300 }
                 : polls.shift() || { sets: {}, moreAvailable: false })) });
@@ -471,7 +473,8 @@ function childMain() {
     const total = await ssf.answerOwedSignals();
     const secondRun = await ssf.answerOwedSignals();
     const shown = rowAt(taken.entry.jti).reactions;
-    note(taken.status === 202 && repeated.status === 202 &&
+    note(taken.status === HttpStatus.ACCEPTED &&
+         repeated.status === HttpStatus.ACCEPTED &&
          endings(thirdCopy.entry.reactions) === 0 && total.answered === 1 &&
          secondRun.answered === 0 && endings(shown) === 1 &&
          shown.length === 1,
