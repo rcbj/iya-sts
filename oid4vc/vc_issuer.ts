@@ -1214,6 +1214,49 @@ class VcIssuer {
     return e;
   }
 
+  // Does a JWK carry private or secret key material? RFC 7518 sections 6.2
+  // to 6.4 and the AKP type's `priv`.
+  /**
+   * Says whether a JWK carries a private or secret member.
+   *
+   * @param jwk - the key
+   * @returns true when it does
+   */
+  static hasPrivateMember(jwk: any): boolean {
+    helpers.log.debug("Entering VcIssuer.hasPrivateMember().");
+    const found = !!jwk && typeof jwk === 'object' &&
+      Oid4vcProperties.PRIVATE_JWK_MEMBERS.some(function (name) {
+        return jwk[name] !== undefined;
+      });
+    helpers.log.debug("Leaving VcIssuer.hasPrivateMember(). " + found);
+    return found;
+  }
+
+  // WHOSE A DEFERRED TRANSACTION IS (2026-12-22): the access token's digest,
+  // its subject and its client. OpenID4VCI section 9.1 lets the wallet come
+  // back with a refreshed token, so another token of the SAME person and
+  // client collects it, and anybody else's does not. The digest is what
+  // ties a token with neither claim.
+  private static deferredHolder(presented: any, accessToken: string): any {
+    helpers.log.debug("Entering VcIssuer.deferredHolder().");
+    const claims = (presented && presented.claims) || {};
+    helpers.log.debug("Leaving VcIssuer.deferredHolder().");
+    return { token: stsCrypto.credentialDigest(String(accessToken || '')),
+             sub: String(claims.sub || ''),
+             client: String(claims.client_id || claims.azp || '') };
+  }
+
+  // May the holder of this token collect that transaction? A record written
+  // before the holder was kept has none, and is collected as it was then.
+  private static collects(holder: any, asking: any): boolean {
+    helpers.log.debug("Entering VcIssuer.collects().");
+    const yes = !holder || holder.token === asking.token ||
+      (!!holder.sub && holder.sub === asking.sub &&
+       holder.client === asking.client);
+    helpers.log.debug("Leaving VcIssuer.collects(). " + yes);
+    return yes;
+  }
+
   // The key a c_nonce is stored under in `vciNonces` (#614): its digest,
   // so the store never holds a nonce a wallet could quote.
   /**
@@ -1543,7 +1586,7 @@ class VcIssuer {
                       '(OpenID4VCI Appendix D.1).');
     }
     const keys = [].concat(claims.attested_keys || []).filter(function (k) {
-      return !!k && typeof k === 'object' && !k.d && !k.priv;
+      return !!k && typeof k === 'object' && !VcIssuer.hasPrivateMember(k);
     });
     if (!keys.length) {
       throw new Error('the key attestation attests no public key.');
@@ -1639,6 +1682,14 @@ class VcIssuer {
                       'naming a DID (this issuer binds to a JWK, or to a ' +
                       'did:jwk or did:key).');
     }
+    // Appendix F.1: the `jwk` "MUST NOT contain a private key". It is copied
+    // into the credential's `cnf`, where a private member would be
+    // published by everyone the credential is shown to (2026-12-22).
+    if (hasJwk && VcIssuer.hasPrivateMember(header.jwk)) {
+      throw VcIssuer.proofError('STS-VC-0201', 'the proof header\'s jwk ' +
+        'carries private key material, which OpenID4VCI Appendix F.1 says ' +
+        'it must not.');
+    }
     // THE SAME LIST THE METADATA ADVERTISES, from the same place — this said
     // ['ES256','RS256'] while the metadata had grown to eleven, so a wallet
     // that read the metadata, chose EdDSA and signed a perfectly good proof was
@@ -1661,7 +1712,9 @@ class VcIssuer {
                       'credential issuer ("' +
                       credentialIssuer + '").');
     }
-    if (!claims.iat ||
+    // A NUMBER, or the window below compares nothing (2026-12-22): every
+    // comparison with NaN is false, so an iat of "x" was always fresh.
+    if (typeof claims.iat !== 'number' || !isFinite(claims.iat) ||
         Math.abs(Date.now() / 1000 - claims.iat) >
           this.proofIatWindowSeconds()) {
       throw new Error('the proof iat is missing or more than ' +
@@ -4324,6 +4377,8 @@ class VcIssuer {
           // Decided again at collection. The collecting token is not the
           // caller. No `accessToken`.
           agentRequest: agentRequest,
+          // Who may collect it: deferredHolder().
+          holder: VcIssuer.deferredHolder(presented, accessToken),
           // The format was chosen in the request that was deferred, not in the
           // one that collects it — the wallet asked for a credential, and
           // postponing the answer must not change which credential it gets.
@@ -4446,8 +4501,9 @@ class VcIssuer {
                   "The realm is being removed.");
         return vciError(res, 400, 'credential_request_denied', retiring.why);
       }
-      if (!this.presentedIssuerToken(req, res,
-                                     'the deferred credential endpoint')) {
+      const presented = this.presentedIssuerToken(req, res,
+        'the deferred credential endpoint');
+      if (!presented) {
         return;
       }
 
@@ -4475,6 +4531,16 @@ class VcIssuer {
           'That transaction_id was not issued by this Credential Issuer, or ' +
           'it has already been used.');
       }
+      if (!VcIssuer.collects(record.holder,
+            VcIssuer.deferredHolder(presented, presented.accessToken))) {
+        // Answered as a transaction nobody issued, and left for its holder.
+        log.debug("Leaving the OID4VCI deferred credential endpoint. " +
+                  "Somebody else's transaction.");
+        errorCodes.mark(res, 'STS-VC-0202');
+        return vciError(res, 400, 'invalid_transaction_id',
+          'That transaction_id was not issued by this Credential Issuer, or ' +
+          'it has already been used.');
+      }
 
       if (Date.now() < record.readyAt) {
         const pending = { transaction_id: transactionId,
@@ -4491,8 +4557,31 @@ class VcIssuer {
 
       // Ready. The transaction_id MUST be invalidated once the credential has
       // been obtained, so a second poll with it is an error rather than a
-      // second copy.
+      // second copy. CLAIMED across the nodes and not only deleted
+      // (2026-12-22): a delete is a write another node reads a moment later.
+      const claimed = await this.deps.clusterClaims.claim({
+        scope: 'oid4vci.deferred', value: transactionId,
+        ttlMs: Math.max(0, record.expires - Date.now()) + CLAIM_SKEW_MS });
+      if (!claimed.ok && claimed.reason !== 'used') {
+        log.error(errorCodes.tag('STS-VC-0203') + 'oid4vci: whether a ' +
+                  'deferred transaction was already collected could not be ' +
+                  'asked of the claim store (' +
+                  (claimed.why || 'no reason given') + '). It is refused.');
+        errorCodes.mark(res, 'STS-VC-0203');
+        log.debug("Leaving the OID4VCI deferred credential endpoint. " +
+                  "Store unavailable.");
+        return vciError(res, 503, 'server_error', 'This issuer could not ' +
+          'confirm the transaction is uncollected. Try again shortly.');
+      }
       deferredTransactions.delete(transactionId);
+      if (!claimed.ok) {
+        errorCodes.mark(res, 'STS-VC-0020');
+        log.debug("Leaving the OID4VCI deferred credential endpoint. " +
+                  "Collected already.");
+        return vciError(res, 400, 'invalid_transaction_id',
+          'That transaction_id was not issued by this Credential Issuer, or ' +
+          'it has already been used.');
+      }
       const holderKeys = record.holderJwks || [record.holderJwk];
       // BOUND TO THE PERSON'S DID (#693): asked again now, because the DID
       // may have been removed, or the account disabled, while it waited.

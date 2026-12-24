@@ -252,8 +252,11 @@ class DeviceAttestation {
                         variant?: string): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering DeviceAttestation.chainOf().");
+    // The variant names whose statement it is: without one, a truststore
+    // assigned to one platform's statements anchored the other's.
     if (!CertificateTrust.anchorsAvailable('device-attestation',
-                                           anchors.anchors)) {
+                                           anchors.anchors,
+                                           { variant: variant })) {
       log.debug("Leaving DeviceAttestation.chainOf(). No anchor.");
       return { ok: false, why: 'no trust anchor is configured for it' };
     }
@@ -444,7 +447,7 @@ class DeviceAttestation {
     const chain = await this.chainOf(ders[0], ders.slice(1),
       pki.deviceAttestationAnchors('androidKeyAttestation',
         truststores.configuredPems('device-attestation-android')
-          .join('\n')));
+          .join('\n')), 'android');
     const said = 'Android Key Attestation, version ' +
       description.attestationVersion + ', security level ' + level;
     if (!chain.ok) {
@@ -537,7 +540,8 @@ class DeviceAttestation {
     // Step 1: the chain.
     const chain = await this.chainOf(x5c[0], x5c.slice(1),
       pki.deviceAttestationAnchors('appleAppAttest',
-        truststores.configuredPems('device-attestation-apple').join('\n')));
+        truststores.configuredPems('device-attestation-apple').join('\n')),
+      'apple');
     if (!chain.ok) {
       log.debug("Leaving DeviceAttestation.appAttest(). Chain.");
       return falsified('the certificate chain does not end at the Apple App ' +

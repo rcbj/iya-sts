@@ -70,6 +70,7 @@ import errorCodes = require('../common/error_codes');
 import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
 import EntityStatement = require('./entity_statement');
+import OidfedProperties = require('./properties');
 import MetadataPolicy = require('./metadata_policy');
 import TrustChain = require('./trust_chain');
 import OidfedStore = require('./oidfed_store');
@@ -1244,17 +1245,22 @@ class Oidfed {
       log.debug("Leaving Oidfed.verifiedMarks(). None presented.");
       return [];
     }
+    // ONE WALK FOR ALL OF THEM: a subject presents as many marks as it likes,
+    // each naming an issuer to resolve, so what they may fetch is one
+    // resolution's budget between them and not one each.
+    const walk = TrustChain.newWalk();
+    const issuers = new Map<string, Json>();
     const last = resolved.chain[resolved.chain.length - 1];
     let anchorClaims = last.iss === last.sub ? last : null;
     if (!anchorClaims) {
-      const ec = await tc.configurationOf(anchor.entityId,
-        { seen: {}, fetches: 0, exhausted: false, problems: [] });
+      const ec = await tc.configurationOf(anchor.entityId, walk);
       anchorClaims = ec.ok ? ec.claims : {};
     }
     const out: Json[] = [];
     const selfId = this.entityId(req);
-    for (let i = 0; i < marks.length; i++) {
-      const read = EntityStatement.decode(marks[i].trust_mark);
+    const looked = Math.min(marks.length, OidfedProperties.MAX_MARKS);
+    for (let i = 0; i < looked; i++) {
+      const read = EntityStatement.decode(marks[i] && marks[i].trust_mark);
       if (!read.ok) {
         continue;
       }
@@ -1262,11 +1268,14 @@ class Oidfed {
       let issuerJwks: Json = null;
       if (issuer === anchor.entityId) {
         issuerJwks = anchor.jwks;
+      } else if (issuers.has(issuer)) {
+        issuerJwks = issuers.get(issuer);
       } else {
-        const chain = await tc.resolve(issuer, [anchor]);
+        const chain = await tc.resolve(issuer, [anchor], { walk: walk });
         if (chain.ok && chain.chain!.length > 1) {
           issuerJwks = chain.chain![1].jwks;
         }
+        issuers.set(issuer, issuerJwks);
       }
       if (!issuerJwks) {
         continue;
@@ -2574,8 +2583,13 @@ class Oidfed {
         return bad('sub is not an Entity Identifier.');
       }
       const anchorIds = this.list(b.trustAnchor);
-      this.forgetResolution(entityId);
+      // Nothing is written before the peers have answered: a row written
+      // first would keep every other writer of the realm's register waiting
+      // for as long as the slowest of them takes.
+      const before = this.generation();
+      this.dropResolution(entityId);
       const got = await this.resolve(req, entityId, anchorIds, true);
+      this.renewGeneration(entityId, before);
       this.audited(ctx, 'oidfed.resolved', entityId, got.ok
         ? entityId + ' resolved to ' + got.resolved.anchor
         : entityId + ' did not resolve: ' + got.why,
@@ -2686,10 +2700,9 @@ class Oidfed {
     this.deps.log.debug("Leaving Oidfed.forgetResolutions().");
   }
 
-  private forgetResolution(sub: string): void {
-    this.deps.log.debug("Entering Oidfed.forgetResolution().");
-    // The other processes cannot be told which subject; they drop the lot.
-    this.nextGeneration();
+  // The cached resolutions of one subject, in this process alone.
+  private dropResolution(sub: string): void {
+    this.deps.log.debug("Entering Oidfed.dropResolution().");
     const keysNow: string[] = [];
     resolutions.forEach(function (v: Json, k: string): void {
       if (k.indexOf(sub + ' ') === 0) {
@@ -2699,7 +2712,30 @@ class Oidfed {
     keysNow.forEach(function (k: string): void {
       resolutions.delete(k);
     });
-    this.deps.log.debug("Leaving Oidfed.forgetResolution().");
+    this.deps.log.debug("Leaving Oidfed.dropResolution().");
+  }
+
+  // After a subject was resolved afresh. The other processes cannot be told
+  // which subject; they drop the lot. What this one has just resolved goes
+  // on under the new generation, unless an act changed the register while
+  // the peers were asked.
+  private renewGeneration(sub: string, before: string): void {
+    this.deps.log.debug("Entering Oidfed.renewGeneration().");
+    const unchanged = this.generation() === before;
+    this.nextGeneration();
+    const after = this.generation();
+    const fresh: Array<[string, Json]> = [];
+    resolutions.forEach(function (v: Json, k: string): void {
+      if (unchanged && k.indexOf(sub + ' ') === 0 &&
+          v.generation === before) {
+        fresh.push([k, v]);
+      }
+    });
+    fresh.forEach(function (one: [string, Json]): void {
+      resolutions.set(one[0], Object.assign({}, one[1],
+                                            { generation: after }));
+    });
+    this.deps.log.debug("Leaving Oidfed.renewGeneration(). " + fresh.length);
   }
 
   // A resolution as a page or the API shows it.

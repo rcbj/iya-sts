@@ -318,6 +318,30 @@ function checkRefusals(t) {
   refusal(t, 'an unterminated string is refused with its line number',
           'namespace x { policy p { id = "unterminated } }',
           /unterminated string/i);
+
+  // WHAT WOULD BE LEFT OUT IS REFUSED. A rule stands in a policy and a policy
+  // in a policyset; either written in the other was read and dropped, so a
+  // deny its author wrote decided nothing.
+  refusal(t, 'a rule written in a policyset is refused, not dropped',
+          'namespace x { policyset s { apply denyOverrides ' +
+          'rule r { deny } policy p { apply permitOverrides ' +
+          'rule q { permit } } } }',
+          /rule/);
+  refusal(t, 'a policy written in a policy is refused, not dropped',
+          'namespace x { policy p { apply permitOverrides ' +
+          'rule q { permit } policy d { apply denyOverrides ' +
+          'rule r { deny } } } }',
+          /polic/);
+  // Asked for the reason, because running out of stack is an error too.
+  refusal(t, 'an expression nested past the bound is refused for its depth',
+          'namespace x { policy p { apply denyOverrides rule r { permit ' +
+          'condition ' + '('.repeat(50000) + 'true' + ')'.repeat(50000) +
+          ' } } }',
+          /nested|deep/);
+  refusal(t, 'and so are namespaces and policysets nested past it',
+          'namespace x { ' + 'policyset s { apply denyOverrides '
+            .repeat(20000) + '}'.repeat(20000) + ' }',
+          /nested|deep/);
   log.debug("Leaving checkRefusals().");
 }
 

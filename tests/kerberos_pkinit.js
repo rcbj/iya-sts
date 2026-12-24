@@ -1039,6 +1039,43 @@ async function throughTheKdc(t) {
           'certificate is KDC_ERR_REVOKED_CERTIFICATE',
           JSON.stringify(afterRevoke));
 
+  // WHOSE A CERTIFICATE IS (2026-12-22), asked of the provider itself: no
+  // authority here issues a certificate with the names below.
+  const provider = principals.pkinitProvider();
+  const leaf = Buffer.from(String(alice.record.certificatePem)
+    .replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64');
+  const sanOf = function (names) {
+    log.debug("Entering sanOf().");
+    log.debug("Leaving sanOf().");
+    return { pkinitSans: [codec.encKrb5PrincipalName(REALM,
+      { type: 1, name: names })] };
+  };
+  const twoNames = provider.binding(leaf, [], sanOf(['a', 'b']),
+                                    { type: 1, name: ['a/b'] }, REALM);
+  t.check(!twoNames.ok && twoNames.errorCode === 'STS-KRB-0188',
+          'an id-pkinit-san of two components is not the principal of one ' +
+          'whose name holds a slash', JSON.stringify(twoNames.errorCode));
+  const lookup = provider.deps.tlsClientCertificates;
+  let unasked;
+  try {
+    provider.deps.tlsClientCertificates = function () {
+      throw new Error('the directory did not answer');
+    };
+    unasked = provider.binding(leaf, [], sanOf([BOB]),
+                               { type: 1, name: [BOB] }, REALM);
+  } finally {
+    provider.deps.tlsClientCertificates = lookup;
+  }
+  t.check(!unasked.ok && unasked.errorCode === 'STS-KRB-0278',
+          'a certificate whose holder could not be looked up is refused, ' +
+          'its id-pkinit-san or not', JSON.stringify(unasked.errorCode));
+  const unsigned = await provider.checkCertificate(
+    { signerInfos: [], certificates: [leaf] }, { type: 1, name: [ALICE] },
+    REALM);
+  t.check(!unsigned.ok && unsigned.errorCode === 'STS-KRB-0181',
+          'certificates with no signature over the AuthPack are refused ' +
+          'by name', JSON.stringify(unsigned.errorCode));
+
   t.log.info('=== 5. anonymous PKINIT, as FAST armor ===');
   const anon = await asReq(null, null, { anonymous: true,
                                          token: first.token });

@@ -4,9 +4,7 @@ title: "Agent authorization, risk and signals"
 
 # Agent authorization, risk and signals
 
-> **Draft for 1.3.0.** This part is partly in place. A heading marked
-> *(planned)* is not in the service yet.
-> [Agent identity](agent-identity.md#status) lists the state of each part.
+> **Draft for 1.3.0**, which is not released yet, so details can still change.
 
 A token says what an agent may ask for. Whether one tool call goes ahead is a
 separate decision, made when the call arrives.

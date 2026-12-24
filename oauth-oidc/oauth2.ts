@@ -9327,7 +9327,7 @@ class OAuth2Server {
         grant: 'client_credentials',
         mayMint: function (): void {
           input.mayMint(options);
-        } }, held.relationship, finished);
+        } }, held.relationship, finished, !input.agentSession);
     }
     out = this.withoutStrayTransaction(out, details);
     // A delegation has no other authorization details.
@@ -9642,7 +9642,8 @@ class OAuth2Server {
     const out = finished.refused !== true &&
       (evaluated.asks === true ||
        require('../common/agent_approvals').requiresApproval(relationship))
-      ? this.settleTokenExchangeApproval(input, relationship, finished)
+      ? this.settleTokenExchangeApproval(input, relationship, finished,
+        !call.sessionId && !call.priorSessionId)
       : finished;
     log.debug("Leaving OAuth2Server.projectTokenExchange().");
     return out;
@@ -9655,10 +9656,10 @@ class OAuth2Server {
    * authorization_details, so what was approved would be lost.
    *
    * @param input - `projectTokenExchange()`'s input
-   * @returns the operation and the resource, or null
+   * @returns the operation, the resource and the transaction's id, or null
    */
   private exchangeTransaction(input: Json):
-      { operation: string, resource: string } | null {
+      { operation: string, resource: string, id: string } | null {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.exchangeTransaction().");
     const details = Array.isArray(input.details) ? input.details : [];
@@ -9668,7 +9669,8 @@ class OAuth2Server {
       ? require('../common/agent_approvals').readTransaction(details[0]) : {};
     log.debug("Leaving OAuth2Server.exchangeTransaction().");
     return named.transaction ? { operation: named.transaction.actions[0],
-      resource: named.transaction.identifier } : null;
+      resource: named.transaction.identifier,
+      id: named.transaction.transaction_id } : null;
   }
 
   /**
@@ -9681,10 +9683,11 @@ class OAuth2Server {
    *   `tokenType`
    * @param relationship - the live relationship, whose approval it is
    * @param finished - what the token would be issued for
+   * @param chosen - whether the request named no session, nor brought one
    * @returns a promise of `finished` with `approved`, or a refusal
    */
   private async settleTokenExchangeApproval(input: Json, relationship: Json,
-      finished: Json): Promise<Json> {
+      finished: Json, chosen: boolean): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.settleTokenExchangeApproval().");
     const approvals = require('../common/agent_approvals');
@@ -9703,6 +9706,7 @@ class OAuth2Server {
       scopes: finished.scope.split(' ').filter(Boolean),
       transaction: named.transaction, risk: finished.risk,
       door: 'oauth', grant: String(input.grant || ''),
+      sessionChosen: chosen,
       // The issuance policy and the client's own rules can still refuse the
       // token. Asked first, so an approval is never spent on one of those.
       lastRefusal: function (): Json {

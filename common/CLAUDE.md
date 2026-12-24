@@ -10,6 +10,7 @@ more than one family needs it, not because it felt general.
 | `xml_model.ts` | **AN XML FAMILY'S MODEL, AS THE CODE READS IT (#1579).** The one reader of the facts `models/lib/saml_lib.mjs` writes — a vocabulary's terms, a message's attributes and children in their order, a parameter set — over one or more generated files merged (`saml.json`; `ws.json` with `saml.json`, so an RSTR's assertion is held to SAML's own model). `term()`, `terms()`, `read()`, the writers' order (`attributes()`, `children()`, which throw on a part the model does not name) and `hold()`, which logs a gap under the family's code and answers the document unchanged; a fragment whose prefixes its document declares is held with them (`declarations`). `saml/saml_model.ts` and `ws-trust/ws_model.ts` are its instances. A leaf. |
 | `xml_format.ts` | **A DOCUMENT THIS SERVICE BUILT, INDENTED FOR A PERSON (rcbj, 2026-11-13).** `XmlFormat.indent(xml, log)`: one element a line, two spaces deeper than its parent, an element holding only text kept on its line and the text untouched. For documents this service writes with `Html.esc()`'d values and no comments, CDATA or mixed content (the WSDL); a caller's XML is parsed with xmldom instead. A static utility class. |
 | `subject_urn.ts` | **THE NAMES A LEAF GIVES ITS HOLDER, DEFINED ONCE (#1827, 2026-11-16).** `SubjectUrn`: the one table of `urn:sts:<form>:` prefixes (person, sa, application, federation, cell, device), `forPerson()`, `forHolder()`, `parse()` (bare or `URI:`), `namesIn()`, `namesPerson()`, `isServiceAccountForm()`, `sameHolder()`. A static utility class and a leaf (`bunyan`, `config`). See *3df*. |
+| `calendar_date.ts` | **`CalendarDate.exists()`: whether the day a written date names exists (2026-12-23).** `Date.parse('2027-02-31')` answers 3 March, so a date a caller or a person writes that decides something is asked about here before it is parsed: a UMA share's expiry, an access limit's window and interval, a verification's times and its document's dates. A static utility class. |
 | `csv_cell.ts` | **`CsvCell.of()`, EVERY CSV CELL THIS SERVICE WRITES (#2138).** A string whose first character is `=`, `+`, `-`, `@`, tab, CR or NUL gets a single quote in front (OWASP's CSV injection guidance, ASVS 5.0.0 1.2.10), then RFC 4180 quoting. A JavaScript number or bigint is never prefixed, so a negative count stays a number; the string `-5` is prefixed. Used by `report/formats.ts` and `passkey_report.ts`'s export; a new CSV writer uses it too. A static utility class. |
 | `pattern_safety.js` | **`PatternSafety.problem()`, THE BOUND ON A REGULAR EXPRESSION SOMEBODY ELSE WROTE (#2220, ASVS 5.0.0 1.3.12).** Too long (the caller's number), a backreference, or a quantifier on a group that is itself quantified or an alternation (`nestedQuantifier()`, the exponential shape on a backtracking engine) — read on the source text, erring towards refusing; compiling is the caller's question, in its dialect. Federation's `fedSubjectPattern`, XACML's regexp-match (save and evaluation), the two SPIFFE pattern settings (`config.js`'s `csvPatterns` rows) and an RFC 9396 type's schema patterns (`applications.js`'s `accessTypeWriteProblem()`). JavaScript, not TypeScript, because `config.js` reads it on the host. A static utility class with no logger. |
 | `image_metadata.ts` | **`ImageMetadata.stripped()`, A PUBLISHED IMAGE WITHOUT ITS METADATA (#2140).** The JPEG and PNG writers `profile_photo.ts` had (#719), moved here so the sign-in logo (`branding.ts`) uses them too, and a WebP writer for the logo. Each walks the container and keeps the listed segments or chunks; one it cannot walk answers null and the caller refuses. A JPEG ends at its FIRST end marker since #2140 (the last kept an appended MPF image and its EXIF), and an APP2 is kept only as an ICC profile. A library with no route, requiring only `helpers`, so 6a-brand and 6a-photo each require it without moving anything. A static utility class. |
@@ -9176,6 +9177,42 @@ SLH-DSA has no mechanism here. `docs/v1.3.x/hsm.md` is the operator half.
   (`Atomics.wait`) and is refused `STS-KEYS-0212` past it.
   `tests/pkcs11_reconnect.js` holds it: two worker threads meeting one
   outage finalize once and both sign after it (fake module and SoftHSM2).
+  **And no call of another thread is inside the module meanwhile (#2794).**
+  The lock kept two re-initialisations apart and nothing else: a thread
+  drained its own operations and finalized under everybody else's, and two
+  threads at their start were both inside C_Initialize. SoftHSM2 does not
+  survive either (two raw threads: 46 of 60 and 44 of 60 processes died), and
+  a survivor met the module half made: CKR_SLOT_ID_INVALID at a mechanism
+  list, CKR_USER_PIN_NOT_INITIALIZED at a login. Now the table counts HOLDS
+  per module: every operation of every thread takes one before it touches the
+  module (`enterModule()`) and gives it back with its session (`unlend()`,
+  `leaveModule()`), waiting while the lock is held; the thread that
+  re-initialises takes the lock, then waits for the count to reach 0
+  (`moduleQuiet()`). A thread's first C_Initialize takes the same lock and
+  waits for the holds too (at most 2 s), and the control thread loads the
+  module without initialising it. **A new call into the module goes inside a
+  hold**: through `run()` or `runSync()`, or with `enterModule()` where there
+  is no session. **Never ask for a hold while holding one** on the
+  asynchronous road: the one waiting for quiet would wait for you; the
+  blocking door may, since it cannot give its own back. A hold not given back
+  in 15 s (a module that never answers, a worker terminated inside a call) is
+  counted out under `STS-KEYS-0213`, which accepts the overlap rather than an
+  outage with no end. **The count has an ERA in the upper half of the same
+  int**, and counting out starts the next one: a hold is given back only to
+  its own era, so a stuck call that returns late, or its thread's exit, takes
+  nothing off the count of a call that began since; and a session whose hold
+  was counted out is not handed to a waiting call. The generation would not
+  do: it is another int and moves later. The bound is on OTHER threads' calls:
+  a thread still waits for its own without one (`drained()`), as before.
+  An operation that waits for a recovery, its own thread's or another's, is
+  within `keys.pkcs11QueueLimit` and `keys.pkcs11TimeoutMs` like one that
+  waits for a session (`atDoor()`).
+  **Two things the retry learned with it**: the slot is found again whenever
+  the generation moved or the module says CKR_SLOT_ID_INVALID, the mechanism
+  list included (it was read outside the retry, and a failure was reported as
+  a mechanism not offered); and the second try of a key generation looks for
+  the pair first (`halvesOf()`), so a device lost after the token made it does
+  not leave two pairs under one id.
 * **A SIGNING KEY IN THE HSM TRAVELS WHERE A PEM TRAVELS.** Its "PEM" is a
   reference, `pkcs11-key:v1:<b64url {token, id, kty, crv, bits}>` — what
   `export()` answers and what `keystore.js` seals — and `privateKeyFrom()`
@@ -9914,6 +9951,24 @@ Retry-After (`isBusyRefusal()`). And `buildScope()` asks `scopeBuildChecks()` �
 the listener-loadable key, the algorithms, the process chain, the lifetimes —
 BEFORE the queue, so a body refused for what it asks for is answered at once.
 `tests/pki_build_wait.js` holds all three.
+
+**THE ROOT'S LIST IS ON THE SERVICE ROW, WHATEVER SCOPE A CALLER NAMES
+(#3228)**: every function of `pki_revocation.js` that takes a scope and an
+authority goes through `owningScope()`, or a realm named with `root` reads and
+writes a row the Root's CRL never does. `admin_scope.ts` keeps both acts on
+that list a service administrator's. **What earlier releases left on another
+row is looked at by the front process's start (`adoptRootRevocations()`; rcbj,
+2026-12-24)**, after the listener is bound and whatever `pki.autoBuild` says.
+The default realm's row and the process branch's could only be written by a
+service administrator, so those entries go on the Root's list with their own
+date and reason, an `admin.change` audit row each, `STS-PKI-0339`. Any other
+realm's are only named (`STS-PKI-0338`): its own administrator could have
+written them. One node at a time, by a claim of the global tier
+(`tiers.ROOT_REVOCATIONS_SCOPE`), caught up first; the audit rows go with the
+change and not with its commit. A hold leaves its old row once the Root's list
+has committed, and `release()` takes it off that row too, or a released hold
+would come back at the next start. A failure is `STS-PKI-0340` and never stops
+one.
 
 **CRL NUMBERS ACROSS NODES** — `pki_revocation.js`'s `agreedCrlNumber()` advances
 the clock-based candidate in `cluster/cluster_counters.js` wherever a shared
@@ -18622,8 +18677,8 @@ owning to holding this service's permissions are closed as a FACT:
 * a role that is built in or native, or that authorizes a permission no owner
   may come to hold — this service's protected scopes, the native roles' and
   the owner roles' — since its owner could otherwise add themselves;
-* a group this service grants through by its NAME (the console rosters,
-  `roles.remotePepGroup`, `roles.xacmlUserGroup`), or a member of such a role;
+* a group this service grants through by its NAME (`roles.js`'s
+  `GROUP_SETTINGS`), or a member of such a role;
 * one of this service's own applications (`applications.isInternalIdentifier()`
   — the console's, the portal's, the management API's, the debugger's), one
   that is a member of such a role, or one DECLARING a protected scope — its
@@ -20082,8 +20137,16 @@ The table is `sts_transactions`, one writer for the service
 (`persistence/CLAUDE.md`, the GLOBAL tier). The four sweeps are cluster
 jobs — `transactions.expire`, `transactions.purge-body`,
 `transactions.retire-pending` and `transactions.purge-tombstone` — and
-they are in `tiers.js`'s `GLOBAL_JOBS`. Off a database they no-op; a read
-still treats an expired row as expired.
+they are in `tiers.js`'s `GLOBAL_JOBS`. Without a database they sweep the
+in-process map, which nothing else empties; a read still treats an expired
+row as expired.
+
+**The realm an identifier acts in is part of its `operation`**
+(`operationHere()`, 2026-12-23): `<operation>@<realm>` where that is not the
+realm of the caller's token, because a service administrator's one token acts
+in every realm. `realm` stays the token's, which the live cap, the status and
+the revoke are counted by. **A cookie caller's status and revoke are its
+session's**: before sign-in every browser has the one arrival subject.
 
 **What #2482 changed, and why.** A 1.1.x store gets the table from the
 1.1.0 upgrade scripts (they used to leave it out, and the MariaDB one
@@ -20420,3 +20483,47 @@ has the row. The claim is on the row (`clientClaim`), to be released with the
 client after the commit, which no act may wait for: a request that waited for
 its own commit would never end. Two edits of ONE host that set two clients leave the losing claim
 until it expires, an hour at most. `tests/agent_hosts_client_nodes.js`.
+
+## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
+
+**An enveloped signature does not cover itself**, so whatever a document
+puts inside its `ds:Signature` is unsigned while the document still
+verifies. A reader that then looks an element up by name can find that one
+first. `crypto.js`'s `verifyXmlSignature()` refuses a signature carrying any
+element that is not a signature's own (`strangerInSignature()`,
+`STS-KEYS-0267`): the names listed in `SIGNATURE_PART_NAMES`. A new KeyInfo
+form owes a name there.
+
+**The other half is the reader's**: take what is acted on from the element
+the verifier returned, never from the document again.
+`tests/xml_signed_element_reads.js` holds both.
+`verifyWsSecuritySignature()` and `verifyWsSecurityHmac()` need no such
+refusal: they check each part by its POSITION in the envelope, and what sits
+in the signature is at none of them.
+
+## A PRIVATE KEY PASTED WITH ITS CERTIFICATE GOES NOWHERE (2026-12-22)
+
+`encryptElement()` named the recipient by its certificate's PEM with the
+armour taken off, so a private key pasted beside the certificate went out in
+`ds:X509Certificate` of every encrypted SAML, WS-Trust and WS-Federation
+token. It writes the certificate it READ, re-encoded. **A certificate that
+leaves this service is re-encoded from the parsed one, never cut out of the
+text somebody gave.** `applications.js` refuses a private key on any attribute
+that is not sealed or withheld (`privateKeyPasteProblem()`, `STS-REG-0382`),
+at a create and an edit. A write over the LDAP socket is not checked there,
+and a value stored earlier stays on its entry until somebody replaces it: the
+key in it was exposed and needs replacing. `tests/recipient_private_key.js`.
+
+## One device per key, on every node (2026-12-23)
+
+`devices.create()` and `addKey()` look for a key and then write the entry, and
+another node may do the same in between. A door calls `createAsync()` or
+`addKeyAsync()`, which take a lock of the owner, the device and each key, in one
+order (`underLock()`, `STS-DEVICE-0055` to `0057`). The lock is
+`holder_lock.js`'s, whose `create()` takes the scope, times, codes and sentences
+of another kind of lock. `tests/shared_register_locks.js`.
+
+The `device-vendors` truststore holds only the roots of the platform whose
+statement is checked (`context.variant`). `registrationText()` in
+`applications.js` leaves a registered client's secret and registration access
+token out of the stored document, which is withheld as well.

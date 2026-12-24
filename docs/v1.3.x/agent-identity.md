@@ -4,10 +4,8 @@ title: "Agent identity"
 
 # Agent identity
 
-> **Draft for 1.3.0.** This section is written while the feature is being
-> built. A heading marked *(planned)* describes behavior that is not in the
-> service yet, and it can change. The table under [Status](#status) says
-> which parts are in place.
+> **Draft for 1.3.0**, which is not released yet, so details can still change.
+> The table under [Status](#status) says which parts are in place.
 
 An AI agent acts for somebody. It may act for a person, for the team that
 runs it, or for another agent. It may run once, or every Friday for three
@@ -92,7 +90,7 @@ These checks are made in development mode and in product mode alike.
 | Part | State |
 |---|---|
 | The agent entry, its lifecycle and credentials | In place |
-| Delegations, made through the management API | In place |
+| Delegations, made through the management API and in the console | In place |
 | A delegator's roles checked at the grant and at each use | In place, for scopes, audiences and resources |
 | A person making a delegation in the user portal | In place |
 | Token exchange, GNAP and WS-Trust for an agent | In place |
@@ -102,10 +100,11 @@ These checks are made in development mode and in product mode alike.
 | Approval of one transaction | In place for token exchange and GNAP |
 | Standing approvals | In place for token exchange, with the approval policy that allows them. Off by default |
 | Authorization through AuthZEN and XACML | In place in this service |
-| Risk facts and security events for agents | Partly in place |
-| Agent-host metrics | Planned |
+| Risk facts and security events for agents | In place |
+| Agent and host-session metrics | In place |
 | Workload Authorization Grant and ID-JAG from an outside issuer | In place. Off until a Security Administrator registers a platform |
-| Transaction Tokens | Planned |
+| Transaction Tokens | In place |
+| Quarantine, start dates, reviews, shutdown drills and the accountability record | In place |
 
 ## What this service does not do
 

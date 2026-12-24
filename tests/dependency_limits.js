@@ -291,7 +291,8 @@ async function hsmCases(t) {
   const token = new pk.Pkcs11Token(null, { tokenLabel: 'limits',
     maxSessions: 1, timeoutMs: 150, queueLimit: 1 });
   // Every session is lent: the next operation must wait for one.
-  /** @type {any} */ (token).entry = { recovering: null };
+  /** @type {any} */ (token).entry = pk.newEntry({}, null,
+    '/fake/libdependency-limits.so');
   token.takeIdle = function () {
     return null;
   };

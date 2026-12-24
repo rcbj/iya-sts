@@ -293,7 +293,10 @@ interface CallerIdentity {
   revocationRefused?: boolean;
   revocation?: any;
   // An outside authority's certificate stored on no entry ('NOT_STORED') or
-  // on several ('STORED_TWICE'), so its `dn` is empty (#1061).
+  // on several ('STORED_TWICE'), so its `dn` is empty (#1061); one this
+  // service issued whose holder has no entry ('HOLDER_GONE') or no longer
+  // lists it ('NOT_HELD'); or either kind, of an account that may not sign in
+  // ('ACCOUNT_BLOCKED').
   unmapped?: string;
   // What the caller proved itself with at the PEP door (#1827's follow-up):
   // 'certificate', 'token' (a DPoP-bound access token from sts-remote-pep,
@@ -380,7 +383,12 @@ interface XacmlSurfaceDeps {
   loadTlsClientCertificates(): { checkSocket(socket: any,
                                              options?: any): any;
                                  checkCertificate(input: any,
-                                                  options?: any): any };
+                                                  options?: any): any;
+                                 stillHeld(identity: any): boolean };
+  // Whether the person a certificate names may use any credential: a
+  // disabled account (`common/credentials.ts`) or a registration status that
+  // blocks sign-in (`common/registration_gate.ts`), required when asked.
+  accountBlocked(username: string): boolean;
   // `common/revocation_status.js`'s register-only verdict, for a
   // certificate read without a handshake (#1189), required when asked.
   loadRevocationStatus(): { localVerdictFor(input: any): any };
@@ -574,6 +582,14 @@ class XacmlSurface {
       accessGate: accessGate,
       loadTlsClientCertificates: function () {
         return require('../common/tls_client_certificates');
+      },
+      accountBlocked: function (username: string): boolean {
+        helpers.log.debug("Entering accountBlocked().");
+        const blocked =
+          require('../common/credentials').accountDisabled(username) ||
+          require('../common/registration_gate').blocks(username);
+        helpers.log.debug("Leaving accountBlocked(). " + blocked);
+        return !!blocked;
       },
       loadRevocationStatus: function (): any {
         helpers.log.debug("Entering loadRevocationStatus().");
@@ -838,8 +854,8 @@ class XacmlSurface {
     } else if (!identity.verified) {
       errorCodes.mark(res, 'STS-XACML-0004');
     } else if (identity.unmapped) {
-      errorCodes.mark(res, identity.unmapped === 'STORED_TWICE'
-        ? 'STS-XACML-0178' : 'STS-XACML-0177');
+      errorCodes.mark(res, XacmlSurface.unmappedCode(identity.unmapped,
+        { twice: 'STS-XACML-0178', none: 'STS-XACML-0177' }));
     } else if (held.indexOf(XACML_USER_ROLE) < 0) {
       errorCodes.mark(res, 'STS-XACML-0005');
     } else {
@@ -1511,12 +1527,7 @@ class XacmlSurface {
       unmapped: unmapped || undefined
     };
     if (unmapped) {
-      identity.why = 'the certificate is from an outside certificate ' +
-        'authority and is ' + (unmapped === 'STORED_TWICE'
-          ? 'stored on more than one entry here, so it names nobody'
-          : 'not stored in userCertificate on any entry here (an outside ' +
-            'certificate names only the entry it is stored on; a renewed ' +
-            'one is stored again)');
+      identity.why = XacmlSurface.unmappedWhy(unmapped);
     }
     log.debug('Leaving XacmlSurface.callerIdentity(). dn=' + identity.dn);
     return identity;
@@ -1703,39 +1714,95 @@ class XacmlSurface {
   // and `certificateCaller()` (a certificate in hand, #1189), so the two
   // cannot name one certificate differently.
   //
-  // The DN and the common name come from `certificatePlan()`, across the
-  // register's slot — this service already has exactly one answer to "what
-  // identity is this certificate" and a second one written here would be how
-  // a PEP ends up filed under two names on two pages.
+  // A CERTIFICATE THIS SERVICE ISSUED IS ITS HOLDER'S, NOT ITS NAME'S
+  // (2026-12-23). The common name is what the holder was called when it was
+  // issued. Read as the identity, a certificate presented after a rename was
+  // whoever had the old name since, and an application's was the person whose
+  // name its identifier spells. `identityOf()` already says who holds it now
+  // and of which kind, as the main port and LDAP's EXTERNAL bind ask, so the
+  // entry is found by that; a holder whose record no longer lists the
+  // certificate is nobody (`stillHeld()`, RFC 8705's rule at the token
+  // endpoint).
   //
   // AN OUTSIDE AUTHORITY'S CERTIFICATE IS THE ENTRY IT IS STORED ON (#1061,
-  // rcbj 2026-10-27). `certificatePlan()` names an entry from the
-  // certificate's common name — and for a certificate THIS service issued
-  // that is the person's own name, which its authority wrote, so it stays.
-  // An outside authority could write anybody's, so its certificate is,
-  // byte for byte, the one entry of this realm storing it in
-  // `userCertificate`, through the one mapping every door asks; stored on
+  // rcbj 2026-10-27): byte for byte, the one entry of this realm storing it
+  // in `userCertificate`, through the one mapping every door asks; stored on
   // no entry or on several, it resolves to NO name, and the policy below
   // refuses a caller with none.
+  //
+  // AND AN ACCOUNT THAT MAY NOT SIGN IN IS NOBODY HERE, whichever of the two
+  // its certificate is (2026-12-23). Every sign-in and token refuses a
+  // disabled account; its certificate kept opening these doors. An account
+  // whose state cannot be read is refused too.
   private namedBy(certificate: any, verified: boolean, found: any):
       { named: { dn: string; commonName: string; subject: string };
         unmapped: string } {
     const { log, peps } = this.deps;
     log.debug('Entering XacmlSurface.namedBy().');
-    let named = peps.certificateIdentity(certificate);
+    const issued = verified && found && found.issuedHere === true;
+    let named = peps.certificateIdentity(certificate, issued
+      ? { kind: String(found.kind || ''),
+          username: String(found.username || '') } : undefined);
     let unmapped = '';
-    if (verified && found && !found.issuedHere && found.outside === true) {
+    if (issued) {
+      if (!found.accepted || !found.username || !named.dn) {
+        unmapped = String(found.error || 'HOLDER_GONE');
+      } else if (!this.deps.loadTlsClientCertificates().stillHeld(found)) {
+        unmapped = 'NOT_HELD';
+      }
+    } else if (verified && found && found.outside === true) {
       if (found.accepted && found.dn) {
         named = { dn: String(found.dn),
                   commonName: String(found.username || ''),
                   subject: named.subject };
       } else {
         unmapped = String(found.error || 'NOT_STORED');
-        named = { dn: '', commonName: '', subject: named.subject };
       }
+    }
+    if (!unmapped && verified && found && found.accepted &&
+        found.kind === 'person' &&
+        this.deps.accountBlocked(String(found.username))) {
+      unmapped = 'ACCOUNT_BLOCKED';
+    }
+    if (unmapped) {
+      named = { dn: '', commonName: '', subject: named.subject };
     }
     log.debug('Leaving XacmlSurface.namedBy(). dn=' + named.dn);
     return { named: named, unmapped: unmapped };
+  }
+
+  // Why a certificate that verified names nobody, for the caller it was
+  // presented by. A blocked account is told no more than that.
+  private static unmappedWhy(unmapped: string): string {
+    helpers.log.debug('Entering XacmlSurface.unmappedWhy(). ' + unmapped);
+    const here = 'this service issued the certificate, and ';
+    const outside = 'the certificate is from an outside certificate ' +
+                    'authority and is ';
+    const why = unmapped === 'ACCOUNT_BLOCKED'
+      ? 'the account the certificate belongs to may not sign in'
+      : unmapped === 'STORED_TWICE'
+      ? outside + 'stored on more than one entry here, so it names nobody'
+      : unmapped === 'NOT_HELD'
+      ? here + 'its holder\'s record no longer lists it'
+      : unmapped === 'NOT_STORED'
+      ? outside + 'not stored in userCertificate on any entry here (an ' +
+        'outside certificate names only the entry it is stored on; a ' +
+        'renewed one is stored again)'
+      : here + 'its holder has no entry here';
+    helpers.log.debug('Leaving XacmlSurface.unmappedWhy().');
+    return why;
+  }
+
+  // The code of the same, `doors` being the calling door's two of #1061.
+  private static unmappedCode(unmapped: string,
+                              doors: { twice: string; none: string }):
+      string {
+    helpers.log.debug('Entering XacmlSurface.unmappedCode(). ' + unmapped);
+    const code = unmapped === 'ACCOUNT_BLOCKED' ? 'STS-XACML-0359'
+      : unmapped === 'STORED_TWICE' ? doors.twice
+      : unmapped === 'NOT_STORED' ? doors.none : 'STS-XACML-0360';
+    helpers.log.debug('Leaving XacmlSurface.unmappedCode(). ' + code);
+    return code;
   }
 
   // ---------------------------------------------------------------------------
@@ -1802,9 +1869,7 @@ class XacmlSurface {
     const identity: CallerIdentity = {
       authenticated: true, verified: true, subject: named.subject,
       thumbprint: '', dn: named.dn, commonName: named.commonName,
-      why: unmapped ? 'the certificate is from an outside certificate ' +
-        'authority and is ' + (unmapped === 'STORED_TWICE'
-          ? 'stored on more than one entry here' : 'stored on no entry here')
+      why: unmapped ? XacmlSurface.unmappedWhy(unmapped)
         : 'named as a verified handshake would name it',
       unmapped: unmapped || undefined
     };
@@ -1905,8 +1970,8 @@ class XacmlSurface {
     } else if (!identity.verified) {
       errorCodes.mark(res, 'STS-XACML-0008');
     } else if (identity.unmapped) {
-      errorCodes.mark(res, identity.unmapped === 'STORED_TWICE'
-        ? 'STS-XACML-0180' : 'STS-XACML-0179');
+      errorCodes.mark(res, XacmlSurface.unmappedCode(identity.unmapped,
+        { twice: 'STS-XACML-0180', none: 'STS-XACML-0179' }));
     } else if (held.indexOf(REMOTE_PEP_ROLE) < 0) {
       errorCodes.mark(res, 'STS-XACML-0009');
     } else {

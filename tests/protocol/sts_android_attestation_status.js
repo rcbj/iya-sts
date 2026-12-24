@@ -107,10 +107,11 @@ async function call(method, url, options) {
   return { status: r.status, body: body, text: text };
 }
 
-async function upload(file) {
+async function upload(file, version) {
   log.debug("Entering upload().");
-  const q = new URLSearchParams({ dataset: DATASET, format: FORMAT })
-    .toString();
+  const q = new URLSearchParams(Object.assign(
+    { dataset: DATASET, format: FORMAT },
+    version ? { version: version } : {})).toString();
   const reply = await call("POST", base + "/admin-api/risk/upload?" + q,
                            { headers: { "Content-Type":
                                         "application/octet-stream" },
@@ -249,6 +250,25 @@ async function main() {
   const still = await status();
   check("and the active version is unchanged", function () {
     assert.strictEqual(still.active, r.body.version, JSON.stringify(still));
+  });
+
+  // The answer may come before the file is read, so the record is read for a
+  // while: it must never change.
+  await upload(Buffer.from("this is not the list either"), r.body.version);
+  let kept = null;
+  for (let i = 0; i < 6; i += 1) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 500);
+    });
+    kept = await settled(r.body.version);
+    if (kept.state !== "active") {
+      break;
+    }
+  }
+  check("nor does one sent under the active version's name change that " +
+        "version's record", function () {
+    assert.strictEqual(kept.state, "active", JSON.stringify(kept));
+    assert.strictEqual(kept.rowCount, 2, JSON.stringify(kept));
   });
 
   log.info("=== 4. a newer list replaces it ===");

@@ -58,7 +58,7 @@ interface Wanted extends Asking {
   // Which of the scopes are operations: the actions of GNAP rights.
   actions?: string[];
   // The one action the request names for a person to approve.
-  transaction?: { operation: string, resource: string } | null;
+  transaction?: { operation: string, resource: string, id?: string } | null;
   // For `issueAlone()`: the delegation the request names, and the audiences
   // of a token about the agent itself where the request names none.
   named?: string;
@@ -372,7 +372,10 @@ class AgentIssuance {
       delegationId: wanted.relationshipId, audience: audience,
       named: wanted.sessionId, prior: wanted.priorSessionId,
       unattended: facts.unattended, from: wanted.fromSessionId,
-      workload: wanted.workload });
+      workload: wanted.workload,
+      awaited: wanted.transaction && wanted.transaction.id
+        ? require('./agent_approvals').sessionOf(wanted.relationshipId,
+          wanted.transaction.id) : '' });
     if (!session || session.ok !== true) {
       log.debug("Leaving AgentIssuance.issue(). No session.");
       return session;

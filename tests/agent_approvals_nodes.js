@@ -19,6 +19,9 @@
 //   D  two spends at once, one from each node: the claim gives it to one
 //   E  and so it does two answers
 //   F  two nodes asking at once make one request, counted once
+//   G  each of them in a session of its own, chosen for it: the one whose
+//      session it is not waits as well, and is told which session to take.
+//      One that named its session, or has another transaction, is refused
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -27,7 +30,7 @@ const log = require('bunyan').createLogger({ name: 'agent_approvals_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'agents.approvals';
-const ASSERTIONS = 12;
+const ASSERTIONS = 16;
 const AGENT = 'urn:uuid:66666666-6666-4666-8666-666666666666';
 let payment = 0;
 
@@ -73,6 +76,48 @@ function asking() {
     refusal: function () {
       return null;
     } };
+}
+
+async function otherSession(t, here, codeOf) {
+  log.debug('Entering otherSession().');
+  const sessions = require('../common/agent_sessions');
+  const alike = sessions.alike;
+  const one = Object.assign(asking(), { sessionChosen: true });
+  const later = Object.assign({}, one, { sessionId: 'session-2' });
+  sessions.alike = function (a, b) {
+    return [a, b].sort().join() === 'session-1,session-2';
+  };
+  try {
+    await here.settle(one);
+    t.equal(codeOf(await here.settle(later)), 'STS-AGENT-0492',
+      'G. asked in the other session, it waits too');
+    t.equal(here.sessionOf('rel-1', one.transaction.transaction_id),
+      'session-1', 'G. the session it was asked in is known');
+    await here.answer(here.waitingFor('alice').filter(function (row) {
+      return row.transactionId === one.transaction.transaction_id;
+    })[0].id, 'alice', true, {});
+    const early = codeOf(await here.settle(later));
+    t.check(early === 'STS-AGENT-0492' && (await here.settle(one)).ok === true,
+      'G. approved, it is spent in that session and in no other', early);
+    const other = Object.assign(asking(), { sessionChosen: true });
+    await here.settle(other);
+    const named = Object.assign({}, other, { sessionId: 'session-2',
+                                             sessionChosen: false });
+    const dearer = Object.assign({}, other, { sessionId: 'session-2',
+      transaction: Object.assign({}, other.transaction,
+                                 { amount: '99.00' }) });
+    const third = Object.assign({}, other, { sessionId: 'session-3' });
+    const told = [];
+    for (const each of [named, dearer, third]) {
+      told.push(codeOf(await here.settle(each)));
+    }
+    t.equal(told.join(), 'STS-AGENT-0491,STS-AGENT-0491,STS-AGENT-0491',
+      'G. a session that was named, another amount, or a session of another ' +
+      'kind is refused');
+  } finally {
+    sessions.alike = alike;
+  }
+  log.debug('Leaving otherSession().');
 }
 
 async function body(t, node) {
@@ -174,6 +219,8 @@ async function body(t, node) {
       return codeOf(answer) === 'STS-AGENT-0492';
     }), 'F. it is counted once, and both are told to wait',
     JSON.stringify([counted, told.map(codeOf)]));
+
+  await otherSession(t, here, codeOf);
   log.debug('Leaving body().');
 }
 
