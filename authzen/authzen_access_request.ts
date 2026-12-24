@@ -4229,8 +4229,9 @@ class AccessRequests {
   }
 
   /**
-   * Verifies a binding token: this realm's signature, the typ, the issuer
-   * and the audience. Expiry is the caller's, with the skew.
+   * Verifies a binding token: this realm's signature, the typ, the issuer,
+   * the audience, and none of what an ID Token or an access token of this
+   * realm says of a sign-in. Expiry is the caller's, with the skew.
    *
    * @param token - the compact JWS
    * @param base - this realm's base, as the submission reached it
@@ -4250,7 +4251,11 @@ class AccessRequests {
     const audiences = claims ? [].concat(claims.aud || []) : [];
     const ok = !!claims &&
       claims.typ === 'authzen-access-request-denial' &&
-      claims.iss === base && audiences.indexOf(base + REQUESTS_PATH) >= 0;
+      claims.iss === base && audiences.indexOf(base + REQUESTS_PATH) >= 0 &&
+      ['azp', 'nonce', 'auth_time', 'amr', 'client_id'].every(
+        function (name) {
+          return claims[name] === undefined;
+        });
     log.debug("Leaving AccessRequests.verifyBinding(). " + ok);
     return ok ? claims : null;
   }
