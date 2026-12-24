@@ -48,6 +48,15 @@ const REASON = 'class-approval';
 const EVIDENCE = 'workload-evidence';
 const OBLIGATION = 'urn:sts:xacml:obligation:agent-refusal';
 
+/**
+ * What a rule attaches where a person's approval is what is missing. It is
+ * handed to an enforcement point that says it can carry it out, so its
+ * assignments are members of an answer.
+ */
+const APPROVAL = 'urn:sts:xacml:obligation:agent-approval';
+const DETAILS_TYPE = NS + 'authorization_details_type';
+const TRANSACTION = 'agent_transaction';
+
 /** The classes that run alone when nobody changed the policy. */
 const RUNS_ALONE = 'read, reversible';
 
@@ -73,6 +82,7 @@ class AgentClassRule {
   static readonly EVIDENCE = EVIDENCE;
   static readonly OBLIGATION = OBLIGATION;
   static readonly ATTRIBUTE = ATTRIBUTE;
+  static readonly APPROVAL = APPROVAL;
 
   /** The template's parameter this rule reads. */
   static readonly PARAMETER = {
@@ -157,6 +167,39 @@ class AgentClassRule {
   }
 
   /**
+   * The obligation that says a person can approve this, and how one is
+   * asked: a request for a token, with the action as this type of
+   * `authorization_details`.
+   *
+   * @param B - the template module's node builders
+   * @returns the obligation
+   */
+  static approval(B: Json): Json {
+    log.debug("Entering AgentClassRule.approval().");
+    log.debug("Leaving AgentClassRule.approval().");
+    return { id: APPROVAL, on: model.EFFECT.DENY,
+      assignments: [{ attributeId: DETAILS_TYPE, category: null,
+        issuer: null, expression: B.value(TYPE.STRING, TRANSACTION) }] };
+  }
+
+  /**
+   * The approval obligation of an answer. A policy that does not attach it
+   * does not say that a person can approve what it denies.
+   *
+   * @param answer - the engine's result
+   * @returns the obligation as the engine answered it, or null
+   */
+  static approvalIn(answer: Json): Json {
+    log.debug("Entering AgentClassRule.approvalIn().");
+    const found = [].concat((answer && answer.obligations) || []).filter(
+      function (one: Json): boolean {
+        return one && one.id === APPROVAL;
+      })[0] || null;
+    log.debug("Leaving AgentClassRule.approvalIn(). " + !!found);
+    return found;
+  }
+
+  /**
    * The rule.
    *
    * @param B - the template module's node builders
@@ -188,7 +231,8 @@ class AgentClassRule {
         B.apply(F1 + 'not', [within(
           B.requiredDesignator(env, ATTRIBUTE.ASKS_FOR, TYPE.STRING),
           B.designator(env, ATTRIBUTE.APPROVED, TYPE.STRING))])]),
-      obligations: [AgentClassRule.because(B, REASON)],
+      obligations: [AgentClassRule.because(B, REASON),
+        AgentClassRule.approval(B)],
       advice: []
     };
     log.debug("Leaving AgentClassRule.rule().");

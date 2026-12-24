@@ -84,15 +84,61 @@ class AgentApprovers {
   }
 
   /**
+   * The agents of a chain, in the order they came to act: the first acts for
+   * whoever delegated, and each one after it was given the work by the one
+   * before. The last is the delegate of the relationship itself. It is read
+   * from the register, whether the chain has ended or not, so it says who
+   * asked and never that they may.
+   *
+   * @param relationshipId - the relationship the last agent acts on
+   * @returns their URNs, or [] when the chain cannot be read
+   */
+  static agents(relationshipId: string): string[] {
+    log.debug("Entering AgentApprovers.agents().");
+    const delegations = require('./agent_delegations');
+    const out = AgentApprovers.chain(relationshipId, true).reverse().map(
+      function (row: Json): string {
+        const named = delegations.AgentDelegations.party(row.delegate);
+        return named ? named.text : String(row.delegate);
+      });
+    log.debug("Leaving AgentApprovers.agents(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The name an agent is registered under.
+   *
+   * @param agentId - the agent
+   * @returns the name, or '' when it has none or cannot be read
+   */
+  static nameOf(agentId: string): string {
+    log.debug("Entering AgentApprovers.nameOf().");
+    let out = '';
+    try {
+      const found = require('./agents').list({
+        agent: String(agentId).replace(/^urn:uuid:/i, '') });
+      out = String((found && found.agent && found.agent.displayName) || '');
+    } catch (e) {
+      // Whoever draws it has the id.
+      log.debug("Caught in AgentApprovers.nameOf(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentApprovers.nameOf().");
+    return out;
+  }
+
+  /**
    * The links from this relationship up to the one the chain begins with.
    *
    * @param relationshipId - the relationship the agent acts on
+   * @param ended - whether one that has ended is read as well
    * @returns the relationships, or [] when any link cannot be read
    */
-  private static chain(relationshipId: string): Json[] {
+  private static chain(relationshipId: string, ended?: boolean): Json[] {
     log.debug("Entering AgentApprovers.chain().");
     const delegations = require('./agent_delegations');
-    const live = delegations.liveById(relationshipId);
+    const live = ended ? delegations.read(relationshipId)
+      : delegations.liveById(relationshipId);
     const out: Json[] = [];
     let row = live && live.ok === true ? live.relationship : null;
     while (row && out.length < AgentApprovers.CHAIN_MAX) {

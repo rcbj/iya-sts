@@ -36,6 +36,7 @@ import errorCodes = require('../common/error_codes');
 import model = require('./xacml_model');
 import xacmlRequest = require('./xacml_request');
 import templates = require('./xacml_templates');
+import AgentClassRule = require('./agent_class_rule');
 import boundary = require('./agent_boundary');
 import toolPolicy = require('./agent_tool_policy');
 import agentQuestion = require('../common/agent_question');
@@ -62,6 +63,8 @@ interface Refused {
   code: string;
   reason: string;
   why: string;
+  // The policy's obligation to have a person approve it, or null.
+  approval?: Json;
 }
 
 /** What the boundary refused, and the values it is about where it says. */
@@ -69,6 +72,7 @@ interface Denied {
   reason: string;
   why: string;
   outside: Set<string>;
+  approval?: Json;
 }
 
 /** What `ask()` answers. */
@@ -593,7 +597,7 @@ class AgentVerdicts {
       // The never rule names what is clear of the list. Whatever it does not
       // name is refused, so an answer that names nothing refuses it all.
       const clear = new Set(listed(boundary.CLEAR));
-      out = { reason: reason,
+      out = { reason: reason, approval: AgentClassRule.approvalIn(answer),
         outside: new Set(reason === 'never'
           ? AgentVerdicts.wanted(questions).filter((one) => !clear.has(one))
           : listed(boundary.OUTSIDE)),
@@ -662,8 +666,9 @@ class AgentVerdicts {
     out.kept = kept;
     out.ok = kept.length > 0;
     if (!out.ok) {
-      const { reason, code, why } = lost[0] || out.dropped[0];
-      out.refused = { reason: reason, code: code, why: why };
+      const { reason, code, why, approval } = lost[0] || out.dropped[0];
+      out.refused = { reason: reason, code: code, why: why,
+                      approval: approval || null };
     }
     log.debug("Leaving AgentVerdicts.ask(). " + out.kept.length + " kept.");
     return out;
@@ -717,13 +722,14 @@ class AgentVerdicts {
     let kept = questions;
     let got = kept.length ? this.bounded(action, facts, kept, acting) : null;
     while (got) {
-      const { reason, why, outside } = got;
+      const { reason, why, outside, approval } = got;
       const named = kept.filter((one) =>
         AgentVerdicts.askedOf(one, facts).concat(AgentVerdicts.wanted([one]))
           .some((text) => outside.has(text)));
       // Nothing named, or nothing this service asked: all of it is refused.
       const gone = new Set(named.length ? named : kept);
       gone.forEach((one) => refused.set(one, { reason: reason, why: why,
+        approval: approval,
         code: AgentVerdicts.codeOf(reason, action, one) }));
       kept = kept.filter((one) => !gone.has(one));
       got = kept.length ? this.bounded(action, facts, kept, acting) : null;
@@ -769,7 +775,8 @@ class AgentVerdicts {
                resource: facts.approvedFor.resource }]) : [] }));
         if (!said.permit) {
           out.dropped.push({ question: one, reason: said.reason || 'policy',
-                             code: said.code, why: said.why });
+                             code: said.code, why: said.why,
+                             approval: said.approval });
         } else {
           out.advice.push(...(said.advice || []));
         }

@@ -240,6 +240,8 @@ interface History {
   to: string;
   actor: string;
   through: string;
+  /** What whoever did it said about it, in their own words, or ''. */
+  reason: string;
 }
 
 // Who changed a relationship, and by which door: `portal`, `management` or
@@ -247,6 +249,15 @@ interface History {
 interface By {
   actor?: string;
   through?: string;
+  /** Why, as they typed it. The door has bounded it. */
+  reason?: string;
+}
+
+// One page of rows, as `AgentDelegationIndex.page()` chose them.
+interface RowPage {
+  rows: Row[];
+  total: number;
+  more: boolean;
 }
 
 // The status changes this module makes, and what follows each.
@@ -305,6 +316,9 @@ interface Store {
   // The rows filed under one value, as `AgentDelegationIndex.find()` takes
   // it. Left out, the store is listed and filtered.
   find?(by: string, value: string): Row[];
+  // One page, with `AgentDelegationIndex.page()`'s arguments. Left out, the
+  // store is listed and an index is made of it.
+  page?(asked: Json, offset: number, limit: number, now: number): RowPage;
 }
 
 interface Lists {
@@ -382,7 +396,8 @@ class MemoryStore {
   write(row: Row): void {
     this.log.debug("Entering MemoryStore.write().");
     this.rows.set(row.id, JSON.parse(JSON.stringify(row)));
-    this.index.put(row.id, row);
+    this.index.put(row.id, Object.assign({}, row,
+      { created: AgentDelegations.madeAt(row) }));
     this.log.debug("Leaving MemoryStore.write().");
   }
 
@@ -402,6 +417,21 @@ class MemoryStore {
     });
     this.log.debug("Leaving MemoryStore.find().");
     return out;
+  }
+
+  /**
+   * @param asked - which relationships
+   * @param offset - how many to leave out first
+   * @param limit - the most rows
+   * @param now - epoch milliseconds
+   * @returns a clone of each row of the page
+   */
+  page(asked: Json, offset: number, limit: number, now: number): RowPage {
+    this.log.debug("Entering MemoryStore.page().");
+    const page = this.index.page(asked, offset, limit, now);
+    this.log.debug("Leaving MemoryStore.page().");
+    return { rows: page.keys.map((id) => this.read(id) as Row),
+             total: page.total, more: page.more };
   }
 
   /**
@@ -486,6 +516,7 @@ class DirectoryStore {
         typeof installed.listDelegationEntries === 'function' &&
         typeof installed.readDelegationEntry === 'function' &&
         typeof installed.findDelegationEntries === 'function' &&
+        typeof installed.pageDelegationEntries === 'function' &&
         typeof installed.writeDelegationEntry === 'function' &&
         typeof installed.deleteDelegationEntry === 'function';
     } catch (e) {
@@ -550,7 +581,8 @@ class DirectoryStore {
         from: String(row.from || ''),
         to: String(row.to || ''),
         actor: String(row.actor || ''),
-        through: String(row.through || '')
+        through: String(row.through || ''),
+        reason: String(row.reason || '')
       });
     });
     helpers.log.debug("Leaving DirectoryStore.historyOf().");
@@ -696,6 +728,24 @@ class DirectoryStore {
       'findDelegationEntries', [by, value]));
     this.log.debug("Leaving DirectoryStore.find().");
     return out;
+  }
+
+  /**
+   * One page of the current realm's rows. Only the page's are read.
+   *
+   * @param asked - which relationships
+   * @param offset - how many to leave out first
+   * @param limit - the most rows
+   * @param now - epoch milliseconds
+   * @returns the rows, and how many there are in all
+   */
+  page(asked: Json, offset: number, limit: number, now: number): RowPage {
+    this.log.debug("Entering DirectoryStore.page().");
+    const page = this.credentials.delegationStore('pageDelegationEntries',
+      [asked, offset, limit, now]);
+    this.log.debug("Leaving DirectoryStore.page().");
+    return { rows: this.rowsFrom(page.entries), total: page.total,
+             more: page.more === true };
   }
 
   private rowsFrom(entries: Json): Row[] {
@@ -963,6 +1013,20 @@ class AgentDelegations {
   }
 
   /**
+   * When a row was made, for a store that keeps no time of its own: its
+   * first change that is still in its history.
+   *
+   * @param row - the row
+   * @returns the instant, or ''
+   */
+  static madeAt(row: Row): string {
+    helpers.log.debug("Entering AgentDelegations.madeAt().");
+    const first = (row.history || [])[0];
+    helpers.log.debug("Leaving AgentDelegations.madeAt().");
+    return first ? String(first.at) : '';
+  }
+
+  /**
    * A list of non-empty strings, in order, without duplicates. Anything
    * else is rejected.
    *
@@ -1149,7 +1213,8 @@ class AgentDelegations {
         from: item.from,
         to: item.to,
         actor: item.actor || '',
-        through: item.through || ''
+        through: item.through || '',
+        reason: item.reason || ''
       });
     }
     const out = {
@@ -1199,7 +1264,8 @@ class AgentDelegations {
       from: from,
       to: to,
       actor: String((by && by.actor) || ''),
-      through: String((by && by.through) || '')
+      through: String((by && by.through) || ''),
+      reason: String((by && by.reason) || '')
     });
     while (row.history.length > AgentDelegations.HISTORY_MAX) {
       row.history.shift();
@@ -1239,6 +1305,7 @@ class AgentDelegations {
       const all: Json = {
         delegator: row.delegator, delegate: row.delegate,
         sponsor: row.sponsor, from: last ? last.from : '',
+        reason: last ? last.reason : '',
         endedWith: root && root !== row.id ? root : '',
         parent: row.parent,
         limits: 'depth ' + row.depth + ', approval ' + row.approval +
@@ -2914,6 +2981,83 @@ class AgentDelegations {
   }
 
   /**
+   * One page of the relationships that name a party on either side or as the
+   * sponsor, newest first; of those passed on from one relationship; or, with
+   * nothing asked, of the newest. Whatever their status. `authority` is
+   * false. This method grants nothing.
+   *
+   * @param asked - `agent` and `person`, each a urn or a DN, `parent`, an
+   *   id, and `state`: active, suspended, expired or revoked, as it is now
+   * @param offset - how many to leave out first; past the end answers the
+   *   last page
+   * @param limit - the most to answer
+   * @returns `{ ok: true, relationships, total, more }`, where `more` says
+   *   that older ones were not counted; or a refusal when the register
+   *   cannot be read
+   */
+  page(asked: Json, offset: number, limit: number): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.page().");
+    const named = [asked.agent, asked.person].filter(Boolean);
+    const parties = named.map((name) => AgentDelegations.party(name));
+    let out: Json;
+    try {
+      if (parties.some((party) => !party)) {
+        out = { ok: true, authority: false, relationships: [], total: 0,
+                more: false };
+      } else {
+        const page = this.pageFrom(this.activeStore(), {
+          party: parties[0] ? (parties[0] as Party).identity : '',
+          other: parties[1] ? (parties[1] as Party).identity : '',
+          parent: String(asked.parent || ''),
+          state: String(asked.state || '') }, offset, limit);
+        out = { ok: true, authority: false,
+                relationships: page.rows.map((row) => this.view(row)),
+                total: page.total, more: page.more };
+      }
+    } catch (e) {
+      out = this.unreadable('page', e);
+    }
+    log.debug("Leaving AgentDelegations.page().");
+    return out;
+  }
+
+  private pageFrom(store: Store, asked: Json, offset: number,
+                   limit: number): RowPage {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.pageFrom().");
+    const now = Date.now();
+    if (store.page) {
+      log.debug("Leaving AgentDelegations.pageFrom().");
+      return store.page(asked, offset, limit, now);
+    }
+    const rows = new Map<string, Row>();
+    const index = new AgentDelegationIndex();
+    store.list().forEach(function (row) {
+      rows.set(row.id, row);
+      index.put(row.id, Object.assign({}, row,
+        { created: AgentDelegations.madeAt(row) }));
+    });
+    const page = index.page(asked, offset, limit, now);
+    log.debug("Leaving AgentDelegations.pageFrom(). Listed.");
+    return { rows: page.keys.map((id) => rows.get(id) as Row),
+             total: page.total, more: page.more };
+  }
+
+  /**
+   * What a relationship is now: active, suspended, expired or revoked.
+   *
+   * @param row - the relationship
+   * @returns the state
+   */
+  stateOf(row: { status: string, expiresAt: string }): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.stateOf().");
+    log.debug("Leaving AgentDelegations.stateOf().");
+    return AgentDelegationIndex.stateOf(row, Date.now());
+  }
+
+  /**
    * Every relationship the store holds.
    *
    * @returns the relationships
@@ -2999,6 +3143,8 @@ export = {
   list: slot.forward('list'),
   suspendedThrough: slot.forward('suspendedThrough'),
   childrenOf: slot.forward('childrenOf'),
+  page: slot.forward('page'),
+  stateOf: slot.forward('stateOf'),
   delegatorsOf: slot.forward('delegatorsOf'),
   delegatesOf: slot.forward('delegatesOf'),
   sponsoredBy: slot.forward('sponsoredBy'),

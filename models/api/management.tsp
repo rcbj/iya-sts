@@ -53089,7 +53089,9 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `found`?: boolean;
   `agent`?: AgentView | null;
   @js(#{`description`:"With `agent`: the delegations a review of it answers for, or null when they could not be read."})
-  `liveDelegations`?: AgentLiveDelegation[] | null
+  `liveDelegations`?: AgentLiveDelegation[] | null;
+  @js(#{`description`:"With `agent`: its newest 50 execution sessions, ended ones included."})
+  `sessions`?: AgentSessionView[]
 }
 
 @hoisted model AgentLiveDelegation {
@@ -53871,7 +53873,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
 
 // #3028: DELEGATION RELATIONSHIPS
 // (`mgmt-api/agent_delegations_api.ts`). One relationship, by the id
-// this service assigned. There is no list. Grant, suspend, resume and
+// this service assigned, or one page of them. Grant, suspend, resume and
 // revoke are one path each, as the agent lifecycle is. A relationship
 // is not a grant of authority: `authority` on a success is false. The
 // JSON carries no error code.
@@ -53883,7 +53885,50 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   @js(#{`description`:"Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept."})
   `actor`: string;
   @js(#{`description`:"By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept."})
-  `through`: string
+  `through`: string;
+  @js(#{`description`:"Why, in the words of whoever did it. Empty where they gave none."})
+  `reason`: string
+}
+
+@hoisted model AgentDelegationSummary {
+  `id`: string;
+  `delegator`: string;
+  @js(#{`description`:"The display name of a delegator that is an agent. Empty otherwise."})
+  `delegatorName`: string;
+  `delegate`: string;
+  @js(#{`description`:"The display name of the agent."})
+  `delegateName`: string;
+  `sponsor`: string;
+  @js(#{`description`:"What it is now: active, suspended, expired or revoked. In a chain also superseded, for one that another relationship between the same two parties replaced."})
+  `state`: string;
+  `operations`: string[];
+  `expiresAt`: string
+}
+
+@hoisted model AgentDelegationFilter {
+  `agent`: string;
+  `person`: string;
+  `state`: string
+}
+
+@hoisted model AgentDelegationWaiting {
+  `id`: string;
+  `operation`: string;
+  `resource`: string;
+  `at`: string;
+  `expiresAt`: string
+}
+
+@hoisted model AgentDelegationStanding {
+  `id`: string;
+  `state`: string;
+  `operation`: string;
+  `resource`: string;
+  @js(#{`description`:"The person whose approval it came from."})
+  `chosenBy`: string;
+  `runs`: integer;
+  `maxRuns`: integer;
+  `endsAt`: string
 }
 
 @hoisted model AgentDelegationView {
@@ -53925,12 +53970,35 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `resources`: string[]
 }
 
+// One schema for the list and for one relationship: each answer omits the
+// other's fields.
 @hoisted model AgentDelegationRead {
   `ok`: boolean;
   `authority`: boolean;
-  `relationship`: AgentDelegationView;
+  @js(#{`description`:"The list: what it was filtered by."})
+  `filter`?: AgentDelegationFilter;
+  @js(#{`description`:"The list: one page, newest first."})
+  `relationships`?: AgentDelegationSummary[];
+  @js(#{`description`:"The list: older ones were not looked at. Without an agent or a person the newest 200 of the realm are, and with one its newest 10,000."})
+  `more`?: boolean;
+  `paging`?: AgentPaging;
+  `relationship`?: AgentDelegationView;
   @js(#{`description`:"What a use of it would be given now: the stored scopes, operations, audiences and resources, less any the delegator no longer holds. A person or an application holds an audience or a resource while it has a role the application behind it requires. Null when a use would be refused, because the relationship or one above it is suspended, expired or revoked, or its delegator holds none of its scopes, audiences or resources."})
-  `passesOn`: AgentDelegationPassesOn | null
+  `passesOn`?: AgentDelegationPassesOn | null;
+  @js(#{`description`:"One relationship: active, suspended, expired or revoked, as it is now."})
+  `state`?: string;
+  @js(#{`description`:"One relationship: from the first of its chain to itself. Null when one above it cannot be found."})
+  `chain`?: AgentDelegationSummary[] | null;
+  @js(#{`description`:"One relationship: the newest 50 its delegate passed on from it."})
+  `onward`?: AgentDelegationSummary[];
+  @js(#{`description`:"One relationship: how many were passed on from it."})
+  `onwardTotal`?: integer;
+  @js(#{`description`:"One relationship: its execution sessions that have not ended, newest first."})
+  `sessions`?: AgentSessionView[];
+  @js(#{`description`:"One relationship: the transactions a person has not answered yet, oldest first."})
+  `waiting`?: AgentDelegationWaiting[];
+  @js(#{`description`:"One relationship: its newest 50 standing approvals."})
+  `standing`?: AgentDelegationStanding[]
 }
 
 @js(#{`maxLength`:1024})
@@ -53977,7 +54045,9 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   @js(#{`description`:"The relationship id. `relationship` is read when this is empty. An agent id is not this id."})
   `id`?: string;
   @js(#{`description`:"The relationship id, when `id` is empty."})
-  `relationship`?: string
+  `relationship`?: string;
+  @js(#{`description`:"Why, in your own words: one line. It is kept in the relationship's history and on the audit row, and decides nothing.",`maxLength`:1024})
+  `reason`?: string
 }
 
 @hoisted model AgentDelegationCompleteBody {
@@ -53993,16 +54063,16 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   "get",
   #{
     `operationId`:"getAgentDelegation",
-    `summary`:"One delegation relationship (#3028)",
-    `description`:"The relationship named by `relationship`, whatever its status, as it was granted, and what it passes on now. Empty is refused. There is no list of every relationship. `authority` is false: the row is a constraint, not a grant of authority.\n\n**Mirrors** `GET /admin/agent-delegations` on the admin console.",
+    `summary`:"Delegation relationships, or one (#3028)",
+    `description`:"One page of the relationships of the `agent` and the `person` named, newest first. With neither, the newest of the realm. With `relationship`, that one, whatever its status, as it was granted, what it passes on now, the chain above it, what was passed on from it, its open sessions and its approvals. `authority` is false: the row is a constraint, not a grant of authority.\n\n**Mirrors** `GET /admin/agent-delegations` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
-        `description`:"The relationship.",
+        `description`:"One page of the relationships, or the one named.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
-        `description`:"No relationship id, or the read was refused.",
+        `description`:"The read was refused.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `404`:#{
@@ -54019,13 +54089,23 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
       }
     },
     `parameters`:#[
-      #{`name`:"relationship",`in`:"query",`required`:true,`schema`:null,`description`:"The relationship id this service assigned. Empty is refused. There is no list of every relationship."}
+      #{`name`:"relationship",`in`:"query",`required`:false,`schema`:null,`description`:"One relationship, by the id this service assigned. Empty is the list."},
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"Only relationships that this agent delegates or receives: its id, its urn or its distinguished name."},
+      #{`name`:"person",`in`:"query",`required`:false,`schema`:null,`description`:"Only relationships that this person delegated or sponsors, by username or distinguished name. The distinguished name of a group or an application does too."},
+      #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"What a relationship is now: active, suspended, expired or revoked. expired is one whose time is over and that nobody revoked. An unknown value matches nothing."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. A page past the end returns the last one."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-delegations"
   })
 op `getAgentDelegation`(
   @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/2/schema`: string,
+  @js(#{`maxLength`:32}) `parameters/3/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/4/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/5/schema`: integer,
   `responses/200/content/application~1json/schema`: AgentDelegationRead,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,
@@ -54407,6 +54487,8 @@ op `removeAgentPlatform`(
 @hoisted model AgentSessionView {
   `id`: string;
   `agentId`: string;
+  @js(#{`description`:"The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last."})
+  `agents`: string[];
   `delegationId`: string;
   `audience`: string;
   @js(#{`description`:"Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent."})

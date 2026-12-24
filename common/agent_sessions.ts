@@ -575,7 +575,9 @@ class AgentSessions {
         protocol: 'Agents', channel: 'internal', target: row.id,
         summary: summary,
         detail: { sessionId: row.id, agentId: row.agentId,
-                  delegationId: row.delegationId, audience: row.audience }
+                  delegationId: row.delegationId, audience: row.audience,
+                  agents: require('./agent_approvers')
+                    .agents(row.delegationId).join(', ') }
       });
     } catch (e) {
       // The session is already stored. Losing the row changes nothing.
@@ -1018,6 +1020,37 @@ class AgentSessions {
       });
     log.debug("Leaving AgentSessions.forAgent(). " + sessions.length);
     return { ok: true, authority: false, sessions: sessions };
+  }
+
+  /**
+   * This agent's newest sessions, for an administrator's page.
+   *
+   * @param agentId - the agent, in any of its spellings
+   * @param limit - the most to answer
+   * @returns the sessions, newest first, ended ones included
+   */
+  recentOf(agentId: unknown, limit: number): SessionView[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.recentOf().");
+    const rows = this.agentQuery(agentId) ? this.ordered(
+      store.keys('agent:' + this.agentKey(agentId))) : [];
+    log.debug("Leaving AgentSessions.recentOf(). " + rows.length);
+    return rows.reverse().slice(0, limit).map((row) => this.view(row));
+  }
+
+  /**
+   * The sessions of one delegation that have not ended, for an
+   * administrator's page. There are at most `LIVE_CAP`.
+   *
+   * @param delegationId - the delegation
+   * @returns the sessions, newest first
+   */
+  openOn(delegationId: unknown): SessionView[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.openOn().");
+    const rows = this.ordered(store.keys('open:' + this.text(delegationId)));
+    log.debug("Leaving AgentSessions.openOn(). " + rows.length);
+    return rows.reverse().map((row) => this.view(row));
   }
 
   /**

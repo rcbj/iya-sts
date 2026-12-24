@@ -388,6 +388,7 @@ async function gateway(t, w) {
     r.forms.pop().get('authorization_details') === JSON.stringify([DETAIL]),
     '3f. the transaction goes to the exchange, and its wait is said',
     waits.text);
+  await approvals(t, w, token);
   r.reset();
   r.registered.edge = r.registered.worker;
   const unknown = await w.mcp(token, 'tools/call', { name: 'notes.read' });
@@ -396,6 +397,81 @@ async function gateway(t, w) {
     '2. a client is known by its own key', unknown.text);
   await w.setup();
   log.debug('Leaving gateway().');
+}
+
+// A no that a person can lift, and one that nobody can.
+async function approvals(t, w, token) {
+  log.debug('Entering approvals().');
+  const r = w.realm;
+  const ASK = { xacml_obligation: 'urn:sts:xacml:obligation:agent-approval',
+                approval: 'ciba', approver: 'urn:uuid:alice' };
+  const call = async function (says, details, issue) {
+    log.debug('Entering call().');
+    r.reset();
+    r.answer = says;
+    r.issue = issue || r.issue;
+    const before = { forms: r.forms.length, asked: r.questions.length,
+      tools: (await w.at('/_calls')).json.calls.filter(function (one) {
+        return one.kind === 'tool';
+      }).length };
+    const got = await w.mcp(token, 'tools/call', { name: 'notes.read',
+      _meta: details ? { authorization_details: details } : {} });
+    const all = (await w.at('/_calls')).json.calls;
+    log.debug('Leaving call().');
+    return { data: (got.json.error || {}).data || {}, text: got.text,
+      result: got.json.result, asked: r.questions.slice(before.asked),
+      exchanged: r.forms.slice(before.forms).filter(function (one) {
+        return one.get('client_id') === 'edge';
+      }).length, tools: all.filter(function (one) {
+        return one.kind === 'tool';
+      }).length - before.tools };
+  };
+  // The realm: a no that asks for an approval, until the token has it.
+  const until = function (after) {
+    return function (question) {
+      const holds = !!question.context.sts_agent.transaction;
+      return holds ? { decision: after } : { decision: false, context: {
+        obligations: [{ id: 'o', type: 'custom', properties: ASK }] } };
+    };
+  };
+  const pending = function () {
+    return { error: 'authorization_pending' };
+  };
+  const approved = function (form) {
+    const kept = JSON.parse(form.get('authorization_details'));
+    return { claims: { aud: form.get('resource'), scope: form.get('scope'),
+      act: { sub: EDGE, act: { sub: WORKER } }, relationshipId: 'd-2',
+      sessionId: 's-2', authorization_details: kept } };
+  };
+  const bare = await call(until(true));
+  t.check(bare.data.reason === 'approval-needed' && !bare.exchanged &&
+    bare.data.approval.approver === ASK.approver &&
+    bare.asked[0].asked.context.supported_obligations.join() === 'custom',
+  '3g. a no that a person can lift says so, and exchanges nothing',
+  bare.text);
+  const waits = await call(until(true), [DETAIL], pending);
+  t.check(waits.data.reason === 'approval-pending' && waits.exchanged === 1 &&
+    !waits.tools, '3g. with the transaction, the person is asked',
+  waits.text);
+  const no = await call(function () {
+    return { decision: false, context: { obligations: [{ id: 'o',
+      type: 'custom', properties: { xacml_obligation: 'urn:other' } }] } };
+  }, [DETAIL]);
+  t.check(no.data.reason === 'not-permitted' && !no.exchanged,
+    '3g. any other no is final, whatever the call names', no.text);
+  const yes = await call(until(true), [DETAIL], approved);
+  const last = yes.asked[1] ? yes.asked[1].asked : { subject: {},
+    context: { sts_agent: {} } };
+  t.check(yes.asked.length === 2 && last.subject.id === EDGE &&
+    last.context.sts_agent.session === 's-2' && yes.tools === 1 &&
+    JSON.stringify(last.context.sts_agent.transaction) ===
+      JSON.stringify(DETAIL), '3g. approved, the token itself is asked ' +
+    'about, and then the tool is called', yes.text +
+    JSON.stringify(yes.asked));
+  const still = await call(until(false), [DETAIL], approved);
+  t.check(still.data.reason === 'not-permitted' && !still.tools,
+    '3g. and a no to that token stops the call', still.text);
+  log.debug('Leaving approvals().');
 }
 
 async function tool(t, w) {

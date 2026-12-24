@@ -20260,6 +20260,17 @@ of the subject token, and nobody was ever asked. Three rules follow:
 `agent_approvers.ts` reads who may answer from the register and the directory,
 at the ask and again at the answer. A stored name is only who was told.
 
+**WHO ASKS IS THE CHAIN, NOT THE LAST AGENT IN IT** (use case 14.2). The row's
+`agentId` is the token client's, which behind a gateway is the gateway: a
+person was asked to approve what "the gateway" wanted and could not see whose
+agent it was. `AgentApprovers.agents()` reads the chain from the register, the
+agent that acts for the person first, whether it has ended or not, and the row
+keeps it. The page, the mail, the audit rows and `/admin-api/agent-sessions`
+all name it. The page draws what the register and the delegation say apart from
+what the agent wrote (`agent-checked`, `agent-claimed`), and its heading says
+"asks to". The mail has the registered names and never the action, because a
+mailbox is not a sign-in.
+
 ## `agent_governance.ts` AND ITS NEIGHBOURS: WHO ANSWERS FOR AN AGENT (#3028, section 23, 2026-12-23)
 
 `docs/v1.3.x/agent-governance.md` says what an administrator sees. Each file's

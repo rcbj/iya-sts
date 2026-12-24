@@ -660,6 +660,19 @@ async function make(root, spec, gateway, state) {
                                       'base64url').toString('utf8')).sub };
   };
 
+  // `meta` by the name the gateway lists each tool under.
+  function metaOf(name, meta) {
+    log.debug('Entering metaOf(). ' + name);
+    const out = {};
+    w.services[name].tools.forEach(function (one) {
+      if ((meta || {})[one.name]) {
+        out[gateway.toolName(w.services[name], one.name)] = meta[one.name];
+      }
+    });
+    log.debug('Leaving metaOf().');
+    return out;
+  }
+
   // Where an agent works, and what lets it in: at each service and at the
   // model through the gateway, and at each peer. `subject()` is a token to
   // exchange, a new one each time.
@@ -667,10 +680,9 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering taskOf(). ' + agent);
     const wanted = asked.scopes || (w.grants[agent] || {}).scopes || scopes;
     const body = { message: asked.message, pauseAfter: asked.pauseAfter,
-      pauseAt: asked.pauseAt,
-      self: asked.self, assertion: asked.assertion, identity: asked.identity,
-      workload: asked.workload, holds: asked.holds, proof: asked.proof,
-      tools: [], peers: [] };
+      pauseAt: asked.pauseAt, self: asked.self, assertion: asked.assertion,
+      workload: asked.workload, identity: asked.identity, holds: asked.holds,
+      proof: asked.proof, tools: [], peers: [] };
     const routes = [];
     // The realm holds a token to the first audience it was exchanged for, so
     // each place has one of its own, and the model shares a service's.
@@ -693,7 +705,7 @@ async function make(root, spec, gateway, state) {
           headers: can.takesToken ? at.headers : undefined,
           header: gateway.header, target: at.url,
           scheme: can.checksKey ? 'DPoP' : 'Bearer' }
-          : { headers: at.headers }, meta: asked.meta,
+          : { headers: at.headers }, meta: metaOf(name, asked.meta),
         known: ((asked.known || {})[name] || []).map(function (tool) {
           return gateway.toolName(w.services[name], tool);
         }) });
@@ -738,17 +750,16 @@ async function make(root, spec, gateway, state) {
    * @param {string} agent - the agent
    * @param {object} asked - `person`, or `self` for an agent nobody asked,
    *   or `assertion` for another organization's; `workload`, the JWT-SVID it
-   *   shows as the actor token; `message`; `services`;
-   *   `peers`; `scopes`; `details` by service; `meta` by tool;
-   *   `pauseAfter`; `pauseAt: 'call'`, which waits with the model's first
-   *   call to make; `known`, by service, the tools somebody told the agent
-   *   of, which it tries though the gateway did not list them. For an agent
-   *   of another organization: `identity`, `{ issuer, token }` from
-   *   `signInAt()`; `holds`, that its token is bound
-   *   to a key of its own, and `proof`, what is wrong with the proof of it;
-   *   `outbound`, the gateway its requests leave by, whose routes are then
-   *   `outbound:<its name>-<service>`; `ownModel`, that it asks a model
-   *   without this organization's gateway
+   *   shows as the actor token; `message`; `services`; `peers`; `scopes`;
+   *   `details` by service; `meta` by tool; `pauseAfter`;
+   *   `pauseAt: 'call'`, which waits with the model's first call to make;
+   *   `known`, by service, the tools somebody told the agent of, which it
+   *   tries though the gateway did not list them. For an agent of another
+   *   organization: `identity`, `{ issuer, token }` from `signInAt()`;
+   *   `holds`, that its token is bound to a key of its own, and `proof`, what
+   *   is wrong with the proof of it; `outbound`, the gateway its requests
+   *   leave by, whose routes are then `outbound:<its name>-<service>`;
+   *   `ownModel`, that it asks a model without this organization's gateway
    * @returns {Promise<object>} `{ status, answer, steps, run }`
    */
   w.ask = async function (agent, asked) {

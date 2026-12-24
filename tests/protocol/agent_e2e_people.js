@@ -325,7 +325,13 @@ function person(who) {
       assert.strictEqual(said, '', what + ': ' + said + '.' +
         (said ? await evidence() : ''));
     };
+    let proved = 0;
     await steps.press(once, { settled: async function () {
+      // The screen that asks for the passkey has a button of its own.
+      if (Date.now() - proved > 4000 && await present('#wa-go')) {
+        proved = Date.now();
+        await driver.findElement(By.css('#wa-go')).click();
+      }
       return await script(DRAWN, MARK, mark) === 'drawn';
     } });
     await until(what + ' is answered', async function () {
@@ -439,8 +445,20 @@ function person(who) {
       return present(css);
     });
     const shown = await shows(css);
-    await press(act, { form: css + ' form', values: values || {},
-                       button: 'button[data-act="' + act + '"]' });
+    const button = 'button[data-act="' + act + '"]';
+    const once = function () {
+      return press(act, { form: css + ' form', values: values || {},
+                          button: button });
+    };
+    await once();
+    if (await present(css + ' ' + button)) {
+      // It asked for the passkey first. The page is back, and what waits
+      // still waits: the person answers it now.
+      await once();
+    }
+    await until('it was answered', async function () {
+      return !await present(css + ' ' + button);
+    });
     log.debug('Leaving answer().');
     return shown;
   }
@@ -458,14 +476,16 @@ function person(who) {
     options.setIsUserConsenting(true);
     await driver.addVirtualAuthenticator(options);
     await open('/portal/keys');
-    const before = (await driver.getCredentials()).length;
+    const listed = function () {
+      return script('return document.querySelectorAll("li > .ico").length;');
+    };
+    const before = await listed();
     await driver.findElement(By.css('button[name="kind"][value="passkey"]'))
       .click();
-    await until('the passkey is made', async function () {
-      return (await driver.getCredentials()).length > before;
-    });
-    await until('the page has it', async function () {
-      return await script(DRAWN, MARK, '') === 'drawn';
+    // The realm has it when the page lists it. The authenticator has it before
+    // that, and a page left in between never sends it.
+    await until('the page lists the passkey', async function () {
+      return await listed() > before;
     });
     log.debug('Leaving enrol().');
   }

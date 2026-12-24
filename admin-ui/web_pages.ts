@@ -86,6 +86,7 @@ import RegistrationAdmin = require('./web_registration');
 import OpenPgpPage = require('./web_openpgp');
 import AgentsPage = require('./web_agents');
 import AgentGovernancePage = require('./web_agent_governance');
+import AgentDelegationsPage = require('./web_agent_delegations');
 import AgentPlatformsPage = require('./web_agent_platforms');
 import AgentStandingPage = require('./web_agent_standing');
 import AgentRiskPage = require('./web_agent_risk');
@@ -751,6 +752,9 @@ const PAGES: WebPage[] = [
   { path: '/admin/agent-accountability', title: 'Agent accountability',
     operation: '/admin-api/agent-accountability',
     render: AgentGovernancePage.render },
+  { path: '/admin/agent-delegations', title: 'Agent delegations',
+    operation: '/admin-api/agent-delegations',
+    render: AgentDelegationsPage.render },
   { path: '/admin/agent-platforms', title: 'Agent platforms',
     operation: '/admin-api/agent-platforms',
     render: AgentPlatformsPage.render },

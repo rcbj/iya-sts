@@ -270,6 +270,8 @@ function waiting(id) {
   log.debug('Leaving waiting().');
   return { id: id, state: id === 'task-1' ? 'approved' : 'pending',
     agentId: 'urn:uuid:44444444-4444-4444-8444-444444444444',
+    agents: ['urn:uuid:33333333-3333-4333-8333-333333333333',
+             'urn:uuid:44444444-4444-4444-8444-444444444444'],
     relationshipId: 'rel-' + id, sessionId: 'session-' + id,
     subject: 'uid=alice', approval: 'webauthn', transactionId: 'pay-' + id,
     operation: 'act-' + id, resource: 'res-' + id,
@@ -284,6 +286,44 @@ function countTasks(html) {
   log.debug('Entering countTasks().');
   log.debug('Leaving countTasks().');
   return html.split('class="card agent-approval"').length - 1;
+}
+
+// Who asks, from the register, apart from what the agent wrote.
+function whoAsks(t, paging) {
+  log.debug('Entering whoAsks().');
+  const page = function (agents) {
+    return draw('/portal/agent-approvals', { kind: 'tasks', paging: paging,
+      rows: [Object.assign({}, waiting('task-y'), { agents: agents })] }, {});
+  };
+  const field = function (html, name) {
+    const at = html.indexOf('data-field="' + name + '">');
+    return at < 0 ? '' : html.slice(at + name.length + 14)
+      .split('</td>')[0];
+  };
+  const helper = { id: 'urn:uuid:3', name: '<b>Helper' };
+  const through = page([helper, { id: 'urn:uuid:4', name: '' }]);
+  t.check(field(through, 'agent') === '&lt;b&gt;Helper (urn:uuid:3)' &&
+    field(through, 'through') === 'urn:uuid:4',
+  '1b. the agent that acts for the person, and whom it went through',
+  through.slice(0, 2500));
+  t.equal(field(page([helper]), 'through'), '',
+    '1b. one that asks by itself went through nobody');
+  const checked = through.split('class="agent-checked"')[1] || '';
+  const claimed = checked.split('class="agent-claimed"');
+  const both = function (part, names) {
+    return names.filter(function (name) {
+      return String(part).indexOf('data-field="' + name + '"') >= 0;
+    }).join();
+  };
+  const KNOWN = ['agent', 'through', 'for', 'operation', 'resource',
+                 'scopes', 'where', 'delegation', 'session', 'risk'];
+  const SAID = ['transaction', 'payee', 'amount', 'currency'];
+  t.check(both(claimed[0], KNOWN) === KNOWN.join() &&
+    both(claimed[0], SAID) === '' && both(claimed[1], SAID) === SAID.join() &&
+    both(claimed[1], KNOWN) === '',
+  '1b. what the agent wrote is apart from what this service knows',
+  through.slice(0, 2500));
+  log.debug('Leaving whoAsks().');
 }
 
 function lists(t) {
@@ -350,6 +390,7 @@ function lists(t) {
   t.check(other.indexOf('data-detail="note">&lt;i&gt;task-x') >= 0,
     '1b. and its details as they were sent, escaped', other.slice(0, 1500));
   t.check(html1.indexOf('<b>Acme') < 0, '1b. and escapes what an agent sent');
+  whoAsks(t, page1.paging);
   t.check(html1.split('data-act="approve"').length === 20 &&
     html1.split('data-act="deny"').length === 21,
   '1b. one already approved can only be withdrawn');

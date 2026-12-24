@@ -7894,10 +7894,13 @@ const ENDPOINTS: EndpointEntry[] = [
           '/admin/agents.' },
   { path: '/admin-api/agent-delegations', group: 'Management API',
     name: 'Agent delegations', specs: ['openapi'],
-    effect: 'reads one delegation relationship',
-    what: 'NON-SPEC (#3028). One relationship by its id: the delegator, ' +
-          'the delegate, the sponsor, the limits, the status and the ' +
-          'history. Mirrors GET /admin/agent-delegations.' },
+    effect: 'lists the delegations of an agent or a person, or reads one',
+    what: 'NON-SPEC (#3028). A page of the delegations of the agent and ' +
+          'the person named, or the newest of the realm, in the state ' +
+          'asked for. With relationship, one: its limits, its status, its ' +
+          'history, the chain above it, what was passed on from it, its ' +
+          'open sessions and its approvals. Mirrors GET ' +
+          '/admin/agent-delegations.' },
   { path: '/admin-api/agent-delegations/:action', group: 'Management API',
     name: 'Agent delegation acts', specs: ['openapi'],
     effect: 'grants, suspends, resumes, completes or revokes a delegation',
@@ -7907,7 +7910,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'nobody present, and only its sponsor grants it. ' +
           'complete lists the operations of a ' +
           'delegation stored with none, which gets no token until then. ' +
-          'Revoking a parent revokes what stands on it. Nothing here ' +
+          'Revoking a parent revokes what stands on it. suspend, resume ' +
+          'and revoke take a reason for the history. Nothing here ' +
           'issues a token. Mirrors POST /admin/agent-delegations.' },
   { path: '/admin-api/agent-platforms', group: 'Management API',
     name: 'Agent platforms', specs: ['openapi'],

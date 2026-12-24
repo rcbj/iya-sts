@@ -42,6 +42,12 @@
 // A TOKEN BOUND TO A KEY needs a proof of the key for each request (RFC
 // 9449), and is refused as a plain bearer.
 //
+// A NO THAT A PERSON CAN LIFT SAYS SO, in an obligation this gateway
+// declares it can carry out. With the transaction in the call it asks for
+// the approval, by the exchange. The token that comes back is then asked
+// about like any other: only a yes to it reaches the tool. Without the
+// transaction the caller is told what to send. Any other no is final.
+//
 // `Txn-Token` is passed on as it arrived, beside the tool's access token.
 //
 // PASSTHROUGH IS THE WRONG WAY, KEPT TO BE REFUSED: in that mode the
@@ -60,7 +66,11 @@ const PROTOCOL = "2025-06-18";
 const RPC = { PARSE: -32700, REQUEST: -32600, METHOD: -32601,
               PARAMS: -32602, REFUSED: -32001 };
 
+const APPROVAL = "urn:sts:xacml:obligation:agent-approval";
+
 const SAID = {
+  "approval-needed": "A person has to approve the call. Send what it does " +
+    "in _meta.authorization_details.",
   "not-permitted": "The realm did not permit the call.",
   "approval-pending": "The call waits for a person to approve it.",
   "not-exchanged": "The realm issued no token for the tool.",
@@ -127,7 +137,8 @@ class AgentGateway {
    * @param {object} read - the caller's token, as `agentBearer()` read it
    * @param {object} tool - the tool
    * @param {string} operation - what the agent would do with it
-   * @returns {Promise<object>} `{ permit, requestId }`
+   * @returns {Promise<object>} `{ permit, requestId, approval }`; `approval`
+   *   is what the realm said of a person's approval, or null
    */
   async decide(read, tool, operation) {
     log.debug("Entering AgentGateway.decide(). " + tool.name);
@@ -144,12 +155,19 @@ class AgentGateway {
       subject: { type: "agent", id: caller.agent },
       action: { name: operation },
       resource: { type: "tool", id: tool.resource },
-      context: { sts_agent: named } }, requestId);
+      context: { sts_agent: named,
+                 supported_obligations: ["custom"] } }, requestId);
+    const asks = got.permit ? null : got.obligations.map(function (one) {
+      return one.properties || {};
+    }).filter(function (one) {
+      return one.xacml_obligation === APPROVAL;
+    })[0] || null;
     this.lab.note(Object.assign({ kind: "decision", tool: tool.name,
       operation: operation, ok: got.permit, requestId: requestId,
+      approval: asks ? String(asks.approval) : "",
       decision: String(got.context.decision_id || "") }, caller));
     log.debug("Leaving AgentGateway.decide(). " + got.permit);
-    return { permit: got.permit, requestId: requestId };
+    return { permit: got.permit, requestId: requestId, approval: asks };
   }
 
   /**
@@ -180,18 +198,21 @@ class AgentGateway {
    * @param {object} tool - the tool
    * @param {object} params - the MCP parameters
    * @param {object} headers - the request's headers
-   * @returns {Promise<object>} `{ result }`, or `{ reason, error }`
+   * @returns {Promise<object>} `{ result }`, or `{ reason, error, approval }`
    */
   async invoke(read, tool, params, headers) {
     log.debug("Entering AgentGateway.invoke(). " + tool.name);
-    const decided = await this.decide(read, tool, tool.operation);
-    if (!decided.permit) {
+    let decided = await this.decide(read, tool, tool.operation);
+    const details = (params._meta || {}).authorization_details;
+    if (!decided.permit && !(decided.approval && details)) {
       log.debug("Leaving AgentGateway.invoke(). Not permitted.");
-      return { reason: "not-permitted" };
+      return decided.approval
+        ? { reason: "approval-needed", approval: decided.approval }
+        : { reason: "not-permitted" };
     }
     const got = await this.lab.service.exchange(this.lab.config.gateway.client,
       read.token, { audience: tool.audience, scope: tool.scope,
-        details: (params._meta || {}).authorization_details });
+        details: details });
     this.lab.note(Object.assign({ kind: "exchange", tool: tool.name,
       ok: !got.error, why: got.error || "", audience: tool.audience,
       requestId: decided.requestId }, read.caller));
@@ -199,6 +220,17 @@ class AgentGateway {
       log.debug("Leaving AgentGateway.invoke(). " + got.error);
       return { reason: got.error === "authorization_pending"
         ? "approval-pending" : "not-exchanged", error: got.error };
+    }
+    if (!decided.permit) {
+      // Asked for as the gateway's own token, with what was approved in it.
+      const own = await this.lab.service.agentBearer("Bearer " + got.token,
+                                                      tool.audience);
+      decided = own.why ? decided
+        : await this.decide(own, tool, tool.operation);
+      if (!decided.permit) {
+        log.debug("Leaving AgentGateway.invoke(). Still not permitted.");
+        return { reason: "not-permitted" };
+      }
     }
     const out = await this.forward(tool.name, "Bearer " + got.token, params,
                                    headers, decided.requestId);
@@ -251,8 +283,9 @@ class AgentGateway {
     }
     log.debug("Leaving AgentGateway.call(). " + (out.reason || "Called."));
     return out.reason ? { error: { code: RPC.REFUSED,
-      message: SAID[out.reason], data: { reason: out.reason,
-        error: out.error || "", tool: String(params.name || "") } } }
+      message: SAID[out.reason], data: Object.assign({ reason: out.reason,
+        error: out.error || "", tool: String(params.name || "") },
+      out.approval ? { approval: out.approval } : {}) } }
       : { result: { structuredContent: out.result, isError: false,
           content: [{ type: "text", text: JSON.stringify(out.result) }] } };
   }

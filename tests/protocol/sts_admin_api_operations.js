@@ -1207,20 +1207,6 @@ async function everyReadAnswersAboutThisRealm(doc) {
         String(nobody.raw).slice(0, 200));
       continue;
     }
-    // GET /agent-delegations names one relationship (#3028), as
-    // /users/certificates names one person: with no `relationship` the
-    // documented refusal is a JSON 400.
-    if (path === "/agent-delegations") {
-      const unnamed = await get(path);
-      assert.strictEqual(unnamed.status, HttpStatus.BAD_REQUEST,
-        "GET " + api + path + " without a relationship should answer 400; " +
-        "it answered " + unnamed.status + " " +
-        String(unnamed.raw).slice(0, 200));
-      assert.strictEqual(typeof unnamed.body, "object",
-        "GET " + api + path + "'s 400 should be a JSON object; it was " +
-        String(unnamed.raw).slice(0, 200));
-      continue;
-    }
     // GET /agent-audit-trail is a JSON Lines file about one agent or one
     // session (#3028), and its setting ships off: the documented refusal is
     // a JSON 403. sts_agent_governance.js reads the file itself.

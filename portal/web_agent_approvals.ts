@@ -167,7 +167,9 @@ class AgentApprovalPages {
   }
 
   /**
-   * One transaction: exactly what an approval of it covers.
+   * One transaction: exactly what an approval of it covers. What this
+   * service knows by itself is apart from what the agent wrote, and the
+   * heading says that the agent asks and not that it is so.
    *
    * @param row - the request
    * @param t - the translator
@@ -180,26 +182,36 @@ class AgentApprovalPages {
         '</th><td data-field="' + name + '">' + kit.esc(text || '') +
         '</td></tr>';
     };
+    const group = function (name: string, rows: string): string {
+      return '<h4>' + t.html('portalAgents.approvals.' + name) +
+        '</h4><table class="agent-' + name + '">' + rows + '</table>';
+    };
+    const agents: string[] = row.agents.map(function (one: Json): string {
+      return one.name ? one.name + ' (' + one.id + ')' : one.id;
+    });
+    const first = row.agents[0] || {};
     const waiting = row.state === 'pending';
     return '<div class="card agent-approval" data-id="' + kit.esc(row.id) +
       '"><h3>' + (row.payee ? t.html('portalAgents.approvals.pay', {
+        agent: first.name || first.id || row.agentId,
         amount: row.amount, currency: row.currency, payee: row.payee })
         : t.html('portalAgents.approvals.act', {
+          agent: first.name || first.id || row.agentId,
           operation: row.operation, resource: row.resource })) +
-      '</h3><table>' +
+      '</h3>' + group('checked',
+      line('agent', agents[0] || row.agentId) + line('for', row.subject) +
+      (agents.length > 1 ? line('through', agents.slice(1)) : '') +
       line('operation', row.operation) + line('resource', row.resource) +
-      (row.payee ? line('payee', row.payee) +
-        line('amount', row.amount) + line('currency', row.currency) : '') +
-      line('transaction', row.transactionId) +
-      line('agent', row.agentName
-        ? row.agentName + ' (' + row.agentId + ')' : row.agentId) +
-      line('for', row.subject) + line('scopes', row.scopes) +
+      line('scopes', row.scopes) +
       line('where', row.audiences) + line('delegation', row.relationshipId) +
       line('session', row.sessionId) +
       line('risk', t.text('portalAgents.approvals.riskLevel',
         { level: String(row.risk || '') })) +
       line('when', t.date(Date.parse(row.at))) +
-      line('expires', t.date(Date.parse(row.expiresAt))) + '</table>' +
+      line('expires', t.date(Date.parse(row.expiresAt)))) +
+      group('claimed', line('transaction', row.transactionId) +
+      (row.payee ? line('payee', row.payee) +
+        line('amount', row.amount) + line('currency', row.currency) : '')) +
       AgentApprovalPages.details(row, t) +
       (waiting ? '' : '<p class="sub">' +
         t.html('portalAgents.approvals.waitingForAgent',

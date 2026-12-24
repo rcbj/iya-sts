@@ -123,6 +123,8 @@ interface Verdict {
   reason: string;
   why: string;
   policy: PolicyRef;
+  // The policy's obligation to have a person approve it, or null.
+  approval: Json;
   // What came with the decision. Nothing is permitted by it.
   advice: Advice[];
 }
@@ -351,10 +353,14 @@ class AgentToolPolicy {
 
   // Whether a Deny gives this one reason, as "a person could approve it".
   // Another rule that denied as well has attached nothing or something else;
-  // then it is a no.
-  private says(obligations: Json[], reason: string): boolean {
+  // then it is a no. That a person can approve it, said beside the reason for
+  // an enforcement point, is no other reason.
+  private says(attached: Json[], reason: string): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentToolPolicy.says().");
+    const obligations = attached.filter(function (one: Json): boolean {
+      return one.id !== AgentClassRule.APPROVAL;
+    });
     const yes = obligations.length === 1 &&
       obligations[0].id === AgentClassRule.OBLIGATION &&
       (obligations[0].assignments || []).some(function (one: Json) {
@@ -434,7 +440,8 @@ class AgentToolPolicy {
     if (!loaded.policy) {
       log.debug("Leaving AgentToolPolicy.judgeWith(). No policy.");
       return { permit: false, code: loaded.code, why: loaded.why,
-               reason: 'policy', policy: loaded.ref, advice: [] };
+               reason: 'policy', policy: loaded.ref, approval: null,
+               advice: [] };
     }
     let answer: Json = null;
     try {
@@ -462,6 +469,8 @@ class AgentToolPolicy {
               (read.code || 'Permitted.'));
     return { permit: !read.code, code: read.code, why: read.why,
              reason: read.reason,
+             approval: read.reason === AgentClassRule.REASON
+               ? AgentClassRule.approvalIn(answer) : null,
              policy: loaded.ref, advice: this.advised(answer) };
   }
 }
