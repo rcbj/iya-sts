@@ -2,6 +2,7 @@
 title: "Requests that carry ML-DSA-87 tokens are accepted, and the header limit is a setting"
 kind: fixed
 issue: 3235
+pr: 3244
 backport: "1.2.x"
 ---
 
