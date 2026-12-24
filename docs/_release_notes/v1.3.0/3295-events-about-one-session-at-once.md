@@ -1,0 +1,8 @@
+---
+title: "Shared Signals: several CAEP events about one session at the same time"
+kind: fixed
+issue: 3295
+---
+When several CAEP events about one session were sent at the same moment, one
+of the operations could be rolled back and answered 503. The record of what
+was sent about a session no longer ties those operations to each other.

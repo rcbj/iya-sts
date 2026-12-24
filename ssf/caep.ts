@@ -261,7 +261,15 @@ const ACR_NAMESPACE = 'urn:sts:acr';
 // `transmit()`, whose streams are per realm already. `caep.maxSessionsTracked`
 // caps each realm's partition rather than the process, which is what a cap
 // read in a realm means.
-const register = realms.map({ persist: 'caep.register' });
+//
+// INDEPENDENT OF THE OPERATION THAT WRITES IT (#3295). An event is counted
+// once per stream it goes to, with a wait between, so two operations about
+// one session took its row from each other in turn: a cycle of write
+// dependencies, and one was answered 503. A rollback gave nothing back
+// anyway: the image it restored was the row, edited in place.
+const register = realms.map({ persist: 'caep.register',
+                              independent: 'what was sent about a session ' +
+                                           'was sent' });
 
 /**
  * The CAEP session register: what state CAEP holds each session in, and how
