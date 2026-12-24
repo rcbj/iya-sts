@@ -62,6 +62,7 @@ import adminRbac = require('../admin-ui/admin_rbac');
 import directory = require('../ldap/ldap_server');
 import ProtectedFields = require('../common/protected_fields');
 import HttpStatus = require('../common/http_status');
+import cellPeople = require('../common/cell_people');
 import scimMap = require('./scim_map');
 import Governance = require('./scim_agent_governance');
 
@@ -971,7 +972,9 @@ class ScimAgents {
       }
 
       async read(ctx: Json): Promise<Json> {
-        const found = self.egress(this, ctx, scim);
+        // An owner may be homed in another cell (#3259).
+        const found = await cellPeople.again(() =>
+          self.egress(this, ctx, scim));
         const attributes = (this as Json).attributes;
         return mapped(function (): Json {
           return Array.isArray(found) ?
@@ -990,6 +993,9 @@ class ScimAgents {
         const data = await mapped(function (): Json {
           return new AgentSchema(instance, 'in');
         });
+        const caller = ((ctx || {}).req || {}).scimAuth || {};
+        await cellPeople.prepare(cellPeople.aboutOf({ given: instance,
+          id: (this as Json).id, user: caller.principal }));
         const written = self.ingress(this, data, ctx, scim);
         return new AgentSchema(written, 'out', undefined,
           (this as Json).attributes);
