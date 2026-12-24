@@ -19374,6 +19374,13 @@ const CODES = [
       'the delivery is retried, the service provider is not paused, and a ' +
       'cell asked for its share of such a group refuses to answer.',
     spec: 'none — nothing is sent' },
+  { code: 'STS-SCIMC-0039',
+    summary: 'A process could not catch up with the store before a sweep ' +
+      'of the outbound SCIM deliveries, so due deliveries that hold only ' +
+      'another process\'s change were left for a later sweep. At most one ' +
+      'line per scimClient.summaryS in a process; they are sent once it ' +
+      'catches up.',
+    spec: 'none (a log line)' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
