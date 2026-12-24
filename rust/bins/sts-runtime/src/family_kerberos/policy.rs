@@ -9,8 +9,7 @@
 //! re-entrant): a delegation's facts are gathered in one section, and the
 //! policy asked about them after it.
 //!
-//! WHAT IS NOT BUILT YET REFUSES. No risk is assessed in this runtime, so a
-//! ticket is refused wherever a risk decision would be enforced.
+//! WHAT IS NOT BUILT YET REFUSES.
 
 use std::sync::Arc;
 
@@ -67,6 +66,7 @@ pub struct World {
     pub register: Arc<Register>,
     pub audit: Arc<AuditLog>,
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
+    pub(crate) risk: Arc<crate::risk::Risk>,
 }
 
 impl World {
@@ -208,8 +208,8 @@ impl IssuanceFacts for World {
         let status = person.map(|p| p.registration_status).unwrap_or_default();
         Ok(!status.is_empty() && status != "active")
     }
-    fn risk(&self, _: &str, _: &Json) -> Asked<Option<Json>> {
-        Ok(None)
+    fn risk(&self, _: &str, asked: &Json) -> Asked<Option<Json>> {
+        Ok(self.risk.facts_for_issuance(asked))
     }
     fn current_device(&self, realm: &str, fact: &Json) -> Asked<Option<Json>> {
         Ok(self.devices.in_realm(realm, |all| all.current(fact)))
@@ -501,45 +501,80 @@ impl Policies {
         Some(why.to_string())
     }
 
-    /// Is a sign-in's risk decided on here, and not only observed?
+    /// `decideSignIn(name, detail)` (`krb5_person_keys.ts`, #499): a
+    /// person's pre-authentication is assessed as every sign-in is, and the
+    /// issuance policy asked about the ticket-granting ticket with what that
+    /// came to. No application is named, so only a denial about risk can
+    /// refuse; and nobody can be asked for more here, so a step-up is a
+    /// refusal unless the pre-authentication met it already.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn enforces_risk(&self) -> bool {
-        let on = |key| self.world.settings.value_of(key).as_bool();
-        on("risk.assessSignIns")
-            && (!self.world.mode.observes_risk_only()
-                || on("risk.enforceInDevelopment"))
-    }
-
-    /// The refusal of a sign-in whose risk has to be decided on: a port with
-    /// nothing real behind it refuses. One answer for the KDC and for
-    /// `/authn/spnego`; `None` where risk decides nothing.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub fn refused_on_risk(&self, who: &str) -> Option<Unusable> {
-        if !self.enforces_risk() {
-            return None;
-        }
-        tracing::warn!(
-            "{}krb5: {who} was refused: risk.assessSignIns is on and its \
-             decisions are enforced here, and this runtime has no risk \
-             engine to ask yet.",
-            tag(codes::STS_RISK_0016)
+    async fn decide_sign_in(
+        &self,
+        name: &str,
+        detail: &SignInDetail,
+    ) -> Option<Unusable> {
+        let said = |one: &str| detail.indicators.iter().any(|i| i == one);
+        let otp = said("otp");
+        let amr: &[&str] = match (detail.pkinit, detail.hardware, otp) {
+            (true, true, _) if said("pkinit-smartcard") => &["hwk", "sc"],
+            (true, true, _) => &["hwk"],
+            (true, false, _) => &["swk"],
+            (false, _, true) => &["pwd", "otp"],
+            (false, _, false) => &["pwd"],
+        };
+        let amr: Vec<String> = amr.iter().map(|m| m.to_string()).collect();
+        let credential = if detail.pkinit {
+            "certificate"
+        } else {
+            "kerberos-key"
+        };
+        let risk = &self.world.risk;
+        let door = "Kerberos AS-REQ";
+        let made = Box::pin(risk.assess_named(name, door, credential)).await?;
+        let acr = if otp { "mfa" } else { "1" };
+        let facts = risk.facts_about(&made, &amr, acr);
+        let answer = self.gate.check(
+            &realm::current_id(),
+            Kind::KerberosTicket,
+            &json!({
+                "application": "",
+                "subject": { "kind": "user", "name": name,
+                             "authenticated": true },
+                "claims": null, "risk": facts,
+            }),
         );
-        Some(Unusable {
-            error_code: codes::STS_RISK_0016,
-            e_text: NOT_ASSESSED.to_string(),
+        let on = answer.detail.get("risk").filter(|risk| risk.is_object());
+        let action = on.and_then(|r| r["action"].as_str()).unwrap_or("permit");
+        let observed = on.is_some_and(|r| r["observed"] == json!(true));
+        let refused = !answer.allowed && on.is_some() && !observed;
+        let steps = action == "step-up";
+        let code = if steps {
+            codes::STS_RISK_0017
+        } else {
+            codes::STS_RISK_0016
+        };
+        risk.decided(
+            &made,
+            &format!("{}{action}", if observed { "observe:" } else { "" }),
+            answer.policy.as_deref().unwrap_or(""),
+            refused.then_some(code),
+        );
+        // It names neither the level nor the signals.
+        let text = if steps {
+            "a stronger authentication is required: use FAST with OTP \
+             pre-authentication or PKINIT"
+        } else {
+            "authentication failed"
+        };
+        refused.then(|| Unusable {
+            error_code: code,
+            e_text: text.to_string(),
         })
     }
 }
 
-/// What a client is told where no risk can be assessed: Node's own words
-/// for a refusal on risk, which name neither the level nor the signals.
-const NOT_ASSESSED: &str = "authentication failed";
-
 impl KdcPolicy for Policies {
     fn may_issue(&self, question: &RoleQuestion) -> Result<(), String> {
-        if self.enforces_risk() {
-            return Err(NOT_ASSESSED.to_string());
-        }
         let subject = &question.subject;
         let mut asked = json!({
             "application": question.application,
@@ -576,15 +611,12 @@ impl KdcPolicy for Policies {
     fn sign_in<'a>(
         &'a self,
         name: &'a [String],
-        kerberos_realm: &'a str,
-        _detail: &'a SignInDetail,
+        _kerberos_realm: &'a str,
+        detail: &'a SignInDetail,
     ) -> KdcFuture<'a, Option<Unusable>> {
-        Box::pin(async move {
-            self.refused_on_risk(&format!(
-                "{}@{kerberos_realm}",
-                name.join("/")
-            ))
-        })
+        Box::pin(
+            async move { self.decide_sign_in(&name.join("/"), detail).await },
+        )
     }
 }
 

@@ -740,6 +740,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::ExportPasskeyReport
         | Operation::ExportPasskeyAttestationEvidence
         | Operation::RecountPasskeyReport
+        | Operation::GetRisk
+        | Operation::GetRiskMetrics
+        | Operation::UploadRiskDataset
+        | Operation::ImportRiskDataset
+        | Operation::ActivateRiskDataset
+        | Operation::ReloadRiskDatasetVersion
+        | Operation::RollbackRiskDataset
+        | Operation::AcceptRiskProviderTerms
+        | Operation::DeleteRiskDatasetVersion
         | Operation::ApproveAuthzenAccessRequest
         | Operation::DenyAuthzenAccessRequest
         | Operation::RevokeAuthzenAccessRequest
@@ -812,6 +821,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action"
+        | "/admin-api/risk/:action"
         | "/admin-api/conditional-access/:action"
         | "/admin-api/attribute-sources/:action"
         | "/admin-api/devices/:action"

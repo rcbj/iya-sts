@@ -260,16 +260,12 @@ mail.expiryReminders
 mail.resetRequiresBackupCode
 mail.resetRequiresVerifiedAddress
 mail.secondFactorAlertWindowS
-mail.signInAlertLevel
 mail.signInAlertWindowS
-mail.signInAlerts
 
 [feature] directory agent | the scan of what is uploaded
 malwareScan.caFile
 
 [feature] directory agent | the register of devices and its attestations
-devices.androidStatusMaxBytes
-devices.androidStatusRefreshS
 devices.browserReissueGraceSeconds
 devices.browserTokenCertificateHeader
 devices.browserTokenLifetimeDays
@@ -337,44 +333,7 @@ profilePhoto.cacheFederated
 [feature] directory agent | attribute sources
 
 [feature] directory agent | risk scoring and its datasets
-risk.accountFailureThreshold
-risk.assessmentRetentionDays
-risk.calibrationHighPercent
-risk.calibrationMediumPercent
-risk.datasetShrinkLimitPercent
-risk.datasetsDirectory
-risk.datasetsDirectoryScanS
-risk.expandedMaxBytes
-risk.expansionMaxRatio
-risk.failureRetentionDays
 risk.geoMinimumCount
-risk.geoStaleAfterDays
-risk.highScorePercent
-risk.historyRetentionDays
-risk.importStallMinutes
-risk.ipListStaleAfterHours
-risk.listsMatchSpecialPurpose
-risk.maxSkippedLinesPercent
-risk.maxVersionsKept
-risk.mdsAcceptRsa2048
-risk.mdsMaxBytes
-risk.mdsRefreshS
-risk.mediumScorePercent
-risk.minimumHistory
-risk.networkFailureThreshold
-risk.networkSignupThreshold
-risk.populationUsersCacheS
-risk.recordFailures
-risk.rescoreEveryS
-risk.signalFactors
-risk.standingCacheSize
-risk.standingValidMinutes
-risk.supersededRetentionDays
-risk.uploadBytesInProgressPerPerson
-risk.uploadBytesInProgressPerRealm
-risk.uploadMaxBytes
-risk.uploadsInProgressPerPerson
-risk.uploadsInProgressPerRealm
 
 [feature] directory agent | reports
 report.artifactBytesPerPerson

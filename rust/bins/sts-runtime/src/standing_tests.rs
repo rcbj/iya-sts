@@ -15,7 +15,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -82,7 +81,7 @@ pub(crate) async fn started(store: Json) -> Arc<Stack> {
             .unwrap()
             .remove("kekFile");
     }
-    let settings = Settings::new(set, HashMap::new());
+    let settings = Settings::new(set, crate::test_environment::dials_nobody());
     let stack = Arc::new(Stack::build(Arc::new(settings)).unwrap());
     stack.start().await.unwrap();
     stack

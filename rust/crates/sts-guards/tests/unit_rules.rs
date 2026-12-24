@@ -310,6 +310,10 @@ const JOBS: &[(&str, &str)] = &[
         "each row past its life removed by itself: a read asks its life, and \
          the next run takes what this one left",
     ),
+    (
+        "bins/sts-runtime/src/risk/jobs.rs|spec",
+        "each job's writes are the risk store's own transactions",
+    ),
 ];
 
 /// `file|function`, once for each connection made outwards, and why it may

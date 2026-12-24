@@ -234,6 +234,35 @@ fn errors(code: ErrorCode, sentence: String) -> Verdict {
     coded(code, json!({ "ok": false, "errors": [sentence] }))
 }
 
+/// `Credentials.isAndroidRecheckable()`: a passkey trusted for an Android
+/// key attestation whose chain's serials were kept.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn is_android_recheckable(key: &Json) -> bool {
+    let of = &key["attestation"];
+    of["format"] == "android-key"
+        && of["trusted"] == json!(true)
+        && of["androidRevocation"]["chainSerials"]
+            .as_array()
+            .is_some_and(|serials| !serials.is_empty())
+        && js::truthy(&key["credentialId"])
+}
+
+/// `Credentials.androidMarkerOf()`: the ids of those keys, sorted, which
+/// the directory files the person under.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn android_marker_of(stored: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = stored
+        .iter()
+        // Most keys are no Android's, and a sign-in rewrites its key.
+        .filter(|key| key.contains("android-key"))
+        .filter_map(|key| serde_json::from_str::<Json>(key).ok())
+        .filter(is_android_recheckable)
+        .map(|key| js::string_or_empty(key.get("credentialId")))
+        .collect();
+    out.sort();
+    out
+}
+
 impl Credentials {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(d: CredentialsDeps) -> Credentials {
@@ -717,6 +746,47 @@ impl Credentials {
         directory
             .replace_webauthn(&trimmed(username), &values)
             .map(Some)
+    }
+
+    /// `untrustKeyAttestation(username, credentialId, revocation)`: Google's
+    /// list marks a certificate of the key's chain. The key signs in as
+    /// before, trusted for nothing more; whether it was written.
+    #[tracing::instrument(level = "debug", skip(self, revocation))]
+    pub fn untrust_key_attestation(
+        &self,
+        username: &str,
+        credential_id: &str,
+        revocation: &Json,
+    ) -> bool {
+        let outcome = self.rewrite_key(username, credential_id, |found| {
+            let attestation = &mut found["attestation"];
+            if attestation["trusted"] != json!(true) {
+                return false;
+            }
+            attestation["trusted"] = json!(false);
+            attestation["anchor"] = json!("");
+            if !attestation["androidRevocation"].is_object() {
+                attestation["androidRevocation"] = json!({});
+            }
+            for (name, said) in revocation.as_object().into_iter().flatten() {
+                attestation["androidRevocation"][name] = said.clone();
+            }
+            true
+        });
+        match outcome {
+            Ok(Some(result)) => js::truthy(&result),
+            Ok(None) => false,
+            Err(e) => {
+                tracing::error!(
+                    "{}credentials: the revoked attestation of a security \
+                     key of {} could not be recorded: {}",
+                    tag(codes::STS_AUTHN_0296),
+                    username,
+                    e
+                );
+                false
+            }
+        }
     }
 
     /// `noteKeyAttestationRefused(username, credentialId, code, why)`

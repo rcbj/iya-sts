@@ -7,8 +7,8 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Request;
@@ -36,7 +36,8 @@ async fn started(mut operator: Json) -> Arc<Stack> {
     if operator.get("conditionalAccess").is_none() {
         operator["conditionalAccess"] = json!({ "enabled": true });
     }
-    let settings = Settings::new(operator, HashMap::new());
+    let settings =
+        Settings::new(operator, crate::test_environment::dials_nobody());
     let stack = Arc::new(Stack::build(Arc::new(settings)).unwrap());
     stack.start().await.unwrap();
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
@@ -347,4 +348,264 @@ async fn most_at_two_nodes(mode: &str, url: &str) {
         two.stop().await;
     }
     std::fs::remove_file(kek).unwrap();
+}
+
+/// A session of ann's, from before anything is asked: its id.
+async fn signed_in(stack: &Arc<Stack>) -> String {
+    let sessions = stack.signin.sessions.clone();
+    let made = tokio::task::spawn_blocking(move || {
+        sessions.start_session(
+            &mut sts_authn::ports::Response::default(),
+            "ann",
+            &["pwd".to_string()],
+            "1",
+            "test",
+            &mut serde_json::Map::new(),
+            None,
+        )
+    });
+    let made = made.await.unwrap().unwrap();
+    let id = made["id"].as_str().unwrap().to_string();
+    assert!(is_live(stack, &id));
+    id
+}
+
+fn is_live(stack: &Stack, id: &str) -> bool {
+    stack.signin.sessions.session_is_live(id, Some("ann"))
+}
+
+/// Ann's standing is HIGH from here on.
+async fn endangered(stack: &Stack) {
+    let found = sts_risk::engine::ClonedKey {
+        subject: format!("urn:uuid:{ANN}"),
+        username: "ann".to_string(),
+        evidence: String::new(),
+        announced: true,
+    };
+    assert!(stack.risk.engine.authenticator_compromised(found).await);
+}
+
+/// What is done where the risk is high, whatever the application.
+fn risky(more: Json) -> Json {
+    let mut out = json!({
+        "id": "risky", "name": "risky", "effect": "deny",
+        "conditions": [{ "type": "risk.level", "op": "in",
+                         "values": ["high"] }],
+        "actions": [{ "type": "deny" }],
+    });
+    let more = more.as_object().unwrap().clone();
+    out.as_object_mut().unwrap().extend(more);
+    json!({ "policy": out })
+}
+
+/// A person's risk moves, and what a document says of it is done to the
+/// sessions they already have: only a refusal ends them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_moved_standing_ends_what_a_document_denies() {
+    let step_up = json!([{ "type": "step-up", "factor": "mfa" }]);
+    for atomic in [false, true] {
+        for (more, ends) in [
+            (json!({}), true),
+            (json!({ "mode": "report-only" }), false),
+            (json!({ "actions": step_up }), false),
+        ] {
+            moved(atomic, more, ends).await;
+        }
+    }
+}
+
+/// Once it is so.
+async fn until(what: &str, so: impl Fn() -> bool) {
+    let wait = async {
+        while !so() {
+            tokio::task::yield_now().await;
+        }
+    };
+    let done = tokio::time::timeout(Duration::from_secs(20), wait).await;
+    assert!(done.is_ok(), "{what}");
+}
+
+async fn moved(atomic: bool, more: Json, ends: bool) {
+    let what = format!("{atomic} {more}");
+    let stack = started(json!({
+        "persistence": { "mode": "memory", "atomicUnits": atomic },
+        "risk": { "assessSignIns": true },
+    }))
+    .await;
+    let id = signed_in(&stack).await;
+    // A sign-in is assessed by nobody who waits: were it still under way,
+    // the standing it leaves would be the later one.
+    let here = stack.registry.default_realm();
+    until("the sign-in is assessed", || {
+        realm::run_sync(here.clone(), || {
+            stack.risk.engine.standing_of("ann").is_some()
+        })
+    })
+    .await;
+    let (status, _, said) = act(&stack, "save", risky(more)).await;
+    assert_eq!(status, 200, "{said}");
+    assert!(is_live(&stack, &id), "{what}");
+    endangered(&stack).await;
+    // Nor is what follows a change waited for.
+    if ends {
+        until(&what, || !is_live(&stack, &id)).await;
+    } else {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(is_live(&stack, &id), "{what}");
+    }
+    stack.stop().await;
+}
+
+/// Where a person stands is in the store, and the store does not answer:
+/// that is an error where it is asked and "not known" to a document. No
+/// session is ended on it, and nothing is issued as if there were no risk.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_standing_that_cannot_be_read_is_not_no_risk() {
+    for (engine, mode) in
+        [(Engine::Postgres, "postgres"), (Engine::Mariadb, "mariadb")]
+    {
+        for atomic in [false, true] {
+            if let Some(own) = Database::new(engine).await {
+                unread_standing(mode, atomic, &own).await;
+            }
+        }
+    }
+}
+
+async fn unread_standing(mode: &str, atomic: bool, own: &Database) {
+    let what = format!("{mode} {atomic}");
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let kek = std::env::temp_dir().join(format!("sts-ca-kek-{run}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    let stack = started(json!({
+        "persistence": { "mode": mode, "databaseUrl": own.url,
+            "atomicUnits": atomic,
+            "databaseTlsRejectUnauthorized": false },
+        "risk": { "assessSignIns": true },
+        "keys": { "source": "persisted", "kekProvider": "file",
+                  "kekFile": kek.to_str().unwrap() },
+    }))
+    .await;
+    let here = stack.registry.default_realm();
+    let standing =
+        || realm::run_sync(here.clone(), || stack.risk.standing_now("ann"));
+    assert_eq!(standing(), Ok(None), "{what}: nobody assessed ann");
+    own.lose("sts_risk_subjects").await;
+    // Its assessment, which nobody waits for, has nothing to hold either.
+    let id = signed_in(&stack).await;
+    assert!(standing().is_err(), "{what}: {:?}", standing());
+    assert_eq!(token(&stack, "ledger").await.0, 200, "{what}: no document");
+    let (status, _, said) = act(&stack, "save", risky(json!({}))).await;
+    assert_eq!(status, 200, "{said}");
+    let service = &stack.conditional.service;
+    let ended = tokio::task::block_in_place(|| {
+        realm::run_sync(here.clone(), || {
+            service.reevaluate("default", "ann", "a test")
+        })
+    });
+    assert!(ended.is_err(), "{what}: whoever asked is to ask again");
+    assert!(is_live(&stack, &id), "{what}");
+    let (status, _, said) = token(&stack, "ledger").await;
+    assert_eq!(status, 400, "{what}: {said}");
+    assert_eq!(said["error"], "access_denied", "{what}: {said}");
+    stack.stop().await;
+    std::fs::remove_file(&kek).unwrap();
+}
+
+/// The realm's own risk-response policy, with this document, in the store.
+async fn respond_by(stack: &Stack, document: &str) {
+    let base = stack.registry.base_dn_of(&stack.registry.default_realm());
+    let mut own = StoredEntry {
+        dn: format!("cn=risk-response,ou=policies,{base}"),
+        ..Default::default()
+    };
+    for (name, value) in [
+        ("objectclass", "xacmlPolicy"),
+        ("cn", "risk-response"),
+        ("entryuuid", "6a0c1c3e-5b1f-4c55-9a86-0d4b1f3a7c02"),
+        ("xacmlpolicydocument", document),
+        ("xacmlenabled", "TRUE"),
+    ] {
+        own.attributes.insert(name.into(), vec![value.into()]);
+    }
+    let dn = own.dn.clone();
+    stack.directory.put("default", own);
+    stack.persistence.directory_changed(Some(&dn));
+    stack.persistence.flush().await.unwrap();
+}
+
+/// The policy a rising risk is answered with does not load as ann's rises:
+/// her sessions are not ended, and that is owed. The service is started
+/// again, the policy loads, and of two nodes that find it one ends them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sessions_a_risk_should_have_ended_are_ended_after_a_restart() {
+    for (engine, mode) in
+        [(Engine::Postgres, "postgres"), (Engine::Mariadb, "mariadb")]
+    {
+        if let Some(own) = Database::new(engine).await {
+            owed_over_a_restart(mode, &own.url).await;
+        }
+    }
+}
+
+async fn owed_over_a_restart(mode: &str, url: &str) {
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let kek = std::env::temp_dir().join(format!("sts-ca-kek-{run}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    let node = |name: &str| {
+        started(json!({
+            "persistence": { "mode": mode, "databaseUrl": url,
+                "databaseTlsRejectUnauthorized": false },
+            "cluster": { "mode": "active-active", "nodeName": name },
+            "risk": { "assessSignIns": true, "enforceInDevelopment": true },
+            "keys": { "source": "persisted", "kekProvider": "file",
+                      "kekFile": kek.to_str().unwrap() },
+        }))
+    };
+    let first = node("first").await;
+    let id = signed_in(&first).await;
+    let here = first.registry.default_realm();
+    until("the sign-in is assessed", || {
+        realm::run_sync(here.clone(), || {
+            first.risk.engine.standing_of("ann").is_some()
+        })
+    })
+    .await;
+    respond_by(&first, "<this is no policy").await;
+    endangered(&first).await;
+    let run = first.risk.engine.answer_all_owed().await.unwrap();
+    assert_eq!((run.answered, run.owed), (0, 1), "{mode}");
+    assert!(is_live(&first, &id), "{mode}: nothing was decided");
+    first.persistence.sync_now().await;
+    first.stop().await;
+
+    let (one, two) = (node("one").await, node("two").await);
+    for at in [&one, &two] {
+        at.persistence.sync_now().await;
+        assert!(is_live(at, &id), "{mode}: the session is still there");
+    }
+    let policy = sts_pdp::builtin::BuiltIn::RiskResponse;
+    respond_by(&one, &policy.document("risk-response")).await;
+    one.persistence.sync_now().await;
+    two.persistence.sync_now().await;
+    let (a, b) = tokio::join!(
+        one.risk.engine.answer_all_owed(),
+        two.risk.engine.answer_all_owed()
+    );
+    assert_eq!((a.unwrap().owed, b.unwrap().owed), (0, 0), "{mode}");
+    let mut ended = std::collections::BTreeSet::new();
+    for at in [&one, &two] {
+        at.persistence.sync_now().await;
+        assert!(!is_live(at, &id), "{mode}: the session is ended");
+        let rows = realm::run_sync(here.clone(), || at.audit.list());
+        let done = rows.into_iter().filter(|row| {
+            row.action == "risk.response"
+                && row.summary.contains("risk-end-sessions")
+        });
+        ended.extend(done.map(|row| format!("{} {}", row.origin, row.seq)));
+    }
+    assert_eq!(ended.len(), 1, "{mode}: {ended:?}");
+    one.stop().await;
+    two.stop().await;
+    std::fs::remove_file(&kek).unwrap();
 }

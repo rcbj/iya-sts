@@ -42,7 +42,7 @@ pub(super) fn is_after_partner(step: &Json) -> bool {
 
 impl SignIn {
     /// Where the browser goes to answer the step-up; `None` where this
-    /// person holds nothing that answers it, or may not sign in.
+    /// person holds nothing that answers it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn second_factor_after_partner(
         &self,
@@ -54,15 +54,9 @@ impl SignIn {
         // It waits for this step and for nothing else.
         self.stores.pending.delete(asked.pending);
         let application = text(record.get("application"));
-        let gate = self.facts.gate_session(&application, username, true);
-        if gate.get("allowed") != Some(&json!(true)) {
-            tracing::info!(
-                "authn: the issuance policy refused \"{username}\" a step-up \
-                 after a partner. {}",
-                text(gate.get("why"))
-            );
-            return None;
-        }
+        // No policy is asked here. The partner's session was just asked about
+        // with every fact of the sign-in, and its answer is this step; the
+        // session the factor starts, and the partner's after it, ask again.
         let enrolled = self.mechanisms_for(username);
         let keys = number(enrolled.get("mfaKeys")) > 0.0;
         let codes = truthy(enrolled.get("oneTimeCode"));

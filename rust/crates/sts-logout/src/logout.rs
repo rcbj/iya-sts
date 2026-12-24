@@ -2133,6 +2133,24 @@ impl Logout {
         Ok(all.into_iter().next().map(|(_, v)| v).unwrap_or_default())
     }
 
+    /// The ids of [`Logout::held_ids`] that began before a moment, in
+    /// milliseconds. One that does not say when it began is among them.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn held_ids_before(
+        &self,
+        key: &str,
+        at: f64,
+    ) -> Result<Vec<String>, String> {
+        let index = self.with_index(&[key.to_string()], None, true)?;
+        let mut ctx = self.context_for(key, "", "", "", Some(&index))?;
+        let rows = self.all_rows(&mut ctx).into_iter();
+        Ok(rows
+            .filter(|r| truthy(r.get("terminable")))
+            .filter(|r| number_or_zero(r.get("startedAt")) < at)
+            .map(|r| string_of(r.get("id")))
+            .collect())
+    }
+
     /// `heldIdsFor(keys)`, each big store read once for the set (#351).
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn held_ids_for(

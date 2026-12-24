@@ -5,8 +5,6 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::HashMap;
-
 use axum::body::Body;
 use sts_core::settings::Settings;
 use tower::ServiceExt;
@@ -17,7 +15,10 @@ use crate::stack::Stack;
 
 async fn started() -> Stack {
     let operator = json!({ "persistence": { "mode": "memory" } });
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
     stack
@@ -163,7 +164,10 @@ async fn an_activation_link_sets_an_account_up_once() {
     let operator = json!({ "persistence": { "mode": "memory" },
                            "adminApi": { "authRequired": false },
                            "security": { "rateLimitPerIdentity": 100 } });
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
     let router = stack.router();

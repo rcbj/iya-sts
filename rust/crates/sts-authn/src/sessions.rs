@@ -42,7 +42,6 @@
 //! relying-party sessions are not this crate's yet — see the crate's
 //! documentation.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use serde_json::{json, Value};
@@ -63,6 +62,7 @@ use crate::record::{self, Context, ANONYMOUS_USERNAME, DEFAULT_VIA};
 use crate::record::{MAX_SESSION_EVENTS, SESSION_COOKIE};
 
 pub mod accounts;
+mod risk;
 
 /// The sessions one step of the sweep ends: few enough that a refused step
 /// puts little back, enough that a hundred thousand are a thousand commits.
@@ -93,13 +93,6 @@ pub struct SessionsDeps {
     pub risk: Option<Arc<dyn RiskAssessment>>,
     pub claims: Option<Arc<dyn EndClaims>>,
     pub clock: Arc<dyn Clock>,
-}
-
-/// One door's ask of a request: the device it recognised, asked once per
-/// request and credential (`registeredDeviceFor()`'s memo).
-#[derive(Default)]
-struct Attempt {
-    devices: HashMap<String, Value>,
 }
 
 /// The session core.
@@ -541,7 +534,6 @@ impl Sessions {
     /// (`STS-DEVICE-0029`).
     fn device_for(
         &self,
-        attempt: &mut Attempt,
         detail: &Object,
         username: Option<&str>,
         request: Option<&Request>,
@@ -553,9 +545,6 @@ impl Sessions {
             String::new()
         };
         let memo = format!("{}\u{0}{}", credential_id, username.unwrap_or(""));
-        if let Some(fact) = attempt.devices.get(&memo) {
-            return fact.clone();
-        }
         let mut ask = Object::new();
         ask.insert("webauthnCredentialId".into(), json!(credential_id));
         if let Some(u) = username {
@@ -570,9 +559,9 @@ impl Sessions {
         let Some(r) = request else {
             return Value::Null;
         };
-        let fact = match self.deps.devices.recognize(&Value::Object(ask), r) {
-            Ok(f) => f,
-            Err(e) => {
+        r.recognised.once(memo, || {
+            let found = self.deps.devices.recognize(&Value::Object(ask), r);
+            found.unwrap_or_else(|e| {
                 tracing::error!(
                     "{}authn: recognising the device behind a sign-in \
                      threw: {}",
@@ -580,17 +569,14 @@ impl Sessions {
                     e
                 );
                 Value::Null
-            }
-        };
-        attempt.devices.insert(memo, fact.clone());
-        fact
+            })
+        })
     }
 
     /// `authenticationEvent(amr, acr, via, extra, username)`.
     #[allow(clippy::too_many_arguments)]
     fn event(
         &self,
-        attempt: &mut Attempt,
         amr: &[String],
         acr: &str,
         via: &str,
@@ -622,7 +608,7 @@ impl Sessions {
         e.insert("context".into(), self.context_of(detail, request));
         e.insert(
             "registeredDevice".into(),
-            self.device_for(attempt, detail, Some(username), request),
+            self.device_for(detail, Some(username), request),
         );
         Value::Object(e)
     }
@@ -891,7 +877,6 @@ impl Sessions {
     #[allow(clippy::too_many_arguments)]
     fn refused_on_device(
         &self,
-        attempt: &mut Attempt,
         detail: &mut Object,
         username: &str,
         via: &str,
@@ -899,7 +884,7 @@ impl Sessions {
         request: Option<&Request>,
     ) -> bool {
         let requirement = self.deps.gate.device_requirement();
-        let fact = self.device_for(attempt, detail, Some(username), request);
+        let fact = self.device_for(detail, Some(username), request);
         let wants = |w: &str| requirement.iter().any(|r| r == w);
         let matters = wants("compliant")
             || (js::truthy(Some(&fact))
@@ -980,7 +965,6 @@ impl Sessions {
         detail: &mut Object,
         request: Option<&Request>,
     ) -> Option<Value> {
-        let mut attempt = Attempt::default();
         let authenticated =
             detail.get("authenticated") != Some(&Value::Bool(false));
         let keyed = js::truthy(detail.get("key"));
@@ -1398,6 +1382,9 @@ impl Sessions {
                 "context": context,
             })
         };
+        let mut assessed = self.assessed(detail, username, (amr, acr), request);
+        // The risk this authentication was decided on; null for none.
+        let decided_on = assessed.risk.clone();
         let subject = json!({"kind": "user", "name": username,
                              "authenticated": authenticated});
         let gated = detail.get("gated") == Some(&json!(true));
@@ -1469,15 +1456,14 @@ impl Sessions {
             if keyed {
                 ask.insert("deviceDeferred".into(), json!(true));
             } else {
-                let device = self.device_for(
-                    &mut attempt,
-                    detail,
-                    Some(username),
-                    request,
-                );
+                let device = self.device_for(detail, Some(username), request);
                 ask.insert("device".into(), device);
             }
+            if let Some(facts) = &assessed.facts {
+                ask.insert("risk".into(), facts.clone());
+            }
             let answer = self.deps.gate.check(&Value::Object(ask));
+            assessed.decided(&answer);
             let allowed = answer.get("allowed") == Some(&json!(true));
             let risk = &answer["risk"];
             if !allowed
@@ -1509,15 +1495,15 @@ impl Sessions {
                     "channel": "http", "target": "",
                     "summary": format!("a session for {} was refused on risk \
                         at the {} door", username, door),
-                    "detail": js::assign(&facts, &obj(&json!({
-                        "action": risk.get("action").cloned()
-                            .unwrap_or(Value::Null),
-                        "factor": risk.get("factor").cloned()
-                            .unwrap_or(Value::Null),
-                        "level": "", "assessment": "",
-                        "policy": js::or_empty(answer.get("policy")),
-                    }))),
+                    "detail": js::assign(&facts,
+                        &Self::risk_refusal_detail(&answer, &assessed)),
                 }));
+                self.settle_risk(
+                    &assessed.assessment,
+                    &json!({ "decision": assessed.decision,
+                             "errorCode": code.as_str(),
+                             "policy": answer.get("policy") }),
+                );
                 detail.insert("refusedWith".into(), json!(code.as_str()));
                 detail.insert("riskStepUp".into(), json!(factor));
                 return None;
@@ -1581,14 +1567,7 @@ impl Sessions {
                 return None;
             }
         } else if !keyed
-            && self.refused_on_device(
-                &mut attempt,
-                detail,
-                username,
-                via,
-                &method,
-                request,
-            )
+            && self.refused_on_device(detail, username, via, &method, request)
         {
             return None;
         }
@@ -1736,7 +1715,7 @@ impl Sessions {
         if reauthenticating {
             let (_, session) = current?;
             let again = self.reauthenticate_session(
-                &mut attempt,
+                &decided_on,
                 response,
                 session,
                 username,
@@ -1745,6 +1724,11 @@ impl Sessions {
                 via,
                 detail,
                 request,
+            );
+            self.settle_risk(
+                &assessed.assessment,
+                &json!({ "decision": assessed.decision,
+                         "sessionId": again["id"], "username": username }),
             );
             self.deps
                 .credentials
@@ -1765,8 +1749,7 @@ impl Sessions {
             Some(a) => js::or_empty(a.get("id")),
             None => self.deps.clock.random_id(24),
         };
-        let first =
-            self.event(&mut attempt, amr, acr, via, detail, username, request);
+        let first = self.event(amr, acr, via, detail, username, request);
         let mut stats = obj(&json!({
             "presented": username, "protocol": protocol,
             "method": if authenticated {
@@ -1877,7 +1860,7 @@ impl Sessions {
         );
         session.insert("lastSeenAt".into(), js::num(now));
         session.insert("calls".into(), json!(1));
-        session.insert("risk".into(), Value::Null);
+        session.insert("risk".into(), decided_on.clone());
         // The dynamic roles this sign-in chose (#1072), kept here only.
         let chosen = detail.get("selectedRoles").and_then(Value::as_array);
         session.insert(
@@ -2008,14 +1991,12 @@ impl Sessions {
             obj(&json!({"via": protocol, "req": null})),
             request,
         );
-        if let Some(risk) = &self.deps.risk {
-            risk.assess(
-                &session,
-                &first,
-                &json!(via),
-                &Value::Object(detail.clone()),
-            );
-        }
+        self.settle_risk(
+            &assessed.assessment,
+            &json!({ "decision": assessed.decision, "sessionId": session_id,
+                     "username": username }),
+        );
+        self.assess_after(&session, &first, via, detail, request);
         if !keyed {
             response.locals.insert(
                 "stsStartedSession".into(),
@@ -2150,7 +2131,7 @@ impl Sessions {
     #[allow(clippy::too_many_arguments)]
     fn reauthenticate_session(
         &self,
-        attempt: &mut Attempt,
+        decided_on: &Value,
         response: &mut Response,
         session: Value,
         username: &str,
@@ -2169,8 +2150,7 @@ impl Sessions {
                 .filter(|v| js::truthy(Some(v))).unwrap_or(json!(0)),
             "via": js::or_empty(s.get("via")),
         });
-        let event =
-            self.event(attempt, amr, acr, via, detail, username, request);
+        let event = self.event(amr, acr, via, detail, username, request);
         let mut events = match s.get("events") {
             Some(Value::Array(e)) if !e.is_empty() => e.clone(),
             _ => vec![record::unrecorded_event(&s)],
@@ -2191,6 +2171,11 @@ impl Sessions {
         s.insert("via".into(), event["via"].clone());
         s.insert("lastSeenAt".into(), js::num(self.now()));
         self.replace_role_choice(&mut s, detail);
+        // An authentication that was not assessed leaves what is known.
+        if !decided_on.is_null() {
+            s.insert("risk".into(), decided_on.clone());
+            s.shift_remove("riskDriftKey");
+        }
         self.mark_presentation_held(&mut s, true);
         self.bind_partner_session(&mut s, detail);
         let value = self.mint(&mut s);
@@ -2256,14 +2241,7 @@ impl Sessions {
             obj(&json!({"via": protocol, "previous": previous, "req": null})),
             request,
         );
-        if let Some(risk) = &self.deps.risk {
-            risk.assess(
-                &s,
-                &event,
-                &json!(protocol),
-                &Value::Object(detail.clone()),
-            );
-        }
+        self.assess_after(&s, &event, &protocol, detail, request);
         s
     }
 
@@ -2647,7 +2625,11 @@ impl Sessions {
             return None;
         }
         self.note_session_activity(&session);
-        Some(self.note_session_used(id, session))
+        let session = self.note_session_used(id, session);
+        if !to_end {
+            self.notice_risk_drift(id, &session, request);
+        }
+        Some(session)
     }
 
     /// `noteSessionActivity()`: a session honoured is its person using it.
