@@ -321,8 +321,10 @@ async function peers(t, w) {
   delete work.subjectToken;
   const bad = await w.at('/_peers', { peers: [{ name: 'x', task: {} }] });
   t.equal(bad.status, HttpStatus.BAD_REQUEST, '6a. a peer is somebody\'s');
+  w.realm.secrets['helper-api'] = 'word';
   await w.at('/_peers', { peers: [{ name: 'helper', agent: 'helper',
-                                    audience: PEER, task: work }] });
+    audience: PEER, task: work,
+    api: { client: 'helper-api', secret: 'word' } }] });
   const card = lab + '/a2a/helper/.well-known/agent-card.json';
   const asked = await w.at('/agents/worker/task', task(w, { tools: [],
     message: 'ask the helper', peers: [{ name: 'helper', card: card,
@@ -330,6 +332,9 @@ async function peers(t, w) {
   t.check(asked.json.status === 'done' &&
     /^It said: Found: .*a red one/.test(asked.json.answer),
   '6b. a task is handed on, done and answered', asked.text);
+  t.check(w.realm.introspected.indexOf('helper-api') >= 0,
+    '6b. and it is the peer\'s own API that asks about the token for it',
+    w.realm.introspected.join());
   const done = (await w.at('/_arrived', {})).json.tasks[0];
   const send = async function (path, token, more, message) {
     return w.at(path, Object.assign({ jsonrpc: '2.0', id: 1,

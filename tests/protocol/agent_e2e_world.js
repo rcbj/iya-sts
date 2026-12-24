@@ -441,6 +441,15 @@ async function make(root, spec, gateway, state) {
   const receivers = [w.gatewayApi];
   for (const one of spec.backends || []) {
     const audience = placeOf(one.name);
+    // The services that have something done there act for the person too.
+    const bridges = callers.concat((spec.services || []).filter(
+      function (service) {
+        return service.tools.some(function (tool) {
+          return tool.backend === one.name;
+        });
+      }).map(function (service) {
+      return clientOf(service.name);
+    }));
     const kept = w.backends[one.name] = { name: one.name, kind: one.kind,
       audience: audience, party: 'backend:' + one.name };
     if (one.kind === 'kerberos') {
@@ -453,11 +462,16 @@ async function make(root, spec, gateway, state) {
         await kit.admin(base, '/applications/add', { application:
           kept.principal, attribute: named, value: audience });
       }
+      for (const bridge of bridges) {
+        await kit.admin(base, '/applications/add', { application:
+          kept.principal, attribute: 'appAllowedToActOnBehalfOf',
+        value: bridge });
+      }
       receivers.push(kept.principal);
     } else {
       await application(clientOf(one.name), null, { oauthAudience: [audience],
         wstrustAppliesTo: [audience], samlEntityId: [audience],
-        appAllowedToActOnBehalfOf: callers });
+        appAllowedToActOnBehalfOf: bridges });
       receivers.push(clientOf(one.name));
     }
   }
@@ -510,9 +524,12 @@ async function make(root, spec, gateway, state) {
   for (const name of Object.keys(w.services)) {
     const service = w.services[name];
     // A bridge asks by a key where it can. WS-Trust's UsernameToken has a
-    // secret.
+    // secret, and WS-Trust knows the token inside `ActAs` as this API's by
+    // `wstrustAppliesTo` only, where the token endpoint finds it by its
+    // audience too (#3273).
     await api(service.client, set.keys[service.client], service.audience,
       isAgent(name) ? Object.assign({
+        wstrustAppliesTo: [service.audience],
         oauthClientSecret: secrets[service.client] }, ACTS) : {});
     if (isAgent(name)) {
       w.agents[name] = { name: name, client: service.client, urn: '' };
@@ -1106,6 +1123,8 @@ async function make(root, spec, gateway, state) {
     for (const one of spec.peers || []) {
       peers.push({ name: one.name, agent: one.agent,
         audience: w.peers[one.name].audience, skills: one.skills || [],
+        api: { client: clientOf(one.name + '-api'),
+               secret: secrets[clientOf(one.name + '-api')] },
         description: one.description || one.name,
         task: await taskOf(one.agent, { services: one.services,
           peers: one.peers, scopes: one.scopes },

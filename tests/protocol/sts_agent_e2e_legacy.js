@@ -226,6 +226,8 @@ function message(operation, security) {
 async function refusals(s) {
   log.debug('Entering refusals().');
   // A good token of the realm's, and nobody's secret.
+  await kit.admin(s.base, '/applications/add', { application: s.gatewayApi,
+    attribute: 'oauthGrantType', value: 'client_credentials' });
   const got = await s.token(s.gatewayApi, { scope: '',
     grant_type: 'client_credentials' });
   const token = got.json.access_token;

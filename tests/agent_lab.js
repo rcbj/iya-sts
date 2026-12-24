@@ -98,6 +98,7 @@ async function realm() {
   const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
                             { kid: 'k1', alg: 'ES256', use: 'sig' });
   const it = { questions: [], forms: [], ids: [], registered: {},
+               secrets: {},
                introspected: [], live: true };
   it.sign = function (claims, key, typ) {
     log.debug('Entering sign().');
@@ -142,6 +143,10 @@ async function realm() {
   // Whether an assertion is the client's own, for this realm.
   it.client = function (form) {
     log.debug('Entering client().');
+    if (form.get('client_secret')) {
+      log.debug('Leaving client(). By its secret.');
+      return it.secrets[form.get('client_id')] === form.get('client_secret');
+    }
     const parts = String(form.get('client_assertion')).split('.');
     const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
     const key = it.registered[form.get('client_id')];

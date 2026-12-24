@@ -83,7 +83,7 @@ async function relation(s) {
   const client = 'e2e-newcomer-' + w.stamp;
   const secret = 'Secret-' + kit.stamp() + kit.stamp();
   await kit.admin(w.base, '/applications/create', { identifier: client,
-    kind: 'oauth2-client', name: client, protocols: ['oauth2'],
+    kind: 'oauth2-client', name: client, protocols: ['oauth2', 'oidc'],
     fields: { oauthClientId: [client], oauthConfidential: 'TRUE',
       oauthGrantType: [EXCHANGE], oauthAllowedScope: ['openid'],
       oauthTokenEndpointAuthMethod: 'client_secret_post',
@@ -118,20 +118,23 @@ async function permission(s) {
     return kit.admin(w.base, '/applications/' + how, { application: w.web,
       attribute: 'oauthDelegatedPermission', value: wanted });
   };
-  // Nobody is signed in here, so what is let through is asked who it is.
+  // Asked as somebody signed in: the realm judges what a client may ask for
+  // once it knows whom it would answer about.
   const asks = async function () {
-    const r = await fetch(w.metadata.authorization_endpoint + '?' +
-      new URLSearchParams({ response_type: 'code', client_id: w.web,
+    const at = await s.people.alice.visit(w.metadata.authorization_endpoint +
+      '?' + new URLSearchParams({ response_type: 'code', client_id: w.web,
         redirect_uri: w.landing, scope: wanted, resource: w.audience,
         state: crypto.randomBytes(12).toString('hex'),
         code_challenge: crypto.randomBytes(32).toString('base64url'),
-        code_challenge_method: 'S256' }), { redirect: 'manual' });
-    return { status: r.status, text: await r.text(),
-             location: r.headers.get('location') };
+        code_challenge_method: 'S256' }), w.landing);
+    return { status: HttpStatus.OK, text: '', location: String(at) };
   };
   const begins = function (got) {
-    return !/invalid_scope/.test(got.location + ' ' + got.text) &&
-      got.status < HttpStatus.BAD_REQUEST;
+    const said = new URL(got.location).searchParams;
+    if (!said.has('code')) {
+      assert.strictEqual(said.get('error'), 'invalid_scope', got.location);
+    }
+    return said.has('code');
   };
   await change('remove');
   await differs(s, 'a permission that the client was not given', UNGRANTED,

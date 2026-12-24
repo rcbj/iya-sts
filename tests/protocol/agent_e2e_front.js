@@ -90,7 +90,9 @@ async function start(name) {
     });
     await new Promise(function (resolve, reject) {
       listener.once('error', reject);
-      listener.listen(0, '0.0.0.0', resolve);
+      // Of both families: `localhost` is ::1 first where there is one, and
+      // the service dials the one address that it checked.
+      listener.listen(0, resolve);
     });
     log.debug('Leaving listen().');
     return listener;

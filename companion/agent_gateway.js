@@ -107,9 +107,10 @@ class AgentGateway {
    *
    * @param {string} authorization - the header
    * @param {string} audience - whose token it has to be
-   * @param {boolean} [asks] - whether the realm is asked about the token now.
-   *   A caller that needs a decision of the realm next is not asked about
-   *   twice
+   * @param {boolean|string} [asks] - whether the realm is asked about the
+   *   token now, and as which client where that is not the gateway's own
+   *   API. A caller that needs a decision of the realm next is not asked
+   *   about twice
    * @param {object} [shown] - what it shows of its token's key, as `shown()`
    * @param {boolean} [anybody] - whether a person's token will do as well
    * @returns {Promise<object>} as `agentBearer()`
@@ -133,7 +134,7 @@ class AgentGateway {
     let why = read.why || (this.lab.signals.stopped(read) ? "stopped" : "");
     if (!why && asks) {
       const now = await this.lab.service.introspect(
-        this.lab.config.gateway.asksAs, read.token);
+        asks === true ? this.lab.config.gateway.asksAs : asks, read.token);
       why = now && now.active === true ? "" : now ? "not-active"
         : "not-established";
     }
@@ -500,7 +501,7 @@ class AgentGateway {
       return { status: card.status, headers: {}, body: card.json };
     }
     const read = await this.enter(request.headers.authorization,
-                                  peer.audience, true);
+                                  peer.audience, peer.asksAs || true);
     this.lab.note(Object.assign({ kind: "hand-off", ok: !read.why,
       why: read.why || "", peer: name,
       bearer: request.headers.authorization }, read.caller));
