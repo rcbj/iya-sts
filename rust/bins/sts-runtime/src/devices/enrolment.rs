@@ -685,6 +685,7 @@ impl Register {
                 "algorithm": if done.is_ok() { name.as_str() } else { "" },
                 "posted": credential, "application": "",
                 "issuedAt": row.map_or(json!(0), |r| r["issuedAt"].clone()),
+                "userAgent": sts_http::call_log::user_agent(),
             }),
             self.now_ms() as f64,
         );

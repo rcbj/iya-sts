@@ -660,7 +660,12 @@ impl KeyPorts for KeyStore {
     }
 
     fn ceremony(&self, row: &Json) {
-        self.ceremonies.record(row, sts_core::time::now_ms_f64());
+        // Made far from the request, which the row names the client of.
+        let mut row = row.clone();
+        if row.get("userAgent").is_none() {
+            row["userAgent"] = json!(sts_http::call_log::user_agent());
+        }
+        self.ceremonies.record(&row, sts_core::time::now_ms_f64());
     }
 
     fn possibly_replaced(&self, facts: &Json) {
