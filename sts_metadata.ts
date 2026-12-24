@@ -7972,18 +7972,18 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'Revoke a standing approval', specs: ['openapi'],
     effect: 'ends one standing approval for good',
     what: 'NON-SPEC (#3028). The agent\'s next request asks the person. ' +
-          'Mirrors POST /admin/agent-standing/revoke.' },
+          'Mirrors POST /admin/agent-standing.' },
   { path: '/admin-api/agent-standing/restore', group: 'Management API',
     name: 'Restore a standing approval', specs: ['openapi'],
     effect: 'puts back one that ended on an error or on risk',
     what: 'NON-SPEC (#3028). After a review. A revoked one stays revoked. ' +
-          'Mirrors POST /admin/agent-standing/restore.' },
+          'Mirrors POST /admin/agent-standing.' },
   { path: '/admin-api/agent-standing/schedule', group: 'Management API',
     name: 'Shorten a standing approval', specs: ['openapi'],
     effect: 'gives one fewer days or fewer runs',
     what: 'NON-SPEC (#3028). Only where the agent-approval policy lets an ' +
           'administrator choose, and never longer than the person ' +
-          'approved. Mirrors POST /admin/agent-standing/schedule.' },
+          'approved. Mirrors POST /admin/agent-standing.' },
   { path: '/admin-api/agent-risk', group: 'Management API',
     name: 'Agent risk', specs: ['openapi'],
     what: 'NON-SPEC (#3028). The risk level of one agent, whether it is ' +
@@ -7995,18 +7995,18 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'records a score, which replaces the earlier assessments',
     what: 'NON-SPEC (#3028). A score, never a level. The agent ' +
           'authorization policy says what the level changes. Mirrors POST ' +
-          '/admin/agent-risk/assess.' },
+          '/admin/agent-risk.' },
   { path: '/admin-api/agent-risk/compromise', group: 'Management API',
     name: 'Mark an agent as compromised', specs: ['openapi'],
     effect: 'refuses the agent everywhere until the mark is taken off',
     what: 'NON-SPEC (#3028). It suspends the agent, and resuming the ' +
           'agent does not take the mark off. ' +
-          'Mirrors POST /admin/agent-risk/compromise.' },
+          'Mirrors POST /admin/agent-risk.' },
   { path: '/admin-api/agent-risk/clearCompromise', group: 'Management API',
     name: 'Take off a compromise mark', specs: ['openapi'],
     effect: 'lets the policies permit the agent again',
     what: 'NON-SPEC (#3028). A Security Administrator\'s act. Mirrors ' +
-          'POST /admin/agent-risk/clearCompromise.' },
+          'POST /admin/agent-risk.' },
   { path: '/admin-api/agent-hosts', group: 'Management API',
     name: 'Agent hosts', specs: ['openapi'],
     what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +

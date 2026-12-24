@@ -11,7 +11,8 @@
 // One child of this container on ports nobody else has, in development mode,
 // in memory, over plain HTTP on the loopback, with an environment built from
 // a short list: the runner's own names the stack's store and its cluster.
-// `/admin-api` asks no token of it, because no run's token names it.
+// Its `/admin-api` is asked with a token this kit gets from it, in place of
+// the run's, and gets again whenever the clock moves.
 //
 // The child is preloaded with `tools/moved_clock.js`, and so is the job that
 // requires this file, so a proof or an assertion the job signs is in time.
@@ -44,7 +45,21 @@ const PORTS = ['STS_PORT', 'KRB5_KDC_PORT', 'KRB5_SERVICE_PORT', 'LDAP_PORT',
   'LDAPS_PORT', 'STS_SPIFFE_WORKLOAD_PORT', 'STS_SPIFFE_SERVER_PORT',
   'PKI_HTTP_PORT', 'STS_DEBUGGER_PORT'];
 
+const SECRET = crypto.randomBytes(24).toString('hex');
+
 let ahead = 0;
+let address = '';
+
+// The preload adds the token to every call to /admin-api, but only where it
+// was given one when it was loaded.
+async function authorize() {
+  log.debug('Entering authorize().');
+  process.env.STS_ADMIN_API_TOKEN = process.env.STS_ADMIN_API_TOKEN || 'none';
+  require('../tools/attach-admin-token.js');
+  globalThis.stsAdminApiToken.set(
+    await require('../tools/admin-api-token.js').mint(address, SECRET));
+  log.debug('Leaving authorize().');
+}
 
 function wait(ms) {
   log.debug('Entering wait().');
@@ -87,7 +102,7 @@ async function start(more) {
   const env = { STS_HTTPS: 'false', STS_LOG_LEVEL: 'warn',
     STS_SPIFFE_WORKLOAD_SOCKET_ENABLED: 'false',
     STS_SPIFFE_SERVER_SOCKET_ENABLED: 'false',
-    ADMIN_API_AUTH_REQUIRED: 'false', MOVED_CLOCK_FILE: CLOCK,
+    ADMIN_API_CLIENT_SECRET: SECRET, MOVED_CLOCK_FILE: CLOCK,
     NODE_OPTIONS: '--require ' + path.join(SERVICE, 'tests', 'tools',
                                            'moved_clock.js'),
     CONFIG_FILE: path.join(SERVICE, 'env', 'local.js') };
@@ -124,7 +139,10 @@ async function start(more) {
   while (process.uptime() < until && child.exitCode === null) {
     try {
       const r = await fetch(base + '/admin-api/status');
-      if (r.status === HttpStatus.OK) {
+      if (r.status === HttpStatus.OK ||
+          r.status === HttpStatus.UNAUTHORIZED) {
+        address = base;
+        await authorize();
         log.debug('Leaving start(). ' + base);
         return { base: base, stop: stop };
       }
@@ -150,6 +168,7 @@ async function forward(ms) {
   fs.writeFileSync(CLOCK, String(ahead));
   // Each reads it every tenth of a second.
   await wait(500);
+  await authorize();
   log.debug('Leaving forward().');
 }
 

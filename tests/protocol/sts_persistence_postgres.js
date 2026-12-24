@@ -1628,22 +1628,15 @@ async function startMockExpectingFailure(root, databaseUrl, extraEnv) {
 // `call(path)` reads, and `call(path, body)` is an act.
 async function api(instance, secret) {
   log.debug("Entering api().");
-  const minted = await common.httpJson(instance.base + "/oauth2/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "client_credentials",
-      client_id: "sts-api-client", client_secret: secret,
-      scope: "admin:read admin:write admin:security",
-      resource: instance.base + "/admin-api" }).toString() });
-  assert.ok(minted.body && minted.body.access_token,
-            "a token for /admin-api: " + String(minted.raw).slice(0, 300));
+  const token = await require("../tools/admin-api-token.js")
+    .mint(instance.base, secret);
   log.debug("Leaving api().");
   return async function call(where, body) {
     log.debug("Entering call(). " + where);
     const reply = await common.httpJson(instance.base + "/admin-api" + where, {
       method: body ? "POST" : "GET",
       headers: { "Content-Type": "application/json",
-                 Authorization: "Bearer " + minted.body.access_token },
+                 Authorization: "Bearer " + token },
       body: body ? JSON.stringify(body) : undefined });
     assert.ok(reply.status === HttpStatus.OK && reply.body.ok !== false,
               where + " answered " + reply.status + " " +

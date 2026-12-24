@@ -23,6 +23,10 @@
 //      translator that answers nothing and data that has no letter, has no
 //      letter left in its text: a letter is an English literal. A new agent
 //      page with no view here fails, rather than going unread.
+//   D. Every form those console pages draw reaches one `/admin-api`
+//      operation. `console_web_bundle.js` holds it for every page, drawn from
+//      a realm that has no agent, where these draw no form: the acts of two
+//      pages reached nothing (found by `protocol/sts_agent_risk_console.js`).
 // ===========================================================================
 
 const fs = require('fs');
@@ -30,6 +34,7 @@ const path = require('path');
 const i18n = require('../common/i18n');
 const MailTemplates = require('../common/mail_templates');
 const ConsolePages = require('../admin-ui/web_pages');
+const WebForms = require('../admin-ui/web_forms');
 const PortalPages = require('../portal/web_portal_pages');
 
 const log = require('bunyan').createLogger({ name: 'agent_catalogs',
@@ -343,6 +348,7 @@ async function run(t) {
     'does', idle.join(', '));
 
   // C.
+  const forms = {};
   const drawn = [
     { pages: PortalPages.PAGES, render: function (at, view) {
       return PortalPages.render(at, view, { t: silent(), query: {} });
@@ -374,6 +380,18 @@ async function run(t) {
         literals(html).forEach(function (piece) {
           found.push(piece);
         });
+        (String(html).match(/<form\b[\s\S]*?<\/form>/g) || [])
+          .forEach(function (form) {
+            const to = (/^<form\b[^>]*\baction="(\/admin\/[^"?]*)/
+              .exec(form) || [])[1];
+            if (to && /^<form\b[^>]*method="post"/.test(form)) {
+              (form.match(/<[^>]*\bname="action"[^>]*>/g) || [''])
+                .forEach(function (field) {
+                  forms[to + ' ' + ((/\bvalue="([^"]*)"/.exec(field) ||
+                    [])[1] || '')] = true;
+                });
+            }
+          });
       });
       t.check(views.length > 0 && found.length === 0, 'C. ' + at +
         ' draws no word that is not a catalog\'s', views.length
@@ -382,6 +400,18 @@ async function run(t) {
   });
   t.check(seen >= Object.keys(VIEWS).length, 'C. every agent page was found',
     String(seen));
+
+  // D.
+  require('../common/protocol_stack');
+  const table = WebForms.table(require('../mgmt-api/admin_api')
+    .operationSummaries('all'));
+  const lost = Object.keys(forms).filter(function (one) {
+    const parts = one.split(' ');
+    return !WebForms.resolve(table, parts[0], parts[1]);
+  });
+  t.check(Object.keys(forms).length > 20 && lost.length === 0,
+    'D. every form of an agent page on the console reaches an operation',
+    Object.keys(forms).length + ' forms; lost: ' + lost.join(', '));
   log.debug("Leaving run().");
 }
 

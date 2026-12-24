@@ -238,19 +238,19 @@ class AgentRiskApi {
         } },
       { method: 'POST', path: BASE + '/assess',
         tag: 'Directory', operationId: 'assessAgentRisk',
-        mirrors: 'POST /admin/agent-risk/assess',
+        mirrors: 'POST /admin/agent-risk',
         handler: (req, res) => {
           this.act('assess', req, res);
         } },
       { method: 'POST', path: BASE + '/compromise',
         tag: 'Directory', operationId: 'markAgentCompromised',
-        mirrors: 'POST /admin/agent-risk/compromise',
+        mirrors: 'POST /admin/agent-risk',
         handler: (req, res) => {
           this.act('compromise', req, res);
         } },
       { method: 'POST', path: BASE + '/clearCompromise',
         tag: 'Directory', operationId: 'clearAgentCompromise',
-        mirrors: 'POST /admin/agent-risk/clearCompromise',
+        mirrors: 'POST /admin/agent-risk',
         handler: (req, res) => {
           this.act('clearCompromise', req, res);
         } }

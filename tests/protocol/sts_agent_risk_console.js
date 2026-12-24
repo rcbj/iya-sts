@@ -73,6 +73,7 @@ async function administrator(who, id) {
   const first = await offers(who);
   await who.press('scoring the agent', { hidden: { action: 'assess' },
     values: { score: 10, reason: 'seen in a browser' } });
+  const word = await who.told();
   await who.open(at);
   const scored = await who.shows();
   const high = await risk(id);
@@ -80,7 +81,7 @@ async function administrator(who, id) {
     function () {
       assert.deepStrictEqual(first, ['assess', 'compromise']);
       assert.ok(/HIGH/.test(scored) && /seen in a browser/.test(scored),
-        scored.slice(0, 600));
+        JSON.stringify(word) + scored.slice(-1200));
       assert.strictEqual(high.level, 'HIGH');
       assert.strictEqual(high.assessments[0].by, who.username);
     });
@@ -93,7 +94,7 @@ async function administrator(who, id) {
     function () {
       assert.strictEqual(marked.compromised, true);
       assert.ok(listed.indexOf(id) >= 0 &&
-        /marked in a browser/.test(listed), listed.slice(0, 600));
+        /marked in a browser/.test(listed), listed.slice(-1200));
     });
   await who.open(at);
   const then = await offers(who);

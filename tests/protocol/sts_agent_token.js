@@ -1342,7 +1342,9 @@ async function main() {
   log.debug('Entering main().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent tokens (#3028)',
-    overrides: { 'mail.transport': 'off' } });
+    // A KDC of its own, or there is no key to make a ticket with.
+    overrides: { 'mail.transport': 'off', 'krb5.enabled': true,
+                 'krb5.realm': REALM.toUpperCase() + '.TEST' } });
   await kit.classify(BASE);
   await registry.ensurePerson(BASE, ALICE, PASSWORD);
   await registry.ensurePerson(BASE, BOB, PASSWORD);
