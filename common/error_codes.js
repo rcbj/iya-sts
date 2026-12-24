@@ -2793,6 +2793,11 @@ const CODES = [
       'every cell (#727): it is answered 503 and its once-ever claim is ' +
       'released, so the provider\'s retry is accepted and fanned out again.',
     spec: 'HTTP 503 with Retry-After' },
+  { code: 'STS-CELL-0229',
+    summary: 'An operation another cell asked was not answered: this process ' +
+      'could not read in time what its own cell had stored. The other cell ' +
+      'refuses what depends on it, or asks again.',
+    spec: '' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +
