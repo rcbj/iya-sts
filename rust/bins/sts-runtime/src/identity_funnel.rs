@@ -222,6 +222,14 @@ impl IdentityFunnel {
         if identity.key.is_empty() {
             return None;
         }
+        // The observer is told the name the sign-in was given, and folding
+        // it would make one entry of two partners' people.
+        let federated = record.get("federation").is_some_and(Json::is_object);
+        if federated && funnel::names_whole(&identity.form) {
+            identity.key = identity.form.clone();
+            identity.name = identity.form.clone();
+            identity.realm = String::new();
+        }
         // A live pseudonym is this person (#644): the whole presented
         // string, asked of the directory, replaces the fold.
         if let Some(hit) =

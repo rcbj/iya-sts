@@ -34,6 +34,7 @@ use sts_store::key_sets::KeySet;
 use tokio::runtime::Handle;
 
 use super::dial::Fetched;
+use super::evidence;
 use super::ports::{record_of, relationship, relationships, Keys};
 use super::{failed, Federation, Step, Turn, Turns};
 use crate::outbound::Identity;
@@ -435,15 +436,20 @@ impl Federation {
             .and_then(|made| made)
             .map_err(not_issued)?;
         let mut others = None;
+        let mut replaced = String::new();
+        let stored = row.to_string();
+        let ours = self.evidence.writing(&stored);
         let written = self.change(turns, id, |record, _| {
             others = material::usable_certificate(record, now_ms_f64())
                 .filter(|_| !replaces);
             if others.is_some() {
                 return None;
             }
-            record.set(material::CLIENT_CERTIFICATE, row.to_string());
+            replaced = record.text(material::CLIENT_CERTIFICATE).to_string();
+            record.set(material::CLIENT_CERTIFICATE, stored.clone());
             Some(())
         });
+        drop(ours);
         if let Some(theirs) = others {
             return Ok(theirs);
         }
@@ -453,11 +459,12 @@ impl Federation {
             Err(why) => return Err(not_issued(why)),
         }
         tracing::info!(
-            "federation: {id} has a new TLS client certificate, serial {}, \
-             x5t#S256 {}, until {}.",
-            text(&row, "serialHex"),
-            text(&row, "x5tS256"),
-            text(&row, "notAfter")
+            "federation: {id}'s fedClientCertificate written by {caller}: {}. \
+             It replaces: {}.",
+            evidence::of_row(&row),
+            evidence::of_row(
+                &serde_json::from_str(&replaced).unwrap_or(Json::Null)
+            )
         );
         self.key_changed(
             "federation.client-certificate",
@@ -536,19 +543,7 @@ impl Federation {
                 )
                 .map_err(|no| no.why)?,
         };
-        let from = &row["issuedIn"];
-        if from.is_object()
-            && (from["realm"] != realm::current_id().as_str()
-                || from["relationship"] != id)
-        {
-            tracing::warn!(
-                "{}federation: {id} presents the TLS client certificate {}, \
-                 which was issued for another realm or relationship, so it \
-                 was copied.",
-                tag(codes::STS_FED_0258),
-                text(&row, "serialHex")
-            );
-        }
+        self.evidence.presenting(id, &row);
         let kept = text(&row, "privateKey");
         let key_pem = if row["sealed"] == true {
             Keys(&self.shared.deps)

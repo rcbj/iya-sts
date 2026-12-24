@@ -520,8 +520,12 @@ impl Uma {
         )?;
         let mut revoked = 0;
         if !is_on {
-            let mut rpts = self.stores.all(Listed::Rpts);
-            rpts.retain(|row| js::member(row, "resourceServer") == id);
+            let mut rpts = self.stores.rpts_by(By::Server(id));
+            let now = self.stores.now();
+            rpts.retain(|row| match js::number(row.get("exp")) {
+                until if until <= 0 => true,
+                until => until > now,
+            });
             let via = "the resource server disabled on the console";
             revoked = self.stores.revoke_rpts(&rpts, via);
         }

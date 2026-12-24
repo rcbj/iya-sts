@@ -188,15 +188,9 @@ impl Account {
         json!({ "pages": pages, "tabs": tabs, "cards": cards })
     }
 
-    /// `Mail.available()`: `default` is capture in development and off in
-    /// product, and capture works nowhere else.
+    /// `Mail.available()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn mails(&self) -> bool {
-        let deps = &self.shared.deps;
-        let captures = deps.mode.predicate("capturesMail").unwrap_or(false);
-        match deps.settings.value_of("mail.transport").as_str() {
-            "" | "default" | "capture" => captures,
-            other => other != "off",
-        }
+        self.shared.deps.mail.mail.available()
     }
 }

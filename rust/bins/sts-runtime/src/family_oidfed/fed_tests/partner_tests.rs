@@ -127,7 +127,8 @@ fn dialling(units: bool) -> Json {
     let mut out = plain(units);
     out["federation"] = json!({ "outboundSkipTlsVerification": true });
     // Every question is asked again.
-    out["oidfed"] = json!({ "resolveCacheS": 0, "fetchTimeoutMs": 1000,
+    // Long enough for an answer on a machine that is busy with other tests.
+    out["oidfed"] = json!({ "resolveCacheS": 0, "fetchTimeoutMs": 4000,
                             "fetchMaxBytes": 16384 });
     out
 }
@@ -157,7 +158,8 @@ async fn answers_wrongly(units: bool) {
     };
     right();
     let said = on.dialled(&leaf.id).await.json();
-    assert_eq!(said["resolution"]["chain"].as_array().unwrap().len(), 4);
+    let chain = said["resolution"]["chain"].as_array();
+    assert_eq!(chain.map(Vec::len), Some(4), "{said}");
     let name =
         &said["resolution"]["metadata"]["openid_relying_party"]["client_name"];
     assert_eq!(name, "A relying party");

@@ -8,21 +8,28 @@
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, known, ErrorCode};
+use sts_core::time::now_ms_f64;
 use sts_credentials::limits::Limit;
+use sts_crypto::random::{or_stop, random_token};
+use sts_crypto::secrets::{hash_secret, verify_secret, ScryptCost};
 use sts_directory::Directory;
 use sts_http::i18n;
-use sts_mgmt_api::account::{refuse, Asked, Out};
+use sts_mail::channel::SendRequest;
+use sts_mgmt_api::account::{refuse, AccountPorts as _, Asked, Out};
 use sts_registers::ownership::dn_key;
-use sts_registers::port::PersonWriter as _;
 use tokio::runtime::Handle;
 
 use super::secrets::detail;
 use super::Account;
-use crate::admin_api::PersonWriter;
+use crate::admin_api::{Naming, PendingName, PersonWriter, NOT_A_LINK};
 use crate::family_delegation::delegates::Delegates;
+use crate::sign_in_names;
 
 /// `pseudonym_rules`' `CAP`.
 const PSEUDONYMS: usize = 8;
+
+/// The page a sign-in name's link opens.
+const VERIFY_NAME: &str = "/portal/verify-pseudonym";
 
 /// `PortalProperties.SEARCH_MIN`, and `LdapProperties`' most answered.
 const SEARCH_MIN: usize = 3;
@@ -39,6 +46,20 @@ const NO_MAIL: &str =
 const NO_PERSON: &str = "There is no such person in this realm.";
 const NO_DELEGATION: &str =
     "Who may act for you is turned off (delegation.enabled).";
+
+// How a change that was not made is answered. Of somebody who is gone there
+// is no code.
+fn refusal(no: &Json) -> (u16, ErrorCode, String) {
+    let code = known(no["code"].as_str().unwrap_or(""));
+    let code = code.unwrap_or(codes::STS_LDAP_0093);
+    let status = if code == codes::STS_LDAP_0093 {
+        503
+    } else {
+        400
+    };
+    let why = no["sentence"].as_str().unwrap_or(NO_PERSON);
+    (status, code, why.to_string())
+}
 
 impl Account {
     // ---- their language ---------------------------------------------------
@@ -148,7 +169,6 @@ impl Account {
     }
 
     fn person_attributes(&self, who: &str) -> Json {
-        use sts_mgmt_api::account::AccountPorts as _;
         self.person_entry(who)
             .map(|entry| entry["attributes"].clone())
             .unwrap_or_default()
@@ -160,15 +180,14 @@ impl Account {
         Out::ok(self.pseudonyms_view(asked.who()))
     }
 
-    /// `POST /account-api/pseudonyms`. `None` for an address this service
-    /// could send its link to: an address becomes a name only once the link
-    /// sent to it was followed, and that mail is not ported.
+    /// `POST /account-api/pseudonyms`. An address that is not verified as
+    /// theirs is a name only once the link sent to it was followed.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn change_pseudonyms(&self, asked: &Asked<'_>) -> Option<Out> {
+    pub(super) fn change_pseudonyms(&self, asked: &Asked<'_>) -> Out {
         let who = asked.who();
         let refused = |status, code, why: &str| {
             let view = self.pseudonyms_view(who);
-            Some(refuse(status, code, why.into(), json!({ "view": view })))
+            refuse(status, code, why.into(), json!({ "view": view }))
         };
         let value = asked.said("value").trim().to_string();
         let action = asked.said("action");
@@ -187,30 +206,210 @@ impl Account {
                 let code = allowed.code.unwrap_or(codes::STS_HTTP_0017);
                 return refused(429, code, &detail(&allowed));
             }
-            if sts_mail::transports::address_problem(&value).is_empty() {
-                if self.mails() {
-                    return None;
-                }
+            // Before a link is made that nothing can deliver.
+            let mailed = sts_mail::transports::address_problem(&value);
+            if mailed.is_empty() && !self.mails() {
                 return refused(400, codes::STS_MAIL_0032, NO_MAIL);
             }
         }
-        let written = {
-            let door = &self.shared.door;
-            // Read and written in one turn, so that a name given to
-            // somebody else meanwhile is seen.
-            let _turn = door.turn();
-            door.refresh();
-            let writer = PersonWriter {
-                dir: door.dir().clone(),
-                mode: self.shared.deps.mode.clone(),
-                selected: self.shared.deps.selected.clone(),
-            };
-            writer.write_pseudonyms(who, op, &value, "self")
+        let written = if op == "add" {
+            self.name_themselves(who, &value, Naming::Own)
+        } else {
+            let _turn = self.shared.door.turn();
+            self.write_name(who, op, &value, Naming::Own)
         };
+        if written["unconfirmed"] == json!(true) {
+            return match self.mail_a_link(who, &value) {
+                Ok(message) => {
+                    Out::ok(json!({ "ok": true, "message": message }))
+                }
+                Err((status, code, why)) => refused(status, code, &why),
+            };
+        }
         if written["ok"] != json!(true) {
-            let code = known(written["code"].as_str().unwrap_or(""))
-                .unwrap_or(codes::STS_LDAP_0093);
-            let why = written["sentence"].as_str().unwrap_or(NO_PERSON);
+            let (status, code, why) = refusal(&written);
+            return refused(status, code, &why);
+        }
+        Out::ok(json!({ "ok": true, "message": self.said(who, key) }))
+    }
+
+    // A new link for an address, which is what the person's entry waits for
+    // from now on, and the mail that has it, or why there is none. The entry
+    // keeps the link's hash; the mail leaves once both are stored.
+    fn mail_a_link(
+        &self,
+        who: &str,
+        address: &str,
+    ) -> Result<String, (u16, ErrorCode, String)> {
+        let deps = &self.shared.deps;
+        let token = or_stop(random_token(Some(256)));
+        let bound = format!("{token}\n{}", address.to_lowercase());
+        // It takes its time, so nobody waits for this one's turn meanwhile.
+        let hash = hash_secret(&bound, ScryptCost::of(&deps.settings));
+        let minutes = deps
+            .settings
+            .value_of("mail.verificationTtlMinutes")
+            .as_int();
+        let minutes = u32::try_from(minutes.max(0)).unwrap_or(u32::MAX);
+        let link = PendingName {
+            hash: or_stop(hash),
+            expires: format!(
+                "{:.0}",
+                now_ms_f64() + f64::from(minutes) * 60_000.0
+            ),
+            address: address.to_string(),
+        };
+        // One turn for both: the mail goes to the address that waits, which
+        // another of their requests could change in between.
+        let _turn = self.shared.door.turn();
+        let written =
+            self.write_name(who, "add", address, Naming::Waits(&link));
+        if written["ok"] != json!(true) {
+            return Err(refusal(&written));
+        }
+        let name = written["username"].as_str().unwrap_or(who);
+        let encoded = sts_mail::uses::encode_component;
+        let at = format!(
+            "{VERIFY_NAME}?user={}#token={}",
+            encoded(name),
+            encoded(&token)
+        );
+        let minutes = minutes.to_string();
+        let sent =
+            deps.mail
+                .mail
+                .send_to_pseudonym_address(&SendRequest::from_json(&json!({
+                    "username": name, "template": "pseudonym-verification",
+                    "values": { "username": name, "address": address,
+                                "expiresMinutes": minutes },
+                    "links": { "link": at },
+                    "via": "the portal", "actor": who,
+                })));
+        if !sent.ok {
+            // The address waits all the same, and another link can be asked
+            // for.
+            let code = sent.refused.first().map(|one| one.code);
+            let why = sent.error.unwrap_or("it was refused".to_string());
+            return Err((
+                400,
+                code.unwrap_or(codes::STS_MAIL_0001),
+                format!("No verification link was sent: {why}."),
+            ));
+        }
+        deps.mail.mail.send_after_commit(sent.queued);
+        Ok(self.text(
+            who,
+            "portalPseudonyms.done.pending",
+            &[("address", address), ("minutes", &minutes)],
+        ))
+    }
+
+    // A name made theirs, claimed from every node first.
+    fn name_themselves(
+        &self,
+        who: &str,
+        name: &str,
+        naming: Naming<'_>,
+    ) -> Json {
+        let door = &self.shared.door;
+        let deps = &self.shared.deps;
+        // Before the claim, at every door: whoever has the claim may be
+        // waiting for the turn.
+        let _turn = door.turn();
+        let claimed = sign_in_names::claimed(
+            &deps.claims,
+            &deps.persistence,
+            &|| door.refresh(),
+            name,
+        );
+        // Given back once the name is stored, or the operation has ended.
+        let _alone = match claimed {
+            Ok(alone) => alone,
+            Err(no) => return no,
+        };
+        self.write_name(who, "add", name, naming)
+    }
+
+    // One change of somebody's names, in the caller's turn, so that a name
+    // given to somebody else meanwhile is seen.
+    fn write_name(
+        &self,
+        who: &str,
+        op: &str,
+        name: &str,
+        naming: Naming<'_>,
+    ) -> Json {
+        let door = &self.shared.door;
+        let done = door.act_in_turn(
+            |dir| {
+                let writer = PersonWriter {
+                    dir: dir.clone(),
+                    mode: self.shared.deps.mode.clone(),
+                    selected: self.shared.deps.selected.clone(),
+                };
+                let done = writer.change_pseudonyms(who, op, name, naming);
+                if done["ok"] == json!(true) {
+                    Ok(done)
+                } else {
+                    Err(done)
+                }
+            },
+            sign_in_names::undecided,
+        );
+        done.unwrap_or_else(|why| why)
+    }
+
+    /// `GET /account-api/verify-pseudonym` and its `POST`
+    /// (`PortalPseudonyms.verify()`): the link checked, and with `spend` the
+    /// name it is for made one the person signs in with. The link is the
+    /// credential, so every way it fails is told the same sentence.
+    ///
+    /// The name is claimed from every node, as whoever creates a person of
+    /// that name claims it, and the link is spent in the act that adds it:
+    /// of two requests that carry it, one does.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn verify_pseudonym(
+        &self,
+        asked: &Asked<'_>,
+        spend: bool,
+    ) -> Out {
+        let (who, token) = if spend {
+            (asked.said("user"), asked.said("token"))
+        } else {
+            let sent = asked.headers.get("x-link-token");
+            let sent = sent.and_then(|v| v.to_str().ok()).unwrap_or("");
+            (asked.asked("user").to_string(), sent.to_string())
+        };
+        let who = who.trim();
+        let refused = |status, code, why: &str| {
+            let view = json!({ "view": { "refused": why } });
+            refuse(status, code, why.into(), view)
+        };
+        let limits = &self.shared.deps.limits;
+        let allowed = Handle::current().block_on(limits.attempt_shared(
+            "mail-verify",
+            asked.address,
+            who,
+            &Limit::default(),
+        ));
+        if !allowed.ok() {
+            let code = allowed.code.unwrap_or(codes::STS_HTTP_0017);
+            return refused(429, code, &detail(&allowed));
+        }
+        let Some(link) = self.pending_name(who, &token) else {
+            return refused(400, codes::STS_PORTAL_0624, NOT_A_LINK);
+        };
+        if !spend {
+            return Out::ok(json!({ "address": link.address,
+                                   "username": who, "token": token }));
+        }
+        let naming = Naming::Followed(&link);
+        let added = self.name_themselves(who, &link.address, naming);
+        if added["ok"] != json!(true) {
+            // Somebody who is gone has no link either.
+            let code = known(added["code"].as_str().unwrap_or(""))
+                .unwrap_or(codes::STS_PORTAL_0624);
+            let why = added["sentence"].as_str().unwrap_or(NOT_A_LINK);
             let status = if code == codes::STS_LDAP_0093 {
                 503
             } else {
@@ -218,9 +417,30 @@ impl Account {
             };
             return refused(status, code, why);
         }
-        Some(Out::ok(
-            json!({ "ok": true, "message": self.said(who, key) }),
-        ))
+        let view = json!({ "verified": true, "address": link.address,
+                           "username": who });
+        Out::ok(json!({ "ok": true, "view": view }))
+    }
+
+    /// `pseudonymTokenMatches()`: the link this person's entry waits for,
+    /// where it is this one and has not ended.
+    fn pending_name(&self, who: &str, token: &str) -> Option<PendingName> {
+        if who.is_empty() || token.is_empty() {
+            return None;
+        }
+        let held = self.shared.door.read(|tree, r| {
+            let one = tree.locate(r, who)?;
+            tree.is_person_dn(r, &one.dn)
+                .then(|| PendingName::of(one))?
+        })??;
+        let ends = held.expires.trim().parse::<f64>().unwrap_or(0.0);
+        // What is no number has ended.
+        if ends.is_nan() || ends < now_ms_f64() {
+            return None;
+        }
+        let fold = held.address.trim().to_lowercase();
+        let said = format!("{token}\n{fold}");
+        verify_secret(&said, &held.hash).then_some(held)
     }
 
     // ---- who may act for them ---------------------------------------------
@@ -332,7 +552,6 @@ impl Account {
             record(Some(codes::STS_PORTAL_0620), said, json!({}));
             let least = SEARCH_MIN.to_string();
             let why = {
-                use sts_mgmt_api::account::AccountPorts as _;
                 let key = "portalDelegate.searchTooShort";
                 self.text(who, key, &[("min", &least)])
             };

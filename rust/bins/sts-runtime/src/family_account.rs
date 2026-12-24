@@ -18,6 +18,7 @@ mod activation;
 mod certificates;
 pub(crate) mod claim_locales;
 mod connected;
+mod custom_attributes;
 mod devices;
 mod email;
 mod factors;
@@ -565,9 +566,8 @@ impl AccountPorts for Account {
         let catalogs = &self.shared.deps.oauth.catalogs;
         catalogs.translator(&languages, "en").text(key, params)
     }
-    fn custom_attributes(&self, _entry: &Json) -> Vec<Json> {
-        // A realm's custom attributes (#719) are not ported.
-        Vec::new()
+    fn custom_attributes(&self, entry: &Json) -> Vec<Json> {
+        self.custom_attributes_on(entry)
     }
     fn revoked(&self, jti: &str) -> bool {
         self.shared.deps.oauth.tokens.register.is_revoked(jti)
@@ -707,10 +707,13 @@ impl AccountPorts for Account {
             "getOwnedServiceAccounts" => self.owned(asked, "service-accounts"),
             "getOwnedApplications" => self.owned(asked, "applications"),
             "setLanguage" => self.set_language(asked),
+            "setCustomAttribute" => self.set_custom_attribute(asked),
             "getLocalizedClaims" => self.localized_claims(asked),
             "postLocalizedClaims" => self.change_localized_claims(asked),
             "getPseudonyms" => self.pseudonyms(asked),
-            "postPseudonyms" => return self.change_pseudonyms(asked),
+            "postPseudonyms" => self.change_pseudonyms(asked),
+            "getPseudonymVerification" => self.verify_pseudonym(asked, false),
+            "verifyPseudonym" => self.verify_pseudonym(asked, true),
             "getDelegate" => self.delegate(asked),
             "setDelegate" => self.change_delegate(asked),
             "findDelegateCandidates" => self.delegate_candidates(asked),

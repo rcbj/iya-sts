@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm;
+use sts_mail::uses::{Made, MailUses};
 use sts_oauth::answer::Answer;
 use sts_oauth::introspection::EndpointAsk;
 use sts_oauth::token_endpoint::uma::{
@@ -681,6 +682,46 @@ impl Uma {
         .with("redirect_user", json!(true))
     }
 
+    // The owner is told that a request waits for them. The mail leaves once
+    // the request is stored, and the portal lists it whether it does or not.
+    fn tell_the_owner(
+        &self,
+        sent: &Sent,
+        owner: &str,
+        party: &Party,
+        asked: &[Permission],
+        pending: &str,
+    ) {
+        let username = self.name_of(owner);
+        let Some(first) = asked.first().filter(|_| !username.is_empty()) else {
+            return;
+        };
+        let deps = &self.shared.deps;
+        let resource = self.stores.resource(&first.resource);
+        let named = |name: &str| {
+            let said = resource.as_ref().map(|row| js::member(row, name));
+            said.filter(|said| !said.is_empty())
+        };
+        let resource = named("name").or_else(|| named("_id"));
+        let life = self.stores.number("uma.pendingLifetimeS");
+        let uses = MailUses::new(
+            deps.mail.mail.clone(),
+            deps.settings.clone(),
+            Arc::new(|| chrono::Utc::now().timestamp_millis()),
+        );
+        let mut made = Made::default();
+        let facts = json!({
+            "requester": party.username, "client": sent.client,
+            "resource": resource.unwrap_or_default(),
+            "scopes": first.scopes.join(", "),
+            // `Math.round()` of a number that is not negative.
+            "expiresMinutes": ((life + 30) / 60).to_string(),
+            "dedupKey": format!("uma-approval:{pending}"),
+        });
+        uses.uma_approval_requested(&username, &facts, &mut made);
+        deps.mail.mail.send_after_commit(made.queued);
+    }
+
     // `submit()`: the owner is asked, and the client told to come back.
     fn submit(
         self: &Arc<Self>,
@@ -723,15 +764,8 @@ impl Uma {
         carried["pendingId"] = json!(id);
         let life = stores.number("uma.ticketLifetimeS");
         let next = stores.rotate_ticket(&carried, State::Submitted, life);
-        if ticket["ownerKind"] != "application"
-            && !self.name_of(&owner).is_empty()
-        {
-            // The owner's portal lists it all the same.
-            tracing::warn!(
-                "{}uma: the approval notice could not be queued: this \
-                 runtime sends no mail about a UMA request yet.",
-                tag(codes::STS_MAIL_0180)
-            );
+        if ticket["ownerKind"] != "application" {
+            self.tell_the_owner(sent, &owner, party, asked, &id);
         }
         self.audit(json!({
             "action": "uma.approval.request", "protocol": PROTOCOL,

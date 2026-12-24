@@ -100,6 +100,18 @@ pub fn identity_of(
     }
 }
 
+/// Whether a federated sign-in's name is one a relationship made,
+/// `<relationship>~<subject>`, which is taken whole though its subject holds
+/// an '@' (#358): two partners' subjects that share a local part are two
+/// people.
+// A hot path: every sign-in asks. No span.
+pub fn names_whole(form: &str) -> bool {
+    match (form.find('~'), form.find('@')) {
+        (Some(tilde), Some(at)) => tilde > 0 && at > tilde,
+        _ => false,
+    }
+}
+
 // The persona's tables (`oid4vc/vc_claims.ts`), in Node's order: the
 // stream picks by index, so the order is the parity.
 const GIVEN_NAMES: [&str; 16] = [

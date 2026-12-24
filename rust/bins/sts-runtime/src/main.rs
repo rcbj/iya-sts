@@ -159,6 +159,7 @@ mod saml;
 mod saml_claims;
 mod serial_turn;
 mod sightings;
+mod sign_in_names;
 #[cfg(test)]
 mod signature_policy_tests;
 mod smtp;

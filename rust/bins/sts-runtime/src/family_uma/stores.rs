@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
+use sts_core::indexed_rows::IndexedMap;
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -63,6 +64,20 @@ pub enum By<'a> {
     Resource(&'a str),
     Owner(&'a str),
     Party(&'a str),
+    Server(&'a str),
+}
+
+impl By<'_> {
+    /// The value a row is filed under, as Node's `indexBy` writes it.
+    // A hot path (every lookup): no span.
+    fn filed(self) -> String {
+        match self {
+            By::Resource(id) => format!("resource:{id}"),
+            By::Owner(owner) => format!("owner:{owner}"),
+            By::Party(party) => format!("rp:{party}"),
+            By::Server(server) => format!("rs:{server}"),
+        }
+    }
 }
 
 /// A list of the console's.
@@ -78,12 +93,12 @@ pub struct Stores {
     settings: Arc<Settings>,
     clock: Arc<dyn Clock>,
     register: Arc<TokenRegister>,
-    resources: RealmMap<Json>,
+    resources: IndexedMap<Json>,
     policies: RealmMap<Json>,
-    tickets: RealmMap<Json>,
-    pcts: RealmMap<Json>,
-    rpts: RealmMap<Json>,
-    pending: RealmMap<Json>,
+    tickets: IndexedMap<Json>,
+    pcts: IndexedMap<Json>,
+    rpts: IndexedMap<Json>,
+    pending: IndexedMap<Json>,
 }
 
 /// The key of a value nobody keeps.
@@ -98,11 +113,6 @@ fn is_live(row: &Json, field: &str, now: i64) -> bool {
     until <= 0 || until > now
 }
 
-// A hot path (every row looked at): no span.
-fn is(row: &Json, name: &str, wanted: &str) -> bool {
-    row[name].as_str().unwrap_or("") == wanted
-}
-
 fn rows(picked: Vec<(String, Json)>) -> Vec<Json> {
     picked.into_iter().map(|(_, row)| row).collect()
 }
@@ -112,6 +122,50 @@ fn by_age(picked: Vec<(String, Json)>) -> Vec<Json> {
     let mut all = rows(picked);
     all.sort_by_key(|row| js::number(row.get("createdAt")));
     all
+}
+
+// What each row is filed under. A hot path (every row written): no span.
+fn of_resource(row: &Json) -> Vec<String> {
+    let said = |name: &str| row[name].as_str().unwrap_or("");
+    vec![
+        By::Owner(said("owner")).filed(),
+        By::Server(said("resourceServer")).filed(),
+    ]
+}
+
+fn of_ticket(_: &Json) -> Vec<String> {
+    // It is asked for by its key alone.
+    Vec::new()
+}
+
+fn of_pct(row: &Json) -> Vec<String> {
+    vec![By::Party(row["requestingParty"].as_str().unwrap_or("")).filed()]
+}
+
+fn of_rpt(row: &Json) -> Vec<String> {
+    let said = |name: &str| row[name].as_str().unwrap_or("");
+    let each = |name: &str| row[name].as_array().into_iter().flatten();
+    let mut under = vec![
+        By::Party(said("requestingParty")).filed(),
+        By::Server(said("resourceServer")).filed(),
+    ];
+    under.extend(
+        each("permissions")
+            .filter_map(|one| one["resource_id"].as_str())
+            .map(|id| By::Resource(id).filed()),
+    );
+    under.extend(
+        each("owners")
+            .filter_map(Json::as_str)
+            .map(|owner| By::Owner(owner).filed()),
+    );
+    under.sort();
+    under.dedup();
+    under
+}
+
+fn of_pending(row: &Json) -> Vec<String> {
+    vec![By::Owner(row["owner"].as_str().unwrap_or("")).filed()]
 }
 
 fn object(row: Json) -> Map<String, Json> {
@@ -131,7 +185,9 @@ impl Stores {
         lifecycle: &Arc<RealmLifecycle>,
         handles: &Arc<StoreHandles>,
     ) -> Stores {
-        let map = |spec| RealmMap::new(lifecycle, handles, spec);
+        let map = |spec, under: fn(&Json) -> Vec<String>| {
+            IndexedMap::new(lifecycle, handles, spec, Arc::new(under))
+        };
         let short = |handle| StoreSpec {
             retain: Retain::Age,
             expires_at: Some(expiry_field(Some("expiresAt"), 1000.0)),
@@ -141,15 +197,22 @@ impl Stores {
             settings,
             clock,
             register,
-            resources: map(StoreSpec::persisted("uma.resources")),
-            policies: map(StoreSpec::persisted("uma.ownerPolicies")),
-            tickets: map(short("uma.tickets")),
-            pcts: map(short("uma.pcts")),
-            rpts: map(StoreSpec {
-                expires_at: Some(expiry_field(Some("exp"), 1000.0)),
-                ..StoreSpec::persisted("uma.rpts")
-            }),
-            pending: map(short("uma.pending")),
+            resources: map(StoreSpec::persisted("uma.resources"), of_resource),
+            policies: RealmMap::new(
+                lifecycle,
+                handles,
+                StoreSpec::persisted("uma.ownerPolicies"),
+            ),
+            tickets: map(short("uma.tickets"), of_ticket),
+            pcts: map(short("uma.pcts"), of_pct),
+            rpts: map(
+                StoreSpec {
+                    expires_at: Some(expiry_field(Some("exp"), 1000.0)),
+                    ..StoreSpec::persisted("uma.rpts")
+                },
+                of_rpt,
+            ),
+            pending: map(short("uma.pending"), of_pending),
         }
     }
 
@@ -192,14 +255,12 @@ impl Stores {
 
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn resources_of(&self, owner: &str) -> Vec<Json> {
-        let here = self.resources.in_realm(&realm::current_id());
-        by_age(here.pick(|_, row| is(row, "owner", owner)))
+        by_age(self.resources.under(&By::Owner(owner).filed()))
     }
 
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn resources_of_server(&self, server: &str) -> Vec<Json> {
-        let here = self.resources.in_realm(&realm::current_id());
-        by_age(here.pick(|_, row| is(row, "resourceServer", server)))
+        by_age(self.resources.under(&By::Server(server).filed()))
     }
 
     // ----- an owner's document --------------------------------------------
@@ -277,7 +338,7 @@ impl Stores {
 
     fn hand_out(
         &self,
-        store: &RealmMap<Json>,
+        store: &IndexedMap<Json>,
         mut kept: Map<String, Json>,
         lifetime_s: i64,
     ) -> String {
@@ -292,7 +353,7 @@ impl Stores {
         value
     }
 
-    fn live(&self, store: &RealmMap<Json>, key: &str) -> Option<Json> {
+    fn live(&self, store: &IndexedMap<Json>, key: &str) -> Option<Json> {
         let now = self.now();
         store.get(key).filter(|row| is_live(row, "expiresAt", now))
     }
@@ -350,10 +411,9 @@ impl Stores {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn pcts_of(&self, party: &str) -> Vec<Json> {
         let now = self.now();
-        let here = self.pcts.in_realm(&realm::current_id());
-        rows(here.pick(|_, row| {
-            is(row, "requestingParty", party) && is_live(row, "expiresAt", now)
-        }))
+        let mut held = by_age(self.pcts.under(&By::Party(party).filed()));
+        held.retain(|row| is_live(row, "expiresAt", now));
+        held
     }
 
     // ----- requesting party tokens ----------------------------------------
@@ -373,14 +433,7 @@ impl Stores {
 
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn rpts_by(&self, by: By<'_>) -> Vec<Json> {
-        let here = self.rpts.in_realm(&realm::current_id());
-        by_age(here.pick(|_, row| match by {
-            By::Party(party) => is(row, "requestingParty", party),
-            By::Owner(owner) => holds(&row["owners"], |o| o == owner),
-            By::Resource(id) => {
-                holds(&row["permissions"], |p| p["resource_id"] == id)
-            }
-        }))
+        by_age(self.rpts.under(&by.filed()))
     }
 
     /// `revokeRpts()`: how many had not been revoked before.
@@ -424,10 +477,9 @@ impl Stores {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn pending_of(&self, owner: &str) -> Vec<Json> {
         let now = self.now();
-        let here = self.pending.in_realm(&realm::current_id());
-        by_age(here.pick(|_, row| {
-            is(row, "owner", owner) && is_live(row, "expiresAt", now)
-        }))
+        let mut held = by_age(self.pending.under(&By::Owner(owner).filed()));
+        held.retain(|row| is_live(row, "expiresAt", now));
+        held
     }
 
     #[tracing::instrument(level = "debug", skip(self))]
@@ -447,8 +499,7 @@ impl Stores {
             Listed::Pending => (&self.pending, "expiresAt"),
         };
         let now = self.now();
-        let here = store.in_realm(&realm::current_id());
-        let mut all = rows(here.pick(|_, row| {
+        let mut all = rows(store.pick(|_, row| {
             is_live(row, field, now)
                 && !(which == Listed::Tickets && row["rotated"] == true)
         }));
@@ -466,7 +517,6 @@ impl Stores {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn sweep(&self) -> usize {
         let now = self.now();
-        let id = realm::current_id();
         [
             (&self.tickets, "expiresAt"),
             (&self.pcts, "expiresAt"),
@@ -474,16 +524,7 @@ impl Stores {
             (&self.rpts, "exp"),
         ]
         .into_iter()
-        .map(|(store, field)| {
-            store
-                .in_realm(&id)
-                .retain(|_, row| is_live(row, field, now))
-        })
+        .map(|(store, field)| store.retain(|_, row| is_live(row, field, now)))
         .sum()
     }
-}
-
-// A hot path (every row looked at): no span.
-fn holds(list: &Json, wanted: impl Fn(&Json) -> bool) -> bool {
-    list.as_array().is_some_and(|all| all.iter().any(wanted))
 }
