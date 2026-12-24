@@ -1936,6 +1936,7 @@ Scope: `account:manage`.
 | `rows[].scopes` | list | yes |  |
 | `rows[].scopes[]` | string |  |  |
 | `rows[].status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
+| `rows[].unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -2050,6 +2051,7 @@ Scope: `account:manage`.
 | `resources[]` | string |  |  |
 | `scopes` | list | yes | The scopes it may use. Each is one you hold now. |
 | `scopes[]` | string |  |  |
+| `unattended` | boolean |  | Whether the agent may run with nobody present. Only the agent's sponsor may say so. Left out, it may not. |
 
 **200**: Delegated.
 
@@ -2099,6 +2101,7 @@ Scope: `account:manage`.
 | `view.rows[].scopes` | list | yes |  |
 | `view.rows[].scopes[]` | string |  |  |
 | `view.rows[].status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
+| `view.rows[].unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -2228,6 +2231,7 @@ Scope: `account:manage`.
 | `delegation.scopes` | list | yes |  |
 | `delegation.scopes[]` | string |  |  |
 | `delegation.status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
+| `delegation.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 | `kind` | one of `delegation` | yes |  |
 | `onward` | list | yes | What the agent passed on, and what was passed on from there: at most twenty. |
 | `onward[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
@@ -2262,6 +2266,7 @@ Scope: `account:manage`.
 | `onward[].scopes` | list | yes |  |
 | `onward[].scopes[]` | string |  |  |
 | `onward[].status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
+| `onward[].unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 | `onwardMore` | boolean | yes | Whether there are more than `onward` holds. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
@@ -2420,6 +2425,7 @@ Scope: `account:manage`.
 | `view.delegation.scopes` | list | yes |  |
 | `view.delegation.scopes[]` | string |  |  |
 | `view.delegation.status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
+| `view.delegation.unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 | `view.kind` | one of `delegation` | yes |  |
 | `view.onward` | list | yes | What the agent passed on, and what was passed on from there: at most twenty. |
 | `view.onward[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
@@ -2454,6 +2460,7 @@ Scope: `account:manage`.
 | `view.onward[].scopes` | list | yes |  |
 | `view.onward[].scopes[]` | string |  |  |
 | `view.onward[].status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
+| `view.onward[].unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 | `view.onwardMore` | boolean | yes | Whether there are more than `onward` holds. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
