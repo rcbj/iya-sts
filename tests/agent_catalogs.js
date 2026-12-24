@@ -31,6 +31,8 @@
 
 const fs = require('fs');
 const path = require('path');
+// First: it installs the instances the rest of this reads.
+require('../common/protocol_stack');
 const i18n = require('../common/i18n');
 const MailTemplates = require('../common/mail_templates');
 const ConsolePages = require('../admin-ui/web_pages');
@@ -402,7 +404,6 @@ async function run(t) {
     String(seen));
 
   // D.
-  require('../common/protocol_stack');
   const table = WebForms.table(require('../mgmt-api/admin_api')
     .operationSummaries('all'));
   const lost = Object.keys(forms).filter(function (one) {
