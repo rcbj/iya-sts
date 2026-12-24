@@ -129,6 +129,7 @@ const config = require('../common/config');
 const mode = require('../common/mode');
 const keystore = require('../common/keystore');
 const realms = require('../common/realms');
+const loopSlices = require('../common/loop_slices');
 // WHICH TIER A STORE IS IN (#98): the cell tier is sealed under the cell's
 // own key. A LEAF with no requires of this service.
 const tiers = require('./tiers');
@@ -4872,14 +4873,24 @@ function mintedQueryAsync(name, args) {
 // body will not open is left out, as a read leaves it.
 function openedRows(handle, rows, split) {
   log.debug("Entering openedRows(). " + handle);
+  const out = [];
+  (rows || []).forEach(rowOpener(handle, split, out));
+  log.debug("Leaving openedRows(). " + out.length + " row(s).");
+  return out;
+}
+
+// What opens one row into `out`, for `openedRows()` and for the same rows
+// opened a turn of the event loop at a time.
+function rowOpener(handle, split, out) {
+  log.debug("Entering rowOpener(). " + handle);
   const store = realms.handleFor(handle);
   // A `merge: 'own'` store's names are split whatever the caller asked
   // (#1001): the bare name is `<key>.<origin>`, which no caller files
   // anything under, and the origin says whose row it is.
   const own = !!store && store.merge === 'own';
   const declared = split || own ? store : null;
-  const out = [];
-  (rows || []).forEach(function (row) {
+  log.debug("Leaving rowOpener().");
+  return function (row) {
     const name = nameOfRow({ key: row.key, keySealed: row.keySealed });
     const opened = name === null ? undefined : openedBody(handle, row.body);
     if (opened !== undefined) {
@@ -4892,9 +4903,7 @@ function openedRows(handle, rows, split) {
       }
       out.push(entry);
     }
-  });
-  log.debug("Leaving openedRows(). " + out.length + " row(s).");
-  return out;
+  };
 }
 
 /**
@@ -4983,28 +4992,48 @@ function onDemandCountEstimateAsync(handle, realmId) {
 
 /**
  * The rows of an on-demand store filed under one index value, asked on the
- * read pool.
+ * read pool, and opened a turn of the event loop at a time (#2614):
+ * unsealing thousands in one turn held the loop longer than reading them.
  *
  * @param handle - the store's handle
  * @param realmId - the realm
  * @param value - the index value
  * @param limit - at most this many (`minted_queries.BY_INDEX_LIMIT` caps it,
  *   and is what is read without one)
+ * @param {{ also?: string, strict?: boolean }} [options] - `also`, a second
+ *   index value the rows are filed under as well; `strict` rejects where a
+ *   row will not open, with `unopened` and the `rows` that did
  * @returns a promise of `[{ key, value }]`
  */
-function onDemandByIndexAsync(handle, realmId, value, limit) {
+async function onDemandByIndexAsync(handle, realmId, value, limit, options) {
   log.debug("Entering onDemandByIndexAsync(). " + handle);
+  const asked = options || {};
   const digest = indexKeyOf(handle, realmId, value);
-  if (!digest) {
+  const also = asked.also ? indexKeyOf(handle, realmId, asked.also) : null;
+  if (!digest || (asked.also && !also)) {
     log.debug("Leaving onDemandByIndexAsync(). No key.");
-    return Promise.resolve([]);
+    if (asked.strict) {
+      throw unreadable(handle, 'its index cannot be asked');
+    }
+    return [];
   }
-  log.debug("Leaving onDemandByIndexAsync().");
-  return mintedQueryAsync('minted.byIndex',
-                          [handle, realmId, digest].concat(limit || []))
-    .then(function (rows) {
-      return openedRows(handle, rows, false);
-    });
+  const rows = also
+    ? await mintedQueryAsync('minted.byIndexBoth',
+                             [handle, realmId, digest, also]
+                               .concat(limit || []))
+    : await mintedQueryAsync('minted.byIndex',
+                             [handle, realmId, digest].concat(limit || []));
+  const out = [];
+  await loopSlices.eachInTime(rows || [], rowOpener(handle, false, out));
+  const unopened = (rows || []).length - out.length;
+  if (asked.strict && unopened) {
+    log.debug("Leaving onDemandByIndexAsync(). Unopened; thrown.");
+    throw Object.assign(unreadable(handle, unopened + ' row(s) under the ' +
+                                   'index will not open'),
+                        { rows: out, unopened: unopened });
+  }
+  log.debug("Leaving onDemandByIndexAsync(). " + out.length + " row(s).");
+  return out;
 }
 
 // The page size `minted_queries.js` answers, read where it is defined.

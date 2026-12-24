@@ -140,6 +140,7 @@ const STARTED_AT = Date.now();
  * and counted.
  */
 const CommonProperties = require('./properties');
+const loopSlices = require('./loop_slices');
 const MAX_TOKENS = CommonProperties.MAX_TOKENS;
 const SIGNED_HEADER_MAX = CommonProperties.SIGNED_HEADER_MAX;
 const SIGNED_KID_MAX = CommonProperties.SIGNED_KID_MAX;
@@ -8862,6 +8863,107 @@ async function revokeWhereAsync(predicate, via, how) {
 }
 
 // ---------------------------------------------------------------------------
+// THE TOKENS FILED UNDER INDEX KEYS, REVOKED BY A JOB THAT CAN WAIT (#2614,
+// rcbj's decision of 2026-12-19). `revokeWhere()` with `candidates` asks the
+// store synchronously and opens and tests every row it answers in one turn;
+// for a person who holds thousands of tokens that is seconds, per event.
+// Here the reads are asynchronous, and the loop is given back between rows
+// and between revocations.
+//
+// `also` is a second index key the tokens are filed under too ('c:<client>'):
+// one person's tokens OF ONE CLIENT are read, not all of theirs.
+//
+// **EVERY TOKEN IS TESTED TWICE, AND THE SECOND TEST DECIDES.** While the
+// reads were out an account may have been enabled again or a token revoked,
+// so each record is asked for again and put to the predicate in the same
+// turn that revokes it: nothing can come between the test and the act. A
+// token issued meanwhile is one issued after this began, which is what a
+// synchronous walk would have made of it.
+//
+// A record that has left the register since it was found is revoked by its
+// jti all the same. WHAT COULD NOT BE READ IS NOT "NONE": what was read is
+// revoked, and then this rejects, with `revoked` and `unread`.
+// ---------------------------------------------------------------------------
+/**
+ * Revokes the tokens filed under any of several index keys that a predicate
+ * picks, without holding the event loop.
+ *
+ * @param indexKeys - the register's index keys ('s:<subject>', …)
+ * @param also - one more index key each token must be filed under, or ''
+ * @param predicate - chooses the token records to revoke
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @returns a promise of how many were newly revoked; it rejects where not
+ *   every token could be read, with `revoked`, `unread` and, where rows were
+ *   there and would not open, `unopened`
+ */
+async function revokeUnderAsync(indexKeys, also, predicate, via, how) {
+  log.debug("Entering revokeUnderAsync().");
+  let count = 0;
+  const picked = function (record) {
+    return !!record && !!record.revocable && !record.revoked &&
+      !!predicate(record);
+  };
+  if (!tokens.onDemandLive()) {
+    // Held whole, there is no index: every record is asked, as
+    // `revokeWhere()` asks them.
+    await loopSlices.walkInSlices(tokens, function (record) {
+      if (picked(record) && revoke(record.jti, via, how)) {
+        count++;
+      }
+      return false;
+    });
+    log.debug("Leaving revokeUnderAsync(). Held whole; revoked " + count +
+              ".");
+    return count;
+  }
+  const found = new Map();
+  let unread = null;
+  let unopened = 0;
+  for (const indexKey of indexKeys) {
+    let entries = [];
+    try {
+      entries = await tokens.lookupEntriesAsync(String(indexKey), 0,
+        { also: also || '', strict: true });
+    } catch (e) {
+      log.debug("Caught in revokeUnderAsync(): " + ((e && e.message) || e));
+      entries = (e && e.entries) || [];
+      if (e && e.unopened) {
+        unopened += e.unopened;
+      } else {
+        unread = unread || e;
+      }
+    }
+    await loopSlices.eachInTime(entries, function (entry) {
+      if (!found.has(entry.key) && picked(entry.value)) {
+        found.set(entry.key, entry.value);
+      }
+    });
+  }
+  const keys = Array.from(found.keys());
+  for (let i = 0; i < keys.length; i += REVOKE_BATCH) {
+    const batch = keys.slice(i, i + REVOKE_BATCH);
+    await tokens.warm(batch);
+    await loopSlices.eachInTime(batch, function (key) {
+      const record = tokens.get(key) || found.get(key);
+      if (picked(record) && revoke(record.jti, via, how, record.exp)) {
+        count++;
+      }
+    });
+  }
+  if (unread || unopened) {
+    log.debug("Leaving revokeUnderAsync(). Not all read; thrown.");
+    throw Object.assign(new Error('not every token could be read to be ' +
+      'revoked: ' + (unread ? ((unread && unread.message) || unread)
+        : unopened + ' will not open')),
+                        { revoked: count, unread: true,
+                          unopened: unread ? 0 : unopened });
+  }
+  log.debug("Leaving revokeUnderAsync(). Revoked " + count + " token(s).");
+  return count;
+}
+
+// ---------------------------------------------------------------------------
 // A PERSON'S OWN TOKENS, REVOKED THROUGH THE INDEX (ASVS 5.0.0 8.3.2,
 // 2026-11-30). `oauth-oidc/authorization_revocation.ts` asks this when a role,
 // a role membership or a group membership is taken from somebody: their
@@ -9594,6 +9696,7 @@ module.exports = {
   setEndedGrantCheck: setEndedGrantCheck,
   hasEndedGrantCheck: hasEndedGrantCheck,
   revokeWhereAsync: revokeWhereAsync,
+  revokeUnderAsync: revokeUnderAsync,
   tokensOnDemand: tokensOnDemand,
   usersOnDemand: usersOnDemand
 };

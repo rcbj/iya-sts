@@ -408,6 +408,8 @@ class CommonProperties {
   static readonly LINGER_IDLE_MS = 5000;
   // common/loop_slices.js
   static readonly SLICE = 500;
+  // common/loop_slices.js: how long eachInTime() holds the loop at a time
+  static readonly TURN_MS = 10;
   // common/mail_factor.ts: the shared window of emailed-factor failures
   static readonly MAIL_FAILURE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
   // common/mail.ts

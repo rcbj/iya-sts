@@ -1003,6 +1003,26 @@ class SessionWindow {
   }
 
   /**
+   * `indexKeys()` asked off the event loop (#2614), for a job.
+   *
+   * @param name - the query (`session.surface` and the same shape)
+   * @param args - that query's arguments
+   * @returns a promise of the digests, or null when unread
+   */
+  async indexKeysAsync(name: string, args: unknown[]):
+      Promise<string[] | null> {
+    log.debug("Entering SessionWindow.indexKeysAsync(). " + name);
+    if (Date.now() < this.cooldownUntil) {
+      log.debug("Leaving SessionWindow.indexKeysAsync(). Cooling.");
+      return null;
+    }
+    const answer = this.asKeys(await this.askAsync(String(name),
+      Array.isArray(args) ? args : []));
+    log.debug("Leaving SessionWindow.indexKeysAsync().");
+    return answer;
+  }
+
+  /**
    * Every session digest in the realm, in pages, or null when unread.
    *
    * @param realmId - the realm
@@ -1140,6 +1160,58 @@ class SessionWindow {
     this.digestBySid.set(this.cacheKey(realm, sid), dig);
     log.debug("Leaving SessionWindow.loadByDigest().");
     return { ok: true, session: opened };
+  }
+
+  /**
+   * The session filed under a digest, read off the event loop (#2614) and
+   * admitted nowhere: a job asks it of every session of a surface to find
+   * the few it is about, and warms those (`warmAsync()`).
+   *
+   * @param realmId - the realm
+   * @param digest - the keyed digest
+   * @returns a promise of the same shape as `get`
+   */
+  async readByDigestAsync(realmId: string, digest: string):
+      Promise<SessionRead> {
+    log.debug("Entering SessionWindow.readByDigestAsync().");
+    const realm = String(realmId || '');
+    const dig = String(digest || '');
+    const known = this.byDigest.get(realm + '\n' + dig);
+    if (known) {
+      const found = await this.readAsync(realm, known);
+      log.debug("Leaving SessionWindow.readByDigestAsync(). Known.");
+      return found;
+    }
+    if (this.queryFn || !this.asyncQueryOf) {
+      log.debug("Leaving SessionWindow.readByDigestAsync(). Synchronously.");
+      return this.loadByDigest(realm, dig);
+    }
+    if (Date.now() < this.cooldownUntil) {
+      log.debug("Leaving SessionWindow.readByDigestAsync(). Cooling.");
+      return { ok: false, error: true };
+    }
+    let row: any = null;
+    try {
+      row = await this.asyncQueryOf('session.read', [realm, dig]);
+    } catch (e) {
+      log.debug("Caught in SessionWindow.readByDigestAsync(): " +
+                ((e && (e as Error).message) || e));
+      this.noteReadFailure(e);
+      log.debug("Leaving SessionWindow.readByDigestAsync(). Unread.");
+      return { ok: false, error: true };
+    }
+    const session = this.sessionFrom(row);
+    if (session === null) {
+      log.debug("Leaving SessionWindow.readByDigestAsync(). Absent.");
+      return { ok: false, absent: true };
+    }
+    if (!session || !session.id) {
+      this.failRead('the sealed session would not open');
+      log.debug("Leaving SessionWindow.readByDigestAsync(). Unopened.");
+      return { ok: false, error: true };
+    }
+    log.debug("Leaving SessionWindow.readByDigestAsync().");
+    return { ok: true, session: session };
   }
 
   /**

@@ -56,6 +56,22 @@ const BY_INDEX = 'SELECT m.key, m.key_sealed, m.body FROM sts_minted_index i ' +
   'm.key = i.key WHERE i.handle = $1 AND i.realm = $2 AND i.index_key = $3 ' +
   'AND m.body <> $4 ORDER BY m.key LIMIT $5';
 
+// THE ROWS UNDER TWO INDEX KEYS AT ONCE (#2614): one person's tokens of one
+// client, where the person alone may hold thousands. It walks the FIRST
+// key's rows and asks of each, by the primary key, whether the second files
+// it too, so its cost is the first key's rows whatever the second collects
+// (a client's key files every token of the client). Both subqueries are
+// LATERAL with LIMIT 1 for the reason given above NEWEST: a plain join would
+// let a generic plan start from the other side.
+const BY_INDEX_BOTH = 'SELECT m.key, m.key_sealed, m.body FROM ' +
+  'sts_minted_index i CROSS JOIN LATERAL (SELECT x.key FROM ' +
+  'sts_minted_index x WHERE x.handle = i.handle AND x.realm = i.realm AND ' +
+  'x.index_key = $6 AND x.key = i.key LIMIT 1) j CROSS JOIN LATERAL ' +
+  '(SELECT y.key, y.key_sealed, y.body FROM sts_minted y WHERE ' +
+  'y.handle = i.handle AND y.realm = i.realm AND y.key = i.key AND ' +
+  'y.body <> $4 LIMIT 1) m WHERE i.handle = $1 AND i.realm = $2 AND ' +
+  'i.index_key = $3 ORDER BY i.key LIMIT $5';
+
 const PAGE = 'SELECT key, key_sealed, body FROM sts_minted WHERE handle = $1 ' +
   'AND realm = $2 AND key > $3 AND body <> $4 AND (expires_at IS NULL OR ' +
   'expires_at > $5) ORDER BY key LIMIT $6';
@@ -142,6 +158,15 @@ const MARIADB = {
     'm.realm = i.realm AND m.`key` = i.`key` WHERE i.handle = $1 AND ' +
     'i.realm = $2 AND i.index_key = $3 AND m.body <> $4 ORDER BY m.`key` ' +
     'LIMIT $5',
+  // STRAIGHT_JOIN keeps the order the tables are written in, which is what
+  // the LATERALs do for PostgreSQL.
+  'minted.byIndexBoth': 'SELECT STRAIGHT_JOIN m.`key`, m.key_sealed, ' +
+    'm.body FROM sts_minted_index i JOIN sts_minted_index x ON ' +
+    'x.handle = i.handle AND x.realm = i.realm AND x.index_key = $6 AND ' +
+    'x.`key` = i.`key` JOIN sts_minted m ON m.handle = i.handle AND ' +
+    'm.realm = i.realm AND m.`key` = i.`key` WHERE i.handle = $1 AND ' +
+    'i.realm = $2 AND i.index_key = $3 AND m.body <> $4 ' +
+    'ORDER BY i.`key` LIMIT $5',
   'minted.page': 'SELECT `key`, key_sealed, body FROM sts_minted WHERE ' +
     'handle = $1 AND realm = $2 AND `key` > $3 AND body <> $4 AND ' +
     '(expires_at IS NULL OR expires_at > $5) ORDER BY `key` LIMIT $6',
@@ -208,9 +233,12 @@ const BY_INDEX_LIMIT = PersistenceProperties.BY_INDEX_LIMIT;
  * Builds one named statement, for PostgreSQL unless `engine` says MariaDB.
  *
  * @param {string} name - `minted.read`, `minted.page`, `minted.byIndex`,
- *   `minted.newest`, `minted.count` or `minted.estimate`
+ *   `minted.byIndexBoth`, `minted.newest`, `minted.count` or
+ *   `minted.estimate`
  * @param {unknown[]} args - `[handle, realm, key]`,
- *   `[handle, realm, indexKey, limit?]`, `[handle, realm, now, limit]`,
+ *   `[handle, realm, indexKey, limit?]`,
+ *   `[handle, realm, indexKey, secondIndexKey, limit?]`,
+ *   `[handle, realm, now, limit]`,
  *   `[handle, realm, now]` or `[handle, realm]`
  * @param {string} [engine] - 'mariadb' for MariaDB's spelling; anything
  *   else (the bridge's thread passes nothing) is PostgreSQL's
@@ -272,6 +300,16 @@ function buildPostgres(name, args) {
                                         Math.floor(Number(a[3]) ||
                                                    BY_INDEX_LIMIT)))] };
   }
+  if (name === 'minted.byIndexBoth') {
+    log.debug("Leaving buildPostgres().");
+    return { text: BY_INDEX_BOTH, values: [String(a[0]), String(a[1]),
+                                           String(a[2]), TOMBSTONE,
+                                           Math.max(1,
+                                             Math.min(BY_INDEX_LIMIT,
+                                               Math.floor(Number(a[4]) ||
+                                                 BY_INDEX_LIMIT))),
+                                           String(a[3])] };
+  }
   log.debug("Leaving buildPostgres().");
   throw new Error('minted_queries: unknown query "' + name + '"');
 }
@@ -300,8 +338,8 @@ function answerOf(name, rows) {
     log.debug("Leaving answerOf().");
     return estimateOf(list[0]);
   }
-  if (name === 'minted.byIndex' || name === 'minted.page' ||
-      name === 'minted.newest') {
+  if (name === 'minted.byIndex' || name === 'minted.byIndexBoth' ||
+      name === 'minted.page' || name === 'minted.newest') {
     log.debug("Leaving answerOf().");
     return list.map(function (row) {
       return { key: String(row.key),
