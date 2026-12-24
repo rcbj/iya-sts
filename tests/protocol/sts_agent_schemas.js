@@ -348,7 +348,9 @@ async function audited(agent) {
   };
   const of = (row) => String(row.target).indexOf(agent.id) >= 0;
   const registered = await rows('agent.schema.registered', 2);
-  const stopped = await rows('agent.schema.refused', 1);
+  // Its own realm, so every row with the code is this agent's.
+  const stopped = (await kit.auditRows(BASE, 'per=200&code=STS-AGENT-0852',
+    (all) => all.length >= 1)).rows;
   job.check('8. each version is on the audit log, with who made it',
     function () {
       const actors = registered.map((row) => row.actor);
