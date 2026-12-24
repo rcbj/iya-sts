@@ -3613,6 +3613,8 @@ async function anAgentIsNeverDecidedAtTheEdge() {
     appAllowedToDelegateTo: [EDGE_APP],
     oauthGrantType: ["client_credentials", TOKEN_EXCHANGE] },
     "registered an agent's client");
+  // An operation the realm has not classed needs a person's approval.
+  await agentKit.classify(realm);
   const agent = await agentKit.agent(realm, owner, client, "the edge PDP");
   await agentKit.host(realm, owner, client);
   const delegation = await agentKit.delegate(realm, owner, agent.urn, owner,
