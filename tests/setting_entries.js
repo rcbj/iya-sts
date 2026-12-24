@@ -406,6 +406,32 @@ function theReset(t) {
   log.debug("Leaving theReset().");
 }
 
+// The Configuration page's own count, in a realm and outside one.
+async function theCount(t) {
+  log.debug("Entering theCount().");
+  const json = (await consolePage.draw('/admin/config', {})).json;
+  const drawn = function (inRealm, own) {
+    const settings = Object.assign({}, json.settings, { context:
+      Object.assign({}, json.settings.context, { inRealm: inRealm }) });
+    return ConfigPage.body(kit.context(), Object.assign({}, json,
+      { settings: settings, realmSettings: own,
+        overridden: ['risk.signalFactors'] }));
+  };
+  const all = 'value="reset-all"';
+  const two = drawn(true, ['krb5.enabled', 'spiffe.enabled']);
+  t.check(two.indexOf('This realm has 2 setting(s) of its own') >= 0 &&
+          two.indexOf('krb5.enabled') >= 0 && two.indexOf(all) < 0 &&
+          two.indexOf('No runtime overrides are in force') < 0,
+          '10. in a realm the page counts what the realm set, and has no ' +
+          'Reset all');
+  const none = drawn(true, []);
+  t.check(none.indexOf('This realm has set no setting itself') >= 0 &&
+          none.indexOf(all) < 0, '10. and says so where it set nothing');
+  t.check(drawn(false, []).indexOf(all) >= 0,
+          '10. the default realm keeps Reset all');
+  log.debug("Leaving theCount().");
+}
+
 async function configPage(t) {
   log.debug("Entering configPage().");
   const page = await consolePage.draw('/admin/config', {});
@@ -456,6 +482,7 @@ async function runBody(t) {
   await configPage(t);
   t.log.info('=== 10. the Reset of a value set in a realm ===');
   theReset(t);
+  await theCount(t);
   log.debug("Leaving runBody().");
 }
 
