@@ -313,21 +313,19 @@ impl Account {
     ) -> Json {
         let door = &self.shared.door;
         let deps = &self.shared.deps;
-        // Before the claim, at every door: whoever has the claim may be
-        // waiting for the turn.
-        let _turn = door.turn();
-        let claimed = sign_in_names::claimed(
-            &deps.claims,
-            &deps.persistence,
-            &|| door.refresh(),
-            name,
-        );
-        // Given back once the name is stored, or the operation has ended.
-        let _alone = match claimed {
-            Ok(alone) => alone,
-            Err(no) => return no,
+        let named = || {
+            // Before the claim, at every door: whoever has the claim may be
+            // waiting for the turn.
+            let _turn = door.turn();
+            sign_in_names::claimed(
+                &deps.claims,
+                &deps.persistence,
+                &|| door.refresh(),
+                name,
+            )?;
+            Ok(self.write_name(who, "add", name, naming))
         };
-        self.write_name(who, "add", name, naming)
+        sign_in_names::stored(&deps.units, named)
     }
 
     // One change of somebody's names, in the caller's turn, so that a name

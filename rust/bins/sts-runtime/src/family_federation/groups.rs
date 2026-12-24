@@ -345,11 +345,19 @@ impl Turn<'_> {
         if !as_it_is.writes {
             return Ok(as_it_is);
         }
-        let _turn = door.turn();
-        let _alone = self.fed.alone(self.rt, ALL)?;
-        door.act_in_turn(
-            |dir| run(dir, true),
-            || "the directory never held still".to_string(),
+        self.fed.shared.stored(
+            self.rt,
+            "the groups of a partner",
+            || {
+                let _turn = door.turn();
+                self.fed.alone(self.rt, ALL)?;
+                door.act_in_turn(
+                    |dir| run(dir, true),
+                    || "the directory never held still".to_string(),
+                )
+            },
+            |_| false,
+            |refusal| refusal.to_string(),
         )
     }
 

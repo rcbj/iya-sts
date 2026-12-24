@@ -4,7 +4,7 @@
 //! THE PEOPLE OF A PARTNER: a link given and taken away
 //! (`writeFederationLink()`), what follows one that went
 //! (`FederationLinks.linksRemoved()`), and the one place where somebody new
-//! is let in through a relationship ([`Alone`]).
+//! is let in through a relationship ([`alone`]).
 //!
 //! **WHICHEVER DOOR TAKES A LINK AWAY** — this family, SCIM, LDAP, an
 //! operation of the management API — the sessions its partner signed the
@@ -55,37 +55,6 @@ pub(super) struct Relinked {
     pub links: Vec<String>,
 }
 
-/// WHOEVER HOLDS THIS IS THE ONLY ONE, AT ANY NODE, WHO LETS SOMEBODY NEW IN
-/// THROUGH ONE RELATIONSHIP. How many people it has made, and who carries a
-/// link, are read and then written over: two at once would each read the
-/// count the other is about to change. It has seen what every other node
-/// stored, and is given back once what was written under it is stored too.
-///
-/// The registers' turn is taken before it, never after: a holder that waited
-/// for the turn would wait for whoever has the turn and waits for this.
-pub(crate) struct Alone {
-    claims: Arc<dyn Claims>,
-    persistence: Arc<Persistence>,
-    rt: Handle,
-    /// `None` where the operation gives it back.
-    handle: Option<Json>,
-}
-
-impl Drop for Alone {
-    fn drop(&mut self) {
-        let Some(handle) = self.handle.take() else {
-            return;
-        };
-        self.rt.block_on(async {
-            if let Err(e) = self.persistence.settle_writes().await {
-                // It is owed to the store still, and the answer waits for it.
-                tracing::warn!("directory: a person is not stored yet: {e}");
-            }
-            self.claims.release(&handle).await;
-        });
-    }
-}
-
 /// Why a claim was not had.
 pub(crate) enum NotAlone {
     /// Somebody else has it still.
@@ -120,7 +89,7 @@ fn alone_in(
     rt: &Handle,
     scope: &str,
     id: &str,
-) -> Result<Alone, NotAlone> {
+) -> Result<(), NotAlone> {
     let with = Claiming {
         claims: &shared.deps.claims,
         persistence: &shared.deps.persistence,
@@ -130,14 +99,33 @@ fn alone_in(
     alone(&with, rt, scope, id)
 }
 
-/// Takes `id` of a claim's scope, or says why it could not be had.
+/// THE OPERATION THAT ASKED IS THE ONLY ONE, AT ANY NODE, THAT WRITES WHAT
+/// `id` IS OF, to its end; or why it is not. How many people a relationship
+/// has made, and who carries a link, are read and then written over: two at
+/// once would each read the count the other is about to change. It has seen
+/// what every other node stored.
+///
+/// **ONLY INSIDE A UNIT** ([`Units::run_stored_blocking`]), whatever
+/// `persistence.atomicUnits` says. The claim is given back once what was
+/// written under it is stored, or once nothing of it is left here either.
+/// Given back while it was only in memory, another node would find it not
+/// done and do it as well, and the next flush would store this one's too.
+///
+/// The registers' turn is taken before it, never after: a holder that waited
+/// for the turn would wait for whoever has the turn and waits for this.
+///
+/// [`Units::run_stored_blocking`]: sts_core::unit::Units::run_stored_blocking
 #[tracing::instrument(level = "debug", skip(with, rt))]
 pub(crate) fn alone(
     with: &Claiming<'_>,
     rt: &Handle,
     scope: &str,
     id: &str,
-) -> Result<Alone, NotAlone> {
+) -> Result<(), NotAlone> {
+    if !unit::inside() {
+        let why = "it was asked for outside an operation".to_string();
+        return Err(NotAlone::Unknown(why));
+    }
     let (claims, persistence) = (with.claims, with.persistence);
     let here = realm::current_id();
     let patience = persistence.may_wait(unit::time()).min(with.patience);
@@ -164,41 +152,30 @@ pub(crate) fn alone(
             }
         }
     })?;
-    let mut mine = Alone {
-        claims: claims.clone(),
-        persistence: persistence.clone(),
-        rt: rt.clone(),
-        handle: Some(claim.handle.clone()),
-    };
+    let (held, handle, on) = (claims.clone(), claim.handle.clone(), rt.clone());
+    unit::after_commit(move || {
+        let _in = on.enter();
+        unit::background("the claim of who is written", async move {
+            held.release(&handle).await
+        });
+    });
+    let (held, handle) = (claims.clone(), claim.handle);
+    unit::compensate(move || async move {
+        held.release(&handle).await;
+        Ok(())
+    });
     // It has to be stored too while the claim is this operation's.
     let time = unit::time().at_most(READ_WITHIN);
     rt.block_on(persistence.caught_up(time))
         .map_err(|behind| NotAlone::Unknown(behind.to_string()))?;
     (with.refresh)();
-    if unit::inside() {
-        // What is written is stored when the operation is, or never.
-        mine.handle = None;
-        let (held, handle, on) =
-            (claims.clone(), claim.handle.clone(), rt.clone());
-        unit::after_commit(move || {
-            let _in = on.enter();
-            unit::background("the claim of who is written", async move {
-                held.release(&handle).await
-            });
-        });
-        let (claims, handle) = (claims.clone(), claim.handle);
-        unit::compensate(move || async move {
-            claims.release(&handle).await;
-            Ok(())
-        });
-    }
-    Ok(mine)
+    Ok(())
 }
 
 impl Federation {
-    /// [`Alone`] in one relationship, or why it could not be had.
+    /// [`alone`] in one relationship, or why it could not be had.
     #[tracing::instrument(level = "debug", skip(self, rt))]
-    pub(super) fn alone(&self, rt: &Handle, id: &str) -> Result<Alone, String> {
+    pub(super) fn alone(&self, rt: &Handle, id: &str) -> Result<(), String> {
         alone_in(&self.shared, rt, CLAIM, id).map_err(|no| no.to_string())
     }
 
@@ -306,19 +283,23 @@ impl Federation {
         };
         let link = links::parse(&value);
         // Who carries it is asked, and answered for, at every node.
-        let alone = match &link {
-            Some(link) if add => {
-                Some(self.alone(rt, &link.relationship).map_err(|why| {
-                    no((
-                        codes::STS_FED_0109,
-                        format!("Who carries that link is not known: {why}."),
-                    ))
-                })?)
+        let written = || {
+            if let Some(link) = link.as_ref().filter(|_| add) {
+                self.alone(rt, &link.relationship).map_err(|why| {
+                    let why =
+                        format!("Who carries that link is not known: {why}.");
+                    (codes::STS_FED_0109, why)
+                })?;
             }
-            _ => None,
+            self.relink(Turns::Held, who, &value, add)
         };
-        let done = self.relink(Turns::Held, who, &value, add).map_err(no)?;
-        drop(alone);
+        let not_stored = |refusal| {
+            let why = format!("The link was not stored: {refusal}.");
+            (codes::STS_FED_0109, why)
+        };
+        let what = "a federation link";
+        let done = self.shared.stored(rt, what, written, |_| false, not_stored);
+        let done = done.map_err(no)?;
         let (relationship, issuer, subject) = match link {
             Some(l) => (l.relationship, l.issuer, l.subject),
             None => Default::default(),

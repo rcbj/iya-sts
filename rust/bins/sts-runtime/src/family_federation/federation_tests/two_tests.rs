@@ -29,21 +29,29 @@ impl Run {
     }
 }
 
-async fn once_at_two_nodes(url: &str, units: bool) {
-    let run = sts_crypto::random::random_uuid().unwrap();
+/// The settings of one of two nodes over this store, and the file of the key
+/// they seal under.
+fn node(url: &str, run: &str) -> (std::path::PathBuf, impl Fn(&str) -> Json) {
     let kek = std::env::temp_dir().join(format!("sts-fed-kek-{run}"));
     // The same at every run: the store keeps what it sealed.
     std::fs::write(&kek, "00".repeat(32)).unwrap();
-    let more = |name: &str| {
+    let (url, file) = (url.to_string(), kek.clone());
+    let more = move |name: &str| {
         json!({
             "persistence": { "mode": "postgres", "databaseUrl": url,
                              "databaseTlsRejectUnauthorized": false },
             "adminApi": { "authRequired": false },
             "cluster": { "mode": "active-active", "nodeName": name },
             "keys": { "source": "persisted", "kekProvider": "file",
-                      "kekFile": kek.to_str().unwrap() },
+                      "kekFile": file.to_str().unwrap() },
         })
     };
+    (kek, more)
+}
+
+async fn once_at_two_nodes(url: &str, units: bool) {
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let (kek, more) = node(url, &run);
     let (one, op): (Run, Arc<Provider>) = Run::beside(units, more("one")).await;
     one.tells(&one).await;
     let two = one.joined(units, more("two")).await;
@@ -198,5 +206,74 @@ async fn what_is_good_once_is_good_once_at_two_nodes() {
     };
     for units in [false, true] {
         once_at_two_nodes(&url, units).await;
+    }
+}
+
+/// Somebody whom the store refused is nobody at the node that let them in:
+/// the other one makes them, and there is one of them.
+async fn nobody_until_they_are_stored(url: &str, units: bool) {
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let (kek, more) = node(url, &run);
+    let mut first = more("one");
+    first["persistence"]["statementTimeoutMs"] = json!(1500);
+    let (one, op): (Run, Arc<Provider>) = Run::beside(units, first).await;
+    one.tells(&one).await;
+    let two = one.joined(units, more("two")).await;
+    for at in [&one, &two] {
+        at.relationship("default", json!({}));
+    }
+    one.tells(&two).await;
+    two.tells(&one).await;
+
+    let link = format!(" {run}");
+    let them = |at: &Run| {
+        let all = at.linked("default").into_iter();
+        let mine = all.filter(|e| {
+            e.attributes["federationlink"]
+                .iter()
+                .any(|held| held.ends_with(&link))
+        });
+        mine.map(|e| e.dn).collect::<Vec<_>>()
+    };
+    let who = json!({ "sub": run, "email": format!("{run}@p.example") });
+    let mut browser = Browser::default();
+    let sent = one.begun(&mut browser, "").await;
+    let token = one.id_token(&sent, &who).await;
+    op.answers("c", json!({ "id_token": token }));
+    one.tells(&two).await;
+
+    let held = crate::unit_tests::written_by_nobody(url).await;
+    let said = browser.ask(&one, "GET", &one.back("", &sent, "c")).await;
+    assert_eq!(said.status, 503, "units {units}: {}", said.text);
+    assert!(said.session().is_none(), "units {units}: {}", said.head);
+    assert_eq!(them(&one), [""; 0], "units {units}: not stored, and here");
+    drop(held);
+
+    // What is left to write at the first node does not have them in it.
+    one.tells(&two).await;
+    assert_eq!(them(&two), [""; 0], "units {units}");
+    let mut browser = Browser::default();
+    let sent = two.begun(&mut browser, "").await;
+    let token = two.id_token(&sent, &who).await;
+    op.answers("d", json!({ "id_token": token }));
+    let said = browser.ask(&two, "GET", &two.back("", &sent, "d")).await;
+    assert_eq!(said.status, 303, "units {units}: {}", said.text);
+    two.tells(&one).await;
+    one.tells(&two).await;
+    let made = them(&two);
+    assert_eq!(made.len(), 1, "units {units}: {made:?}");
+    assert_eq!(made, them(&one), "units {units}");
+    one.stop().await;
+    two.stop().await;
+    std::fs::remove_file(kek).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_is_not_stored_is_let_in_by_nobody() {
+    let Some(url) = Database::Federation.address() else {
+        return;
+    };
+    for units in [false, true] {
+        nobody_until_they_are_stored(&url, units).await;
     }
 }

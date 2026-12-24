@@ -910,3 +910,19 @@ async fn a_revocation_whose_request_failed_stands_at_another_node() {
     two.stop().await;
     std::fs::remove_file(kek).unwrap();
 }
+
+/// A PostgreSQL store that takes no more writes until this is dropped, and
+/// can be read: the table every write of the directory ends in is locked. The
+/// node under test wants a short `persistence.statementTimeoutMs`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn written_by_nobody(url: &str) -> tokio_postgres::Client {
+    use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
+    let mut tls = SslConnector::builder(SslMethod::tls()).unwrap();
+    tls.set_verify(SslVerifyMode::NONE);
+    let tls = postgres_openssl::MakeTlsConnector::new(tls.build());
+    let (client, link) = tokio_postgres::connect(url, tls).await.unwrap();
+    tokio::spawn(link);
+    let lock = "BEGIN; LOCK TABLE sts_changes IN SHARE MODE";
+    client.batch_execute(lock).await.unwrap();
+    client
+}

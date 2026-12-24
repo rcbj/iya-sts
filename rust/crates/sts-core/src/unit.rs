@@ -636,9 +636,53 @@ impl Units {
         work: impl Future<Output = T>,
         keep: impl FnOnce(&T) -> bool,
     ) -> Ended<T> {
-        if !self.on() || scope().is_some() {
+        if !self.on() {
             return Ended::Committed(work.await);
         }
+        self.run_stored(name, work, keep).await
+    }
+
+    /// [`Units::run`], AND WHATEVER THE SWITCH SAYS: what `work` wrote is
+    /// stored before this answers, and nobody saw it earlier. Where the store
+    /// refuses it, none of it is left in memory for a later flush to write.
+    /// For what another node does as soon as it finds it not done, such as
+    /// whatever is written under a claim.
+    // Hot path (every request, where units are on): no span.
+    pub async fn run_stored<T>(
+        self: &Arc<Self>,
+        name: &str,
+        work: impl Future<Output = T>,
+        keep: impl FnOnce(&T) -> bool,
+    ) -> Ended<T> {
+        if scope().is_some() {
+            return Ended::Committed(work.await);
+        }
+        let (scope, abandoned) = self.opened(name);
+        let out = SCOPE.scope(Some(scope.clone()), work).await;
+        let keep = keep(&out);
+        self.closed(scope, abandoned, out, keep).await
+    }
+
+    /// [`Units::run_stored`] for work on a thread that may wait, which
+    /// `runtime` is asked to end it from.
+    #[tracing::instrument(level = "debug", skip(self, runtime, work, keep))]
+    pub fn run_stored_blocking<T>(
+        self: &Arc<Self>,
+        runtime: &tokio::runtime::Handle,
+        name: &str,
+        work: impl FnOnce() -> T,
+        keep: impl FnOnce(&T) -> bool,
+    ) -> Ended<T> {
+        if scope().is_some() {
+            return Ended::Committed(work());
+        }
+        let (scope, abandoned) = self.opened(name);
+        let out = SCOPE.sync_scope(Some(scope.clone()), work);
+        let keep = keep(&out);
+        runtime.block_on(self.closed(scope, abandoned, out, keep))
+    }
+
+    fn opened(self: &Arc<Self>, name: &str) -> (Arc<Scope>, Abandoned) {
         let scope = Arc::new(Scope {
             units: self.clone(),
             name: name.to_string(),
@@ -647,10 +691,18 @@ impl Units {
             held: Arc::default(),
             steps: AtomicU64::new(0),
         });
-        let mut abandoned = Abandoned(Some(scope.clone()));
-        let out = SCOPE.scope(Some(scope.clone()), work).await;
+        (scope.clone(), Abandoned(Some(scope)))
+    }
+
+    async fn closed<T>(
+        self: &Arc<Self>,
+        scope: Arc<Scope>,
+        mut abandoned: Abandoned,
+        out: T,
+        keep: bool,
+    ) -> Ended<T> {
         let unit = scope.unit();
-        if !keep(&out) {
+        if !keep {
             abandoned.0 = None;
             let whole = scope.clone();
             finish(async move {

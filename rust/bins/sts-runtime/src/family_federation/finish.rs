@@ -25,7 +25,6 @@ use sts_federation::subject::{self, Decision, How};
 use sts_federation::surface;
 use sts_oauth::signin::{Begin, SignInHandOff as _};
 
-use super::people::Alone;
 use super::ports::{relationship, Persons, Rules};
 use super::start::served;
 use super::step_up::Wanted;
@@ -110,26 +109,84 @@ impl Turn<'_> {
         // to decide, and whoever was made in between had no link yet and a
         // name that was taken.
         let settled = |one: &Decision| !one.create && one.how != How::Matched;
-        let (alone, decision) = match first {
-            Ok(one) if settled(&one) => (None, one),
+        let (decision, begun) = match first {
+            Ok(one) if settled(&one) => {
+                let begun = self.let_in(record, &result, &mut mapped, &one)?;
+                drop(turn);
+                (one, begun)
+            }
             _ => {
-                let alone = self.alone(record)?;
-                (Some(alone), self.decided(record, &result, &mapped)?)
+                // The operation takes it for itself.
+                drop(turn);
+                self.stored("a first sign-in through a partner", |me| {
+                    let _turn = me.fed.shared.door.turn();
+                    me.alone(record)?;
+                    let one = me.decided(record, &result, &mapped)?;
+                    let begun =
+                        me.let_in(record, &result, &mut mapped, &one)?;
+                    Ok((one, begun))
+                })?
             }
         };
-        if decision.how == How::Confirm {
-            drop(turn);
+        let Some(begun) = begun else {
             return self.begin_linking(record, result, &decision);
+        };
+        self.began(record, result, &mapped, &decision, begun)
+    }
+
+    // The session of whoever was decided on; `None` where they are to sign
+    // in here first.
+    fn let_in(
+        &mut self,
+        record: &Record,
+        result: &SignIn,
+        mapped: &mut Incoming,
+        decision: &Decision,
+    ) -> Step<Option<Begun>> {
+        if decision.how == How::Confirm {
+            return Ok(None);
         }
         // What the partner did not send and the realm requires of everybody
         // is asked of the person first, once.
-        if let Some(given) = result.supplied(&decision) {
-            super::profile::with_supplied(&mut mapped, given);
+        if let Some(given) = result.supplied(decision) {
+            super::profile::with_supplied(mapped, given);
         }
-        let begun = self.session(record, &result, &mapped, &decision)?;
-        drop(alone);
-        drop(turn);
-        self.began(record, result, &mapped, &decision, begun)
+        self.session(record, result, mapped, decision).map(Some)
+    }
+
+    /// `work`, stored before anybody is answered or none of it kept
+    /// ([`Shared::stored`]): a session's cookie is not sent either.
+    ///
+    /// [`Shared::stored`]: crate::family::Shared::stored
+    #[tracing::instrument(level = "debug", skip(self, work))]
+    pub(super) fn stored<T>(
+        &mut self,
+        what: &str,
+        work: impl FnOnce(&mut Self) -> Step<T>,
+    ) -> Step<T> {
+        let (fed, rt) = (self.fed.clone(), self.rt);
+        let before = self.out.cookies.len();
+        let mut lost = false;
+        let done = fed.shared.stored(
+            rt,
+            what,
+            || work(self),
+            // As a request's own unit: a refusal keeps what it recorded.
+            |no| no.status < 500,
+            |refusal| {
+                lost = true;
+                let mut no =
+                    failed(format!("{what} was not stored: {refusal}"));
+                if !refusal.permanent {
+                    no.status = 503;
+                }
+                no
+            },
+        );
+        if lost {
+            self.out.cookies.truncate(before);
+        }
+        done
     }
 
     fn began(
@@ -154,9 +211,9 @@ impl Turn<'_> {
     }
 
     // Nobody else, at any node, is let in for the first time through this
-    // relationship while it is held.
+    // relationship until the operation has ended.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn alone(&self, record: &Record) -> Step<Alone> {
+    pub(super) fn alone(&self, record: &Record) -> Step<()> {
         self.fed.alone(self.rt, record.id()).map_err(|why| {
             let mut no = failed(format!(
                 "who comes in through {} cannot be decided: {why}",
@@ -387,28 +444,29 @@ impl Turn<'_> {
         // decided: it was held for as long as the person took.
         let signer = self.held_signer(&result)?;
         self.still_accepted(&record, &signer)?;
-        let turn = self.fed.shared.door.turn();
-        let alone = self.alone(&record)?;
-        let mut decision = self.decided(&record, &result, &mapped)?;
-        let same = decision.username.to_lowercase() == who.to_lowercase();
-        if !same || !matches!(decision.how, How::Confirm | How::Linked) {
-            let changed = "refusals.federation.linkSubjectChanged";
-            return Err(not_linked(
-                codes::STS_FED_0101,
-                told(
-                    changed,
-                    &[("named", &decision.username), ("username", &who)],
-                ),
-            ));
-        }
-        decision.how = How::Confirmed;
-        decision.create = false;
-        if !held.link.is_empty() {
-            decision.link = held.link.clone();
-        }
-        let begun = self.session(&record, &result, &mapped, &decision)?;
-        drop(alone);
-        drop(turn);
+        let (decision, begun) = self.stored("a confirmed link", |me| {
+            let _turn = me.fed.shared.door.turn();
+            me.alone(&record)?;
+            let mut decision = me.decided(&record, &result, &mapped)?;
+            let same = decision.username.to_lowercase() == who.to_lowercase();
+            if !same || !matches!(decision.how, How::Confirm | How::Linked) {
+                let changed = "refusals.federation.linkSubjectChanged";
+                return Err(not_linked(
+                    codes::STS_FED_0101,
+                    told(
+                        changed,
+                        &[("named", &decision.username), ("username", &who)],
+                    ),
+                ));
+            }
+            decision.how = How::Confirmed;
+            decision.create = false;
+            if !held.link.is_empty() {
+                decision.link = held.link.clone();
+            }
+            let begun = me.session(&record, &result, &mapped, &decision)?;
+            Ok((decision, begun))
+        })?;
         self.began(&record, result, &mapped, &decision, begun)
     }
 
