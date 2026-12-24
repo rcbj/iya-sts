@@ -940,9 +940,14 @@ class AgentSchemas {
   async ensure(agentId: string, operation: string = ''): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering AgentSchemas.ensure().");
-    const id = String(agentId).replace(/^urn:uuid:/i, '').toLowerCase();
+    let id = String(agentId).replace(/^urn:uuid:/i, '').toLowerCase();
     let out: Json = null;
     try {
+      // A delegation may name the agent by its distinguished name.
+      const named = this.deps.delegations().AgentDelegations.party(agentId);
+      if (named && named.kind === 'agent') {
+        id = String(named.identity).replace(/^agent:/, '');
+      }
       const now = this.readAgent(id);
       if (now && !this.lacking(now.held, now.all, operation).length) {
         log.debug("Leaving AgentSchemas.ensure(). Nothing is missing.");

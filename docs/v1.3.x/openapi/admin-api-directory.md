@@ -3592,7 +3592,10 @@ Scope: `admin:read`.
 | `pages` | integer |  |  |
 | `perPage` | integer |  |  |
 | `schemas` | object |  | With `agent`: the versions of its JSON Schemas, which its transactions and this service's answers to them are held to. |
-| `schemas.fullPercent` | integer | yes | How much of what one agent may hold its versions take. Over 100 no version is stored, and an operation that needs one is refused. |
+| `schemas.fullPercent` | integer | yes | How much of what one agent may hold its versions take. Past 75 a delegation makes no new version, and past 100 nobody can register one. |
+| `schemas.maxCharacters` | integer | yes | How many characters all versions of one agent may take. |
+| `schemas.maxVersions` | integer | yes | How many versions one agent may hold for requests, and how many for answers. The last quarter is kept for versions that somebody registers. |
+| `schemas.nearlyFull` | boolean | yes | True once the versions are close enough to what one agent may hold to plan for it. |
 | `schemas.reasonOnlyRecorded` | boolean | yes | True while a consequential transaction that does not say why is only recorded. Registering a version for `*` makes it a refusal. |
 | `schemas.unreadable` | boolean | yes | True when a stored version could not be read, or is not what its digest says. The agent's transactions are then refused. |
 | `schemas.versions` | list | yes |  |
