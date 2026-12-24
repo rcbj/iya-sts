@@ -270,11 +270,13 @@ function person(who) {
             return field && field.value === asked.hidden[name];
           });
         });
-        // Two forms of a page may do one act, each with fields of its own.
+        // Two forms of a page may do one act, each with fields of its own,
+        // and each answer to one question may be a form with its own button.
         const form = forms.filter(function (one) {
-          return Object.keys(asked.values || {}).every(function (name) {
-            return one.elements[name];
-          });
+          return (!asked.button || one.querySelector(asked.button)) &&
+            Object.keys(asked.values || {}).every(function (name) {
+              return one.elements[name];
+            });
         })[0] || forms[0];
         if (!form) { return 'there is no such form'; }
         for (const name of Object.keys(asked.values || {})) {
@@ -431,10 +433,8 @@ function person(who) {
       return present(css);
     });
     const shown = await shows(css);
-    // Each answer is a form of its own.
-    const button = 'button[data-act="' + act + '"]';
-    await press(act, { form: css + ' form:has(' + button + ')',
-                       values: values || {}, button: button });
+    await press(act, { form: css + ' form', values: values || {},
+                       button: 'button[data-act="' + act + '"]' });
     log.debug('Leaving answer().');
     return shown;
   }
