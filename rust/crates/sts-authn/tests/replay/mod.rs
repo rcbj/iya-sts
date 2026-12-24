@@ -280,6 +280,8 @@ impl SignInPolicy for Replay {
             json!([application, username]),
         ))
     }
+    fn certificate_used(&self, _: &str, _: &str) {}
+
     fn post_login_next(
         &self,
         username: &str,

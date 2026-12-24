@@ -147,6 +147,8 @@ impl SignInPolicy for Plain {
     fn mfa_allowed(&self, _a: &str, _u: &str) -> Vec<String> {
         Vec::new()
     }
+    fn certificate_used(&self, _: &str, _: &str) {}
+
     fn post_login_next(
         &self,
         _u: &str,

@@ -263,11 +263,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "a default: no digest, and no record is kept under one.",
     ),
     (
-        "crates/sts-authn-api/src/wiring.rs|SignInPolicy for Unconfigured",
-        "post_login_next",
-        "UNTIL FILLED: no post-login step follows a sign-in.",
-    ),
-    (
         "crates/sts-authn-api/src/wiring.rs|Devices for Unconfigured",
         "recognize client_hello",
         "UNTIL FILLED: no device is recognised.",
@@ -281,11 +276,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-authn-api/src/wiring.rs|DeviceBinding for Unconfigured",
         "offer honours note_skipped binding_of",
         "UNTIL FILLED: no session is bound to a device.",
-    ),
-    (
-        "crates/sts-authn-api/src/wiring.rs|SignInFacts for Facts",
-        "client_display",
-        "A name for the screen; empty draws the id.",
     ),
     (
         "crates/sts-cache/src/registry.rs|trait Descriptor",

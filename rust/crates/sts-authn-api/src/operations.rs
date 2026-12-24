@@ -356,6 +356,24 @@ pub static OPERATIONS: &[Operation] = &[
     ),
     op(
         "POST",
+        "/authn-api/mfa/:id/post-login/mail",
+        "answerPostLoginMail",
+        A::Mfa,
+        Some("mail"),
+        H::MfaAct,
+        None,
+    ),
+    op(
+        "POST",
+        "/authn-api/mfa/:id/post-login/piv",
+        "answerPostLoginPiv",
+        A::Mfa,
+        Some("piv"),
+        H::MfaAct,
+        None,
+    ),
+    op(
+        "POST",
         "/authn-api/mfa/:id/post-login/skip",
         "skipPostLoginActivity",
         A::Mfa,
@@ -686,8 +704,6 @@ const fn not_ported(
 /// here, and one that is both, so porting one is moving its row up.
 #[rustfmt::skip]
 pub static NOT_YET_PORTED: &[Unported] = &[
-    not_ported("POST", "/authn-api/mfa/:id/post-login/mail", "answerPostLoginMail"),
-    not_ported("POST", "/authn-api/mfa/:id/post-login/piv", "answerPostLoginPiv"),
     not_ported("POST", "/authn-api/mfa/:id/terms", "answerTerms"),
     not_ported("GET", "/authn-api/register/discovery", "getAuthnRegisterDiscovery"),
     not_ported("GET", "/authn-api/register/status", "getAuthnRegisterStatus"),

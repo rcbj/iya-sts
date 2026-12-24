@@ -719,6 +719,20 @@ impl Credentials {
             .map(Some)
     }
 
+    /// The whole set of a person's keys, written at once.
+    #[tracing::instrument(level = "debug", skip(self, values))]
+    pub(crate) fn replace_keys(
+        &self,
+        username: &str,
+        values: &[String],
+    ) -> Result<bool, String> {
+        let Some(directory) = &self.d.directory else {
+            return Ok(false);
+        };
+        let done = directory.replace_webauthn(&trimmed(username), values)?;
+        Ok(js::truthy(&done) && done["ok"] != json!(false))
+    }
+
     /// `noteKeyAttestationRefused(username, credentialId, code, why)`
     /// (#530): the refused attestation marked on the key's row
     /// (`attestationRefused`), once per sentence.

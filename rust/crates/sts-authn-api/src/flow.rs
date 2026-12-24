@@ -41,7 +41,7 @@ use sts_credentials::Verdict;
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::pending::PendingStores;
-use crate::ports::{PostLogin, SignInFacts};
+use crate::ports::SignInFacts;
 
 mod after_partner;
 mod partners;
@@ -164,7 +164,7 @@ fn truthy(v: Option<&Json>) -> bool {
     }
 }
 
-fn number(v: Option<&Json>) -> f64 {
+pub(crate) fn number(v: Option<&Json>) -> f64 {
     match v {
         Some(Json::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
         Some(Json::String(s)) => s.trim().parse().unwrap_or(f64::NAN),
@@ -172,7 +172,7 @@ fn number(v: Option<&Json>) -> f64 {
     }
 }
 
-fn num(n: f64) -> Json {
+pub(crate) fn num(n: f64) -> Json {
     if n.fract() == 0.0 && n.abs() < 9.0e15 {
         json!(n as i64)
     } else {
@@ -220,8 +220,8 @@ pub struct SignIn {
     pub ceremonies: Arc<Ceremonies>,
     /// The FIDO metadata the attestation rules at sign-in look up.
     pub metadata: Arc<dyn crate::passkey_wiring::Outside>,
-    /// `common/post_login.ts`'s progress rows (#1096).
-    pub post_login: Arc<dyn PostLogin>,
+    /// Who is asked for what after signing in (#1096).
+    pub post_login: Arc<crate::post_login::PostLoginRegister>,
     /// The partners people sign in through, filled by their family.
     pub homes: Arc<sts_authn::home_realms::HomeRealmsSlot>,
 }
@@ -1902,14 +1902,16 @@ impl SignIn {
                     } else {
                         "mfaKeys"
                     }));
-                if truthy(step.get("upgradeId")) {
-                    // A post-login upgrade's pending upgrade (#1100) is the
-                    // upgrade slice's; none is held here, so it is gone.
+                // An upgrade (#1100) that expired, or that another tab
+                // replaced, has no ceremony to draw.
+                let is_gone = || {
+                    let held = self.keys.pending_key_upgrade_for(&username);
+                    held.is_none_or(|held| held["id"] != step["upgradeId"])
+                };
+                if truthy(step.get("upgradeId")) && is_gone() {
                     return Err((
                         codes::STS_AUTHN_0454,
-                        "This passkey upgrade has expired. Start over to sign \
-                         in again; you will be asked again."
-                            .into(),
+                        Sentence::say("refusals.authn.upgradeExpired", &[]),
                     ));
                 }
                 if held < 1.0
@@ -2059,9 +2061,6 @@ impl SignIn {
                     "low": remaining > 0.0 && remaining <= 3.0 });
             }
             "webauthn" => {
-                if truthy(step.get("upgradeId")) {
-                    return Err("upgradeStepFacts");
-                }
                 let (mut facts, _, _) =
                     self.webauthn_facts(call, id, &mut step, key, "");
                 if let Some(f) = facts.as_object_mut() {
