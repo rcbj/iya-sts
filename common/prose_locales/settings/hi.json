@@ -9220,8 +9220,8 @@
     "text": "सदस्य अपने समूह की सदस्य सूची पढ़ सकते हैं"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "उत्पाद मोड में, क्या LDAP पर बाँधा गया व्यक्ति उस समूह पर member, uniqueMember और memberUid पढ़ सकता है जिसका वह सदस्य है। कोई व्यक्ति किसी समूह को तभी देखता है जब वह उसमें हो, और तब केवल उसके cn, description और objectClass; चालू करने पर सदस्य सूची भी चालू हो जाती है। चेतावनी — कंसोल भूमिका समूहों (admin.readGroup, admin.writeGroup) पर वह सूची प्रत्येक व्यवस्थापक का नाम लेती है, और किसी भी समूह पर यह उन लोगों के नाम लेती है जिन्हें ldap.directoryReadableAttributes अन्यथा छिपा सकता है। व्यवस्थापक प्रत्येक समूह को पूरा पढ़ते हैं। विकास LDAP पठन को अधिकृत नहीं करता।"
+    "en": "f8b91737c1352542",
+    "text": "उत्पाद मोड में, क्या LDAP पर बाँधा गया व्यक्ति उस समूह पर member, uniqueMember और memberUid पढ़ सकता है जिसका वह सदस्य है। कोई व्यक्ति किसी समूह को तभी देखता है जब वह उसमें हो, और तब केवल उसके cn, description और objectClass; चालू करने पर सदस्य सूची भी चालू हो जाती है। चेतावनी — कंसोल भूमिका समूहों (admin.readGroup, admin.writeGroup, admin.securityGroup) पर वह सूची प्रत्येक व्यवस्थापक का नाम लेती है, और किसी भी समूह पर यह उन लोगों के नाम लेती है जिन्हें ldap.directoryReadableAttributes अन्यथा छिपा सकता है। व्यवस्थापक प्रत्येक समूह को पूरा पढ़ते हैं। विकास LDAP पठन को अधिकृत नहीं करता।"
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -11616,8 +11616,8 @@
     "text": "वे समूह जिनकी ओर से कभी कार्य नहीं"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "निर्देशिका समूह, cn या DN से, जिनके सदस्यों का किसी भी प्रोटोकॉल में प्रत्यायोजन या प्रतिरूपण नहीं होता — Active Directory के Protected Users का सामान्य रूप। कंसोल की Admin Read और Admin Write सूचियाँ इसके अतिरिक्त हमेशा सुरक्षित रहती हैं। व्यक्ति या अनुप्रयोग अपनी प्रविष्टि पर भी सुरक्षित हो सकता है (stsNotDelegated, appNotDelegated)।"
+    "en": "1f9c588c14793cc1",
+    "text": "निर्देशिका समूह, cn या DN से, जिनके सदस्यों का किसी भी प्रोटोकॉल में प्रत्यायोजन या प्रतिरूपण नहीं होता — Active Directory के Protected Users का सामान्य रूप। कंसोल की Admin Read, Admin Write और Security Administrator सूचियाँ इसके अतिरिक्त हमेशा सुरक्षित रहती हैं। व्यक्ति या अनुप्रयोग अपनी प्रविष्टि पर भी सुरक्षित हो सकता है (stsNotDelegated, appNotDelegated)।"
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",

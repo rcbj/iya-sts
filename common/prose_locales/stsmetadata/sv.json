@@ -2032,8 +2032,8 @@
     "text": "skapar en post under ou=users i den inbäddade LDAP-katalogen, och sätter eller utfärdar den inloggningsuppgift den får"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "ICKE-SPEC. Varje grupp i den inbäddade LDAP-katalogen; ?group=<dn> är detaljvyn. En process utan katalog svarar 200 med directory:false och en grupp som inte finns med found:false, eftersom båda är svar snarare än fel. EN GRUPP HÄR BEVILJAR INGENTING, med två undantag: ingen slutpunkt beslutar något utifrån en grupp, och de enda två som gör det är admin.readGroup och admin.writeGroup, som anger vem som får använda konsolen. En token KAN bära en — groups.claim är på som standard — och att bära ett faktum är inte att agera på det. Speglar GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "ICKE-SPEC. Varje grupp i den inbäddade LDAP-katalogen; ?group=<dn> är detaljvyn. En process utan katalog svarar 200 med directory:false och en grupp som inte finns med found:false, eftersom båda är svar snarare än fel. EN GRUPP HÄR BEVILJAR INGENTING, med tre undantag: ingen slutpunkt beslutar något utifrån en grupp, och de enda tre som gör det är admin.readGroup, admin.writeGroup och admin.securityGroup, som anger vem som får använda konsolen. En token KAN bära en — groups.claim är på som standard — och att bära ett faktum är inte att agera på det. Speglar GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",

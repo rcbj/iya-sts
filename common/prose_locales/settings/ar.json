@@ -9220,8 +9220,8 @@
     "text": "يجوز للأعضاء قراءة قائمة أعضاء مجموعتهم"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "في وضع المنتج، ما إذا كان شخص مربوط عبر LDAP يجوز له قراءة member وuniqueMember وmemberUid في مجموعة هو عضو فيها. لا يرى الشخص مجموعة إلا إذا كان فيها، وعندئذٍ cn وdescription وobjectClass فقط؛ والتشغيل يُظهر قائمة الأعضاء أيضًا. تحذير — في مجموعات أدوار وحدة التحكم (admin.readGroup وadmin.writeGroup) تُسمّي تلك القائمة كل مسؤول، وفي أي مجموعة تُسمّي أشخاصًا قد تخفيهم ldap.directoryReadableAttributes لولا ذلك. يقرأ المسؤولون كل مجموعة كاملة. لا يُجيز وضع التطوير أي قراءة LDAP."
+    "en": "f8b91737c1352542",
+    "text": "في وضع المنتج، ما إذا كان شخص مربوط عبر LDAP يجوز له قراءة member وuniqueMember وmemberUid في مجموعة هو عضو فيها. لا يرى الشخص مجموعة إلا إذا كان فيها، وعندئذٍ cn وdescription وobjectClass فقط؛ والتشغيل يُظهر قائمة الأعضاء أيضًا. تحذير — في مجموعات أدوار وحدة التحكم (admin.readGroup وadmin.writeGroup وadmin.securityGroup) تُسمّي تلك القائمة كل مسؤول، وفي أي مجموعة تُسمّي أشخاصًا قد تخفيهم ldap.directoryReadableAttributes لولا ذلك. يقرأ المسؤولون كل مجموعة كاملة. لا يُجيز وضع التطوير أي قراءة LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -11616,8 +11616,8 @@
     "text": "مجموعات لا يُتصرَّف نيابة عنها أبدًا"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "مجموعات الدليل، بحسب cn أو DN، التي لا يُفوَّض أعضاؤها ولا يُنتحلون في أي بروتوكول — وهي الصورة الشائعة لمجموعة Protected Users في Active Directory. قائمتا Admin Read وAdmin Write في وحدة التحكم محميتان دائمًا بالإضافة إلى ذلك. يمكن أيضًا حماية شخص أو تطبيق في إدخاله (stsNotDelegated وappNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "مجموعات الدليل، بحسب cn أو DN، التي لا يُفوَّض أعضاؤها ولا يُنتحلون في أي بروتوكول — وهي الصورة الشائعة لمجموعة Protected Users في Active Directory. قوائم Admin Read وAdmin Write وSecurity Administrator في وحدة التحكم محمية دائمًا بالإضافة إلى ذلك. يمكن أيضًا حماية شخص أو تطبيق في إدخاله (stsNotDelegated وappNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",

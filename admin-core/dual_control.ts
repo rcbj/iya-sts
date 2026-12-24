@@ -761,16 +761,8 @@ class DualControl {
   private consoleGroupSettings(): string[] {
     const { log } = this.deps;
     log.debug("Entering DualControl.consoleGroupSettings().");
-    const out: string[] = [];
-    this.deps.loadRoles().CONSOLE_ROLES.forEach(function (row: Json) {
-      row.groupSettings.forEach(function (key: string) {
-        if (out.indexOf(key) < 0) {
-          out.push(key);
-        }
-      });
-    });
-    log.debug("Leaving DualControl.consoleGroupSettings(). " + out.length);
-    return out;
+    log.debug("Leaving DualControl.consoleGroupSettings().");
+    return this.deps.loadRoles().CONSOLE_GROUP_SETTINGS.slice(0);
   }
 
   // Those a settings operation's body names, to set or to reset.

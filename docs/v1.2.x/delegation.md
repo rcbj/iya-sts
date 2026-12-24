@@ -206,7 +206,7 @@ settings on **Protocols → GNAP** and the two Kerberos settings on
 |---|---|---|---|
 | `delegation.enabled` | `STS_DELEGATION_ENABLED` | `true` | Whether the user portal offers Who may act for you (`/portal/delegate`). On by default. Not a switch for the audit of acts. |
 | `delegation.defaultSemantics` | `STS_DELEGATION_DEFAULT_SEMANTICS` | `delegation` | The last word on semantics. |
-| `delegation.protectedGroups` | `STS_DELEGATION_PROTECTED_GROUPS` | (none) | Groups whose members are never acted for: Active Directory's *Protected Users*. The console's Admin Read and Admin Write rosters are always protected as well. |
+| `delegation.protectedGroups` | `STS_DELEGATION_PROTECTED_GROUPS` | (none) | Groups whose members are never acted for: Active Directory's *Protected Users*. The console's Admin Read, Admin Write and Security Administrator rosters are always protected as well. |
 | `delegation.actorRole` | `STS_DELEGATION_ACTOR_ROLE` | `DELEGATION_ACTOR` | The role a **person** needs before they may act for anybody. An application needs no role. The role is not created for you: make it with `roles/create-role` and add members with `roles/add-member`. |
 | `delegation.maxRecords` | `DELEGATION_MAX_RECORDS` | `2000` | How many acts Monitoring → Delegation keeps. |
 | `oauth2.tokenExchangeAudience` | `STS_OAUTH2_TOKEN_EXCHANGE_AUDIENCE` | `authorization-server` | What an assertion presented to a token exchange may be addressed to ([below](#assertions-as-the-subject-or-the-actor)). |

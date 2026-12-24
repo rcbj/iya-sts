@@ -48,8 +48,7 @@ const dualControl = require('../admin-core/dual_control');
 
 const ROOT = path.join(__dirname, '..');
 
-const GROUP_SETTINGS = ['admin.readGroup', 'admin.writeGroup',
-                        'admin.securityGroup'];
+const GROUP_SETTINGS = roles.CONSOLE_GROUP_SETTINGS;
 
 // ---------------------------------------------------------------------------
 // E1. WHO CALLS WHAT WRITES A MEMBERSHIP OR A SETTING, with how many calls.

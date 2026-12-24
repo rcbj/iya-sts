@@ -9220,8 +9220,8 @@
     "text": "成员可读取其所在组的成员列表"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "在产品模式下，通过 LDAP 绑定的人员是否可以读取其所属组的 member、uniqueMember 和 memberUid。人员只有在组内时才能看到该组，并且只能看到其 cn、description 和 objectClass；开启后也能看到成员列表。警告——在控制台角色组（admin.readGroup、admin.writeGroup）上，该列表会列出每一位管理员；在任何组上，它都会列出 ldap.directoryReadableAttributes 本可能隐藏的人员。管理员可读取每个组的全部内容。开发模式不授权任何 LDAP 读取。"
+    "en": "f8b91737c1352542",
+    "text": "在产品模式下，通过 LDAP 绑定的人员是否可以读取其所属组的 member、uniqueMember 和 memberUid。人员只有在组内时才能看到该组，并且只能看到其 cn、description 和 objectClass；开启后也能看到成员列表。警告——在控制台角色组（admin.readGroup、admin.writeGroup、admin.securityGroup）上，该列表会列出每一位管理员；在任何组上，它都会列出 ldap.directoryReadableAttributes 本可能隐藏的人员。管理员可读取每个组的全部内容。开发模式不授权任何 LDAP 读取。"
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -11616,8 +11616,8 @@
     "text": "永不被代为行事的组"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "以 cn 或 DN 指定的目录组，其成员在任何协议中都永远不会被委托或冒充——Active Directory 中 Protected Users 的常见形式。此外，控制台的 Admin Read 和 Admin Write 名单始终受保护。人员或应用也可以在其自身条目上设置保护（stsNotDelegated、appNotDelegated）。"
+    "en": "1f9c588c14793cc1",
+    "text": "以 cn 或 DN 指定的目录组，其成员在任何协议中都永远不会被委托或冒充——Active Directory 中 Protected Users 的常见形式。此外，控制台的 Admin Read、Admin Write 和 Security Administrator 名单始终受保护。人员或应用也可以在其自身条目上设置保护（stsNotDelegated、appNotDelegated）。"
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
