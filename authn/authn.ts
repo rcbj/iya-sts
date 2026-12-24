@@ -1268,6 +1268,8 @@ type AppModule = typeof app;
 type SessionRow = Record<string, any>;
 
 interface AuthnDeps {
+  // The job that revokes what could not be read, found at the moment of use.
+  leftovers: () => { revocationLeft(notice: any): void };
   accountSignals: typeof accountSignals;
   clientHello: typeof clientHello;
   deviceRecognition: typeof deviceRecognition;
@@ -1364,6 +1366,11 @@ class Authn {
     helpers.log.debug("Entering Authn.defaultDeps().");
     helpers.log.debug("Leaving Authn.defaultDeps().");
     return {
+      leftovers: function leftovers(): any {
+        helpers.log.debug("Entering leftovers().");
+        helpers.log.debug("Leaving leftovers().");
+        return require('../oauth-oidc/authorization_revocation');
+      },
       accountSignals: accountSignals,
       clientHello: clientHello,
       deviceRecognition: deviceRecognition,
@@ -10278,6 +10285,33 @@ class Authn {
   // wsignout1.0 separately.
   // ---------------------------------------------------------------------------
 
+  /**
+   * Whether a token ends with the sign-on session it was issued on: the test
+   * `dropSession()` revokes by, whose comments argue it.
+   *
+   * @param record - the token's record in the register
+   * @param id - the session's id
+   * @param revokesAccess - whether an access token ends with it too
+   * @returns true where the token is to be revoked
+   */
+  endsWithSession(record, id, revokesAccess): boolean {
+    const { log, bcp, applications } = this.deps;
+    log.debug("Entering Authn.endsWithSession().");
+    let out = false;
+    if (record.sessionId === id) {
+      const typ = String(record.typ || '');
+      const clientId = String(record.client_id || '');
+      out = typ === 'Bearer' ? !!revokesAccess
+        : typ === 'Refresh' &&
+          (String(record.scope || '').split(/\s+/)
+            .indexOf('offline_access') < 0 ||
+           applications.HOSTED_SURFACE_CLIENT_IDS.indexOf(clientId) >= 0) &&
+          bcp.revokeRefreshOnLogout(clientId);
+    }
+    log.debug("Leaving Authn.endsWithSession(). " + out);
+    return out;
+  }
+
   // The one place a session actually stops existing. `via` names the door, and
   // it goes on the audit row: "the sign-out endpoint", "a global logout", "the
   // admin console". Returns the session as it was — the caller needs what it
@@ -10285,7 +10319,7 @@ class Authn {
   // service providers a federated sign-out has to fan out to live on the object
   // being discarded.
   private dropSession(id, via, cookiePresented, req?, initiatingEntity?) {
-    const { realms, log, stats, bcp } = this.deps;
+    const { realms, log, stats } = this.deps;
     const self = this;
     log.debug("Entering Authn.dropSession(). id=" + (id || '(none)'));
     // SAID FIRST, whatever the read below finds: a refresh token issued on
@@ -10451,29 +10485,34 @@ class Authn {
     // (`applications.HOSTED_SURFACE_CLIENT_IDS`).
     if (id) {
       const revokesAccess = this.deps.mode.revokesAccessTokensAtSignOut();
-      const revoked = stats.revokeWhere(function (record) {
-        const clientId = String(record.client_id || '');
-        if (record.sessionId !== id) {
-          return false;
+      const why = 'Back-Channel Logout section 2.7: the sign-on session it ' +
+                  'was issued on ended';
+      let revoked = 0;
+      try {
+        revoked = stats.revokeWhere(function (record) {
+          return self.endsWithSession(record, id, revokesAccess);
+        }, why,
+        // The grant each revoked token ends is reported by `stats.revoke()`'s
+        // observer (#239) with the sign-out's own initiating entity (#242),
+        // so a person signing out is `user` there too, not the observer's
+        // default.
+        { initiatingEntity: entity },
+        // Where the session's tokens are filed (#820 part 3): the register is
+        // not held whole, and every sign-out would otherwise walk it.
+        ['sid:' + id]);
+      } catch (e) {
+        // The session ends all the same; the job revokes what is left.
+        log.debug("Caught in Authn.dropSession(): " +
+                  ((e && e.message) || e));
+        if (!e || e.unread !== true) {
+          throw e;
         }
-        if (String(record.typ || '') === 'Bearer') {
-          return revokesAccess;
-        }
-        return String(record.typ || '') === 'Refresh' &&
-               (String(record.scope || '').split(/\s+/)
-                 .indexOf('offline_access') < 0 ||
-                applications.HOSTED_SURFACE_CLIENT_IDS
-                  .indexOf(clientId) >= 0) &&
-               bcp.revokeRefreshOnLogout(clientId);
-      }, 'Back-Channel Logout section 2.7: the sign-on session it was ' +
-         'issued on ended',
-      // The grant each revoked token ends is reported by `stats.revoke()`'s
-      // observer (#239) with the sign-out's own initiating entity (#242), so
-      // a person signing out is `user` there too, not the observer's default.
-      { initiatingEntity: entity },
-      // Where the session's tokens are filed (#820 part 3): the register is
-      // not held whole, and every sign-out would otherwise walk it.
-      ['sid:' + id]);
+        revoked = Number(e.revoked) || 0;
+        this.deps.leftovers().revocationLeft({
+          change: 'session-ended', target: id, why: why,
+          units: [{ index: ['sid:' + id], entity: entity, carried: {},
+                    signOut: { session: id, access: revokesAccess } }] });
+      }
       if (revoked) {
         log.info('Back-Channel Logout section 2.7: signing out of session ' +
                  id + ' ' +
@@ -23627,6 +23666,7 @@ export = {
   sessionWindowOn: slot.forward('sessionWindowOn'),
   sessionsHeldUnder: slot.forward('sessionsHeldUnder'),
   sessionById: slot.forward('sessionById'),
+  endsWithSession: slot.forward('endsWithSession'),
   warmSessionAsync: slot.forward('warmSessionAsync'),
   // Who vouched for a session's latest sign-in — asked by the authorization
   // endpoint for the bootstrap administrator's claim at issuance (#446).

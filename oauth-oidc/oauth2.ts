@@ -7623,6 +7623,30 @@ class OAuth2Server {
     return user;
   }
 
+  /**
+   * What a refresh token rests on, read off the token register by its jti,
+   * once and before anything is spent.
+   *
+   * @param claims - the verified token's claims
+   * @returns `sessionId` and `sessionAuthenticated`, or null where the
+   *   register could not be read: nothing is issued then
+   */
+  private restsOn(claims: Json): Json | null {
+    const { log, stats } = this.deps;
+    log.debug("Entering OAuth2Server.restsOn().");
+    try {
+      const out = stats.restsOnOrThrow(claims.jti);
+      log.debug("Leaving OAuth2Server.restsOn().");
+      return out;
+    } catch (e: any) {
+      log.debug("Caught in OAuth2Server.restsOn(): " +
+                ((e && e.message) || e));
+      // Not a line per refused refresh: the store reports its outage.
+      log.debug("Leaving OAuth2Server.restsOn(). Unread.");
+      return null;
+    }
+  }
+
   // The person a refresh token's next generation is minted for, taken from the
   // token's SUBJECT and not from the username beside it: a person renamed since
   // the grant is found under their new name, and one deleted since it — or
@@ -18538,6 +18562,15 @@ class OAuth2Server {
                           refreshDetailsProblem);
       }
 
+      const rests = self.restsOn(claims);
+      if (!rests) {
+        errorCodes.mark(res, 'STS-OAUTH-1034');
+        log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
+        return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+          'temporarily_unavailable', 'The token presented could not be read ' +
+          'now. Try again later.');
+      }
+
       const refreshedUser = self.refreshedPerson(claims);
       if (!refreshedUser) {
         log.info('oauth2: a refresh for "' + (claims.username || '') + '" ' +
@@ -18631,15 +18664,14 @@ class OAuth2Server {
         // names no session — so without this every second-generation token
         // would show as sessionless and a session's token list would stop
         // growing the moment a client refreshed.
-        session_id: String(claims.sid || '') ||
-                    stats.sessionIdOfJti(claims.jti),
+        session_id: String(claims.sid || '') || rests.sessionId,
         // Off the REGISTRY, by the same jti the session id comes from, and for
         // the identical reason: a refresh carries no cookie and no session
         // identifier, so what this grant can say about the person is what was
         // recorded when the token it is refreshing was minted. Without this an
         // unauthenticated session's tokens would come back authenticated on
         // their second generation.
-        sessionAuthenticated: stats.sessionAuthenticatedOfJti(claims.jti),
+        sessionAuthenticated: rests.sessionAuthenticated,
         // OIDC Core section 12.2: the renewed ID Token describes the ORIGINAL
         // authentication, which the refresh token carries forward. See
         // refreshToken().
@@ -23355,7 +23387,8 @@ class OAuth2Server {
       // so a member minted on another node at this moment is refused at its
       // first use.
       const family = bcp.familyOfRefresh(claims);
-      bcp.grantMembersOf(family, claims.jti).forEach(function (jti: string) {
+      const members = bcp.grantMembersRead(family, claims.jti);
+      members.jtis.forEach(function (jti: string) {
         if (stats.revoke(jti, via + ', with the refresh token of its grant',
                          how)) {
           revoked.push(jti);
@@ -23363,6 +23396,22 @@ class OAuth2Server {
       });
       if (family) {
         await bcp.revokeFamily(family, owner);
+      }
+      if (members.unread) {
+        // SECTION 2.2.1: the client assumes the token still exists, and asks
+        // again.
+        audit.record({
+          action: 'oauth.token.revoke', actor: caller.clientId || '',
+          target: owner || '(no client)', protocol: 'OAuth 2.0 / OIDC',
+          channel: 'http', outcome: 'error', errorCode: 'STS-OAUTH-1035',
+          detail: 'not every token of the grant could be read; ' +
+                  revoked.length + ' jti(s) newly revoked'
+        });
+        errorCodes.mark(res, 'STS-OAUTH-1035');
+        log.debug("Leaving OAuth2Server.revokeRequest(). Not all read.");
+        return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+          'temporarily_unavailable', 'Not every token of this grant could ' +
+          'be read now. Send the request again later.');
       }
     }
     audit.record({
