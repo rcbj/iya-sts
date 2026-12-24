@@ -52,6 +52,7 @@ pub struct Here {
     pub family: Arc<Oidfed>,
     /// The base URL the request came to, with no realm's segment.
     root: String,
+    // realm: for the one operation this was made for.
     read: Mutex<HashMap<String, Arc<Snapshot>>>,
 }
 

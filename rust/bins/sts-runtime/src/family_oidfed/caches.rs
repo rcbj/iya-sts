@@ -26,6 +26,7 @@ struct Kept<T> {
 
 /// Bounded lists of what is kept, by realm, the oldest first.
 struct Lists<T> {
+    // realm: dropped with it (`Oidfed::realm_changed`).
     realms: Mutex<HashMap<String, Vec<Kept<T>>>>,
     counter: OnceLock<Counter>,
 }

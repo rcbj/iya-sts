@@ -69,6 +69,7 @@ pub struct Oidfed {
     /// takes it once it has asked everybody it asks.
     turn: Arc<tokio::sync::Mutex<()>>,
     /// The algorithms said once to be replaced, by realm.
+    // realm: only which log lines were said.
     said: Mutex<HashSet<String>>,
 }
 
