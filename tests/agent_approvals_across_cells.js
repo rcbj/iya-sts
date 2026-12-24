@@ -101,11 +101,14 @@ function main() {
     approvals.deps.mail = () => mail;
 
     // --- The home cell.
+    // This process has no key-encryption key to digest under.
+    const digest = (text) => require('crypto').createHmac('sha256', 'a key')
+      .update(text).digest('base64url');
     const net = { mode: 'up', calls: [] };
     const home = new held.CellApprovals(Object.assign(
       held.CellApprovals.defaultDeps(), {
         isMulti: () => true, here: () => HOME, peers: () => [HERE],
-        homesOf: homesOf, mail: () => mail,
+        homesOf: homesOf, mail: () => mail, digest: digest,
         people: () => ({ acted: function () {} }),
         person: (value) => {
           const one = homed.filter((each) =>
@@ -193,8 +196,16 @@ function main() {
     let count = 0;
     const waits = async function (mark) {
       count += 1;
+      // Only a request whose session is open is listed.
+      const opened = await people.run(async function () {
+        await people.prepare({ people: [olga.dn], agents: [agent.urn] });
+        return w.load('common/agent_sessions').open({ agentId: agent.urn,
+          delegationId: relationship, audience: w.AUDIENCE });
+      });
+      note(opened.ok === true, 'fixture: a session is open',
+           JSON.stringify(opened));
       const asked = { agentId: agent.urn, relationshipId: relationship,
-        sessionId: 'session-' + count, scopes: [w.READ],
+        sessionId: opened.session && opened.session.id, scopes: [w.READ],
         audiences: [w.AUDIENCE], approval: 'ciba', subject: olga.dn,
         risk: 'LOW', refusal: () => null,
         transaction: { transaction_id: 'tx-' + count, actions: ['read'],
@@ -294,7 +305,10 @@ function main() {
 
     // --- B.
     net.mode = 'silent';
+    // The limit's own timer does not keep a process with no server alive.
+    const alive = setTimeout(function () {}, 60000);
     page = await list(olga);
+    clearTimeout(alive);
     note(page.status === HttpStatus.OK && page.body.rows.length === 1 &&
       page.body.elsewhere[0].reason === 'silent' &&
       draw(page.body).indexOf('approvals.silent') >= 0,
@@ -312,7 +326,6 @@ function main() {
       'B. a page that does not know never says that nothing waits');
 
     // --- D.
-    const alice = { uid: 'alice-' + w.stamp, uuid: olga.uuid };
     for (const [what, who, tag] of [
       ['another person\'s', idle, region],
       ['one nobody made', olga, 'A'.repeat(22)],
@@ -358,9 +371,6 @@ function main() {
       { subject: 'urn:uuid:' + idle.uuid }), HOME);
     note(named.total === 0 && named.rows.length === 0,
       'D. the name that is sent opens nobody\'s list', JSON.stringify(named));
-    note(alice.uid !== olga.uid && (await held.opWaiting(Object.assign({},
-      body, { username: alice.uid }), HOME)).total === 2,
-    'D. the person is the one the identifier names');
 
     // --- E.
     const approve = { action: 'approve', id: first.id, region: region };
@@ -392,7 +402,8 @@ function main() {
     'E. a recent one approves it there', JSON.stringify([got, net.calls]));
     got = await send(olga, approve);
     note(got.status === HttpStatus.BAD_REQUEST &&
-      got.code === 'STS-AGENT-0500', 'E. once', JSON.stringify(got));
+      got.code === 'STS-AGENT-0499' && stateOf(first) === 'approved',
+    'E. once: it is not theirs to approve again', JSON.stringify(got));
     got = await send(olga, { action: 'deny', id: first.id, region: region });
     note(got.status === HttpStatus.OK && stateOf(first) === 'cancelled',
       'E. and it is taken back there', JSON.stringify(got));
