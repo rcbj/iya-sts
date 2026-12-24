@@ -28954,6 +28954,12 @@ function rememberOverride(realm, key, where) {
 
 function setOverride(key, raw) {
   log.debug("Entering setOverride(). key=" + key);
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'setting', settings: [key] });
+  if (limited) {
+    log.debug("Leaving setOverride(). It limits agents.");
+    return limited;
+  }
   // WHICH REALM THIS WRITE LANDS IN IS DECIDED FIRST, BECAUSE THE CHECK
   // DEPENDS ON IT.
   //
@@ -29042,6 +29048,12 @@ function setOverride(key, raw) {
  */
 function clearOverride(key) {
   log.debug("Entering clearOverride(). key=" + key);
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'setting', settings: [key] });
+  if (limited) {
+    log.debug("Leaving clearOverride(). It limits agents.");
+    return limited;
+  }
   const setting = byKey[key];
   if (!setting) {
     log.debug("Leaving clearOverride(). Unknown key.");
@@ -29111,6 +29123,12 @@ function clearOverride(key) {
  */
 function clearAllOverrides(keeps) {
   log.debug("Entering clearAllOverrides().");
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'reset' });
+  if (limited) {
+    log.debug("Leaving clearAllOverrides(). It limits agents.");
+    return Object.assign(limited, { cleared: [] });
+  }
   // In a realm this clears the REALM's settings and leaves the process-wide
   // overrides alone, which is the same rule the two functions above follow: a
   // "reset everything" button on a realm's configuration page that also reset

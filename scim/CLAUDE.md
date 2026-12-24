@@ -413,7 +413,9 @@ principal, so a token whose subject is a person is still an agent's.
 before the first thing they write, so a Bulk and a create are covered. It is
 `common/agent_stewards.ts` that gathers the facts and the access-control
 policy that answers. `tests/agent_answers_for.js`,
-`tests/agent_own_client.js`.
+`tests/agent_own_client.js`. The same question carries whether the entry gives
+or holds rights (`common/agent_limits.ts`), and `writePrincipal()` carries
+`limits` for what a write reaches below the entry it names.
 
 ---
 

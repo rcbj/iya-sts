@@ -287,8 +287,10 @@ function childMain() {
           'Permit', 'D1. its own client: ' + row[0], at(row[0], row[1]));
         const free = JSON.parse(JSON.stringify(row[1])
           .replace(/aoc-mine/g, 'aoc-free'));
-        note(at(row[0], free) === 'Permit', 'D2. and not another: ' + row[0],
-          at(row[0], free));
+        // Everything under /xacml is a policy's (`tests/agent_limits.js`).
+        note(at(row[0], free) === (/^\/xacml/.test(row[0]) ?
+          'STS-AGENT-0684' : 'Permit'), 'D2. and not another: ' + row[0],
+        at(row[0], free));
       });
       [['/est/issue-server-key', { kind: 'person',
         identifier: 'aoc-backup' }],

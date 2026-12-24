@@ -12939,6 +12939,9 @@ class AdminApi {
       refused = refused || stewards.applicationRefusal({ actor: actor,
         act: act, name: name, door: 'admin-api' });
     });
+    // And what limits every agent, before the act is begun (#3028).
+    refused = refused || require('../common/agent_limits').routeRefusal(
+      actor, path, parseBody(req) || {});
     log.debug("Leaving AdminApi.stewardRefusalOf(). " + !!refused);
     return refused;
   }
@@ -12950,7 +12953,7 @@ class AdminApi {
     const { AgentAdministration } = require('../common/agent_administration');
     log.debug("Leaving AdminApi.agentActorOf().");
     return { name: caller.name, kind: caller.kind, sub: caller.sub,
-      clientId: caller.clientId,
+      clientId: caller.clientId, realm: caller.realm,
       parties: AgentAdministration.partiesOf(claims) };
   }
 
@@ -14622,8 +14625,8 @@ class AdminApi {
         const steward = req.method === 'GET' || readingPost ? null
           : self.stewardRefusalOf(req, path, res.locals.apiCaller, claims);
         if (steward) {
-          log.info('admin-api: refusing an agent ' + path + ': it is ' +
-                   'somebody who answers for it.');
+          log.info('admin-api: refusing an agent ' + path + ': it is who ' +
+                   'answers for it, or what limits it.');
           errorCodes.mark(res, errorCodes.codeOf(steward));
           // error-code: none — the policy's code, marked above
           return self.sendJson(res, 403, { error: 'forbidden',
@@ -14770,6 +14773,8 @@ class AdminApi {
       who: String(caller.name || ''),
       applicationRefusal: require('../common/agent_stewards')
         .applicationGuard(this.agentActorOf(caller, claims), 'admin-api'),
+      limits: require('../common/agent_limits')
+        .guard(this.agentActorOf(caller, claims)),
       holdsAdminWrite: function (): boolean {
         if (scopes.indexOf('admin:write') < 0) {
           return false;

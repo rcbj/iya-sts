@@ -214,6 +214,18 @@ who answers for the host it runs on, and its own OAuth client or that of an
 agent above it. Nested groups are included. A registered client that an agent
 holds no longer updates or deletes its registration (RFC 7592).
 
+**An agent does not change what limits agents.** With Admin Write or
+`admin:security` it is still refused, over the management API and SCIM, the
+settings its rules read, every policy and what policies read, the roles and
+groups that give it its rights, who administers this service, undoing a
+revocation, resetting every setting at once, and removing a realm. The rule is
+built in: no policy, parameter or setting turns it off.
+
+**A change to an application that was not stored is answered as one.** Client
+secrets, observed addresses and certificates, registrations (RFC 7591 and RFC
+7592), AuthZEN caller scopes and access types answered success, with an audit
+row, when the directory had refused the entry. They answer the refusal now.
+
 **An agent has somebody who answers for it and something that stops it.** The
 sponsor is one enabled person, and when that person leaves, their manager is
 asked to take over. An owner names a deputy for the time they cannot act. The

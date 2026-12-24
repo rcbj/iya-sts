@@ -36,6 +36,7 @@
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
+import ProtectedFields = require('../common/protected_fields');
 import P = require('./properties');
 import CaStore = require('./ca_store');
 import CaDocument = require('./ca_document');
@@ -288,6 +289,12 @@ class CaService {
    */
   save(doc: Json, actor: string): Json {
     log.debug('Entering CaService.save().');
+    const limited = ProtectedFields.limitRefusal({ write: 'policy' });
+    if (limited) {
+      log.debug('Leaving CaService.save(). It limits agents.');
+      return this.refused(this.deps.errorCodes.codeOf(limited),
+                          limited.errors);
+    }
     const checked = CaDocument.check(doc);
     if (!checked.ok) {
       log.debug('Leaving CaService.save(). Refused.');
@@ -316,6 +323,12 @@ class CaService {
    */
   remove(id: string, actor: string): Json {
     log.debug('Entering CaService.remove().');
+    const limited = ProtectedFields.limitRefusal({ write: 'policy' });
+    if (limited) {
+      log.debug('Leaving CaService.remove(). It limits agents.');
+      return this.refused(this.deps.errorCodes.codeOf(limited),
+                          limited.errors);
+    }
     const key = String(id || '').trim();
     if (!CaStore.policy(key)) {
       log.debug('Leaving CaService.remove(). Not found.');
@@ -339,6 +352,12 @@ class CaService {
    */
   importSet(body: Json, actor: string): Json {
     log.debug('Entering CaService.importSet().');
+    const limited = ProtectedFields.limitRefusal({ write: 'policy' });
+    if (limited) {
+      log.debug('Leaving CaService.importSet(). It limits agents.');
+      return this.refused(this.deps.errorCodes.codeOf(limited),
+                          limited.errors);
+    }
     const source = body || {};
     if (source.version !== undefined && source.version !== null &&
         Number(source.version) !== P.EXPORT_VERSION) {

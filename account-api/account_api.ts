@@ -523,10 +523,18 @@ class AccountApi {
     log.debug("Entering AccountApi.writePrincipalFor().");
     const who = caller ? String(caller.username || '') : '';
     const realm = caller ? String(caller.realm || '') : '';
+    // An agent, by any party of the token, is held here to what holds it at
+    // the management API (#3028): its own client, and what limits it.
+    const actor = { name: who, kind: 'person', sub: caller ? caller.sub : '',
+      clientId: caller ? caller.clientId : '', realm: realm,
+      parties: (caller && caller.parties) || [] };
     log.debug("Leaving AccountApi.writePrincipalFor().");
     return {
       door: 'account-api',
       who: who,
+      applicationRefusal: require('../common/agent_stewards')
+        .applicationGuard(actor, 'account-api'),
+      limits: require('../common/agent_limits').guard(actor),
       holdsAdminWrite: function (): boolean {
         if (!who) {
           return false;
@@ -1213,6 +1221,8 @@ class AccountApi {
       realm: realms.currentId(),
       clientId: issuedTo,
       delegated: !!(claims.act || claims.relationshipId || claims.sts_agent),
+      // Every other party its token names, for the two rules about an agent.
+      parties: require('../common/agents').Agents.partiesOf(claims),
       scopes: carried,
       expiresAt: claims.exp ? Number(claims.exp) : null,
       sessionId: sid,
