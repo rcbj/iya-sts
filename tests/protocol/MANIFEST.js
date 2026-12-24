@@ -1985,6 +1985,8 @@ const JOBS = [
   { file: 'sts_mode_weak_settings.js',   browser: false },
   // The configuration dump shows every parameter and no secret.
   { file: 'sts_config_dump.js', browser: false, local: true },
+  // A setting's Reset on a console page, in the default realm and another.
+  { file: 'sts_setting_reset.js', browser: false, local: true },
   // ---------------------------------------------------------------------
   // #444's D12, PHASES 3 AND 4 (2026-11-15): what only the in-process
   // tests held, carried over the wire so it stays covered when Rust
