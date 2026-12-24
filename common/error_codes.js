@@ -15010,6 +15010,13 @@ const CODES = [
       'the request (#1917).',
     spec: 'SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 ' +
       'section 12' },
+  { code: 'STS-WSTRUST-0088',
+    summary: 'A JWT presented as a WS-Trust requester\'s credential names a ' +
+      'key (cnf) the request did not prove: the connection was not made ' +
+      'with the client certificate it is bound to, or it is bound to a key ' +
+      'a SOAP request cannot prove.',
+    spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
+      'section 11' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -28483,6 +28490,21 @@ const CODES = [
       'request: this service issued the client certificate, and its holder ' +
       'has no entry in the realm or no longer lists the certificate.',
     spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0363',
+    summary: 'The issuance gate refused in product because a fact its ' +
+      'decision rests on could not be read: the risk, the registered ' +
+      'device, the application\'s protocols or the registration status.',
+    spec: 'the token is not issued' },
+  { code: 'STS-XACML-0364',
+    summary: 'The passkey profile that says whether an application requires ' +
+      'a device-bound session could not be read. Product takes it as ' +
+      'required, development as not required.',
+    spec: '' },
+  { code: 'STS-XACML-0365',
+    summary: 'Whether dynamic roles are on for an application could not be ' +
+      'read. Product still asks for a required role and development does ' +
+      'not; neither carries a stored choice into a token.',
+    spec: '' },
 
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
