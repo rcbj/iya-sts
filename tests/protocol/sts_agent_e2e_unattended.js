@@ -147,7 +147,7 @@ async function agentsToken(s, claims) {
   await s.step({ number: 2, say: 'At night the agent signed in with its own ' +
     'credential. Iya-STS issued a token about the agent, on Alice\'s grant.',
   facts: { subject: AGENT, delegation: s.own.id, outcome: 'done',
-           scopes: s.gateway.can.exchanges
+           scopes: s.gateway.can.unattended
              ? ['ledger.read', 'ledger.post'] : ['ledger.read'] },
   token: claims, received: { none: 'Nothing was called yet.' },
   audit: { action: 'agent.session.opened', session: claims.sessionId,
