@@ -863,6 +863,30 @@
     "en": "48f9c0318f104300",
     "text": "通过 TLS 时，每个 Cookie 都带 __Host- 前缀，带 Domain 的则带 __Secure- 前缀，无前缀的 Cookie 会被忽略。前缀由持有套接字的进程统一应用一次。"
   },
+  "mode.requirements.transaction-identifiers.what": {
+    "en": "a5aa197c12e15ca2",
+    "text": "标记的操作需要自己的事务标识符"
+  },
+  "mode.requirements.transaction-identifiers.development": {
+    "en": "db9173f565c55e45",
+    "text": "transactions.enforce 默认为 warn：未携带 Iya-Transaction-ID 发送的标记操作照常运行，审计日志记录 transaction.missing。发送的标识符只兑换一次，第二次使用会被拒绝。"
+  },
+  "mode.requirements.transaction-identifiers.product": {
+    "en": "350f8605a9d80381",
+    "text": "transactions.enforce 默认为 on：未携带 Iya-Transaction-ID 发送的标记操作以 400 拒绝，且不执行任何操作。管理员可以在某个领域中设置 warn 或 off；从 1.1.x 升级的存储保持 warn，直到有人更改。"
+  },
+  "mode.requirements.protocol-leaving-notice.what": {
+    "en": "8021c19ccd18b8c4",
+    "text": "离开本服务的协议重定向会先询问本人"
+  },
+  "mode.requirements.protocol-leaving-notice.development": {
+    "en": "d2f2671527eca11c",
+    "text": "security.protocolLeavingNotice 默认关闭：浏览器立即前往信赖方或联合伙伴。"
+  },
+  "mode.requirements.protocol-leaving-notice.product": {
+    "en": "14ef80df63282465",
+    "text": "security.protocolLeavingNotice 默认开启：将离开本服务的浏览器会停在显示该地址的页面上，并提供继续和取消，在选择继续之前不会传递任何内容。不发送浏览器导航标头的程序会被直接送走，本服务上的地址也是如此。管理员可以在某个领域中将其关闭。"
+  },
   "mode.requirements.access-decisions-fail-closed.what": {
     "en": "e0e941b53824cae6",
     "text": "无法作出的访问决定视为拒绝"
@@ -996,16 +1020,16 @@
     "text": "授权码授权和刷新授权；不包括客户端凭据授权（RFC 6749 section 4.4 将其定义给机密客户端；OAuth 2.1 section 4.2 明确如此规定）或资源所有者密码授权（RFC 9700 section 2.4：它 MUST NOT 被使用）。机密客户端不受影响。"
   },
   "mode.requirements.introspection.what": {
-    "en": "9f11bb5247c41fb8",
-    "text": "/oauth2/introspect 的调用方进行身份验证"
+    "en": "7bd02bda39273b3b",
+    "text": "/oauth2/introspect 的调用方进行身份验证，并且只能获知供它使用的令牌"
   },
   "mode.requirements.introspection.development": {
-    "en": "8a4fb8f785e4d1f4",
-    "text": "RFC 7662 JSON 内省会应答任何持有令牌字符串的人，无需客户端凭据。RFC 9701 JWT 响应（Accept: application/token-introspection+jwt）在两种模式下都是例外：其 aud 指明发出请求的资源服务器，因此该调用方必须以已登记凭据的客户端身份进行身份验证，否则以 400 invalid_client 拒绝。"
+    "en": "93d1c8c2762d136e",
+    "text": "RFC 7662 JSON 内省会应答任何持有令牌字符串的人，无需客户端凭据。RFC 9701 JWT 响应（Accept: application/token-introspection+jwt）在两种模式下都是例外：其 aud 指明发出请求的资源服务器，因此该调用方必须以已登记凭据的客户端身份进行身份验证，否则以 400 invalid_client 拒绝。此类调用方受到与产品模式相同的约束：并非供它使用的令牌以 active: false 应答。"
   },
   "mode.requirements.introspection.product": {
-    "en": "b53ed135725fbe0c",
-    "text": "每个内省请求都必须以凭据能验证通过的客户端身份进行身份验证——client_secret_basic 或 post、客户端断言，或 RFC 8705 证书——否则以 401 invalid_client 拒绝（JWT 请求为 400，RFC 9701 section 5）。"
+    "en": "ac34af2ad23d28fb",
+    "text": "每个内省请求都必须以凭据能验证通过的客户端身份进行身份验证——client_secret_basic 或 post、客户端断言，或 RFC 8705 证书——否则以 401 invalid_client 拒绝（JWT 请求为 400，RFC 9701 section 5）。调用方可获知签发给它自己的令牌、aud 指明它的令牌，以及用于本服务自身资源的访问令牌。任何其他令牌，以及另一客户端的刷新令牌，均以 active: false 应答，与无效令牌相同。"
   },
   "mode.requirements.revocation.what": {
     "en": "5677b3fbce656c33",

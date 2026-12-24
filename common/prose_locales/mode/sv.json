@@ -863,6 +863,30 @@
     "en": "48f9c0318f104300",
     "text": "Över TLS får varje cookie prefixet __Host-, eller __Secure- om den har Domain, och en cookie utan prefix ignoreras. Prefixet läggs på en gång, av processen som håller socketen."
   },
+  "mode.requirements.transaction-identifiers.what": {
+    "en": "a5aa197c12e15ca2",
+    "text": "En markerad åtgärd behöver en egen transaktionsidentifierare"
+  },
+  "mode.requirements.transaction-identifiers.development": {
+    "en": "db9173f565c55e45",
+    "text": "transactions.enforce är warn som standard: en markerad åtgärd som skickas utan Iya-Transaction-ID körs, och granskningsloggen registrerar transaction.missing. En skickad identifierare löses in en gång, och en andra användning avvisas."
+  },
+  "mode.requirements.transaction-identifiers.product": {
+    "en": "350f8605a9d80381",
+    "text": "transactions.enforce är on som standard: en markerad åtgärd som skickas utan Iya-Transaction-ID avvisas med 400 och ingenting utförs. En administratör kan ange warn eller off i en sfär, och ett lager som uppgraderats från 1.1.x behåller warn tills någon ändrar det."
+  },
+  "mode.requirements.protocol-leaving-notice.what": {
+    "en": "8021c19ccd18b8c4",
+    "text": "En protokollomdirigering som lämnar den här tjänsten frågar personen först"
+  },
+  "mode.requirements.protocol-leaving-notice.development": {
+    "en": "d2f2671527eca11c",
+    "text": "security.protocolLeavingNotice är av som standard: webbläsaren går genast till den förlitande parten eller federationspartnern."
+  },
+  "mode.requirements.protocol-leaving-notice.product": {
+    "en": "14ef80df63282465",
+    "text": "security.protocolLeavingNotice är på som standard: en webbläsare som skulle lämna tjänsten stannar på en sida som visar adressen, med Fortsätt och Avbryt, och ingenting överlämnas förrän Fortsätt. Ett program som inte skickar en webbläsares navigeringshuvuden skickas vidare, och det gör även en adress på den här tjänsten. En administratör kan stänga av det i en sfär."
+  },
   "mode.requirements.access-decisions-fail-closed.what": {
     "en": "e0e941b53824cae6",
     "text": "Ett åtkomstbeslut som inte kan fattas är ett avslag"
@@ -996,16 +1020,16 @@
     "text": "Auktoriseringskods- och refresh-granten, men inte client credentials-granten (RFC 6749 avsnitt 4.4 definierar den för konfidentiella klienter; OAuth 2.1 avsnitt 4.2 säger det rakt ut) eller resource owner password-granten (RFC 9700 avsnitt 2.4: den MUST NOT användas). En konfidentiell klient påverkas inte."
   },
   "mode.requirements.introspection.what": {
-    "en": "9f11bb5247c41fb8",
-    "text": "En anropare av /oauth2/introspect autentiserar sig"
+    "en": "7bd02bda39273b3b",
+    "text": "En anropare av /oauth2/introspect autentiserar sig och får bara veta något om token som är avsedda för den"
   },
   "mode.requirements.introspection.development": {
-    "en": "8a4fb8f785e4d1f4",
-    "text": "En RFC 7662 JSON-introspektion svarar vem som helst som har tokensträngen, utan någon klientautentiseringsuppgift. Ett RFC 9701 JWT-svar (Accept: application/token-introspection+jwt) är undantaget i båda lägena: dess aud namnger resursservern som frågade, så den anroparen måste autentisera sig som en klient med en registrerad autentiseringsuppgift, och vägras med 400 invalid_client annars."
+    "en": "93d1c8c2762d136e",
+    "text": "En RFC 7662 JSON-introspektion svarar vem som helst som har tokensträngen, utan någon klientautentiseringsuppgift. Ett RFC 9701 JWT-svar (Accept: application/token-introspection+jwt) är undantaget i båda lägena: dess aud namnger resursservern som frågade, så den anroparen måste autentisera sig som en klient med en registrerad autentiseringsuppgift, och vägras med 400 invalid_client annars. För en sådan anropare gäller samma regel som i produktläge: en token som inte är avsedd för den besvaras med active: false."
   },
   "mode.requirements.introspection.product": {
-    "en": "b53ed135725fbe0c",
-    "text": "Varje introspektionsbegäran måste autentisera sig som en klient med en autentiseringsuppgift som verifieras — client_secret_basic eller post, ett klientintyg eller ett RFC 8705-certifikat — och vägras med 401 invalid_client annars (400 för en JWT-begäran, RFC 9701 avsnitt 5)."
+    "en": "ac34af2ad23d28fb",
+    "text": "Varje introspektionsbegäran måste autentisera sig som en klient med en autentiseringsuppgift som verifieras — client_secret_basic eller post, ett klientintyg eller ett RFC 8705-certifikat — och vägras med 401 invalid_client annars (400 för en JWT-begäran, RFC 9701 avsnitt 5). Anroparen får veta om en token utfärdad till den själv, en vars aud namnger den och en åtkomsttoken för den här tjänstens egna resurser. Varje annan token, och en uppdateringstoken som tillhör en annan klient, besvaras med active: false, precis som en ogiltig."
   },
   "mode.requirements.revocation.what": {
     "en": "5677b3fbce656c33",

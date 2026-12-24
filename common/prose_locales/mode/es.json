@@ -863,6 +863,30 @@
     "en": "48f9c0318f104300",
     "text": "Sobre TLS, cada cookie lleva el prefijo __Host-, o __Secure- cuando tiene Domain, y se ignora una sin prefijo. El prefijo se aplica una sola vez, en el proceso que tiene el socket."
   },
+  "mode.requirements.transaction-identifiers.what": {
+    "en": "a5aa197c12e15ca2",
+    "text": "Una operación marcada necesita un identificador de transacción propio"
+  },
+  "mode.requirements.transaction-identifiers.development": {
+    "en": "db9173f565c55e45",
+    "text": "transactions.enforce es warn de forma predeterminada: una operación marcada enviada sin Iya-Transaction-ID se ejecuta, y el registro de auditoría anota transaction.missing. Un identificador enviado se canjea una vez, y un segundo uso se rechaza."
+  },
+  "mode.requirements.transaction-identifiers.product": {
+    "en": "350f8605a9d80381",
+    "text": "transactions.enforce es on de forma predeterminada: una operación marcada enviada sin Iya-Transaction-ID se rechaza con 400 y no se hace nada. Un administrador puede establecer warn u off en un dominio, y un almacén actualizado desde 1.1.x conserva warn hasta que alguien lo cambie."
+  },
+  "mode.requirements.protocol-leaving-notice.what": {
+    "en": "8021c19ccd18b8c4",
+    "text": "Una redirección de protocolo que sale de este servicio pregunta antes a la persona"
+  },
+  "mode.requirements.protocol-leaving-notice.development": {
+    "en": "d2f2671527eca11c",
+    "text": "security.protocolLeavingNotice está desactivado de forma predeterminada: el navegador va de inmediato a la parte de confianza o al socio de federación."
+  },
+  "mode.requirements.protocol-leaving-notice.product": {
+    "en": "14ef80df63282465",
+    "text": "security.protocolLeavingNotice está activado de forma predeterminada: un navegador que saldría de este servicio se detiene en una página que muestra la dirección, con Continuar y Cancelar, y no se entrega nada hasta Continuar. Un programa que no envía las cabeceras de navegación de un navegador sigue adelante, y también una dirección de este servicio. Un administrador puede desactivarlo en un dominio."
+  },
   "mode.requirements.access-decisions-fail-closed.what": {
     "en": "e0e941b53824cae6",
     "text": "Una decisión de acceso que no se puede tomar es un rechazo"
@@ -996,16 +1020,16 @@
     "text": "Las concesiones de código de autorización y de actualización, y no la concesión de credenciales de cliente (la sección 4.4 de RFC 6749 la define para clientes confidenciales; la sección 4.2 de OAuth 2.1 lo dice expresamente) ni la concesión de contraseña del propietario del recurso (sección 2.4 de RFC 9700: NO DEBE usarse). Un cliente confidencial no se ve afectado."
   },
   "mode.requirements.introspection.what": {
-    "en": "9f11bb5247c41fb8",
-    "text": "Quien llama a /oauth2/introspect se autentica"
+    "en": "7bd02bda39273b3b",
+    "text": "Quien llama a /oauth2/introspect se autentica, y solo se le informa de los tokens destinados a él"
   },
   "mode.requirements.introspection.development": {
-    "en": "8a4fb8f785e4d1f4",
-    "text": "Una introspección JSON de RFC 7662 responde a cualquiera que tenga la cadena del token, sin credencial de cliente. Una respuesta JWT de RFC 9701 (Accept: application/token-introspection+jwt) es la excepción en ambos modos: su aud nombra al servidor de recursos que preguntó, así que ese llamante debe autenticarse como un cliente con una credencial registrada, y de lo contrario se rechaza con 400 invalid_client."
+    "en": "93d1c8c2762d136e",
+    "text": "Una introspección JSON de RFC 7662 responde a cualquiera que tenga la cadena del token, sin credencial de cliente. Una respuesta JWT de RFC 9701 (Accept: application/token-introspection+jwt) es la excepción en ambos modos: su aud nombra al servidor de recursos que preguntó, así que ese llamante debe autenticarse como un cliente con una credencial registrada, y de lo contrario se rechaza con 400 invalid_client. A ese llamante se le aplica la misma regla que en el modo producto: un token que no está destinado a él se responde con active: false."
   },
   "mode.requirements.introspection.product": {
-    "en": "b53ed135725fbe0c",
-    "text": "Toda solicitud de introspección debe autenticarse como un cliente con una credencial que se verifique — client_secret_basic o post, una aserción de cliente o un certificado de RFC 8705 — y de lo contrario se rechaza con 401 invalid_client (400 para una solicitud JWT, sección 5 de RFC 9701)."
+    "en": "ac34af2ad23d28fb",
+    "text": "Toda solicitud de introspección debe autenticarse como un cliente con una credencial que se verifique — client_secret_basic o post, una aserción de cliente o un certificado de RFC 8705 — y de lo contrario se rechaza con 401 invalid_client (400 para una solicitud JWT, sección 5 de RFC 9701). Se informa al llamante de un token emitido a él mismo, de uno cuyo aud lo nombra y de un token de acceso para los recursos propios de este servicio. Cualquier otro token, y un token de actualización de otro cliente, se responde con active: false, igual que uno no válido."
   },
   "mode.requirements.revocation.what": {
     "en": "5677b3fbce656c33",

@@ -863,6 +863,30 @@
     "en": "48f9c0318f104300",
     "text": "عبر TLS تُسبَق كل ملفات تعريف الارتباط بـ __Host-، أو بـ __Secure- حيث تحمل Domain، ويُتجاهل ما بلا بادئة. تُطبَّق البادئة مرة واحدة، بواسطة العملية التي تمسك المقبس."
   },
+  "mode.requirements.transaction-identifiers.what": {
+    "en": "a5aa197c12e15ca2",
+    "text": "تحتاج العملية المُعلَّمة إلى معرّف معاملة خاص بها"
+  },
+  "mode.requirements.transaction-identifiers.development": {
+    "en": "db9173f565c55e45",
+    "text": "القيمة الافتراضية لـ transactions.enforce هي warn: تُنفَّذ العملية المُعلَّمة المُرسَلة بلا Iya-Transaction-ID، ويسجّل سجل التدقيق transaction.missing. يُسترد المعرّف المُرسَل مرة واحدة، ويُرفض الاستخدام الثاني."
+  },
+  "mode.requirements.transaction-identifiers.product": {
+    "en": "350f8605a9d80381",
+    "text": "القيمة الافتراضية لـ transactions.enforce هي on: تُرفض العملية المُعلَّمة المُرسَلة بلا Iya-Transaction-ID بالرمز 400 ولا يُنفَّذ شيء. يمكن لمسؤول أن يضبط warn أو off في نطاق ثقة، ويحتفظ المخزن المُرقّى من 1.1.x بـ warn حتى يغيّره أحد."
+  },
+  "mode.requirements.protocol-leaving-notice.what": {
+    "en": "8021c19ccd18b8c4",
+    "text": "إعادة توجيه البروتوكول التي تغادر هذه الخدمة تسأل الشخص أولًا"
+  },
+  "mode.requirements.protocol-leaving-notice.development": {
+    "en": "d2f2671527eca11c",
+    "text": "الإعداد security.protocolLeavingNotice متوقف افتراضيًا: ينتقل المتصفح فورًا إلى الطرف المعتمد أو شريك الاتحاد."
+  },
+  "mode.requirements.protocol-leaving-notice.product": {
+    "en": "14ef80df63282465",
+    "text": "الإعداد security.protocolLeavingNotice مفعّل افتراضيًا: يتوقف المتصفح الذي سيغادر هذه الخدمة على صفحة تعرض العنوان، مع متابعة وإلغاء، ولا يُسلَّم شيء قبل اختيار متابعة. البرنامج الذي لا يرسل ترويسات تنقل المتصفح يُرسَل مباشرة، وكذلك العنوان على هذه الخدمة. يمكن لمسؤول إيقافه في نطاق ثقة."
+  },
   "mode.requirements.access-decisions-fail-closed.what": {
     "en": "e0e941b53824cae6",
     "text": "قرار الوصول الذي يتعذّر اتخاذه هو رفض"
@@ -996,16 +1020,16 @@
     "text": "منحا رمز التفويض والتحديث، وليس منح بيانات اعتماد العميل (يعرّفه RFC 6749 القسم 4.4 للعملاء السريين؛ ويصرّح OAuth 2.1 القسم 4.2 بذلك) ولا منح كلمة مرور مالك المورد (RFC 9700 القسم 2.4: MUST NOT يُستخدم). لا يتأثر العميل السري."
   },
   "mode.requirements.introspection.what": {
-    "en": "9f11bb5247c41fb8",
-    "text": "يُصادق منادي /oauth2/introspect"
+    "en": "7bd02bda39273b3b",
+    "text": "يُصادق منادي /oauth2/introspect، ولا يُخبَر إلا عن الرموز المخصصة له"
   },
   "mode.requirements.introspection.development": {
-    "en": "8a4fb8f785e4d1f4",
-    "text": "يجيب استبطان JSON وفق RFC 7662 أي أحد يحمل سلسلة الرمز، بلا بيانات اعتماد عميل. استجابة JWT وفق RFC 9701 (Accept: application/token-introspection+jwt) هي الاستثناء في كلا الوضعين: يسمّي aud خادم المورد الذي سأل، فيجب أن يُصادق ذلك المنادي عميلًا ببيانات اعتماد مسجَّلة، وإلا يُرفض بـ 400 invalid_client."
+    "en": "93d1c8c2762d136e",
+    "text": "يجيب استبطان JSON وفق RFC 7662 أي أحد يحمل سلسلة الرمز، بلا بيانات اعتماد عميل. استجابة JWT وفق RFC 9701 (Accept: application/token-introspection+jwt) هي الاستثناء في كلا الوضعين: يسمّي aud خادم المورد الذي سأل، فيجب أن يُصادق ذلك المنادي عميلًا ببيانات اعتماد مسجَّلة، وإلا يُرفض بـ 400 invalid_client. ويخضع هذا المنادي للقاعدة نفسها المطبَّقة في وضع المنتج: يُجاب عن الرمز غير المخصص له بـ active: false."
   },
   "mode.requirements.introspection.product": {
-    "en": "b53ed135725fbe0c",
-    "text": "يجب أن يُصادق كل طلب استبطان عميلًا ببيانات اعتماد يُتحقق منها — client_secret_basic أو post، أو تأكيد عميل، أو شهادة وفق RFC 8705 — وإلا يُرفض بـ 401 invalid_client (400 لطلب JWT، RFC 9701 القسم 5)."
+    "en": "ac34af2ad23d28fb",
+    "text": "يجب أن يُصادق كل طلب استبطان عميلًا ببيانات اعتماد يُتحقق منها — client_secret_basic أو post، أو تأكيد عميل، أو شهادة وفق RFC 8705 — وإلا يُرفض بـ 401 invalid_client (400 لطلب JWT، RFC 9701 القسم 5). يُخبَر المنادي عن رمز صدر له نفسه، وعن رمز يسمّيه aud، وعن رمز وصول إلى موارد هذه الخدمة نفسها. ويُجاب عن أي رمز آخر، وعن رمز تحديث لعميل آخر، بـ active: false، كما يُجاب عن الرمز غير الصالح."
   },
   "mode.requirements.revocation.what": {
     "en": "5677b3fbce656c33",

@@ -863,6 +863,30 @@
     "en": "48f9c0318f104300",
     "text": "Sa TLS, may prefix na __Host- ang bawat cookie, o __Secure- kung may Domain ito, at binabalewala ang walang prefix. Isang beses inilalapat ang prefix, ng process na may hawak ng socket."
   },
+  "mode.requirements.transaction-identifiers.what": {
+    "en": "a5aa197c12e15ca2",
+    "text": "Kailangan ng minarkahang operasyon ng sarili nitong identifier ng transaksyon"
+  },
+  "mode.requirements.transaction-identifiers.development": {
+    "en": "db9173f565c55e45",
+    "text": "Ang transactions.enforce ay warn bilang default: tumatakbo ang minarkahang operasyong ipinadala nang walang Iya-Transaction-ID, at itinatala ng audit log ang transaction.missing. Ang ipinadalang identifier ay nire-redeem nang isang beses, at tinatanggihan ang ikalawang paggamit."
+  },
+  "mode.requirements.transaction-identifiers.product": {
+    "en": "350f8605a9d80381",
+    "text": "Ang transactions.enforce ay on bilang default: tinatanggihan nang may 400 ang minarkahang operasyong ipinadala nang walang Iya-Transaction-ID, at walang ginagawa. Maaaring itakda ng isang administrator ang warn o off sa isang realm, at ang store na in-upgrade mula 1.1.x ay nananatili sa warn hanggang may magbago nito."
+  },
+  "mode.requirements.protocol-leaving-notice.what": {
+    "en": "8021c19ccd18b8c4",
+    "text": "Nagtatanong muna sa tao ang protocol redirect na umaalis sa serbisyong ito"
+  },
+  "mode.requirements.protocol-leaving-notice.development": {
+    "en": "d2f2671527eca11c",
+    "text": "Naka-off ang security.protocolLeavingNotice bilang default: agad na pumupunta ang browser sa relying party o sa kasosyo sa federation."
+  },
+  "mode.requirements.protocol-leaving-notice.product": {
+    "en": "14ef80df63282465",
+    "text": "Naka-on ang security.protocolLeavingNotice bilang default: ang browser na aalis ay humihinto sa isang pahina na nagpapakita ng address, na may Magpatuloy at Kanselahin, at walang inihahatid hanggang sa Magpatuloy. Ipinapadala pa rin ang programang hindi nagpapadala ng navigation header ng browser, at gayundin ang address ng serbisyong ito. Maaari itong i-off ng isang administrator sa isang realm."
+  },
   "mode.requirements.access-decisions-fail-closed.what": {
     "en": "e0e941b53824cae6",
     "text": "Pagtanggi ang desisyon sa access na hindi magawa"
@@ -996,16 +1020,16 @@
     "text": "Ang authorization code at refresh grant, at hindi ang client credentials grant (dinedepina ito ng RFC 6749 section 4.4 para sa mga confidential client; tahasang sinasabi ito ng OAuth 2.1 section 4.2) o ang resource owner password grant (RFC 9700 section 2.4: HINDI ito DAPAT gamitin). Hindi apektado ang confidential client."
   },
   "mode.requirements.introspection.what": {
-    "en": "9f11bb5247c41fb8",
-    "text": "Nag-a-authenticate ang tumatawag sa /oauth2/introspect"
+    "en": "7bd02bda39273b3b",
+    "text": "Nag-a-authenticate ang tumatawag sa /oauth2/introspect, at tungkol lang sa mga token na para rito ang nalalaman nito"
   },
   "mode.requirements.introspection.development": {
-    "en": "8a4fb8f785e4d1f4",
-    "text": "Sinasagot ng RFC 7662 JSON introspection ang kahit sinong may hawak ng token string, nang walang client credential. Ang RFC 9701 JWT response (Accept: application/token-introspection+jwt) ang eksepsiyon sa parehong mode: pinangangalanan ng aud nito ang resource server na nagtanong, kaya dapat mag-authenticate ang tumatawag na iyon bilang client na may credential na naka-file, at tinatanggihan ng 400 invalid_client kung hindi."
+    "en": "93d1c8c2762d136e",
+    "text": "Sinasagot ng RFC 7662 JSON introspection ang kahit sinong may hawak ng token string, nang walang client credential. Ang RFC 9701 JWT response (Accept: application/token-introspection+jwt) ang eksepsiyon sa parehong mode: pinangangalanan ng aud nito ang resource server na nagtanong, kaya dapat mag-authenticate ang tumatawag na iyon bilang client na may credential na naka-file, at tinatanggihan ng 400 invalid_client kung hindi. Sakop ang ganoong tumatawag ng parehong tuntunin sa product mode: ang token na hindi para rito ay sinasagot ng active: false."
   },
   "mode.requirements.introspection.product": {
-    "en": "b53ed135725fbe0c",
-    "text": "Bawat introspection request ay dapat mag-authenticate bilang client na may credential na nave-verify — client_secret_basic o post, isang client assertion, o isang RFC 8705 certificate — at tinatanggihan ng 401 invalid_client kung hindi (400 para sa JWT request, RFC 9701 section 5)."
+    "en": "ac34af2ad23d28fb",
+    "text": "Bawat introspection request ay dapat mag-authenticate bilang client na may credential na nave-verify — client_secret_basic o post, isang client assertion, o isang RFC 8705 certificate — at tinatanggihan ng 401 invalid_client kung hindi (400 para sa JWT request, RFC 9701 section 5). Sinasabihan ang tumatawag tungkol sa token na in-issue sa kanya mismo, sa token na ang aud ay nagpapangalan sa kanya, at sa access token para sa sariling mga resource ng serbisyong ito. Ang anumang ibang token, at ang refresh token ng ibang client, ay sinasagot ng active: false, gaya ng token na hindi valid."
   },
   "mode.requirements.revocation.what": {
     "en": "5677b3fbce656c33",
