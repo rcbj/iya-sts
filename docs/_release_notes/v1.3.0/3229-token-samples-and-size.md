@@ -2,6 +2,7 @@
 title: "Token samples in three algorithms, and what a larger token meets"
 kind: documentation
 issue: 3229
+pr: 3233
 ---
 
 The [token samples](../v1.2.x/token-samples.md) page was captured again from
