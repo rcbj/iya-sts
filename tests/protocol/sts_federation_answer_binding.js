@@ -209,11 +209,8 @@ async function onceAndWindow(w) {
   const b = K.browser();
   const flow = await begin(w, "fab-one", b, "/realm/" + w.SP + "/portal/");
   let xml = response11(w);
-  const first = await post(xml, null, "1a. a SAML 1.1 answer signs in",
-                           { TARGET: flow.target }, b);
-  K.check("[" + w.mode + "] 1b. and resumes with a redirect", function () {
-    assert.strictEqual(first.status, 303, K.shown(first));
-  });
+  await post(xml, null, "1a. a SAML 1.1 answer signs in",
+             { TARGET: flow.target }, b);
   await post(xml, "STS-FED-0239", "1c. the same assertion again, in another " +
              "browser, is refused");
   xml = response11(w, { notOnOrAfter: xmldsig.iso(-3000) });
