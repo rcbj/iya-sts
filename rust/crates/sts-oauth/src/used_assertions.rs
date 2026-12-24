@@ -46,6 +46,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::settings::Settings;
+use sts_core::unit;
 
 use crate::token_endpoint::Awaited;
 
@@ -284,14 +285,74 @@ pub fn used_as(existing: &Json) -> String {
     }
 }
 
+/// The rows, for what outlives the request that made one.
+struct Rows {
+    store: Arc<dyn UsedStore>,
+    // realm: the history's own, forgotten with it.
+    memory: Arc<Mutex<HashMap<(String, String), Row>>>,
+    now_ms: Arc<dyn Fn() -> i64 + Send + Sync>,
+}
+
+impl Rows {
+    // `settle()`.
+    async fn settle(&self, handle: &Handle, spent: bool) {
+        let at = (self.now_ms)();
+        if !self.store.holds() {
+            let mut held =
+                self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+            let at_key = (handle.realm.clone(), handle.key.clone());
+            let ours = held
+                .get(&at_key)
+                .is_some_and(|r| r.reservation == handle.reservation);
+            if !ours {
+                return;
+            }
+            if spent {
+                if let Some(r) = held.get_mut(&at_key) {
+                    r.state = "spent".into();
+                    r.spent_at = at;
+                }
+            } else {
+                held.remove(&at_key);
+            }
+            return;
+        }
+        if let Err(e) = self
+            .store
+            .settle(&handle.realm, &handle.key, &handle.reservation, spent, at)
+            .await
+        {
+            tracing::error!(
+                "{}used assertions: {} a claim failed: {}. The row stays \
+                 reserved until the assertion expires, which refuses a \
+                 replay and {}",
+                tag(codes::STS_STORE_0048),
+                if spent { "confirming" } else { "releasing" },
+                e,
+                if spent {
+                    "changes nothing else."
+                } else {
+                    "also refuses the retry this release was for."
+                }
+            );
+        }
+    }
+}
+
 /// The history.
+///
+/// A USE IS THE OPERATION'S. Its row is in the store at once and in no write
+/// set, so that nobody else can have the document meanwhile; but it is only
+/// RESERVED until the unit of work it was claimed in is committed, and is
+/// given back where that is rolled back: nothing was bought with the
+/// document then, and its holder is told to send it again.
 pub struct UsedAssertions {
     pub settings: Arc<Settings>,
     pub store: Arc<dyn UsedStore>,
     pub sealer: Arc<dyn Sealer>,
     pub now_ms: Arc<dyn Fn() -> i64 + Send + Sync>,
     // realm: forgotten with it.
-    memory: Mutex<HashMap<(String, String), Row>>,
+    memory: Arc<Mutex<HashMap<(String, String), Row>>>,
 }
 
 impl UsedAssertions {
@@ -307,7 +368,7 @@ impl UsedAssertions {
             store,
             sealer,
             now_ms,
-            memory: Mutex::new(HashMap::new()),
+            memory: Arc::default(),
         }
     }
 
@@ -378,6 +439,7 @@ impl UsedAssertions {
         }
         let now = (self.now_ms)();
         let realm = sts_core::realm::current_id();
+        let reserve = ask.reserve || unit::inside();
         let reservation = sts_crypto::b64::encode(
             &sts_crypto::random::or_stop(sts_crypto::random::random_bytes(12)),
         );
@@ -390,11 +452,11 @@ impl UsedAssertions {
             identifier: clip(&ask.identifier),
             client_id: clip(&ask.client_id),
             subject: clip(&ask.subject),
-            state: if ask.reserve { "reserved" } else { "spent" }.into(),
+            state: if reserve { "reserved" } else { "spent" }.into(),
             reservation,
             origin: self.store.origin(),
             used_at: now,
-            spent_at: if ask.reserve { 0 } else { now },
+            spent_at: if reserve { 0 } else { now },
             expires_at: ask.expires_at.max(now),
         };
         let handle = Handle {
@@ -405,10 +467,15 @@ impl UsedAssertions {
         };
         let cap = self.cap();
         if !self.store.holds() {
-            return self.claim_in_memory(row, cap, now).map(|_| handle);
+            self.claim_in_memory(row, cap, now)?;
+            self.while_it_stands(&handle, ask.reserve);
+            return Ok(handle);
         }
         match self.store.claim(&self.sealed_row(&row), cap, now).await {
-            Ok(a) if a.claimed => Ok(handle),
+            Ok(a) if a.claimed => {
+                self.while_it_stands(&handle, ask.reserve);
+                Ok(handle)
+            }
             Ok(a) => match a.existing {
                 Some(existing) => Err(NotClaimed::Replay(public_row(
                     &self.opened_row(&existing),
@@ -493,49 +560,49 @@ impl UsedAssertions {
         }
     }
 
-    /// `settle(handle, spent)`: a reservation made `spent`, or released.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub async fn settle(&self, handle: &Handle, spent: bool) {
-        let at = (self.now_ms)();
-        if !self.store.holds() {
-            let mut held =
-                self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-            let at_key = (handle.realm.clone(), handle.key.clone());
-            let ours = held
-                .get(&at_key)
-                .is_some_and(|r| r.reservation == handle.reservation);
-            if !ours {
-                return;
-            }
-            if spent {
-                if let Some(r) = held.get_mut(&at_key) {
-                    r.state = "spent".into();
-                    r.spent_at = at;
-                }
-            } else {
-                held.remove(&at_key);
-            }
+    // A use the operation has made: its to give back if it comes to
+    // nothing, and, where nobody settles it, spent once it stands.
+    fn while_it_stands(&self, handle: &Handle, settled_later: bool) {
+        if !unit::inside() {
             return;
         }
-        if let Err(e) = self
-            .store
-            .settle(&handle.realm, &handle.key, &handle.reservation, spent, at)
-            .await
-        {
-            tracing::error!(
-                "{}used assertions: {} a claim failed: {}. The row stays \
-                 reserved until the assertion expires, which refuses a \
-                 replay and {}",
-                tag(codes::STS_STORE_0048),
-                if spent { "confirming" } else { "releasing" },
-                e,
-                if spent {
-                    "changes nothing else."
-                } else {
-                    "also refuses the retry this release was for."
-                }
-            );
+        let (rows, held) = (self.rows(), handle.clone());
+        unit::compensate(move || async move {
+            rows.settle(&held, false).await;
+            Ok(())
+        });
+        if !settled_later {
+            self.spent_once_it_stands(handle);
         }
+    }
+
+    fn spent_once_it_stands(&self, handle: &Handle) {
+        let (rows, handle) = (self.rows(), handle.clone());
+        unit::after_commit(move || {
+            drop(unit::background(
+                "a use stands, whose operation is committed",
+                async move { rows.settle(&handle, true).await },
+            ));
+        });
+    }
+
+    fn rows(&self) -> Rows {
+        Rows {
+            store: self.store.clone(),
+            memory: self.memory.clone(),
+            now_ms: self.now_ms.clone(),
+        }
+    }
+
+    /// `settle(handle, spent)`: a reservation made `spent`, or released.
+    /// In a unit of work it is spent when that is committed.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn settle(&self, handle: &Handle, spent: bool) {
+        if spent && unit::inside() {
+            self.spent_once_it_stands(handle);
+            return;
+        }
+        self.rows().settle(handle, spent).await;
     }
 
     /// A document a verifier accepts: the claim made for it on arrival, or
@@ -935,6 +1002,43 @@ mod tests {
         }
         h.settle(&held, false).await;
         assert!(h.claim(&again).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_use_is_given_back_with_the_operation_it_was_made_in() {
+        let settings = json!({ "persistence": { "atomicUnits": true } });
+        let settings = Arc::new(Settings::new(settings, HashMap::new()));
+        let units = unit::Units::new(settings);
+        let h = history();
+        for reserve in [true, false] {
+            let mut asked = ask();
+            asked.identifier = format!("reserve-{reserve}");
+            asked.reserve = reserve;
+            let used = async |kept: bool| {
+                let work = async {
+                    let held = h.claim(&asked).await?;
+                    if reserve {
+                        h.settle(&held, true).await;
+                    }
+                    Ok::<_, NotClaimed>(())
+                };
+                match units.run("a test's", work, |_| kept).await {
+                    unit::Ended::Committed(is)
+                    | unit::Ended::RolledBack(is) => is,
+                    unit::Ended::Refused(_, why) => panic!("{why}"),
+                }
+            };
+            used(false).await.unwrap();
+            used(true).await.unwrap();
+            assert!(matches!(used(true).await, Err(NotClaimed::Replay(_))));
+            let key = ("jwt", asked.issuer.as_str(), asked.identifier.as_str());
+            // It is made spent beside the answer.
+            for _ in 0..100 {
+                tokio::task::yield_now().await;
+            }
+            let row = h.peek(key.0, key.1, key.2).await.unwrap();
+            assert_eq!(row["state"], "spent");
+        }
     }
 
     #[test]
