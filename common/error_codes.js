@@ -23129,9 +23129,12 @@ const CODES = [
       'turns enforcement on.',
     spec: '' },
   { code: 'STS-RISK-0020',
-    summary: 'A person\'s risk level changed and no reaction could be ' +
-      'decided: the risk-response policy is disabled or does not load. The ' +
-      'change is recorded; nothing is announced, ended or disabled.',
+    summary: 'A person\'s risk level changed and a reaction to it was not ' +
+      'decided or taken. Where the risk-response policy is disabled, nothing ' +
+      'is announced, ended or disabled. Where it does not load or could not ' +
+      'be evaluated, or the store or what the person holds could not be ' +
+      'read, the change stays owed: it is answered at their next sign-in or ' +
+      'by the risk.owed-reactions job.',
     spec: '' },
   { code: 'STS-RISK-0021',
     summary: 'A reaction the risk-response policy permitted (announce, end ' +

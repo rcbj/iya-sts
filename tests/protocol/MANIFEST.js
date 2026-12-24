@@ -3097,6 +3097,9 @@ const JOBS = [
   // g, saml_initiation D).
   // A risk that rises ends a session through conditional access.
   { file: 'sts_risk_ends_session.js', browser: false, local: true },
+  // A rise of risk its policy could not decide on, answered at the person's
+  // next sign-in or by the risk.owed-reactions job, once.
+  { file: 'sts_risk_owed_reactions.js', browser: false, local: true },
   { file: 'sts_risk_initiation.js', browser: false, local: true,
     optIn: '444' },
   // ---------------------------------------------------------------------

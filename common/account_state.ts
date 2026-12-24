@@ -76,7 +76,7 @@ type Json = any;
 // What this file needs of the logout family.
 interface LogoutFamily {
   terminate(key?: string, selection?: string[], opts?: Json): Json;
-  heldIds?(key?: string): string[];
+  heldIds?(key?: string, before?: number): string[];
   heldIdsFor?(keys?: string[]): Map<string, string[]>;
   terminateEach?(list?: Json[], opts?: Json): Json[];
 }
@@ -278,9 +278,11 @@ class AccountState {
    * that must end only those.
    *
    * @param who - the person's name
+   * @param before - only what began before this instant, in milliseconds;
+   *   absent for everything
    * @returns the ids, or null when no sign-out module is loaded in this process
    */
-  heldBy(who: string): string[] | null {
+  heldBy(who: string, before?: number): string[] | null {
     const { log, findLogout } = this.deps;
     log.debug("Entering AccountState.heldBy(). who=" + who);
     const logout = findLogout();
@@ -288,7 +290,7 @@ class AccountState {
       log.debug("Leaving AccountState.heldBy(). No logout family.");
       return null;
     }
-    const ids = logout.heldIds(this.keyOf(who));
+    const ids = logout.heldIds(this.keyOf(who), before);
     log.debug("Leaving AccountState.heldBy(). " + ids.length + ".");
     return ids;
   }
