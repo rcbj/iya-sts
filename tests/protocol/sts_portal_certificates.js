@@ -456,7 +456,9 @@ async function test() {
     log.debug("Leaving details().");
     return r;
   };
-  const colons = (cardSerial.match(/../g) || []).join(":").toUpperCase();
+  // A serial is listed without a leading zero, so by pairs it may need one.
+  const padded = (cardSerial.length % 2 ? "0" : "") + cardSerial;
+  const colons = (padded.match(/../g) || []).join(":").toUpperCase();
   const described = await details(owner, cardSerial);
   const typed = await details(owner, colons);
   check("they read its details, by its serial however it is written",
