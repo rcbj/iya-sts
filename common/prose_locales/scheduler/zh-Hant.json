@@ -623,6 +623,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "在此領域的 SPIFFE X.509 授權單位超過其存留期一半時加以輪替，JWT 授權單位則在超過 spiffe.caTtl 的一半時輪替；舊的授權單位仍保持發布（spiffe.retainedAuthorities）。"
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "SPIFFE 監聽器憑證"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "當本處理程序中各領域的 SPIRE Server API 和 Broker API 監聽器所出示的憑證已過其有效期的一半時，為其換上新憑證，而不關閉監聽器。"
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "sigstore TUF 重新整理"

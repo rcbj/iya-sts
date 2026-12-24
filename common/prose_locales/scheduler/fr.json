@@ -623,6 +623,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "Effectue la rotation de l’autorité X.509 SPIFFE du domaine dès qu’elle a dépassé la moitié de sa durée de vie, et de son autorité JWT dès qu’elle est plus ancienne que la moitié de spiffe.caTtl ; les anciennes restent publiées (spiffe.retainedAuthorities)."
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "Certificats des écouteurs SPIFFE"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "Donne à l’écouteur de la SPIRE Server API et de la Broker API de chaque domaine, dans ce processus, un nouveau certificat dès que celui qu’il présente a dépassé la moitié de sa durée de vie, sans fermer l’écouteur."
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "Actualisation TUF sigstore"

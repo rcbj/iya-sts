@@ -623,6 +623,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "Nire-rotate ang SPIFFE X.509 authority ng realm kapag lampas na ito sa kalahati ng lifetime nito at ang JWT authority nito kapag mas matanda na ito kaysa sa kalahati ng spiffe.caTtl; nananatiling nakalathala ang mga luma (spiffe.retainedAuthorities)."
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "Mga sertipiko ng SPIFFE listener"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "Binibigyan ng bagong sertipiko ang listener ng SPIRE Server API at Broker API ng bawat realm sa prosesong ito kapag lampas na sa kalahati ng buhay nito ang ipinapakita, nang hindi isinasara ang listener."
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "Refresh ng sigstore TUF"

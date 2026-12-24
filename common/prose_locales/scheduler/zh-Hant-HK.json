@@ -166,5 +166,13 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "{{job}} 的一次執行已排入隊列（先前已有一次排入，就是這一次）。排程器的領導者會在下一次運作時啟動它。"
+  },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "SPIFFE 監聽器證書"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "當本進程中各領域的 SPIRE Server API 和 Broker API 監聽器所出示的證書已過其有效期的一半時，為其換上新證書，而不關閉監聽器。"
   }
 }

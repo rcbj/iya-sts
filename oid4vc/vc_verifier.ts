@@ -4669,7 +4669,8 @@ class VcVerifier {
       coseReference: mdoc ? verified.statusReference : null,
       cwtKeyFor: mdoc ? (cwt: Buffer): Promise<any> => {
         return this.mdoc().statusListKey(cwt, anchorsPem);
-      } : undefined
+      } : undefined,
+      cwtAnchorsPem: mdoc ? anchorsPem : undefined
     });
     // WHY THIS REALM'S OWN CREDENTIAL IS NO LONGER GOOD (#653). The list
     // says only INVALID; the issued register says what made it so — a

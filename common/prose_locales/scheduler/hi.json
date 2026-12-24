@@ -623,6 +623,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "विश्वास क्षेत्र के SPIFFE X.509 प्राधिकारी का चक्रण करता है जब वह अपने जीवनकाल का आधा पार कर चुका हो, और उसके JWT प्राधिकारी का जब वह spiffe.caTtl के आधे से पुराना हो; पुराने प्रकाशित रहते हैं (spiffe.retainedAuthorities)।"
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "SPIFFE लिसनर के प्रमाणपत्र"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "इस प्रक्रिया में हर विश्वास क्षेत्र के SPIRE Server API और Broker API लिसनर को नया प्रमाणपत्र देता है, जब दिखाए जा रहे प्रमाणपत्र की आधी अवधि बीत चुकी हो, लिसनर को बंद किए बिना।"
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "sigstore TUF ताज़ाकरण"

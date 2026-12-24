@@ -623,6 +623,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "Rota la autoridad X.509 SPIFFE del dominio una vez superada la mitad de su vida útil y su autoridad JWT una vez que tiene más de la mitad de spiffe.caTtl; las antiguas siguen publicadas (spiffe.retainedAuthorities)."
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "Certificados de los escuchas SPIFFE"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "Da al escucha de la SPIRE Server API y de la Broker API de cada dominio, en este proceso, un certificado nuevo cuando el que presenta ha superado la mitad de su vida, sin cerrar el escucha."
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "Actualización TUF de sigstore"
