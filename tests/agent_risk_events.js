@@ -167,10 +167,32 @@ function told(t) {
   facts.record({ subject: agent, score: 0, source: 'administrator',
                  settles: true });
   t.equal(sent.map((one) => (one.previous || '-') + '>' + one.current)
-    .join(), '->LOW,LOW>MEDIUM,MEDIUM>HIGH,HIGH>LOW',
-  '7. each change of the level is told, once');
+    .join(), 'LOW>MEDIUM,MEDIUM>HIGH,HIGH>LOW',
+  '7. each change of the level is told, once, and a first LOW is none');
   t.check(sent.every((one) => one.type === 'risk-level' &&
     one.subject === agent), '7. about that agent', JSON.stringify(sent));
+  // An agent nobody assessed: its entry says what it counts as.
+  const other = nodeCrypto.randomUUID();
+  const entry = { unassessedRisk: '' };
+  const stated = new Facts(Object.assign({ response: () => response,
+    agents: () => ({ one: () => entry }),
+    metrics: () => ({ record: quiet }) }, Facts.localStores()));
+  const says = function (risk) {
+    const was = entry.unassessedRisk;
+    entry.unassessedRisk = risk;
+    stated.restated(other, was);
+  };
+  const from = sent.length;
+  ['LOW', 'HIGH', 'refuse', 'MEDIUM', ''].forEach(says);
+  t.equal(sent.slice(from).map((one) => one.previous + '>' + one.current)
+    .join(), 'LOW>HIGH,HIGH>MEDIUM,MEDIUM>LOW',
+  '7. and so is one of what an agent nobody assessed counts as');
+  entry.unassessedRisk = 'refuse';
+  stated.record({ subject: other, score: 1, source: 'service' });
+  says('HIGH');
+  t.equal(sent.slice(from + 3).map((one) => one.previous + '>' + one.current)
+    .join(), 'HIGH>LOW', '7. a first score from there is told with where it ' +
+    'was, and after it the entry changes no level');
   log.debug('Leaving told().');
 }
 

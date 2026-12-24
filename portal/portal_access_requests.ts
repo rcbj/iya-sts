@@ -134,8 +134,8 @@ class PortalAccessRequests {
     }
     if (!result || !result.ok) {
       log.debug("Leaving PortalAccessRequests.decide(). Refused.");
-      return ctx.refuse(res, 400,
-        ctx.errorCodes.codeOf(result) || 'STS-AUTHZEN-0089',
+      const code = ctx.errorCodes.codeOf(result) || 'STS-AUTHZEN-0089';
+      return ctx.refuse(res, /^STS-AGENT-/.test(code) ? 403 : 400, code,
         (result && result.errors && result.errors[0]) ||
         'That access request cannot be decided.',
         { view: this.view(who) });

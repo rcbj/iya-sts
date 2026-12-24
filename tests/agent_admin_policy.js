@@ -658,7 +658,7 @@ function operations() {
     }).forEach(function (row) {
       const at = String(row.route || row.path).replace('/admin-api/', '');
       const names = /:action$/.test(at) ? (at.indexOf('agents/') === 0 ?
-        agents.ACTIONS : ['grant', 'suspend', 'resume', 'revoke']) : [''];
+        agents.ACTIONS : row.actions.map((one) => one.action)) : [''];
       names.forEach(function (name) {
         out.push({ path: at.replace(':action', name),
           action: name || at.split('/').pop(), handler: row.handler });

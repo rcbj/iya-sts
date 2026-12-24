@@ -83,8 +83,16 @@ async function realm(root, tag, scopes) {
     return r.json.access_token;
   }
 
-  async function personToken(username, scope) {
+  // Through another client and for one resource, where `how` says so.
+  async function personToken(username, scope, how) {
     log.debug('Entering personToken(). ' + username);
+    if (how) {
+      log.debug('Leaving personToken(). ' + how.client);
+      return kit.personToken(base, { client: how.client,
+        secret: secrets[how.client], redirectUri: redirect,
+        username: username, password: people[username], scope: scope,
+        resource: how.resource });
+    }
     const granted = await chain.authorizationCode(base, { clientId: web,
       redirectUri: redirect, username: username,
       password: people[username], scope: scope });
@@ -136,7 +144,8 @@ async function realm(root, tag, scopes) {
   await client('web', { oauthRedirectUri: [redirect],
     oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
   log.debug('Leaving realm().');
-  return { id: id, base: base, client: client, person: person,
+  return { id: id, base: base, redirect: redirect, client: client,
+    person: person,
     personToken: personToken, clientToken: clientToken, set: set,
     policy: policy, remove: remove };
 }
