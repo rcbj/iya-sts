@@ -317,7 +317,7 @@ impl Entity {
         anchor_ids: &[String],
         discover: bool,
     ) -> Result<Arc<Resolution>, Denied> {
-        let mut anchors = trusted(&self.anchors());
+        let mut anchors = trusted(&self.anchors_with_keys().await);
         if !anchor_ids.is_empty() {
             anchors.retain(|one| anchor_ids.contains(&one.entity_id));
         }

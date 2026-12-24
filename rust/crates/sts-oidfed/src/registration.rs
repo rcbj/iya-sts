@@ -298,7 +298,7 @@ impl Entity {
         jwts: Vec<String>,
         audience: Option<&str>,
     ) -> Result<Chain, Broken> {
-        let anchors = trusted(&self.anchors());
+        let anchors = trusted(&self.anchors_with_keys().await);
         let audience = audience.map(str::to_string);
         let clock = reach.clock();
         let checked = reach
@@ -320,7 +320,7 @@ impl Entity {
         let got = match presented {
             Some(jwts) => self.validated(&reach, jwts, given.audience).await,
             None => {
-                let anchors = trusted(&self.anchors());
+                let anchors = trusted(&self.anchors_with_keys().await);
                 let mut walk = Walk::default();
                 reach.resolve(client_id, &anchors, given, &mut walk).await
             }

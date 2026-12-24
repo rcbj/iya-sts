@@ -13,7 +13,8 @@ use sts_core::settings::Settings;
 use sts_crypto::jws::{sign_jws, SignOptions};
 use sts_crypto::keys::JwsKey;
 use sts_directory::EntryExt as _;
-use sts_oidfed::federation_keys::{make, opened, ROTATE_NOW_JOB};
+use sts_oidfed::entity_collection::CRAWL_JOB;
+use sts_oidfed::federation_keys::{make, opened, ROTATE_JOB, ROTATE_NOW_JOB};
 use sts_oidfed::registration::EXPIRE_JOB;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -185,6 +186,12 @@ fn plain(units: bool) -> Json {
         "adminApi": { "authRequired": false },
         "global": { "publicBaseUrl": ROOT },
     })
+}
+
+/// The jobs that make a realm its first key do not run beside a test that
+/// says when it is made.
+fn no_key_by_a_job() -> Json {
+    json!({ "disabledJobs": [ROTATE_JOB, CRAWL_JOB] })
 }
 
 impl Service {
@@ -625,3 +632,24 @@ async fn registers_itself(units: bool) {
 
 /// What was asked, for a log of what a test went through.
 type Log = Arc<Mutex<Vec<String>>>;
+
+/// The anchor's keys are read before the walk to it, which was what made the
+/// first one: asked before the job had made it, a realm was refused.
+async fn the_first_question_is_answered(units: bool) {
+    let mut own = plain(units);
+    own["scheduler"] = no_key_by_a_job();
+    let on = Service::start(own).await;
+    on.realm("acme", json!({}));
+    assert!(nodes_tests::keys_of(&on, "default").is_empty());
+    let of = format!("{ROOT}/realm/acme");
+    let said = on.resolved(&of).await;
+    said.signed("resolve-response+jwt");
+    on.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_anchor_with_no_key_yet_is_given_one_before_it_is_trusted() {
+    for units in [false, true] {
+        the_first_question_is_answered(units).await;
+    }
+}
