@@ -2334,6 +2334,10 @@ const JOBS = [
   { file: 'sts_main_port_http2.js', browser: false, local: true,
     optIn: '444',
     exclusive: true },
+  // #3235: DPoP requests signed with ML-DSA-87 are past 16 KiB of headers and
+  // are answered, over HTTP/1.1 and HTTP/2; past 64 KiB is 431. A realm of
+  // its own, and no process-wide setting.
+  { file: 'sts_large_request_headers.js', browser: false, local: true },
   // D12 (#444): the listeners' TLS policy off real handshakes — defaults,
   // disableTls12, tls13CipherSuites, pqcOnly (STS-TLS-0043), the main
   // port's client-certificate toggles, a realm listener's own TLS 1.2 on

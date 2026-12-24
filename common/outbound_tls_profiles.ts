@@ -176,6 +176,7 @@ const SERVER_ONLY: { [name: string]: string } = {
   headersTimeoutS: 'an HTTP listener\'s pooling',
   maxRequestsPerSocket: 'an HTTP listener\'s pooling',
   maxConnections: 'an HTTP listener\'s pooling',
+  maxHeaderBytes: 'an HTTP listener\'s bound on what it receives',
   http2: 'an HTTP listener\'s pooling',
   http2MaxConcurrentStreams: 'an HTTP listener\'s pooling'
 };

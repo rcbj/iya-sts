@@ -155,6 +155,14 @@
     "en": "1dda75e901fc49af",
     "text": "HTTP 监听器同时保持打开的连接数；超出的连接在到达时即被关闭。0（默认）表示不限制（node 自身的行为）。"
   },
+  "http.maxHeaderBytes|label": {
+    "en": "ef8a5a1db5a45f78",
+    "text": "请求标头上限（字节）"
+  },
+  "http.maxHeaderBytes|description": {
+    "en": "5381d246e0264bad",
+    "text": "一个请求的请求行与所有标头（包括 Cookie）合计可占用的字节数；更大的 HTTP/1.1 请求会得到 431 应答。默认值 65536 可容纳使用 ML-DSA-87 签名的访问令牌和 DPoP 证明，两者合计约 18 KB。HTTP/2 请求受同一限制，每个标头另计 32 字节，超出时其流会被拒绝。在未设置此项之前，改由 NODE_OPTIONS 中的 --max-http-header-size 决定，其值可以更大。前端的代理或负载均衡器有其自身的限制，通常为 8 KB。新连接会立即遵循更改。"
+  },
   "http.http2|label": {
     "en": "775d810d4f1a3356",
     "text": "提供 HTTP/2"
@@ -3116,8 +3124,8 @@
     "text": "访问令牌格式"
   },
   "oauth2.accessTokenFormat|description": {
-    "en": "74504b84130dea54",
-    "text": "新的访问令牌是 RFC 9068 JWT（jwt，默认）还是 256 位不透明句柄（opaque）。不透明令牌的声明留在此领域；刷新令牌仍是嵌套 JWT，ID 令牌仍是 JWT。已经签发的令牌保持其签发时的形态。"
+    "en": "c796970a7063485b",
+    "text": "新的访问令牌是 RFC 9068 JWT（jwt，默认）还是 256 位不透明句柄（opaque）。不透明令牌的声明留在此领域；刷新令牌仍是嵌套 JWT，ID 令牌仍是 JWT。已经签发的令牌保持其签发时的形态。应用程序的 oauthAccessTokenFormat 优先于此项：先看资源服务器的，再看客户端的。"
   },
   "oauth2.jarmResponseLifetimeS|label": {
     "en": "28259a88563d949d",
@@ -3652,8 +3660,8 @@
     "text": "记住的不透明访问令牌（每个领域）"
   },
   "oauth2.maxOpaqueAccessTokens|description": {
-    "en": "19042efe72e28cc6",
-    "text": "此领域记住多少个不透明访问令牌。存满时先丢掉过期的行，再拒绝继续签发（STS-OAUTH-0979），而不是逐出一个仍有效的令牌。当 oauth2.accessTokenFormat 为 opaque 时适用。"
+    "en": "9ed8f5e7da6e0500",
+    "text": "此领域记住多少个不透明访问令牌。存满时先丢掉过期的行，再拒绝继续签发（STS-OAUTH-0979），而不是逐出一个仍有效的令牌。当 oauth2.accessTokenFormat 或某个应用程序的 oauthAccessTokenFormat 为 opaque 时适用。"
   },
   "oauth2.allowUndeclaredGrants|label": {
     "en": "48f3e420ff8f61c0",
@@ -16610,6 +16618,30 @@
   "listenerRevocation.maxConnections|description": {
     "en": "33c1557318481882",
     "text": "仅针对吊销（明文 HTTP）监听器：http.maxConnections。-1（默认值）时遵循 http.maxConnections；其他任何值只对此监听器作出决定。HTTP 监听器同时保持打开的连接数；超出的连接在到达时即被关闭。默认值 0 表示无限制（node 自己的默认值）。"
+  },
+  "listenerMain.maxHeaderBytes|label": {
+    "en": "10f17f31b858d3cb",
+    "text": "主端口：请求标头上限（字节）"
+  },
+  "listenerMain.maxHeaderBytes|description": {
+    "en": "ffb7bd472e7e5fc9",
+    "text": "仅针对主端口监听器：http.maxHeaderBytes。-1（默认值）时遵循 http.maxHeaderBytes；其他任何值只对此监听器作出决定。一个请求的请求行与所有标头（包括 Cookie）合计可占用的字节数；更大的 HTTP/1.1 请求会得到 431 应答。默认值 65536 可容纳使用 ML-DSA-87 签名的访问令牌和 DPoP 证明，两者合计约 18 KB。HTTP/2 请求受同一限制，每个标头另计 32 字节，超出时其流会被拒绝。在未设置此项之前，改由 NODE_OPTIONS 中的 --max-http-header-size 决定，其值可以更大。前端的代理或负载均衡器有其自身的限制，通常为 8 KB。新连接会立即遵循更改。"
+  },
+  "listenerDebugger.maxHeaderBytes|label": {
+    "en": "c476219af5ae7485",
+    "text": "协议调试器：请求标头上限（字节）"
+  },
+  "listenerDebugger.maxHeaderBytes|description": {
+    "en": "3b92eca227ba712a",
+    "text": "仅针对协议调试器监听器：http.maxHeaderBytes。-1（默认值）时遵循 http.maxHeaderBytes；其他任何值只对此监听器作出决定。一个请求的请求行与所有标头（包括 Cookie）合计可占用的字节数；更大的 HTTP/1.1 请求会得到 431 应答。默认值 65536 可容纳使用 ML-DSA-87 签名的访问令牌和 DPoP 证明，两者合计约 18 KB。HTTP/2 请求受同一限制，每个标头另计 32 字节，超出时其流会被拒绝。在未设置此项之前，改由 NODE_OPTIONS 中的 --max-http-header-size 决定，其值可以更大。前端的代理或负载均衡器有其自身的限制，通常为 8 KB。新连接会立即遵循更改。"
+  },
+  "listenerRevocation.maxHeaderBytes|label": {
+    "en": "c5cf076ff2ada812",
+    "text": "吊销（明文 HTTP）：请求标头上限（字节）"
+  },
+  "listenerRevocation.maxHeaderBytes|description": {
+    "en": "134a1f8be00168cf",
+    "text": "仅针对吊销（明文 HTTP）监听器：http.maxHeaderBytes。-1（默认值）时遵循 http.maxHeaderBytes；其他任何值只对此监听器作出决定。一个请求的请求行与所有标头（包括 Cookie）合计可占用的字节数；更大的 HTTP/1.1 请求会得到 431 应答。默认值 65536 可容纳使用 ML-DSA-87 签名的访问令牌和 DPoP 证明，两者合计约 18 KB。HTTP/2 请求受同一限制，每个标头另计 32 字节，超出时其流会被拒绝。在未设置此项之前，改由 NODE_OPTIONS 中的 --max-http-header-size 决定，其值可以更大。前端的代理或负载均衡器有其自身的限制，通常为 8 KB。新连接会立即遵循更改。"
   },
   "listenerMain.http2|label": {
     "en": "d17df93a132abc21",
