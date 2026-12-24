@@ -22,6 +22,7 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit::{self, Ended, Units};
 use sts_guards::databases::Database;
 use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
 use sts_store::postgres::PostgresDriver;
@@ -223,6 +224,27 @@ async fn minted_state_on_postgres() {
         json!(["apple", "fig", "pear"])
     );
 
+    // What the store merged and is what B holds already is not written there
+    // again: an operation that rests on the row would be refused for it.
+    let all = json!({ "items": ["apple", "fig", "pear", "plum"] });
+    b.carts.set("c", all.clone());
+    let units = Units::new(Arc::new(Settings::new(
+        json!({ "persistence": { "atomicUnits": true } }),
+        HashMap::new(),
+    )));
+    let stored = b.persistence.clone();
+    let rests = async {
+        b.carts.rely_on("c");
+        let flushed = unit::background("the flush", async move {
+            stored.flush().await.unwrap();
+        });
+        flushed.await.unwrap();
+        b.carts.set("other", json!({ "items": [] }));
+    };
+    let ended = units.run("an act", rests, |()| true).await;
+    assert!(matches!(ended, Ended::Committed(())), "{ended:?}");
+    assert_eq!(b.carts.get("c"), Some(all));
+
     // A counter each counts its own of: the other's is in the fan-in, never
     // in the store.
     a.counts.set("GET /x", json!(3));
@@ -285,7 +307,7 @@ async fn minted_state_on_postgres() {
     );
     assert_eq!(
         c.carts.get("c").unwrap()["items"].as_array().unwrap().len(),
-        3
+        4
     );
     // The purges: expired rows and a realm nobody defines go; so does an
     // ended row's tombstone once it is past the retention.
