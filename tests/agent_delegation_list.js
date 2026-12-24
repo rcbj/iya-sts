@@ -102,6 +102,9 @@ function theIndex(t) {
   same(t, asked({ party: party(dn('bea')), other: party(dn('dan')) }),
        ' of 0', '1. two that share none');
   same(t, asked({ parent: 'b' }), 'c of 1', '1. what was passed on');
+  same(t, [asked({ party: party(dn('bea')), parent: 'b' }),
+           asked({ party: party(dn('ann')), parent: 'b' })],
+       ['c of 1', ' of 0'], '1. and by whom');
   same(t, ['active', 'suspended', 'expired', 'revoked', 'other'].map(
     (state) => asked({ state: state })).join('; '),
   'c b of 2; d of 1; a of 1; e of 1;  of 0',
