@@ -25921,6 +25921,21 @@ const CODES = [
       'uncompromised device (#2179).',
     spec: 'the token endpoint\'s access_denied, whose description says ' +
       'the admin console requires a compliant registered device' },
+  { code: 'STS-DEVICE-0055',
+    summary: 'A device or a device key was not registered because another ' +
+      'registration of the same key, on the same device or for the same ' +
+      'owner was still being made, on this node or another, for longer than ' +
+      'this one waited. Nothing was written.',
+    spec: 'action result with the reason (HTTP 409)' },
+  { code: 'STS-DEVICE-0056',
+    summary: 'A device or a device key was not registered because the lock ' +
+      'that keeps two registrations of one key apart could not be taken in ' +
+      'the shared store. Nothing was written. The reason is on the log line.',
+    spec: 'action result with the reason (HTTP 503)' },
+  { code: 'STS-DEVICE-0057',
+    summary: 'The writes of a device registration did not commit. Its lock ' +
+      'was given back, and the next registration reads what the store holds.',
+    spec: 'none — a log line; the request is answered by the write barrier' },
   // ===== AGENT =============================================================
   { code: 'STS-AGENT-0001',
     summary: 'An agent was refused because its owner was missing, empty, ' +
@@ -27724,21 +27739,6 @@ const CODES = [
       'directory does not hold. Nothing was stored. In a service of several ' +
       'cells, name a person in the cell they are homed in (#3028).',
     spec: '' },
-  { code: 'STS-DEVICE-0055',
-    summary: 'A device or a device key was not registered because another ' +
-      'registration of the same key, on the same device or for the same ' +
-      'owner was still being made, on this node or another, for longer than ' +
-      'this one waited. Nothing was written.',
-    spec: 'action result with the reason (HTTP 409)' },
-  { code: 'STS-DEVICE-0056',
-    summary: 'A device or a device key was not registered because the lock ' +
-      'that keeps two registrations of one key apart could not be taken in ' +
-      'the shared store. Nothing was written. The reason is on the log line.',
-    spec: 'action result with the reason (HTTP 503)' },
-  { code: 'STS-DEVICE-0057',
-    summary: 'The writes of a device registration did not commit. Its lock ' +
-      'was given back, and the next registration reads what the store holds.',
-    spec: 'none — a log line; the request is answered by the write barrier' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
