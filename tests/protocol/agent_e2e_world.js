@@ -375,9 +375,10 @@ async function make(root, spec, gateway, state) {
   assert.strictEqual(metadata.status, HttpStatus.OK,
                      metadata.text.slice(0, 300));
   w.metadata = metadata.json;
-  // A product realm makes and certifies the last of its keys when its key set
-  // is first read, and a gateway gives that read seconds. It is read here, as
-  // whoever sets up a gateway tries the address, and how long it took is said.
+  // A realm makes and certifies its post-quantum keys when its key set is
+  // first read, which can take longer than the ten seconds a gateway gives
+  // that read (#3251). So it is read here once, with no limit of this job's,
+  // and how long it took is said. It can go when that ticket is done.
   const asked = Date.now();
   const keys = await kit.call('GET', metadata.json.jwks_uri);
   assert.ok(keys.status === HttpStatus.OK && (keys.json.keys || []).length,
