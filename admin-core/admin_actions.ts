@@ -11197,6 +11197,9 @@ class AdminActions {
     // value first: that is the shape the form is drawn in.
     const resetKey = body && body.reset !== undefined
       ? String(body.reset || '').trim() : '';
+    // The answer is the one of the action that was posted, whose model it is
+    // held to: `set-many` has no `key`.
+    const ofSection = !!resetKey && String(body.action || '') === 'set-many';
     if (resetKey) {
       body = { action: 'reset', key: resetKey, from: body.from };
     } else if (body) {
@@ -11316,6 +11319,8 @@ class AdminActions {
 
     if (action === 'reset') {
       const key = String(body.key || '').trim();
+      const before = ofSection && this.configKnows(key) ? config.text(key)
+        : '';
       const result = config.clearOverride(key);
       if (!result.ok) {
         log.debug("Leaving AdminActions.configAction(). reset refused.");
@@ -11323,11 +11328,13 @@ class AdminActions {
       }
       log.debug("Leaving AdminActions.configAction(). reset ok.");
       const shown = this.maskedSettingFor(key);
-      return { ok: true, key: key,
-               setting: shown,
-               message: key + ' is back to its ' + config.sourceOf(key) + ' ' +
-                   'value, "' +
-                        shown.text + '".' };
+      const message = key + ' is back to its ' + config.sourceOf(key) +
+        ' value, "' + shown.text + '".';
+      return ofSection
+        ? { ok: true, applied: [key],
+            changed: config.text(key) === before ? [] : [key],
+            settings: [shown], message: message }
+        : { ok: true, key: key, setting: shown, message: message };
     }
 
     if (action === 'reset-all') {
