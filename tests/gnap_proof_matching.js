@@ -30,6 +30,8 @@ delete process.env.CONFIG_FILE;
 
 const crypto = require('crypto');
 const errorCodes = require('../common/error_codes');
+const stsCrypto = require('../common/crypto');
+const pqJose = require('../common/pq_jose');
 const keys = require('../gnap/gnap_keys');
 const gnapProof = require('../gnap/gnap_proof');
 const gnapGrants = require('../gnap/gnap_grants');
@@ -179,6 +181,20 @@ function proofsOnce(t) {
   t.check(again.join() === 'ok,ok',
           '1d. two proofs the client signed are both taken, in the same ' +
           'second too', again.join());
+  // A composite's ECDSA half is at the end, in DER, and as malleable: its
+  // name is the same whatever is there, and another signing has another.
+  const composite = pqJose.generate('ML-DSA-65-ES256');
+  const [sigA, sigB] = [1, 2].map(function (n) {
+    return Buffer.from(stsCrypto.jwsSignatureOver('ML-DSA-65-ES256',
+      composite.priv, Buffer.from('input ' + n)));
+  });
+  const altered = Buffer.from(sigA);
+  altered[altered.length - 1] ^= 1;
+  const named = [sigA, altered, sigB].map(function (one) {
+    return stsCrypto.jwsSignatureName('ML-DSA-65-ES256', one);
+  });
+  t.check(named[0] === named[1] && named[0] !== named[2],
+          '1e. a composite signature is named by its post-quantum half');
   log.debug("Leaving proofsOnce().");
 }
 
