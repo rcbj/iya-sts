@@ -69,14 +69,13 @@ impl sts_http::step_address::StepApplications for Who {
 mod tests {
     use super::*;
     use serde_json::{json, Value as Json};
-    use std::collections::HashMap;
     use sts_http::step_address::StepApplications as _;
 
     #[tokio::test]
     async fn a_step_names_its_application_and_nothing_else() {
         let settings = sts_core::settings::Settings::new(
             Json::Object(Default::default()),
-            HashMap::new(),
+            crate::test_environment::dials_nobody(),
         );
         let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
         let who = Who {

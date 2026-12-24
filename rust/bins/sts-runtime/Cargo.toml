@@ -32,6 +32,7 @@ sts-devices.workspace = true
 sts-directory.workspace = true
 sts-registers.workspace = true
 sts-report.workspace = true
+sts-risk.workspace = true
 sts-logout.workspace = true
 sts-saml.workspace = true
 sts-ws-federation.workspace = true

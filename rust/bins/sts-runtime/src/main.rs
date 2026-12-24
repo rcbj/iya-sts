@@ -105,6 +105,7 @@ mod family_page;
 mod family_piv;
 mod family_policy;
 mod family_report;
+mod family_risk;
 mod family_saml;
 mod family_scim;
 mod family_spiffe;
@@ -136,7 +137,6 @@ mod minted_index_tests;
 mod oauth;
 mod outbound;
 mod own_rows;
-mod passkey_trust;
 mod pep_nudge;
 mod pep_ports;
 mod person_editing;
@@ -151,6 +151,7 @@ mod realm_removal;
 mod realm_removal_tests;
 mod remote_intents;
 mod request_uris;
+mod risk;
 mod saml;
 mod saml_claims;
 mod serial_turn;
@@ -168,6 +169,8 @@ mod stapling;
 mod starting;
 mod store;
 mod surface_callbacks;
+#[cfg(test)]
+mod test_environment;
 mod threads;
 mod transactions;
 #[cfg(test)]
@@ -198,6 +201,7 @@ use tower::ServiceExt;
 
 use crate::listener::TlsListener;
 use crate::listeners::{certificate_for, Listeners};
+use crate::risk::install;
 use crate::stack::Stack;
 use crate::starting::{Starting, Stop};
 
@@ -784,7 +788,38 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     Ok(())
 }
 
+/// `node risk/risk_install.js`: the operator's own loader, and nothing of
+/// the service.
+fn load_datasets(
+    words: &[String],
+    operator: serde_json::Value,
+    env: HashMap<String, String>,
+) -> i32 {
+    let options = match install::Options::of(words) {
+        Ok(options) => options,
+        Err(why) => {
+            eprintln!("{why}");
+            return 2;
+        }
+    };
+    let made = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build();
+    let runtime = match made {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("risk_install: {e}");
+            return 1;
+        }
+    };
+    let settings = || install::settings_for(operator, env);
+    let status = runtime.block_on(install::run(settings, &options));
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    status
+}
+
 fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
     // 1. The appconfig layer (`common/config_file.js`): CONFIG_FILE,
     // resolved against the package root and then the working directory,
     // evaluated as the module it is. A file that cannot be loaded is
@@ -820,6 +855,9 @@ fn main() {
         &sts_core::startup::Files::new(app.config_file.clone(), &root),
     ) {
         fatal_line(&e);
+    }
+    if words.first().is_some_and(|word| word == install::COMMAND) {
+        std::process::exit(load_datasets(&words[1..], app.operator, env));
     }
     // The request threads and the blocking threads (`threads.*`).
     let sizes = sts_threads::sizes::ThreadSizes::from_settings(

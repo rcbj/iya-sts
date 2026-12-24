@@ -131,9 +131,9 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|IssuanceFacts for World",
-        "risk mechanisms_of second_factors_of",
-        "UNTIL FILLED: no risk or factor is reported; a policy that needs \
-         one refuses.",
+        "mechanisms_of second_factors_of",
+        "UNTIL FILLED: no factor is reported; a policy that needs one \
+         refuses.",
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|KdcDelegation for RealmDelegation",
@@ -248,7 +248,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-authn-api/src/passkey_wiring.rs|KeyPorts for KeyStore",
-        "learned_entry lookup_authenticator android_registration",
+        "learned_entry lookup_authenticator",
         "UNTIL FILLED: no metadata, so an authenticator is unknown; what \
          requires a known one refuses.",
     ),
@@ -360,8 +360,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_gnap/service.rs|Service for World",
-        "device_thumbprints session_facts",
-        "UNTIL FILLED by the device register: a lost device takes no grant with it, and a policy is told of no risk and no device; where risk decides, `may_issue` refuses.",
+        "device_thumbprints",
+        "UNTIL FILLED by the device register: a lost device takes no grant with it.",
     ),
     (
         "bins/sts-runtime/src/family_gnap/service.rs|SubjectPorts for World",
@@ -635,14 +635,13 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-store/src/memory.rs|Driver for MemoryDriver",
-        "save_directory save_realms save_overrides follow_realms risk_models",
-        "Memory is the store, of one process; no dataset can be loaded into \
-         it.",
+        "save_directory save_realms save_overrides follow_realms",
+        "Memory is the store, of one process.",
     ),
     (
         "crates/sts-store/src/ldif_driver.rs|Driver for LdifDriver",
-        "follow_realms risk_models",
-        "One process writes the files; no dataset can be loaded into them.",
+        "follow_realms",
+        "One process writes the files.",
     ),
     (
         "crates/sts-store/src/replication.rs|trait Applier",
@@ -1051,6 +1050,42 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/family_uma/seam.rs|pcts_of",
         "the family joins as the service starts, and Stack::unfilled() names the slot at the start where it did not",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|android_registered",
+        "filled as the runtime is built; nothing is served before that",
+    ),
+    (
+        "bins/sts-runtime/src/risk.rs|ask_for",
+        "filled as the runtime is built; nothing is served before that",
+    ),
+    (
+        "bins/sts-runtime/src/risk.rs|reevaluate",
+        "empty is an error with a code, and what was asked stays owed",
+    ),
+    (
+        "bins/sts-runtime/src/risk/engine.rs|adopt",
+        "filled as the runtime is built; nothing is served before that",
+    ),
+    (
+        "bins/sts-runtime/src/risk/engine.rs|holds_device",
+        "filled as the runtime is built; nothing is served before that",
+    ),
+    (
+        "bins/sts-runtime/src/risk/engine.rs|live_sessions",
+        "filled as the runtime is built; nothing is served before that",
+    ),
+    (
+        "bins/sts-runtime/src/risk/engine.rs|name_of",
+        "filled as the runtime is built; nothing is served before that",
+    ),
+    (
+        "bins/sts-runtime/src/risk/engine.rs|subject_of",
+        "filled as the runtime is built; nothing is served before that",
+    ),
+    (
+        "crates/sts-store/src/persistence.rs|apply",
+        "no driver means no changes to apply",
     ),
 ];
 

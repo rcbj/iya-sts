@@ -244,7 +244,7 @@ fn capped(max: i64) -> Arc<Settings> {
     Arc::new(Settings::new(
         json!({ "persistence": { "mode": "memory" },
                 "ldap": { "maxEntries": max } }),
-        std::collections::HashMap::new(),
+        crate::test_environment::dials_nobody(),
     ))
 }
 
@@ -406,7 +406,7 @@ async fn a_delete_and_its_roles_are_one_change() {
         let settings = Settings::new(
             json!({ "persistence": { "mode": "ldif", "dataDir": dir,
                                      "atomicUnits": true } }),
-            std::collections::HashMap::new(),
+            crate::test_environment::dials_nobody(),
         );
         let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
         stack.start().await.unwrap();
@@ -502,7 +502,7 @@ async fn the_first_repair_drops_and_records_a_self_written_membership() {
         json!({ "persistence": { "mode": "ldif", "dataDir": dir,
                                  "atomicUnits": true },
                 "scheduler": { "enabled": false } }),
-        std::collections::HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();

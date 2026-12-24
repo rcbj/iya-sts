@@ -12,7 +12,6 @@
 //! The vectors' directory is `STS_CRYPTO_VECTORS`, never committed; unset,
 //! that test compares nothing and says so.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -57,7 +56,10 @@ impl Service {
             "krb5": { "enabled": true, "allowSha1Enctypes": true },
             "persistence": { "mode": "memory", "atomicUnits": atomic },
         });
-        let settings = Arc::new(Settings::new(settings, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            settings,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         Service(stack)

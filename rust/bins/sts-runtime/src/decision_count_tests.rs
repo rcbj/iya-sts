@@ -8,7 +8,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -128,8 +127,11 @@ async fn counted_at_both(mode: &str, url: &str) {
                 "keys": { "source": "persisted", "kekProvider": "file",
                           "kekFile": kek.to_str().unwrap() },
             });
-            Stack::build(Arc::new(Settings::new(settings, HashMap::new())))
-                .unwrap()
+            Stack::build(Arc::new(Settings::new(
+                settings,
+                crate::test_environment::dials_nobody(),
+            )))
+            .unwrap()
         };
         let (one, two) = (Arc::new(node("one")), Arc::new(node("two")));
         one.start().await.unwrap();

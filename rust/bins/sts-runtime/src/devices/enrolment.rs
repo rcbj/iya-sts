@@ -28,7 +28,7 @@ use sts_devices::attestation::{
 };
 use sts_devices::model::{iso, Device, MAX_LABEL};
 use sts_devices::register::{cut, By, Done, Refused, World as _};
-use sts_trust::android::{serials_of, AndroidStatus, AndroidVerdict};
+use sts_trust::android::AndroidStatus;
 use sts_trust::checks::Ask;
 use sts_trust::material::Cert;
 use sts_trust::shipped::{self, Kind};
@@ -200,29 +200,16 @@ impl Authorities for Trusted<'_> {
         })
     }
 
-    // The datasets Google's list is one of are not in this runtime, so
-    // every chain is unchecked, which the mode decides on.
     fn listed(&self, chain: &[Vec<u8>]) -> Listed {
         let held: Vec<Cert> =
             chain.iter().map(|der| Cert::from(der.as_slice())).collect();
-        let serials = serials_of(&held);
-        let now = chrono::Utc::now().timestamp_millis();
-        let verdict = AndroidVerdict {
-            status: AndroidStatus::Unchecked,
-            reason: String::new(),
-            serial: String::new(),
-            list_version: String::new(),
-            checked_at: iso(now),
-            chain_serials: serials.clone(),
-            why: "the Android status list is not kept by this service yet"
-                .into(),
-        };
-        let mode = &self.shared.deps.mode;
+        let android = self.shared.deps.risk.android();
+        let verdict = finish(android.consult(&held));
         Listed {
-            untrusted: mode.refuses_unchecked_attestation_revocation(),
-            unchecked: true,
+            untrusted: android.untrusts(&verdict),
+            unchecked: verdict.status == AndroidStatus::Unchecked,
             said: verdict.describe(),
-            serials,
+            serials: verdict.chain_serials.clone(),
             record: serde_json::to_value(&verdict).unwrap_or_default(),
         }
     }

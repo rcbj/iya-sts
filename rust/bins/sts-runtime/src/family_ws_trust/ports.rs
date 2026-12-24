@@ -43,7 +43,7 @@ use sts_ws_trust::delegation::{
 };
 use sts_ws_trust::encryption::RecipientTrust;
 use sts_ws_trust::operation::{
-    IssuancePolicy, IssueQuestion, NotAllowed, Record,
+    IssuancePolicy, IssueQuestion, NotAllowed, Record, SignIn,
 };
 use sts_ws_trust::protection::{signature_required, Applications, Protection};
 use sts_ws_trust::token::{ClaimQuestion, Claims};
@@ -85,6 +85,13 @@ fn some(value: String) -> Option<String> {
     Some(value).filter(|v| !v.is_empty())
 }
 
+/// What a request's sign-in was assessed at, and what was decided on it.
+pub(super) struct AssessedHere {
+    pub username: String,
+    pub assessment: Json,
+    pub decision: String,
+}
+
 /// One request's world.
 pub(super) struct Asking<'a> {
     pub ws: &'a WsTrust,
@@ -103,9 +110,65 @@ pub(super) struct Asking<'a> {
     /// The applications' decryption keys that were found for it.
     // realm: only while one request runs.
     pub opened: Mutex<HashMap<String, Option<Arc<DecryptionKey>>>>,
+    pub assessed: Mutex<Option<AssessedHere>>,
 }
 
 impl Asking<'_> {
+    /// `doorAssessment()`: the risk of the sign-in this request is, and what
+    /// the policy is told of it, so the exchange is decided on this one and
+    /// not on the person's standing from an earlier one. `None` where it
+    /// could not be assessed: the standing decides.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn assess(&self, who: &SignIn) -> Option<(Json, Json)> {
+        let sessions = &self.ws.deps().sessions;
+        let assessment = sessions.assess_sign_in(
+            &self.visit.request,
+            &who.username,
+            &who.via,
+            &serde_json::Map::new(),
+        )?;
+        let risk = sessions.risk_of(&assessment);
+        let facts = sessions.risk_facts(&risk, &who.amr, "1");
+        Some((assessment, facts))
+    }
+
+    /// `settleDoorRisk()`: what the policy decided, written on the
+    /// assessment and kept for the session this may start.
+    fn settled(
+        &self,
+        username: &str,
+        assessment: Json,
+        answer: &sts_pdp::answer::Answer,
+    ) {
+        let risk = answer.detail.get("risk").filter(|r| js::truthy(r));
+        let observed = risk.is_some_and(|r| js::truthy(&r["observed"]));
+        let action = risk.map(|r| text(&r["action"]));
+        let decision = match &action {
+            Some(action) if observed => format!("observe:{action}"),
+            Some(action) => action.clone(),
+            None if answer.allowed => "permit".to_string(),
+            None => "refuse".to_string(),
+        };
+        let mut outcome =
+            json!({ "decision": decision, "policy": answer.policy });
+        if let (false, false, Some(action)) =
+            (answer.allowed, observed, &action)
+        {
+            let code = match action.as_str() {
+                "step-up" => codes::STS_RISK_0017,
+                _ => codes::STS_RISK_0016,
+            };
+            outcome["errorCode"] = json!(code.as_str());
+        }
+        self.ws.deps().sessions.settle_risk(&assessment, &outcome);
+        *self.assessed.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(AssessedHere {
+                username: username.to_string(),
+                assessment,
+                decision,
+            });
+    }
+
     fn app(&self, name: &str) -> Option<Json> {
         let apps = self.ws.apps();
         apps.get(name).or_else(|| apps.for_client_id(name))
@@ -812,8 +875,15 @@ impl IssuancePolicy for Asking<'_> {
         if let Some(actor) = asked.actor.filter(|a| !a.is_empty()) {
             question["actor"] = json!(actor);
         }
+        let made = asked.signs_in.and_then(|who| self.assess(who));
+        if let Some((_, facts)) = &made {
+            question["risk"] = facts.clone();
+        }
         let answer =
             self.ws.shared.issuance.check(Kind::WsTrustToken, &question);
+        if let Some((assessment, _)) = made {
+            self.settled(asked.subject, assessment, &answer);
+        }
         if answer.allowed {
             return Ok(());
         }

@@ -6,7 +6,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -40,7 +39,7 @@ fn registered(public: &str, x5c: &[&str]) -> RegisteredKey {
 async fn a_registered_key_is_refused_once_its_certificate_is_revoked() {
     let settings = Settings::new(
         json!({ "persistence": { "mode": "memory" } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
