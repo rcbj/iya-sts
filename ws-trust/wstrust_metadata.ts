@@ -141,11 +141,11 @@ const SUITE_NAME = 'Basic256GcmRsaOaepSha256';
 // THE SUITE HAS PORTS OF ITS OWN. Apache CXF builds every policy in a WSDL
 // and refuses a policy whose sp:AlgorithmSuite it has no loader for, and an
 // alternative it cannot build takes the whole policy with it: with the
-// Iya-STS suite inside RequesterAuthentication, CXF 4.0.5 could use no port at all
-// (#1908's review). In a policy of its own, attached to bindings and ports
-// of its own (this suffix), CXF logs "Failed to build the policy" and uses
-// every other port as before; a client with a loader for SUITE_NS, or one
-// that reads the suite, uses these.
+// Iya-STS suite inside RequesterAuthentication, CXF 4.0.5 could use no port
+// at all (#1908's review). In a policy of its own, attached to bindings and
+// ports of its own (this suffix), CXF logs "Failed to build the policy" and
+// uses every other port as before; a client with a loader for SUITE_NS, or
+// one that reads the suite, uses these.
 const IYA = 'IyaSuite';
 // WS-Addressing 1.0, whose EndpointReference a port carries, and WCF's
 // identity namespace, whose Identity holds the encryption certificate.

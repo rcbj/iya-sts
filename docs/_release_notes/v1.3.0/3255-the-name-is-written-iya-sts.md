@@ -15,7 +15,16 @@ browser shows when a passkey is made, and `oid4vci.issuerDisplayName`, now
 trusted list names as its operator. A value you set stays. So does a passkey
 made earlier, with the name its device stored: a passkey is bound to the
 domain, not to this name. The trusted list is signed again, with the next
-sequence number, the first time it is asked for.
+sequence number, the first time it is asked for. While nodes of both releases
+run during a rolling upgrade, it is signed again whenever the other name is
+asked for, until every node runs this release.
+
+To keep the older names, set them:
+
+```bash
+STS_WEBAUTHN_RP_NAME="IYA STS"
+OID4VCI_ISSUER_DISPLAY_NAME="Iya STS Credential Issuer"
+```
 
 `oid4vci.mdocIssuingAuthority` keeps its default, because the certificates of
 the mdoc issuing authority carry it. The test message of the audit export is

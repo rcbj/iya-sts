@@ -41,7 +41,8 @@ const NAME = 'Iya-STS';
 // begins a comment or a string there. In an address the space is %20.
 const BREAK = '(?:[ \\t]*\\r?\\n[ \\t]*(?:[/*#|+\'"]+[ \\t]*)*)';
 const OTHER = new RegExp('(?<![A-Za-z0-9_/])(?:IY' + 'A(?:[ -]|%20|-?' +
-  BREAK + ')STS|[Ii]ya(?: |%20|' + BREAK + ')STS)(?![A-Za-z_])', 'g');
+  BREAK + ')STS|[Ii]ya(?: |%20|' + BREAK + ')STS|[Ii]ya(?:[ -]|%20|' +
+  BREAK + ')Sts)(?![A-Za-z_])', 'g');
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.terraform', 'coverage',
                            '__pycache__']);
@@ -49,19 +50,24 @@ const SKIP_PATHS = ['.claude', 'node-ldapjs', 'debugger/embedded',
                     'tests/report', 'data', 'apidocs', 'rust/target'];
 const BINARY = /\.(png|jpe?g|gif|ico|pdf|mp4|webm|wav|woff2?|zip|gz|p12)$/i;
 
-/** @type {Array<{ why: string, where: RegExp, line: RegExp }>} */
+// `row`, where there is one, is the key of the settings row the line is in.
+/** @type {Array<{ why: string, where: RegExp, line: RegExp, row?: string }>} */
 const ALLOWED = [
   { why: 'a certificate\'s subject is built from it (the mdoc issuing ' +
          'authority), and every mdoc carries it',
     where: /^(oid4vc\/(mdoc_authority|vc_mdoc_issue)\.ts|env\/defaults\.js)$/,
     line: /mdocIssuingAuthority/ },
   { why: 'the same setting\'s default', where: /^common\/config\.js$/,
-    line: /^\s*dflt: '[^']+', runtime: true,$/ },
+    line: /^\s*dflt: '[^']+', runtime: true,$/,
+    row: 'oid4vci.mdocIssuingAuthority' },
   { why: 'the message of a test event, which a filter at the receiver may ' +
-         'compare', where: /^(common\/audit_export\.ts|docs\/.*)$/,
-    line: /message|audit export test|audit\.export\.test/ },
+         'compare',
+    where: new RegExp('^(common/audit_export\\.ts|' +
+      'docs/v1\\.[123]\\.x/audit-export\\.md)$'),
+    line: new RegExp('IY' + 'A-STS audit export( test|$)') },
   { why: 'the narration and captions of a published video',
-    where: /^docs\/v1\.[23]\.x\/[^/]+\.md$/, line: /^\| *\d+ \|/ },
+    where: new RegExp('^docs/v1\\.[23]\\.x/([a-z-]+-(videos?|production)|' +
+      'post-quantum-jwt-signatures)\\.md$'), line: /^\| *\d+ \|/ },
   { why: 'the settings of that release, or this one that stays',
     where: /^docs\/v1\.[123]\.x\/[^/]+\.md$/,
     line: /`oid4vci\.mdocIssuingAuthority`/ },
@@ -71,6 +77,9 @@ const ALLOWED = [
   { why: 'the OpenAPI document that release serves',
     where: /^docs\/v1\.[12]\.x\/openapi\/admin-(console-)?api\.md$/,
     line: /^The management API of / },
+  { why: 'the release note says how to keep the older defaults',
+    where: /^docs\/(_release_notes\/v1\.3\.0\/3255-.*|release-notes\/v1\.3\.0)\.md$/,
+    line: /^(STS_WEBAUTHN_RP_NAME|OID4VCI_ISSUER_DISPLAY_NAME)=/ },
   { why: 'the pages of 1.0.0 are frozen', where: /^docs\/v1\.0\.0\//,
     line: /./ }
 ];
@@ -112,7 +121,8 @@ function walk() {
   return out.sort();
 }
 
-// `[{ line, text }]`: where a text has another spelling.
+// `[{ line, text, row }]`: where a text has another spelling, and the last
+// settings key named before it.
 function found(text) {
   log.debug('Entering found().');
   const out = [];
@@ -120,8 +130,11 @@ function found(text) {
     const at = m.index || 0;
     const start = text.lastIndexOf('\n', at - 1) + 1;
     const end = text.indexOf('\n', at);
+    const keys = text.slice(0, at).match(/\{ key: '[^']+'/g) || [];
+    const row = String(keys[keys.length - 1] || '').split("'")[1] || '';
     out.push({ line: text.slice(0, at).split('\n').length,
-               text: text.slice(at ? start : 0, end < 0 ? undefined : end) });
+               text: text.slice(at ? start : 0, end < 0 ? undefined : end),
+               row: row });
   }
   log.debug('Leaving found(). ' + out.length);
   return out;
@@ -132,7 +145,7 @@ function run(t) {
   // 1. What the scan sees, and what it leaves.
   const caps = 'IY' + 'A';
   [caps + ' STS', caps + '-STS', 'Iya' + ' STS', 'iya' + ' STS',
-    'issuer=' + caps + '%20STS', 'the ' + caps + '\n// STS here'
+    'Iya' + ' Sts', 'issuer=' + caps + '%20STS', 'the ' + caps + '\n// STS here'
   ].forEach(function (text) {
     note(t, found(text).length === 1, '1. seen: ' + JSON.stringify(text));
   });
@@ -151,7 +164,8 @@ function run(t) {
     found(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
       .forEach(function (one) {
         const i = ALLOWED.findIndex(function (rule) {
-          return rule.where.test(rel) && rule.line.test(one.text);
+          return rule.where.test(rel) && rule.line.test(one.text) &&
+            (!rule.row || rule.row === one.row);
         });
         if (i >= 0) {
           used[i]++;
