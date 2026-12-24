@@ -79,7 +79,7 @@ function setup(w, more) {
 function rpc(w, token, message, headers) {
   log.debug('Entering rpc().');
   log.debug('Leaving rpc().');
-  return w.at('/services/files/mcp', Object.assign({ jsonrpc: '2.0', id: 1 },
+  return w.at('/services/files/mcp/', Object.assign({ jsonrpc: '2.0', id: 1 },
     message), Object.assign(token ? { authorization: 'Bearer ' + token } : {},
     headers));
 }
@@ -103,8 +103,8 @@ function task(w, more) {
   const lab = w.origin + '/agent-lab';
   log.debug('Leaving task().');
   return Object.assign({ message: 'please find it', subjectToken: 'person',
-    tools: [{ name: 'files', url: lab + '/services/files/mcp',
-      access: { audience: lab + '/services/files/mcp',
+    tools: [{ name: 'files', url: lab + '/services/files/mcp/',
+      access: { audience: lab + '/services/files/mcp/',
                 scope: 'lab.read' } }],
     model: { url: lab + '/ai/v1', name: 'small',
              access: { audience: GATEWAY, scope: 'lab.read' } } }, more);
@@ -125,7 +125,7 @@ async function aTask(t, w) {
     return row.party === 'model';
   });
   t.check(service.ok && service.claims.aud ===
-      w.origin + '/agent-lab/services/files/mcp' &&
+      w.origin + '/agent-lab/services/files/mcp/' &&
     service.tool === 'find' && service.holds.length === 0,
   '1b. the service got a token of its own', JSON.stringify(service));
   t.check(model.length === 2 && model.every(function (row) {
@@ -141,7 +141,7 @@ async function aTask(t, w) {
 
 async function refusals(t, w) {
   log.debug('Entering refusals().');
-  const own = w.origin + '/agent-lab/services/files/mcp';
+  const own = w.origin + '/agent-lab/services/files/mcp/';
   const good = w.realm.agent(own);
   const said = {};
   const why = async function (name, token, tool) {
@@ -208,9 +208,9 @@ async function once(t, w) {
   log.debug('Entering once().');
   const lab = w.origin + '/agent-lab';
   const r = await w.at('/agents/worker/call', { subjectToken: 'person',
-    url: lab + '/services/files/mcp', body: { jsonrpc: '2.0', id: 1,
+    url: lab + '/services/files/mcp/', body: { jsonrpc: '2.0', id: 1,
       method: 'tools/list' }, access: { audience: lab +
-      '/services/files/mcp', scope: 'lab.read' } });
+      '/services/files/mcp/', scope: 'lab.read' } });
   t.check(r.json.ok && r.json.status === HttpStatus.OK &&
     JSON.parse(r.json.text).result.tools.length === 3 &&
     r.json.claims.act.sub, '1d. an agent makes one call with a token of ' +
@@ -238,7 +238,7 @@ async function through(t, w) {
 
 async function records(t, w) {
   log.debug('Entering records().');
-  const good = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
+  const good = w.realm.agent(w.origin + '/agent-lab/services/files/mcp/');
   const ids = async function (name, args) {
     const r = await call(w, good, name, args);
     return r.json.result.structuredContent.records.map(function (one) {
@@ -284,7 +284,7 @@ async function model(t, w) {
 
 async function protocol(t, w) {
   log.debug('Entering protocol().');
-  const good = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
+  const good = w.realm.agent(w.origin + '/agent-lab/services/files/mcp/');
   const old = await rpc(w, good, { method: 'initialize',
     params: { protocolVersion: '2025-11-25' } });
   t.equal(old.json.result.protocolVersion, '2025-11-25',
@@ -532,7 +532,7 @@ async function outside(t, w) {
     'is sent elsewhere', JSON.stringify([wrong, elsewhere]));
   const lab = w.origin + '/agent-lab';
   const routes = await w.at('/_outbound', { routes: [{ name: 'files',
-    url: lab + '/services/files/mcp' }] });
+    url: lab + '/services/files/mcp/' }] });
   const refused = await w.at('/_outbound', { routes: [{ name: 'files',
     url: 'http://127.0.0.1:9/' }] });
   t.check(routes.json.ok && refused.status === HttpStatus.BAD_REQUEST,
@@ -545,7 +545,7 @@ async function outside(t, w) {
     return task(w, { subjectToken: undefined, identity: Object.assign({
       issuer: 'other', token: got.json.id_token }, identity),
     tools: [{ name: 'files', url: lab + '/outbound/files',
-      access: { audience: lab + '/services/files/mcp',
+      access: { audience: lab + '/services/files/mcp/',
                 scope: 'lab.read' } }] });
   };
   const said = await w.at('/agents/worker/task', asked());
@@ -613,8 +613,8 @@ async function bound(t, w) {
   t.check(!/a red one/.test(bearer.text),
     '11c. nor as a plain bearer, proof or no proof', bearer.text);
   const direct = asked();
-  direct.tools[0] = { name: 'files', url: lab + '/services/files/mcp',
-    access: { audience: lab + '/services/files/mcp', scope: 'lab.read' } };
+  direct.tools[0] = { name: 'files', url: lab + '/services/files/mcp/',
+    access: { audience: lab + '/services/files/mcp/', scope: 'lab.read' } };
   const service = await w.at('/agents/worker/task', direct);
   t.check(!/a red one/.test(service.text),
     '11d. nor where nobody can check the proof', service.text);
@@ -810,7 +810,7 @@ async function signals(t, w) {
   t.equal(open.join(' '), '200,200,200 200,200,200 401,401,401 401,401,401',
           '12g. a gateway that checks a signature alone lets the agent on, ' +
           'told or not, until its token expires');
-  const own = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
+  const own = w.realm.agent(w.origin + '/agent-lab/services/files/mcp/');
   const called = [];
   w.realm.live = false;
   for (const fault of ['', 'signature-only', '']) {
@@ -838,7 +838,7 @@ function apReq(ticket) {
 
 async function legacy(t, w) {
   log.debug('Entering legacy().');
-  const own = w.origin + '/agent-lab/services/files/mcp';
+  const own = w.origin + '/agent-lab/services/files/mcp/';
   const principal = 'HTTP/old.example.com@EXAMPLE.NET';
   const backend = { name: 'old', kind: 'kerberos', principal: principal,
     audience: 'https://old.example', keytab: Buffer.from('keys')
@@ -923,7 +923,7 @@ async function unread(t, w) {
   const helper = { name: 'helper', audience: PEER, agent: 'helper',
     task: { model: { url: w.origin + '/agent-lab/ai/v1', name: 'small',
       access: { audience: GATEWAY, scope: 'lab.read' } } } };
-  const own = w.realm.agent(w.origin + '/agent-lab/services/files/mcp');
+  const own = w.realm.agent(w.origin + '/agent-lab/services/files/mcp/');
   const ready = async function () {
     log.debug('Entering ready().');
     await setup(w);
