@@ -25,7 +25,9 @@
 //      key, or for another audience, does nothing, and neither does one the
 //      signal-response policy does not permit;
 //   5. a realm whose streams take none of it refuses the agent's next
-//      exchange, and calls its token inactive, all the same.
+//      exchange, and calls its token inactive, all the same;
+//   6. what one agent nobody assessed counts as is its level, and a change of
+//      it is sent. A change of the realm's setting is not.
 //
 // The partner listens on every interface, and the service reaches it at
 // OUTBOUND_TEST_HOST. `local: true`: the types are this service's own. The
@@ -471,6 +473,48 @@ async function partnerRisk(world, tx, concerned) {
   log.debug("Leaving partnerRisk().");
 }
 
+// What an agent nobody assessed counts as is its level, so changing it for
+// one agent is told. Changing it for the realm is not.
+async function restated(world, concerned, stranger) {
+  log.debug("Entering restated().");
+  log.info("=== 6. what an agent counts as ===");
+  const agent = await world.agent("unscored");
+  await quiet(concerned);
+  await quiet(stranger);
+  const says = (risk) => act(world, "/agents/setUnassessedRisk",
+                             { id: agent.id, risk: risk });
+  // LOW already; HIGH; refused outright, for which CAEP has no other word;
+  // then back.
+  for (const risk of ["LOW", "HIGH", "refuse", "default"]) {
+    await says(risk);
+  }
+  const of = (events) => events.filter((one) =>
+    one.type === "risk-level-change").map((one) =>
+    [one.subject.agent.uri === agent.urn, one.body.principal,
+     one.body.previous_level, one.body.current_level].join(" "));
+  const told = of(await until(concerned, (all) => of(all).length >= 2));
+  const setting = { key: "agents.unassessedRisk" };
+  await act(world, "/config/set", Object.assign({ value: "HIGH" }, setting));
+  const now = await kit.call("GET", world.base +
+    "/admin-api/agent-risk?agent=" + agent.id);
+  await act(world, "/config/reset", setting);
+  await K.sleep(1000);
+  const realm = of(await read(concerned));
+  const elsewhere = of(await read(stranger));
+  K.check("6. each change of one agent's level by its own setting is sent, " +
+          "and a word that changes no level is not", function () {
+    assert.deepStrictEqual(told, ["true AGENT LOW HIGH",
+                                  "true AGENT HIGH LOW"]);
+    assert.deepStrictEqual(elsewhere, []);
+  });
+  K.check("6. the realm's own setting changes the level and sends nothing",
+          function () {
+    assert.strictEqual(now.json.risk.level, "HIGH", now.text.slice(0, 300));
+    assert.deepStrictEqual(realm, []);
+  });
+  log.debug("Leaving restated().");
+}
+
 async function partnerSays(world, tx, agent, over, key) {
   log.debug("Entering partnerSays().");
   const claims = Object.assign({ iss: tx.iss, aud: "realm-receiver",
@@ -597,8 +641,9 @@ async function test() {
   await everyType(world, concerned, stranger);
   await many(world, concerned);
   await compromise(world, concerned);
+  await restated(world, concerned, stranger);
   await unheard();
   log.debug("Leaving test().");
 }
 
-K.main(test, 27);
+K.main(test, 29);

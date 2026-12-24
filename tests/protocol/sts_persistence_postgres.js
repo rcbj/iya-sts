@@ -114,6 +114,8 @@
 // Needs no browser and no Keycloak.
 // ---------------------------------------------------------------------------
 const assert = require("assert");
+const crypto = require("crypto");
+const os = require("os");
 const dns = require("dns");
 const fs = require("fs");
 const net = require("net");
@@ -156,7 +158,7 @@ const DATABASE = ("pgpersist_" + names.runStamp()).toLowerCase()
 
 // Everything this job started, so that teardown can be one function that runs
 // in a `finally` whether or not the assertions passed.
-const started = { database: false, processes: [] };
+const started = { databases: [], processes: [] };
 
 // ---------------------------------------------------------------------------
 // PRECONDITIONS. Two ways to skip, and naming which is the whole value of
@@ -350,12 +352,12 @@ async function adminQuery(sql, params) {
   }
 }
 
-async function createDatabase() {
-  log.debug("Entering createDatabase().");
-  await adminQuery("CREATE DATABASE " + DATABASE);
-  started.database = true;
-  const base = databaseUrlFor(DATABASE);
-  log.info("[postgres] Created database " + DATABASE + " in " +
+async function createDatabase(name) {
+  log.debug("Entering createDatabase(). " + name);
+  await adminQuery("CREATE DATABASE " + name);
+  started.databases.push(name);
+  const base = databaseUrlFor(name);
+  log.info("[postgres] Created database " + name + " in " +
            new URL(ADMIN_URL).host + " for this run.");
   log.debug("Leaving createDatabase().");
   return { url: base + "?sslmode=require", plain: base, own: true };
@@ -530,7 +532,10 @@ async function startMock(root, databaseUrl, label, extraEnv) {
     }
     try {
       const probe = await common.httpJson(base + "/admin-api/status");
-      if (probe.status === HttpStatus.OK) {
+      // In product mode `ADMIN_API_AUTH_REQUIRED` is not honoured, and being
+      // asked for a token is an answer.
+      if (probe.status === HttpStatus.OK || (env.STS_MODE === "product" &&
+          probe.status === HttpStatus.UNAUTHORIZED)) {
         log.info("[mock] " + label + " is listening on " + base + ".");
         log.debug("Leaving startMock().");
         return { base: base, child: child, output: output };
@@ -1619,6 +1624,95 @@ async function startMockExpectingFailure(root, databaseUrl, extraEnv) {
   return { code: code, output: output.join(""), everAnswered: everAnswered };
 }
 
+// /admin-api as the service's own machine client: product mode asks a token.
+// `call(path)` reads, and `call(path, body)` is an act.
+async function api(instance, secret) {
+  log.debug("Entering api().");
+  const minted = await common.httpJson(instance.base + "/oauth2/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "client_credentials",
+      client_id: "sts-api-client", client_secret: secret,
+      scope: "admin:read admin:write admin:security",
+      resource: instance.base + "/admin-api" }).toString() });
+  assert.ok(minted.body && minted.body.access_token,
+            "a token for /admin-api: " + String(minted.raw).slice(0, 300));
+  log.debug("Leaving api().");
+  return async function call(where, body) {
+    log.debug("Entering call(). " + where);
+    const reply = await common.httpJson(instance.base + "/admin-api" + where, {
+      method: body ? "POST" : "GET",
+      headers: { "Content-Type": "application/json",
+                 Authorization: "Bearer " + minted.body.access_token },
+      body: body ? JSON.stringify(body) : undefined });
+    assert.ok(reply.status === HttpStatus.OK && reply.body.ok !== false,
+              where + " answered " + reply.status + " " +
+              String(reply.raw).slice(0, 400));
+    log.debug("Leaving call().");
+    return reply.body;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// THE RISK OF AN AI AGENT, ACROSS A RESTART IN PRODUCT MODE (#3028).
+//
+// The assessments are rows of `persistence.minted`, which reaches nothing in
+// development, and the compromise mark is on the agent's directory entry as
+// well. So this is a service in PRODUCT mode over a database of its own, and
+// its keys are sealed under a key-encryption key this job makes.
+// ---------------------------------------------------------------------------
+async function whatIsKnownOfAnAgentsRisk(root) {
+  log.debug("Entering whatIsKnownOfAnAgentsRisk().");
+  log.info("=== What is known of an agent's risk, in product mode ===");
+  const database = await createDatabase(DATABASE.slice(0, 55) + "_risk");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-risk-"));
+  const secret = crypto.randomBytes(24).toString("hex");
+  fs.writeFileSync(path.join(dir, "kek"), crypto.randomBytes(32)
+    .toString("base64"), { mode: 0o600 });
+  const env = { STS_MODE: "product", STS_KEYS_SOURCE: "persisted",
+    STS_KEYS_KEK_PROVIDER: "file", STS_KEYS_KEK_FILE: path.join(dir, "kek"),
+    STS_SECRETS_ALLOW_LOCAL_SECRETS: "true",
+    ADMIN_API_CLIENT_SECRET: secret };
+  try {
+    let instance = await startMock(root, database.url,
+                                   "a product instance", env);
+    const agent = await api(instance, secret);
+    const owner = "risk-owner-" + names.runStamp();
+    await agent("/users/create", { username: owner, invent: false,
+      attributes: { cn: owner, sn: owner, mail: owner + "@example.net" } });
+    const made = await agent("/agents/create", { owner: owner,
+      sponsor: owner, purpose: "assessed before a restart" });
+    const id = made.agent.id;
+    await agent("/agents/activate", { id: id });
+    // Above any line a score is read by.
+    const scored = await agent("/agent-risk/assess", { agent: id,
+      score: 100000, reason: "before the restart" });
+    await agent("/agent-risk/compromise", { agent: id,
+      reason: "before the restart" });
+    await stopMock(instance, "with an agent assessed and marked");
+
+    instance = await startMock(root, database.url,
+                               "the product instance again", env);
+    const again = await api(instance, secret);
+    const now = (await again("/agent-risk?agent=" + id)).risk;
+    assert.strictEqual(now.level, "HIGH", JSON.stringify(now));
+    assert.strictEqual(now.assessmentId, scored.risk.assessmentId,
+      "the assessment it had is the one it has: " + JSON.stringify(now));
+    assert.strictEqual(now.unassessed, false, JSON.stringify(now));
+    assert.strictEqual(now.compromised, true,
+      "a restart must not clear a compromise: " + JSON.stringify(now));
+    const listed = (await again("/agent-risk")).compromised;
+    assert.ok(listed.some(function (one) {
+      return one.agentId === id && one.reason === "before the restart";
+    }), JSON.stringify(listed));
+    log.info("[risk] OK — the assessment and the mark survived.");
+    await stopMock(instance, "the risk checks are done");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  log.debug("Leaving whatIsKnownOfAnAgentsRisk().");
+}
+
 // ---------------------------------------------------------------------------
 // TEARDOWN. Everything this job started, whether or not the assertions passed —
 // a leaked container holds a port and a leaked node process holds nine.
@@ -1636,14 +1730,12 @@ async function tearDown() {
       }
     }
   }
-  if (started.database) {
+  for (const name of started.databases.splice(0)) {
     try {
-      await adminQuery("DROP DATABASE IF EXISTS " + DATABASE +
-                       " WITH (FORCE)");
-      started.database = false;
-      log.info("[teardown] Dropped database " + DATABASE + ".");
+      await adminQuery("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)");
+      log.info("[teardown] Dropped database " + name + ".");
     } catch (e) {
-      log.warn("[teardown] Could not drop " + DATABASE + ": " + e.message +
+      log.warn("[teardown] Could not drop " + name + ": " + e.message +
                ". Drop it by hand.");
     }
   }
@@ -1667,7 +1759,7 @@ async function test() {
   }
 
   try {
-    const database = await createDatabase();
+    const database = await createDatabase(DATABASE);
     const databaseUrl = database.url;
 
     let instance = await startMock(ready.root, databaseUrl,
@@ -1690,6 +1782,7 @@ async function test() {
     await noSslmodeIsStillTls(ready.root, database.plain);
     await theServerCertificateIsVerified(ready.root, database);
     await anUnreachableDatabaseIsFatal(ready.root);
+    await whatIsKnownOfAnAgentsRisk(ready.root);
     log.info("Test completed successfully.");
   } finally {
     await tearDown();

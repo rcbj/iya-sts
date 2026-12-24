@@ -731,6 +731,83 @@ async function pauses(c) {
   log.debug('Leaving pauses().');
 }
 
+// Runs the pause rules, and answers once they have been run on all of the
+// realm's agents. Another agent meeting its rule is what says so: `sure`
+// says when it has.
+async function rulesRun(sure) {
+  log.debug('Entering rulesRun().');
+  const started = await kit.call('POST', ROOT + '/admin-api/scheduler/run',
+                                 { job: 'agents.pause', realm: REALM });
+  log.debug('the job was asked for: ' + started.status);
+  const until = Date.now() + 150000;
+  let done = await sure();
+  while (!done && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    done = await sure();
+  }
+  log.debug('Leaving rulesRun(). ' + done);
+  return done;
+}
+
+// The rule on an agent's risk, with assessments made as an administrator
+// makes them.
+async function pausedByRisk(c) {
+  log.debug('Entering pausedByRisk().');
+  const rule = 'suspend:risk';
+  const assess = async function (agent, score) {
+    const made = await kit.admin(BASE, '/agent-risk/assess',
+      { agent: agent.id, score: score, reason: 'a test' });
+    return made.risk;
+  };
+  const ruled = async function (name) {
+    const agent = await running(c, name);
+    await act('update', { id: agent.id, pauseRules: [rule] });
+    return agent;
+  };
+  const stopped = async (agent) =>
+    (await read(agent)).lifecycle === 'suspended';
+  const agent = await ruled('risk');
+  const calm = await ruled('calm');
+  await assess(calm, 0);
+  // Above any line a realm of the suite reads a score by.
+  const high = await assess(agent, 100000);
+  assert.strictEqual(high.level, 'HIGH', JSON.stringify(high));
+  await rulesRun(() => stopped(agent));
+  const first = await read(agent);
+  const other = await read(calm);
+  job.check('11. a HIGH assessment suspends the agent, and the record names ' +
+    'it; one that is LOW runs on', function () {
+    assert.strictEqual(first.lifecycle, 'suspended');
+    assert.ok(first.lifecycleChange.reason.indexOf(high.assessmentId) >= 0,
+              JSON.stringify(first.lifecycleChange));
+    assert.strictEqual(other.lifecycle, 'active');
+  });
+  await act('resume', { id: agent.id });
+  // Two more meet the rule one after the other. What stopped the second
+  // began after the agent was resumed, whenever a run was under way.
+  for (const name of ['witness', 'witness-again']) {
+    const witness = await ruled(name);
+    await assess(witness, 100000);
+    const ran = await rulesRun(() => stopped(witness));
+    assert.ok(ran, 'the pause rules did not run');
+  }
+  const kept = await read(agent);
+  job.check('11. resumed over that assessment, it stays resumed', function () {
+    assert.strictEqual(kept.lifecycle, 'active',
+                       JSON.stringify(kept.lifecycleChange));
+  });
+  const next = await assess(agent, 100000);
+  await rulesRun(() => stopped(agent));
+  const again = await read(agent);
+  job.check('11. and a new HIGH assessment suspends it again', function () {
+    assert.notStrictEqual(next.assessmentId, high.assessmentId);
+    assert.strictEqual(again.lifecycle, 'suspended');
+    assert.ok(again.lifecycleChange.reason.indexOf(next.assessmentId) >= 0,
+              JSON.stringify(again.lifecycleChange));
+  });
+  log.debug('Leaving pausedByRisk().');
+}
+
 async function reviews(c) {
   log.debug('Entering reviews().');
   const agent = await running(c, 'review');
@@ -1020,7 +1097,8 @@ async function main() {
     const problems = [];
     for (const part of [starts, quarantine, deputy, onePerson, leaves,
                         operations, delegates, classes, never, drill,
-                        restricted, pauses, reviews, inventory, record,
+                        restricted, pauses, pausedByRisk, reviews, inventory,
+                        record,
                         trail]) {
       try {
         await part(c);
@@ -1030,7 +1108,7 @@ async function main() {
       }
     }
     assert.deepStrictEqual(problems, [], problems.join('\n'));
-    assert.ok(job.checks >= 91, 'only ' + job.checks + ' checks ran');
+    assert.ok(job.checks >= 94, 'only ' + job.checks + ' checks ran');
   } catch (e) {
     failed = e;
   }

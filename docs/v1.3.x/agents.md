@@ -783,6 +783,8 @@ partner's later `LOW` changes nothing, and neither does a level below
 an administrator replaces it. The `signal-response` policy decides whether it is
 taken, by its rule *Events that raise the risk of an AI agent*, and a realm
 that saved its own copy of that policy before 1.3.0 has no such rule.
+**XACML → Policies** says so beside the policy, until it is created from the
+template again.
 
 ## Agent metrics
 
@@ -883,6 +885,7 @@ delivery, retries and stream settings.
 |---|---|
 | a credential was issued, activated, suspended, rotated or revoked | CAEP `credential-change` |
 | an execution session ended | CAEP `session-revoked` |
+| the agent's risk level changed, by a score, by what a partner reported, or by a new `risk` of its own for as long as nobody has scored it | CAEP `risk-level-change`, with `principal` `AGENT` |
 | the agent's lifecycle changed | `agent-status-changed`, with `current_status` and `previous_status` |
 | the owner or the sponsor changed | `agent-ownership-changed`, with `role`. It does not name the person |
 | a delegation was granted, suspended, resumed or revoked | `agent-delegation-changed`, with `delegation_id` and `change` |
@@ -897,7 +900,14 @@ it. `caep.autoEmit` and `caep.autoEmitTypes` apply to the CAEP ones.
 **The subject** is a complex subject whose `agent` is
 `{ "format": "uri", "uri": "urn:uuid:<agent id>" }`. An ended session adds
 `session`. A hold's subject is the `user` and the `agent_host` instead. A
-reason an administrator typed is never sent.
+reason an administrator typed is never sent. CAEP has no level for `refuse`, so
+an agent that is refused until somebody has scored it is sent as `HIGH`.
+
+**A change of `agents.unassessedRisk` sends nothing.** It can move the level of
+every agent in the realm that nobody has scored, and one event for each would
+push other events out of the streams, which keep `ssf.maxQueuedEvents` each.
+The same holds for `risk.mediumScorePercent` and `risk.highScorePercent`. The
+new level is what the next decision about each agent reads.
 
 **An application's own stream** receives an event about an agent when the
 application is the agent's OAuth client, or when a delegation to the agent
@@ -912,7 +922,7 @@ compromised, and the audit row names the partner. An agent that is marked is
 given no token, and resuming it does not remove the mark. The `signal-response` policy decides this, by its rule
 *Events that suspend an AI agent*, so it can be turned off. A realm that saved
 its own copy of that policy before 1.3.0 has no such rule until the policy is
-created from the template again. A development realm only records the event
+created from the template again, and **XACML → Policies** says so. A development realm only records the event
 unless `ssf.actOnSignalsInDevelopment` is on.
 
 **An event decides nothing.** The register is read at every use. When a
