@@ -42,6 +42,7 @@ use crate::family_kerberos::KerberosFamily;
 mod choosers;
 pub(crate) mod delegates;
 mod drawing;
+mod lineage;
 mod looks;
 mod permissions;
 mod policy;
@@ -127,6 +128,7 @@ impl Family for Delegation {
         let rows = UserRows {
             register: &self.identities,
             settings: &self.shared.deps.settings,
+            artifacts: &self.shared.deps.artifacts,
         };
         let everybody = rows.all();
         let known: BTreeSet<String> = everybody
@@ -157,6 +159,7 @@ impl Family for Delegation {
                 page.application()
             }
             "getDelegationUser" | "getConsoleDelegationUser" => page.user(),
+            "getCredentialLineage" => page.lineage(),
             "getDelegationPolicy" => page.policy_view().json,
             "getDelegationSettings" => page.settings(asked),
             "getDelegationAllowed" => page.allowed(),
@@ -615,6 +618,68 @@ impl Page<'_> {
         if self.links {
             model.insert("chooser".into(), self.user_chooser(&people));
             self.drawn_page(&mut model, "issuance");
+        }
+        Json::Object(model)
+    }
+
+    /// `credentialLineageModel()`.
+    fn lineage(&self) -> Json {
+        let wanted = self.asked("id").trim().to_string();
+        let found = (!wanted.is_empty()).then(|| {
+            lineage::Asking {
+                names: &self.names,
+                apps: self.looking.apps,
+                rows: &self.rows,
+                realm: &self.realm,
+                acts: &self.acts.rows,
+            }
+            .lineage(&wanted)
+        });
+        let graph = match &found {
+            Some(one) => one.graph.clone(),
+            None => self.graph(&[], &[]),
+        };
+        let mut looks = self.looking.at(&graph);
+        let mut label =
+            "One credential, and every generation behind it".to_string();
+        if let Some(one) = &found {
+            let kind = |none: &str| match text(&one.credential, "kind") {
+                "" => none.to_string(),
+                kind => kind.to_string(),
+            };
+            let what = kind("this credential");
+            label = format!("How {what} {wanted} came to exist");
+            if looks[&one.holder].is_object() {
+                let title = text(&looks[&one.holder], "title");
+                looks[&one.holder]["title"] = json!(format!(
+                    "{title}\nTHIS IS WHERE THE CREDENTIAL THIS PAGE IS ABOUT \
+                     ENDED UP: {} {wanted}.",
+                    kind("a credential")
+                ));
+            }
+        }
+        let picture = self.picture(&graph, looks, &label);
+        let mut model = Map::new();
+        put(
+            &mut model,
+            match found {
+                Some(one) => one.model,
+                None => json!({
+                    "identifier": null, "held": null, "credential": null,
+                    "counts": null, "generations": [], "origins": [],
+                    "issuances": [], "walls": [], "truncated": false,
+                    "acts": [], "subjectKey": "",
+                }),
+            },
+        );
+        put(
+            &mut model,
+            json!({ "graph": graph,
+                    "maxGenerations": lineage::MAX_GENERATIONS }),
+        );
+        put(&mut model, picture);
+        if self.links {
+            self.drawn_page(&mut model, "");
         }
         Json::Object(model)
     }

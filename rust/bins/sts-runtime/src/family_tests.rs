@@ -135,7 +135,12 @@ impl World {
             },
             |()| keep,
         );
-        matches!(ended.await, Ended::Committed(()))
+        let ended = ended.await;
+        let is_kept = matches!(ended, Ended::Committed(()));
+        if is_kept != keep {
+            eprintln!("the operation ended otherwise: {ended:?}");
+        }
+        is_kept
     }
 
     fn held(&self, name: &str) -> usize {

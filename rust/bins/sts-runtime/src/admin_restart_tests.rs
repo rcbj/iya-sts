@@ -401,10 +401,18 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     let old = held.iter().find(|one| one.0 == "the first secret");
     // The one it replaces ends.
     assert!(old.is_some_and(|one| one.1 > 0), "{what}: {held:?}");
-    // Whoever administers it is who did, with the password they had.
+    // Whoever administers it is who did, with the password they had. The
+    // Kerberos keys are derived from it once the start is over.
+    let but_keys = |entry: &BTreeMap<String, Vec<String>>| {
+        let mut entry = entry.clone();
+        for derived in ["stskrb5keys", "stskrb5keyinfo", "modifytimestamp"] {
+            entry.remove(derived);
+        }
+        entry
+    };
     for (dn, before) in &made {
         if before.contains_key("stsbootstrapadministrator") {
-            assert_eq!(&now[dn], before, "{what}");
+            assert_eq!(but_keys(&now[dn]), but_keys(before), "{what}");
         }
     }
     second.persistence.flush().await.unwrap();

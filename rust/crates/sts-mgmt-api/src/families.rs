@@ -153,6 +153,13 @@ pub fn family_of(path: &str) -> &'static str {
         one if one.starts_with("tls/trust/") => {
             return "client-truststore";
         }
+        // `common/credential_graph.ts`, over the same register's acts.
+        "tokens/credential" => return "delegation",
+        // A claim set, beside the tokens' and the assertions'.
+        "kerberos/claims" => return "kerberos-claims",
+        _ if under.starts_with("kerberos/claims/") => {
+            return "kerberos-claims";
+        }
         _ => {}
     }
     let page = under.strip_prefix("console/").unwrap_or("");
@@ -188,6 +195,7 @@ pub fn family_of(path: &str) -> &'static str {
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
         "wsfed" => "wsfed",
+        "kerberos" => "kerberos",
         "delegation" => "delegation",
         "roles" => "roles",
         "permissions" => "permissions",
@@ -195,6 +203,7 @@ pub fn family_of(path: &str) -> &'static str {
         "claims" => "claims",
         "userinfo-claims" => "userinfo-claims",
         "saml-attributes" => "saml-attributes",
+        "saml-assertions" => "saml-assertions",
         "policies" => "policies",
         "sessions" => "sessions",
         "tokens" => "tokens",

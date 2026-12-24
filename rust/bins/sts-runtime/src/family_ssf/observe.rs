@@ -974,6 +974,34 @@ impl Here {
         Ok(out)
     }
 
+    /// `kerberosTicketsInvalidated()`: about no subject, so to every stream
+    /// that takes the type.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn tickets_invalidated(
+        &self,
+        rt: &Handle,
+        values: &Json,
+    ) -> Result<Emitted, StoreError> {
+        let uri = format!("{STS_PREFIX}kerberos-tickets-invalidated");
+        let to = self.takers_of(&uri)?;
+        if to.is_empty() {
+            return Ok(Emitted::default());
+        }
+        let payload = Payload {
+            body: events::generate(self.world(), &uri, values),
+            ..Payload::default()
+        };
+        let sent = self.send_all(rt, &to, &self.event_of(&uri, &payload, None));
+        tracing::info!(
+            "ssf: kerberos-tickets-invalidated for the {} realm went to {} \
+             of {} stream(s).",
+            values["realm"],
+            sent.sent,
+            sent.streams
+        );
+        Ok(sent)
+    }
+
     /// `serviceKeyChanged(kind, notice)`: this service's own event for a key
     /// relying parties pin, to every stream of the realm that takes it, with
     /// the address to fetch again.

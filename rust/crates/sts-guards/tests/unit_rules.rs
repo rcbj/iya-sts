@@ -153,6 +153,10 @@ const JOBS: &[(&str, &str)] = &[
         "one row for a realm, written once under a claim",
     ),
     (
+        "bins/sts-runtime/src/family_kerberos/krbtgt.rs|realm_job",
+        "a unit for each key replaced, which takes the entry's version",
+    ),
+    (
         "bins/sts-runtime/src/family_verifications/retention.rs|job",
         "nobody's: each person's evidence goes with one write of their \
          entry, and the cursor moves last, so a run that stops half way is \

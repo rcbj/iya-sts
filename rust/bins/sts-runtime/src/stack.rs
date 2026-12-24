@@ -1363,7 +1363,6 @@ impl Stack {
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
                 watch: watch.clone(),
-                artifacts: artifacts.clone(),
                 devices: devices.clone(),
                 trust: trust.clone(),
                 branding: surfaces.branding.clone(),
@@ -1393,6 +1392,7 @@ impl Stack {
                 ),
                 version: version_info,
                 logout: logout.logout.clone(),
+                artifacts: artifacts.clone(),
                 identities,
                 audit: audit.clone(),
                 threads: threads.clone(),
@@ -1492,6 +1492,7 @@ impl Stack {
             sessions: signin.sessions.clone(),
             signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),
+            passwords: signin.passwords.clone(),
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),

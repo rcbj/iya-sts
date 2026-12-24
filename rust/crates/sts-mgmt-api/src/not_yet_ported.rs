@@ -58,19 +58,6 @@ macro_rules! not_yet_ported {
         | Operation::CancelUserPasskeyUpgrade
         | Operation::GetDirectoryFederations
         | Operation::GetDirectorySpiffe
-        | Operation::GetCredentialLineage
-        | Operation::GetSamlAssertions
-        | Operation::SetSamlAssertions
-        | Operation::ResetSamlAssertions
-        | Operation::GetKerberosPacClaims
-        | Operation::AddKerberosPacClaim
-        | Operation::AddKerberosPacAttributeClaim
-        | Operation::RemoveKerberosPacClaim
-        | Operation::ClearKerberosPacClaims
-        | Operation::ReplaceKerberosPacClaims
-        | Operation::SetKerberosPacClaimAttributes
-        | Operation::SelectAllKerberosPacClaimAttributes
-        | Operation::ClearKerberosPacClaimAttributes
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
         | Operation::RefreshApplicationMetadata
@@ -78,24 +65,6 @@ macro_rules! not_yet_ported {
         | Operation::BuildPkiRoot
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
-        | Operation::GetKerberosPrincipals
-        | Operation::CreateKerberosServicePrincipal
-        | Operation::RotateKerberosServicePrincipal
-        | Operation::DeleteKerberosServicePrincipal
-        | Operation::ClearKerberosPersonKeys
-        | Operation::DropKerberosServicePreviousKeys
-        | Operation::DropKerberosPersonPreviousKeys
-        | Operation::ResetKerberosPersonKeytab
-        | Operation::RotateKerberosKrbtgt
-        | Operation::RotateKerberosKrbtgtInvalidate
-        | Operation::GetKerberosTrusts
-        | Operation::AddKerberosTrust
-        | Operation::UpdateKerberosTrust
-        | Operation::EnableKerberosTrust
-        | Operation::DisableKerberosTrust
-        | Operation::RotateKerberosTrustKey
-        | Operation::RemoveKerberosTrust
-        | Operation::PairKerberosTrust
         | Operation::GetPolicyTransfer
         | Operation::ExportPolicies
         | Operation::InspectPolicyExport

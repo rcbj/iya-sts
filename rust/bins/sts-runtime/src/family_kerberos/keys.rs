@@ -33,7 +33,7 @@ use super::register::{PersonEntry, Register, ServiceEntry, Via};
 
 /// The seal every key record is under.
 const SEAL_LABEL: &str = "kerberos-keys";
-const RECORD_VERSION: i64 = 1;
+pub(super) const RECORD_VERSION: i64 = 1;
 /// How long one node has to make a realm's first key.
 const CREATE_CLAIM_MS: f64 = 60_000.0;
 /// The mark on a key made for the acceptor rather than asked for.
@@ -90,14 +90,16 @@ pub fn is_person_name(name: &str) -> bool {
         })
 }
 
-fn instant(value: &Json) -> Option<i64> {
+// A hot path (every record read), so it carries no span.
+pub(super) fn instant(value: &Json) -> Option<i64> {
     let text = value.as_str()?;
     chrono::DateTime::parse_from_rfc3339(text)
         .ok()
         .map(|t| t.timestamp_millis())
 }
 
-fn number(value: &Json) -> Option<i64> {
+// A hot path (every record read), so it carries no span.
+pub(super) fn number(value: &Json) -> Option<i64> {
     value
         .as_i64()
         .or_else(|| value.as_f64().map(|n| n as i64))
@@ -105,12 +107,14 @@ fn number(value: &Json) -> Option<i64> {
 }
 
 /// `stampOf()`: which password hash a person's keys were derived beside.
-fn stamp_of(hash: &str) -> String {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn stamp_of(hash: &str) -> String {
     let digest = Hash::Sha256.digest(hash.as_bytes());
     digest[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn pairs(keys: &Json, offered: &[i64]) -> (Vec<i64>, KeyMap) {
+// A hot path (every record read), so it carries no span.
+pub(super) fn pairs(keys: &Json, offered: &[i64]) -> (Vec<i64>, KeyMap) {
     let mut etypes = Vec::new();
     let mut out = KeyMap::new();
     for etype in offered {
@@ -135,8 +139,17 @@ impl Keys {
         self.settings.value_of(key).as_int()
     }
 
+    /// The enctypes the realm's KDC performs in this mode: what a key made
+    /// now is made for (`KDC_ETYPES`).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn offered(&self, ctx: &Context) -> Vec<i64> {
+        let rules = super::basics::KdcRules(self.mode.clone());
+        sts_kdc::enctypes::offered(&ctx.kerberos.etypes, &rules)
+    }
+
     /// `retainedTtlSeconds()`, or a krbtgt's own.
-    fn ttl_seconds(&self, krbtgt: bool) -> i64 {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn ttl_seconds(&self, krbtgt: bool) -> i64 {
         let configured = self.seconds("krb5.retainedKeyTtlS");
         if configured > 0 {
             return configured;
@@ -150,18 +163,21 @@ impl Keys {
         longest + self.seconds("krb5.clockSkew")
     }
 
-    // `retainedForKdc()` over `withinBounds()`.
-    fn retained(
+    // `retainedVersionsLimit()`.
+    fn versions(&self) -> usize {
+        self.seconds("krb5.retainedKeyVersions").max(0) as usize
+    }
+
+    // `withinBounds()`: the versions still kept at `now`, newest first,
+    // each with its kvno and the instant it stops.
+    fn within<'a>(
         &self,
-        previous: &Json,
-        offered: &[i64],
-        krbtgt: bool,
-    ) -> Vec<RetainedKeys> {
-        let limit = self.seconds("krb5.retainedKeyVersions").max(0) as usize;
-        let now = sts_core::time::now_ms_f64() as i64;
-        let ttl = self.ttl_seconds(krbtgt) * 1000;
+        previous: &'a Json,
+        now: i64,
+        ttl_seconds: i64,
+    ) -> Vec<(i64, i64, &'a Json)> {
         let until = |entry: &Json| -> Option<i64> {
-            let by_now = instant(&entry["retiredAt"])? + ttl;
+            let by_now = instant(&entry["retiredAt"])? + ttl_seconds * 1000;
             let bounded = instant(&entry["expiresAt"])
                 .map_or(by_now, |stamped| stamped.min(by_now));
             Some(match instant(&entry["holdUntil"]) {
@@ -169,7 +185,7 @@ impl Keys {
                 None => bounded,
             })
         };
-        let mut kept: Vec<(i64, i64, &Json)> = previous
+        let mut kept: Vec<_> = previous
             .as_array()
             .into_iter()
             .flatten()
@@ -177,8 +193,20 @@ impl Keys {
             .filter(|(_, until, _)| *until > now)
             .collect();
         kept.sort_by_key(|(kvno, _, _)| std::cmp::Reverse(*kvno));
-        kept.truncate(limit);
-        kept.into_iter()
+        kept.truncate(self.versions());
+        kept
+    }
+
+    // `retainedForKdc()`.
+    fn retained(
+        &self,
+        previous: &Json,
+        offered: &[i64],
+        krbtgt: bool,
+    ) -> Vec<RetainedKeys> {
+        let now = sts_core::time::now_ms_f64() as i64;
+        self.within(previous, now, self.ttl_seconds(krbtgt))
+            .into_iter()
             .map(|(kvno, expires_at, e)| RetainedKeys {
                 kvno,
                 expires_at,
@@ -186,6 +214,123 @@ impl Keys {
             })
             .filter(|r| !r.keys.is_empty())
             .collect()
+    }
+
+    /// `retire()`: what a new record keeps when `outgoing` stops being the
+    /// current one. A record of the same kvno is not retired: the same
+    /// password with another enctype is the same version.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn retire(
+        &self,
+        outgoing: Option<&Json>,
+        new_kvno: i64,
+        now: i64,
+        ttl_seconds: i64,
+        hold_ms: i64,
+    ) -> Vec<Json> {
+        let Some(outgoing) = outgoing else {
+            return Vec::new();
+        };
+        let kvno = number(&outgoing["kvno"]).unwrap_or(0);
+        let mut kept: Vec<Json> = self
+            .within(&outgoing["previous"], now, ttl_seconds)
+            .into_iter()
+            .map(|(_, _, one)| one.clone())
+            .collect();
+        if kvno == new_kvno || self.versions() == 0 {
+            return kept;
+        }
+        let made = [&outgoing["derivedAt"], &outgoing["createdAt"]]
+            .into_iter()
+            .find_map(|at| at.as_str().filter(|at| !at.is_empty()));
+        let iso = sts_kdc::ndr::iso_ms;
+        let mut entry = json!({
+            "kvno": kvno, "salt": outgoing["salt"].as_str().unwrap_or(""),
+            "createdAt": made.unwrap_or(""), "retiredAt": iso(now),
+            "expiresAt": iso(now + ttl_seconds * 1000),
+        });
+        if hold_ms > 0 {
+            entry["holdUntil"] = json!(iso(now + hold_ms));
+        }
+        entry["keys"] = outgoing["keys"].clone();
+        kept.retain(|one| number(&one["kvno"]) != Some(kvno));
+        kept.push(entry);
+        self.within(&json!(kept), now, ttl_seconds)
+            .into_iter()
+            .map(|(_, _, one)| one.clone())
+            .collect()
+    }
+
+    /// `retainedInfo()`: the public half of a sealed `previous` list.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn retained_info(
+        &self,
+        previous: &Json,
+        now: i64,
+        ttl_seconds: i64,
+    ) -> Vec<Json> {
+        let of = |(kvno, until, one): (i64, i64, &Json)| {
+            let mut etypes: Vec<i64> = one["keys"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(etype, _)| etype.parse().ok())
+                .collect();
+            // The order JavaScript lists such names in.
+            etypes.sort_unstable();
+            json!({ "kvno": kvno, "etypes": etypes,
+                    "retiredAt": one["retiredAt"],
+                    "expiresAt": sts_kdc::ndr::iso_ms(until) })
+        };
+        let kept = self.within(previous, now, ttl_seconds);
+        kept.into_iter().map(of).collect()
+    }
+
+    /// A stored record, or why this service cannot use it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn opened(&self, value: &str) -> Result<Json, &'static str> {
+        self.open(value).map(|Record(record)| record)
+    }
+
+    /// The krbtgt's record, as [`Keys::krbtgt_keys`] reads it, `None` where
+    /// there is none.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn krbtgt_record(
+        &self,
+        ctx: &Context,
+    ) -> Result<Option<Json>, &'static str> {
+        Ok(self.read_krbtgt(ctx)?.map(|Record(record)| record))
+    }
+
+    /// `retainedForView()`: the kept versions still in their window, from
+    /// the public half.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn retained_rows(
+        &self,
+        retained: &Json,
+        ttl_seconds: i64,
+    ) -> Vec<Json> {
+        let now = sts_core::time::now_ms_f64() as i64;
+        let kept = self.within(retained, now, ttl_seconds);
+        kept.into_iter()
+            .map(|(kvno, until, one)| {
+                json!({
+                    "kvno": kvno,
+                    "etypes": super::service_keys::etype_rows(&one["etypes"]),
+                    "retiredAt": one["retiredAt"],
+                    "expiresAt": sts_kdc::ndr::iso_ms(until),
+                })
+            })
+            .collect()
+    }
+
+    /// A stored record, when this service can read it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn record(&self, value: &str) -> Option<Json> {
+        if value.is_empty() {
+            return None;
+        }
+        self.open(value).ok().map(|Record(record)| record)
     }
 
     // `openRecord()`: the record, or why it cannot be used.
@@ -216,8 +361,9 @@ impl Keys {
         }
     }
 
-    // `sealRecord()`: the text stored, and whether it is sealed.
-    fn seal(&self, record: &Json) -> Option<(String, bool)> {
+    /// `sealRecord()`: the text stored, and whether it is sealed.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn seal(&self, record: &Json) -> Option<(String, bool)> {
         let plain = record.to_string();
         if !DataKeys::persists(&self.settings, &self.mode) {
             return Some((plain, false));
@@ -367,7 +513,9 @@ impl Keys {
         None
     }
 
-    fn krbtgt_identifier(ctx: &Context) -> String {
+    /// The entry the realm's own key is on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn krbtgt_identifier(ctx: &Context) -> String {
         format!("krbtgt/{0}@{0}", ctx.kerberos.realm)
     }
 
@@ -438,10 +586,14 @@ impl Keys {
         }
     }
 
-    // One random key for every etype the realm's KDC performs.
-    fn random_keys(ctx: &Context) -> Result<Map<String, Json>, String> {
+    /// One random key for every enctype the realm's KDC performs.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn random_keys(
+        &self,
+        ctx: &Context,
+    ) -> Result<Map<String, Json>, String> {
         let mut keys = Map::new();
-        for etype in &ctx.kerberos.etypes {
+        for etype in &self.offered(ctx) {
             let bytes = Enctype::by_id(*etype)
                 .and_then(|e| sts_kerberos::crypto::random_bytes(e.key_bytes))
                 .map_err(|e| e.to_string())?;
@@ -492,14 +644,14 @@ impl Keys {
         let kvno = ctx.kerberos.kvno;
         let record = json!({
             "v": RECORD_VERSION, "spn": spn, "realm": ctx.kerberos.realm,
-            "kvno": kvno, "createdAt": now, "keys": Keys::random_keys(ctx)?,
+            "kvno": kvno, "createdAt": now, "keys": self.random_keys(ctx)?,
             "previous": [],
         });
         let (value, sealed) = self.seal(&record).ok_or(
             "the key could not be encrypted under the key-encryption key",
         )?;
         let mut info = json!({
-            "kvno": kvno, "etypes": ctx.kerberos.etypes, "sealed": sealed,
+            "kvno": kvno, "etypes": self.offered(ctx), "sealed": sealed,
             "createdAt": now,
         });
         if let (Some(info), Some(extra)) =
@@ -713,7 +865,9 @@ impl Keys {
         let claim = match claimed {
             Ok(claim) => claim,
             Err(ClaimRefused::Held) => {
-                self.sync().await;
+                if let Err(why) = self.sync().await {
+                    tracing::debug!("Caught in make_once(): {why}");
+                }
                 if !there() {
                     tracing::warn!(
                         "{}krb5-keys: another node is making {what} and it \
@@ -733,7 +887,17 @@ impl Keys {
                 return;
             }
         };
-        self.sync().await;
+        // Without what the other nodes stored, a key that is there looks
+        // missing, and a second one would be made over it.
+        if let Err(why) = self.sync().await {
+            tracing::error!(
+                "{}krb5-keys: {what} was NOT made: {why}, so whether there \
+                 is one already is not known.",
+                tag(making.unasked)
+            );
+            self.claims.release(&claim.handle).await;
+            return;
+        }
         if !there() {
             make();
         }
@@ -748,9 +912,8 @@ impl Keys {
         self.claims.release(&claim.handle).await;
     }
 
-    async fn sync(&self) {
-        let synced = self.persistence.sync_now().await;
-        tracing::debug!("krb5-keys: the store was read again: {synced:?}");
+    async fn sync(&self) -> Result<(), String> {
+        super::caught_up(&self.persistence).await
     }
 }
 

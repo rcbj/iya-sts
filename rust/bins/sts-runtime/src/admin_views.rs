@@ -23,8 +23,8 @@
 //!
 //! `getUsers` IS PORTED FOR ONE PERSON, IN PART: `known`, `user` (the
 //! register's row as `buildUserRowsResolved()` builds it — its record, the
-//! tokens it holds, counted by state; the artifacts it was issued are not
-//! counted, `admin_stats.artifacts` not being read here), `subject` and
+//! tokens it holds, counted by state; the assertions and tickets that
+//! name it (`artifacts.rs`)), `subject` and
 //! `ldap` (`objectFor()`, its secrets masked), or `known: false` with
 //! `registryKeeps` for nobody, the person's GNAP grants
 //! (`gnapGrantsOf()`, from that family), and their sessions and tokens
@@ -41,6 +41,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::family_kerberos::with_endpoints as kdc_endpoints;
+use crate::family_saml::admin::with_endpoints as saml_endpoints;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
@@ -275,6 +277,8 @@ pub struct Views {
     /// The audit log `GET /admin-api/audit` reads (`sts-audit`).
     pub audit: Arc<sts_audit::AuditLog>,
     pub persistence: Arc<sts_store::persistence::Persistence>,
+    /// What was issued that is no JWT (`artifacts.rs`).
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     /// A person's GNAP grants, from that family.
     pub gnap: crate::family_gnap::Seam,
     pub uma: crate::family_uma::Seam,
@@ -357,6 +361,7 @@ impl Views {
             "claims" => Some((Door::Tokens, codes::STS_API_0041)),
             "userinfo-claims" => Some((Door::UserInfo, codes::STS_API_0042)),
             "saml-attributes" => Some((Door::Saml, codes::STS_API_0043)),
+            "kerberos-claims" => Some((Door::Kerberos, codes::STS_API_0131)),
             _ => None,
         };
         let operation = match (asked.operation_id, asked.family) {
@@ -466,6 +471,15 @@ impl Views {
             _ if asked.family == "tokens" => {
                 return Some(self.issued.act(asked.action, asked.body))
             }
+            "getSamlAssertions" => saml_endpoints(
+                setup.saml_assertions(&self.artifacts.counts()),
+                asked,
+            ),
+            _ if asked.family == "saml-assertions" => {
+                // The action is the route's, whatever the body says.
+                let act = self.with_action(asked);
+                return Some(setup.saml_assertions_action(asked.action, &act));
+            }
             _ if asked.family == "sessions" => {
                 return Some(self.sessions.act(&self.with_action(asked)))
             }
@@ -504,7 +518,14 @@ impl Views {
             }
             "getClaims" => self.claims.view(asked, Door::Tokens),
             "getUserInfoClaims" => self.claims.view(asked, Door::UserInfo),
-            "getSamlAttributes" => self.claims.view(asked, Door::Saml),
+            "getSamlAttributes" => {
+                saml_endpoints(self.claims.view(asked, Door::Saml), asked)
+            }
+            "getKerberosPacClaims" => kdc_endpoints(
+                self.claims.view(asked, Door::Kerberos),
+                asked,
+                &self.settings,
+            ),
             "previewRoleIssuance" => self.roles.preview(asked),
             "testRoleEligibility" => {
                 self.roles.eligibility(asked, &actor_of(asked))
@@ -1815,6 +1836,7 @@ impl Views {
         UserRows {
             register: &self.register,
             settings: &self.settings,
+            artifacts: &self.artifacts,
         }
     }
 
@@ -2045,7 +2067,8 @@ struct Tally {
 /// block drawn here. NOT YET: the `status` member some pages carry beside
 /// it (the mechanism's live state — the store's, the cluster's, the
 /// second factors') is absent rather than empty.
-fn settings_page_json(
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn settings_page_json(
     id: &str,
     setup: &sts_mgmt_api::setup::Setup<'_>,
 ) -> Json {

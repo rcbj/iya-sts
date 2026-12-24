@@ -879,9 +879,41 @@ impl cred_ports::Keystore for KeystorePort {
     }
 }
 
+/// Who derives something from a password while it is in hand: the KDC's
+/// keys for a person.
+pub trait PasswordHeard: Send + Sync {
+    /// `observePassword()`: the facts are the credential module's own.
+    fn heard(&self, name: &str, password: &str, facts: &Json);
+}
+
+/// Where the Kerberos family says that it is one. Nobody there derives
+/// nothing, so the KDC has no keys and refuses.
+#[derive(Default)]
+pub struct PasswordSlot(std::sync::OnceLock<Arc<dyn PasswordHeard>>);
+
+impl PasswordSlot {
+    /// Installs it, at start; the first one stays.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn fill(&self, heard: Arc<dyn PasswordHeard>) {
+        if self.0.set(heard).is_err() {
+            tracing::warn!("the password observer is installed already");
+        }
+    }
+
+    /// Tells it of a password that is in hand.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn tell(&self, name: &str, password: &str, facts: &Json) {
+        if let Some(heard) = self.0.get() {
+            heard.heard(name, password, facts);
+        }
+    }
+}
+
 /// The families not in this runtime yet, answered as Node answers them with
 /// nothing configured (the module header lists them).
 pub struct Unconfigured {
+    /// Who hears a password set or verified.
+    pub passwords: Arc<PasswordSlot>,
     pub env: Arc<Environment>,
     pub webauthn: Arc<WebauthnPolicy>,
     pub ceremonies: Arc<Ceremonies>,
@@ -1145,7 +1177,9 @@ impl cred_ports::People for Unconfigured {
 }
 
 impl cred_ports::Observers for Unconfigured {
-    fn password(&self, _name: &str, _password: &str, _facts: &Json) {}
+    fn password(&self, name: &str, password: &str, facts: &Json) {
+        self.passwords.tell(name, password, facts);
+    }
 
     fn failure(&self, username: &str, via: &str, code: &str) {
         tracing::info!("{} risk: a failure for {} at {}", code, username, via);
@@ -1419,6 +1453,8 @@ pub struct SignInStack {
     /// The directory as the session sees it (the subject resolver), for
     /// the families built after this one (the sign-out's, `sts-logout`).
     pub people: Arc<dyn authn_ports::People>,
+    /// Where the KDC hears a password that is in hand.
+    pub passwords: Arc<PasswordSlot>,
     /// The realm's stored policies, for the endpoints that start a sign-in.
     pub profiles: Arc<crate::passkey_wiring::PasskeyProfiles>,
     /// The breached passwords, which every door that takes a new one asks.
@@ -1509,7 +1545,9 @@ impl SignInStack {
             crate::passkey_wiring::LogAudit(parts.audit.clone()),
         )));
         let breached = Arc::new(BreachedPasswords::new(env.clone()));
+        let passwords = Arc::new(PasswordSlot::default());
         let unconfigured = Arc::new(Unconfigured {
+            passwords: passwords.clone(),
             env: env.clone(),
             webauthn: webauthn.clone(),
             ceremonies: ceremonies.clone(),
@@ -1640,6 +1678,7 @@ impl SignInStack {
             signin,
             api,
             people: directory_people,
+            passwords,
             profiles,
             breached,
         }
