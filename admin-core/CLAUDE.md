@@ -791,11 +791,12 @@ file's header argues each point. What a maintainer needs quickly:
   address is one, since it names no setting and clears the service-only ones.
   **Either roster decides (rcbj on #3174)**: `alsoDecides()` names the realm
   whose own business such an act is (a run in it, its removal, its settings)
-  while that realm's setting is on, and the row's `also` keeps it; that
+  while that realm's setting is on, whatever service-only settings are
+  written with its own, and the row's `also` keeps it from then on; that
   realm's page lists the row and a decision runs in the default realm
   (`homeOf()`), on the one row and claim. An act held in a realm counts the
   default realm's administrators too (`decidersOf()`), who may act there. A
-  service-wide act has no second roster. The row's `realm` is where it runs. Adding an action
+  service-wide act (the KEK, the Root, a truststore) has no second roster. The row's `realm` is where it runs. Adding an action
   is one row; `tests/dual_control.js` I holds every row to a management API
   POST that mirrors a console page. **And one name in the model (#2671)**:
   a held body and an approved answer are held to the model of the operation

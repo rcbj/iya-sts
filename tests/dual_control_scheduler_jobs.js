@@ -21,12 +21,15 @@
 //   E. AN ACT THAT REACHES PAST A REALM IS HELD IN THE DEFAULT REALM: asked at
 //      the address of a realm with no administrators it does not run at once,
 //      and that realm's own administrator can neither find it nor, had it been
-//      stored there, approve it. A realm's own act stays in the realm.
+//      stored there, approve it. A realm's own act stays in the realm;
+//   F. EITHER ROSTER DECIDES an act on one realm whose own setting is on:
+//      who is counted, who sees it, who may decide it, and only once.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const childProcess = require('child_process');
+const HttpStatus = require('../common/http_status');
 
 const CHILD_FLAG = 'STS_DUAL_CONTROL_JOBS_CHILD';
 const MARK = 'DUAL-CONTROL-JOBS ';
@@ -169,7 +172,7 @@ async function checks(t) {
             'and every act a run is held as has a route',
             JSON.stringify(act));
     const unit = press({ units: ['no-such-unit'] });
-    t.check(unit.answered && unit.status === 400 &&
+    t.check(unit.answered && unit.status === HttpStatus.BAD_REQUEST &&
             dualControl.list().length === before,
             'C. a run naming a key unit there is not is refused, not held',
             JSON.stringify(unit));
@@ -186,7 +189,7 @@ async function checks(t) {
     ['', 'default', 'dcjobs', 'no-such-realm'].forEach(function (realm) {
       const got = press(undefined, KEK, realm || undefined);
       const held = got.body.approval || {};
-      t.check(got.answered && got.status === 202 &&
+      t.check(got.answered && got.status === HttpStatus.ACCEPTED &&
               held.operationId === 'rotateKek' &&
               held.what === 'Rotate the key-encryption key',
               'D. a key-encryption key run naming ' +
@@ -221,7 +224,7 @@ async function checks(t) {
         return ask(one[0], one[1], one[2]);
       });
       const id = (got.body.approval || {}).id;
-      t.check(got.answered && got.status === 202 &&
+      t.check(got.answered && got.status === HttpStatus.ACCEPTED &&
               dualControl.list().length === size + 1 &&
               !!dualControl.get(id) &&
               within(function () {
@@ -261,7 +264,8 @@ async function checks(t) {
     const own = within(function () {
       return ask('/admin-api/keys/:action', 'rotate', {});
     });
-    t.check(own.answered && own.status === 202 && within(function () {
+    t.check(own.answered && own.status === HttpStatus.ACCEPTED &&
+            within(function () {
       return !!dualControl.get(own.body.approval.id);
     }) && own.headers.Location.indexOf('/realm/dcjobs/admin-api/') === 0,
             'E. an act of the realm\'s own is held there, and its Location ' +
@@ -325,7 +329,7 @@ async function checks(t) {
     const waited = waiting();
     const run1 = press(undefined, JOB, 'dcjobs');
     const id1 = (run1.body.approval || {}).id;
-    t.check(run1.status === 202 && !!dualControl.get(id1) &&
+    t.check(run1.status === HttpStatus.ACCEPTED && !!dualControl.get(id1) &&
             seenIn('dcjobs', id1) && !seenIn('dcjobsx', id1) &&
             waiting() === waited + 1,
             'F. a run in a realm by the only service administrator is held, ' +
@@ -364,7 +368,7 @@ async function checks(t) {
     const drop = ask('/admin-api/realms/:action', 'remove', { id: 'dcjobs' });
     const dropId = (drop.body.approval || {}).id;
     const no = dropId ? await decideAs('refuse', dropId, confined) : {};
-    t.check(drop.status === 202 && no.ok === true &&
+    t.check(drop.status === HttpStatus.ACCEPTED && no.ok === true &&
             dualControl.get(dropId).status === 'refused',
             'F. removing the realm is held, and its administrator may refuse ' +
             'it', JSON.stringify([drop, no]));
@@ -376,7 +380,7 @@ async function checks(t) {
         return ask(CONFIG, one[0], one[1]);
       });
       const id = (got.body.approval || {}).id;
-      t.check(got.status === 202 && dualControl.get(id) &&
+      t.check(got.status === HttpStatus.ACCEPTED && dualControl.get(id) &&
               dualControl.get(id).realm === 'dcjobs' && seenIn('dcjobs', id),
               'F. a service administrator\'s ' + one[0] + ' of the realm\'s ' +
               'own settings waits in the default realm, for either roster',
@@ -386,10 +390,84 @@ async function checks(t) {
     const wide = within(function () {
       return ask(CONFIG, 'set-many', mixed);
     });
-    t.check(!wide.answered,
-            'F. one that writes another service setting has no second roster, ' +
-            'so the only service administrator is not held',
-            JSON.stringify(wide));
+    const wideId = (wide.body.approval || {}).id;
+    const wideNo = wideId ? await decideAs('refuse', wideId, confined) : {};
+    t.check(wide.status === HttpStatus.ACCEPTED && wideNo.ok === true &&
+            dualControl.get(wideId).status === 'refused',
+            'F. one that writes a service-only setting with it is held too, ' +
+            'and the realm\'s administrator may decide it',
+            JSON.stringify([wide, wideNo]));
+    // `also` is fixed when the act is held.
+    const kept2 = within(function () {
+      return ask(CONFIG, 'set-many', mixed);
+    });
+    const keptId = (kept2.body.approval || {}).id;
+    within(function () {
+      config.setOverride('admin.dualControl', false);
+    });
+    const late = keptId ? await decideAs('refuse', keptId, confined) : {};
+    within(function () {
+      config.setOverride('admin.dualControl', true);
+    });
+    t.check(late.ok === true && dualControl.get(keptId).status === 'refused',
+            'F. a waiting act stays the realm\'s to decide after its setting ' +
+            'is turned off', JSON.stringify([kept2, late]));
+
+    // A second service administrator, for the acts that need one.
+    rbac.grant('dcjobs-b', 'write', { via: 'test' });
+    realms.run(realms.get('dcjobsx'), function () {
+      config.setOverride('admin.dualControl', true);
+    });
+    const theKek = within(function () {
+      return ask(ROUTE, 'run', { job: KEK });
+    });
+    const elsewhere = press(undefined, JOB, 'dcjobsx');
+    for (const one of [['of the whole service', theKek, ''],
+                       ['of another realm', elsewhere, 'dcjobsx']]) {
+      const id = (one[1].body.approval || {}).id;
+      const answers = id ? [await decideAs('approve', id, confined),
+        await decideAs('refuse', id, confined),
+        await decideAs('withdraw', id, confined)] : [];
+      const row = dualControl.get(id) || {};
+      t.check(answers.length === 3 && answers.every(function (answer) {
+        return answer.ok === false && answer.errorCode === 'STS-ADMIN-0970';
+      }) && row.status === 'pending' && row.also === one[2] &&
+              !seenIn('dcjobs', id),
+              'F. a realm\'s administrator neither sees nor decides an act ' +
+              one[0], JSON.stringify([one[1], answers, row]));
+    }
+    // One approver from each roster, at once, on the one row.
+    const shared = press(undefined, JOB, 'dcjobs');
+    const sharedId = (shared.body.approval || {}).id;
+    const second = Object.assign({}, admin, { name: 'dcjobs-b',
+                                              sub: 'dcjobs-b' });
+    const fromService = exchange('/admin-api/approvals/:action', 'approve',
+                                 { id: sharedId }, second);
+    ranIn.length = 0;
+    cryptoMetadata.keysAction = function (req, body) {
+      ranIn.push(realms.currentId() + ' ' + body.action);
+      return { ok: true, message: 'stubbed' };
+    };
+    let raced = [];
+    try {
+      raced = await Promise.all([
+        adminApi.decideHeld(fromService.req, fromService.res,
+                            { action: 'approve', id: sharedId }),
+        decideAs('approve', sharedId, confined)]);
+    } finally {
+      cryptoMetadata.keysAction = keysAction;
+    }
+    const lostRace = raced.filter(function (one) {
+      return !one.ok;
+    });
+    t.check(lostRace.length === 1 &&
+            lostRace[0].status === HttpStatus.CONFLICT &&
+            ranIn.join() === 'dcjobs rotate' &&
+            dualControl.get(sharedId).status === 'done',
+            'F. a service administrator and the realm\'s approving at once ' +
+            'run it once, and the other is told it was decided',
+            JSON.stringify([raced, ranIn]));
+    rbac.revoke('dcjobs-b', 'write', { via: 'test' });
     const askAs = function (caller, action, body) {
       const made = exchange(CONFIG, action, body, caller, 'dcjobs');
       const answered = within(function () {
@@ -427,6 +505,18 @@ async function checks(t) {
     t.check(alone.join() === 'false,false',
             'F. with nobody else on either roster the act proceeds',
             JSON.stringify(alone));
+    // The realm's only administrator has the requester's name.
+    within(function () {
+      ldap.createUser('dcjobs-a', { invent: false });
+      rbac.grant('dcjobs-a', 'write', { via: 'test',
+                                          realm: 'dcjobs' });
+    });
+    const twin = press(undefined, JOB, 'dcjobs');
+    t.check(within(function () {
+      return dualControl.holders('write').join();
+    }) === 'dcjobs-a' && !twin.answered,
+            'F. nor does the requester\'s namesake count as somebody else',
+            JSON.stringify(twin));
 
     // The service's setting on and the realm's off: the service's act alone.
     within(function () {
@@ -437,7 +527,7 @@ async function checks(t) {
     config.setOverride('admin.dualControl', true);
     rbac.grant('dcjobs-b', 'write', { via: 'test' });
     const only = press(undefined, JOB, 'dcjobs');
-    t.check(only.status === 202 &&
+    t.check(only.status === HttpStatus.ACCEPTED &&
             !seenIn('dcjobs', (only.body.approval || {}).id),
             'F. held by the service\'s setting alone, a realm whose own is ' +
             'off does not decide it', JSON.stringify(only));

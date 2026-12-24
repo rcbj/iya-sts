@@ -59,6 +59,14 @@
 // leaves a row that says so, which the job ends as `failed` with the outcome
 // unknown, and which nobody can approve a second time.
 //
+// WHO MAY DECIDE IS FIXED WHEN THE ACT IS HELD (#3174). A row held in the
+// default realm keeps in `also` the realm whose administrators may decide it
+// too, and is not asked again: turning that realm's setting off later leaves
+// the row theirs to decide. That is safe, because it adds nobody: they were
+// approvers when the act was asked for, each decision still checks the
+// caller's authority and that they are not the requester, and the row expires.
+// Read afresh instead, the switch would take a waiting act's approvers away.
+//
 // A LIBRARY (rule 3): it registers no route — `mgmt-api/admin_api.ts` carries
 // the two operations and the console page draws from them — and its job is
 // registered when the composition root installs the instance.
@@ -227,8 +235,8 @@ interface HeldRow {
   // outside it).
   alsoIn?: (body: Json) => string;
   // An act on the settings of the realm it is asked in, which that realm's
-  // administrators decide beside the service's, though some settings are
-  // not theirs to write (`subjectOf()`).
+  // administrators decide beside the service's, whatever settings it names
+  // (`subjectOf()`).
   settings?: boolean;
   // THE SCHEDULER'S JOB THIS ACT QUEUES (#3174). An administrator's Run now of
   // it is the same act by another door, so it is held AS this one: `body` turns
@@ -695,9 +703,12 @@ class DualControl {
   }
 
   // The realm, other than the default one, whose own business an act is: the
-  // one a run or the body names, or the one whose settings it writes. '' for
-  // an act on the service, such as re-keying the Root, wherever it was asked:
-  // a realm's administrators never decide those.
+  // one a run or the body names, or the one whose settings it writes. A REALM
+  // ALWAYS HAS A SAY IN ITS OWN SETTINGS (rcbj on #3174), a service-only one
+  // written with them included: or adding one would let a lone service
+  // administrator turn the realm's control off alone. '' for an act on the
+  // service, such as re-keying the Root, wherever it was asked: a realm's
+  // administrators never decide those.
   private subjectOf(act: Json): string {
     const { log, realms } = this.deps;
     log.debug("Entering DualControl.subjectOf(). " + act.operationId);
@@ -705,9 +716,7 @@ class DualControl {
     const named = String(act.realm ||
                          (row && row.alsoIn ? row.alsoIn(act.body) : '') || '');
     let out = named;
-    if (!named && row && row.settings &&
-        this.deps.loadAdminScope().serviceSettingsIn(act.body)
-          .every(touchesControl)) {
+    if (!named && row && row.settings) {
       out = String(realms.currentId() || '');
     }
     log.debug("Leaving DualControl.subjectOf(). " + out);

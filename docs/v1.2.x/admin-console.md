@@ -258,7 +258,9 @@ An act on one realm asked for as a service administrator (removing the realm,
 resetting all of its settings) also waits in the default realm. While
 two-person approval is on in the realm it is about, that realm's
 administrators see it on their own **Pending approvals** and may decide it as
-well.
+well. That holds when a write of the realm's settings also changes one that
+belongs to the whole service, and it still holds for a waiting act if the
+realm's two-person approval is turned off later.
 
 **What the first administrator sees.** The console says the act is waiting. A
 program calling `/admin-api` gets HTTP **202** with `pending: true`,
