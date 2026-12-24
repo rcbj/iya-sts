@@ -162,9 +162,16 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
       'Only an administrator may bind that credential, except an OAuth ' +
       'client whose application you own.']
   },
-  // `common/agent_stewards.ts` asks about these two.
+  // `common/agent_stewards.ts` asks about these three.
   'directory-person': { 'answers-for-caller': ANSWERS_FOR },
   'directory-group': { 'answers-for-caller': ANSWERS_FOR },
+  'directory-application': {
+    'answers-for-caller': ANSWERS_FOR,
+    'client-of-caller': ['STS-AGENT-0681',
+      'An agent does not change its own OAuth client.'],
+    'client-of-parent': ['STS-AGENT-0682',
+      'An agent does not change the OAuth client of an agent above it.']
+  },
   'agent-host': {
     'agent': REGISTER,
     'nobody': ['STS-AGENT-0248', 'No such host.'],
@@ -184,6 +191,9 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'agent': ['STS-AGENT-0470', 'An agent does not place or restore a hold.'],
     'own-hold': ['STS-AGENT-0471',
       'Somebody else has to restore a hold on you.']
+  },
+  'agent-risk': {
+    'agent': ['STS-AGENT-0540', 'An agent does not assess an agent.']
   },
   'agent-delegation': {
     'not-theirs': ['STS-AGENT-0411', 'No such delegation.'],
@@ -237,6 +247,7 @@ const RECOVERY: Record<string, string[]> = {
   'agent': ['suspend', 'revoke', 'suspendCredential', 'revokeCredential'],
   'agent-delegation': ['suspend', 'revoke'],
   'agent-hold': ['place'],
+  'agent-risk': ['compromise'],
   'agent-standing': ['revoke']
 };
 

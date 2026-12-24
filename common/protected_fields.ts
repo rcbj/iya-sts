@@ -87,10 +87,19 @@ interface WritePrincipal {
    */
   mayChange?: (dn: string, fields: string[]) => boolean;
   /**
+   * Whether this principal is refused a write of one application entry, and
+   * why (`agent_stewards.ts`'s `applicationGuard()`, #3028). Asked at the
+   * write, by whichever act makes it.
+   */
+  applicationRefusal?: (dn: string, act: 'create' | 'update' | 'delete',
+    clients: string[]) => { ok: false, errors: string[] } | null;
+  /**
    * The first refusal the directory made for this principal, so a door
    * whose action folded it into its own answer can still say what it was.
+   * `answer` is a refusal with its own code and sentence.
    */
-  refused?: { fields: string[]; sentence: string; dn: string };
+  refused?: { fields: string[]; sentence: string; dn: string;
+    answer?: { ok: false, errors: string[] } };
 }
 
 /** One object's protected fields, as the model states them. */
@@ -381,6 +390,33 @@ class ProtectedFields {
     }
     log.debug("Leaving ProtectedFields.mayChange(). " + answer);
     return answer;
+  }
+
+  /**
+   * The directory's question where it writes or deletes an application's
+   * entry: whether the principal in progress is refused this one. A write
+   * with no principal is the service's own.
+   *
+   * @param dn - the entry
+   * @param act - what is done to it
+   * @param clients - the client ids it has, and those it would have
+   * @returns the refusal, or null
+   */
+  static applicationRefusal(dn: string, act: 'create' | 'update' | 'delete',
+                            clients: string[]):
+      { ok: false, errors: string[] } | null {
+    log.debug("Entering ProtectedFields.applicationRefusal(). " + act);
+    const principal = ProtectedFields.principal();
+    const refused = principal && principal.applicationRefusal
+      ? principal.applicationRefusal(String(dn), act, clients) : null;
+    if (refused && principal) {
+      principal.refused = principal.refused || { fields: [], dn: String(dn),
+        sentence: refused.errors.join(' '), answer: refused };
+      log.info('protected-fields: refusing ' + principal.door + ' ' +
+               (principal.who || '(nobody)') + ' to ' + act + ' ' + dn + '.');
+    }
+    log.debug("Leaving ProtectedFields.applicationRefusal(). " + !!refused);
+    return refused;
   }
 
   /**

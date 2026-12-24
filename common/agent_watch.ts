@@ -22,7 +22,15 @@
 // state last changed (`agent_refusals.ts`, one count for each process), when
 // its review was due and when its last drill was. A rule that is met suspends
 // the agent, or quarantines it, and the rule's own words are the reason that
-// is recorded. The quarantine
+// is recorded.
+//
+// THE RISK IS `risk/agent_facts.ts`'s OWN ANSWER. A compromise mark meets the
+// rule whatever the score is. An agent that is refused because nobody
+// assessed it does not: it is not one of a HIGH risk. The reason names the
+// assessment, and one that is in the agent's history does not stop it again:
+// somebody resumed the agent knowing it. A mark does, until it is taken off.
+//
+// The quarantine
 // rules are asked first, so the firmer consequence is not hidden by the
 // other.
 //
@@ -57,6 +65,11 @@ const { AccountReview } = AccountReviewModule;
 const REVIEWS = 'agents.reviews';
 const PAUSE = 'agents.pause';
 
+const HIGH = 'HIGH';
+
+/** What the reason of a stop says before the assessment's id. */
+const ASSESSMENT = ', assessment ';
+
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -82,7 +95,8 @@ interface WatchDeps {
   governance: typeof governance;
   /** What `agent_question.ts` knows of the agent alone. */
   gather(agentUrn: string): Json;
-  risk(agentUrn: string): string;
+  /** How `risk/agent_facts.ts` says the agent stands. */
+  standing(agentUrn: string): Json;
   refusals(held: Json, seconds: number): number;
   verdicts(): Json;
   notices(): Json;
@@ -122,8 +136,8 @@ class AgentWatch {
         return require('./agent_question').gather({ agentId: agentUrn,
                                                     only: 'agent' });
       },
-      risk: function (agentUrn: string): string {
-        return require('./agent_question').riskOf(agentUrn);
+      standing: function (agentUrn: string): Json {
+        return require('../risk/agent_facts').standing(agentUrn);
       },
       refusals: function (held: Json, seconds: number): number {
         return refusals.count(held, seconds);
@@ -345,8 +359,11 @@ class AgentWatch {
     };
     rules.forEach((rule) => {
       if (rule.when === 'risk') {
-        out.pauseRisk = ['HIGH'];
-        out.risk = this.deps.risk(urn);
+        const { risk, over } = this.risk(held, urn);
+        out.risk = risk;
+        if (!over) {
+          out.pauseRisk = [HIGH];
+        }
       } else if (rule.when === 'refusals') {
         out.refusalLimit = rule.count;
         out.refusals = this.deps.refusals(held, rule.seconds);
@@ -367,12 +384,30 @@ class AgentWatch {
     return out;
   }
 
+  // The level the policy is told, by which assessment, and whether somebody
+  // resumed the agent over that same assessment.
+  private risk(held: Json, urn: string): { risk: string, assessmentId: string,
+      over: boolean } {
+    const { log } = this.deps;
+    log.debug("Entering AgentWatch.risk().");
+    const now = this.deps.standing(urn);
+    const id = now.compromised ? '' : String(now.assessmentId || '');
+    const over = !!id && this.deps.register().Agents
+      .historyOf(held.lifecycleChange).some((one: Json) =>
+        String(one.reason || '').endsWith(ASSESSMENT + id));
+    log.debug("Leaving AgentWatch.risk(). " + now.level);
+    return { risk: now.compromised ? HIGH : String(now.level),
+             assessmentId: id, over: over };
+  }
+
   private stop(held: Json, then: string, rule: Rule): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentWatch.stop(). " + rule.text);
     const register = this.deps.register();
+    const by = rule.when !== 'risk' ? ''
+      : this.risk(held, 'urn:uuid:' + held.identifier).assessmentId;
     const answer = register.stop(held.identifier, then,
-      'pause rule ' + rule.text);
+      'pause rule ' + rule.text + (by ? ASSESSMENT + by : ''));
     const now = register.one(held.identifier);
     const done = !!answer && !!now &&
       ['suspended', 'quarantined'].indexOf(now.lifecycle) >= 0;

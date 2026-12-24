@@ -591,6 +591,12 @@ model Agent {
   @fromAttr(#{attr: "stsAgentApprovalPolicy", transform: "first"})
   approvalPolicy?: string;
 
+  @fromAttr(#{attr: "stsAgentUnassessedRisk", transform: "first"})
+  unassessedRisk?: string;
+
+  @fromAttr(#{attr: "stsAgentCompromised", transform: "first"})
+  compromised?: string;
+
   @fromAttr(#{attr: "stsAgentCounted", transform: "first"})
   counted?: string;
 

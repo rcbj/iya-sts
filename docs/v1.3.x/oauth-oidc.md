@@ -2230,6 +2230,8 @@ it may not name this service's own protected scopes.
 An RFC 7592 update must name the client's own `client_id` and, if it sends a
 `client_secret`, the one it was issued. A registration access token for a
 client that no longer exists is revoked and answered `401 invalid_token`.
+An update or a delete of a client that an [agent](agents.md) holds is answered
+`403 access_denied`: an agent does not change its own client.
 
 A **software statement** (RFC 7591 section 2.3) is trusted when this realm
 issued it (from an application's page or

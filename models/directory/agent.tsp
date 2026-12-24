@@ -132,6 +132,20 @@ model Agent {
   })
   stsAgentApprovalPolicy?: string;
 
+  @protectedField(#{why: "It says what the agent counts as while nobody has assessed its risk, a Security Administrator's to set."})
+  @attr(#{
+    kind: "single",
+    what: "What this agent counts as while nobody has assessed its risk: LOW, MEDIUM, HIGH, or refuse. Absent uses the realm's agents.unassessedRisk. Any other value refuses. A security administrator sets it."
+  })
+  stsAgentUnassessedRisk?: string;
+
+  @protectedField(#{why: "It says that the agent is compromised, which only a Security Administrator takes back."})
+  @attr(#{
+    kind: "single",
+    what: "TRUE while the agent is marked as compromised, which refuses it whatever a policy says. The service keeps the mark in its shared records too, and those decide while they are there; this value is what a start without them reads."
+  })
+  stsAgentCompromised?: string;
+
   @protectedField(#{why: "It decides when the agent may first be used."})
   @attr(#{
     kind: "single",

@@ -134,7 +134,7 @@ a condition:
 
 | Rule | It is met when |
 |---|---|
-| `suspend:risk` | The agent's risk is HIGH |
+| `suspend:risk` | The agent's risk is HIGH, or it is marked as compromised. An agent refused because nobody assessed it does not meet it |
 | `suspend:refusals=20/3600` | 20 of its requests were refused within 3600 seconds |
 | `suspend:review`, `suspend:review=14` | Its review is overdue, or overdue by 14 days |
 | `suspend:drill=90` | Its last finished shutdown drill was 90 days ago. Without one, the days count from when the agent was registered |
@@ -142,7 +142,9 @@ a condition:
 `quarantine:` in place of `suspend:` puts the agent in quarantine. The rule
 that was met is the reason recorded with the change. Refusals are counted from
 the last change of the agent's state, so one that somebody resumed is not
-stopped again for the same ones.
+stopped again for the same ones. Nor is it for the same risk assessment, whose
+id is in the recorded reason. A new assessment at HIGH stops it. So does a
+compromise mark, for as long as it is on.
 
 ## Shutdown drill
 

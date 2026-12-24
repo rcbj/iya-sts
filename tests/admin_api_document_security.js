@@ -171,6 +171,8 @@ async function run(t) {
     // AND A DIRECTORY → POLICIES WRITE (#645), which takes admin:security.
     const policyWrite = row.method.toUpperCase() !== 'GET' &&
                         (row.path === '/admin-api/policies/{action}' ||
+                         row.path ===
+                           '/admin-api/agent-risk/clearCompromise' ||
                          row.path === '/admin-api/agents/setApprovalPolicy' ||
                          row.path.indexOf('/admin-api/agent-platforms/') ===
                            0);

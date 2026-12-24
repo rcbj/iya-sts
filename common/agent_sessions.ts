@@ -788,6 +788,7 @@ class AgentSessions {
     };
     store.put(row.id, row);
     require('./agent_metrics').record('sessionsStarted', agentId);
+    require('../risk/agent_events').opened(agentId, row.id);
     this.correlate(row, chain);
     const out = { ok: true as const, session: this.view(row) };
     log.debug("Leaving AgentSessions.open().");
@@ -798,9 +799,11 @@ class AgentSessions {
    * Ends that session and no other, in the ambient realm only.
    *
    * @param id - the session id
+   * @param reason - `terminated`, which its caller audits, or `risk`
    * @returns the ended session, or a refusal
    */
-  terminate(id: unknown): SessionOk | Refused {
+  terminate(id: unknown, reason: 'terminated' | 'risk' = 'terminated'):
+      SessionOk | Refused {
     const { log, store } = this.deps;
     log.debug("Entering AgentSessions.terminate().");
     const held = this.get(id);
@@ -816,7 +819,7 @@ class AgentSessions {
     }
     const out = {
       ok: true as const,
-      session: this.view(this.end(row.id, 'terminated'))
+      session: this.view(this.end(row.id, reason))
     };
     this.prune();
     log.debug("Leaving AgentSessions.terminate().");

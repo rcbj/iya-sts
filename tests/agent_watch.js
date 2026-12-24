@@ -135,6 +135,82 @@ async function refusedTimes(w, times) {
   log.debug('Leaving refusedTimes().');
 }
 
+// A rule about the risk, over the assessments themselves.
+async function risks(t, k) {
+  log.debug('Entering risks().');
+  const score = (w, value) => world.must(k.facts.record({
+    subject: w.agent.urn, score: value, source: 'administrator',
+    settles: true, by: 'a-tester' }), 'an assessment');
+  const state = (w) => view(k, w.agent.id).lifecycle;
+  const act = (w, action) => world.must(k.agents.act(action,
+    { id: w.agent.id }, ADMIN), action);
+  const ruled = function (rules) {
+    log.debug('Entering ruled().');
+    const w = world.ready(k);
+    update(k, w.agent.id, { pauseRules: rules });
+    log.debug('Leaving ruled().');
+    return w;
+  };
+  let given = null;
+  const w = await met(t, k, 'suspend:risk', 'suspended', async function (one) {
+    score(one, 3);
+    await twice('pause');
+    t.equal(state(one), 'active', '2. MEDIUM is not HIGH');
+    given = score(one, 10);
+  });
+  t.check(view(k, w.agent.id).lifecycleChange.reason
+    .endsWith(given.assessmentId), '2. nor which assessment it was');
+  act(w, 'resume');
+  await twice('pause');
+  t.equal(state(w), 'active', '2. resumed over an assessment, it is not ' +
+    'stopped for the same one');
+  score(w, 10);
+  await twice('pause');
+  t.equal(state(w), 'suspended', '2. and is for the next');
+  const both = ruled(['suspend:risk', 'quarantine:risk']);
+  score(both, 10);
+  await twice('pause');
+  t.equal(state(both), 'quarantined', '2. of two consequences the firmer one');
+  const limited = ruled(['suspend:risk']);
+  act(limited, 'restrict');
+  score(limited, 10);
+  await twice('pause');
+  t.equal(state(limited), 'suspended', '2. a rule stops a restricted agent ' +
+    'too');
+  act(limited, 'resume');
+  t.equal(state(limited), 'restricted', '2. and resuming it does not lift ' +
+    'the restriction');
+  const marked = ruled(['suspend:risk']);
+  score(marked, 0);
+  world.must(k.facts.compromise({ subject: marked.agent.urn }), 'a mark');
+  await twice('pause');
+  t.equal(state(marked), 'suspended', '2. a compromise mark meets it at a ' +
+    'score of 0');
+  act(marked, 'resume');
+  await twice('pause');
+  t.equal(state(marked), 'suspended', '2. for as long as it is on');
+  const unknown = ruled(['suspend:risk']);
+  world.must(k.agents.act('setUnassessedRisk', { id: unknown.agent.id,
+    risk: 'refuse' }, 'the-admin'), 'its own');
+  t.equal(world.ask(k, unknown.agent.urn).permit, false,
+    '2. fixture: an agent nobody assessed is refused');
+  await twice('pause');
+  t.equal(state(unknown), 'active', '2. and is not one of a HIGH risk');
+  const dark = ruled(['suspend:risk']);
+  score(dark, 10);
+  const real = k.facts.standing;
+  k.facts.standing = function () {
+    throw new Error('the register is down');
+  };
+  try {
+    await twice('pause');
+  } finally {
+    k.facts.standing = real;
+  }
+  t.equal(state(dark), 'active', '2. a fact nobody can read stops nothing');
+  log.debug('Leaving risks().');
+}
+
 async function pauses(t, k) {
   log.debug('Entering pauses().');
   t.log.info('=== 2. each rule ===');
@@ -167,45 +243,7 @@ async function pauses(t, k) {
       from: 'active', state: 'restored', longestMs: 1, doors: [],
       completedAt: past }) });
   });
-  const question = require('../common/agent_question');
-  const real = question.riskOf;
-  let high = '';
-  question.riskOf = (urn) => urn === high ? 'HIGH' : 'LOW';
-  try {
-    await met(t, k, 'suspend:risk', 'suspended', async function (w) {
-      high = w.agent.urn;
-    });
-    const both = world.ready(k);
-    update(k, both.agent.id, { pauseRules: ['suspend:risk',
-                                            'quarantine:risk'] });
-    high = both.agent.urn;
-    await twice('pause');
-    t.equal(view(k, both.agent.id).lifecycle, 'quarantined',
-      '2. of two consequences the firmer one');
-    const limited = world.ready(k);
-    update(k, limited.agent.id, { pauseRules: ['suspend:risk'] });
-    world.must(k.agents.act('restrict', { id: limited.agent.id }, ADMIN),
-               'restrict');
-    high = limited.agent.urn;
-    await twice('pause');
-    t.equal(view(k, limited.agent.id).lifecycle, 'suspended',
-      '2. a rule stops a restricted agent too');
-    high = '';
-    world.must(k.agents.act('resume', { id: limited.agent.id }, ADMIN),
-               'resume');
-    t.equal(view(k, limited.agent.id).lifecycle, 'restricted',
-      '2. and resuming it does not lift the restriction');
-    const dark = world.ready(k);
-    update(k, dark.agent.id, { pauseRules: ['suspend:risk'] });
-    question.riskOf = function () {
-      throw new Error('the register is down');
-    };
-    await twice('pause');
-    t.equal(view(k, dark.agent.id).lifecycle, 'active',
-      '2. a fact nobody can read stops nothing');
-  } finally {
-    question.riskOf = real;
-  }
+  await risks(t, k);
   log.debug('Leaving pauses().');
 }
 

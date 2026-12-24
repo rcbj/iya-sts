@@ -51,7 +51,7 @@ async function risk(t, k) {
     '1. an agent nobody has reported is issued its token',
     JSON.stringify(before));
   world.must(k.facts.record({ subject: w.agent.urn, score: 1000,
-    realm: k.realms.currentId() }), 'risk');
+    source: 'service' }), 'risk');
   const after = await world.exchange(w);
   t.check(after.refused === true && after.code === 'STS-AGENT-0122',
     '1. one with a HIGH risk is not', JSON.stringify(after));
@@ -106,12 +106,12 @@ function unreadable(t, k) {
   const w = world.ready(k);
   t.equal(ownToken(w), '', '3. an agent whose marks are read has its token');
   const facts = require('../risk/agent_facts');
-  const mark = facts.compromised;
-  facts.compromised = down;
+  const marks = facts.deps.marks;
+  facts.deps.marks = { get: down };
   try {
     t.check(!!ownToken(w), '3. one whose marks cannot be read has none');
   } finally {
-    facts.compromised = mark;
+    facts.deps.marks = marks;
   }
   log.debug('Leaving unreadable().');
 }

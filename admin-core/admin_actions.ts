@@ -150,6 +150,7 @@ import writeScope = require('../persistence/write_scope');
 import credentials = require('../common/credentials');
 import DirectorySecrets = require('../ldap/directory_secrets');
 import realms = require('../common/realms');
+import SecurityOperations = require('../common/security_operations');
 import stats = require('../common/admin_stats');
 import rbac = require('../admin-ui/admin_rbac');
 // THE MODE, for the one product-mode step a realm's creation takes: its
@@ -12260,6 +12261,60 @@ class AdminActions {
    */
   realmsAction(body: IyaApi.AdminActionBody<
     '/admin-api/realms'>) {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.realmsAction().");
+    log.debug("Leaving AdminActions.realmsAction().");
+    return this.securitySettings(String((body && body.id) || '').trim(),
+                                 () => this.realmsActed(body));
+  }
+
+  /**
+   * Runs an act that may change a setting only a Security Administrator
+   * changes, and records each one it did change, from what to what. The row
+   * of the request itself names no setting.
+   *
+   * @param realmId - the realm whose settings the act writes
+   * @param act - the act
+   * @returns what the act answered
+   */
+  private securitySettings(realmId: string, act: () => any): any {
+    const { log, realms, config, auditLog } = this.deps;
+    log.debug("Entering AdminActions.securitySettings().");
+    const read = function (): Record<string, string> {
+      log.debug("Entering read().");
+      const out: Record<string, string> = {};
+      realms.run(realms.get(realmId) ? realmId : '', function (): void {
+        SecurityOperations.AGENT_SETTINGS.forEach(function (key): void {
+          out[key] = String(config.value(key));
+        });
+      });
+      log.debug("Leaving read().");
+      return out;
+    };
+    const before = read();
+    const record = function (result: any): any {
+      log.debug("Entering record().");
+      const after = result && result.ok ? read() : before;
+      Object.keys(after).filter((key) => after[key] !== before[key])
+        .forEach(function (key): void {
+          auditLog.audit({ action: 'admin.security.setting', target: key,
+            protocol: 'Management API', channel: 'http', outcome: 'success',
+            summary: key + ' was changed from ' + before[key] + ' to ' +
+              after[key] + '.',
+            detail: { realm: realmId || 'default', previous: before[key],
+                      next: after[key] } });
+        });
+      log.debug("Leaving record().");
+      return result;
+    };
+    const answer = act();
+    log.debug("Leaving AdminActions.securitySettings().");
+    return answer && typeof answer.then === 'function' ? answer.then(record)
+      : record(answer);
+  }
+
+  private realmsActed(body: IyaApi.AdminActionBody<
+    '/admin-api/realms'>) {
     const { log, credentials, realms, rbac, mode, errorCodes,
             serviceAccounts } = this.deps;
     log.debug("Entering AdminActions.realmsAction(). action=" + (body &&
@@ -12710,6 +12765,15 @@ class AdminActions {
    *   sentence naming every action
    */
   configAction(body: IyaApi.AdminActionBody<
+    '/admin-api/config'>, mayNotChange?: (key: string) => boolean) {
+    const { log, realms } = this.deps;
+    log.debug("Entering AdminActions.configAction().");
+    log.debug("Leaving AdminActions.configAction().");
+    return this.securitySettings(String(realms.currentId() || ''),
+                                 () => this.configActed(body, mayNotChange));
+  }
+
+  private configActed(body: IyaApi.AdminActionBody<
     '/admin-api/config'>, mayNotChange?: (key: string) => boolean) {
     const { log, config } = this.deps;
     const self = this;

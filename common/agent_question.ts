@@ -97,6 +97,13 @@ interface AgentFacts {
   attestation: string;
   attestationRequired: boolean;
   risk: string;
+  // The assessment that gives the risk, or '' where nobody made one.
+  assessmentId: string;
+  // What the agent's entry says of an agent nobody assessed, or ''.
+  unassessedRisk: string;
+  // Whether its entry says it is compromised: `risk/agent_facts.ts` reads it
+  // where the shared records have no mark.
+  notedCompromised: boolean;
   compromised: boolean;
   clientAgents: string[];
   sessionId: string;
@@ -196,7 +203,6 @@ type Gathered = { ok: true, facts: AgentFacts } |
 interface QuestionDeps {
   log: typeof helpers.log;
   errorCodes: { codeOf(target: unknown): string };
-  realm(): string;
   agents(): Json;
   delegations(): Json;
   authority(): Json;
@@ -242,9 +248,6 @@ class AgentQuestion {
     return {
       log: helpers.log,
       errorCodes: errorCodes,
-      realm: function (): string {
-        return String(require('./realms').currentId() || '');
-      },
       agents: function (): Json {
         return require('./agents');
       },
@@ -435,7 +438,8 @@ class AgentQuestion {
     if (!held) {
       // Every rule about its lifecycle refuses; there is nothing to read.
       Object.assign(facts, { owner: '', sponsor: '', capabilities: [],
-        workloads: [], attestation: 'none', attestationRequired: true });
+        workloads: [], attestation: 'none', attestationRequired: true,
+        unassessedRisk: '', notedCompromised: false });
       log.debug("Leaving AgentQuestion.agent(). None.");
       return { credentials: [] };
     }
@@ -446,6 +450,8 @@ class AgentQuestion {
         'the credentials of the agent could not be read');
     }
     Object.assign(facts, { owner: String(held.owner || ''),
+      unassessedRisk: String(held.unassessedRisk || ''),
+      notedCompromised: !!held.compromised,
       sponsor: String(held.sponsor || ''),
       capabilities: held.capabilities || [],
       attestation: evidence.state, attestationRequired: evidence.required,
@@ -476,6 +482,7 @@ class AgentQuestion {
     Object.assign(facts, { actor: this.identity(facts.agentId),
       lifecycle: 'active', lifecycles: ['active'], owner: answers.owner,
       sponsor: answers.sponsor, capabilities: [], workloads: [],
+      unassessedRisk: '', notedCompromised: false,
       attestation: 'none', attestationRequired: required });
     log.debug("Leaving AgentQuestion.proposed().");
     return { credentials: [] };
@@ -574,40 +581,25 @@ class AgentQuestion {
     log.debug("Leaving AgentQuestion.clients().");
   }
 
-  // The risk and the compromise mark. An agent nobody has reported is LOW.
+  // The risk, the assessment that gives it, and the compromise mark. What an
+  // agent nobody assessed counts as is `risk/agent_facts.ts`'s to say.
   private riskOf(facts: Partial<AgentFacts>): void {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.riskOf().");
     const risk = this.deps.risk();
-    const realm = this.deps.realm();
-    const answer = risk.evaluate({ subject: facts.agentId, realm: realm,
+    const answer = risk.evaluate({ subject: facts.agentId,
+      own: facts.unassessedRisk, noted: facts.notedCompromised,
       relationshipId: facts.relationshipId || facts.basis,
       sessionId: facts.sessionId || facts.basis });
     const known = !!answer && answer.ok === true;
-    facts.risk = !known ? '' : (answer.sequence === null ? 'LOW'
-      : String(answer.level || ''));
-    if (!facts.risk) {
+    facts.risk = known ? String(answer.level || '') : '';
+    facts.assessmentId = known ? String(answer.assessmentId || '') : '';
+    if (!facts.risk || typeof answer.compromised !== 'boolean') {
       throw new Unanswered('risk-unknown',
         'the risk of the agent could not be read');
     }
-    facts.compromised = risk.compromised(facts.agentId, realm) !== false;
+    facts.compromised = answer.compromised;
     log.debug("Leaving AgentQuestion.riskOf(). " + facts.risk);
-  }
-
-  /**
-   * An agent's risk, as its decisions are given it.
-   *
-   * @param agentUrn - the agent
-   * @returns the level; it throws when it cannot be read
-   */
-  risk(agentUrn: string): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentQuestion.risk().");
-    const facts: Partial<AgentFacts> = { agentId: agentUrn,
-                                         basis: 'itself' };
-    this.riskOf(facts);
-    log.debug("Leaving AgentQuestion.risk().");
-    return String(facts.risk);
   }
 
   // The execution session as it is stored.
@@ -716,8 +708,7 @@ const shared = new AgentQuestion(AgentQuestion.defaultDeps());
  */
 const api = {
   AgentQuestion: AgentQuestion,
-  gather: (asking: Asking): Gathered => shared.gather(asking),
-  riskOf: (agentUrn: string): string => shared.risk(agentUrn)
+  gather: (asking: Asking): Gathered => shared.gather(asking)
 };
 
 export = api;

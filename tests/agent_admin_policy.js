@@ -46,6 +46,7 @@ const TABLES = [
   require('../mgmt-api/agent_evidence_api'),
   require('../mgmt-api/agent_holds_api'),
   require('../mgmt-api/agent_hosts_api'),
+  require('../mgmt-api/agent_risk_api'),
   require('../mgmt-api/agent_platforms_api'),
   require('../mgmt-api/agent_sessions_api'),
   require('../mgmt-api/agent_standing_api')
@@ -152,6 +153,19 @@ const RULES = [
   // The approval policy an agent names.
   ['agent', 'setApprovalPolicy', SECURITY, {}, 'Permit'],
   ['agent', 'setApprovalPolicy', ADMIN, {}, 'STS-AGENT-0514'],
+  // What it counts as while nobody has assessed it, and its risk.
+  ['agent', 'setUnassessedRisk', SECURITY, {}, 'Permit'],
+  ['agent', 'setUnassessedRisk', ADMIN, {}, 'STS-AGENT-0514'],
+  ['agent', 'setUnassessedRisk', OWNER, { relations: ['owner'] },
+   'STS-AGENT-0514'],
+  ['agent-risk', 'assess', ADMIN, {}, 'Permit'],
+  ['agent-risk', 'assess', OWNER, { relations: ['owner'] }, WRITE],
+  // Marking is Admin Write's, and taking the mark off is not.
+  ['agent-risk', 'compromise', ADMIN, {}, 'Permit'],
+  ['agent-risk', 'clearCompromise', SECURITY, {}, 'Permit'],
+  ['agent-risk', 'clearCompromise', ADMIN, {}, 'STS-AGENT-0514'],
+  ['agent-risk', 'clearCompromise', caller('administrator', 'agent'), {},
+   'STS-AGENT-0540'],
   // A deputy, only while the owner cannot act.
   ['agent', 'update', OWNER, { relations: ['deputy'] }, WRITE],
   ['agent', 'update', OWNER, { relations: ['deputy'],
@@ -269,6 +283,19 @@ const RULES = [
   ['directory-group', 'create', caller('none', 'agent'),
    { state: ['operator-of-caller'] }, 'STS-AGENT-0680'],
   ['directory-person', 'update', caller('none', 'unreadable'), {},
+   'STS-AGENT-0519'],
+  ['directory-group', 'update', caller('none', 'agent'),
+   { state: ['approver-of-caller'] }, 'STS-AGENT-0680'],
+  ['directory-person', 'update', caller('none', 'agent'),
+   { state: ['host-steward-of-caller'] }, 'STS-AGENT-0680'],
+  ['directory-application', 'update', caller('none', 'agent'), {}, 'Permit'],
+  ['directory-application', 'update', caller('none', 'agent'),
+   { state: ['owner-of-caller'] }, 'STS-AGENT-0680'],
+  ['directory-application', 'delete', caller('none', 'agent'),
+   { state: ['client-of-caller'] }, 'STS-AGENT-0681'],
+  ['directory-application', 'update', caller('none', 'agent'),
+   { state: ['client-of-parent'] }, 'STS-AGENT-0682'],
+  ['directory-application', 'update', caller('none', 'unreadable'), {},
    'STS-AGENT-0519'],
   // A host.
   ['agent-platform', 'register', SECURITY, {}, 'Permit'],
@@ -646,14 +673,14 @@ function operations() {
 const RECOVERY = ['agents/suspend', 'agents/revoke',
   'agents/suspendCredential', 'agents/revokeCredential',
   'agent-delegations/suspend', 'agent-delegations/revoke',
-  'agent-holds/place', 'agent-standing/revoke'];
+  'agent-holds/place', 'agent-risk/compromise', 'agent-standing/revoke'];
 
 async function doors(t, w) {
   log.debug('Entering doors().');
   t.log.info('=== 4. every operation is a question to the policy ===');
   const admin = gated({ name: personOf('admin').name, kind: 'person',
     realm: 'default', scopes: ['admin:write', 'admin:security'] });
-  const body = { id: w.agent, agentId: 'urn:uuid:' + w.agent,
+  const body = { id: w.agent, agent: w.agent, score: 1, agentId: 'urn:uuid:' + w.agent,
     host: w.host, hostId: w.host, userId: w.other.dn, holdId: w.hold,
     delegationId: w.delegation, relationshipId: w.delegation,
     addresseeDn: w.owner.dn, owner: w.owner.name, sponsor: w.owner.name,

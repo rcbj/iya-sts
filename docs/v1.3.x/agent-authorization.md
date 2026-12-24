@@ -41,13 +41,13 @@ An agent may do what all of these allow at once:
 4. the policy that decides the same question for anyone else: the realm's
    ordinary policy, or the application's own where it has one.
 
-## Risk *(planned)*
+## Risk
 
-[Risk scoring](risk-scoring.md) gains facts about agents, such as an unusual tool, a
-new host or a long chain. The risk engine still decides nothing. It supplies a
-level, worked out from the score and never taken from the caller, and the
-policy decides what the level means: ask for an approval, shorten the token,
-end the session or refuse.
+An agent has a risk level, from what this service sees of it and what an
+administrator says ([agents](agents.md#what-a-level-does)). The risk engine
+decides nothing. It supplies a level, worked out from the score and never
+taken from the caller, and the policy decides what the level means: refuse the
+agent, or end its sessions.
 
 An agent with no risk history counts as low risk. A security administrator can
 choose another level for the realm, or for one agent, or have such an agent
@@ -55,11 +55,11 @@ refused. When the risk records cannot be read, the request is always refused.
 
 A low risk never turns a refusal into a permission.
 
-## Security events *(planned)*
+## Security events
 
 When an agent is suspended, a delegation is revoked or a session is ended, the
 realm tells the parties that asked to know, over
-[Shared Signals](shared-signals.md).
+[Shared Signals](agents.md#telling-others-shared-signals).
 
 An event saves time. It is not what stops the agent. Each use reads the
 records again, so a revoked delegation is refused even when the event was

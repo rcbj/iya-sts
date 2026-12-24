@@ -4712,8 +4712,6 @@ class OAuth2Server {
     const sessionClaim = this.agentClaimText(opts.sessionId);
     if (sessionClaim) {
       payload.sessionId = sessionClaim;
-      require('../common/agent_correlation').append(sessionClaim, 'issuance',
-                                                    accessJti);
     }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
@@ -17310,6 +17308,9 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.tokenEndpoint().");
     const answered = await this.tokenAnswer(req, res);
     require('../common/agent_metrics').tokenAnswered(req, res.statusCode);
+    require('../risk/agent_events').answered(
+      req.stsAgentAsked && req.stsAgentAsked.holder, res.statusCode,
+      this.deps.errorCodes.codeOf(res));
     log.debug("Leaving OAuth2Server.tokenEndpoint().");
     return answered;
   }
@@ -26296,11 +26297,39 @@ class OAuth2Server {
     log.debug("Leaving the client read endpoint.");
   }
 
+  // AN AGENT DOES NOT CHANGE ITS OWN CLIENT (#3028, rcbj 2026-12-23). The
+  // registration access token is the client's own, so whoever presents it is
+  // that client, and the policy is asked about it where an agent holds it.
+  // RFC 7592 section 2: a client that may not change its record is answered
+  // 403. Null when it may.
+  private agentRegistrationRefusal(res: Res, record: Json,
+                                   act: 'update' | 'delete'): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.agentRegistrationRefusal(). " + act);
+    const refused = require('../common/agent_stewards').applicationRefusal({
+      actor: { name: '', kind: 'application', sub: '',
+        clientId: String(record.client_id), parties: [] },
+      name: String(record.client_id), act: act, door: 'registration' });
+    if (!refused) {
+      log.debug("Leaving OAuth2Server.agentRegistrationRefusal(). None.");
+      return null;
+    }
+    errorCodes.mark(res, errorCodes.codeOf(refused));
+    // error-code: none — the policy's own code, marked above
+    this.oauthError(res, HttpStatus.FORBIDDEN, 'access_denied',
+                    refused.errors.join(' '));
+    log.debug("Leaving OAuth2Server.agentRegistrationRefusal(). Refused.");
+    return refused;
+  }
+
   private registrationUpdate(req: Req, res: Res): void {
     const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering the client update endpoint.");
     self.withRegisteredClient(req, res, function (record) {
+      if (self.agentRegistrationRefusal(res, record, 'update')) {
+        return;
+      }
       self.updateClient(req, res, record).catch(function (e) {
         log.error(errorCodes.tag('STS-OAUTH-0228') + 'the client update ' +
                   'endpoint failed: ' + (e && e.stack ? e.stack : e));
@@ -26315,8 +26344,12 @@ class OAuth2Server {
 
   private registrationDelete(req: Req, res: Res): void {
     const { log, applications } = this.deps;
+    const self = this;
     log.debug("Entering the client delete endpoint.");
-    this.withRegisteredClient(req, res, function (record) {
+    self.withRegisteredClient(req, res, function (record) {
+      if (self.agentRegistrationRefusal(res, record, 'delete')) {
+        return;
+      }
       // The REGISTRATION goes and the application entry stays, with
       // appRegistered FALSE and the credentials stripped off it. See
       // forgetRegistration(): this registry records what this service has

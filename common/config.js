@@ -26746,6 +26746,18 @@ const SETTINGS = [
                  'that has any still needs a current one. A read that ' +
                  'fails refuses. Only a Security Administrator may ' +
                  'change it.' },
+  { key: 'agents.unassessedRisk', group: 'Agents',
+    label: 'Risk of an agent nobody assessed',
+    env: 'STS_AGENTS_UNASSESSED_RISK', type: 'enum',
+    enumValues: ['LOW', 'MEDIUM', 'HIGH', 'refuse'], dflt: 'LOW',
+    runtime: true,
+    description: 'What the agent authorization policy is told of an agent ' +
+                 'that has no risk assessment: LOW, MEDIUM or HIGH, which ' +
+                 'the policy treats as any other level, or refuse, which ' +
+                 'issues it nothing and accepts none of its tokens until ' +
+                 'it is assessed. One agent\'s own value replaces this ' +
+                 'one. Records that cannot be read refuse whatever this ' +
+                 'says. Only a Security Administrator may change it.' },
   { key: 'agents.operationClasses', group: 'Agents',
     label: 'Classes of operations',
     env: 'STS_AGENTS_OPERATION_CLASSES', type: 'csv', dflt: '',

@@ -7,8 +7,8 @@
 //
 // ---------------------------------------------------------------------------
 // THE ACCESS-CONTROL RULES ABOUT AI AGENTS (#3028): who may administer an
-// agent, a host, a hold, a delegation, a session, a workload-evidence link
-// and a standing approval, and who may answer an approval.
+// agent, its risk, a host, a hold, a delegation, a session, a
+// workload-evidence link and a standing approval, and who may answer an approval.
 //
 // `xacml_templates.ts` puts them in the `access-control` template.
 // `common/agent_administration.ts` gathers the facts and asks. Every fact is
@@ -48,6 +48,11 @@ const RESOURCE = 'agent-administration';
 const RULE = ':rule:agent-administration';
 
 const ADVICE = NS + 'refusal';
+
+// The acts on an agent that are a Security Administrator's: the name of its
+// approval policy, and what it counts as while nobody has assessed its risk.
+const SECURITY_ACTS = ['setApprovalPolicy', 'setUnassessedRisk',
+  'clearCompromise'];
 
 /** The attributes of a question about agent administration. */
 const ATTRIBUTE = {
@@ -242,10 +247,12 @@ class AgentAdminRules {
     const itself = and(credential, caller('agent'), or(never,
       ...receives('self', relation('self'))));
 
-    // AN AGENT WRITES PEOPLE AND GROUPS with a right it was given at a
-    // door, and none that answer for it (`common/agent_stewards.ts`). It is
-    // not a parameter: an agent that could would choose its own owner.
-    const entry = kind('directory-person', 'directory-group');
+    // AN AGENT WRITES PEOPLE, GROUPS AND APPLICATIONS with a right it was
+    // given at a door, and none that answer for it or are its own client
+    // (`common/agent_stewards.ts`). It is not a parameter: an agent that
+    // could would choose its own owner, or its own approver.
+    const entry = kind('directory-person', 'directory-group',
+      'directory-application');
     const writesEntry = and(entry, caller('agent'),
       act('create', 'update', 'delete'));
 
@@ -253,9 +260,9 @@ class AgentAdminRules {
     const personal = kind('agent-accountability', 'agent-sponsorship',
       'agent-approval');
 
-    // WHAT A SECURITY ADMINISTRATOR DECIDES: a delegation's approval policy,
-    // and whose assertions about agents this realm believes.
-    const secured = or(act('setApprovalPolicy'), kind('agent-platform'));
+    // WHAT A SECURITY ADMINISTRATOR DECIDES: `SECURITY_ACTS`, and
+    // whose assertions about agents this realm believes.
+    const secured = or(act(...SECURITY_ACTS), kind('agent-platform'));
 
     // WHO MAY ASK FOR WHAT. Each arm is one kind of caller.
     const admitted = or(
@@ -288,7 +295,7 @@ class AgentAdminRules {
       and(or(owners('owner'), standing('person')), steward, or(
         and(kind('agent'),
           act(...listed('ownerAgentActions', DEFAULTS.agent)),
-          not(act('create', 'setApprovalPolicy', 'releaseQuarantine'))),
+          not(act('create', 'releaseQuarantine', ...SECURITY_ACTS))),
         and(kind('agent-evidence'), act('offer')),
         and(kind('agent-hold'),
           act(...listed('ownerAgentHostActions', DEFAULTS.host))),
@@ -339,10 +346,18 @@ class AgentAdminRules {
       ['agent', 'An agent, or a token somebody acts with for another ' +
         'person, administers nothing and approves nothing.',
         and(caller('agent', 'delegated'), not(itself), not(writesEntry))],
-      ['answers-for-caller', 'An agent does not change the people and ' +
-        'groups that are its owner, deputy, sponsor or operator.',
+      ['answers-for-caller', 'An agent does not change the people, ' +
+        'groups and applications that are its owner, deputy, sponsor or ' +
+        'operator, that approve what it asks for, or that answer for the ' +
+        'agent host it runs on.',
         and(entry, state('owner-of-caller', 'deputy-of-caller',
-          'sponsor-of-caller', 'operator-of-caller'))],
+          'sponsor-of-caller', 'operator-of-caller', 'approver-of-caller',
+          'host-steward-of-caller'))],
+      ['client-of-caller', 'An agent does not change its own OAuth client.',
+        and(entry, state('client-of-caller'))],
+      ['client-of-parent', 'An agent does not change the OAuth client of ' +
+        'an agent above it in a delegation.',
+        and(entry, state('client-of-parent'))],
       ['nobody', 'The signed-in name is no enabled person of this realm.',
         and(portal, caller('nobody'))],
       ['security-setting', 'The user portal does not change what a ' +
@@ -364,7 +379,9 @@ class AgentAdminRules {
               'addressee'),
             and(kind('agent-standing'), relation('held-person')))))],
       ['security', 'Only a Security Administrator names an approval ' +
-        'policy, or changes which platforms are believed about agents.',
+        'policy, says what an agent nobody assessed counts as, takes a ' +
+        'compromise mark off, or changes which platforms are believed about ' +
+        'agents.',
         and(secured, not(admitted))],
       ['administrator-only', 'Only an administrator creates or deletes an ' +
         'agent host.',

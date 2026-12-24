@@ -81,7 +81,8 @@ const BAD_EXPIRY = 'The expiry must be an ISO-8601 instant in UTC, such ' +
   'as 2026-12-19T00:00:00Z.';
 const ACTIONS = 'create, update, activate, suspend, resume, restrict, ' +
   'unrestrict, expire, revoke, terminate, quarantine, releaseQuarantine, ' +
-  'askSponsor, review, runDrill, setApprovalPolicy, issueCredential, ' +
+  'askSponsor, review, runDrill, setApprovalPolicy, setUnassessedRisk, ' +
+  'issueCredential, ' +
   'rotateCredential, activateCredential, suspendCredential, ' +
   'revokeCredential, attestWorkload, resolveCredential';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -894,8 +895,9 @@ async function everyAct(id) {
       function () {
         // Naming what an agent may do without asking is a Security
         // Administrator's act.
-        needsWrite(answer, name === 'setApprovalPolicy' ?
-          'admin:security' : 'admin:write');
+        needsWrite(answer, ['setApprovalPolicy',
+          'setUnassessedRisk'].indexOf(name) >= 0 ? 'admin:security' :
+          'admin:write');
         const found = ((rows.body && (rows.body.rows || rows.body.events)) ||
           []).filter(function (row) {
           return row.outcome === 'refused' && !!row.errorCode &&

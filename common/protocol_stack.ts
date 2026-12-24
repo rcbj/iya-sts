@@ -382,6 +382,8 @@ class ProtocolStack {
     // And its standing approvals: a store declared at the first use is
     // not restored at the start, and hears no other node before that.
     require('./agent_standing');
+    // What is known of their risk, and which are marked as compromised.
+    require('../risk/agent_facts');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the

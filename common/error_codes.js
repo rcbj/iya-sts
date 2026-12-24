@@ -18852,7 +18852,9 @@ const CODES = [
       'container, the Security Administrator\'s group, a policy reference ' +
       'attribute, a memberOf naming that group, or the entry of a person ' +
       'who holds the role; in every mode an entry under ou=policies that ' +
-      'decides standing approvals. Admin Write does not reach these.',
+      'decides standing approvals, or an AI agent\'s ' +
+      'stsAgentApprovalPolicy, stsAgentUnassessedRisk or ' +
+      'stsAgentCompromised. Admin Write does not reach these.',
     spec: 'LDAP insufficientAccessRights (50)' },
   // ===== ATTR ==============================================================
   { code: 'STS-LDAP-0204',
@@ -26761,7 +26763,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0514',
     summary: 'A caller who is not a security administrator asked to name ' +
-      'an agent\'s approval policy (#3028).',
+      'an agent\'s approval policy, to say what an agent nobody assessed ' +
+      'counts as, or to take a compromise mark off one (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0515',
     summary: 'A person denied an agent\'s transaction and asked to end its ' +
@@ -26814,6 +26817,42 @@ const CODES = [
     summary: 'The person a workload-evidence link was sent to is no longer ' +
       'the agent\'s owner, an operator of it or an administrator of the ' +
       'realm (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0533',
+    summary: 'The risk assessment of an agent could not be stored (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0534',
+    summary: 'A federation partner\'s verified event about the risk of an ' +
+      'agent could not be taken: it names no known level or no agent of this ' +
+      'realm, or it could not be stored (#3028).',
+    spec: 'none (recorded with the received event)' },
+  { code: 'STS-AGENT-0535',
+    summary: 'A compromise mark was to be taken off an agent that has none ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0536',
+    summary: 'Something that follows from the risk assessment of an agent ' +
+      'failed: its sessions, the audit row or the Shared Signals event. The ' +
+      'assessment stands (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0537',
+    summary: 'An agent nobody assessed was refused, because the realm or ' +
+      'the agent says that one is (agents.unassessedRisk) (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0538',
+    summary: 'The level given for an agent nobody assessed is not LOW, ' +
+      'MEDIUM, HIGH or refuse (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0539',
+    summary: 'The risk of an agent was asked for or assessed, and there is ' +
+      'no such agent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0540',
+    summary: 'An agent tried to assess the risk of an agent, or to change ' +
+      'its compromise mark (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0541',
+    summary: 'What a door saw of an agent could not be scored (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0560',
     summary: 'An event about an AI agent could not be built or handed to ' +
@@ -27153,9 +27192,22 @@ const CODES = [
     spec: 'OpenID4VP 1.0 section 8.6' },
   { code: 'STS-AGENT-0680',
     summary: 'An agent, by some party of its token, asked over SCIM or the ' +
-      'management API to create, change or delete a person or a group that ' +
-      'is its owner, its owner\'s deputy, its sponsor or its operator, or ' +
-      'is in a group that is one. Nothing was written (#3028).',
+      'management API to create, change or delete a person, a group or an ' +
+      'application that is its owner, its owner\'s deputy, its sponsor or ' +
+      'its operator, that may approve what it asks for on a delegation, or ' +
+      'that owns or operates the agent host it runs on, or is in a group ' +
+      'that is one. Nothing was written (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0681',
+    summary: 'An agent asked to change or delete an OAuth client that is ' +
+      'its own, over the management API or, with the client\'s registration ' +
+      'access token, at the registration endpoint. Nothing was written ' +
+      '(#3028).',
+    spec: 'HTTP 403; RFC 7592 section 2' },
+  { code: 'STS-AGENT-0682',
+    summary: 'An agent asked over the management API to change or delete ' +
+      'an OAuth client of an agent above it in a delegation. Nothing was ' +
+      'written (#3028).',
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0694',
     summary: 'An OAuth client was not recorded on an agent, because the ' +

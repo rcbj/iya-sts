@@ -4078,6 +4078,11 @@ was on the list until #1622; no client may write one now, and none grants.) The 
 their values by type (`ldapValuesByType()`); a modify's value DELETE is left
 out, since taking a value away grants nothing. `admin-ui/CLAUDE.md` 8a-ii.
 
+**An agent's `stsAgentApprovalPolicy`, `stsAgentUnassessedRisk` and
+`stsAgentCompromised` (#3028) need the role in EVERY mode**, on an add and a modify, a value's delete
+included (`agentFieldRefusal()`, `SecurityOperations.AGENT_ATTRIBUTES`).
+Admin Write, which the other protected fields ask, does not reach them.
+
 **An entry of `ou=policies` that decides standing approvals (#3028) needs the
 role in EVERY mode**, on an add, a modify, a rename or a delete, by what it
 holds and what the write gives it (`standingPolicyNeedOf()`,

@@ -1326,6 +1326,8 @@ async function formerly() {
       code: granted.code, redirect_uri: redirectUri,
       code_verifier: granted.verifier });
   };
+  await kit.admin(BASE, '/roles/add-member', { role: READER,
+    kind: 'application', member: client });
   const read = 'openid ' + READ;
   const signedIn = await redeem(await authorize(read,
     { resource: AUDIENCE }));

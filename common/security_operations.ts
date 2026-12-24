@@ -84,6 +84,9 @@ const SECURITY_GROUP_SETTING = 'admin.securityGroup';
 // The setting that makes an agent's use need a current attestation (#3028).
 const ATTESTATION_SETTING = 'agents.requireAttestation';
 
+// The setting that says what an agent nobody assessed counts as (#3028).
+const UNASSESSED_SETTING = 'agents.unassessedRisk';
+
 // The settings that say what no agent does, and what one does alone (#3028).
 const OPERATION_SETTINGS = ['agents.operationClasses',
   'agents.neverOperations', 'agents.neverResources'];
@@ -148,7 +151,8 @@ interface SecurityHooks {
  */
 interface SecurityChange {
   kind: 'policy' | 'reference' | 'role' | 'holder' |
-    'attestation' | 'agent-operations' | 'standing' | 'platform';
+    'attestation' | 'agent-operations' | 'standing' | 'platform' |
+    'risk';
   detail: string;
 }
 
@@ -161,10 +165,52 @@ class SecurityOperations {
    * The act by which an agent names its approval policy.
    */
   static readonly AGENT_POLICY_ACT = 'setApprovalPolicy';
+  /**
+   * The act that says what one agent nobody assessed counts as.
+   */
+  static readonly AGENT_RISK_ACT = 'setUnassessedRisk';
+
+  /**
+   * The one that takes a compromise mark off an agent.
+   */
+  static readonly AGENT_CLEAR_ACT = 'clearCompromise';
   static readonly ATTESTATION_SETTING = ATTESTATION_SETTING;
+  static readonly UNASSESSED_SETTING = UNASSESSED_SETTING;
+  /**
+   * The settings of agents that only a Security Administrator changes.
+   */
+  static readonly AGENT_SETTINGS = Object.freeze([ATTESTATION_SETTING,
+                                                  UNASSESSED_SETTING]);
+  /**
+   * The attributes of an agent's entry that only a Security Administrator
+   * changes, lower-cased: its approval policy, what it counts as while
+   * nobody has assessed its risk, and that it is compromised.
+   */
+  static readonly AGENT_ATTRIBUTES = Object.freeze(
+    ['stsagentapprovalpolicy', 'stsagentunassessedrisk',
+     'stsagentcompromised']);
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
   static readonly REGISTER_ROLE = REGISTER_ROLE;
+
+  /**
+   * Which of the attributes a write names are `AGENT_ATTRIBUTES`.
+   *
+   * @param types - the attribute types, any case, with or without options
+   * @returns those that are, lower-cased, each once
+   */
+  static agentAttributesIn(types: string[]): string[] {
+    log.debug("Entering SecurityOperations.agentAttributesIn().");
+    const out = (types || []).map(function (type) {
+      return String(type || '').split(';')[0].trim().toLowerCase();
+    }).filter(function (type, n, all) {
+      return SecurityOperations.AGENT_ATTRIBUTES.indexOf(type) >= 0 &&
+        all.indexOf(type) === n;
+    });
+    log.debug("Leaving SecurityOperations.agentAttributesIn(). " +
+              out.length + ".");
+    return out;
+  }
 
   // ---------------------------------------------------------------------------
   // THE REFERENCE ATTRIBUTES, per holder. Read each time: a kind's module
@@ -393,7 +439,17 @@ class SecurityOperations {
       case '/admin/agents':
         answer = action === SecurityOperations.AGENT_POLICY_ACT
           ? { kind: 'reference', detail: 'it names an agent\'s approval ' +
-              'policy' } : null;
+              'policy' }
+          : (action === SecurityOperations.AGENT_RISK_ACT
+            ? { kind: 'risk', detail: 'it says what an agent nobody ' +
+                'assessed counts as' } : null);
+        break;
+      // A compromise mark refuses the agent whatever a policy says, so
+      // taking it off is not Admin Write's (#3028). Putting one on is.
+      case '/admin/agent-risk':
+        answer = action === SecurityOperations.AGENT_CLEAR_ACT
+          ? { kind: 'risk', detail: 'it lets a compromised agent be used ' +
+              'again' } : null;
         break;
       case '/admin/xacml':
         answer = hooks.changesStanding(Object.assign({}, body,
@@ -502,6 +558,9 @@ class SecurityOperations {
       answer = { kind: 'attestation', detail: ATTESTATION_SETTING +
                  ' decides whether an agent needs current workload ' +
                  'evidence' };
+    } else if (names(UNASSESSED_SETTING)) {
+      answer = { kind: 'risk', detail: UNASSESSED_SETTING + ' says what an ' +
+                 'agent nobody assessed counts as' };
     } else if (OPERATION_SETTINGS.some(names)) {
       answer = { kind: 'agent-operations', detail:
                  OPERATION_SETTINGS.filter(names)[0] + ' decides what an ' +

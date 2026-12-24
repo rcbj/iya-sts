@@ -364,6 +364,12 @@ const JOBS = [
   // itself nor its owner and sponsor. `local: true`: the resource and its
   // rule are ours. The realm is removed.
   { file: 'sts_agent_scim_resource.js',  browser: false, local: true },
+  // AN AGENT, WHO APPROVES FOR IT, AND ITS OWN CLIENT (#3028). An agent
+  // holding ADMIN_WRITE changes nobody who may approve what it asks for, nor
+  // its own OAuth client, the one of the agent above it, or the application
+  // that owns it: over /admin-api, SCIM and RFC 7592. `local: true`: the
+  // rule is ours. The realm is removed.
+  { file: 'sts_agent_own_client.js',     browser: false, local: true },
   // AN AGENT'S CREDENTIAL OVER OPENID4VCI AND OPENID4VP (#3028, section
   // 20). Issued to the agent, its owner or an administrator; refused by the
   // Verifier, and by the published status list, once the agent is suspended
@@ -392,6 +398,13 @@ const JOBS = [
   // only the realm's policy, is changed and each door must answer alike. In a
   // realm of its own. `local: true`: the policies are ours.
   { file: 'sts_agent_policy.js',         browser: false, local: true },
+  // THE RISK OF AN AGENT (#3028, section 15): a score decides the next
+  // request and may end a session, as the realm's policy says, and a low one
+  // permits nothing. What an agent nobody assessed counts as, the compromise
+  // mark, this service's own scoring of refused credentials, and more
+  // assessments than are kept. In a realm of its own. `local: true`: the
+  // operations are ours.
+  { file: 'sts_agent_risk.js',           browser: false, local: true },
   // WHO ADMINISTERS AN AGENT, BY THE REALM'S ACCESS-CONTROL POLICY (#3028):
   // an owner, an operator, a stranger and an administrator ask the same
   // thing before and after the policy is edited, and with none deciding.
