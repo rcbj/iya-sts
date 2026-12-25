@@ -78,12 +78,14 @@ Each record is one person directly under the realm's `ou=users`:
 
 A refused record is counted and skipped, and the rest of the file is imported.
 
-**One entry per person.** A record's names are its RDN value, every `uid`
-it carries, and every `stspseudonym`. A name already held by another entry
-under `ou=users` is not imported (`STS-LDAP-0160`), and neither is a name
-held by a record earlier in the same file that was imported. A record that
-was refused holds nothing: it keeps nobody after it out. This is the rule an
-LDAP add enforces, and `--batch` does not change who is imported. A record
+**One entry per person.** A record's names are its RDN value, every `uid` it
+carries, and every `stspseudonym`. A name already held by another entry under
+`ou=users` is not imported (`STS-LDAP-0160`), and neither is a name held by a
+record earlier in the same file that was imported. A record that was refused
+holds nothing: it keeps nobody after it out. This is the rule an LDAP add
+enforces, and `--batch` does not change who is imported. The report's reason
+for a refused record names one entry that was there first; where several hold
+one of its names, which of them is named can depend on `--batch`. A record
 whose DN is already in the directory is counted as **present** and skipped.
 That is what makes running the same file twice safe: the second run adds
 nothing.
@@ -131,8 +133,10 @@ what each import made.
 ## Size, and resuming
 
 `ldap.maxEntries` applies, read in the realm as an add reads it. The import
-stops at the ceiling (`STS-LDAP-0157`) and keeps what it committed. Raise the
-setting before a large import.
+stops at the ceiling (`STS-LDAP-0157`) and keeps what it committed. The people
+imported up to there are the same for every `--batch`; the counts in the
+report can differ, because a larger batch has read further into the file.
+Raise the setting before a large import.
 
 Every committed batch logs `committed through record R`. A run that stopped
 for any reason can be resumed with `--skip=R`. Running again without `--skip`

@@ -2,6 +2,7 @@
 title: "A bulk import's refused record keeps nobody else out"
 kind: fixed
 issue: 3434
+backport: "1.2.x"
 ---
 A record of a bulk import that was refused still held its usernames against
 later records of the same batch. A person nobody conflicted with was then left
