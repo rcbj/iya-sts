@@ -22,6 +22,8 @@
 
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
+import AgentPeople = require('../admin-ui/web_agent_people');
+import XacmlFields = require('../admin-ui/web_xacml_fields');
 // THE REVERSE PROXY TAB'S VISUAL SUB-TAB (rcbj, 2026-11-15): the PEP, its
 // listeners and its routes as a tree by path, drawn in the browser.
 import PepPicture = require('./web_pep_picture');
@@ -104,6 +106,35 @@ class XacmlPage {
     return '<input type="text" name="' + esc(name) + '" value="' +
       esc(value === null || value === undefined ? '' : value) + '"' +
       (size ? ' size="' + size + '"' : '') + '>';
+  }
+
+  // A FIELD THAT NAMES SOMETHING OF THIS REALM (#3028): a person, a group,
+  // an application, a role, an agent, a delegation, a host or a device, with
+  // the console's own search under its box (`web_xacml_fields.ts`). What the
+  // operation is sent is what it always was, and what this realm does not
+  // have can be typed.
+  /**
+   * Draws a searched field.
+   *
+   * @param t - the page's translator
+   * @param token - the search's attribute, one of `web_xacml_fields.ts`
+   * @param label - its label as HTML
+   * @param value - what it holds
+   * @param post - where its form posts
+   * @param state - the page's state, with the results
+   * @param attrs - optional; more attributes of the box
+   * @returns the field as HTML
+   */
+  static searched(t: Json, token: string, label: string, value: unknown,
+                  post: string, state: Json, attrs?: string): string {
+    return AgentPeople.cell(t, token, label, value, post,
+                            (state || {}).finds, '', attrs || '');
+  }
+
+  // A label with its tooltip, for a field drawn so.
+  static tipped(t: Json, labelKey: string, tipKey: string): string {
+    return '<span class="tipword"' + XacmlPage.tipOf(t, tipKey) + '>' +
+      t.html(labelKey) + '</span>';
   }
 
   // ---------------------------------------------------------------------------
@@ -407,7 +438,7 @@ class XacmlPage {
    * @param json - the tab's view
    * @returns the body as HTML
    */
-  static authzenBody(ctx, json) {
+  static authzenBody(ctx, json, state?: Json) {
     const t = ctx.t;
     const self = this;
     const writable = ctx.write;
@@ -511,16 +542,23 @@ class XacmlPage {
         '</td></tr>';
     }).join('') || '<tr><td colspan="4">' +
       t.html('consoleXacml.authzen.noCallers') + '</td></tr>';
+    const callbacksDraft = AgentPeople.draftOf(state, 'set-callbacks',
+                                               'xCaller.callbacks') || {};
+    const scopeDraft = AgentPeople.draftOf(state, 'set-scope',
+                                           'xCaller.scope') || {};
     // THE CALLBACK URLS A CALLER MAY NAME (#1180): replaced whole.
     const callbackForm = writable
       ? kit.frame(
         '<h3>' + t.html('consoleXacml.authzen.callbacksHeading') + '</h3>' +
         '<form method="post" action="' + PAGE + '">' +
+        self.defaultSubmit(t.text('consoleXacml.authzen.setCallbacks')) +
         self.hidden('action', 'set-callbacks') +
-        '<table><tr><td>' + t.html('consoleXacml.authzen.caller') +
-        '</td><td>' + self.textField('caller', '', 40) +
-        '</td></tr><tr><td>' + t.html('consoleXacml.authzen.callbacks') +
+        self.searched(t, 'xCaller.callbacks',
+                      t.html('consoleXacml.authzen.caller'),
+                      callbacksDraft.caller, PAGE, state) +
+        '<table><tr><td>' + t.html('consoleXacml.authzen.callbacks') +
         '</td><td><textarea name="callbacks" rows="4" cols="60">' +
+        esc(callbacksDraft.callbacks || '') +
         '</textarea></td></tr></table><p class="sub">' +
         t.html('consoleXacml.authzen.callbacksNote') + '</p>' +
         '<button type="submit">' +
@@ -604,12 +642,15 @@ class XacmlPage {
       ? kit.frame(
         '<h3>' + t.html('consoleXacml.authzen.scopeHeading') + '</h3>' +
         '<form method="post" action="' + PAGE + '">' +
+        self.defaultSubmit(t.text('consoleXacml.authzen.setScope')) +
         self.hidden('action', 'set-scope') +
-        '<table><tr><td>' + t.html('consoleXacml.authzen.caller') +
-        '</td><td>' + self.textField('caller', '', 40) +
-        '</td></tr><tr><td>' + t.html('consoleXacml.authzen.applications') +
-        '</td><td>' + self.textField('applications', '', 50) +
-        '</td></tr></table><button type="submit">' +
+        self.searched(t, 'xCaller.scope',
+                      t.html('consoleXacml.authzen.caller'),
+                      scopeDraft.caller, PAGE, state) +
+        self.searched(t, 'xScope',
+                      t.html('consoleXacml.authzen.applications'),
+                      AgentPeople.held(scopeDraft, 'xScope'), PAGE, state) +
+        '<button type="submit">' +
         t.html('consoleXacml.authzen.setScope') + '</button></form>')
       : '';
     return tiles + missing + what +
@@ -644,7 +685,7 @@ class XacmlPage {
    * @param json - `policiesJson()`'s answer
    * @returns the body as HTML
    */
-  static policiesBody(ctx, json) {
+  static policiesBody(ctx, json, state?: Json) {
     const t = ctx.t;
     const self = this;
     const writable = ctx.write;
@@ -709,20 +750,33 @@ class XacmlPage {
     // Adding a template is a row there and nothing here — which is the
     // promise that file makes, and this loop is what keeps it.
     const templateForms = writable ? json.templates.map(function (one) {
+      const PAGE = '/admin/xacml/policies';
+      // The form as it was when a search in it was pressed, or refused.
+      const draft = AgentPeople.draftOf(state, 'create-from-template',
+                                        'xOne.' + one.id) || null;
       const fields = one.parameters.map(function (parameter) {
-        return '<tr><td>' + esc(parameter.label) + '</td><td>' +
-          self.textField('p_' + parameter.name, parameter.dflt, 40) +
+        const name = 'p_' + parameter.name;
+        const token = XacmlFields.ofParameter(one.id, parameter.name);
+        const value = draft && draft[name] !== undefined ? draft[name]
+          : parameter.dflt;
+        return '<tr><td>' + (token ? '' : esc(parameter.label)) +
+          '</td><td>' + (token
+            ? self.searched(t, token, esc(parameter.label), value, PAGE, state)
+            : self.textField(name, value, 40)) +
           '</td><td class="sub">' + esc(parameter.help || '') + '</td></tr>';
       }).join('');
-      return '<details><summary>' + esc(one.label) + '</summary>' +
+      return '<details' + (draft ? ' open' : '') + '><summary>' +
+        esc(one.label) + '</summary>' +
         '<p>' + esc(one.blurb) + '</p><p class="sub">' + esc(one.what) +
         '</p>' +
-        '<form method="post" action="/admin/xacml/policies">' +
+        '<form method="post" action="' + PAGE + '">' +
+        self.defaultSubmit(t.text('consoleXacml.template.create')) +
         self.hidden('action', 'create-from-template') +
         self.hidden('template', one.id) +
         '<table><tr><td>' + t.html('consoleXacml.template.name') +
         '</td><td>' +
-        self.textField('name', one.id, 30) +
+        self.textField('name', draft && draft.name !== undefined ? draft.name
+          : one.id, 30) +
         '</td><td class="sub">' + t.html('consoleXacml.template.nameHelp') +
         '</td></tr>' +
         fields +
@@ -1042,8 +1096,12 @@ class XacmlPage {
   // PEP's page the entry is the row's identity (`username`); under the
   // Remote PEPs table, where a PEP that has never registered is provisioned,
   // the name is typed. The answer is drawn once (`WebAnswers.pepCredential`).
-  static credentialForm(t: Json, username: string, idSuffix: string): string {
+  static credentialForm(t: Json, username: string, idSuffix: string,
+                        state?: Json): string {
     const self = this;
+    const PAGE = '/admin/xacml/peps';
+    const draft = AgentPeople.draftOf(state, 'issue-pep-credential',
+                                      'xPepName') || {};
     const file = 'pep-credential-file-' + idSuffix;
     const box = 'pep-credential-csr-' + idSuffix;
     const label = 'consoleXacml.credential.submit';
@@ -1054,13 +1112,15 @@ class XacmlPage {
       '<p class="sub">' + t.html('consoleXacml.credential.lead') + '</p>' +
       (username
         ? self.hidden('name', username)
-        : self.formRow(self.labelled(t, 'consoleXacml.credential.name',
-            'consoleXacml.tip.credential.name', '<input type="text" ' +
-            'name="name" size="32" required placeholder="remote-pep-1">'))) +
+        : self.searched(t, 'xPepName', self.tipped(t,
+            'consoleXacml.credential.name',
+            'consoleXacml.tip.credential.name'), draft.name, PAGE, state,
+            ' required placeholder="remote-pep-1"')) +
       self.formRow(self.labelled(t, 'consoleXacml.credential.csr',
         'consoleXacml.tip.credential.csr', '<textarea name="csr" id="' +
         box + '" rows="8" cols="64" required ' +
-        'placeholder="-----BEGIN CERTIFICATE REQUEST-----"></textarea>')) +
+        'placeholder="-----BEGIN CERTIFICATE REQUEST-----">' +
+        esc(draft.csr || '') + '</textarea>')) +
       self.formRow('<button type="button" class="secondary" ' +
         'data-load-file="' + file + '"' +
         self.tipOf(t, 'consoleXacml.tip.credential.load') + '>' +
@@ -1069,12 +1129,14 @@ class XacmlPage {
         'accept=".csr,.pem,.req,text/plain" data-load-into="' + box + '">') +
       // AND THE BINDING, IN THE SAME CALL (#2025): an embedded PEP's
       // application, written once the key is certified.
-      self.formRow(self.labelled(t, 'consoleXacml.credential.application',
-        'consoleXacml.tip.credential.application', '<input type="text" ' +
-        'name="application" size="32">')) +
+      self.searched(t, 'xBound.credential', self.tipped(t,
+        'consoleXacml.credential.application',
+        'consoleXacml.tip.credential.application'), draft.application, PAGE,
+        state) +
       self.formRow('<label' +
         self.tipOf(t, 'consoleXacml.tip.credential.revokePrevious') + '>' +
-        '<input type="checkbox" name="revokePrevious" value="true"> ' +
+        '<input type="checkbox" name="revokePrevious" value="true"' +
+        (draft.revokePrevious ? ' checked' : '') + '> ' +
         t.html('consoleXacml.credential.revokePrevious') + '</label>') +
       self.formRow('<button type="submit"' +
         self.tipOf(t, 'consoleXacml.tip.credential.submit') + '>' +
@@ -1365,7 +1427,8 @@ class XacmlPage {
       '</table>') +
       (ctx.write
         ? self.fieldGroup(t, 'consoleXacml.credential.legendNew',
-                          self.credentialForm(t, '', 'new'))
+                          self.credentialForm(t, '', 'new',
+                                              json.state))
         : '')) +
       kit.note(
         '<p>' + t.html('consoleXacml.peps.cert1') +
@@ -4215,19 +4278,24 @@ class XacmlPage {
    * @param t - the translator
    * @param username - the PEP's entry
    * @param application - the application it is bound to now, or ''
+   * @param state - optional; the page's state
    * @returns the forms as HTML
    */
-  static bindingForm(t: Json, username: string, application: string): string {
+  static bindingForm(t: Json, username: string, application: string,
+                     state?: Json): string {
     const self = this;
+    const draft = AgentPeople.draftOf(state, 'set-pep-application',
+                                      'xBound.binding');
     const bind = '<form method="post" action="/admin/xacml/peps">' +
       self.hidden('action', 'set-pep-application') +
       self.hidden('name', username) +
       self.defaultSubmit(t.text('consoleXacml.binding.submit')) +
       '<p class="sub">' + t.html('consoleXacml.binding.lead') + '</p>' +
-      self.formRow(self.labelled(t, 'consoleXacml.binding.application',
-        'consoleXacml.tip.binding.application', '<input type="text" ' +
-        'name="application" size="32" required value="' +
-        esc(application) + '">')) +
+      self.searched(t, 'xBound.binding', self.tipped(t,
+        'consoleXacml.binding.application',
+        'consoleXacml.tip.binding.application'),
+        draft ? draft.application : application, '/admin/xacml/peps', state,
+        ' required') +
       self.formRow('<button type="submit"' +
         self.tipOf(t, 'consoleXacml.tip.binding.submit') + '>' +
         t.html('consoleXacml.binding.submit') + '</button>') + '</form>';
@@ -4454,6 +4522,8 @@ class XacmlPage {
     if (!ctx.write) {
       return kit.frame(table);
     }
+    const joining = AgentPeople.draftOf(json.state, 'add-pep-cluster-member',
+                                        'xMember') || {};
     const free = (json.peps || []).filter(function (p: Json) {
       return !p.cluster;
     });
@@ -4489,15 +4559,16 @@ class XacmlPage {
       kit.frame(
       '<h4>' + t.html('consoleXacml.cluster.addUnregistered') + '</h4>' +
       '<form method="post" action="/admin/xacml/peps">' +
+      self.defaultSubmit(t.text('consoleXacml.cluster.add')) +
       self.hidden('action', 'add-pep-cluster-member') +
       self.hidden('cluster', c.name) +
-      self.formRow(self.labelled(t, 'consoleXacml.cluster.th.member',
-        'consoleXacml.tip.cluster.member',
-        '<input type="text" name="pep" required ' +
-        'pattern="[A-Za-z0-9._-]{1,128}" size="32">')) +
+      self.searched(t, 'xMember', self.tipped(t,
+        'consoleXacml.cluster.th.member', 'consoleXacml.tip.cluster.member'),
+        joining.pep, '/admin/xacml/peps', json.state,
+        ' required pattern="[A-Za-z0-9._\\-]{1,128}"') +
       self.formRow(self.labelled(t, 'consoleXacml.cluster.publicBaseUrl',
         'consoleXacml.tip.cluster.publicBaseUrl',
-        self.textField('publicBaseUrl', '', 48))) +
+        self.textField('publicBaseUrl', joining.publicBaseUrl, 48))) +
       '<button type="submit">' + t.html('consoleXacml.cluster.add') +
       '</button></form>'));
   }
@@ -4822,11 +4893,12 @@ class XacmlPage {
       (ctx.write
         ? kit.frame(self.fieldGroup(t, 'consoleXacml.credential.legend',
             self.credentialForm(t, String((row.identityAccount &&
-              row.identityAccount.username) || row.name || ''), 'pep'))) +
+              row.identityAccount.username) || row.name || ''), 'pep',
+              json.state))) +
           kit.frame(self.fieldGroup(t, 'consoleXacml.binding.legend',
             self.bindingForm(t, String((row.identityAccount &&
               row.identityAccount.username) || row.name || ''),
-              String(row.application || ''))))
+              String(row.application || ''), json.state)))
         : '');
     const decisions = kit.frame(self.wide(t,
       'consoleXacml.pepPage.tab.decisions',
@@ -5255,20 +5327,26 @@ class XacmlPage {
    * @param json - `decideJson()`'s answer
    * @returns the body as HTML
    */
-  static decideBody(ctx, json) {
+  static decideBody(ctx, json, state?: Json) {
     const t = ctx.t;
     const self = this;
-    const form = '<form method="get" action="/admin/xacml/decide">' +
-      '<table><tr><td>' + t.html('consoleXacml.decide.subject') + '</td><td>' +
-      self.textField('subject', json.subject || 'alice', 24) +
+    const PAGE = '/admin/xacml/decide';
+    const asked = AgentPeople.draftOf(state, '', 'xSubject') ||
+      { subject: json.subject || 'alice', action: json.action || 'GET',
+        resource: json.resource || '' };
+    const form = '<form method="get" action="' + PAGE + '">' +
+      self.defaultSubmit(t.text('consoleXacml.decide.ask')) +
+      '<table><tr><td></td><td>' +
+      self.searched(t, 'xSubject', t.html('consoleXacml.decide.subject'),
+                    asked.subject, PAGE, state) +
       '</td><td class="sub">' + t.html('consoleXacml.decide.subjectHelp') +
       '</td></tr>' +
       '<tr><td>' + t.html('consoleXacml.decide.action') + '</td><td>' +
-      self.textField('action', json.action || 'GET', 24) +
+      self.textField('action', asked.action, 24) +
       '</td><td class="sub">' + t.html('consoleXacml.decide.actionHelp') +
-      '</td></tr><tr><td>' + t.html('consoleXacml.decide.resource') +
-      '</td><td>' +
-      self.textField('resource', json.resource || '', 40) +
+      '</td></tr><tr><td></td><td>' +
+      self.searched(t, 'xResource', t.html('consoleXacml.decide.resource'),
+                    asked.resource, PAGE, state) +
       '</td><td class="sub">' + t.html('consoleXacml.decide.resourceHelp') +
       '</td></tr></table>' +
       '<button type="submit">' + t.html('consoleXacml.decide.ask') +
@@ -5330,7 +5408,7 @@ class XacmlPage {
    * @param json - the answer
    * @returns the body as HTML
    */
-  static editorBody(ctx: Json, json: Json): string {
+  static editorBody(ctx: Json, json: Json, state?: Json): string {
     const t = ctx.t;
     if (!json.policy) {
       // **AN EMPTY REPOSITORY IS NOT AN UNGATED SERVICE**, and this branch
@@ -5490,7 +5568,7 @@ class XacmlPage {
         Math.min(Math.max(0, Number(row.depth) || 0), 9) + '">' +
         '<code>' + esc(row.label) + '</code>' +
         (row.detail ? '<div class="sub">' + esc(row.detail) + '</div>' : '') +
-        (ctx.write ? XacmlPage.editFormFor(json, row, t) : '') +
+        (ctx.write ? XacmlPage.editFormFor(json, row, t, state) : '') +
         (helps ? '<div class="sub">' + helps + '</div>' : '') +
         '</td><td class="sub">' + esc(row.kind) + '</td>' +
         '<td>' + menu + ' ' + remove + '</td></tr>';
@@ -5547,7 +5625,7 @@ class XacmlPage {
   // function cannot disturb its attribute — and a person pressing Update under
   // "Reference" can see that the function is not part of what they are
   // changing.
-  static editFormFor(json: Json, row: Json, t: Json): string {
+  static editFormFor(json: Json, row: Json, t: Json, state?: Json): string {
     if (!row.edit) {
       return '';
     }
@@ -5627,16 +5705,23 @@ class XacmlPage {
       // The definition IS an expression, so the expression's own form follows —
       // one row, two forms, rather than a variable you can rename and whose
       // value you cannot reach.
-      return rename + XacmlPage.expressionForm(json, row, node, t);
+      return rename + XacmlPage.expressionForm(json, row, node, t, state);
     }
 
     if (row.kind === 'match') {
       const menu = json.menus.matchFunctions;
       const reference = node.reference || {};
       const selector = reference.kind === 'selector';
+      const token = selector ? '' : XacmlFields.ofAttribute('xMatch',
+        reference.attributeId, row.path);
+      const draft = AgentPeople.draftOf(state, 'edit-match',
+                                        'xMatch-subject.' + row.path) ||
+        { matchId: node.matchId, value: node.value.lexical };
       const test = head + XacmlPage.hidden('action', 'edit-match') +
-        XacmlPage.select('matchId', menu, node.matchId) + ' ' +
-        XacmlPage.textField('value', node.value.lexical, 18) +
+        XacmlPage.first(t, token) +
+        XacmlPage.select('matchId', menu, draft.matchId) + ' ' +
+        XacmlPage.literal(t, token, 'value', reference.attributeId,
+                          draft.value, 18, state) +
         ' <button type="submit">' + t.html('consoleXacml.editor.update') +
         '</button></form>' +
         '<div class="sub">' +
@@ -5700,27 +5785,53 @@ class XacmlPage {
     }
 
     if (row.kind === 'expression') {
-      return XacmlPage.expressionForm(json, row, node, t);
+      return XacmlPage.expressionForm(json, row, node, t, state);
     }
     return '';
   }
+
+  // A LITERAL IS SEARCHED FOR AS WHAT IT IS COMPARED WITH HOLDS (#3028): a
+  // role for `urn:sts:xacml:role`, a group for a membership. Any other is a
+  // text box, as it always was.
+  static literal(t: Json, token: string, name: string, attributeId: unknown,
+                 value: unknown, size: number, state: Json): string {
+    return token
+      ? XacmlPage.searched(t, token, '<code>' + esc(attributeId) + '</code>',
+                           value, '/admin/xacml/editor', state)
+      : XacmlPage.textField(name, value, size);
+  }
+
+  // The default button of a form that has a search.
+  static first(t: Json, token: string): string {
+    return token
+      ? XacmlPage.defaultSubmit(t.text('consoleXacml.editor.update')) : '';
+  }
+
   // The five expression kinds that have fields of their own. Separate from
   // `editFormFor()` because a VariableDefinition is an expression too and needs
   // exactly these forms under its rename box — written twice they would drift,
   // and the sixth kind (`variableRef`) is deliberately absent from both: its
   // whole content is which variable it names, and that is chosen by REPLACING
   // it from the Add menu, where the list of legal names is computed.
-  static expressionForm(json: Json, row: Json, node: Json, t: Json): string {
+  static expressionForm(json: Json, row: Json, node: Json, t: Json,
+                        state?: Json): string {
     const head = '<form method="post" action="/admin/xacml/editor" ' +
       'class="inline">' + XacmlPage.hidden('policy', json.policy.name) +
       XacmlPage.hidden('path', row.path);
 
     if (node.kind === 'value') {
       const xpath = node.type === json.menus.xpathType;
+      const draft = AgentPeople.draftOf(state, 'edit-value',
+                                        'xValue-subject.' + row.path) ||
+        { lexical: node.lexical, type: node.type };
+      const near = xpath ? { token: '', attributeId: '' }
+        : XacmlFields.ofExpression(json.tree, row.path);
       return head + XacmlPage.hidden('action', 'edit-value') +
-        XacmlPage.textField('lexical', node.lexical, 24) + ' ' +
+        XacmlPage.first(t, near.token) +
+        XacmlPage.literal(t, near.token, 'lexical', near.attributeId,
+                          draft.lexical, 24, state) + ' ' +
         t.html('consoleXacml.form.as') + ' ' +
-        XacmlPage.select('type', json.menus.types, node.type) +
+        XacmlPage.select('type', json.menus.types, draft.type) +
         (xpath
            ? ' ' + t.html('consoleXacml.form.over') + ' ' +
              XacmlPage.select('xpathCategory', json.menus.categories,

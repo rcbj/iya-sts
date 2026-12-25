@@ -73,6 +73,7 @@ import ConfigPage = require('./web_config');
 import SettingChanges = require('./web_setting_changes');
 import SettingEntries = require('./web_setting_entries');
 import WebAnswers = require('./web_answers');
+import XacmlFields = require('./web_xacml_fields');
 import AgentPeople = require('./web_agent_people');
 import AgentFinds = require('./web_agent_finds');
 import AgentsPage = require('./web_agents');
@@ -87,6 +88,7 @@ import WebCertSignIn = require('./web_cert_sign_in');
 import PkiPage = require('./web_pki');
 import WebClipboard = require('../common/web_clipboard');
 import WebPageState = require('../common/web_page_state');
+import ReasonField = require('../common/web_reason_field');
 import WebTransactions = require('../common/web_transactions');
 import HttpStatus = require('../common/http_status');
 
@@ -932,6 +934,7 @@ class ConsoleRuntime extends SpaClient {
   async restorePageState(): Promise<void> {
     const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
+    ReasonField.names(this.env.document);
     const key = WebPageState.keyOf(done);
     if (key && this.t.has(key)) {
       this.noteOnPage('<div class="' +
@@ -1679,6 +1682,7 @@ class ConsoleRuntime extends SpaClient {
     this.wireChoicePanels();
     this.wireConditionalRequirements();
     this.wirePolicyNames();
+    ReasonField.wire(doc);
     void this.nameFields(doc);
     SettingEntries.wire(doc, this.t, (): void => {
       this.dirty = true;
@@ -2794,6 +2798,10 @@ class ConsoleRuntime extends SpaClient {
     // A FIELD'S SEARCH (#459) is a round trip that needs data: the list
     // operation's page of five, drawn under the box. It writes nothing.
     if (page && this.view && WebAnswers.isFieldSearch(page, fields)) {
+      if (WebAnswers.isXacmlSearch(page, fields)) {
+        await this.agentPeopleSearch(fields);
+        return;
+      }
       if (page === WebAnswers.SERVICE_ACCOUNT_PAGE) {
         await this.ownerSearch(fields);
         return;
@@ -3505,17 +3513,21 @@ class ConsoleRuntime extends SpaClient {
     let found = null;
     if (!asked.add || AgentPeople.many(token)) {
       const kind = AgentPeople.kindOf(token, fields);
-      const people = kind === 'principals';
+      const people = kind === 'principals' && asked.which !== 'agents';
       // A credential of a kind with no list, a certificate, finds nothing.
       const answer = people || AgentFinds.of(kind)
-        ? await this.apiJson('GET', people
+        || kind === 'principals' ? await this.apiJson('GET', people
           ? WebAnswers.fieldSearchPath(kind, asked, AgentPeople.many(token)
             ? AgentPeople.held(fields, token) : [])
-          : AgentFinds.path(kind, asked)) : null;
+          : AgentFinds.path(kind === 'principals' ? 'agents' : kind, asked))
+        : null;
       const json = answer && answer.status === HttpStatus.OK ? answer.json
         : null;
       found = people ? WebAnswers.fieldSearchFound(kind, asked, json)
-        : AgentFinds.found(kind, asked, json);
+        : kind === 'principals' ? Object.assign(
+          AgentFinds.found('agents', asked, json), { which: 'agents' })
+          : AgentFinds.found(kind, asked, json);
+      found.rows = XacmlFields.rows(token, asked.which, json) || found.rows;
     }
     if (found && AgentFinds.named(found.kind)) {
       found.rows.forEach((row: Json) => this.names.set(
@@ -3639,22 +3651,30 @@ class ConsoleRuntime extends SpaClient {
       const line = this.nameLine(one);
       const value = String(one.value || '').trim();
       const kinds = one.form && one.form.elements && one.form.elements.kind;
-      const kind = line ? AgentPeople.kindOf(one.getAttribute('data-named'),
+      const token = line ? one.getAttribute('data-named') : '';
+      const kind = line ? AgentPeople.kindOf(token,
         { kind: kinds ? kinds.value : '' }) : '';
-      if (!line || !value || !AgentFinds.named(kind)) {
+      const lookups = line && value ? XacmlFields.namesOf(token, value) : null;
+      if (!line || !value || !(lookups || AgentFinds.named(kind))) {
         if (line) {
           line.textContent = '';
         }
         continue;
       }
-      const key = this.nameKey(kind, value);
+      const key = this.nameKey(lookups ? AgentPeople.nameOf(token) + ' ' +
+        lookups.map((ask) => ask.path).join(' ') : kind, value);
       let name = this.names.get(key);
       if (name === undefined && asked < NAMES_MAX) {
         asked += 1;
-        const answer = await this.apiJson('GET',
-          AgentFinds.namingPath(kind, value));
-        name = AgentFinds.nameIn(kind, value, answer &&
-          answer.status === HttpStatus.OK ? answer.json : null);
+        const read = (answer: Json): Json => answer &&
+          answer.status === HttpStatus.OK ? answer.json : null;
+        if (lookups) {
+          name = await XacmlFields.firstName(lookups,
+            async (path) => read(await this.apiJson('GET', path)));
+        } else {
+          name = AgentFinds.nameIn(kind, value, read(await this.apiJson('GET',
+            AgentFinds.namingPath(kind, value))));
+        }
         if (name !== undefined) {
           this.names.set(key, name);
         }
@@ -3997,7 +4017,8 @@ class ConsoleRuntime extends SpaClient {
    * @returns true for a search, which `submit()` runs and never sends
    */
   searchPressed(form: Json, page: string, submitter: Json): boolean {
-    if (!this.view || !WebAnswers.isAgentPage(page)) {
+    if (!this.view || !(WebAnswers.isAgentPage(page) ||
+                        XacmlFields.isPage(page))) {
       return false;
     }
     if (submitter && /^fg(search|add)$/.test(String(submitter.name || ''))) {

@@ -48,6 +48,7 @@
 
 import kit = require('./web_kit');
 import WebMask = require('../common/web_mask');
+import XacmlFields = require('./web_xacml_fields');
 
 type Json = any;
 
@@ -451,11 +452,26 @@ class WebAnswers {
    * @returns true for Find, Previous, Next and Add on an application's grid
    */
   static isFieldSearch(page: string, fields: Json): boolean {
-    return (page === '/admin/applications/edit' ||
+    return (WebAnswers.isXacmlSearch(page, fields) ||
+            page === '/admin/applications/edit' ||
             page === SERVICE_ACCOUNT_PAGE || page === GROUP_OWNERS_PAGE ||
             page === ROLE_OWNERS_PAGE || page === APPLICATION_OWNERS_PAGE ||
             page === PEP_ROUTES_PAGE || AGENT_PAGES.indexOf(page) >= 0) &&
       (WebAnswers.has(fields, 'fgsearch') || WebAnswers.has(fields, 'fgadd'));
+  }
+
+  /**
+   * Whether a press is a search of a field of Protocols → XACML that names
+   * something of this realm (`web_xacml_fields.ts`).
+   *
+   * @param page - the console path the form posts to
+   * @param fields - the form's fields, the submitter's among them
+   * @returns true for one of them
+   */
+  static isXacmlSearch(page: string, fields: Json): boolean {
+    return XacmlFields.isPage(page) &&
+      (WebAnswers.has(fields, 'fgsearch') || WebAnswers.has(fields, 'fgadd')) &&
+      XacmlFields.accepts(WebAnswers.fieldSearchOf(fields).attribute);
   }
 
   // `fgsearch` is `<attribute>` (Find: page one) or `<attribute>|<page>`
@@ -481,7 +497,7 @@ class WebAnswers {
       // WHICH KIND a `parties` search asks for (#461): the toggle's value,
       // people unless it says applications. Ignored by the other kinds.
       // A service account's `owners` search (#600) asks people or GROUPS.
-      which: ['applications', 'groups'].indexOf(
+      which: ['applications', 'groups', 'agents'].indexOf(
         WebAnswers.one(fields, 'fgkind.' + attribute)) >= 0
         ? WebAnswers.one(fields, 'fgkind.' + attribute) : 'people',
       query: WebAnswers.one(fields, 'fgfind.' + attribute).trim(),
@@ -908,6 +924,18 @@ class WebAnswers {
     const ok = !!(answer && answer.ok);
     const errors = (answer && answer.errors) ||
       (answer && answer.why ? [String(answer.why)] : []);
+    // A REFUSED FORM OF PROTOCOLS → XACML with a searched field keeps what
+    // was entered (#3028), under the refusal.
+    const refused = !ok && XacmlFields.isPage(page)
+      ? XacmlFields.refusedKey(action, fields) : '';
+    if (refused) {
+      const state = (json && json.state) || {};
+      return { json: Object.assign({}, json, { state: Object.assign({}, state,
+        { finds: {}, drafts: Object.assign({}, state.drafts,
+                                           { [refused]: fields }) }) }),
+               banner: kit.refusalBanner(errors.length ? errors
+                                                       : ['Refused.']) };
+    }
     if (page === '/admin/users/new' && !ok) {
       // THE REFUSAL FLOATS (#1066), in the sticky banner the application
       // screens use (`kit.flash()`), so it stays in view over a form a

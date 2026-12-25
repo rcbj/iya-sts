@@ -34,6 +34,7 @@
 import DocLinks = require('../common/web_doc_links');
 import AgentPeople = require('./web_agent_people');
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
@@ -100,7 +101,8 @@ class AgentHoldsPage {
         return AgentHoldsPage.word(t, 'event', { action: String(one.action),
           actor: String(one.actor || '—'),
           at: new Date(Number(one.at)).toISOString() }) + (one.reason
-          ? '<br><q>' + WebKit.esc(one.reason) + '</q>' : '');
+          ? '<br><q>' + WebKit.esc(ReasonField.said(one.reason, t)) + '</q>'
+          : '');
       }).join('<br>');
   }
 
@@ -124,8 +126,9 @@ class AgentHoldsPage {
       '<input type="hidden" name="action" value="restore">' +
       '<input type="hidden" name="holdId" value="' + WebKit.esc(one.id) +
       '"><label for="' + input + '">' + word(t, 'reason') + '</label> ' +
-      '<input type="text" id="' + input + '" name="reason" size="24" ' +
-      'maxlength="1024"> <button type="submit">' + word(t, 'restore') +
+      ReasonField.control('restore', t, { id: 'hold-reason-' + one.id,
+                                          max: 1024 }) +
+      ' <button type="submit">' + word(t, 'restore') +
       '</button></form>';
   }
 
@@ -225,8 +228,8 @@ class AgentHoldsPage {
       '<div class="fg">' + AgentPeople.cell(t, 'userId', word(t, 'placeOn'),
         draft.userId, PAGE, state.finds, '', ' required') + '</div>' +
       '<div class="formrow"><label for="hold-reason">' + word(t, 'reason') +
-      '</label><input type="text" id="hold-reason" name="reason" size="48" ' +
-      'maxlength="1024" value="' + esc(draft.reason || '') + '"></div>' +
+      '</label>' + ReasonField.control('place', t, { id: 'hold-reason',
+        max: 1024, held: String(draft.reason || '') }) + '</div>' +
       '<button type="submit" class="danger">' +
       word(t, 'place') + '</button></form>' +
       WebKit.note(word(t, 'placeNote')));

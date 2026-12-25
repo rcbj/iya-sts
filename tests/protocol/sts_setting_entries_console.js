@@ -621,6 +621,13 @@ async function inArabic(driver) {
     throw new Error(e.message + ": " + (await driver.getAllWindowHandles())
       .length + " window(s), and the page says " + await driver.executeScript(
       "return location.href + ' ' + document.documentElement.lang + ' ' + " +
+      // What the choice was answered, and whether a sign-in is waited for.
+      "performance.getEntriesByType('resource').filter(function (one) {" +
+      " return one.name.indexOf('/console/language') > 0; }).map(" +
+      "function (one) { return one.responseStatus + ' after ' + " +
+      "Math.round(one.duration) + ' ms'; }).join(', ') + ' ' + " +
+      "((document.getElementById('reauth-bar') || {}).innerText || " +
+      "'no sign-in asked for') + ' ' + " +
       "Array.from(document.querySelectorAll('.err, .ok, .warn'))" +
       ".map(function (one) { return one.innerText; }).join(' | ');"),
     { cause: e });

@@ -2627,6 +2627,14 @@ Listeners", the HTTPS listener that exists as the default, and "an arbitrary
   runs on every page's links and GET forms; a POST form keeps its action,
   which `WebForms.resolve()` and `WebAnswers.PEP_ROUTES_PAGE` read
   (`tests/xacml_pep_console.js` XL, `tests/console_web_bundle.js` F0x).
+* **A FIELD THAT NAMES SOMETHING OF THE REALM IS DRAWN BY `searched()`**
+  (rcbj, 2026-12-25; #3028), with the console's search: the templates'
+  parameters, a Match's and an expression's literal, a PEP's entry and
+  application, the AuthZEN caller and scope, and Try a decision. The table is
+  `admin-ui/web_xacml_fields.ts`. **A new template parameter, or a new
+  attribute, that holds a person, group, application, role, agent, host,
+  delegation or device owes a row there**; a new text box owes a search or its
+  reason in `FREE` of `tests/xacml_console_fields.js`.
 * **`multipleAccounts`** (#1760, rcbj: "support multiple authenticated
   users within a tab"), a route member, false by default and normalised
   onto every route; true needs the `session` mechanism (`STS-XACML-0257`).

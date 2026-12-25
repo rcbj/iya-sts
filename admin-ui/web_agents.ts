@@ -18,6 +18,7 @@
 // nothing, and is bundled for a browser because `web_pages.ts` imports it.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 import GovernancePage = require('./web_agent_governance');
 import AgentPeople = require('./web_agent_people');
 import AgentHostsPage = require('./web_agent_hosts');
@@ -289,7 +290,7 @@ class AgentsPage {
       ? AgentsPage.stateText(t, change.from) + ' → ' +
         AgentsPage.stateText(t, change.to) + ' ' +
         esc(change.actor) + ' ' + esc(change.at) +
-        (change.reason ? ' ' + esc(change.reason) : '')
+        (change.reason ? ' ' + esc(ReasonField.said(change.reason, t)) : '')
       : '—';
     const table = '<div class="wide"><table class="grid"><tbody>' +
       AgentsPage.row(t.html('consoleAgents.id'),
@@ -515,14 +516,14 @@ class AgentsPage {
    */
   static acts(t: Json, agent: Json): string {
     const id = String(agent.id || '');
-    const reason = '<label>' + t.html('consoleAgents.reason') +
-      ' <input type="text" name="reason" size="24" maxlength="1024">' +
-      '</label> ';
+    const reason = (name: string): string => '<label>' +
+      t.html('consoleAgents.reason') + ' ' +
+      ReasonField.control(name, t, { max: 1024 }) + '</label> ';
     // An end is not made weaker: expired, then revoked, then terminated.
     const ended = ['revoked', 'terminated'].indexOf(agent.lifecycle);
     // One act on a line, with the reason that is its own.
     const act = (name: string, danger?: boolean): string =>
-      '<div class="formrow">' + AgentsPage.form(id, name, reason,
+      '<div class="formrow">' + AgentsPage.form(id, name, reason(name),
         t.html('consoleAgents.' + name), danger) + '</div>';
     const buttons = act('activate') + act('suspend') +
       // Lifting a restriction is an act of its own, never a resume.

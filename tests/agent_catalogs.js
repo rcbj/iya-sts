@@ -51,7 +51,7 @@ const ABOUT = /agent/i;
 const SAME = {
   fr: ['Active', 'Agent', 'Agents', 'Agent / DN', 'Attestation',
        'Attestations', 'Description', 'Note', 'Notifications', 'Score',
-       'Session', 'Transaction',
+       'Session', 'Transaction', 'agents',
        '{count, plural, one {# agent} other {# agents}}'],
   es: ['no', 'No', 'Roles'],
   fil: ['Agent', 'Agent / DN', 'Digest', 'Resource', 'Score', 'Session',

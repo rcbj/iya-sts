@@ -18,6 +18,7 @@
 // THE DRILL SAYS WHAT IT DOES BEFORE ITS BUTTON: it stops a live agent.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 import AgentPeople = require('./web_agent_people');
 
 type Json = any;
@@ -177,7 +178,10 @@ class AgentGovernancePage {
           '<input type="text" name="' + name + '" size="32" ' +
           'maxlength="1024" aria-label="' + word(name) + '" value="' +
           esc(value) + '">').join(' ') + '</fieldset>').join('');
-    const reason = input('reason', t.html('consoleAgents.reason'), '', text);
+    const reason = (act: string): string => '<div class="formrow"><label ' +
+      'for="agents-gov-reason">' + t.html('consoleAgents.reason') +
+      '</label>' + ReasonField.control(act, t, { id: 'agents-gov-reason',
+                                                 max: 1024 }) + '</div>';
     const answers = live.map((one) => '<div class="formrow"><label for="' +
       'agents-gov-' + esc(one.id) + '"><code>' + esc(one.id) + '</code> ' +
       esc(one.delegator) + ': ' + esc((one.operations || []).join(', ')) +
@@ -198,8 +202,10 @@ class AgentGovernancePage {
       quarantine: WebKit.frame('<h3>' + word('quarantine') + '</h3>' +
         WebKit.note(word('quarantineNote')) +
         (agent.lifecycle === 'quarantined'
-          ? form(id, 'releaseQuarantine', reason, word('release'))
-          : form(id, 'quarantine', reason, word('quarantine'), true))),
+          ? form(id, 'releaseQuarantine', reason('releaseQuarantine'),
+                 word('release'))
+          : form(id, 'quarantine', reason('quarantine'),
+                 word('quarantine'), true))),
       review: WebKit.frame('<h3>' + word('review') + '</h3>' +
         WebKit.note(word('reviewNote')) + form(id, 'review', answers +
           '<div class="formrow"><label for="agents-gov-answer">' +

@@ -51,6 +51,7 @@
 // nothing, and is bundled for a browser.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
@@ -104,11 +105,9 @@ class HardwareTokensPage {
     }
     if (r.blocked) {
       return open + '<input type="hidden" name="action" value="unblock">' +
-        '<input type="text" name="reason" size="24" maxlength="256" ' +
-        'required aria-label="' +
-        esc(t.text('consoleHardwareTokens.unblockReason')) +
-        '" placeholder="' +
-        esc(t.text('consoleHardwareTokens.unblockReason')) + '">' +
+        '<label>' + t.html('consoleHardwareTokens.unblockReason') + ' ' +
+        ReasonField.control('tokenBack', t, { max: 256, required: true }) +
+        '</label> ' +
         '<button type="submit">' + t.html('consoleHardwareTokens.unblock') +
         '</button></form>';
     }

@@ -796,7 +796,8 @@ function childMain() {
           // is not lost, and is answered on the page: nothing is posted.
           const search = formaction && name && WebAnswersMod.isFieldSearch(
             new URL(formaction.replace(/&amp;/g, '&'),
-                    'https://sts.example').pathname, { [name]: 'x' });
+                    'https://sts.example').pathname,
+            { [name]: (/\bvalue="([^"]*)"/i.exec(b[0]) || [])[1] || 'x' });
           if (formaction && !search) {
             const fa = new URL(formaction.replace(/&amp;/g, '&'),
                                'https://sts.example');
