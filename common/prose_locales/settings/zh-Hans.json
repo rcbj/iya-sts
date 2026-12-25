@@ -5672,16 +5672,16 @@
     "text": "客户端 jwks_uri 缓存（秒）"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "客户端注册的 jwks_uri 所答复的密钥集在重新获取之前使用多长时间。设为零则每个需要密钥的请求都会获取。缺少断言所指明 kid 的密钥集会更早地重新获取（oauth2.clientJwksRefetchS）。"
+    "en": "d4b9e84664c1fb2b",
+    "text": "客户端注册的 jwks_uri 所答复的密钥集在重新获取之前使用多长时间。零表示保留一秒。缺少断言所指明 kid 的密钥集会更早地重新获取（oauth2.clientJwksRefetchS）。本服务的每个进程各自保留一份副本。"
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "客户端 jwks_uri 重新获取间隔（秒）"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "未知 kid 可强制触发的对同一 jwks_uri 两次获取之间的最短时间，这样轮换了密钥的客户端能被迅速感知，而一连串虚构的 kid 也无法让本服务在每个请求时都去获取。"
+    "en": "e50612cd379bbda6",
+    "text": "未知 kid 可强制触发的对同一 jwks_uri 两次获取之间的最短时间，这样轮换了密钥的客户端能被迅速感知，而一连串虚构的 kid 也无法让本服务在每个请求时都去获取。本服务的每个进程各自计算这段时间。"
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",

@@ -89,6 +89,7 @@ const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -528,11 +529,18 @@ async function setUp(realm, mode) {
   for (const who of [PERSON, OTHER, ADMIN]) {
     const made = await ok(api + "/users/create", {
       username: who, invent: false, credential: "password",
-      password: PASSWORD,
+      password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: "LR " + who, givenName: "LR", sn: who,
                     mail: who + "@lr.test", telephoneNumber: PHONE } },
       "created " + who + " in " + realm);
     dns[who] = String(made.dn);
+    // Temporary, then the person's own (#2160, `own_password.js`): an LDAP
+    // bind refuses a password an administrator typed.
+    await ownPassword.ownPassword(realmBase(realm), who, PASSWORD,
+      function (one, value) {
+        return call("POST", api + "/users/set-password",
+                    { user: one, password: value });
+      });
   }
   const where = await call("GET", api + "/groups");
   assert.ok(where.status === HttpStatus.OK && where.json && where.json.usersDn,
@@ -929,9 +937,11 @@ async function writes(dns) {
       });
     const afterEscalation = await search(admin, dns[PERSON],
                                          { scope: "base" });
-    check("PRODUCT: and no memberOf value landed on the entry", function () {
+    check("PRODUCT: and no memberOf value landed on the entry, which names " +
+          "only the group it was put in", function () {
       assert.deepStrictEqual(valuesOf(entryFor(afterEscalation, dns[PERSON]),
-                                      "memberOf"), []);
+                                      "memberOf").map(lower),
+                             [lower(dns.inGroup)]);
     });
     const own = await modify(person, dns[PERSON],
       [["replace", "telephoneNumber", "+1 555 0101"],
@@ -1279,7 +1289,9 @@ async function applicationRegistration(prod, dev) {
   const realm = "lrs" + STAMP;
   await ok(base + "/admin-api/realms/create",
            { id: realm, domain: realm + ".example.net",
-             name: "D12 LDAP sighting" }, "created " + realm);
+             name: "D12 LDAP sighting",
+             overrides: { "global.mode": "development" } },
+           "created " + realm);
   MADE_REALMS.push(realm);
   const api = realmBase(realm) + "/admin-api";
   const adminMade = await ok(api + "/users/create", {

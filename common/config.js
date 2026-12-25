@@ -12081,9 +12081,10 @@ const SETTINGS = [
     min: 0, max: 86400, runtime: true,
     description: 'How long the key set a client\'s registered jwks_uri ' +
                  'answered with is used before it is fetched again. ZERO ' +
-                 'fetches it for every request that needs a key. A key ' +
-                 'set lacking the kid an assertion names is fetched again ' +
-                 'sooner (oauth2.clientJwksRefetchS).' },
+                 'keeps it for one second. A key set lacking the kid an ' +
+                 'assertion names is fetched again sooner ' +
+                 '(oauth2.clientJwksRefetchS). Each process of this ' +
+                 'service keeps a copy of its own.' },
   { key: 'oauth2.clientJwksRefetchS', group: 'OAuth 2.0 / OIDC',
     label: 'Client jwks_uri refetch interval (s)',
     env: 'STS_OAUTH2_CLIENT_JWKS_REFETCH_S', type: 'int', dflt: 30,
@@ -12091,7 +12092,8 @@ const SETTINGS = [
     description: 'The least time between two fetches of one jwks_uri that ' +
                  'an unknown kid may force, so a client that rotated its ' +
                  'keys is picked up quickly and a stream of invented kids ' +
-                 'cannot make this service fetch on every request.' },
+                 'cannot make this service fetch on every request. Each ' +
+                 'process of this service counts this time on its own.' },
 
   { key: 'oauth2.requestUriFragmentCheck', group: 'OAuth 2.0 / OIDC',
     label: 'Check a request_uri\'s SHA-256 fragment against its content',

@@ -340,7 +340,8 @@ accepted.** Revocation is checked after the chain (`STS-PKI-0129`).
 a client's keys fetches the set first, and it is cached per realm
 (`/admin/caches`, `oauth2.client-jwks`). An assertion naming a `kid` the cached
 set lacks fetches it again, at most once per `oauth2.clientJwksRefetchS`, which
-is how a rotation is picked up. The fetch goes through the federation outbound
+is how a rotation is picked up. Each process of the service keeps its own copy
+and counts that time on its own. The fetch goes through the federation outbound
 policy: https only, the server's certificate verified, no redirect, a size cap
 and a timeout. In product a private address is dialled and pinned when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address is refused. A `jwks_uri` is
 never used beside an inline `jwks`: the registered `jwks` is what is read.
