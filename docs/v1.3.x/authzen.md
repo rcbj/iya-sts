@@ -1630,6 +1630,7 @@ live source; this table is a copy.
 | `authzen.callbackAttempts` | `STS_AUTHZEN_CALLBACK_ATTEMPTS` | `5` | How many times a finished access request's callback is sent, the first included. `1` is one attempt. An application's `appAuthzenCallbackConfig` may set another bound for one URL |
 | `authzen.callbackBackoffS` | `STS_AUTHZEN_CALLBACK_BACKOFF_S` | `60` | Seconds to wait after the first failed callback; each later wait doubles, up to a day. The job runs every 60 seconds, so a shorter wait is not offered. An application's `appAuthzenCallbackConfig` may set a longer wait for one URL |
 | `authzen.extAuthz` | `STS_AUTHZEN_EXT_AUTHZ` | `false` | Gateways may ask by [Envoy external authorization](external-authorization.md) |
+| `authzen.extAuthzHoldCalls` | `STS_AUTHZEN_EXT_AUTHZ_HOLD_CALLS` | `false` | An agent's call that needs an approval [waits](external-authorization.md#a-call-that-waits) for the person |
 | `authzen.extAuthzMaxMessageBytes` | `STS_AUTHZEN_EXT_AUTHZ_MAX_MESSAGE_BYTES` | `1048576` | The largest external authorization check that is read |
 | `authzen.externalPdp` | `STS_AUTHZEN_EXTERNAL_PDP` | `false` | Ask an external PDP before issuing an OAuth access token for a token exchange (see *Asking an external PDP*) |
 | `authzen.externalPdpUrl` | `STS_AUTHZEN_EXTERNAL_PDP_URL` | *(empty)* | The external PDP's `POST /access/v1/evaluations`, absolute https, no userinfo, query or fragment |

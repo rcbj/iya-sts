@@ -100,7 +100,7 @@ more than one family needs it, not because it felt general.
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. **`unattended` has three stored states**: granted (`TRUE`), withdrawn (`FALSE`) and never (absent). A re-grant of the pair replaces the row, so the new row keeps `FALSE`; without it an agent whose sponsor withdrew the term would be back to a token of its own that nothing limits. The index files both under the agent. |
 | `agent_metrics.ts`, `agent_host_sessions.ts` | **THE AGENT COUNTERS, AND WHEN A HOST'S SESSION OPENS (#3028).** `admin_stats.snapshot()`'s `agents`. Their section below. |
 | `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
-| `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
+| `agent_approvals.ts`, `agent_held_calls.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. `issueAlone()` is the one way a door issues on an agent's own credential: it picks the delegation and the policy refuses. A session says whether nobody was present, and the two kinds never join. |
 | `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
@@ -20443,6 +20443,17 @@ of the subject token, and nobody was ever asked. Three rules follow:
 * **Two claims, not one**: the answer has its own, so two people cannot both
   answer, and withdrawing an approval takes the SPEND's, so a payment is
   withdrawn or spent and never both.
+
+**`agent_held_calls.ts` IS FOR A CALL THAT NAMES NO TRANSACTION (#3328)**: an
+agent's tool call, held by asking the agent to send it again. It makes the
+transaction, asks `settle()`, and finds the request again by a digest of the
+whole call (`forCall()`). The state the caller has is only compared, as a hash,
+eight of the newest (`addTicket()`). So a caller that repeats, with any state
+or none, makes no second request, and one with a stolen state learns nothing.
+The id is the call and a number, which is what makes two nodes ask for one
+thing. A denied call is refused until its row goes, or an agent could ask until
+somebody gives in. Whoever calls `settle()` there asks its policies again with
+the transaction: an approval spent is no permit. `tests/agent_held_calls.js`.
 
 `agent_approvers.ts` reads who may answer from the register and the directory,
 at the ask and again at the answer. A stored name is only who was told.

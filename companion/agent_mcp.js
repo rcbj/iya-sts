@@ -18,7 +18,13 @@
 //                            `Mcp-Method`. `server/discover` is answered.
 //
 // THE CLIENT speaks the earlier one, which every gateway the tests run
-// takes. The server answers whichever it is spoken to in.
+// takes, unless it is told the later. The server answers whichever it is
+// spoken to in.
+//
+// In the later one a call can be answered "input required" with a
+// `requestState`: nothing ran, and the client sends the same call again with
+// that state (Multi Round-Trip Requests). `request()` answers that result as
+// any other, and whoever called decides when to send it again.
 //
 // Neither end knows what a tool does or who may call it: the server is given
 // `list()` and `call()`, and the client a function that sends.
@@ -34,6 +40,7 @@ const log = util.logger("iya-sts-companion-agent-mcp");
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const MODERN = "2026-07-28";
 const META = "io.modelcontextprotocol/";
+const ABOUT = { name: "companion-agent", version: "1.0.0" };
 const RPC = { PARSE: -32700, REQUEST: -32600, METHOD: -32601,
               PARAMS: -32602, REFUSED: -32001, HEADERS: -32020,
               VERSION: -32022 };
@@ -178,14 +185,16 @@ class McpClient {
    *   text }`
    * @param {string} url - the endpoint
    * @param {object} headers - sent with every message
+   * @param {string} [version] - "2026-07-28" to speak that one
    */
-  constructor(send, url, headers) {
+  constructor(send, url, headers, version) {
     log.debug("Entering McpClient.constructor().");
     this.send = send;
     this.url = url;
     this.headers = headers;
     this.session = "";
-    this.version = LEGACY[1];
+    this.modern = version === MODERN;
+    this.version = this.modern ? MODERN : LEGACY[1];
     this.next = 0;
     log.debug("Leaving McpClient.constructor().");
   }
@@ -202,13 +211,20 @@ class McpClient {
     const message = { jsonrpc: "2.0", method: method };
     if (params) {
       this.next += 1;
-      Object.assign(message, { id: this.next, params: params });
+      Object.assign(message, { id: this.next, params: this.modern
+        ? Object.assign({}, params, { _meta: Object.assign({},
+          params._meta, { [META + "protocolVersion"]: MODERN,
+            [META + "clientInfo"]: ABOUT,
+            [META + "clientCapabilities"]: {} }) }) : params });
     }
+    const named = !this.modern ? {} : Object.assign({ "Mcp-Method": method },
+      params && params.name ? { "Mcp-Name": params.name } : {});
     const r = await this.send(this.url, { method: "POST",
       headers: Object.assign({ "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
         "MCP-Protocol-Version": this.version },
-      this.session ? { "Mcp-Session-Id": this.session } : {}, this.headers),
+      this.session ? { "Mcp-Session-Id": this.session } : {}, named,
+      this.headers),
       body: JSON.stringify(message) });
     this.session = String((r.headers || {})["mcp-session-id"] ||
                           this.session);
@@ -220,15 +236,19 @@ class McpClient {
   }
 
   /**
-   * The handshake.
+   * The handshake, where the version has one.
    *
    * @returns {Promise<object>} what `initialize` answered
    */
   async open() {
     log.debug("Entering McpClient.open().");
+    if (this.modern) {
+      log.debug("Leaving McpClient.open(). None.");
+      return { status: HttpStatus.OK, result: {}, error: null };
+    }
     const r = await this.request("initialize", {
       protocolVersion: this.version, capabilities: {},
-      clientInfo: { name: "companion-agent", version: "1.0.0" } });
+      clientInfo: ABOUT });
     if (r.result) {
       this.version = r.result.protocolVersion || this.version;
       await this.request("notifications/initialized", null);
