@@ -1063,7 +1063,6 @@ function childMain() {
       'person may no longer use', shutApi);
 
     // --- 7. An approval asked for over CIBA (#3322).
-    const approvals = require(ROOT_DIR + '/common/agent_approvals');
     const ciba7 = agentOf('ciba7');
     const row7 = delegate(ciba7, { approval: 'ciba' });
     const detail7 = function (id, extra) {
@@ -1203,8 +1202,8 @@ function childMain() {
             'urn:openid:params:grant-type:ciba',
           auth_req_id: made.json.auth_req_id });
           note(end === 'approved' ? !!got.json.access_token
-            : refusedAs(got, HttpStatus.BAD_REQUEST, end === 'denied' ? 'access_denied'
-              : 'expired_token'),
+            : refusedAs(got, HttpStatus.BAD_REQUEST, end === 'denied'
+              ? 'access_denied' : 'expired_token'),
           '7. ping, ' + end + ': and what it then asks for is answered so',
           brief(got));
         }

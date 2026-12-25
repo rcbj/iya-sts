@@ -75,9 +75,6 @@ const owed = realms.map({ persist: 'ssf.owedSignals' });
 // every minute says it once and not every minute. This process's own.
 const said = new Map<string, string>();
 
-// How many this process has kept, which orders two of one millisecond.
-let kept = 0;
-
 interface OwedSignalsDeps {
   log: typeof helpers.log;
   errorCodes: typeof errorCodes;

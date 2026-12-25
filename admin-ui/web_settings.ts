@@ -616,18 +616,6 @@ class SettingsForms {
   }
 
   /**
-   * The first button of a settings form: Enter in a box presses it, where it
-   * would press the first row's Reset.
-   *
-   * @param label - the form's Save, as HTML
-   * @returns the HTML
-   */
-  static defaultButton(label: string): string {
-    return '<button type="submit" class="default-submit" tabindex="-1" ' +
-      'aria-hidden="true">' + label + '</button>';
-  }
-
-  /**
    * Draws one settings group as a form that posts every row at once
    * (set-many) to /admin/config, with a Save button when any row is
    * editable.
