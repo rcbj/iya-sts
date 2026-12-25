@@ -618,7 +618,8 @@ What is still not checked, in either mode unless a setting says so:
 
 * **A delegated OCSP responder carrying `id-pkix-ocsp-nocheck`** is not asked
   about, because its issuer said not to.
-* **An OCSP response that echoes no nonce** is believed unless
+* **An OCSP response that echoes no nonce**, and a stapled one that carries a
+  nonce, which this service did not send, are believed unless
   `pki.revocationOcspRequireNonce` is on.
 * **A certificate naming no CRL and no responder, in development.**
   `pki.revocationRequireDistributionPoint` is `auto`: product refuses one
