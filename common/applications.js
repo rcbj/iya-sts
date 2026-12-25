@@ -9492,12 +9492,21 @@ function save(record, how) {
   }
   // WITH THE NAMES IT OWNS (#1230): the store replaces those and keeps
   // whatever else is on the entry. See ownedAttributeNames().
-  const written = !!backing.writeApplication(record.identifier,
-                                             attributesFor(record), {
-                                               owned: ownedAttributeNames(),
-                                               observation: !!(how &&
-                                                 how.observation)
-                                             });
+  const answer = backing.writeApplication(record.identifier,
+                                          attributesFor(record), {
+                                            owned: ownedAttributeNames(),
+                                            observation: !!(how &&
+                                              how.observation),
+                                            byService: !!(how &&
+                                              how.byService)
+                                          });
+  // A REFUSAL THE DIRECTORY EXPLAINS (#3279) is left on `how.refused` for a
+  // caller that answers somebody; for every other it is not stored.
+  const refused = !!(answer && answer.ok === false);
+  if (refused && how) {
+    how.refused = answer;
+  }
+  const written = !!answer && !refused;
   if (written && !(how && how.quiet)) {
     noteCredentialWrite(record, how);
   }
@@ -10936,9 +10945,17 @@ function register(clientId, registration, options) {
   applyRegistrationFields(record, registration,
                           (options || {}).softwareStatement,
                           { created: !loaded.known || sightingOnly });
-  // NOT STORED IS NOT REGISTERED (#3028): no success row, and the endpoint
-  // answers that it could not be.
-  if (!save(record)) {
+  const how = {};
+  if (!save(record, how)) {
+    if (how.refused) {
+      // NOT STORED BECAUSE IT MAY NOT BE (#3279): the refusal has its own
+      // audit row and code, and the caller answers that nothing was
+      // registered.
+      log.debug("Leaving register(). The directory refused the entry.");
+      return null;
+    }
+    // NOT STORED IS NOT REGISTERED (#3028): no success row, and the endpoint
+    // answers that it could not be.
     log.warn(errorCodes.tag(store() ? 'STS-REG-0020' : 'STS-REG-0002') +
              'applications: client "' + clientId + '" was not registered: ' +
              'there is no directory (see store()), or it would not take the ' +
@@ -12132,7 +12149,13 @@ function createApplication(detail) {
   // hand" and "turned up once and never again" would look alike.
   noteDescription(record, 'created from the console; nothing has ' +
                           'authenticated for it yet');
-  if (!save(record)) {
+  const how = {};
+  if (!save(record, how)) {
+    if (how.refused) {
+      log.debug("Leaving createApplication(). The directory refused it.");
+      return errorCodes.mark({ ok: false, errors: how.refused.errors },
+                             errorCodes.codeOf(how.refused));
+    }
     log.debug("Leaving createApplication(). The container would not take it.");
     log.debug("Leaving createApplication().");
     return refusedWrite() ||
@@ -13338,7 +13361,13 @@ function updateApplication(identifier, change) {
     }
   }
   record.lastAt = record.lastAt || Date.now();
-  if (!save(record, { actor: asked.actor || '' })) {
+  const how = { actor: asked.actor || '' };
+  if (!save(record, how)) {
+    if (how.refused) {
+      log.debug("Leaving updateApplication(). The directory refused it.");
+      return errorCodes.mark({ ok: false, errors: how.refused.errors },
+                             errorCodes.codeOf(how.refused));
+    }
     log.debug("Leaving updateApplication(). It was not stored.");
     return notStored(identifier);
   }
@@ -20418,7 +20447,7 @@ function seedInternalApplication(spec) {
   // QUIET (#221 P5): the service provisioning its own clients when a realm
   // or the process starts is not a change to a principal anybody could have
   // known — see save()'s header.
-  if (!save(record, { quiet: true })) {
+  if (!save(record, { quiet: true, byService: true })) {
     log.warn(errorCodes.tag('STS-REG-0020') +
              'applications: "' + spec.identifier + '" was not seeded — the ' +
              'ou=applications container is full (applications.max) or the ' +

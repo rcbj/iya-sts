@@ -9236,8 +9236,8 @@
     "text": "成員可讀取其群組的成員清單"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "在「產品」模式下，透過 LDAP 繫結的人員是否可讀取其所屬群組的 member、uniqueMember 與 memberUid。人員只有在身為成員時才看得到群組，而且只看得到其 cn、description 與 objectClass；開啟時也會顯示成員清單。警告——在主控台角色群組（admin.readGroup、admin.writeGroup）上，該清單會列出每位管理員；在任何群組上，它都會列出 ldap.directoryReadableAttributes 原本可能隱藏的人員。管理員可讀取每個群組的完整內容。開發模式不授權任何 LDAP 讀取。"
+    "en": "f8b91737c1352542",
+    "text": "在「產品」模式下，透過 LDAP 繫結的人員是否可讀取其所屬群組的 member、uniqueMember 與 memberUid。人員只有在身為成員時才看得到群組，而且只看得到其 cn、description 與 objectClass；開啟時也會顯示成員清單。警告——在主控台角色群組（admin.readGroup、admin.writeGroup、admin.securityGroup）上，該清單會列出每位管理員；在任何群組上，它都會列出 ldap.directoryReadableAttributes 原本可能隱藏的人員。管理員可讀取每個群組的完整內容。開發模式不授權任何 LDAP 讀取。"
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -11672,8 +11672,8 @@
     "text": "永不被代為行事的群組"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "以 cn 或 DN 指定的目錄群組，其成員在任何協定中都永遠不會被委派或模擬——這是 Active Directory 之 Protected Users 的常見形式。除此之外，主控台的 Admin Read 與 Admin Write 名冊一律受保護。人員或應用程式也可以在其自身項目上受保護（stsNotDelegated、appNotDelegated）。"
+    "en": "1f9c588c14793cc1",
+    "text": "以 cn 或 DN 指定的目錄群組，其成員在任何協定中都永遠不會被委派或模擬——這是 Active Directory 之 Protected Users 的常見形式。除此之外，主控台的 Admin Read、Admin Write 與 Security Administrator 名冊一律受保護。人員或應用程式也可以在其自身項目上受保護（stsNotDelegated、appNotDelegated）。"
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
