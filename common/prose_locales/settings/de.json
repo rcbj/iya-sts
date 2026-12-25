@@ -9783,6 +9783,22 @@
     "en": "f87dab881941fc82",
     "text": "Der größte Rumpf, den POST /access/v1/evaluations akzeptiert. Darüber wird der ganze Stapel mit 400 abgelehnt, bevor er gelesen wird. Die eigene Rumpfgrenze des Dienstes (5 MB) ist die Obergrenze."
   },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Externe Autorisierungsprüfungen eines Gateways beantworten"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "Wenn eingeschaltet, beantwortet der Haupt-Listener die gRPC-Methode envoy.service.auth.v3.Authorization/Check, die Envoy und andere Gateways für jede Anfrage aufrufen, die ihnen vorliegt. Jede Prüfung wird zu einer AuthZEN-Auswertung, die durch die Gateway-Regeln der Anwendung (appExtAuthzRule) benannt und von denselben Richtlinien entschieden wird. Das Gateway authentifiziert sich wie ein AuthZEN-Aufrufer. Ausgeschaltet antwortet die Methode mit UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Größte externe Autorisierungsprüfung (Byte)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "Die größte Nachricht, die die Prüfung eines Gateways umfassen darf. Sie enthält die Header der geprüften Anfrage und, sofern das Gateway ihn sendet, deren Body. Darüber wird die Prüfung abgelehnt und nicht gelesen; setzen Sie daher das Body-Limit des Gateways unter diesen Wert."
+  },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
     "text": "Die AuthZEN-Metadaten signieren"

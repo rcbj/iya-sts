@@ -9783,6 +9783,22 @@
     "en": "f87dab881941fc82",
     "text": "El cuerpo más grande que acepta POST /access/v1/evaluations. Por encima, todo el lote se rechaza con 400 antes de leerlo. El límite de cuerpo propio del servicio (5 MB) es el techo."
   },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Responder a las comprobaciones de autorización externa de una pasarela"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "Si está activado, el listener principal responde al método gRPC envoy.service.auth.v3.Authorization/Check, que Envoy y otras pasarelas llaman por cada solicitud que tienen. Cada comprobación se convierte en una evaluación AuthZEN, nombrada por las reglas de pasarela de la aplicación (appExtAuthzRule), y la deciden las mismas políticas. La pasarela se autentica como un llamante de AuthZEN. Desactivado, el método responde UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Mayor comprobación de autorización externa (bytes)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "El mayor mensaje que puede ser la comprobación de una pasarela. Contiene las cabeceras de la solicitud comprobada y, si la pasarela lo envía, su cuerpo. Por encima de este tamaño, la comprobación se rechaza y no se lee; fije el límite de cuerpo de la propia pasarela por debajo de este valor."
+  },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
     "text": "Firmar los metadatos de AuthZEN"

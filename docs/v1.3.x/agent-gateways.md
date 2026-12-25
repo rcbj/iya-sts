@@ -74,7 +74,7 @@ With all four:
 - a hold on the gateway's host, or a revoked delegation, stops the next call;
 - when the realm cannot be reached, nothing runs.
 
-**None of the four can have a call wait for a person's approval.** The
+**With this set-up, none of the four can have a call wait for a person's approval.** The
 gateway would have to put the transaction in its token exchange and make the
 call again once it is approved, and none does. A call that needs an approval is
 refused, and nobody is asked. An operation that needs an
@@ -133,6 +133,20 @@ Product mode also asks whether the applications may delegate, for these as for
 a token: name the bridge's client in `appAllowedToActOnBehalfOf` of the back
 end. [Agent tokens](agent-tokens.md) has the whole table.
 
+### A gateway that asks by external authorization
+
+Envoy, agentgateway and other gateways can ask with
+[Envoy external authorization](external-authorization.md) instead of AuthZEN.
+It needs less configuration, and works for an MCP server and for any other
+HTTP service. A listing is permitted or refused as a whole, so it can show a
+tool that the agent may not call.
+
+External authorization is only the question. The agent either holds a token
+for each tool server itself, and then a call can wait for a person's approval,
+or the gateway also
+[exchanges the token](external-authorization.md#with-token-exchange), as
+agentgateway can.
+
 ### An agent that hands on part of its task
 
 An agent can [pass part of its delegation](agent-delegation.md) to another
@@ -190,7 +204,11 @@ refused for the rest.
 
 ### agentgateway
 
-It does the whole flow itself. In its `mcp` configuration:
+It does the whole flow itself. It can ask for the decision in two ways: by
+AuthZEN, as here, which also shortens the list of tools, or by
+[Envoy external authorization](external-authorization.md#with-token-exchange),
+which it has built in and which needs no conditions or rules in the gateway.
+In its `mcp` configuration:
 
 - `jwtAuth` with `mode: strict`, the realm's issuer, the gateway's audience
   and the realm's `jwks_uri`;

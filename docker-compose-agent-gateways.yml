@@ -18,6 +18,8 @@ services:
       - sts-gateway-contextforge:/gateways/contextforge
       - sts-gateway-bifrost:/gateways/bifrost
       - sts-gateway-obot:/gateways/obot
+      - sts-gateway-envoy:/gateways/envoy
+      - sts-gateway-agentgatewaygrpc:/gateways/agentgatewaygrpc
 
   agentgateway:
     container_name: ${STS_AGENTGATEWAY_CONTAINER_NAME:-sts-docker-tests-agentgateway}
@@ -80,6 +82,35 @@ services:
     volumes:
       - sts-gateway-obot:/gateway:ro
 
+  envoy:
+    container_name: ${STS_ENVOY_CONTAINER_NAME:-sts-docker-tests-envoy}
+    image: docker.io/envoyproxy/envoy:v1.40.2@sha256:8de97e654644827d62afdbf7e1d3dc9fee01a8690d410dd1c63a30dc6b6cecbb
+    profiles: ["agent-gateways"]
+    entrypoint: ["sh", "/gateway/wait.sh"]
+    command: ["/docker-entrypoint.sh", "envoy", "-c", "/gateway/envoy.yaml"]
+    depends_on:
+      agent-gateways-prepare:
+        condition: service_completed_successfully
+    networks:
+      default:
+        ipv4_address: ${ENVOY_ADDRESS:-172.30.0.65}
+    volumes:
+      - sts-gateway-envoy:/gateway:ro
+
+  agentgatewaygrpc:
+    container_name: ${STS_AGENTGATEWAYGRPC_CONTAINER_NAME:-sts-docker-tests-agentgatewaygrpc}
+    image: cr.agentgateway.dev/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+    profiles: ["agent-gateways"]
+    command: ["-f", "/gateway/config.yaml"]
+    depends_on:
+      agent-gateways-prepare:
+        condition: service_completed_successfully
+    networks:
+      default:
+        ipv4_address: ${AGENTGATEWAYGRPC_ADDRESS:-172.30.0.66}
+    volumes:
+      - sts-gateway-agentgatewaygrpc:/gateway:ro
+
   companion:
     environment:
       - COMPANION_AGENT_ORIGINS=http://agentgateway:3000,http://agentgateway:3001,http://agentgateway:4000,http://contextforge:4444,http://bifrost:8080,http://obot:8080
@@ -92,11 +123,15 @@ services:
       - AGENT_GATEWAY_CONTEXTFORGE_URL=http://contextforge:4444
       - AGENT_GATEWAY_BIFROST_URL=http://bifrost:8080
       - AGENT_GATEWAY_OBOT_URL=http://obot:8080
+      - AGENT_GATEWAY_ENVOY_URL=http://envoy:3000
+      - AGENT_GATEWAY_AGENTGATEWAYGRPC_URL=http://agentgatewaygrpc:3000
     volumes:
       - sts-gateway-agentgateway:/run/agent-gateways/agentgateway
       - sts-gateway-contextforge:/run/agent-gateways/contextforge
       - sts-gateway-bifrost:/run/agent-gateways/bifrost
       - sts-gateway-obot:/run/agent-gateways/obot
+      - sts-gateway-envoy:/run/agent-gateways/envoy
+      - sts-gateway-agentgatewaygrpc:/run/agent-gateways/agentgatewaygrpc
     depends_on:
       agent-gateways-prepare:
         condition: service_completed_successfully
@@ -106,3 +141,5 @@ volumes:
   sts-gateway-contextforge:
   sts-gateway-bifrost:
   sts-gateway-obot:
+  sts-gateway-envoy:
+  sts-gateway-agentgatewaygrpc:

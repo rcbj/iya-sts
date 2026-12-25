@@ -8880,6 +8880,8 @@ class AdminApi {
             operationId: 'createApplicationFgaPolicy' },
           { action: 'fga-reset-policy',
             operationId: 'resetApplicationFgaPolicy' },
+          { action: 'add-mcp-gateway-rules',
+            operationId: 'addApplicationMcpGatewayRules' },
 
           // THE CREDENTIALS SECTION'S MUTUAL TLS CONTROLS (RFC 8705,
           // 2026-09-13).

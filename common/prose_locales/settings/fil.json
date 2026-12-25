@@ -9783,6 +9783,22 @@
     "en": "f87dab881941fc82",
     "text": "Ang pinakamalaking body na tinatanggap ng POST /access/v1/evaluations. Kapag lumampas, tinatanggihan ng 400 ang buong batch bago ito basahin. Ang sariling limitasyon ng body ng serbisyo (5 MB) ang kisame."
   },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Sagutin ang mga external authorization check ng isang gateway"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "Kapag naka-on, sinasagot ng pangunahing listener ang gRPC method na envoy.service.auth.v3.Authorization/Check, na tinatawag ng Envoy at ng ibang gateway para sa bawat request na hawak nila. Bawat check ay nagiging isang AuthZEN evaluation, na pinapangalanan ng mga gateway rule ng application (appExtAuthzRule), at pinagpapasyahan ng parehong mga policy. Nag-o-authenticate ang gateway tulad ng isang AuthZEN caller. Kapag naka-off, UNIMPLEMENTED ang sagot ng method."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Pinakamalaking external authorization check (bytes)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "Ang pinakamalaking mensahe na puwedeng maging check ng isang gateway. Laman nito ang mga header ng sinusuring request at, kung ipinapadala ng gateway, ang body nito. Kapag lumampas, tinatanggihan ang check at hindi binabasa, kaya itakda ang sariling limit ng gateway sa body nang mas mababa rito."
+  },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
     "text": "Pirmahan ang metadata ng AuthZEN"

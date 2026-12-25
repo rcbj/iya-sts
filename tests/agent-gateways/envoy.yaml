@@ -1,0 +1,127 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# Envoy in front of one MCP server. It asks Iya-STS about every request by
+# external authorization, and keeps no policy of its own.
+# tests/protocol/sts_ext_authz_envoy.js fills in each name between at signs.
+# The second listener asks through a relay the job runs, and cuts, so that
+# Iya-STS stops for this gateway alone.
+static_resources:
+  listeners:
+  - name: tools
+    address:
+      socket_address: { address: 0.0.0.0, port_value: 3000 }
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: tools
+          route_config: &routes
+            virtual_hosts:
+            - name: tools
+              domains: ["*"]
+              routes:
+              - match: { prefix: "/" }
+                route: { cluster: tools }
+          http_filters:
+          - name: envoy.filters.http.ext_authz
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+              transport_api_version: V3
+              # A request that could not be asked about does not go through.
+              failure_mode_allow: false
+              grpc_service:
+                envoy_grpc:
+                  cluster_name: iya-sts
+                  # Iya-STS's own address. Without it Envoy sends the cluster's
+                  # name, which no token's issuer is at.
+                  authority: "@STS_HOST@:@STS_PORT@"
+                timeout: 5s
+              with_request_body: &body
+                max_request_bytes: 65536
+                allow_partial_message: false
+                pack_as_bytes: true
+          - &router
+            name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  - name: through-the-relay
+    address:
+      socket_address: { address: 0.0.0.0, port_value: 3001 }
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: through_the_relay
+          route_config: *routes
+          http_filters:
+          - name: envoy.filters.http.ext_authz
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+              transport_api_version: V3
+              failure_mode_allow: false
+              grpc_service:
+                envoy_grpc:
+                  cluster_name: relay
+                  authority: "@STS_HOST@:@STS_PORT@"
+                timeout: 5s
+              with_request_body: *body
+          - *router
+  clusters:
+  - name: iya-sts
+    type: STRICT_DNS
+    dns_lookup_family: V4_PREFERRED
+    typed_extension_protocol_options: &http2
+      envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+        "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+        explicit_http_config: { http2_protocol_options: {} }
+    load_assignment:
+      cluster_name: iya-sts
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address: { address: "@STS_HOST@", port_value: @STS_PORT@ }
+    transport_socket: &transport
+      name: envoy.transport_sockets.tls
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+        sni: "@STS_HOST@"
+        common_tls_context:
+          alpn_protocols: ["h2"]
+          # Iya-STS accepts TLS 1.3 only, and Envoy asks for 1.2 by default.
+          tls_params: { tls_maximum_protocol_version: TLSv1_3 }
+          # The certificate the realm issued to this gateway, which is also
+          # how the realm is chosen.
+          tls_certificates:
+          - certificate_chain: { filename: /gateway/gateway.crt }
+            private_key: { filename: /gateway/gateway.key }
+          validation_context:
+            trusted_ca: { filename: /gateway/ca.pem }
+            match_typed_subject_alt_names:
+            - san_type: DNS
+              matcher: { exact: "@STS_HOST@" }
+  - name: relay
+    type: STRICT_DNS
+    dns_lookup_family: V4_PREFERRED
+    typed_extension_protocol_options: *http2
+    load_assignment:
+      cluster_name: relay
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address: { address: "@RELAY_HOST@", port_value: @RELAY_PORT@ }
+    transport_socket: *transport
+  - name: tools
+    type: STRICT_DNS
+    dns_lookup_family: V4_PREFERRED
+    load_assignment:
+      cluster_name: tools
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address: { address: "@TOOLS_HOST@", port_value: @TOOLS_PORT@ }

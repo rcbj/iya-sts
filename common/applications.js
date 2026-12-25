@@ -2757,6 +2757,8 @@ const FIELD_EXAMPLES = {
   appAuthzenCallbackUri: 'https://pep.example.com/callbacks/access-requests',
   appAuthzenCallbackConfig:
     'https://pep.example.com/callbacks/access-requests attempts=3 backoff=120',
+  appExtAuthzRule: '{"path":"/invoices/{id}","method":"GET",' +
+    '"action":"invoice.read","type":"invoice","id":"{id}"}',
   oauthStepUpAcrValues: 'mfa',
   oauthStepUpMaxAge: '600',
   oauthDefaultAcrValues: 'mfa 1',
@@ -8155,12 +8157,30 @@ function fgaCoverageProblem(fields, value) {
  *
  * @param attribute - the attribute's name
  * @param value - the value written
+ * @param {any} [held] - the values it is added to, for a gateway's rule
  * @returns the error code and message, or null
  */
-function authzenAttributeProblem(attribute, value) {
+function authzenAttributeProblem(attribute, value, held) {
   log.debug("Entering authzenAttributeProblem(). attribute=" + attribute);
   const text = String(value === undefined || value === null ? '' : value)
     .trim();
+  if (attribute === 'appExtAuthzRule' && text) {
+    // A gateway's rule (#3257), by its own grammar in the same way.
+    const rules = require('../authzen/ext_authz_rules');
+    const read = rules.parse(text);
+    // One that is there already is an add of nothing, and not a clash.
+    const others = valuesOf(held).map(String).filter(function (one) {
+      return one !== text;
+    });
+    const clash = !read.rule ? ''
+      : rules.clash(rules.listOf(others).rules, read.rule) ||
+        (others.length >= rules.MOST ? rules.tooMany() : '');
+    log.debug("Leaving authzenAttributeProblem(). " +
+              (read.code || clash || 'One.'));
+    return read.rule && !clash ? null
+      : { code: clash ? rules.CODE_TWICE : read.code,
+          message: attribute + ': ' + (clash || read.problem) };
+  }
   if (attribute !== 'authzenAttribute' || !text) {
     log.debug("Leaving authzenAttributeProblem(). Not asked.");
     return null;
@@ -12720,7 +12740,8 @@ function updateApplication(identifier, change) {
   }
   // AuthZEN's catalogue (#563), on an ADD or a SET that carries a value.
   if ((mode === 'set' || mode === 'add') && value) {
-    const problem = authzenAttributeProblem(attribute, value);
+    const problem = authzenAttributeProblem(attribute, value,
+      mode === 'add' ? loaded.record.fields[attribute] : null);
     if (problem) {
       log.debug("Leaving updateApplication(). Not an AuthZEN catalogue " +
                 "row.");

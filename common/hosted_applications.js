@@ -192,8 +192,10 @@ const APPLICATIONS = [
   // carry one without the other.
   { id: 'authzen', label: 'AuthZEN',
     what: 'The AuthZEN Authorization API: access evaluations over the ' +
-          'XACML engine, and its metadata document.',
-    prefixes: ['/access/v1', '/.well-known/authzen-configuration'],
+          'XACML engine, its metadata document, and a gateway\'s ' +
+          'external authorization check.',
+    prefixes: ['/access/v1', '/.well-known/authzen-configuration',
+               '/envoy.service.auth.v3.Authorization'],
     exact: [] },
   // USER-MANAGED ACCESS 2.0 (#1168): the protection API, the claims
   // interaction page and, per realm, the discovery document. A family of
