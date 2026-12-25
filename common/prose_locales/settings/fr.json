@@ -5672,16 +5672,16 @@
     "text": "Cache du jwks_uri client (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "Durée pendant laquelle le jeu de clés renvoyé par le jwks_uri enregistré d’un client est utilisé avant d’être récupéré de nouveau. ZÉRO le récupère pour chaque requête qui a besoin d’une clé. Un jeu de clés auquel manque le kid que nomme une assertion est récupéré de nouveau plus tôt (oauth2.clientJwksRefetchS)."
+    "en": "bf18e36957123d3f",
+    "text": "Durée pendant laquelle le jeu de clés renvoyé par le jwks_uri enregistré d’un client est utilisé avant d’être récupéré de nouveau. ZÉRO le récupère pour chaque requête qui a besoin d’une clé. Un jeu de clés auquel manque le kid que nomme une assertion est récupéré de nouveau plus tôt (oauth2.clientJwksRefetchS). Chaque processus de ce service conserve sa propre copie."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "Intervalle de nouvelle récupération du jwks_uri client (s)"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "Le délai minimal entre deux récupérations d’un même jwks_uri qu’un kid inconnu peut imposer, afin qu’un client qui a renouvelé ses clés soit pris en compte rapidement et qu’un flot de kid inventés ne puisse pas faire récupérer à ce service le jeu à chaque requête."
+    "en": "e50612cd379bbda6",
+    "text": "Le délai minimal entre deux récupérations d’un même jwks_uri qu’un kid inconnu peut imposer, afin qu’un client qui a renouvelé ses clés soit pris en compte rapidement et qu’un flot de kid inventés ne puisse pas faire récupérer à ce service le jeu à chaque requête. Chaque processus de ce service compte ce délai de son côté."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",

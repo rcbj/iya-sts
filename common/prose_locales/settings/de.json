@@ -5672,16 +5672,16 @@
     "text": "Cache der Client-jwks_uri (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "Wie lange der Schlüsselsatz verwendet wird, mit dem die registrierte jwks_uri eines Clients geantwortet hat, bevor er erneut geholt wird. NULL holt ihn für jede Anfrage, die einen Schlüssel braucht. Ein Schlüsselsatz, dem die kid fehlt, die eine Assertion nennt, wird früher erneut geholt (oauth2.clientJwksRefetchS)."
+    "en": "bf18e36957123d3f",
+    "text": "Wie lange der Schlüsselsatz verwendet wird, mit dem die registrierte jwks_uri eines Clients geantwortet hat, bevor er erneut geholt wird. NULL holt ihn für jede Anfrage, die einen Schlüssel braucht. Ein Schlüsselsatz, dem die kid fehlt, die eine Assertion nennt, wird früher erneut geholt (oauth2.clientJwksRefetchS). Jeder Prozess dieses Dienstes hält eine eigene Kopie."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "Abrufintervall der Client-jwks_uri (s)"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "Die geringste Zeit zwischen zwei Abrufen einer jwks_uri, die eine unbekannte kid erzwingen darf, damit ein Client, der seine Schlüssel rotiert hat, schnell erfasst wird und ein Strom erfundener kids diesen Dienst nicht bei jeder Anfrage abrufen lassen kann."
+    "en": "e50612cd379bbda6",
+    "text": "Die geringste Zeit zwischen zwei Abrufen einer jwks_uri, die eine unbekannte kid erzwingen darf, damit ein Client, der seine Schlüssel rotiert hat, schnell erfasst wird und ein Strom erfundener kids diesen Dienst nicht bei jeder Anfrage abrufen lassen kann. Jeder Prozess dieses Dienstes zählt diese Zeit für sich."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",

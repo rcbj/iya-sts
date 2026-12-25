@@ -5672,16 +5672,16 @@
     "text": "Cache för klientens jwks_uri (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "Hur länge den nyckeluppsättning som en klients registrerade jwks_uri svarade med används innan den hämtas igen. NOLL hämtar den för varje begäran som behöver en nyckel. En nyckeluppsättning som saknar den kid ett intyg anger hämtas igen tidigare (oauth2.clientJwksRefetchS)."
+    "en": "bf18e36957123d3f",
+    "text": "Hur länge den nyckeluppsättning som en klients registrerade jwks_uri svarade med används innan den hämtas igen. NOLL hämtar den för varje begäran som behöver en nyckel. En nyckeluppsättning som saknar den kid ett intyg anger hämtas igen tidigare (oauth2.clientJwksRefetchS). Varje process i den här tjänsten har en egen kopia."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "Intervall för omhämtning av klientens jwks_uri (s)"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "Den kortaste tiden mellan två hämtningar av en jwks_uri som en okänd kid kan tvinga fram, så att en klient som har roterat sina nycklar plockas upp snabbt och en ström av påhittade kid-värden inte kan få den här tjänsten att hämta vid varje begäran."
+    "en": "e50612cd379bbda6",
+    "text": "Den kortaste tiden mellan två hämtningar av en jwks_uri som en okänd kid kan tvinga fram, så att en klient som har roterat sina nycklar plockas upp snabbt och en ström av påhittade kid-värden inte kan få den här tjänsten att hämta vid varje begäran. Varje process i den här tjänsten räknar den här tiden för sig."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
