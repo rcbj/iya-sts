@@ -2144,6 +2144,9 @@ const JOBS = [
   // an LDAP add of an application registering it.
   { file: 'sts_ldap_rules.js', browser: false, local: true,
     optIn: '444' },
+  // A policy, a group and a person each deleted, made again under the name
+  // and changed at once (#3327): over several workers and nodes.
+  { file: 'sts_directory_made_again.js', browser: false, local: true },
   // D12 (#444): a group by hand and its members, SCIM Bulk deletes in one
   // batch, a product realm's seed and LDAPS policy, and a DN longer than
   // MariaDB's key refused at the door (only on a MariaDB store).
