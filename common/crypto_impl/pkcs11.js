@@ -1819,7 +1819,8 @@ function catchUp(entry, gen) {
 // process's generation of the module then (`sharedGeneration()`). `open`
 // counts this token's sessions that exist — idle, lent, and the one blocking
 // session — and is only ever moved one session at a time, never reset while
-// sessions are lent: a session from an earlier epoch is forgotten when it comes back.
+// sessions are lent: a session from an earlier epoch is forgotten when it
+// comes back.
 // ---------------------------------------------------------------------------
 class Pkcs11Token {
   /**
