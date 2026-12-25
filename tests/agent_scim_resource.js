@@ -334,6 +334,11 @@ function childMain() {
       const plain = Object.assign({}, asClient, { principal:
         'asr-provisioner', clientId: 'asr-provisioner',
       sub: 'urn:sts:client:asr-provisioner' });
+      const statuses = ['STS-AGENT-0519', 'STS-AGENT-0875'].map((code) =>
+        String(door.actRefusal(code, 'x').status));
+      note(statuses.join() === '500,403', 'D0. a register that cannot say ' +
+        'who asks is a fault, and a caller who cannot be decided refused',
+      statuses.join());
       const body = function (over) {
         const out = Object.assign({ active: true, displayName: 'Tour guide',
           owners: [{ value: idOf('asr-owner') }] }, over || {});

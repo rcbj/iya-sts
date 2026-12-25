@@ -434,8 +434,10 @@ async function answers(t) {
       throw new Error('unreadable');
     };
     try {
-      await refused({}, 'STS-AGENT-0519',
-                    'and anybody while the register cannot be read');
+      const later = await refused({}, 'STS-AGENT-0519',
+        'and anybody while the register cannot be read');
+      t.equal(later.status, HttpStatus.SERVICE_UNAVAILABLE,
+        'A. which is a fault, and asked again (' + action + ')');
     } finally {
       agents.actorIsAgent = kept;
     }

@@ -84,6 +84,8 @@ interface Event {
   phase: string;
   /** Who it was done for or by, as a register names them. */
   principal: string;
+  /** The realm that name is of, or '' for this one. */
+  realm?: string;
   /** The delegation it stood on, or ''. */
   delegation: string;
 }
@@ -104,8 +106,8 @@ interface TrailDeps {
   explanations(): Json;
   /** Every row of the audit log, newest first. */
   audit(): Promise<Json[]>;
-  /** Who a name, a DN or an identifier is: `{ type, id }`. */
-  who(name: string): Json;
+  /** Who a name of a realm, a DN or an identifier is: `{ type, id }`. */
+  who(name: string, realm?: string): Json;
   component(): string;
   signers(): Promise<Signer[]>;
   sign(signer: Signer, octets: Buffer): Promise<Buffer>;
@@ -187,12 +189,36 @@ class AgentAuditTrail {
   /**
    * Who somebody is, without their name.
    *
+   * A NAME IS READ IN THE REALM IT IS OF (#539): the row of an act says
+   * `actorRealm` where its actor is not of this one, and their subject is
+   * the one that realm knows them by. Where that realm is not here, or has
+   * nobody of the name, the id is a digest, and says which.
+   *
    * @param name - a username, a DN, or an identifier
+   * @param realm - the realm the name is of; none is the ambient one
    * @returns `{ type, id }`: the draft's principal type, and a URI
    */
-  static whoIs(name: string): Json {
+  static whoIs(name: string, realm?: string): Json {
     helpers.log.debug("Entering AgentAuditTrail.whoIs().");
+    const realms = require('./realms');
     const text = String(name || '').trim();
+    const from = String(realm || '');
+    const elsewhere = from !== '' && from !== realms.currentId();
+    const own = elsewhere ? realms.get(from) : null;
+    const found = !elsewhere ? AgentAuditTrail.subjectOf(text)
+      : own ? realms.run(own, () => AgentAuditTrail.subjectOf(text)) : null;
+    // Somebody the directory no longer has, or a job of this service.
+    const out = found || { type: 'service', id: 'urn:iya-sts:actor:' +
+      (elsewhere && !own ? 'unknown-realm:' : '') + 'sha256:' +
+      stsCrypto.sha256Hex(Buffer.from((elsewhere ? from + '/' : '') +
+        text.toLowerCase(), 'utf8')) };
+    helpers.log.debug("Leaving AgentAuditTrail.whoIs(). " + out.type);
+    return out;
+  }
+
+  // The subject the ambient realm knows a name by, or null for nobody.
+  private static subjectOf(text: string): Json {
+    helpers.log.debug("Entering AgentAuditTrail.subjectOf().");
     const party = require('./agent_delegations').AgentDelegations.party(text);
     const agent = party && /^agent:/.test(String(party.identity));
     let id = /^urn:/i.test(text) ? text.toLowerCase() : '';
@@ -204,12 +230,9 @@ class AgentAuditTrail {
         : text.indexOf('=') > 0 ? ''
           : String(helpers.subjectForName(text) || '');
     }
-    // Somebody the directory no longer has, or a job of this service.
     const out = /^urn:/i.test(id)
-      ? { type: agent ? 'agent' : 'human', id: id }
-      : { type: 'service', id: 'urn:iya-sts:actor:sha256:' +
-          stsCrypto.sha256Hex(Buffer.from(text.toLowerCase(), 'utf8')) };
-    helpers.log.debug("Leaving AgentAuditTrail.whoIs(). " + out.type);
+      ? { type: agent ? 'agent' : 'human', id: id } : null;
+    helpers.log.debug("Leaving AgentAuditTrail.subjectOf(). " + !!out);
     return out;
   }
 
@@ -318,7 +341,7 @@ class AgentAuditTrail {
     log.debug("Leaving AgentAuditTrail.ofAudit(). " + type);
     return { at: Number(row.at), type: type, detail: said, outcome: outcome,
       phase: phase, principal: String(row.actor || ''),
-      delegation: delegation };
+      realm: String(detail.actorRealm || ''), delegation: delegation };
   }
 
   // What is asked for: the agent, and the session where it is one's.
@@ -408,9 +431,10 @@ class AgentAuditTrail {
       known: Map<string, Json>, component: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentAuditTrail.authority().");
-    const who = known.get(event.principal) ||
-      this.deps.who(event.principal);
-    known.set(event.principal, who);
+    const named = String(event.realm || '') + '/' + event.principal;
+    const who = known.get(named) ||
+      this.deps.who(event.principal, event.realm);
+    known.set(named, who);
     const record = granted.get(event.delegation) || '';
     const high = !!record;
     const out: Json = {

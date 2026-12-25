@@ -50,6 +50,9 @@ interface Caller {
   // person, person-elsewhere, application, agent, delegated, nobody or
   // unreadable.
   kind: string;
+  // Of an unreadable one: the realm of their token is not known, so asking
+  // again changes nothing. Without it a register did not answer.
+  unknown?: boolean;
   // The name they have in `realm`, for an audit row and a sentence. Whoever
   // needs them as a person of this realm asks `CallerIdentity`.
   name: string;
@@ -113,6 +116,8 @@ const NO_POLICY: [string, string] = ['STS-AGENT-0518',
   'No access-control policy decided this, so it was refused.'];
 const UNREADABLE: [string, string] = ['STS-AGENT-0519',
   'Who is asking could not be read from the directory.'];
+const UNDECIDED: [string, string] = ['STS-AGENT-0875',
+  'Who is asking cannot be established in this realm.'];
 const NOT_AGENT: [string, string] = ['STS-AGENT-0521',
   'An agent does not do this, and nor does somebody acting for another ' +
   'person.'];
@@ -387,7 +392,8 @@ class AgentAdministration {
         clientId: String(who.clientId || ''), parties: who.parties || [] };
       const isAgent = (): boolean => this.deps.agents().actorIsAgent(actor);
       // An agent of the caller's own realm is one in every realm.
-      if (isAgent() || CallerIdentity.inOwnRealm(out, isAgent)) {
+      if (isAgent() || (!CallerIdentity.isHere(out) &&
+                        CallerIdentity.inOwnRealm(out, isAgent))) {
         out.kind = 'agent';
       } else if (who.delegated === true) {
         out.kind = 'delegated';
@@ -410,6 +416,7 @@ class AgentAdministration {
       log.debug("Caught in AgentAdministration.describe(): " +
         ((e && (e as Error).message) || e));
       out.kind = 'unreadable';
+      out.unknown = this.deps.errorCodes.codeOf(e) === 'STS-CORE-0195';
     }
     log.debug("Leaving AgentAdministration.describe(). " + out.kind);
     return out;
@@ -785,7 +792,12 @@ class AgentAdministration {
   private refusalOf(question: Question, reason: string): [string, string] {
     const { log } = this.deps;
     log.debug("Entering AgentAdministration.refusalOf(). " + reason);
+    const { kind, unknown } = question.caller;
     const named = (question.codes || {})[reason] ||
+      // A register that did not answer may answer the next time. A caller
+      // who was read and still cannot be decided is refused.
+      (reason === 'unreadable-caller' && (kind !== 'unreadable' || unknown) &&
+        UNDECIDED) ||
       (question.kind === 'agent-host' && reason === 'administrator-only' &&
         HOST_ACTS[question.act]) ||
       (REFUSALS[question.kind] || {})[reason] || REFUSALS['*'][reason] ||

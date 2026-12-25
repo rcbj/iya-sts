@@ -804,16 +804,230 @@ function childMain() {
       return [caller.kind, codes.codeOf(asks.decide({ kind: 'agent',
         id: near, act: 'update', caller: caller }) || {})];
     });
-    note(lost.join() === 'unreadable,STS-AGENT-0519',
-         'H6. a caller whose realm is not known is refused (0519)',
+    note(lost.join() === 'unreadable,STS-AGENT-0875',
+         'H6. a caller whose realm is not known is refused (0875)',
          lost.join());
+    // A directory that does not answer is a fault, and is asked again.
+    const faulty = inRealm(R, function () {
+      const asks = new AgentAdministration(Object.assign(
+        AgentAdministration.defaultDeps(), { agents: function () {
+          throw new Error('not now');
+        } }));
+      const caller = asks.describe({ name: TWIN, kind: 'person', realm: R,
+                                     standing: ['administrator'] });
+      return codes.codeOf(asks.decide({ kind: 'agent', id: near,
+        act: 'update', caller: caller }) || {});
+    });
+    const { AgentsApi } = require(ROOT_DIR + '/mgmt-api/agents_api');
+    const AgentDoor = require(ROOT_DIR + '/mgmt-api/agent_door');
+    const statusOf = function (code) {
+      const said = [];
+      const res = { locals: {}, set: function () {
+        return res;
+      }, type: function () {
+        return res;
+      }, send: function () {
+        return res;
+      }, status: function (one) {
+        said.push(one);
+        return res;
+      } };
+      new AgentsApi(AgentsApi.defaultDeps()).sendRefusal(res, code, ['x']);
+      new AgentDoor(AgentDoor.defaultDeps()).deny(res, { name: TWIN },
+        { refusedAs: 'agent.refused', act: 'x' },
+        codes.mark({ ok: false, errors: ['x'] }, code));
+      return said.join();
+    };
+    note(faulty === 'STS-AGENT-0519' && statusOf(faulty) === '503,503' &&
+         statusOf('STS-AGENT-0875') === '403,403',
+         'H7. a register that cannot say who asks is a 503, and a caller ' +
+         'who cannot be decided a 403', [faulty, statusOf(faulty),
+           statusOf('STS-AGENT-0875')].join());
+    let lookups = 0;
+    const counted = function (realm) {
+      lookups = 0;
+      inRealm(R, function () {
+        new AgentAdministration(Object.assign(
+          AgentAdministration.defaultDeps(), { agents: function () {
+            return { actorIsAgent: function () {
+              lookups += 1;
+              return false;
+            } };
+          } })).describe({ name: TWIN, kind: 'person', realm: realm });
+      });
+      return lookups;
+    };
+    note(counted(R) === 1 && counted(D) === 2,
+         'H8. a caller of this realm is looked up once, and one of another ' +
+         'realm in both', counted(R) + ' ' + counted(D));
+    // A realm that is not here is met by every request of its administrators.
+    const helpers = require(ROOT_DIR + '/common/helpers');
+    const realError = helpers.log.error;
+    let lines = 0;
+    let thrown = 0;
+    helpers.log.error = function (line) {
+      lines += String(line).indexOf('STS-CORE-0195') >= 0 ? 1 : 0;
+    };
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        try {
+          CallerIdentity.inOwnRealm({ name: TWIN, realm: 'gone' + stamp },
+                                    () => true);
+        } catch (e) {
+          thrown += codes.codeOf(e) === 'STS-CORE-0195' ? 1 : 0;
+        }
+      }
+    } finally {
+      helpers.log.error = realError;
+    }
+    note(thrown === 5 && lines <= 1,
+         'H10. each is refused, and the log says it once a minute',
+         thrown + ' ' + lines);
+    // Whose request an approver answers.
+    const AgentApprovals = require(ROOT_DIR +
+      '/common/agent_approvals').constructor;
+    const approver = function (realm) {
+      const named = [];
+      const book = new AgentApprovals(Object.assign(
+        AgentApprovals.defaultDeps(), { administration: function () {
+          return { decide: function () {
+            return null;
+          } };
+        } }));
+      book.rowOf = () => ({ id: 'x', state: 'pending' });
+      book.relationsTo = function (row, name) {
+        named.push(name);
+        return [];
+      };
+      inRealm(R, function () {
+        book.refusalOf('x', { name: TWIN, realm: realm }, 'approve');
+      });
+      return named.join();
+    };
+    note(approver(D) === '' && approver(R) === TWIN,
+         'H11. an approver is a person of this realm, and not a namesake ' +
+         'of another', approver(D) + '|' + approver(R));
+    // Whose application a client is, for the credential of an agent: what
+    // the policy is told of the caller who binds it.
+    const OWN = 'cl-own-' + stamp;
+    inRealm(R, function () {
+      applications.createApplication({ identifier: OWN,
+        kind: 'oauth2-client', protocols: ['oauth2'],
+        fields: { oauthClientId: [OWN] } });
+      applications.addOwner(OWN, TWIN, {});
+    });
+    const register = new agents.Agents(agents.Agents.defaultDeps());
+    const facade = require(ROOT_DIR + '/common/agent_administration');
+    const binding = function (realm) {
+      const real = facade.decide;
+      let told = null;
+      facade.decide = function (question) {
+        told = question;
+        return null;
+      };
+      try {
+        inRealm(R, function () {
+          register.bindingRefusal({ identifier: near }, 'issueCredential',
+            'oauth-client', OWN, administration.describe({ name: TWIN,
+              kind: 'person', realm: realm, standing: ['owner'] }));
+        });
+      } finally {
+        facade.decide = real;
+      }
+      return told.state.filter(function (one) {
+        return one.indexOf('client-') === 0;
+      }).join(' ');
+    };
+    const bindings = [binding(D), binding(R)];
+    note(bindings.join() === ',client-owned',
+         'H9. a client is its owner\'s to bind, and not a namesake\'s of ' +
+         'another realm', JSON.stringify(bindings));
+
+    // --- I. who the exported trail of an agent names ------------------------
+    const { AgentAuditTrail } = require(ROOT_DIR +
+                                        '/common/agent_audit_trail');
+    const trailOf = function (actorRealm) {
+      const row = { at: Date.now() - 1000, seq: 1, origin: 'n',
+        action: 'agent.lifecycle', target: near, actor: TWIN,
+        outcome: 'success', detail: { from: 'active', to: 'suspended' } };
+      if (actorRealm) {
+        row.detail.actorRealm = actorRealm;
+      }
+      return inRealm(R, async function () {
+        const out = await new AgentAuditTrail({ on: () => true,
+          audit: async () => [row] }).export({ agent: near });
+        const said = (out.records || []).filter(function (one) {
+          return one.action_detail.service_event === 'agent.lifecycle';
+        })[0];
+        return said ? said.principal.principal_type + ' ' +
+          said.principal.principal_id : JSON.stringify(out);
+      });
+    };
+    const credited = [await trailOf(D), await trailOf(''),
+                      await trailOf('gone' + stamp)];
+    note(credited[0] === 'human ' + subjectOf(D, TWIN) &&
+         credited[1] === 'human ' + subjectOf(R, TWIN) &&
+         /^service urn:iya-sts:actor:unknown-realm:sha256:/.test(credited[2]),
+         'I1. an act is its own administrator\'s: of the realm the row ' +
+         'names, of this one where it names none, and nobody\'s where that ' +
+         'realm is not known', credited.join(' | '));
+
+    // --- J. a SPIFFE ID, and realms that share a trust domain ---------------
+    const authority = require(ROOT_DIR + '/spiffe/spiffe_ca');
+    const domain = authority.trustDomain(R);
+    const workload = 'spiffe://' + domain + '/w';
+    const keptOf = function (id, realm) {
+      return inRealm(R, function () {
+        const one = agents.Agents.actorHere({ name: '', sub: id,
+          clientId: '', realm: realm, parties: [id] });
+        return one.sub === id && one.parties.length === 1;
+      });
+    };
+    const single = [keptOf(workload, D), keptOf(workload, R),
+                   keptOf('spiffe://nobodys-' + stamp + '.example/w', D)];
+    const S = R + '-s';
+    const shares = realms.create({ id: S, name: S,
+      overrides: { 'spiffe.trustDomain': domain } });
+    const shared = [keptOf(workload, D), keptOf(workload, R)];
+    note(shares.ok && authority.trustDomain(S) === domain &&
+         single.join() === 'true,true,false',
+         'J1. a SPIFFE ID in the trust domain of one realm means the same ' +
+         'workload to every realm, and one of no realm\'s nobody',
+         JSON.stringify([shares.errors, single]));
+    note(shared.join() === 'false,true',
+         'J2. in a trust domain two realms share it means one to the realm ' +
+         'that issued the credential, and nobody to another',
+         shared.join());
+    realms.remove(S);
+    // --- S. the SCIM door says which realm its caller is of -----------------
+    const { Scim } = require(ROOT_DIR + '/scim/scim');
+    const scimDoor = new Scim(Scim.defaultDeps());
+    const guardLimits = require(ROOT_DIR + '/common/agent_limits');
+    const atDoor = function (realm) {
+      return inRealm(realm, function () {
+        const caller = scimDoor.callerActor({ scimAuth: { principal: TWIN,
+          isClient: false } });
+        const without = Object.assign({}, caller, { realm: '' });
+        return [caller.realm === realm].concat([caller, without]
+          .map(function (one) {
+            const said = guardLimits.routeRefusal(one, '/config/set',
+              { key: 'mail.fromName' });
+            return said ? codes.codeOf(said) : 'Permit';
+          })).join(' ');
+      });
+    };
+    const scimDoors = [atDoor(R), atDoor(D)];
+    note(scimDoors.join() === ['true Permit STS-AGENT-0689',
+      'true Permit STS-AGENT-0689'].join(),
+         'S1. a SCIM caller is of the realm that verified them, and one ' +
+         'that carries no realm is refused', scimDoors.join());
+
     const party = agents.Agents.actorHere({ name: TWIN, kind: 'person',
       sub: 'urn:sts:client:' + CLIENT, clientId: CLIENT, realm: 'x' + stamp,
       parties: ['urn:sts:client:' + CLIENT, CLIENT, 'urn:uuid:' + near,
-        'spiffe://a.example/x', { issuer: 'https://a.example',
-                                  subject: 'x' }] });
+        { issuer: 'https://a.example', subject: 'x' }] });
     note(party.name === '' && party.sub === '' && party.clientId === '' &&
-         party.parties.length === 3 &&
+         party.parties.length === 2 &&
          party.parties.indexOf('urn:uuid:' + near) === 0,
          'H5. what is left of another realm\'s caller here is what means ' +
          'them anywhere', JSON.stringify(party));
@@ -881,7 +1095,34 @@ const LOOKUP = new RegExp('\\b(?:locateEntry|locate|groupsOf|groupsOfUser|' +
   'context\\.|s\\.)?actor\\b', 'g');
 // And one by a caller's name, in the code about agents.
 const BY_NAME = new RegExp(LOOKUP.source.replace(/actor\\b$/,
-  'caller\\.name\\b'), 'g');
+  'caller\\.name\\b') +
+  // as the second argument of what asks a relation,
+  '|\\b(?:relationsTo|answerable)\\([^;{}]*?\\bcaller\\.name\\b' +
+  // or handed on as a caller, without the realm it is a name of.
+  '|\\{ name: (?:String\\()?caller\\.name\\b(?![^{}]*\\brealm\\b)', 'g');
+// What a file gives the caller's name to, to look it up afterwards.
+const HELD = new RegExp('\\b(?:const|let|var) (\\w+)(?:: string)? = ' +
+  '(?:String\\(\\s*)?\\(?(?:caller && )?caller\\.name\\b', 'g');
+
+// Every lookup by a caller's name in the code of a file about agents.
+function lookedUpIn(code) {
+  log.debug("Entering lookedUpIn().");
+  const out = (code.match(LOOKUP) || []).concat(code.match(BY_NAME) || []);
+  Array.from(code.matchAll(HELD)).forEach(function (held) {
+    // As far as the end of the function, near enough: a name is used close
+    // to where it is taken.
+    const after = code.slice(held.index + held[0].length,
+                             held.index + 2000);
+    const asked = new RegExp(LOOKUP.source.replace(/\(\?:ctx.*$/,
+      held[1] + '\\b') + '|\\brelationsTo\\([^;{}]*?\\b' + held[1] + '\\b');
+    const found = after.match(asked);
+    if (found) {
+      out.push(held[0] + ' … ' + found[0]);
+    }
+  });
+  log.debug("Leaving lookedUpIn(). " + out.length);
+  return out;
+}
 
 function codeOf(file) {
   log.debug("Entering codeOf(). " + file);
@@ -938,12 +1179,12 @@ function guard(t) {
         looked.push(file + ': ' + one);
       });
     });
-  const about = sources('common').filter(function (file) {
-    return /\/agents?[_.]/.test(file);
-  });
+  const about = [].concat(...['common', 'xacml', 'portal'].map(sources))
+    .filter(function (file) {
+      return /\/(?:portal_)?agents?[_.]/.test(file);
+    }).concat(sources('authzen'), sources('account-api'));
   about.forEach(function (file) {
-    (codeOf(file).match(LOOKUP) || []).concat(codeOf(file).match(BY_NAME) ||
-      []).forEach(function (one) {
+    lookedUpIn(codeOf(file)).forEach(function (one) {
       looked.push(file + ': ' + one);
     });
   });
@@ -952,10 +1193,31 @@ function guard(t) {
           'audit rows', looked.join(' | '));
   t.check(bareNamesIn('x = require("a").pathFor(String(caller.name));')
     .length === 1 && 'groupsOf(actor)'.match(LOOKUP) !== null &&
-          'owns(caller.name, 1)'.match(BY_NAME) !== null &&
+          ['owns(caller.name, 1)', 'this.relationsTo(row, caller.name)',
+            'const owner = caller.name; if (owns(owner, 1)) {',
+            'const who = String(caller.name || ""); relationsTo(row, who)',
+            'const by = { name: caller.name, sub: caller.sub };']
+            .every(function (one) {
+              return lookedUpIn(one).length > 0;
+            }) &&
+          ['const actor = String(caller.name || ""); act(body, actor);',
+            '{ name: caller.name, realm: caller.realm, sub: caller.sub }']
+            .every(function (one) {
+              return lookedUpIn(one).length === 0;
+            }) &&
           bareNamesIn('{ via: 1, actor: self.callerNameOf(res) }')
             .length === 0,
           'G3. and the guard sees one when there is one');
+  const agents = codeOf('common/agents.ts');
+  t.check(['actorIsAgent', 'agentsOf'].every(function (name) {
+    const at = agents.indexOf(' ' + name + '(given: Actor)');
+    const end = agents.indexOf('Leaving Agents.' + name, at);
+    const body = agents.slice(at, end);
+    return at > 0 && end > at &&
+      /const actor = Agents\.actorHere\(given\);/.test(body) &&
+      (body.match(/\bgiven\b/g) || []).length === 2;
+  }), 'G4. whether a caller is an agent is asked of who they are here, and ' +
+      'of nothing else they came with');
   log.debug("Leaving guard().");
 }
 

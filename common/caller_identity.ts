@@ -29,12 +29,14 @@
 // the management API resolves a caller's name nowhere else.
 //
 // A STATIC UTILITY CLASS (`common/html.ts`'s arrangement). It is a leaf over
-// `realms`, `helpers` and the error codes, so it can join no cycle.
+// `realms`, `helpers`, `log_interval` and the error codes, so it can join no
+// cycle.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
+import logInterval = require('./log_interval');
 
 const { log } = helpers;
 
@@ -144,11 +146,19 @@ export = class CallerIdentity {
       log.debug("Leaving CallerIdentity.inOwnRealm(). The ambient realm.");
       return fn();
     }
-    const own = realms.get(String(caller.realm));
+    // `realms.get('')` is the default realm, which a caller with none is not
+    // of.
+    const own = caller.realm ? realms.get(String(caller.realm)) : null;
     if (!own) {
       // Deleted while the request ran, or a caller that carries no realm.
       const why = 'The realm of the caller\'s token is not known.';
-      log.error(errorCodes.tag('STS-CORE-0195') + 'caller_identity: ' + why);
+      // Once a minute: one deleted realm is met by every request of its
+      // administrators until their tokens end.
+      const more = logInterval.due('STS-CORE-0195');
+      if (more !== null) {
+        log.error(errorCodes.tag('STS-CORE-0195') + 'caller_identity: ' +
+                  why + more);
+      }
       log.debug("Leaving CallerIdentity.inOwnRealm(). Gone.");
       throw errorCodes.mark(new Error(why), 'STS-CORE-0195');
     }

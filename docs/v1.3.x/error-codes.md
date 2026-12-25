@@ -5649,7 +5649,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its execution session, which could not be found or ended. The denial stands (#3028). | — |
 | `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the execution session without denying (#3028). | — |
 | `STS-AGENT-0518` | An act on an AI agent, or on what belongs to one, was refused because no access-control policy decided it: the policy is switched off, disabled, or could not be read. While that is so an administrator may still suspend, revoke and place a hold, and each of those is logged under this code (#3028). | HTTP 403 |
-| `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory could not say who was asking (#3028). | HTTP 403 |
+| `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory, or the register of agents, could not say who was asking. Nothing was changed, and the request can be sent again (#3028, #539). | HTTP 503 (500 over SCIM) |
 | `STS-AGENT-0520` | A person asked the user portal to create, delete, rename or bind an agent host, which an administrator does (#3028). | HTTP 403 |
 | `STS-AGENT-0521` | An agent, or a token issued to somebody acting for another person, asked to administer a delegation, a host, a session, a workload-evidence link or a standing approval (#3028). | HTTP 403 |
 | `STS-AGENT-0522` | Whether a person is held on an agent host could not be said, because the directory names nobody by what was given or could not be read, so the agent was refused (#3028). | — |
@@ -5812,6 +5812,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
+| `STS-AGENT-0875` | An act on an AI agent, or on what belongs to one, was refused because who was asking cannot be established in this realm: the realm that issued their token is not known here, or the directory has no entry for them where the act needs one (#539). | HTTP 403 |
 
 ## STS-HWTOKEN
 

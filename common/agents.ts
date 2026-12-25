@@ -2259,11 +2259,28 @@ class Agents {
     return out;
   }
 
+  // Whether a name is a SPIFFE ID in the trust domain of exactly one realm.
+  private static oneRealms(party: string): boolean {
+    helpers.log.debug("Entering Agents.oneRealms().");
+    const parsed = /^spiffe:/i.test(party) ? spiffeId.parse(party) : null;
+    let holders = 0;
+    if (parsed && parsed.ok) {
+      const authority = require('../spiffe/spiffe_ca');
+      holders = require('./realms').list().filter((realm: Json): boolean =>
+        authority.trustDomain(realm.id) === parsed.trustDomain).length;
+    }
+    helpers.log.debug("Leaving Agents.oneRealms(). " + holders);
+    return holders === 1;
+  }
+
   /**
    * A caller by the names that mean them in the ambient realm. The username,
    * the client ids and the distinguished names of another realm's caller are
    * that realm's (`common/caller_identity.ts`). What is left of them here is
-   * `urn:uuid:`, a SPIFFE ID, and the pair of an issuer and a subject.
+   * `urn:uuid:`, the pair of an issuer and a subject, and a SPIFFE ID whose
+   * trust domain is one realm's alone. Realms may share a trust domain on
+   * purpose (`spiffe.trustDomain`), and an ID in a shared one names a
+   * workload in each of them, so another realm's caller is nobody by it.
    *
    * @param actor - the caller, with the `realm` that issued its credential
    * @returns the caller itself when it is of the ambient realm
@@ -2275,7 +2292,8 @@ class Agents {
       return actor;
     }
     const anywhere = (party: string | Pair): boolean =>
-      typeof party === 'object' || /^(urn:uuid:|spiffe:)/i.test(party);
+      typeof party === 'object' || /^urn:uuid:/i.test(party) ||
+      Agents.oneRealms(party);
     const sub = String(actor.sub || '');
     helpers.log.debug("Leaving Agents.actorHere(). Of another realm.");
     return Object.assign({}, actor, { name: '', clientId: '',

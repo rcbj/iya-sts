@@ -29,6 +29,9 @@ type Json = any;
 const BAD_REQUEST = Object.freeze(['STS-AGENT-0246', 'STS-AGENT-0247',
   'STS-AGENT-0254']);
 
+// A register did not say who asks: a fault, and not a refusal of theirs.
+const UNREADABLE = 'STS-AGENT-0519';
+
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 interface AgentDoorDeps {
@@ -230,7 +233,8 @@ class AgentDoor {
     // error-code: none — the refusal's own code, read off it above
     codes.mark(res, code);
     res.status(BAD_REQUEST.indexOf(code) >= 0 ? HttpStatus.BAD_REQUEST :
-      HttpStatus.FORBIDDEN).type('application/json')
+      code === UNREADABLE ? HttpStatus.SERVICE_UNAVAILABLE :
+        HttpStatus.FORBIDDEN).type('application/json')
       .set('Cache-Control', 'no-store')
       .send(JSON.stringify({ ok: false, errors: refused.errors }, null, 2));
     log.debug("Leaving AgentDoor.deny(). " + code);

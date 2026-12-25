@@ -1282,6 +1282,8 @@ class Scim {
       name: principal,
       kind: decision.isClient ? 'application' : 'person',
       sub: String(decision.sub || '').trim(),
+      // This door verifies every credential in the realm it was sent to.
+      realm: realms.currentId(),
       // A credential other than a token names its client as the principal.
       clientId: clientId || (decision.isClient ? principal : ''),
       parties: agents.Agents.partiesOf(decision.claims)

@@ -54,6 +54,7 @@ import stsCrypto = require('./crypto');
 import config = require('./config');
 import AgentStore = require('./agent_store');
 import AgentApprovers = require('./agent_approvers');
+import CallerIdentity = require('./caller_identity');
 import claims = require('../cluster/cluster_claims');
 import writeScope = require('../persistence/write_scope');
 
@@ -1281,11 +1282,12 @@ class AgentApprovals {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.refusalOf(). " + act);
     const row = this.rowOf(id);
-    const relations = row ? this.relationsTo(row, caller.name) : [];
+    const username = CallerIdentity.nameHere(caller);
+    const relations = row ? this.relationsTo(row, username) : [];
     // What has expired or was answered is nobody's to decide any more, and
     // only its approvers are told so.
     const over = relations.length
-      ? this.answerable(id, caller.name).refused : null;
+      ? this.answerable(id, username).refused : null;
     const out = over || this.deps.administration().decide({
       kind: 'agent-approval', id: row ? row.id : '',
       act: act === 'deny' && row && row.state === 'approved' ? 'withdraw'

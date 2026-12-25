@@ -47,7 +47,6 @@
 // ===========================================================================
 
 import helpers = require('./helpers');
-import realms = require('./realms');
 
 const { log } = helpers;
 
@@ -418,7 +417,7 @@ class AgentStewards {
       id: write.dn, act: write.act, door: write.door, state: state,
       caller: { standing: ['none'], kind: kind, dn: '', keys: [],
         name: String(write.actor.name || write.actor.clientId || ''),
-        realm: String(write.actor.realm || realms.currentId()),
+        realm: String(write.actor.realm || ''),
         sub: String(write.actor.sub || ''),
         door: write.door } });
     log.debug("Leaving AgentStewards.answerRefusal(). " + !!refused);

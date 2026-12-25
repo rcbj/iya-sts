@@ -103,7 +103,11 @@ const DELETED = 'Deleted over SCIM.';
 // The register's refusals about WHO asked, audited as `/admin-api` does.
 const NOT_THIS_ACTOR = Object.freeze(['STS-AGENT-0004', 'STS-AGENT-0064',
   'STS-AGENT-0071', 'STS-AGENT-0370', 'STS-AGENT-0371', 'STS-AGENT-0518',
-  'STS-AGENT-0519']);
+  'STS-AGENT-0519', 'STS-AGENT-0875']);
+
+// The register could not answer.
+const FAULTS = Object.freeze(['STS-AGENT-0006', 'STS-AGENT-0350',
+  'STS-AGENT-0373', 'STS-AGENT-0519']);
 
 // The lifecycles `active` is true in.
 const ON = Object.freeze(['active', 'restricted']);
@@ -367,7 +371,9 @@ class ScimAgents {
       this.note(caller.name, action, code, sentence, id);
       log.debug("Leaving ScimAgents.actorFor(). Refused.");
       // error-code: none — the policy's, 0670 for a stranger
-      throw this.refusal(code, HttpStatus.FORBIDDEN, null, sentence);
+      throw this.refusal(code, FAULTS.indexOf(code) >= 0
+        ? HttpStatus.INTERNAL_SERVER_ERROR : HttpStatus.FORBIDDEN, null,
+      sentence);
     }
     log.debug("Leaving ScimAgents.actorFor(). " + caller.kind);
     return caller;
@@ -431,16 +437,15 @@ class ScimAgents {
     log.debug("Entering ScimAgents.actRefusal(). " + code);
     let status: number = HttpStatus.BAD_REQUEST;
     let scimType: string | null = 'invalidValue';
-    if (NOT_THIS_ACTOR.indexOf(code) >= 0) {
+    if (FAULTS.indexOf(code) >= 0) {
+      // RFC 7644 section 3.12 lists no 503.
+      status = HttpStatus.INTERNAL_SERVER_ERROR;
+      scimType = null;
+    } else if (NOT_THIS_ACTOR.indexOf(code) >= 0) {
       status = HttpStatus.FORBIDDEN;
       scimType = null;
     } else if (code === 'STS-AGENT-0005') {
       status = HttpStatus.NOT_FOUND;
-      scimType = null;
-    } else if (['STS-AGENT-0006', 'STS-AGENT-0350', 'STS-AGENT-0373']
-      .indexOf(code) >= 0) {
-      // RFC 7644 section 3.12 lists no 503.
-      status = HttpStatus.INTERNAL_SERVER_ERROR;
       scimType = null;
     } else if (['STS-AGENT-0003', 'STS-AGENT-0008', 'STS-AGENT-0700']
       .indexOf(code) >= 0) {

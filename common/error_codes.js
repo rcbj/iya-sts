@@ -27050,8 +27050,10 @@ const CODES = [
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0519',
     summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
-      'because the directory could not say who was asking (#3028).',
-    spec: 'HTTP 403' },
+      'because the directory, or the register of agents, could not say who ' +
+      'was asking. Nothing was changed, and the request can be sent again ' +
+      '(#3028, #539).',
+    spec: 'HTTP 503 (500 over SCIM)' },
   { code: 'STS-AGENT-0520',
     summary: 'A person asked the user portal to create, delete, rename or ' +
       'bind an agent host, which an administrator does (#3028).',
@@ -27817,6 +27819,12 @@ const CODES = [
       'directory does not hold. Nothing was stored. In a service of several ' +
       'cells, name a person in the cell they are homed in (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0875',
+    summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
+      'because who was asking cannot be established in this realm: the ' +
+      'realm that issued their token is not known here, or the directory ' +
+      'has no entry for them where the act needs one (#539).',
+    spec: 'HTTP 403' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
