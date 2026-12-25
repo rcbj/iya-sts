@@ -284,8 +284,8 @@ async function test() {
   rs = G.client();
   await G.resourceServer(h, RS, rs, RS_URI, [{ type: TYPE,
                                                actions: ["read"] }]);
-  await rotation();
   await push();
+  await rotation();
   log.debug("Leaving test().");
 }
 

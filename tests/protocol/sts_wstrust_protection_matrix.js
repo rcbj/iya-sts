@@ -70,6 +70,8 @@ const SAML2_TOKEN = 'http://docs.oasis-open.org/wss/' +
   'oasis-wss-saml-token-profile-1.1#SAMLV2.0';
 const BACK = 'https://wpm-back.example';
 const BASE = 'https://sts.example';
+// How many exchanges one WSS4J process builds, and one opens.
+const PART = 32;
 const PASSWORD = "Wpm-" + nodeCrypto.randomBytes(9).toString("hex") + "!Aa1";
 const FILE_PASSWORD = "file-" + nodeCrypto.randomBytes(8).toString("hex");
 const WSSE = 'http://docs.oasis-open.org/wss/2004/01/' +
@@ -465,23 +467,31 @@ async function test() {
         item: protectItem(envelope(soap), sign,
                           encrypt.length ? encrypt : null) });
     }
-    const requests = batch(combos.map(function (c) {
-      return c.item;
-    }));
+    // In parts, so that no Timestamp WSS4J wrote or is asked to accept is
+    // older than its few minutes on a slow run.
+    const requests = [];
     const answers = [];
-    for (let i = 0; i < combos.length; i++) {
-      const c = combos[i];
-      const built = requests[i];
-      if (!built || !built.ok) {
-        answers.push({ status: 0, body: '', built: built });
-        continue;
+    const opened = [];
+    for (let from = 0; from < combos.length; from += PART) {
+      const part = combos.slice(from, from + PART);
+      const built = batch(part.map(function (c) {
+        return c.item;
+      }));
+      const got = [];
+      for (let i = 0; i < part.length; i++) {
+        if (!built[i] || !built[i].ok) {
+          got.push({ status: 0, body: "", built: built[i] });
+          continue;
+        }
+        await configure(part[i].maps);
+        got.push(await ask(soap, String(built[i].xml)));
       }
-      await configure(c.maps);
-      answers.push(await ask(soap, String(built.xml)));
+      requests.push(...built);
+      answers.push(...got);
+      opened.push(...batch(got.map(function (r) {
+        return verifyItem(r.status === HttpStatus.OK ? r.body : "<x/>");
+      })));
     }
-    const opened = batch(answers.map(function (r) {
-      return verifyItem(r.status === HttpStatus.OK ? r.body : '<x/>');
-    }));
     let passed = 0;
     combos.forEach(function (c, i) {
       const r = answers[i];
