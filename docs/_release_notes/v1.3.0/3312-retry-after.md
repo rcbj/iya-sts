@@ -2,6 +2,7 @@
 title: "A token endpoint that cannot answer now says when to ask again"
 kind: changed
 issue: 3312
+pr: 3408
 ---
 
 A 503 `temporarily_unavailable` from the token endpoint or the revocation
