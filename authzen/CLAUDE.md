@@ -1520,8 +1520,12 @@ user's page.
   the route. An Indeterminate and an unreadable register are `undecided` on
   the item's result, which is 503 too; the AuthZEN API does not send it.
 * **`add-mcp-gateway-rules` writes under the store's guard**
-  (`guardApplicationWrite()`), so that two at once both stay. A single `add`
-  of one rule is unguarded, as every value of an entry.
+  (`guardApplicationWrite()`), because the rules are read and judged together
+  (no clash, a limit) before they are written. That two at once both stay is
+  not the guard's: the store merges a list value by value. Two that meet at two
+  nodes may have one rolled back whole and answered 503 (STS-STORE-0195), and
+  the caller tries again. A single `add` of one rule is unguarded, as every
+  value of an entry.
 * **A YES WITH AN OBLIGATION IS A NO** (0195): the protocol cannot hand one on.
 
 `tests/ext_authz_reading.js` holds the reading and the rules,

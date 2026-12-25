@@ -201,17 +201,30 @@ async function approval(w, client) {
   log.debug('Leaving approval().');
 }
 
-// What is added at once stays, whichever process each act is served by.
+// What is added at once stays, whichever process each act is served by. Two
+// acts that meet over one entry at two nodes are not both committed: the store
+// rolls one back, whole, and answers it 503 with "try again", which is what
+// is done here. The values of a list are merged one by one, so this holds
+// without the guard of the act as well; the guard is for what the rules have
+// to be together (tests/authzen_ext_authz.js, K).
 async function rules(w) {
   log.debug('Entering rules().');
   const at = Array.from({ length: 6 }, function (_one, i) {
     return '/at-once-' + (i % 5) + '/mcp';
   });
-  const said = await Promise.all(at.map(function (one) {
-    return kit.call('POST', w.base +
-      '/admin-api/applications/add-mcp-gateway-rules',
-    { application: w.application, path: one });
-  }));
+  const add = async function (one) {
+    log.debug('Entering add(). ' + one);
+    let r = null;
+    for (let i = 0; i < 10 && (!r ||
+        r.status === HttpStatus.SERVICE_UNAVAILABLE); i += 1) {
+      r = await kit.call('POST', w.base +
+        '/admin-api/applications/add-mcp-gateway-rules',
+      { application: w.application, path: one });
+    }
+    log.debug('Leaving add(). ' + r.status);
+    return r;
+  };
+  const said = await Promise.all(at.map(add));
   const entry = await kit.call('GET', w.base +
     '/admin-api/applications?application=' +
     encodeURIComponent(w.application));
