@@ -16073,9 +16073,9 @@ const CODES = [
     spec: 'KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9' },
   { code: 'STS-KRB-0272',
     summary: 'Whether a client principal\'s account is disabled could not ' +
-      'be read from the directory, so the KDC refused it as it refuses a ' +
-      'disabled account, until the directory answers (#2865).',
-    spec: 'RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18)' },
+      'be read from the directory, or whose name a ticket\'s client is, so ' +
+      'the KDC refused the request until the directory answers (#2865).',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_SVC_UNAVAILABLE (29)' },
   { code: 'STS-KRB-0277',
     summary: 'An S4U2Proxy request was refused: its evidence ticket has ' +
       'expired, is not yet valid or is flagged INVALID.',

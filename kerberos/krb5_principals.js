@@ -77,6 +77,7 @@
 
 const kcrypto = require('./krb5_crypto.js');
 const prim = require('./krb5_primitives.js');
+const kpac = require('./krb5_pac.js');
 // `common/crypto.js`, for the SHA-256 an on-demand RID is derived from (see
 // autoRidFor()). `helpers.js` below already requires it at load, so this
 // adds no file to what this module loads (#453).
@@ -97,6 +98,7 @@ const realms = require('../common/realms');
 // an audit ring exists to hold a row.
 const errorCodes = require('../common/error_codes');
 const cacheRegistry = require('../common/cache_registry');
+const logInterval = require('../common/log_interval');
 const DomainClasses = require('../common/domain_classes');
 
 // ---------------------------------------------------------------------------
@@ -1245,10 +1247,8 @@ function reconcileRestored(key, incoming, held, realmId, partition) {
     // process holds and what the row says (#111): another node writing this
     // person's row from a copy taken before a sign-out here must not unstamp
     // them.
-    const whole = withKeyCache(incoming);
-    if (here && here !== incoming) {
-      mergeSignOut(whole, here);
-    }
+    // And as the store merges two copies of a row (mergeRecords()).
+    const whole = withKeyCache(mergeRecords(incoming, here));
     log.debug('Leaving reconcileRestored(). Runtime-made; restored whole.');
     return whole;
   }
@@ -1275,6 +1275,7 @@ function reconcileRemoved(key, held, realmId) {
 }
 
 const principals = realms.map({ persist: 'krb5.principals',
+                                mergeRow: mergeRecords,
                                 reconcile: { restore: reconcileRestored,
                                              remove: reconcileRemoved } });
 
@@ -1553,6 +1554,38 @@ function unbound(record, entryUuids) {
   return !!record && !record.entryUuid && !!(entryUuids || [])[0];
 }
 
+// TWO COPIES OF ONE NAME'S RECORD (#3419), this process's and the store's, or
+// one that arrives: the store's `mergeRow`, so a write is a compare and set.
+// A copy whose RID the other lists as retired is the older one, whoever wrote
+// last; otherwise `mine` is taken, as every store's later write is. The
+// sign-outs are the later of both and the retired RIDs are all of them.
+function mergeRecords(mine, theirs) {
+  log.debug("Entering mergeRecords().");
+  if (!mine || !theirs || mine === theirs) {
+    log.debug("Leaving mergeRecords(). One copy.");
+    return mine || theirs;
+  }
+  const older = function (one, other) {
+    log.debug("Entering older().");
+    log.debug("Leaving older().");
+    return !!one.pac && ridList(other.retiredRids)
+      .indexOf(Number(one.pac.rid)) !== -1;
+  };
+  const replaced = older(mine, theirs) && !older(theirs, mine);
+  const out = Object.assign({}, replaced ? theirs : mine);
+  mergeSignOut(out, replaced ? mine : theirs);
+  const retired = ridList((mine.retiredRids || [])
+    .concat(theirs.retiredRids || []));
+  if (retired.length) {
+    out.retiredRids = retired;
+  }
+  if (out.pac && older(out, out)) {
+    out.retired = true;
+  }
+  log.debug("Leaving mergeRecords(). " + (replaced ? 'The other.' : ''));
+  return out;
+}
+
 // What a new record for the person under a name takes from the record it
 // replaces: the RID when that record is the same person's (not retired), a
 // new one past every RID the name had otherwise; the sign-out stamps either
@@ -1574,6 +1607,9 @@ function inheritFrom(record, kept, entryUuids) {
     const retired = ridList(kept.retiredRids);
     if (retired.length) {
       record.retiredRids = retired;
+      // From when the name is this person's, for a ticket with no PAC.
+      record.heldSince = kept.retired ? new Date(kdcNowMs())
+        : kept.heldSince || null;
     }
   }
   const bound = String((entryUuids || [])[0] || '').toLowerCase();
@@ -2664,6 +2700,192 @@ function signedOutSinceIssue(ticketPart) {
   return stamp && issued && issued < signOutBoundary(stamp) ? stamp : null;
 }
 
+// KERBEROS KEYS AND TICKETS ARE ONLY UNDER A PERSON'S OWN USERNAME (#3419).
+// Asked of the directory each time, so every process and node answers alike
+// whatever record it holds. A service, a principal of a realm that is not
+// served here and one this KDC has no person's record for are not a directory
+// person's names. A realm that is served here is asked in its own context.
+/**
+ * Says why a ticket's client is refused: its name is no person's username,
+ * or the ticket is not of the person whose username it is.
+ *
+ * @param ticketPart - the decrypted EncTicketPart
+ * @returns `{ code, errorCode, eText }`, or null when it is not refused
+ */
+function ticketNameRefusal(ticketPart) {
+  log.debug("Entering ticketNameRefusal().");
+  const crealm = String(ticketPart.crealm || '');
+  if (crealm && crealm !== current().REALM) {
+    const home = trustRealmFor(crealm);
+    const refusal = home ? realms.run(home, function () {
+      return crealm === current().REALM ? ownNameRefusal(ticketPart) : null;
+    }) : null;
+    log.debug("Leaving ticketNameRefusal(). Another realm's.");
+    return refusal;
+  }
+  log.debug("Leaving ticketNameRefusal().");
+  return ownNameRefusal(ticketPart);
+}
+
+// ticketNameRefusal() in the client's own realm.
+function ownNameRefusal(ticketPart) {
+  log.debug("Entering ownNameRefusal().");
+  const components = (ticketPart.cname && ticketPart.cname.name) || [];
+  if (!personShaped(components, ticketPart.crealm) || !keySource ||
+      typeof keySource.nameStanding !== 'function') {
+    log.debug("Leaving ownNameRefusal(). Not a directory person.");
+    return null;
+  }
+  const ctx = current();
+  const name = String(components[0]);
+  const key = name + '@' + ctx.REALM;
+  let refused = false;
+  try {
+    const found = keySource.nameStanding(name);
+    const record = principals.get(key);
+    if (found.standing === 'nobody') {
+      refused = !!record && !!record.directoryKeys &&
+                !record.storedServiceKey;
+    } else if (!ctx.configuredKeys.has(key)) {
+      refused = found.standing === 'other' ||
+                !isHolders(ticketPart, name, record, found);
+    }
+  } catch (e) {
+    log.debug("Caught in ownNameRefusal(): " + ((e && e.message) || e));
+    const more = logInterval.due('STS-KRB-0272');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-KRB-0272') + 'krb5: the directory could ' +
+                'not be asked whose name ' + name + ' is (' +
+                ((e && e.message) || e) + '); the ticket is refused.' + more);
+    }
+    log.debug("Leaving ownNameRefusal(). Unreadable.");
+    // KDC_ERR_SVC_UNAVAILABLE, which a client retries: nothing is known
+    // about its principal.
+    return { code: 29, errorCode: 'STS-KRB-0272',
+             eText: 'the directory cannot be read; try again' };
+  }
+  if (!refused) {
+    log.debug("Leaving ownNameRefusal(). None.");
+    return null;
+  }
+  const more = logInterval.due('STS-KRB-0103');
+  if (more !== null) {
+    log.info(errorCodes.tag('STS-KRB-0103') + 'krb5: a ticket of ' + key +
+             ' is refused: it is not under a person\'s own username.' + more);
+  }
+  log.debug("Leaving ownNameRefusal(). Refused.");
+  return { code: 6, errorCode: 'STS-KRB-0103',
+           eText: PERSON_REFUSALS.unknown.eText };
+}
+
+// Whether a ticket is of the person whose username it carries: by the RID in
+// its PAC, which is the entry's, or for a ticket that says none by when it was
+// issued. `found` is the directory's answer for the name.
+function isHolders(ticketPart, name, record, found) {
+  log.debug("Entering isHolders().");
+  const unmade = !!record && (!!record.retired ||
+                              boundElsewhere(record, found.entryUuids));
+  const rid = ridOfTicket(ticketPart);
+  if (rid !== null && record) {
+    // The person's own record may not be made yet: the RID it will have is
+    // the one to compare with.
+    const held = !unmade ? record.pac && record.pac.rid
+      : successorRid(name, current().REALM,
+                     retireRecord(Object.assign({}, record)));
+    log.debug("Leaving isHolders(). By RID.");
+    return Number(held) === rid;
+  }
+  // By the sign-in: a renewal keeps `authtime` and has a later `starttime`.
+  const issued = asDate(ticketPart.authtime);
+  const since = [record && record.heldSince, createdAt(found.created)]
+    .map(asDate).filter(Boolean);
+  // In whole seconds, as a ticket's times are, and from the next one where
+  // the record says since when.
+  const next = record && (record.heldSince ||
+                          ridList(record.retiredRids).length) ? 1000 : 0;
+  log.debug("Leaving isHolders(). By time.");
+  return !unmade && (!issued || since.every(function (at) {
+    return issued.getTime() >=
+      Math.floor(at.getTime() / 1000) * 1000 + next;
+  }));
+}
+
+// A directory's GeneralizedTime as a Date, or null.
+function createdAt(value) {
+  log.debug("Entering createdAt().");
+  const m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(?:\.\d+)?Z$/
+    .exec(String(value || ''));
+  log.debug("Leaving createdAt().");
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]))
+    : null;
+}
+
+// The RID in a ticket's PAC, or null: no PAC, one that cannot be read, or one
+// about somebody the ticket does not name (an S4U2Self referral).
+function ridOfTicket(ticketPart) {
+  log.debug("Entering ridOfTicket().");
+  let rid = null;
+  try {
+    const pacs = kpac.findPacs(ticketPart.authorizationData || []);
+    const pac = pacs.length ? kpac.parsePac(pacs[0].bytes) : null;
+    const client = pac && kpac.bufferOfType(pac, kpac.TYPE.CLIENT_INFO);
+    const info = pac && kpac.bufferOfType(pac, kpac.TYPE.LOGON_INFO);
+    if (client && client.parsed && info && info.parsed &&
+        String(client.parsed.name).split('@')[0] ===
+          String(ticketPart.cname.name[0]).split('@')[0]) {
+      rid = Number(info.parsed.userId);
+    }
+  } catch (e) {
+    log.debug("Caught in ridOfTicket(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving ridOfTicket().");
+  return Number.isFinite(rid) ? rid : null;
+}
+
+/**
+ * Says whether a name finds a person whose username it is not. Throws where
+ * the directory cannot be read.
+ *
+ * @param name - a principal's name
+ * @returns whether it is another spelling
+ */
+function isOtherSpelling(name) {
+  log.debug("Entering isOtherSpelling().");
+  const other = !!name && !!keySource &&
+    typeof keySource.nameStanding === 'function' &&
+    keySource.nameStanding(String(name)).standing === 'other';
+  log.debug("Leaving isOtherSpelling(). " + other);
+  return other;
+}
+
+// Retires the record of a name that is another spelling of somebody's
+// username. A name nobody has keeps its record, which a delete retires
+// (retirePerson()).
+function retireUnlessOwn(name) {
+  log.debug("Entering retireUnlessOwn().");
+  const ctx = current();
+  const key = name + '@' + ctx.REALM;
+  const record = principals.get(key);
+  if (!record || record.retired || !record.directoryKeys ||
+      record.storedServiceKey || ctx.configuredKeys.has(key)) {
+    log.debug("Leaving retireUnlessOwn(). Nothing to retire.");
+    return;
+  }
+  let other = false;
+  try {
+    other = isOtherSpelling(name);
+  } catch (e) {
+    // Not known, so the record stays; the next lookup asks again.
+    log.debug("Caught in retireUnlessOwn(): " + ((e && e.message) || e));
+  }
+  if (other) {
+    // WRITTEN BACK THROUGH THE STORE, for signOut()'s reason; mergeRecords()
+    // keeps a fresher one another node wrote.
+    principals.set(key, retireRecord(record));
+  }
+  log.debug("Leaving retireUnlessOwn(). " + other);
+}
+
 // Every principal currently carrying one, for the console and for /logout's
 // inventory. Read off the database rather than kept in a second list beside it,
 // which is the one-store rule this service applies everywhere else.
@@ -2966,36 +3188,58 @@ async function decideSignIn(nameComponents, realm, detail) {
 // while the directory could not be read.
 // ---------------------------------------------------------------------------
 /**
- * Says whether a person's account is disabled, asked before an AS-REQ or an
- * S4U2Self is answered, in both modes.
+ * Says why a person's account gets no ticket, asked before an AS-REQ or an
+ * S4U2Self is answered, in both modes: it is disabled, or the directory
+ * cannot say.
  *
  * @param nameComponents - the principal's name components
  * @param realm - the Kerberos realm; the ambient KDC's own by default
- * @returns whether it is disabled; false without a key source, true when
- *   the source threw
+ * @returns `{ code, errorCode, eText }`, or null; null without a key source
  */
-function personDisabled(nameComponents, realm) {
-  log.debug('Entering personDisabled().');
+function accountRefusal(nameComponents, realm) {
+  log.debug('Entering accountRefusal().');
   const ctx = current();
   if (!keySource || typeof keySource.personDisabled !== 'function' ||
       !Array.isArray(nameComponents) || nameComponents.length !== 1 ||
       !nameComponents[0] || (realm || ctx.REALM) !== ctx.REALM) {
-    log.debug('Leaving personDisabled(). Not asked.');
-    return false;
+    log.debug('Leaving accountRefusal(). Not asked.');
+    return null;
   }
   let disabled = false;
   try {
     disabled = !!keySource.personDisabled(String(nameComponents[0]));
   } catch (e) {
-    log.debug('Caught in personDisabled(): ' + ((e && e.message) || e));
-    log.error(errorCodes.tag('STS-KRB-0272') + 'krb5: whether ' +
-              String(nameComponents[0]) + '\'s account is disabled could ' +
-              'not be asked (' + ((e && e.message) || e) + '); refused as a ' +
-              'revoked client.');
-    disabled = true;
+    log.debug('Caught in accountRefusal(): ' + ((e && e.message) || e));
+    const more = logInterval.due('STS-KRB-0272');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-KRB-0272') + 'krb5: whether ' +
+                String(nameComponents[0]) + '\'s account is disabled could ' +
+                'not be read from the directory (' +
+                ((e && e.message) || e) + '); refused until it answers.' +
+                more);
+    }
+    log.debug('Leaving accountRefusal(). Unreadable.');
+    return { code: 29, errorCode: 'STS-KRB-0272',
+             eText: 'the directory cannot be read; try again' };
   }
-  log.debug('Leaving personDisabled(). ' + disabled);
-  return disabled;
+  log.debug('Leaving accountRefusal(). ' + disabled);
+  return disabled ? { code: 18, errorCode: 'STS-KRB-0129',
+                      eText: 'the account is disabled' } : null;
+}
+
+/**
+ * Says whether a person gets no ticket for their account: `accountRefusal()`
+ * as a yes or no.
+ *
+ * @param nameComponents - the principal's name components
+ * @param realm - the Kerberos realm; the ambient KDC's own by default
+ * @returns whether it is disabled, or cannot be told
+ */
+function personDisabled(nameComponents, realm) {
+  log.debug('Entering personDisabled().');
+  const refused = !!accountRefusal(nameComponents, realm);
+  log.debug('Leaving personDisabled(). ' + refused);
+  return refused;
 }
 
 // ---------------------------------------------------------------------------
@@ -3145,6 +3389,7 @@ function directoryUser(name) {
              'pre-authentication (' + (answer.state || 'unknown state') +
              '): ' + refusal.eText +
              (answer.detail ? ' — ' + answer.detail : ''));
+    retireUnlessOwn(name);
     log.debug('Leaving directoryUser(). ' + answer.state);
     return { principal: null, refusal: refusal };
   }
@@ -4503,6 +4748,7 @@ module.exports = {
   },
   lookupUser: lookupUser,
   personDisabled: personDisabled,
+  accountRefusal: accountRefusal,
   personSecondFactor: personSecondFactor,
   decideSignIn: decideSignIn,
   preauthProvider: preauthProvider,
@@ -4578,7 +4824,10 @@ module.exports = {
    */
   describeAll: function () {
     log.debug("Entering describeAll().");
-    const rows = module.exports.all().map(function (p) {
+    // A retired record is kept for its RID and its sign-out, and is nobody.
+    const rows = module.exports.all().filter(function (p) {
+      return !p.retired;
+    }).map(function (p) {
       return {
         principal: p.name.join('/') + '@' + p.realm,
         nameType: p.type,
@@ -4664,6 +4913,9 @@ module.exports = {
   signedOutAt: signedOutAt,
   signOutHorizon: signOutHorizon,
   signedOutSinceIssue: signedOutSinceIssue,
+  ticketNameRefusal: ticketNameRefusal,
+  isOtherSpelling: isOtherSpelling,
+  mergeRecords: mergeRecords,
   signOutBoundary: signOutBoundary,
   mergeSignOut: mergeSignOut,
   signedOutPrincipals: signedOutPrincipals

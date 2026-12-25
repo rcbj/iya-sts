@@ -219,6 +219,7 @@ interface PrincipalDatabase {
     krbtgtKeys?(): Json;
     acceptorKeyMissing?(spn: string): boolean;
     personDisabled?(name: string): boolean;
+    nameStanding?(name: string): string;
     personSecondFactor?(name: string): Json;
     decideSignIn?(name: string, detail: Json): Promise<Json>;
     fast?: Krb5Fast;
@@ -565,6 +566,75 @@ class Krb5PersonKeys {
     }
     log.debug("Leaving Krb5PersonKeys.personNameProblem().");
     return '';
+  }
+
+  // The user names an entry has of its own, as it spells them. `asked`
+  // stands in for a directory that does not say.
+  private namesOf(entry: Json, asked: string): string[] {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.namesOf().');
+    const names = Array.isArray(entry && entry.names)
+      ? entry.names.map(String).filter(Boolean) : [];
+    log.debug('Leaving Krb5PersonKeys.namesOf(). ' + names.length);
+    return names.length ? names : [asked];
+  }
+
+  // Whether a client's name is this entry's username, ignoring case.
+  private isTheirName(entry: Json, name: string): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.isTheirName().');
+    const wanted = name.trim().toLowerCase();
+    log.debug('Leaving Krb5PersonKeys.isTheirName().');
+    return this.namesOf(entry, name).some(function (one) {
+      return one.trim().toLowerCase() === wanted;
+    });
+  }
+
+  /**
+   * Says whose a client's name is. Throws where the directory cannot be read.
+   *
+   * @param name - a principal's one component
+   * @returns `standing`: `own` for a person's username as the directory
+   *   spells it, or the spelling their current keys are under; `other` for
+   *   any other spelling that finds a person; `nobody` where there is none.
+   *   And the person's entry: `entryUuids`, and when it was `created`
+   */
+  nameStanding(name: string): { standing: string; entryUuids?: string[];
+                                created?: string } {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.nameStanding().');
+    const entry = this.directory ? this.directory.readPerson(name) : null;
+    if (!entry) {
+      log.debug('Leaving Krb5PersonKeys.nameStanding(). Nobody.');
+      return { standing: 'nobody' };
+    }
+    const own = this.namesOf(entry, name).indexOf(name) !== -1 ||
+      (this.isTheirName(entry, name) && this.personKeys(name).state === 'ok');
+    log.debug('Leaving Krb5PersonKeys.nameStanding(). ' + own);
+    return { standing: own ? 'own' : 'other',
+             entryUuids: entry.entryUuids || [],
+             created: String(entry.created || '') };
+  }
+
+  // Kerberos keys are kept only under a person's own username, as the
+  // directory spells it (#3419). Of several usable ones, the one the keys are
+  // under now, or the first.
+  private keyName(entry: Json, asked: string): string {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.keyName().');
+    const self = this;
+    const all = entry ? this.namesOf(entry, asked) : [asked];
+    const names = all.filter(function (one) {
+      return !self.personNameProblem(one);
+    });
+    let out = names.length ? names[0] : all[0];
+    if (names.length > 1 && entry.keys) {
+      const opened: Opened = this.openRecord(entry.keys);
+      const bound = opened.ok ? String(opened.record.name) : '';
+      out = names.indexOf(bound) !== -1 ? bound : out;
+    }
+    log.debug('Leaving Krb5PersonKeys.keyName().');
+    return out;
   }
 
   private isSealedValue(value: unknown): boolean {
@@ -952,6 +1022,13 @@ class Krb5PersonKeys {
     // *A PERSON'S RID IS THE ENTRY'S*).
     const entryUuids = Array.isArray(current.entryUuids)
       ? current.entryUuids.map(String) : [];
+    // Answered for the entry's own username (`keyName()`).
+    const names = this.namesOf(current, name);
+    const own = names.indexOf(name) !== -1;
+    if (!own && (!current.keys || !this.isTheirName(current, name))) {
+      log.debug('Leaving Krb5PersonKeys.personKeys(). Not the username.');
+      return { state: 'unknown' };
+    }
     if (!current.keys) {
       log.debug('Leaving Krb5PersonKeys.personKeys(). No keys yet.');
       return { state: 'none', entryUuids: entryUuids };
@@ -985,6 +1062,11 @@ class Krb5PersonKeys {
     }
     if (!current.passwordHash ||
         record.stamp !== this.stampOf(current.passwordHash)) {
+      if (!own) {
+        log.debug('Leaving Krb5PersonKeys.personKeys(). Not the username, ' +
+                  'and an older password.');
+        return { state: 'unknown' };
+      }
       log.debug('Leaving Krb5PersonKeys.personKeys(). Derived from an older ' +
                 'password.');
       return { state: 'stale', entryUuids: entryUuids };
@@ -1011,15 +1093,14 @@ class Krb5PersonKeys {
   // mode — so it is asked whether or not this directory holds the person's
   // keys, and before a development-mode KDC would create the principal.
   //
-  // A DIRECTORY THAT CANNOT BE READ ANSWERS DISABLED (#2865): the throw went
-  // up to `krb5_principals.js`, which answered false, so while the read
-  // failed a disabled person was answered as if enabled. The KDC refuses
-  // whom it cannot tell about, logged under STS-KRB-0272 and never sent.
+  // A DIRECTORY THAT CANNOT BE READ THROWS, and `krb5_principals.js`'s
+  // accountRefusal() makes that a refusal of its own (#2865, #3419): the KDC
+  // refuses whom it cannot tell about, and does not call them revoked.
   /**
    * Says whether a person's account is disabled, in every mode.
    *
    * @param name - the username
-   * @returns whether it is, or true when the directory could not be read
+   * @returns whether it is; throws when the directory cannot be read
    */
   personDisabled(name: string): boolean {
     const { log, errorCodes } = this.deps;
@@ -1029,18 +1110,11 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Nothing to ask.');
       return false;
     }
-    let current = null;
-    try {
-      current = directory.readPerson(name);
-    } catch (e) {
-      log.debug('Caught in Krb5PersonKeys.personDisabled(): ' +
-                ((e && e.message) || e));
-      log.error(errorCodes.tag('STS-KRB-0272') + 'krb5: whether ' + name +
-                '\'s account is disabled could not be read from the ' +
-                'directory (' + ((e && e.message) || e) + '); refused as ' +
-                'a revoked client until the directory answers.');
-      log.debug('Leaving Krb5PersonKeys.personDisabled(). Unknown.');
-      return true;
+    const current = directory.readPerson(name);
+    // In every mode: the account asked about is the one with this username.
+    if (current && !this.isTheirName(current, name)) {
+      log.debug('Leaving Krb5PersonKeys.personDisabled(). Not the username.');
+      return false;
     }
     if (current && current.disabled) {
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Disabled.');
@@ -1283,19 +1357,23 @@ class Krb5PersonKeys {
    * A failure is logged and audited (`STS-KRB-0107`) and changes nothing about
    * the act observed.
    *
-   * @param name - the username
+   * @param given - names the person; the keys are derived under their own
+   *   username (`keyName()`)
    * @param password - the plaintext password
    * @param info - `event` (`set`, `verified` or, since #847, `rehash`)
    *   and `hash`, the stored hash
    */
-  observePassword(name: string, password: string, info?: Json): void {
+  observePassword(given: string, password: string, info?: Json): void {
     const self = this;
     const { log, principals, realms, errorCodes, audit } = this.deps;
-    log.debug('Entering Krb5PersonKeys.observePassword(). name=' + name);
+    log.debug('Entering Krb5PersonKeys.observePassword(). name=' + given);
     const event = (info && info.event) || 'verified';
-    if (!this.productKdc() || !this.directory || !this.personKeysEnabled() ||
-        this.personNameProblem(name) ||
-        !principals.enabledIn(realms.currentId())) {
+    const wanted = this.productKdc() && !!this.directory &&
+      this.personKeysEnabled() && principals.enabledIn(realms.currentId());
+    const entry = wanted && this.directory
+      ? this.directory.readPerson(given) : null;
+    const name = this.keyName(entry, given);
+    if (!wanted || this.personNameProblem(name)) {
       // Nothing to do, and deliberately said at debug: this is called on every
       // verified sign-in in the service.
       log.debug('Leaving Krb5PersonKeys.observePassword(). Not deriving (' +
@@ -3256,14 +3334,15 @@ class Krb5PersonKeys {
                           'make, as `username`: a single-component name, ' +
                           'which is what a Kerberos user principal is.');
     }
-    if (!directory.readPerson(who)) {
+    const entry = directory.readPerson(who);
+    if (!entry) {
       log.debug('Leaving Krb5PersonKeys.personKeytabRefusal(). Nobody by ' +
                 'that name.');
       return this.refusal('STS-KRB-0130', 'There is nobody called "' + who +
                           '" in this trust realm\'s directory, which is the ' +
                           'one its KDC reads.');
     }
-    if (this.personDisabled(who)) {
+    if (this.personDisabled(this.keyName(entry, who))) {
       log.debug('Leaving Krb5PersonKeys.personKeytabRefusal(). Disabled.');
       return this.refusal('STS-KRB-0134', who + '\'s account is disabled, ' +
                           'and the KDC refuses a disabled account ' +
@@ -3349,7 +3428,10 @@ class Krb5PersonKeys {
                 'anything was derived.');
       return refused;
     }
-    const who = String(name).trim();
+    const asked = String(name).trim();
+    // The principal is the entry's own username in product (`keyName()`).
+    const who = this.productKdc() && this.directory
+      ? this.keyName(this.directory.readPerson(asked), asked) : asked;
     const via = String((context || {}).via || 'console');
     let made: Json;
     if (this.productKdc()) {
@@ -3553,6 +3635,9 @@ class Krb5PersonKeys {
     }
     const current = directory.readPerson(who);
     out.person = !!current;
+    if (kdc && current && this.productKdc()) {
+      out.principal = this.keyName(current, who) + '@' + principals.REALM;
+    }
     out.disabled = !!(current && current.disabled);
     const info = current ? this.parseInfo(current.info) : null;
     if (kdc && info) {
@@ -3780,6 +3865,7 @@ class Krb5PersonKeys {
                                   this.acceptorKeyMissing.bind(this),
                                 personDisabled:
                                   this.personDisabled.bind(this),
+                                nameStanding: this.nameStanding.bind(this),
                                 personSecondFactor:
                                   this.personSecondFactor.bind(this),
                                 // #499: the AS-REQ's risk, at the door.
@@ -3852,6 +3938,7 @@ export = {
   deriveKey: slot.forward('deriveKey'),
   personKeys: slot.forward('personKeys'),
   personDisabled: slot.forward('personDisabled'),
+  nameStanding: slot.forward('nameStanding'),
   personSecondFactor: slot.forward('personSecondFactor'),
   preauthPolicy: slot.forward('preauthPolicy'),
   serviceKeys: slot.forward('serviceKeys'),
