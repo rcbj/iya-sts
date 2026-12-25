@@ -911,6 +911,16 @@ cookie, exactly as the setting off. That is what keeps the anonymous
 rows (`common/audit.js`'s `setActorSessionResolver()`), only with the
 setting on, so a row is otherwise unchanged.
 
+### The ticket is spent once, on every node
+
+`AccountSets.spendTicket()` deletes the row and then claims the ticket
+(`cluster_claims`, scope `authn.account-ticket`), because the delete reaches
+another node a moment later. A ticket another node spent is a spent ticket.
+One the store cannot say is unspent chooses nobody, as a ticket of another
+browser's set does. So `spendAccountTicket()` answers a promise where the
+request carried a ticket, and null, with nothing to wait for, where it did
+not.
+
 ### The ticket is minted where a flow resumes
 
 * **`returnToCaller()`** — the one funnel every finished sign-in leaves

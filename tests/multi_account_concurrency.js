@@ -193,7 +193,7 @@ function signIn(b, username) {
   return session;
 }
 
-function withSettings(pairs, fn) {
+async function withSettings(pairs, fn) {
   log.debug("Entering withSettings().");
   const keys = Object.keys(pairs);
   try {
@@ -201,7 +201,7 @@ function withSettings(pairs, fn) {
       config.setOverride(key, String(pairs[key]));
     });
     log.debug("Leaving withSettings().");
-    return fn();
+    return await fn();
   } finally {
     keys.forEach(function (key) {
       config.clearOverride(key);
@@ -314,10 +314,10 @@ function partSignIns(t) {
 // ---------------------------------------------------------------------------
 // 2. TWO SELECTIONS AT ONCE, IN TWO FLOWS.
 // ---------------------------------------------------------------------------
-function partSelections(t) {
+async function partSelections(t) {
   log.debug("Entering partSelections().");
   t.log.info('=== 2. two selections at once, in two flows ===');
-  [false, true].forEach(function (reversed) {
+  for (const reversed of [false, true]) {
     const b = browser();
     const alice = signIn(b, 'mac-sel-alice' + (reversed ? '-r' : ''));
     const bob = signIn(b, 'mac-sel-bob' + (reversed ? '-r' : ''));
@@ -341,9 +341,9 @@ function partSelections(t) {
       b.take(actOne.res);
       b.take(actTwo.res);
     }
-    const resume = function (location) {
+    const resume = async function (location) {
       const req = b.req(location);
-      authn.spendAccountTicket(req);
+      await authn.spendAccountTicket(req);
       const s = authn.sessionOf(req);
       return s ? s.id : '';
     };
@@ -358,8 +358,8 @@ function partSelections(t) {
             'handle the first retired, is refused (409) and writes nothing' +
             (reversed ? ' (answers taken in reverse)' : ''),
             JSON.stringify([a1, a2]));
-    t.equal(resume(a1.location), alice.id, '2. the first flow resumes as ' +
-            'alice, the account its tab chose' +
+    t.equal(await resume(a1.location), alice.id, '2. the first flow ' +
+            'resumes as alice, the account its tab chose' +
             (reversed ? ' (reverse)' : ''));
     const again = b.req('/authn-api/pending/' + two.id + '/accounts/select');
     authn.accountsAct(again, again.res, authn.pendingForAccounts(two.id),
@@ -369,11 +369,11 @@ function partSelections(t) {
     t.check(/client_id=two/.test(String(a3.location)),
             '2. chosen again from the picker drawn afresh, the second flow ' +
             'answers its own address', JSON.stringify(a3));
-    t.equal(resume(a3.location), bob.id, '2. and resumes as bob, the ' +
+    t.equal(await resume(a3.location), bob.id, '2. and resumes as bob, the ' +
             'account its tab chose' + (reversed ? ' (reverse)' : ''));
     t.equal(actsAs(b), '', '2. and a request of neither flow names nobody: ' +
             'a choice is a flow\'s, never the browser\'s');
-  });
+  }
   log.debug("Leaving partSelections().");
 }
 
@@ -424,7 +424,7 @@ function partSignOuts(t) {
 // ---------------------------------------------------------------------------
 // 4. A SESSION REVOKED WHILE A FLOW THAT CHOSE IT IS IN FLIGHT.
 // ---------------------------------------------------------------------------
-function partRevoked(t) {
+async function partRevoked(t) {
   log.debug("Entering partRevoked().");
   t.log.info('=== 4. a session revoked while a request is in flight ===');
   const b = browser();
@@ -442,7 +442,7 @@ function partRevoked(t) {
   // An administrator ends alice's session before the resumed request lands.
   authn.endSessionById(alice.id, 'multi_account_concurrency 4');
   const resumed = b.req(answer.location);
-  authn.spendAccountTicket(resumed);
+  await authn.spendAccountTicket(resumed);
   t.equal(authn.sessionOf(resumed), null, '4. the resumed request acts as ' +
           'NOBODY — not as bob, the one account still live in the browser');
   const need = authn.accountChoiceNeeded(resumed) || {};
@@ -469,7 +469,7 @@ function partRevoked(t) {
   authn.endSessionById(carol.id, 'multi_account_concurrency 4');
   const carolAgain = signIn(b, 'mac-rev-carol');
   const later = b.req('/oauth2/authorize?sts_account=' + ticket);
-  authn.spendAccountTicket(later);
+  await authn.spendAccountTicket(later);
   t.equal((authn.sessionOf(later) || {}).id, carolAgain.id,
           '4. a ticket whose session ended, its account signed in again ' +
           'meanwhile, acts as that account\'s new session');
@@ -731,19 +731,19 @@ function partOffRow(t) {
   log.debug("Leaving partOffRow().");
 }
 
-function run(t) {
+async function run(t) {
   log.debug("Entering run().");
-  realms.run(realms.DEFAULT_REALM, function () {
+  await realms.run(realms.DEFAULT_REALM, async function () {
     // OFF EXPLICITLY, since the default is on (#751).
-    withSettings({ 'authn.multipleAccounts': false }, function () {
+    await withSettings({ 'authn.multipleAccounts': false }, function () {
       partOffRow(t);
     });
-    withSettings({ 'authn.multipleAccounts': true }, function () {
+    await withSettings({ 'authn.multipleAccounts': true }, async function () {
       const before = stats.accountChoiceCounts();
       partSignIns(t);
-      partSelections(t);
+      await partSelections(t);
       partSignOuts(t);
-      partRevoked(t);
+      await partRevoked(t);
       partMerge(t);
       partIsolation(t);
       // Something ambiguous and something refused, for the counters.
