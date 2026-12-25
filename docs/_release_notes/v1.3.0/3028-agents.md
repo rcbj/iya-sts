@@ -308,6 +308,10 @@ client already holds, the ones people signed in to it for included, and is
 refused when they cannot be revoked. None of those tokens names the agent.
 The console first says how many it found and for how many people, and asks.
 
+The console's *Account API* page reads a document that the operations for
+agents made larger. It is sent compressed, because a browser sometimes
+stopped receiving so large an answer and the page then never drew.
+
 **Upgrading.** `sts_origin`, `relationshipId` and `relationshipAncestors` are
 now names this service gives its own claims. A realm that configured a custom
 claim under one of them cannot save it again until it is renamed.
