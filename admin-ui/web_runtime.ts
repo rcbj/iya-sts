@@ -146,8 +146,6 @@ class ConsoleRuntime extends SpaClient {
   private me: Json;
   // The announcement banner's poller (#1086), once the shell is in hand.
   private announcements: WebAnnouncements | null = null;
-  // The pointer is down: the search held open, and what got the focus.
-  private press: { held: Json, focused: Json } | null = null;
   private formTable: Json;
   // `{ path: names }` of each GET operation's query (#1476).
   private declaredQueries: Json;
@@ -704,7 +702,6 @@ class ConsoleRuntime extends SpaClient {
             : 'Sign in on this page')) + '</button>' +
       (message ? ' <span class="reauth-note">' + kit.esc(message) +
                  '</span>' : ''));
-    WebAnnouncements.place(doc);
   }
 
   /**
@@ -718,7 +715,6 @@ class ConsoleRuntime extends SpaClient {
       ? doc.getElementById('reauth-bar') : null;
     if (bar && bar.parentNode) {
       bar.parentNode.removeChild(bar);
-      WebAnnouncements.place(doc);
     }
   }
 
@@ -1645,15 +1641,14 @@ class ConsoleRuntime extends SpaClient {
     // read from the string drawn, and the tabs the fragment opens in it.
     this.trailOf = { title: title, active: active, up: up,
                      tree: WebShell.tabTreeOf(inner) };
-    WebAnnouncements.across(this.env.document, () => WebSafeDom.render(
-      this.env.document.body,
+    WebSafeDom.render(this.env.document.body,
       ConsoleRuntime.realmLinks(
       WebShell.frame(shell, {
         title: title, active: active, up: up, inner: messages + inner,
         path: this.here(), t: this.t, openSection: this.openSection,
         accounts: this.accounts, subject: this.subject,
         tabs: this.openTabsNow(), self: this.here() }), this.prefix) +
-      footer));
+      footer);
     // A page just drawn holds nothing typed (#561's unsaved-changes test).
     this.dirty = false;
     // EVERY DRAWING replaces the panels a tab's `:target` named — a page
@@ -3471,51 +3466,6 @@ class ConsoleRuntime extends SpaClient {
     }
   }
 
-  // A SEARCH STAYS OPEN WHILE THE POINTER IS DOWN (#3443). Pressing a button
-  // moves the focus to it, and a search that folded away at that moment moved
-  // the button up from under the pointer: the release landed below it, and
-  // the first press of Save after a search did nothing.
-  /**
-   * The pointer went down: the search in use is held open.
-   *
-   * @param target - what is under the pointer
-   * @returns nothing
-   */
-  pressStarts(target: Json): void {
-    const active = this.env.document.activeElement;
-    const cell = active && active.closest ? active.closest('.fg-search')
-                                          : null;
-    const held = cell && !cell.contains(target) &&
-      !cell.classList.contains('fg-search-open') ? cell : null;
-    if (held) {
-      held.classList.add('fg-search-open');
-    }
-    this.press = { held: held, focused: null };
-  }
-
-  /**
-   * The pointer came up: after the click it makes, the search folds away as
-   * the focus says.
-   *
-   * @returns nothing
-   */
-  pressEnds(): void {
-    const press = this.press;
-    const win = this.env.window;
-    this.press = null;
-    if (!press || !win || !win.setTimeout) {
-      return;
-    }
-    win.setTimeout(() => {
-      if (press.held) {
-        press.held.classList.remove('fg-search-open');
-      }
-      if (press.focused) {
-        this.closeOtherSearches(press.focused);
-      }
-    }, 0);
-  }
-
   // `saveBase64()` is `WebPage`'s (#570), inherited.
 
   /**
@@ -4685,19 +4635,7 @@ class ConsoleRuntime extends SpaClient {
       self.onNavToggle(event && event.target);
     }, true);
     this.env.document.addEventListener('focusin', function (event) {
-      if (self.press) {
-        self.press.focused = event && event.target;
-        return;
-      }
       self.closeOtherSearches(event && event.target);
-    });
-    this.env.document.addEventListener('pointerdown', function (event) {
-      self.pressStarts(event && event.target);
-    }, true);
-    ['pointerup', 'pointercancel'].forEach(function (name) {
-      self.env.document.addEventListener(name, function () {
-        self.pressEnds();
-      }, true);
     });
     // A FORM TYPED IN (#561): a switch asks before it is lost.
     this.env.document.addEventListener('input', function (event) {
