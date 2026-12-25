@@ -121,6 +121,7 @@ function childMain() {
       // A refusal of some rows only.
       refuse: null,
       row: function (k) { return read()[k] || null; },
+      all: read,
       loadKeys: function () {
         const o = read();
         return Promise.resolve(Object.keys(o).map(function (k) {
@@ -165,7 +166,7 @@ function childMain() {
             if (next !== null && next !== undefined) {
               o[k] = next;
               write(o);
-                  }
+            }
             return { material: o[k], merged: cur !== null };
           });
         });
@@ -254,7 +255,32 @@ function childMain() {
            'every wait for it, so nothing sealed under it is written',
            JSON.stringify([first, second, stored(id)]));
       note(keystore.failing(), 'J2. and its row waits for a retry');
+      // A REAL WRITER: the audit log keeps its events, and writes them once
+      // the key is stored.
+      const auditStore = require(ROOT + '/persistence/audit_store');
+      require(ROOT + '/persistence/persistence_minted').enabled =
+        function () { return true; };
+      const inserted = [];
+      auditStore.setDriver({ auditInsert: function (rows) {
+        rows.forEach(function (row) { inserted.push(row); });
+        return Promise.resolve(rows.length);
+      } });
+      auditStore.append('default', { origin: 'j', seq: 1, at: Date.now(),
+                                     action: 'j.event' });
+      const none = await auditStore.flush();
+      const before = inserted.length;
       store.refuse = null;
+      const wrote = await auditStore.flush();
+      note(none === 0 && before === 0 && wrote === 1 &&
+           inserted.length === 1 &&
+           (Object.values(store.all()).join('') || '')
+             .indexOf(idOf(inserted[0].body)) >= 0 &&
+           keystore.open(inserted[0].body, auditStore.LABEL).indexOf(
+             'j.event') > 0,
+           'J2b. the audit log holds an event back while its key is not ' +
+           'stored, and writes it once the key is',
+           JSON.stringify([none, before, wrote, inserted.length]));
+      auditStore.setDriver(null);
       const third = await settled();
       note(third === '' && stored(id),
            'J3. the next wait writes the key\'s row first, and passes',

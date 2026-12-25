@@ -10817,6 +10817,7 @@ module.exports = {
   // ENVELOPE ENCRYPTION (#391): every writer of sealed rows waits for the
   // data-key rows first; the console reads what is held.
   settleDeks: settleDeks,
+  awaitDekRows: awaitDekRows,
   ensureDek: ensureDek,
   reloadDekRows: reloadDekRows,
   refreshDekRows: refreshDekRows,
