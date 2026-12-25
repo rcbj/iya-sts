@@ -463,6 +463,7 @@ fn count_of(row: &Json, name: &str) -> f64 {
 /// A row says which profile it was written under and the days that allowed.
 /// One written before rows did is read under `profile_now`'s, a profile's
 /// name and its days.
+// A hot path: asked for every person and activity a report reads. No span.
 pub fn post_login_progress(
     username: &str,
     activity: &str,

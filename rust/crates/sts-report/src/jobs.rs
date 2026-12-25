@@ -864,7 +864,7 @@ fn known_kind(said: &str) -> &'static str {
     }
 }
 
-pub(crate) fn kind(application: bool) -> &'static str {
+pub(crate) const fn kind(application: bool) -> &'static str {
     if application {
         "application"
     } else {
