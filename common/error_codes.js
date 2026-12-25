@@ -3380,6 +3380,11 @@ const CODES = [
       'deleted here, because that cell did not finish the hand-over: the ' +
       'flow that sent it did not restart here (#1590).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-CELL-0229',
+    summary: 'An operation another cell asked was not answered: this process ' +
+      'could not read in time what its own cell had stored. The other cell ' +
+      'refuses what depends on it, or asks again.',
+    spec: '' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +

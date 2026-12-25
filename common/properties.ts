@@ -138,6 +138,9 @@ class CommonProperties {
   static readonly LEAF_LIFETIME_MS = 24 * 60 * 60 * 1000;
   // common/cell_channel.ts
   static readonly CHECK_MS = 60 * 60 * 1000;
+  // How long an operation another cell asked waits to have read what its own
+  // cell has stored. Shorter than anybody waits for its answer.
+  static readonly CELL_CATCH_UP_MS = 2000;
   // common/cell_channel.ts
   static readonly MAX_OP_BYTES = 1024 * 1024;
   // common/cell_locator.ts
