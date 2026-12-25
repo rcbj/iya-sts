@@ -5674,6 +5674,66 @@ function securityRosterPersonRefusal(personDn) {
              'role to somebody else first.'] });
 }
 
+/**
+ * The refusal of a person closing their OWN account when nobody else who can
+ * sign in would hold the realm's Security Administrator role (#3345): the
+ * realm would be left with nobody able to grant it, exactly as a removal of
+ * the last one leaves it (#3072). A holder whose account is disabled, or
+ * whose state cannot be read, is not somebody who is left.
+ *
+ * The claim's key is the roster's state, as a removal's is, so a removal and
+ * a closing — or two closings — of the last two cannot both be made, at one
+ * node or at two.
+ *
+ * @param username - the person closing their account
+ * @returns a coded refusal (`STS-ADMIN-1135` or `STS-ADMIN-1136`), or null
+ */
+function securityRosterClosingRefusal(username) {
+  log.debug('Entering securityRosterClosingRefusal().');
+  const roster = securityRosterDn();
+  const stored = roster ? entries.get(normalizeDn(roster)) : null;
+  if (!moduleLoaded || !stored) {
+    // The group is made at the role's first grant, so a realm without it has
+    // no holder, and nobody in it is held back.
+    log.debug('Leaving securityRosterClosingRefusal(). No roster.');
+    return null;
+  }
+  const person = existingUserEntry(username);
+  const own = person ? normalizeDn(person.dn) : '';
+  const holders = securityRosterHoldersIn(stored.attributes);
+  if (!own || holders.indexOf(own) < 0) {
+    log.debug('Leaving securityRosterClosingRefusal(). Not a holder.');
+    return null;
+  }
+  const left = holders.filter(function (one) {
+    const entry = one === own ? null : entries.get(one);
+    return !!entry && !((entry.attributes || {}).pwdaccountlockedtime ||
+                        []).length;
+  });
+  if (!left.length) {
+    log.info('ldap: refusing ' + person.dn + ' closing their own account: ' +
+             'no other Security Administrator of this realm can sign in.');
+    log.debug('Leaving securityRosterClosingRefusal(). The last one.');
+    return coded('STS-ADMIN-1135', { ok: false,
+      reason: 'last-security-administrator', dn: person.dn, attributes: {},
+      errors: [person.dn + ' is the last Security Administrator of the ' +
+               'realm who can sign in, and the account is not closed: ' +
+               'grant the role to somebody else first.'] });
+  }
+  const key = SecurityRoster.stateKey(realms.currentId(), holders);
+  if (SecurityRoster.isClaimed(key)) {
+    log.debug('Leaving securityRosterClosingRefusal(). Claimed.');
+    return null;
+  }
+  log.debug('Leaving securityRosterClosingRefusal(). The claim first.');
+  return coded('STS-ADMIN-1136', { ok: false,
+    reason: 'security-roster-claim', claimKey: key, dn: person.dn,
+    attributes: {},
+    errors: ['Closing the account of a Security Administrator needs the ' +
+             'roster\'s claim, which keeps the last two apart; nothing ' +
+             'was changed.'] });
+}
+
 function putEntry(dn, attributes, options) {
   log.debug('Entering putEntry(). dn=' + dn);
   const nulType = nulBearingType(attributes);
@@ -36144,6 +36204,8 @@ module.exports = {
   // #3072: the last Security Administrator, asked by the doors that do not
   // reach putEntry().
   securityRosterPersonRefusal: securityRosterPersonRefusal,
+  // #3345: the same question for a person closing their own account.
+  securityRosterClosingRefusal: securityRosterClosingRefusal,
   // WHAT A CREATE TAKES, CLAIMED ACROSS NODES (#46 section 3), for the SCIM
   // and management-API doors. See `directory_create_claims.js`.
   claimCreate: claimCreate,

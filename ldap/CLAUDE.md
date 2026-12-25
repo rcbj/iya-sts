@@ -4015,6 +4015,14 @@ and the door claims it and writes again. The LDAP modify does that itself
 `admin-ui/CLAUDE.md` 8a-ii carries the rest; `tests/protected_fields.js`
 D25–D28.
 
+**NOR DO THEY CLOSE THEIR OWN ACCOUNT (#3345, rcbj 2026-12-24).**
+`securityRosterClosingRefusal()` is asked by the portal's deletion request
+before it disables the person: refused when no OTHER holder can sign in — a
+disabled holder is not somebody who is left — and otherwise inside the
+roster's claim, under the same key a removal takes, so a removal and a
+closing cannot take the last two. An administrator disabling somebody else is
+not asked. D29–D30, `tests/protocol/sts_last_security_administrator.js`.
+
 ## THE SECURITY ADMINISTRATOR'S WRITES OVER THE SOCKET (#645, 2026-11-02)
 
 `securityNeedOf()`, asked by `directoryWriteRefusal()` before the Admin
