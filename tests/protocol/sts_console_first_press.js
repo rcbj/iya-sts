@@ -16,7 +16,7 @@
 // The pointer is a real one (WebDriver actions: move, down, up), because a
 // `click()` from a script has no moment between down and up and never showed
 // the fault. The form's `submit` is caught before the console sees it, so
-// nothing is created. Both ways a search is open are pressed: by the focus in
+// nothing is saved. Both ways a search is open are pressed: by the focus in
 // its cell, and holding a search's results.
 // ===========================================================================
 
@@ -54,7 +54,10 @@ var base = String(process.env.OID4VCI_ISSUER_URL ||
 const STAMP = Date.now().toString(36);
 const USER = "first-press-" + STAMP;
 const PASSWORD = "First-press-Passw0rd!-" + STAMP;
-const PAGE = "/admin/applications/new";
+const APPLICATION = "first-press-app-" + STAMP;
+// The fragment opens the tab this field is on.
+const FIELD = "fgc-appMayAct";
+const PAGE = "/admin/applications?application=" + APPLICATION + "#" + FIELD;
 
 let checks = 0;
 function check(what, fn) {
@@ -134,7 +137,7 @@ async function signIn(driver) {
   log.debug("Leaving signIn().");
 }
 
-// Finds the last visible field with a search in the create form and the form's
+// Finds the last visible field with a search on the page and its form's
 // own button, brings the button into view, and catches that button's submit.
 const FIND = `
   const seen = function (el) { return el.getClientRects().length > 0; };
@@ -213,6 +216,10 @@ async function test() {
   const granted = await api("POST", "/admin-api/rbac/grant",
                             { username: USER, role: "write" });
   assert.strictEqual(granted.status, HttpStatus.OK, granted.raw.slice(0, 300));
+  const made = await api("POST", "/admin-api/applications/create",
+                         { identifier: APPLICATION, protocols: ["oauth2"] });
+  assert.ok(made.status === HttpStatus.OK ||
+            made.status === HttpStatus.CREATED, made.raw.slice(0, 300));
 
   const options = new chrome.Options();
   // Tall enough that the field and the form's button are both in view.
@@ -225,14 +232,12 @@ async function test() {
     await signIn(driver);
     await driver.get(base + PAGE);
     await waitForDrawn(driver);
-    // The fields with a search belong to a protocol, and show once it is
-    // ticked.
-    const boxes = await driver.findElements(
-      By.css("input[name='protocols'][value='oauth2']"));
-    if (boxes.length && !(await boxes[0].isSelected())) {
-      await driver.executeScript("arguments[0].click();", boxes[0]);
-      await driver.sleep(500);
-    }
+    // The field may be on the form's advanced view.
+    await driver.executeScript(`
+      const form = document.getElementById(arguments[0]).closest('form');
+      const all = form.querySelector('input[name=view][value=advanced]');
+      if (all && !all.checked) { all.click(); }`, FIELD);
+    await driver.sleep(500);
 
     log.info("=== a. the search is open because the field is in use ===");
     let found = await driver.executeScript(FIND);
@@ -279,6 +284,8 @@ async function test() {
     });
   } finally {
     await driver.quit();
+    await api("POST", "/admin-api/applications/delete",
+              { application: APPLICATION });
     await api("POST", "/admin-api/users/delete", { user: USER });
   }
   assert.ok(checks >= 5, "only " + checks + " checks ran; a section has " +
