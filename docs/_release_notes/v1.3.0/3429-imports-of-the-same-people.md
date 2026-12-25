@@ -1,6 +1,6 @@
 ---
 title: "Two bulk imports of the same people report them as present"
-kind: fix
+kind: fixed
 issue: 3429
 backport: "1.2.x, 1.1.x"
 ---
