@@ -8838,6 +8838,7 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
         finish();
       });
     } else {
+      require('./grpc_trailers').relay(answer, res);
       answer.pipe(res);
       answer.on('end', finish);
     }

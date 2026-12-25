@@ -1453,6 +1453,11 @@ const JOBS = [
   // ALFA, the doors, the batch and the metadata, in a realm of its own.
   // `local: true`: the API is ours.
   { file: 'sts_authzen.js',              browser: false },
+  // EXTERNAL AUTHORIZATION (#3257): the gRPC method gateways call, asked on
+  // the service's own port with a certificate the realm issued: the ready
+  // rules of an MCP server, every refusal, one approved call and two hundred
+  // at once. `local: true`: the API is ours. The realm is removed.
+  { file: 'sts_authzen_ext_authz.js',    browser: false, local: true },
   // APPLICATION-SCOPED FINE-GRAINED AUTHORIZATION OVER HTTP (#564 P6): the
   // default policy (never root, withheld from the pull), the switch and its
   // coverage refusal, the token and authorization endpoints, the exchange
@@ -2131,6 +2136,12 @@ const JOBS = [
     agentGateway: 'bifrost', timeoutMs: 900000 },
   { file: 'sts_agent_gateway_obot.js', browser: false, local: true,
     agentGateway: 'obot', timeoutMs: 900000 },
+  // TWO GATEWAYS THAT ASK BY EXTERNAL AUTHORIZATION (#3257), each configured
+  // as the documentation says, in front of one MCP server.
+  { file: 'sts_ext_authz_envoy.js', browser: false, local: true,
+    agentGateway: 'envoy', timeoutMs: 600000 },
+  { file: 'sts_ext_authz_agentgateway.js', browser: false, local: true,
+    agentGateway: 'agentgatewaygrpc', timeoutMs: 600000 },
   // THE USE CASES OF THE AGENT WHITE PAPER, END TO END (#3028): people on the
   // real pages in a browser, agents, services and a model provider in the
   // companion, and this service, over the companion's own gateway and each
@@ -4049,6 +4060,10 @@ const LOCAL_HELPERS = [
   // something else: a person, a web application, and agents that hold a
   // delegation. Not a job.
   'agent_exchange_kit.js',
+  // The realm, the policy and the gateway of the two external authorization
+  // jobs' (#3257), and what they do with a real one.
+  'ext_authz_kit.js',
+  'ext_authz_gateway_kit.js',
   // A SERVICE AN AGENT JOB STARTS ITSELF, WITH A CLOCK IT MOVES (#3028). Not
   // a job.
   'agent_own_service_kit.js',

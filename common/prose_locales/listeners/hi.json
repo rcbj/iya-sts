@@ -280,8 +280,8 @@
     "text": "AuthZEN"
   },
   "listeners.applications.authzen.what": {
-    "en": "26f176a9b231df2f",
-    "text": "AuthZEN Authorization API: XACML इंजन पर पहुँच मूल्यांकन, और उसका मेटाडेटा दस्तावेज़।"
+    "en": "e9b66d18bb89f8bd",
+    "text": "AuthZEN Authorization API: XACML इंजन पर एक्सेस मूल्यांकन, इसका मेटाडेटा दस्तावेज़, और गेटवे की बाहरी प्राधिकरण जाँच।"
   },
   "listeners.applications.uma.label": {
     "en": "6d9ae1cf94d49aa6",

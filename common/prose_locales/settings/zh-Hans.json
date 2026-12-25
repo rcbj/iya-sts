@@ -9791,6 +9791,22 @@
     "en": "f87dab881941fc82",
     "text": "POST /access/v1/evaluations 接受的最大请求体。超过时，整批在读取之前以 400 拒绝。服务自身的请求体上限（5 MB）是上限。"
   },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "应答网关的外部授权检查"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "开启后，主监听器应答 gRPC 方法 envoy.service.auth.v3.Authorization/Check，Envoy 和其他网关会为其收到的每个请求调用该方法。每次检查成为一次 AuthZEN 评估，由应用的网关规则（appExtAuthzRule）命名，并由相同的策略决定。网关的身份验证方式与 AuthZEN 调用方相同。关闭时，该方法应答 UNIMPLEMENTED。"
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "最大的外部授权检查（字节）"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "网关的一次检查所允许的最大消息。它包含被检查请求的标头，以及网关发送时的正文。超过此值时，检查会被拒绝且不会被读取，因此请将网关自身的正文上限设得低于此值。"
+  },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
     "text": "签名 AuthZEN 元数据"

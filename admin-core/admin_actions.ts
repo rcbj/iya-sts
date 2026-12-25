@@ -667,6 +667,7 @@ const APPLICATION_ACTIONS = ['create', 'set', 'add', 'remove',
                              'remove-access-type-row', 'set-not-for-policy',
                              'fga-enable', 'fga-disable',
                              'fga-create-policy', 'fga-reset-policy',
+                             'add-mcp-gateway-rules',
                              'set-permission-claims',
                              'clear-permission-claims', 'export-ldif',
                              'import-ldif', 'forget', 'add-owner',
@@ -8648,6 +8649,46 @@ class AdminActions {
              message: message };
   }
 
+  // The ready set of gateway rules for an MCP server at one path (#3257):
+  // every one of them is asked about first, so that a refusal leaves the
+  // application as it was. They permit nothing: the policy does. Each write
+  // has the registry's own audit row.
+  private mcpGatewayRules(identifier: string, body: any): any {
+    const { log, applications } = this.deps;
+    log.debug("Entering AdminActions.mcpGatewayRules().");
+    const rules = require('../authzen/ext_authz_rules');
+    const entry = applications.get(identifier);
+    const path = String(body.path === undefined ? '/mcp' : body.path).trim();
+    const held = [].concat((entry && entry.fields &&
+                            entry.fields.appExtAuthzRule) || []).map(String);
+    const wanted = rules.mcpSet(path, identifier).map(rules.valueOf)
+      .filter(function (one: string): boolean {
+        return held.indexOf(one) < 0;
+      });
+    const read = rules.listOf(held.concat(wanted));
+    if (!entry || read.problems.length) {
+      log.debug("Leaving AdminActions.mcpGatewayRules(). Refused.");
+      return this.refused('STS-AUTHZEN-0180', { ok: false, errors: [entry
+        ? read.problems[0] : 'There is no application called "' +
+          identifier + '".'] });
+    }
+    for (const value of wanted) {
+      const added = applications.updateApplication(identifier, {
+        mode: 'add', attribute: 'appExtAuthzRule', value: value });
+      if (!added.ok) {
+        log.debug("Leaving AdminActions.mcpGatewayRules(). Not written.");
+        return added;
+      }
+    }
+    log.debug("Leaving AdminActions.mcpGatewayRules(). " + wanted.length);
+    return { ok: true, application: identifier, changed: wanted.length > 0,
+      message: '"' + identifier + '" has the gateway rules of an MCP server ' +
+        'at ' + path + ': ' + wanted.length + ' added. They permit nothing ' +
+        'by themselves. Create a policy from the template "mcp-server" on ' +
+        'the XACML page, with this application and the tools that may be ' +
+        'called, and make it the root policy or refer to it from there.' };
+  }
+
   // ---------------------------------------------------------------------
   // AN APPLICATION'S DID KEY PAIR, WRITTEN UNDER A GUARD (#2714).
   //
@@ -8906,7 +8947,8 @@ class AdminActions {
                       'remove-access-type', 'set-access-type-row',
                       'remove-access-type-row', 'set-not-for-policy',
                       'fga-enable', 'fga-disable', 'fga-create-policy',
-                      'fga-reset-policy', 'set-permission-claims',
+                      'fga-reset-policy', 'add-mcp-gateway-rules',
+                      'set-permission-claims',
                       'clear-permission-claims', 'export-ldif', 'forget'];
     if (needsOne.indexOf(action) >= 0 && !identifier) {
       log.debug("Leaving AdminActions.applicationsAction(). No application " +
@@ -9597,6 +9639,15 @@ class AdminActions {
     if (action === 'fga-enable' || action === 'fga-disable' ||
         action === 'fga-create-policy' || action === 'fga-reset-policy') {
       const result = this.fgaAction(action, identifier, body, actor);
+      log.debug("Leaving AdminActions.applicationsAction(). " + action + " " +
+                (result.ok ? 'ok' : 'refused') + ".");
+      return result;
+    }
+
+    // THE GATEWAY RULES OF AN MCP SERVER (#3257). One rule is added and
+    // removed with `add` and `remove`, as any value of the entry.
+    if (action === 'add-mcp-gateway-rules') {
+      const result = this.mcpGatewayRules(identifier, body);
       log.debug("Leaving AdminActions.applicationsAction(). " + action + " " +
                 (result.ok ? 'ok' : 'refused') + ".");
       return result;

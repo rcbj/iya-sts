@@ -419,6 +419,12 @@ const ROWS: Row[] = [
   { prefix: '/access/v1', strategy: 'local',
     why: 'policy and the decision point are the global tier\'s, as for ' +
          '/xacml/pdp' },
+  // A gateway's external authorization check (#3257). The token it is about
+  // is in the message, so the handler finds the cell.
+  { prefix: '/envoy.service.auth.v3.Authorization', strategy: 'handler',
+    handler: 'authzen/ext_authz.ts',
+    why: 'whether the token in the checked request still stands is known ' +
+         'where it was minted' },
   // --- TLS ---
   { prefix: '/tls', strategy: 'local',
     why: 'the server certificate is global configuration' },
@@ -760,26 +766,46 @@ class CellPlacement {
     log.debug("Entering CellPlacement.bearerCell().");
     const auth = String((req.headers && req.headers.authorization) || '');
     const m = /^(?:Bearer|DPoP|GNAP)\s+(\S+)$/i.exec(auth.trim());
-    if (!m) {
-      log.debug("Leaving CellPlacement.bearerCell(). No token.");
-      return '';
-    }
-    const token = m[1];
+    log.debug("Leaving CellPlacement.bearerCell(). " + !!m);
+    return m ? CellPlacement.tokenCell(m[1]) : '';
+  }
+
+  // The cell that minted an access token, '' for this one or none.
+  private static tokenCell(token: string): string {
+    log.debug("Entering CellPlacement.tokenCell().");
     const parts = token.split('.');
     if (parts.length === 3) {
       try {
         const claims = JSON.parse(Buffer.from(parts[1], 'base64url')
           .toString('utf8'));
-        log.debug("Leaving CellPlacement.bearerCell(). A JWT.");
+        log.debug("Leaving CellPlacement.tokenCell(). A JWT.");
         return cellLocator.elsewhere(String((claims && claims.jti) || ''));
       } catch (e) {
-        log.debug("Caught in CellPlacement.bearerCell(): " +
+        log.debug("Caught in CellPlacement.tokenCell(): " +
                   ((e && e.message) || e));
         return '';
       }
     }
-    log.debug("Leaving CellPlacement.bearerCell(). Opaque.");
+    log.debug("Leaving CellPlacement.tokenCell(). Opaque.");
     return cellLocator.elsewhere(token);
+  }
+
+  /**
+   * Relays a request whose body carries an access token to the cell that
+   * minted it, as the `bearer` strategy does for one in the header (#3257).
+   *
+   * @param req - the request, its bytes on `rawBody`
+   * @param res - the response
+   * @param token - the access token
+   * @param reason - what it is, for the log
+   * @returns true when the request was relayed (the handler must stop)
+   */
+  relayByToken(req: any, res: any, token: string, reason: string): boolean {
+    log.debug("Entering CellPlacement.relayByToken().");
+    const out = cells.isMulti() && this.relayToCell(req, res,
+      CellPlacement.tokenCell(String(token || '')), reason);
+    log.debug("Leaving CellPlacement.relayByToken(). " + out);
+    return out;
   }
 
   // An artifact the row names, in the query or the path.
@@ -1275,6 +1301,9 @@ export = {
   relayIfElsewhere: (req: any, res: any, value: string,
                      reason: string): boolean =>
     placement.relayIfElsewhere(req, res, value, reason),
+  relayByToken: (req: any, res: any, token: string,
+                 reason: string): boolean =>
+    placement.relayByToken(req, res, token, reason),
   relayToCell: (req: any, res: any, cellId: string, reason: string): boolean =>
     placement.relayToCell(req, res, cellId, reason),
   relayToHome: (req: any, res: any, realmId: string, kind: string,

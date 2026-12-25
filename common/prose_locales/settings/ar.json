@@ -9791,6 +9791,22 @@
     "en": "f87dab881941fc82",
     "text": "أكبر متن يقبله POST /access/v1/evaluations. فوقه تُرفض الدفعة كلها بـ 400 قبل قراءته. حد المتن الخاص بالخدمة (5 MB) هو السقف."
   },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "الإجابة عن عمليات فحص التفويض الخارجي من البوابة"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "عند التشغيل، يجيب المستمع الرئيسي عن طريقة gRPC المسماة envoy.service.auth.v3.Authorization/Check، التي يستدعيها Envoy وبوابات أخرى لكل طلب لديها. يصبح كل فحص تقييم AuthZEN واحدًا، تسميه قواعد البوابة الخاصة بالتطبيق (appExtAuthzRule)، وتقرره السياسات نفسها. تصادق البوابة على نفسها كما يفعل مستدعي AuthZEN. وعند الإيقاف تجيب الطريقة بـ UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "أكبر فحص تفويض خارجي (بايت)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "أكبر رسالة يمكن أن يكونها فحص البوابة. تحتوي على ترويسات الطلب المفحوص وعلى متنه إن أرسلته البوابة. إذا تجاوزت هذا الحد رُفض الفحص ولم يُقرأ، لذا اضبط حد المتن في البوابة نفسها دون هذه القيمة."
+  },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
     "text": "توقيع بيانات تعريف AuthZEN"

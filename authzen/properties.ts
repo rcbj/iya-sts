@@ -71,5 +71,15 @@ class AuthzenProperties {
   // authzen_access_request.ts: how long after a request finished the job
   // still sends its Shared Signals event (#2022), seconds.
   static readonly SIGNAL_WINDOW_S = 3600;
+  // ext_authz_rules.ts: the longest path pattern, characters and segments,
+  // and the most rules one application has (#3257).
+  static readonly EXT_AUTHZ_MAX_PATTERN = 512;
+  static readonly EXT_AUTHZ_MAX_SEGMENTS = 33;
+  static readonly EXT_AUTHZ_MAX_RULES = 200;
+  // ext_authz_request.ts: the longest path and the deepest body.
+  static readonly EXT_AUTHZ_MAX_PATH = 4096;
+  static readonly EXT_AUTHZ_MAX_DEPTH = 64;
+  // ext_authz_token.ts: how long past its last use a claim is held, seconds.
+  static readonly EXT_AUTHZ_CLAIM_SLACK_S = 60;
 }
 export = AuthzenProperties;

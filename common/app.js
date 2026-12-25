@@ -193,6 +193,9 @@ const EARLY_POLICY = "default-src 'none'; frame-ancestors 'none'; " +
  * @param res - the response
  * @param next - the next middleware
  */
+// `authzen/ext_authz.ts`'s CHECK_PATH; a test holds the two equal.
+const EXT_AUTHZ_PATH = '/envoy.service.auth.v3.Authorization/Check';
+
 function enterRealm(req, res, next) {
   log.debug("Entering enterRealm().");
   // Every response leaves through the handler, including a refusal this
@@ -218,6 +221,13 @@ function enterRealm(req, res, next) {
   // custom listeners carry no realm mark and serve every realm; WHICH
   // APPLICATIONS each serves is `enterListener()`, below.
   const own = req.socket && req.socket.stsRealmListener;
+  // A gateway's check has no realm in its path (#3257): here it is the
+  // listener's.
+  if (own && !match && pathname === EXT_AUTHZ_PATH && realms.get(own)) {
+    log.debug("Leaving enterRealm(). The listener's realm.");
+    enterNamedRealm(req, res, next, realms.get(own));
+    return;
+  }
   if (own && !(match && match.realm && match.realm.id === own)) {
     require('./error_codes').mark(res, 'STS-TLS-0041');
     res.status(HttpStatus.NOT_FOUND).type('text/plain')
@@ -287,6 +297,17 @@ function enterRealm(req, res, next) {
 }
 
 // The realm middleware's work once a path has matched a realm.
+// Enters a realm that the path does not name. The path is given its prefix, so
+// that a request worker and another cell enter the same one.
+function enterNamedRealm(req, res, next, realm) {
+  log.debug("Entering enterNamedRealm().");
+  const rest = String(req.url || '');
+  req.originalUrl = realms.prefixOf(realm) + rest;
+  log.debug("Leaving enterNamedRealm(). In realm " + realm.id + ".");
+  enterMatchedRealm(req, res, next, { realm: realm,
+                                      rest: rest.split('?')[0] });
+}
+
 function enterMatchedRealm(req, res, next, match) {
   log.debug("Entering enterMatchedRealm().");
   const query = String(req.url || '').slice(String(req.url || '').split(
@@ -406,6 +427,11 @@ function enterListener(req, res, next) {
   }
   const at = listenerMap.listenerOf(req);
   const path = String(req.url || '').split('?')[0];
+  if (path === EXT_AUTHZ_PATH && !req.realm && !req.stsRealmChosen) {
+    log.debug("Leaving enterListener(). Asked once its realm is known.");
+    next();
+    return;
+  }
   const application = hostedApplications.classify(path);
   if (!listenerMap.admits(at, application)) {
     let where = '';
@@ -635,6 +661,31 @@ app.use(function emptyEdgeCertificate(req, res, next) {
                                                writable: true });
   }
   next();
+});
+
+// ---------------------------------------------------------------------------
+// THE REALM OF A GATEWAY'S CHECK (#3257). Its path is fixed by its protocol
+// and has no realm in it, so it is the realm that issued the gateway's client
+// certificate (`authzen/ext_authz.ts`, realmOf()). Below the two adopters of a
+// certificate above, and above everything that depends on the realm. The
+// listener is asked here, in that realm: `enterListener()` waited for it. A
+// HOT PATH: every request passes it, so no Entering/Leaving pair.
+// ---------------------------------------------------------------------------
+app.use(function extAuthzRealm(req, res, next) {
+  if (req.realm || String(req.url || '').split('?')[0] !== EXT_AUTHZ_PATH) {
+    next();
+    return;
+  }
+  const realm = require('../authzen/ext_authz').realmOf(req);
+  const listener = function () {
+    enterListener(req, res, next);
+  };
+  req.stsRealmChosen = true;
+  if (realm) {
+    enterNamedRealm(req, res, listener, realm);
+  } else {
+    listener();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1465,6 +1516,15 @@ app.use(function cspReportIntake(req, res, next) {
     return next();
   }
   return require('./csp_reports').intake(req, res, next);
+});
+
+// A GATEWAY'S CHECK IS READ BEFORE THE PARSERS TOO (#3257): it is one binary
+// message with a bound of its own. Hot path, as above.
+app.use(function extAuthzIntake(req, res, next) {
+  if (req.method !== 'POST' || req.path !== EXT_AUTHZ_PATH) {
+    return next();
+  }
+  return require('../authzen/ext_authz').intake(req, res, next);
 });
 
 app.use(unlessStreamedUpload(bodyParser.raw({

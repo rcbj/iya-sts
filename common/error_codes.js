@@ -32409,7 +32409,96 @@ const CODES = [
       'account it belongs to is disabled, has a registration status that ' +
       'blocks sign-in, or could not be read.',
     spec: 'HTTP 401, an error message' },
-
+  // External authorization, the form gateways speak (#3257,
+  // authzen/ext_authz.ts).
+  { code: 'STS-AUTHZEN-0180',
+    summary: 'A gateway rule (appExtAuthzRule) was refused, because it is ' +
+      'not one: the console\'s and the management API\'s write, and ' +
+      'the act that adds the rules of an MCP server (#3257).',
+    spec: 'the write is refused; the sentence says which member is ' +
+      'wrong' },
+  { code: 'STS-AUTHZEN-0181',
+    summary: 'A gateway rule was refused, because the application already ' +
+      'has one for the same requests, has the most it may have, or ' +
+      'mixes rules that read the body with rules that do not at one ' +
+      'path (#3257).',
+    spec: 'the write is refused' },
+  { code: 'STS-AUTHZEN-0182',
+    summary: 'A POST to the external authorization method did not have a ' +
+      'gRPC content type.',
+    spec: 'HTTP 415, as the gRPC protocol says' },
+  { code: 'STS-AUTHZEN-0183',
+    summary: 'A gateway asked for an external authorization check in a ' +
+      'realm where it is off: authzen.extAuthz, authzen.enabled or ' +
+      'xacml.enabled is off, or the realm has no sts-authzen-api ' +
+      'application.',
+    spec: 'gRPC UNIMPLEMENTED' },
+  { code: 'STS-AUTHZEN-0184',
+    summary: 'A gateway\'s external authorization check was larger than ' +
+      'authzen.extAuthzMaxMessageBytes and was not read.',
+    spec: 'gRPC RESOURCE_EXHAUSTED' },
+  { code: 'STS-AUTHZEN-0185',
+    summary: 'A gateway\'s external authorization check was not one ' +
+      'uncompressed CheckRequest about an HTTP request.',
+    spec: 'gRPC INVALID_ARGUMENT' },
+  { code: 'STS-AUTHZEN-0186',
+    summary: 'The request a gateway asked about had no bearer or DPoP ' +
+      'access token, or not one alone.',
+    spec: 'the gateway answers its client 401' },
+  { code: 'STS-AUTHZEN-0187',
+    summary: 'The access token of a request a gateway asked about is not ' +
+      'one of this realm that can be used: its signature or handle, ' +
+      'its type, its dates, its issuer, or whom it names.',
+    spec: 'the gateway answers its client 401 invalid_token' },
+  { code: 'STS-AUTHZEN-0188',
+    summary: 'The access token of a request a gateway asked about is not ' +
+      'addressed to the application the gateway asks for.',
+    spec: 'the gateway answers its client 401 invalid_token' },
+  { code: 'STS-AUTHZEN-0189',
+    summary: 'The access token of a request a gateway asked about no ' +
+      'longer stands: it was revoked, or its delegation, its ' +
+      'account or its session has ended. The row says which.',
+    spec: 'the gateway answers its client 401 invalid_token' },
+  { code: 'STS-AUTHZEN-0190',
+    summary: 'The access token of a request a gateway asked about is bound ' +
+      'to a key that the request did not prove, or is not bound ' +
+      'where the realm asks that it is.',
+    spec: 'the gateway answers its client 401 invalid_token' },
+  { code: 'STS-AUTHZEN-0191',
+    summary: 'Whether the access token of a request a gateway asked about ' +
+      'still stands, or whether its DPoP proof was used before, ' +
+      'could not be read.',
+    spec: 'the gateway answers its client 503' },
+  { code: 'STS-AUTHZEN-0192',
+    summary: 'The request a gateway asked about could be read in more than ' +
+      'one way, or is no JSON-RPC message where the application\'s ' +
+      'rules need one. The row says what was wrong with it.',
+    spec: 'the gateway answers its client 403' },
+  { code: 'STS-AUTHZEN-0193',
+    summary: 'The gateway rules of an application could not be used: its ' +
+      'entry could not be read, or one of its rules is not one. No ' +
+      'rule is used then, because the one that cannot be read may ' +
+      'be the one that applies.',
+    spec: 'the gateway answers its client 503' },
+  { code: 'STS-AUTHZEN-0194',
+    summary: 'No gateway rule of the application is for the request a ' +
+      'gateway asked about.',
+    spec: 'the gateway answers its client 403' },
+  { code: 'STS-AUTHZEN-0195',
+    summary: 'A policy permitted what a gateway asked about, with an ' +
+      'obligation. External authorization cannot hand one on, so ' +
+      'the answer is no.',
+    spec: 'the gateway answers its client 403' },
+  { code: 'STS-AUTHZEN-0196',
+    summary: 'A call that a person had approved was refused: its arguments ' +
+      'are not what the person was shown, or the approved call was ' +
+      'already made. The row says which.',
+    spec: 'the gateway answers its client 403' },
+  { code: 'STS-AUTHZEN-0197',
+    summary: 'A gateway\'s external authorization check could not be ' +
+      'answered: a fault, or the record of the approved calls that ' +
+      'were made could not be read.',
+    spec: 'the gateway answers its client 503' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +

@@ -9791,6 +9791,22 @@
     "en": "f87dab881941fc82",
     "text": "Den största kropp POST /access/v1/evaluations tar emot. Över den avvisas hela batchen med 400 innan den läses. Tjänstens egen kroppsgräns (5 MB) är taket."
   },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Besvara en gateways externa auktoriseringskontroller"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "När den är på besvarar huvudlyssnaren gRPC-metoden envoy.service.auth.v3.Authorization/Check, som Envoy och andra gateways anropar för varje begäran de har. Varje kontroll blir en AuthZEN-utvärdering, namngiven av programmets gatewayregler (appExtAuthzRule), och avgörs av samma policyer. Gatewayen autentiserar sig som en AuthZEN-anropare. När den är av svarar metoden UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Största externa auktoriseringskontroll (byte)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "Det största meddelande som en gateways kontroll får vara. Det innehåller den kontrollerade begärans huvuden och, om gatewayen skickar den, dess kropp. Över detta avvisas kontrollen och läses inte, så sätt gatewayens egen gräns för kroppen under detta värde."
+  },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
     "text": "Signera AuthZEN-metadatan"

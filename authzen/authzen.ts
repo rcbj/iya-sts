@@ -886,6 +886,30 @@ class AuthzenSurface {
     return out;
   }
 
+  /**
+   * Evaluates one access evaluation asked from inside this service, for a
+   * caller already admitted: the external authorization door's (#3257). It is
+   * `evaluateOne()` as `POST /access/v1/evaluation` calls it, less the
+   * members of a requestable denial, which that door cannot hand on.
+   *
+   * @param body - the evaluation
+   * @param caller - the authenticated, admitted caller
+   * @param id - the request id, or ''
+   * @param where - the door, for the audit row
+   * @returns a promise of the result
+   */
+  async evaluateInside(body: unknown, caller: any, id: string,
+                       where: string): Promise<ItemResult> {
+    const self = this;
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.evaluateInside().");
+    const out = await self.numbered([body], function (): unknown {
+      return self.evaluateOne(body, caller, self.rows(), id, where);
+    });
+    log.debug("Leaving AuthzenSurface.evaluateInside().");
+    return out as ItemResult;
+  }
+
   // Runs synchronous evaluations with the denial deferral set where the
   // realm's keys are in the HSM (#1955 P8 follow-up), and answers the list.
   private deferringDenials(run: () => void): any[] | null {
@@ -2356,6 +2380,9 @@ export = {
   installInstance: (instance: AuthzenSurface): void => slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
   enabled: slot.forward('enabled'),
+  apiObject: slot.forward('apiObject'),
+  admit: slot.forward('admit'),
+  evaluateInside: slot.forward('evaluateInside'),
   metadata: slot.forward('metadata'),
   runSearch: slot.forward('runSearch'),
   searchEnabled: slot.forward('searchEnabled'),

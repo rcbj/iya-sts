@@ -74,7 +74,7 @@ With all four:
 - a hold on the gateway's host, or a revoked delegation, stops the next call;
 - when the realm cannot be reached, nothing runs.
 
-**None of the four can have a call wait for a person's approval.** The
+**With this set-up, none of the four can have a call wait for a person's approval.** The
 gateway would have to put the transaction in its token exchange and make the
 call again once it is approved, and none does. A call that needs an approval is
 refused, and nobody is asked. An operation that needs an
@@ -132,6 +132,15 @@ end must take nothing else**: no shared account for the bridge.
 Product mode also asks whether the applications may delegate, for these as for
 a token: name the bridge's client in `appAllowedToActOnBehalfOf` of the back
 end. [Agent tokens](agent-tokens.md) has the whole table.
+
+### A gateway that asks by external authorization
+
+Envoy, agentgateway and other gateways can ask with
+[Envoy external authorization](external-authorization.md) instead of AuthZEN.
+It needs less configuration, and works for an MCP server and for any other
+HTTP service. **It exchanges no token**, so the agent holds a token for each
+tool server itself, and a listing is permitted or refused as a whole. A call
+can wait for a person's approval there. That page says when to use which.
 
 ### An agent that hands on part of its task
 

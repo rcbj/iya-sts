@@ -288,6 +288,7 @@ sign-in against phishing, and the specification behind each ·
 [Fine-grained authorization](fga.md) ·
 [Dynamic selectable roles](dynamic-roles.md) ·
 [AuthZEN](authzen.md) ·
+[Envoy external authorization](external-authorization.md) ·
 [User-Managed Access](uma.md) ·
 [Remote PEP](remote-pep.md) ·
 [Delegation and impersonation](delegation.md)
@@ -405,6 +406,7 @@ This table is the same ground by protocol family.
 | Shared Signals (SSF 1.0) with CAEP and RISC — a transmitter, and a receiver of its own | `/ssf/*`, `/admin/ssf` | [shared-signals](shared-signals.md) |
 | XACML 3.0 and ALFA — a PDP, a policy repository, and the PEPs that decide this service's own issuance | `/xacml/*`, `/admin/xacml` | [xacml](xacml.md) |
 | AuthZEN Authorization API 1.0 — access evaluations over the same XACML engine, mapped through a per-realm attribute catalogue | `/access/v1/*` | [authzen](authzen.md) |
+| Envoy external authorization, version 3 — a gateway asks about one HTTP request over gRPC, answered as an AuthZEN evaluation. Off by default | `/envoy.service.auth.v3.Authorization/Check` | [external authorization](external-authorization.md) |
 | AuthZEN Access Request and Approval Profile 1.0 (draft) — a denial the policy marks as requestable, a task an approver decides, and an approval the same policy reads on the next evaluation | `/access/v1/access-requests` | [authzen](authzen.md#access-requests-and-approvals) |
 | AuthZEN Callback Notifications Profile 1.0 (draft) — a notification to a URL registered on the calling application when a task finishes. A network error or an HTTP 5xx is tried again; the task status is unchanged | the application's registered callback | [authzen](authzen.md#callbacks) |
 | Application-scoped fine-grained authorization — a policy each application owns for the details of its own `authorization_details` types, created with it and retired with it, enforced at issuance and at AuthZEN access evaluations once the application switches it on | `/admin/applications` (Fine-grained authorization tab), `/admin/xacml` | [fga](fga.md) |

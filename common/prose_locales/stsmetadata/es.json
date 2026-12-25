@@ -103,6 +103,10 @@
     "en": "73b5afdb5c895b9d",
     "text": "partial: la Access Evaluation API (sección 6), decidida por el motor XACML contra la política raíz del dominio mediante un catálogo de atributos por dominio, con X-Request-ID y el desafío de la sección 11.3, la Access Evaluations API (sección 7) con sus tres semánticas, y los metadatos del PDP (sección 9) en ambas formas, signed_metadata incluido, y el borrador Obligations Profile para un PEP que declara los tipos, y las tres Search APIs (sección 8) sobre las personas, aplicaciones, API, relaciones de delegación y acciones de política de este servicio, paginadas y no transitivas. Falta: obligaciones por resultado en una búsqueda, y el perfil OAuth, todavía un borrador."
   },
+  "stsmetadata.specs.ext-authz.coverage": {
+    "en": "2bf84c5e11eaf25e",
+    "text": "partial: el método gRPC Authorization/Check sobre una solicitud HTTP, un mensaje sin comprimir, cada una planteada como una evaluación AuthZEN. Un sí no cambia nada en la solicitud, y un no tiene un estado, un cuerpo JSON y, con 401, un desafío. Falta: la forma HTTP simple, cabeceras añadidas o quitadas con un sí, metadatos dinámicos y conexiones que no son HTTP."
+  },
   "stsmetadata.specs.authzen-arap.coverage": {
     "en": "196f261782bb4038",
     "text": "partial: la denegación solicitable (context.access_request, evaluation_id, evaluated_at, reason) donde la política del dominio marca un Deny con el advice access-request, vinculada por valor con un binding_token que firma este dominio (claims en línea y binding_hash) y por referencia desde el registro de la denegación; la solicitud con Idempotency-Key, 201 o 202 y un Task Handle; el endpoint de estado de la tarea con Retry-After; la cancelación por POST o DELETE; los seis estados; el modo de finalización reevaluate, approval.id resuelto en estado de confianza, approval.state emitido y verificado con la búsqueda aún obligatoria, y la aprobación llegando a la política como hechos de confianza; next_action y los cinco motivos; cada tipo de problema; el miembro de metadatos, jwks_uri y la capacidad; request_schema_url en una denegación solicitable, el JSON Schema del mismo origen de los complementos opcionales de la solicitud; display en una denegación solicitable y en un Task Handle, las propias palabras del advice o las del servicio en el idioma pedido, mientras authzen.accessRequestDisplay está activado; form_url, el formulario alojado del portal donde el sujeto de la denegación la envía, y links.ticket, mientras authzen.accessRequestForm está activado. Falta: nada del perfil base; la nota de cada complemento dice lo que le falta."
@@ -946,6 +950,10 @@
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
     "text": "Haga POST de un subject, action, resource y context de AuthZEN; obtenga decision true o false. Lo decide el motor XACML frente a la política RAÍZ del dominio, con protocol = authzen en la solicitud. Una propiedad llega a la política solo a través del catálogo de atributos del dominio, y una no declarada es un 400 en todos los modos. El LLAMANTE se autentica según authzen.callerAuthentication — un certificado de cliente de forma predeterminada, un token de acceso que lleva authzen:evaluate, o ambos — y debe tener AUTHZEN_PEPS y tener alcance sobre la aplicación por la que pregunta. Una denegación es 200 false; un fallo al que llegó el PDP es un 500, nunca false."
+  },
+  "stsmetadata.endpoints./envoy.service.auth.v3.Authorization/Check.what": {
+    "en": "370be45b712593d7",
+    "text": "El método gRPC que Envoy y otras pasarelas llaman por cada solicitud HTTP que tienen, en este listener, desactivado de forma predeterminada (authzen.extAuthz). El realm es el que emitió el certificado de cliente de la pasarela, o el de la ruta. La pasarela se admite como en /access/v1; el token de acceso de la solicitud dice quién pregunta; las reglas de pasarela de la aplicación (appExtAuthzRule) dicen qué acción sobre qué recurso es; y responde la evaluación AuthZEN. Se rechaza una solicitud para la que no hay regla, o que dos programas podrían leer de forma distinta."
   },
   "stsmetadata.endpoints./access/v1/evaluations.what": {
     "en": "8bc09fb8f18ab7e3",

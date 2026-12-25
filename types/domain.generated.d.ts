@@ -137,6 +137,7 @@ declare namespace IyaDomain {
     authzenApplication?: string[];
     authzenCallbackUri?: string[];
     authzenCallbackConfig?: string[];
+    extAuthzRule?: string[];
     softwareStatementIssuer?: string;
     softwareStatementTrusted?: string;
     softwareStatementPublisher?: string;

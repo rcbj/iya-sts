@@ -19335,6 +19335,26 @@ const SETTINGS = [
                  'Over it the whole batch is refused 400 before it is ' +
                  'read. The service\'s own body limit (5 MB) is the ' +
                  'ceiling.' },
+  { key: 'authzen.extAuthz', group: 'AuthZEN',
+    label: 'Answer a gateway\'s external authorization checks',
+    env: 'STS_AUTHZEN_EXT_AUTHZ', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'When on, the main listener answers the gRPC method ' +
+                 'envoy.service.auth.v3.Authorization/Check, which Envoy ' +
+                 'and other gateways call for each request they hold. Each ' +
+                 'check becomes one AuthZEN evaluation, named by the ' +
+                 'application\'s gateway rules (appExtAuthzRule), and is ' +
+                 'decided by the same policies. The gateway authenticates ' +
+                 'as an AuthZEN caller does. Off, the method answers ' +
+                 'UNIMPLEMENTED.' },
+  { key: 'authzen.extAuthzMaxMessageBytes', group: 'AuthZEN',
+    label: 'Largest external authorization check (bytes)',
+    env: 'STS_AUTHZEN_EXT_AUTHZ_MAX_MESSAGE_BYTES', type: 'int',
+    dflt: 1048576, min: 4096, max: 5242880, runtime: true,
+    description: 'The largest message a gateway\'s check may be. It holds ' +
+                 'the checked request\'s headers and, where the gateway ' +
+                 'sends it, its body. Over it the check is refused and not ' +
+                 'read, so set the gateway\'s own body limit below this.' },
   { key: 'authzen.signedMetadata', group: 'AuthZEN',
     label: 'Sign the AuthZEN metadata',
     env: 'STS_AUTHZEN_SIGNED_METADATA', type: 'bool', dflt: true,
