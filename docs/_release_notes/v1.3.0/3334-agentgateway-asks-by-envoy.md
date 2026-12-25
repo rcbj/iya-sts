@@ -1,5 +1,5 @@
 ---
-title: "agentgateway asks by Envoy external authorization"
+title: "The agentgateway example asks by Envoy external authorization"
 kind: changed
 issue: 3334
 ---
