@@ -421,7 +421,10 @@ async function defaults() {
   });
   // On the service's own bundled list (#3040), in lower case, so the answer
   // needs no range API, which a test stack may not reach. The list is matched
-  // whatever the case.
+  // whatever the case. Product's default, which the test stack turns off for
+  // the whole service, on for these two alone.
+  await ok(base + "/admin-api/realms/set", { id: PROD.id,
+    key: "risk.breachCheck", value: "on" }, "turned breach screening on");
   for (const listed of ["scandinavian", "Scandinavian"]) {
     const breached = await setPassword(PROD, who, listed);
     check("A. a password long enough but on the breach list (" + listed +
@@ -431,6 +434,8 @@ async function defaults() {
       assert.strictEqual(breached.body.reason, "breached");
     });
   }
+  await ok(base + "/admin-api/realms/set", { id: PROD.id,
+    key: "risk.breachCheck", value: "off" }, "turned it off again");
 
   log.info("=== B. the history, and a generated password ===");
   const hist = names.usernameFor("pwp-b");
