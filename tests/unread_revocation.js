@@ -741,7 +741,7 @@ function run(t) {
   rows.forEach(function (row) {
     t.check(row.ok, row.what, row.detail);
   });
-  t.equal(rows.length, HAS_JOB ? 27 : 9, 'every assertion of the child ran');
+  t.equal(rows.length, HAS_JOB ? 28 : 9, 'every assertion of the child ran');
   if (!rows.length) {
     t.log.info(String(child.stderr || child.stdout).slice(-2000));
   }
