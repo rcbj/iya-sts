@@ -218,7 +218,8 @@ async function families() {
       });
       refused(row[0] + ": a weak method no accept list names is REFUSED, " +
               "403, STS-SAML-0062", unnamed, HttpStatus.FORBIDDEN);
-      await K.set(P, "saml.acceptedSignatureAlgorithms", weakId);
+      // Beside what the realm signs with, which the list may not leave out.
+      await K.set(P, "saml.acceptedSignatureAlgorithms", "RS256," + weakId);
     }
     const post = await postSso(P, kit.signEnveloped(ENGINE, authn(P, spF),
                                                     key));
