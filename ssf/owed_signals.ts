@@ -28,11 +28,22 @@
 //   decided on arrival was taken then and is not on it. The token is not kept.
 // * **ONE CALLER ANSWERS A RECEIVER'S ROWS AT A TIME**, of every node: a
 //   cluster claim, given back when it is done.
-// * **IN THE ORDER THEY ARRIVED, FOR ONE SUBJECT.** An account-enabled must
+// * **IN THE ORDER THEY HAPPENED, FOR ONE SUBJECT.** An account-enabled must
 //   not be answered before the account-disabled it lifts. A row that stays
 //   owed therefore holds back every later one about the same subject, and an
 //   event that arrives while one about its subject waits joins the queue
 //   (`waitingFor()`). Subjects do not hold each other back.
+//
+//   Arrival alone does not say it (#3263): a transmitter that pushes two at
+//   once, or sends one again that failed, delivers them in any order, to any
+//   worker of any node. So the events are asked first (`inOrder()`): when
+//   each happened, if EVERY waiting one about the subject says so; else when
+//   each token was issued (`iat`, which RFC 8417 requires). All or none,
+//   because pairs compared by different rules can go round in a circle. Then
+//   the time of arrival, and within a millisecond the count of the worker
+//   that kept them, which orders that worker's own and nobody else's. Two
+//   of one second and one millisecond at two workers have no order anybody
+//   knows; every process takes them the same way round.
 // * **EACH REACTION ONCE**: a second claim, per event and reaction, taken
 //   before the act and kept. The lock alone is not enough, because the next
 //   holder may not have applied the last one's deletes yet. A reaction whose
@@ -72,9 +83,6 @@ const owed = realms.map({ persist: 'ssf.owedSignals' });
 // every minute says it once and not every minute. This process's own.
 const said = new Map<string, string>();
 
-// How many this process has kept, which orders two of one millisecond.
-let kept = 0;
-
 interface OwedSignalsDeps {
   log: typeof helpers.log;
   errorCodes: typeof errorCodes;
@@ -91,6 +99,11 @@ interface OwedSignalsDeps {
  * way they are answered later.
  */
 class OwedSignals {
+  // This register's name on the rows it keeps, and how many it has kept: a
+  // count is compared only with counts of the same name.
+  private readonly keeper = helpers.randomId(8);
+  private kept = 0;
+
   /**
    * Builds the register over its dependencies.
    *
@@ -145,7 +158,8 @@ class OwedSignals {
       return false;
     }
     owed.set(key, { receiver: String(row.receiver), jti: String(row.jti),
-      at: now(), seq: ++kept, claims: row.claims, about: row.about || [],
+      at: now(), by: this.keeper, seq: ++this.kept,
+      claims: row.claims, about: row.about || [],
       pending: row.pending, blocked: row.blocked || [],
       why: String(row.why || '') });
     log.debug("Leaving OwedSignals.keep().");
@@ -267,14 +281,111 @@ class OwedSignals {
         rows.push(row);
       }
     });
-    rows.sort(function (a: Json, b: Json): number {
-      // Two of one millisecond are taken in the order they were kept: a later
-      // one about the same subject must not go first.
-      return a.at - b.at || (a.seq || 0) - (b.seq || 0) ||
-        (a.jti < b.jti ? -1 : 1);
-    });
+    rows.sort(OwedSignals.byArrival);
     log.debug("Leaving OwedSignals.rowsOf(). " + rows.length);
     return rows;
+  }
+
+  // Which of two arrived first; the same answer in every process. A hot path
+  // (a comparison of a sort): no debug pair.
+  private static byArrival(a: Json, b: Json): number {
+    const byText = function (x: string, y: string): number {
+      return x < y ? -1 : x > y ? 1 : 0;
+    };
+    return a.at - b.at || byText(a.by || '', b.by || '') ||
+      (a.seq || 0) - (b.seq || 0) || byText(a.jti, b.jti);
+  }
+
+  // When a row's token was issued, in seconds, or 0 where it does not say. A
+  // hot path (every row of a run): no debug pair.
+  private static issuedAt(row: Json): number {
+    const iat = Number(row.claims && row.claims.iat);
+    return Number.isFinite(iat) && iat > 0 ? iat : 0;
+  }
+
+  // When a row's event happened, in seconds, as its token says: its events'
+  // `event_timestamp` where they agree, else the token's `toe` (RFC 8417
+  // section 2.2). 0 where it does not say, and where it says a second after
+  // the token's own issue, which cannot be: a clock or a unit is wrong. A hot
+  // path (every row of a run): no debug pair.
+  private static happenedAt(row: Json): number {
+    const events = (row.claims && row.claims.events) || {};
+    const stated = Object.keys(events).map(function (uri: string): number {
+      return Number(events[uri] && events[uri].event_timestamp);
+    });
+    const agreed = stated.length > 0 && stated.every(function (one): boolean {
+      return one > 0 && one === stated[0];
+    });
+    const at = agreed ? stated[0] : Number(row.claims && row.claims.toe);
+    return at > 0 && Math.floor(at) <= OwedSignals.issuedAt(row) ? at : 0;
+  }
+
+  // One receiver's rows, given as they arrived, in the order to answer them:
+  // those about one subject among themselves (IN THE ORDER THEY HAPPENED, at
+  // the top), in the places they hold, so that no subject waits for another.
+  private inOrder(rows: Json[]): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering OwedSignals.inOrder().");
+    // Rows that share a subject, directly or through a third, are one group.
+    const parent = rows.map(function (_row: Json, i: number): number {
+      return i;
+    });
+    const rootOf = function (i: number): number {
+      let at = i;
+      while (parent[at] !== at) {
+        parent[at] = parent[parent[at]];
+        at = parent[at];
+      }
+      return at;
+    };
+    const firstAbout = new Map<string, number>();
+    rows.forEach(function (row: Json, i: number): void {
+      row.about.forEach(function (one: string): void {
+        const first = firstAbout.get(one);
+        if (first === undefined) {
+          firstAbout.set(one, i);
+        } else {
+          parent[rootOf(i)] = rootOf(first);
+        }
+      });
+    });
+    const groups = new Map<number, number[]>();
+    rows.forEach(function (_row: Json, i: number): void {
+      const root = rootOf(i);
+      const group = groups.get(root);
+      if (group) {
+        group.push(i);
+      } else {
+        groups.set(root, [i]);
+      }
+    });
+    const out = rows.slice();
+    groups.forEach(function (places: number[]): void {
+      if (places.length < 2) {
+        return;
+      }
+      const timed = places.map(function (i: number): Json {
+        return { row: rows[i], happened: OwedSignals.happenedAt(rows[i]),
+                 issued: OwedSignals.issuedAt(rows[i]) };
+      });
+      const allSay = function (what: string): boolean {
+        return timed.every(function (one: Json): boolean {
+          return one[what] > 0;
+        });
+      };
+      const happened = allSay('happened');
+      const issued = allSay('issued');
+      timed.sort(function (a: Json, b: Json): number {
+        return (happened ? a.happened - b.happened : 0) ||
+          (issued ? a.issued - b.issued : 0) ||
+          OwedSignals.byArrival(a.row, b.row);
+      });
+      places.forEach(function (place: number, i: number): void {
+        out[place] = timed[i].row;
+      });
+    });
+    log.debug("Leaving OwedSignals.inOrder(). " + groups.size);
+    return out;
   }
 
   /**
@@ -347,7 +458,7 @@ class OwedSignals {
     try {
       const until = now() + HANDLING_MS / 2;
       await this.deps.catchUp();
-      const rows = this.rowsOf(receiver);
+      const rows = this.inOrder(this.rowsOf(receiver));
       out.owed = rows.length;
       const behind: string[] = [];
       const asked = new Map<string, Json>();
