@@ -6996,3 +6996,43 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## A register that cannot be read (2026-12-24)
+
+"Could not be read" is never "there is none" here, on two sides.
+
+* **A refresh reads what its token rests on once, strictly**
+  (`restsOn()`, `admin_stats.restsOnOrThrow()`): the sign-on session and
+  whether it was authenticated, before anything is spent. Unread is 503
+  `temporarily_unavailable` (`STS-OAUTH-1034`).
+* **A revocation by index reads strictly** (`admin_stats.js`'s
+  `recordsUnder()`): what can be read is revoked, then it throws an error with
+  `unread` and `revoked`, so no caller takes the count as done. `/oauth2/revoke`
+  answers 503 (`STS-OAUTH-1035`, RFC 7009 section 2.2.1), the console's
+  revocation of a subject is refused (`STS-ADMIN-1139`), and a change of
+  authorization, a sign-out and a withdrawal of consent leave the rest to the
+  `oauth2.authorization-revocation` job, and so do a compromised device, a
+  signal a hosted surface received and a withdrawn signing key, whose
+  sessions are ended with the tokens as they can be read. A signal the
+  surface COLLECTED stays queued instead (`ssf/CLAUDE.md`, #2614), and only a
+  row of it that will not open is left to the job.
+* **What was left is a change of its own** in the job's store, with a time
+  before which it is not tried again, under a key that is not its `id`. A node
+  of an earlier release looks a change up by its `id`, so it leaves these
+  alone in a rolling upgrade, where it would have counted a unit it does not
+  know as done.
+* **A person whose subject the directory could not say is not done either**
+  (`helpers.subjectForNameOrThrow()`): their tokens filed under it alone would
+  be missed.
+* **A write the store refuses gives up only in the act** (`STS-OAUTH-1025`):
+  there is no row to come back to. The job keeps the slice under its cursor
+  with a wait (`keepSlice()`), holds up the rest of that change and goes on
+  to the others.
+* **No log line per failure**: an act's own row or answer says it, and a run
+  of the job says once how many it could not do.
+* **What still counts what it could read**: the family of a replayed code or
+  refresh token and of a refresh refused for its consent, where the family's
+  own mark is what refuses it; and an index key holding more than
+  `BY_INDEX_LIMIT` rows, which answers the first of them.
+
+`tests/unread_revocation.js`.

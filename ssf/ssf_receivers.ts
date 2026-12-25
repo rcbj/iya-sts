@@ -387,6 +387,8 @@ interface Loose {
 }
 
 interface SsfReceiversDeps {
+  // The job that revokes what could not be read, found at the moment of use.
+  leftovers: () => { revocationLeft(notice: any): void };
   log: typeof helpers.log;
   randomId: typeof helpers.randomId;
   iso: typeof helpers.iso;
@@ -1969,18 +1971,9 @@ class SsfReceivers {
       // the disable. Asked per token or session of this service's own
       // account state, about the one account that holds it (#3215); where
       // nothing can be asked, the event acts.
+      const aboutDisabled = family === 'risc' && short === 'account-disabled';
       const enabledAgain = function (username: string): boolean {
-        if (family !== 'risc' || short !== 'account-disabled' || !username) {
-          return false;
-        }
-        try {
-          return require('../common/account_state')
-            .disabledState(username) === 'enabled';
-        } catch (e) {
-          log.debug("Caught in SsfReceivers.actOn(): " +
-                    ((e && e.message) || e));
-          return false;
-        }
+        return aboutDisabled && self.isEnabledNow(username);
       };
       // A RISC EVENT REPORTING THE ACCOUNT HOLDER'S OWN ACT (2026-11-03): the
       // `credential-change` rule above, for the profile that cannot say who
@@ -2073,7 +2066,8 @@ class SsfReceivers {
         // narrowed the same two ways.
         const tokens = await this.settledAct(function () {
           return self.revokeSurfaceTokens(surface, entry, revokedSession,
-                                          eventAt, via, enabledAgain);
+                                          eventAt, via, aboutDisabled,
+                                          leaveQueued);
         });
         const failures = [sessions.error, tokens.error].filter(Boolean);
         if (!failures.length) {
@@ -2343,9 +2337,9 @@ class SsfReceivers {
   // ---------------------------------------------------------------------------
   private async revokeSurfaceTokens(surface: Loose, entry: Loose,
                               revokedSession: string, eventAt: number,
-                              via: string,
-                              enabledAgain?: (username: string) => boolean
-                             ): Promise<number> {
+                              via: string, aboutDisabled: boolean,
+                              leaveQueued: boolean = false):
+    Promise<number> {
     const { log } = this.deps;
     log.debug("Entering SsfReceivers.revokeSurfaceTokens(). " + surface.id);
     const clientId = String((surface && surface.audience) || '');
@@ -2353,40 +2347,112 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.revokeSurfaceTokens(). No client.");
       return 0;
     }
-    const named = this.tokenKeysNamed(entry);
-    if (!named.keys.length) {
-      log.debug("Leaving SsfReceivers.revokeSurfaceTokens(). Nobody named.");
-      return 0;
+    const claims = (entry && entry.claims) || {};
+    const signal = { client: clientId, session: revokedSession,
+      eventAt: eventAt, aboutDisabled: aboutDisabled,
+      claims: { sub_id: claims.sub_id, events: claims.events } };
+    const picked = this.surfaceTokens(signal);
+    let revoked = 0;
+    let unread = picked.unread;
+    try {
+      revoked = picked.keys.length
+        ? await require('../common/admin_stats').revokeUnderAsync(
+          picked.keys, 'c:' + clientId, picked.test, via,
+          { initiatingEntity: 'policy' }) : 0;
+    } catch (e) {
+      log.debug("Caught in SsfReceivers.revokeSurfaceTokens(): " +
+                ((e && e.message) || e));
+      if (!e || e.unread !== true) {
+        throw e;
+      }
+      revoked = Number(e.revoked) || 0;
+      unread = unread || e;
     }
-    const stats = require('../common/admin_stats');
+    if (unread) {
+      // An event that can be taken again is: it says itself what it ends.
+      // A row that will not open is no reason to keep it.
+      const unopened = Number(unread.unopened) || 0;
+      if (leaveQueued && !unopened) {
+        log.debug("Leaving SsfReceivers.revokeSurfaceTokens(). Unread.");
+        throw Object.assign(new Error(String(unread.message || unread)),
+                            { revoked: revoked, unread: true });
+      }
+      // The job asks the same of what is left.
+      this.deps.leftovers().revocationLeft({ change: 'signal-received',
+        target: String(entry.jti || ''), why: via,
+        units: [{ carried: {}, entity: 'policy', signal: signal }] });
+      if (unopened) {
+        log.debug("Leaving SsfReceivers.revokeSurfaceTokens(). Unopened.");
+        throw Object.assign(new Error(unread.message + ' (the ' +
+          'oauth2.authorization-revocation job tries those again)'),
+                            { revoked: revoked, unread: true,
+                              unopened: unopened });
+      }
+    }
+    log.debug("Leaving SsfReceivers.revokeSurfaceTokens(). " + revoked +
+              " revoked.");
+    return revoked;
+  }
+
+  /**
+   * Which tokens `revokeSurfaceTokens()` revokes, from what the SET said and
+   * nothing else, so that the job which tries again asks the same.
+   *
+   * @param signal - `client`, `session`, `eventAt`, `aboutDisabled` and the
+   *   SET's `claims`
+   * @returns `keys`, where the register files them; `test`, of one record;
+   *   and `unread`, why not every key could be found, or null
+   */
+  surfaceTokens(signal: Loose): Loose {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.surfaceTokens().");
     const self = this;
-    const keys = revokedSession ? ['sid:' + revokedSession] : named.keys;
-    const revoked = await stats.revokeUnderAsync(keys, 'c:' + clientId,
-                                                 function (record: Loose):
-        boolean {
-      if (String(record.client_id || '') !== clientId) {
+    const entry = { claims: signal.claims };
+    const named = this.tokenKeysNamed(entry);
+    const test = function (record: Loose): boolean {
+      // A hot path (once per token read): no Entering/Leaving pair.
+      if (String(record.client_id || '') !== signal.client) {
         return false;
       }
-      if (revokedSession &&
-          String(record.sessionId || '') !== revokedSession) {
+      if (signal.session &&
+          String(record.sessionId || '') !== signal.session) {
         return false;
       }
       const issuedMs = Number(record.issuedAt) || 0;
-      if (eventAt > 0 && issuedMs > 0 &&
-          Math.floor(issuedMs / 1000) > Math.floor(eventAt)) {
+      if (signal.eventAt > 0 && issuedMs > 0 &&
+          Math.floor(issuedMs / 1000) > Math.floor(signal.eventAt)) {
         return false;
       }
       const username = String(record.username || '');
-      if (enabledAgain && enabledAgain(username)) {
+      if (signal.aboutDisabled && self.isEnabledNow(username)) {
         return false;
       }
       return self.isAbout(entry, { username: username,
         sub: String(record.sub || ''),
         mail: named.mailOf[username.toLowerCase()] || '' });
-    }, via, { initiatingEntity: 'policy' });
-    log.debug("Leaving SsfReceivers.revokeSurfaceTokens(). " + revoked +
-              " revoked.");
-    return revoked;
+    };
+    log.debug("Leaving SsfReceivers.surfaceTokens().");
+    // A named session's tokens are asked for by themselves (#2614).
+    const keys = signal.session && named.keys.length
+      ? ['sid:' + signal.session] : named.keys;
+    return { keys: keys, test: test, unread: named.unread };
+  }
+
+  // Whether the account an `account-disabled` names is enabled by now. Where
+  // nothing can be asked, it is not, and the event acts.
+  private isEnabledNow(username: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.isEnabledNow().");
+    let out = false;
+    try {
+      out = !!username && require('../common/account_state')
+        .disabledState(username) === 'enabled';
+    } catch (e) {
+      log.debug("Caught in SsfReceivers.isEnabledNow(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving SsfReceivers.isEnabledNow(). " + out);
+    return out;
   }
 
   // The token register's index keys for the identifiers a SET carries — its
@@ -2452,6 +2518,7 @@ class SsfReceivers {
     });
     const keys: string[] = [];
     const mailOf: Record<string, string> = {};
+    let unread: Loose = null;
     const add = (key: string): void => {
       if (key && keys.indexOf(key) < 0) {
         keys.push(key);
@@ -2485,6 +2552,7 @@ class SsfReceivers {
         } catch (e) {
           log.debug("Caught in SsfReceivers.tokenKeysNamed(): " +
                     ((e && e.message) || e));
+          unread = e || new Error('the directory did not answer');
         }
       }
       // Only the address invented for the name before the '@': another
@@ -2498,7 +2566,7 @@ class SsfReceivers {
     });
     log.debug("Leaving SsfReceivers.tokenKeysNamed(). " + keys.length +
               " key(s).");
-    return { keys: keys, mailOf: mailOf };
+    return { keys: keys, mailOf: mailOf, unread: unread };
   }
 
   // The directory module where this process has loaded it, or null; never a
@@ -3203,6 +3271,11 @@ class SsfReceivers {
     helpers.log.debug("Entering SsfReceivers.defaultDeps().");
     helpers.log.debug("Leaving SsfReceivers.defaultDeps().");
     return {
+      leftovers: function leftovers(): any {
+        helpers.log.debug("Entering leftovers().");
+        helpers.log.debug("Leaving leftovers().");
+        return require('../oauth-oidc/authorization_revocation');
+      },
       log: helpers.log,
       randomId: helpers.randomId,
       iso: helpers.iso,
@@ -3285,6 +3358,7 @@ export = {
   announcementsFor: slot.forward('announcementsFor'),
   askForAnnouncements: slot.forward('askForAnnouncements'),
   isAbout: slot.forward('isAbout'),
+  surfaceTokens: slot.forward('surfaceTokens'),
   isSetTyp: SsfReceivers.isSetTyp,
   audienceNames: slot.forward('audienceNames'),
   status: slot.forward('status'),

@@ -636,8 +636,12 @@ stopped it rather than per event, and ended by an info line once the surface
 has acted for `ACT_FAILURE_QUIET_MS` without a failure. **A read that answers
 as many rows as one question does (`BY_INDEX_LIMIT`) is unread too**: there
 may be more. What it answered is ended, and the SET is taken again until the
-rows under that value are fewer, as they expire. A SET pushed to a surface is
-recorded as failed at once: nothing would send it again.
+rows under that value are fewer, as they expire.
+
+**What nothing would send again goes to the job that revokes what an act could
+not** (`oauth2.authorization-revocation`, #3258, `oauth-oidc/CLAUDE.md`): what
+a SET pushed to a surface could not read, and a row that will not open,
+however its SET arrived. A SET that stays queued or owed is not handed to it.
 
 **The same holds for a signal that waits to be DECIDED on** (`owed_signals.ts`,
 #3263): where what it ends cannot be read when it is answered, it stays owed

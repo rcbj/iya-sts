@@ -359,6 +359,35 @@ function child() {
          'strict caller: it rejects as unread, with those rows',
          JSON.stringify([short.length, String(full && full.message),
                          plain.length]));
+    // Asked strictly, what could not be read is thrown.
+    const strictly = function (answer) {
+      minted.setDemandBridge(answer ? { query: answer } : null);
+      const plain = minted.onDemandByIndex(HANDLE, REALM, BOB);
+      let thrown = '';
+      try {
+        minted.onDemandByIndex(HANDLE, REALM, BOB, true);
+      } catch (e) {
+        thrown = String((e && e.message) || e);
+      }
+      return plain.length + (thrown ? ' thrown' : ' answered');
+    };
+    const row = { key: ownName, keySealed: '',
+                  body: sealed(blank(BOB, 4, 3000)) };
+    const answers = [
+      strictly(function () {
+        throw new Error('away');
+      }),
+      strictly(function () {
+        return [row, { key: foreignName, keySealed: '', body: 'x' }];
+      }),
+      strictly(null),
+      strictly(function () {
+        return [row];
+      })];
+    note(answers.join(', ') === '0 thrown, 1 thrown, 0 thrown, 1 answered',
+         'B5. an index asked strictly throws where the store is away, a row ' +
+         'will not open or nobody can be asked, and answers otherwise',
+         answers.join(', '));
     nodeFs.rmSync(dir, { recursive: true, force: true });
   })().catch(function (e) {
     note(false, 'the child threw', (e && e.stack) || e);
