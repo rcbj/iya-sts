@@ -2189,7 +2189,7 @@ model Application {
     editable: "multi",
     kind: "multi",
     from: "by hand",
-    what: "THE PEOPLE THIS INTERMEDIARY MAY ACT FOR, as group DNs: a subject must be a member of one of them. EMPTY MEANS ANYBODY who is not protected — a person carrying stsNotDelegated, or a member of the console's Admin Read or Admin Write roster, is never delegated whatever this says."
+    what: "THE PEOPLE THIS INTERMEDIARY MAY ACT FOR, as group DNs: a subject must be a member of one of them. EMPTY MEANS ANYBODY who is not protected — a person carrying stsNotDelegated, or a member of the console's Admin Read, Admin Write or Security Administrator roster, is never delegated whatever this says."
   })
   appDelegationSubjectGroup?: string[];
   // #186: THE SEMANTICS this application may use or be used with — one set

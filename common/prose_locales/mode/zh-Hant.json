@@ -1304,8 +1304,8 @@
     "text": "任何連線都能看到每個項目以及除 Kerberos 金鑰以外的每個屬性，而且任何 DN 都能繫結——包括應用程式的——這讓測試無需任何準備即可直接驅動原始通訊端。"
   },
   "mode.requirements.directory-read-authorization.product": {
-    "en": "4e4200c1388999dd",
-    "text": "持有 Admin Read 或 Admin Write 的人——在預設領域的名冊上（可觸及每個領域），或在某領域自己的名冊上（可觸及該領域）——可讀取範圍內的每個項目。其他任何人可完整讀取自己「本身」的項目；對於其他人，只能讀取 ldap.directoryReadableAttributes 所列的屬性（預設為無，因此其他人根本不存在）；群組只有在自己是其成員時才可讀取，且只能讀取其 cn、description 與 objectClass（開啟 ldap.groupMembersReadable 時也包括其成員）；容器則只能依名稱讀取。應用程式、聯合、原則、角色、信任錨點與 SPIFFE 註冊對他們不可見。讀取者無權看到的項目，會與不存在的項目完全相同地回應 noSuchObject（32）；他們無權讀取的屬性既不出現在結果中，對搜尋篩選條件也不可見；對其進行比對會以 50 拒絕。未指名一個人的繫結 DN——應用程式的、聯合的——會在讀取其密碼之前以 49 拒絕。根 DSE 與 CRL 項目的基底讀取保持開放，而認證資訊對所有人都保持隱藏。"
+    "en": "72534f3609d46cc1",
+    "text": "持有 Admin Read、Admin Write 或 Security Administrator 的人——在預設領域的名冊上（可觸及每個領域），或在某領域自己的名冊上（可觸及該領域）——可讀取範圍內的每個項目。其他任何人可完整讀取自己「本身」的項目；對於其他人，只能讀取 ldap.directoryReadableAttributes 所列的屬性（預設為無，因此其他人根本不存在）；群組只有在自己是其成員時才可讀取，且只能讀取其 cn、description 與 objectClass（開啟 ldap.groupMembersReadable 時也包括其成員）；容器則只能依名稱讀取。應用程式、聯合、原則、角色、信任錨點與 SPIFFE 註冊對他們不可見。讀取者無權看到的項目，會與不存在的項目完全相同地回應 noSuchObject（32）；他們無權讀取的屬性既不出現在結果中，對搜尋篩選條件也不可見；對其進行比對會以 50 拒絕。未指名一個人的繫結 DN——應用程式的、聯合的——會在讀取其密碼之前以 49 拒絕。根 DSE 與 CRL 項目的基底讀取保持開放，而認證資訊對所有人都保持隱藏。"
   },
   "mode.requirements.directory-binds.what": {
     "en": "3f010c21151814fb",

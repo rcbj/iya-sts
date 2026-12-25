@@ -32,8 +32,8 @@
     "text": "L’UNIQUE application à laquelle appartient ce rôle (#310), par son identifiant dans ou=applications ; en son absence, le rôle s’applique à tout le domaine. Le rôle d’une application est nommé `<role>@<application>` dans le registre, si bien que deux applications peuvent chacune avoir un `reader` ; un jeton ou une assertion pour cette application le porte sous la forme `<role>`, et le jeton d’aucune autre application ne le porte. L’`appRequiredRole` de l’application peut le nommer par `<role>`."
   },
   "roles.schema.attributes.roleAllowedMemberType.what": {
-    "en": "d68c39dff61cf682",
-    "text": "QUI PEUT DÉTENIR ce rôle (#93) : `user` (des personnes, directement ou par un groupe) et `application` (une application en tant que telle). Multivalué ; en son absence, les deux le peuvent — c’est le cas de tous les rôles écrits avant lui. Un membre d’un type que le rôle n’autorise pas est refusé lors de l’écriture du rôle. Les deux rôles de la console ne peuvent pas être restreints : la liste accorde leurs personnes et l’amorçage leur application."
+    "en": "2288bcae3cd46c01",
+    "text": "QUI PEUT DÉTENIR ce rôle (#93) : `user` (des personnes, directement ou par un groupe) et `application` (une application en tant que telle). Multivalué ; en son absence, les deux le peuvent — c’est le cas de tous les rôles écrits avant lui. Un membre d’un type que le rôle n’autorise pas est refusé lors de l’écriture du rôle. Les rôles de la console ne peuvent pas être restreints : la liste accorde leurs personnes et l’amorçage leur application."
   },
   "roles.schema.attributes.displayName.what": {
     "en": "96a85a48288e9845",
@@ -140,8 +140,8 @@
     "text": "Écriture Shared Signals. Autorise la permission ssf.manage. Une personne ne la reçoit que tant qu'elle appartient au groupe de ce rôle, amorcé sous le nom ssf-manage, et que l'application à laquelle elle se connecte est membre de ce rôle. Une application ne la reçoit sur son propre jeton que tant qu'elle en est membre. Elle n'autorise pas ssf.read."
   },
   "roles.native.REPORT_USE.what": {
-    "en": "7457776f7906d309",
-    "text": "Rapports, en tant qu'utilisateur. Autorise la permission report:use : l'application de rapports et /report-api pour les définitions et les travaux que le détenteur possède ou qui lui sont partagés, selon ce que décide la politique de contrôle d'accès. Une personne la détient par le groupe de ce rôle, amorcé sous le nom report-users, en tant que membre direct, ou sur la liste de la console (Admin Read ou Admin Write) ; une application la détient en tant que membre et la reçoit sur son propre jeton, n'atteignant que les définitions et les travaux qu'elle a définis. Le client d'amorçage, sts-api-client, est amorcé comme membre."
+    "en": "0b93f800b7f643e2",
+    "text": "Rapports, en tant qu'utilisateur. Autorise la permission report:use : l'application de rapports et /report-api pour les définitions et les travaux que le détenteur possède ou qui lui sont partagés, selon ce que décide la politique de contrôle d'accès. Une personne la détient par le groupe de ce rôle, amorcé sous le nom report-users, en tant que membre direct, ou sur la liste de la console (Admin Read, Admin Write ou Security Administrator) ; une application la détient en tant que membre et la reçoit sur son propre jeton, n'atteignant que les définitions et les travaux qu'elle a définis. Le client d'amorçage, sts-api-client, est amorcé comme membre."
   },
   "roles.native.REPORT_ADMIN.what": {
     "en": "d17c8f34f20ced92",

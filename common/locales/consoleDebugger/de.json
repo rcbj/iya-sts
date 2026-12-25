@@ -9,7 +9,7 @@
   "tile.apiProcess": "API-Prozess",
   "tile.ranges": "zugelassene Bereiche",
   "what.a": "Der Debugger für Identitätsprotokolle, von diesem Prozess auf einem eigenen Listener bereitgestellt, damit seine Seiten — die Inline-Skripte enthalten und Tokens jedes Identitätsanbieters darstellen — auf einem anderen Ursprung liegen als dem dieser Konsole. Seine Benutzeroberfläche besteht aus statischen Dateien; seine API läuft als Kindprozess auf einem Unix-Socket und wird unter <code>/api</code> weitergeleitet. Die Anmeldung läuft über den Autorisierungsserver dieses Dienstes als ",
-  "what.b": ", ein vertraulicher Client, dessen Tokens auf diesem Dienst bleiben. Jede Anfrage braucht diese Anmeldesitzung, für ein Mitglied einer der beiden Gruppen auf ",
+  "what.b": ", ein vertraulicher Client, dessen Tokens auf diesem Dienst bleiben. Jede Anfrage braucht diese Anmeldesitzung, für ein Mitglied einer der drei Gruppen auf ",
   "what.link": "Administratorrollen",
   "what.e": " — und die Zugangsprüfung liest nichts anderes: der Authorization-Header, den der Debugger an seine API sendet, wird unverändert durchgereicht. <strong>Keine Einstellung unten öffnet ihn.</strong>",
   "listener.heading": "Listener",

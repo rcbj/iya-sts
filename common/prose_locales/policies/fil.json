@@ -272,8 +272,8 @@
     "text": "Pangalawang factor para sa mga administrator"
   },
   "authn.FIELDS.requireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "Para sa sinumang may hawak na console role (Admin Read o Admin Write) na walang hawak na pangalawang factor. `offer`: ipinapakita sa kanila ang hakbang para mag-set up ng isa, na may Ignore button, sa bawat pag-sign in. `always`: dapat silang mag-set up ng isa bago sila ma-sign in — maliban sa built-in na administrator ng default na realm (admin.bootstrapUsername), na inaalukan lang palagi ng isa, para hindi kailanman maiwan ang isang serbisyo nang walang sinumang makakapag-sign in. `if-held`: gaya ng lahat, ayon sa field sa itaas. MAS MAHINA KAYSA SA `always`: ang administrator na password lang ang gamit ay administrator na kahit sinong may hawak ng password."
+    "en": "d514674b92b7422f",
+    "text": "Para sa sinumang may hawak na console role (Admin Read, Admin Write o Security Administrator) na walang hawak na pangalawang factor. `offer`: ipinapakita sa kanila ang hakbang para mag-set up ng isa, na may Ignore button, sa bawat pag-sign in. `always`: dapat silang mag-set up ng isa bago sila ma-sign in — maliban sa built-in na administrator ng default na realm (admin.bootstrapUsername), na inaalukan lang palagi ng isa, para hindi kailanman maiwan ang isang serbisyo nang walang sinumang makakapag-sign in. `if-held`: gaya ng lahat, ayon sa field sa itaas. MAS MAHINA KAYSA SA `always`: ang administrator na password lang ang gamit ay administrator na kahit sinong may hawak ng password."
   },
   "authn.FIELDS.requireAttestedHardware.label": {
     "en": "231d6b2e19c32f3c",
@@ -520,8 +520,8 @@
     "text": "`if-held`: hinihingan ng pangalawang factor ang isang tao kapag may hawak siya nito (o kapag sinasabi ng entry niya ang stsMfaRequired). `always`: lahat sa realm na ito ay hinihingan, at ang walang hawak ay pinapupunta para mag-enroll ng isa sa susunod niyang pag-sign in. Pinalitan nito ang authn.mfaRequired. Walang \"never\": palaging hinihingi ang hawak na factor."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "Para sa sinumang may hawak na console role (Admin Read o Admin Write) na walang hawak na pangalawang factor. `offer`: ipinapakita sa kanila ang hakbang para mag-set up ng isa, na may Ignore button, sa bawat pag-sign in. `always`: dapat silang mag-set up ng isa bago sila ma-sign in — maliban sa built-in na administrator ng default na realm (admin.bootstrapUsername), na inaalukan lang palagi ng isa, para hindi kailanman maiwan ang isang serbisyo nang walang sinumang makakapag-sign in. `if-held`: gaya ng lahat, ayon sa field sa itaas. MAS MAHINA KAYSA SA `always`: ang administrator na password lang ang gamit ay administrator na kahit sinong may hawak ng password."
+    "en": "d514674b92b7422f",
+    "text": "Para sa sinumang may hawak na console role (Admin Read, Admin Write o Security Administrator) na walang hawak na pangalawang factor. `offer`: ipinapakita sa kanila ang hakbang para mag-set up ng isa, na may Ignore button, sa bawat pag-sign in. `always`: dapat silang mag-set up ng isa bago sila ma-sign in — maliban sa built-in na administrator ng default na realm (admin.bootstrapUsername), na inaalukan lang palagi ng isa, para hindi kailanman maiwan ang isang serbisyo nang walang sinumang makakapag-sign in. `if-held`: gaya ng lahat, ayon sa field sa itaas. MAS MAHINA KAYSA SA `always`: ang administrator na password lang ang gamit ay administrator na kahit sinong may hawak ng password."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireAttestedHardware.what": {
     "en": "2ac1dc57bed7309d",

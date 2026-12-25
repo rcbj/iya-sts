@@ -462,7 +462,7 @@ const { sessions } = authn;
 // WHO MAY USE THIS CONSOLE. A library (rule 3): it registers no route, so
 // requiring it here moves nothing in the router, and it requires only
 // config.js, helpers.js and audit.js — none of which requires it back. The two
-// roles it decides from are two ORDINARY GROUPS in the embedded directory,
+// roles it decides from are three ORDINARY GROUPS in the embedded directory,
 // which it reaches through a slot ldap_server.js fills; see its header for why
 // that is a directory group rather than a store of this console's own.
 import rbac = require('./admin_rbac');
@@ -1472,7 +1472,7 @@ const SECTIONS = [
                'grants nothing</strong>: no endpoint reads one and nothing ' +
                'decides anything on one. A token can CARRY one — see ' +
                '<code>groups.claim</code> — which is a different sentence. ' +
-               'The two named on <a href="/admin/rbac">Admin roles</a> are ' +
+               'The three named on <a href="/admin/rbac">Admin roles</a> are ' +
                'the exception and grant exactly one thing: this console.' },
       { path: '/admin/roles', label: 'Roles',
         blurb: 'Who holds a role, and what requires one. A role is a name a ' +
@@ -1484,8 +1484,9 @@ const SECTIONS = [
                'decision is made by the XACML PDP against a policy you can ' +
                'read and edit, never by an <code>if</code> in an issuance ' +
                'site. <strong>It is not <a href="/admin/rbac">Admin ' +
-               'roles</a></strong>, which is two directory groups that grant ' +
-               'this console and nothing else. An application that names no ' +
+               'roles</a></strong>, which is three directory groups that ' +
+               'grant this console and nothing else. An application that ' +
+               'names no ' +
                'required role requires <code>EVERYBODY</code>, which ' +
                'everybody holds, so an unedited service refuses nobody.' },
       { path: '/admin/applications', label: 'Applications',
@@ -5220,7 +5221,7 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.shellRuntimeFacts(). Nobody.");
       return {};
     }
-    // SIGNED IN AND HOLDING NEITHER CONSOLE ROLE (#454): nothing either. The
+    // SIGNED IN AND HOLDING NO CONSOLE ROLE (#454): nothing either. The
     // frame reaches such a person since ADMIN_CONSOLE is conferred on
     // everybody signing in to the console, and the process arrangement, the
     // database host and where the secrets come from are what
@@ -5239,7 +5240,7 @@ class AdminConsole {
   }
 
   /**
-   * Tells whether a gate is a signed-in person holding neither console role,
+   * Tells whether a gate is a signed-in person holding no console role,
    * where a token is required (#454).
    *
    * @param gate - the gate the shell is drawn for, or null
@@ -6185,7 +6186,7 @@ class AdminConsole {
   //   * IT NAMES SOMEBODY ELSE. `/logout` defaults to whoever is holding the
   //     cookie; this page always asks about a `user`, because an operator is
   //     looking AT a person rather than being one.
-  //   * IT IS BEHIND THE CONSOLE'S TWO ROLES. Reading it needs Admin Read and
+  //   * IT IS BEHIND THE CONSOLE'S ROLES. Reading it needs Admin Read and
   //     the form needs Admin Write, through the one gate at the top of this
   //     file. `/logout` is behind neither, because signing yourself out must
   //     not require a role.
@@ -6885,7 +6886,8 @@ class AdminConsole {
   // groups at all; three qualifications have landed since, and GROUPS_CAVEAT
   // below carries the first two: the groups claim (`groups.claim`) CARRIES a
   // membership into tokens and assertions without anything acting on it, the
-  // two console role groups grant this console (8b in admin-ui/CLAUDE.md), and
+  // three console role groups grant this console (8b in admin-ui/CLAUDE.md),
+  // and
   // a role under `ou=roles` may NAME a group (see /admin/roles). Otherwise they
   // are a directory's objects for a directory client to read, and a console
   // that listed them beside the tokens page without saying that would let
@@ -9456,8 +9458,9 @@ const DIRECTORY_PAGE_NAMES = ['service', 'directory', 'applications',
 // AND THE GROUP HALF (2026-09-06) — THE TWELFTH SLOT ON THIS FILE.
 //
 // It exists because /admin/groups was a READ and nothing else. This console
-// could report a dangling member, a claimed membership and the two groups that
-// decide who may use it, and could not create the group any of that is about:
+// could report a dangling member, a claimed membership and the three groups
+// that decide who may use it, and could not create the group any of that is
+// about:
 // the only two doors onto a group in this directory were an `ldapadd` on the
 // raw socket and `POST /scim/v2/Groups`. Rule 7 then owed the management API
 // nothing, because there was no control to mirror — which is how a hole stays
@@ -9477,7 +9480,7 @@ const DIRECTORY_PAGE_NAMES = ['service', 'directory', 'applications',
 // object rather than half-installing one.
 //
 // AND IT HOLDS NEITHER A DELETE NOR A REMOVE, deliberately. Taking a member out
-// of a group is `admin_rbac.js`'s revoke() for the two console roles and an
+// of a group is `admin_rbac.js`'s revoke() for the console roles and an
 // `ldapmodify` or a SCIM PATCH for every other group; deleting a group is a
 // SCIM DELETE or an `ldapdelete`. Those doors exist and work. What did not
 // exist anywhere but SCIM and the socket was CREATION, and a slot that grew the
@@ -9553,7 +9556,7 @@ const GROUP_WRITER_MEMBERS = ['createGroup', 'addGroupMember',
 // The page behind the gate above, and the second page here (after
 // /admin/groups) whose content comes from the directory rather than from this
 // service's own memory. It renders and decides nothing: `admin_rbac.js` holds
-// the two roles, the empty-roster rule and both writes, and this draws them —
+// the three roles, the empty-roster rule and both writes, and this draws them —
 // the same division /admin/groups keeps with `ldap_server.js`, and for the same
 // reason. A second opinion here about who is an administrator is the one bug in
 // this feature that would be genuinely dangerous.
@@ -9597,7 +9600,7 @@ const GROUP_WRITER_MEMBERS = ['createGroup', 'addGroupMember',
 // GET /admin/roles, POST /admin/roles — WHO HOLDS A ROLE, AND WHO REQUIRES ONE.
 //
 // **IT IS NOT `/admin/rbac`, WHICH IS THE PAGE NEXT DOOR, AND THE TWO ARE ONE
-// KEYSTROKE APART IN THE SIDEBAR.** That one has two roles, they are ordinary
+// KEYSTROKE APART IN THE SIDEBAR.** That one has three roles, they are ordinary
 // directory GROUPS, and they grant exactly one thing: this console. This one
 // has as many roles as somebody makes, they live in `ou=roles`, and what they
 // grant is being ISSUED something — a token, an assertion, a ticket, a
@@ -9682,7 +9685,7 @@ const GROUP_WRITER_MEMBERS = ['createGroup', 'addGroupMember',
 //     ANSWER. What a realm separates completely is what it ISSUES and what it
 //     is holding while it issues it. This paragraph used to say the embedded
 //     DIRECTORY was not separated at all; it has been a subtree per realm
-//     since 2026-08-25, and the two admin roles (2026-09-14, #32), SPIFFE's
+//     since 2026-08-25, and the admin roles (2026-09-14, #32), SPIFFE's
 //     trust domains and sockets (2026-09-12) and Kerberos (a KDC per realm on
 //     the shared port 88, 2026-09-15, #33) have followed it. What is still the
 //     process's is what has no name inside its protocol to carry a realm —

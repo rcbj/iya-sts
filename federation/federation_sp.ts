@@ -2896,7 +2896,8 @@ class FederationSp {
   }
 
   // What makes somebody an administrator a partner may not assert: a place
-  // on the realm's console roster (Admin Read or Admin Write) or REMOTE_PEPS,
+  // on the realm's console roster (Admin Read, Admin Write or Security
+  // Administrator) or REMOTE_PEPS,
   // which hands out the policies this service enforces its own access with.
   // '' for nobody. The roster is the one of the realm the sign-in is in.
   private administratorRole(username) {

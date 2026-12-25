@@ -1001,7 +1001,7 @@ const ACTIONS = [
   //
   // It is written by the four doors onto the roster and not only by the
   // console: the RBAC screen, POST /admin-api/rbac, and — because the roles ARE
-  // two ordinary directory groups — an ldapmodify or a SCIM PATCH, which also
+  // three ordinary directory groups — an ldapmodify or a SCIM PATCH, which also
   // write a `group.update` row of their own through the directory funnel. One
   // act, two rows, at two layers: the same shape as everything else here, and
   // the page above says so.
@@ -1012,8 +1012,8 @@ const ACTIONS = [
   // was made an administrator would be worth nothing.
   { action: 'admin.role.change', category: 'admin',
     label: 'An admin console role was granted or taken away' },
-  // THE BOOTSTRAP ADMINISTRATOR (2026-09-13): seeded at startup with both
-  // roles, and its first console sign-in, which ends the window in which every
+  // THE BOOTSTRAP ADMINISTRATOR (2026-09-13): seeded at startup with its roles,
+  // and its first console sign-in, which ends the window in which every
   // signed-in person may use the console. `detail.event` says which.
   { action: 'admin.console.bootstrap', category: 'admin',
     label: 'The bootstrap administrator was seeded, or first signed in to ' +
