@@ -180,10 +180,60 @@ function childMain() {
     note(took.length === 2 && stale.answered === 1 && !reg.has('b', 'b1'),
          'B4. a caller whose copy is behind takes nothing a second time',
          S([took, stale]));
+    took.length = 0;
+    keep('z1', ['dee']);
+    clock -= 1;
+    keep('a1', ['dee']);
+    await reg.answer('b', act);
+    note(S(took) === S(['z1', 'a1']),
+         'B7. two of one millisecond are taken in the order they came',
+         S(took));
+    // Two workers, each with its own register over the one store, and what
+    // they keep within one millisecond.
+    const workers = [reg, new owed.OwedSignals(Object.assign(
+      owed.OwedSignals.defaultDeps(), { now: function () {
+        return clock;
+      } }))];
+    const takenOf = async function (rows) {
+      took.length = 0;
+      clock += 1;
+      rows.forEach(function (one) {
+        const body = { iat: one.iat, events: { u: {} } };
+        if (one.when) {
+          body.events.u.event_timestamp = one.when;
+        }
+        workers[one.at].keep({ receiver: 'b', jti: one.jti, claims: body,
+          about: ['eve'], pending: { u: ['r'] }, why: 'w' });
+      });
+      await reg.answer('b', act);
+      return S(took);
+    };
+    const byEvent = await takenOf([
+      { jti: 'e-enabled', at: 0, iat: 500, when: 499.9 },
+      { jti: 'f-disabled', at: 1, iat: 500, when: 499.2 }]);
+    note(byEvent === S(['f-disabled', 'e-enabled']),
+         'B8. two workers\' of one millisecond are taken in the order the ' +
+         'events say they happened', byEvent);
+    const byIssue = await takenOf([{ jti: 'g3', at: 0, iat: 502 },
+      { jti: 'h2', at: 1, iat: 501, when: 501 },
+      { jti: 'i1', at: 0, iat: 500, when: 500000 }]);
+    note(byIssue === S(['i1', 'h2', 'g3']),
+         'B9. where one does not say when, or says what cannot be, in the ' +
+         'order the tokens were issued', byIssue);
+    const apart = JSON.parse(await takenOf([{ jti: 'n4', at: 0, iat: 500 },
+      { jti: 'm3', at: 1, iat: 500 }, { jti: 'l2', at: 0, iat: 500 },
+      { jti: 'k1', at: 1, iat: 500 }]));
+    note(apart.length === 4 && apart.indexOf('n4') < apart.indexOf('l2') &&
+         apart.indexOf('m3') < apart.indexOf('k1') &&
+         Math.abs(apart.indexOf('n4') - apart.indexOf('l2')) === 1,
+         'B10. where nothing says, each worker\'s own stay in the order it ' +
+         'kept them, and no count is held against another worker\'s',
+         S(apart));
+    took.length = 0;
     keep('b9', ['bea']);
     clock += ((29 * 24 * 3600) + 1) * 1000;
     await reg.answer('b', act);
-    note(took.length === 2 && !reg.has('b', 'b9'),
+    note(!took.length && !reg.has('b', 'b9'),
          'B5. one that waited longer than the reactions are remembered is ' +
          'given up', S(took));
     const atMost = function (most) {
