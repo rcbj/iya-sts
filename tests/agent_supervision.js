@@ -328,11 +328,13 @@ async function theirOwn(t, cast) {
 // The page's words, as the browser reads them.
 function english() {
   log.debug('Entering english().');
-  const words = JSON.parse(fs.readFileSync(path.join(__dirname, '..',
-    'common', 'locales', 'portalAgents', 'en.json'), 'utf8'));
   const flat = {};
-  Object.keys(words).forEach(function (key) {
-    flat['portalAgents.' + key] = words[key];
+  ['portalAgents', 'reasons'].forEach(function (name) {
+    const words = JSON.parse(fs.readFileSync(path.join(__dirname, '..',
+      'common', 'locales', name, 'en.json'), 'utf8'));
+    Object.keys(words).forEach(function (key) {
+      flat[name + '.' + key] = words[key];
+    });
   });
   log.debug('Leaving english().');
   return messages.WebTranslator.fromData({ locale: 'en',
