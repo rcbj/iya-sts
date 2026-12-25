@@ -8691,14 +8691,13 @@ async function verifySignerChain(realmId, material) {
                   '.', { path: chainSubjects });
   }
   // The foreign rule of `alternativeProblem()` (#68): wrong is refused.
-  const altProblem = await alternativeProblem(path.map(function (one) {
-    return one.pem;
-  }), links, { required: false });
+  const altProblem = await alternativeProblem(chainPems, links,
+                                              { required: false });
   if (altProblem) {
     log.debug('Leaving verifySignerChain(). A wrong alternative signature.');
     return refuse('STS-PKI-0201', alternativeSentence(altProblem,
-                    subjects[altProblem.index]),
-                  { links: links, path: subjects });
+                    chainSubjects[altProblem.index]),
+                  { links: links, path: chainSubjects });
   }
   const signs = await signerProblem(leaf.pem, links);
   if (signs) {

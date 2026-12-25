@@ -1244,8 +1244,8 @@
     "text": "Revocación de certificados anclados"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "Lo último que se obtuvo sobre un certificado anclado, para las puertas que responden en un solo ciclo bajo el modo PKI paranoico. Indexado por la huella del certificado."
+    "en": "044dbdae4fcf6128",
+    "text": "Lo último que se obtuvo sobre un certificado anclado, para las puertas que responden en un solo ciclo bajo el modo PKI paranoico. Indexado por el dominio, su configuración de revocación y la huella del certificado."
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",

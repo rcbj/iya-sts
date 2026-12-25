@@ -1244,8 +1244,8 @@
     "text": "固定憑證的撤銷"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "針對固定憑證最近取得的資訊，供偏執 PKI 模式下在一個時鐘週期內作答的入口使用。以憑證指紋為鍵。"
+    "en": "044dbdae4fcf6128",
+    "text": "針對固定憑證最近取得的資訊，供偏執 PKI 模式下在一個時鐘週期內作答的入口使用。以領域、其撤銷設定和憑證指紋為鍵。"
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",
