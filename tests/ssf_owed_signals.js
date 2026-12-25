@@ -180,6 +180,14 @@ function childMain() {
     note(took.length === 2 && stale.answered === 1 && !reg.has('b', 'b1'),
          'B4. a caller whose copy is behind takes nothing a second time',
          S([took, stale]));
+    took.length = 0;
+    keep('z1', ['dee']);
+    clock -= 1;
+    keep('a1', ['dee']);
+    await reg.answer('b', act);
+    note(S(took) === S(['z1', 'a1']),
+         'B7. two of one millisecond are taken in the order they came',
+         S(took));
     keep('b9', ['bea']);
     clock += ((29 * 24 * 3600) + 1) * 1000;
     await reg.answer('b', act);
