@@ -19,11 +19,13 @@
 // nothing is saved. Both ways a search is open are pressed: by the focus in
 // its cell, and holding a search's results. Last, the page is on a fragment
 // above the field, as a tab's is, and a Find leaves the field where it stood.
+// And the search folds away also after a press whose end never came (released
+// where the page does not see it), a touch, and the keyboard alone.
 // ===========================================================================
 
 const assert = require("assert");
 const { Command, Option } = require("commander");
-const { Builder, By } = require("selenium-webdriver");
+const { Builder, By, Key } = require("selenium-webdriver");
 const chrome = require("selenium-webdriver/chrome");
 const browserFlags = require("./browser_flags.js");
 // A password the person holds as their own (#2160).
@@ -320,13 +322,130 @@ async function test() {
     check("the field stands where it stood before the search", function () {
       assert.ok(Math.abs(after - at) <= 2, at + " became " + after);
     });
+
+    log.info("=== d. a press that never ends, a touch, the keyboard ===");
+    await driver.manage().window().setRect({ width: 1400, height: 3000 });
+    const typed = By.css("#" + found.id +
+                         " input:not([type=hidden]):not([type=checkbox])");
+    // Drawn afresh, so that no search holds results.
+    const fresh = async function () {
+      log.debug("Entering fresh().");
+      await driver.get("about:blank");
+      await driver.get(base + PAGE);
+      await waitForDrawn(driver);
+      await driver.executeScript(`
+        const form = document.getElementById(arguments[0]).closest('form');
+        const all = form.querySelector('input[name=view][value=advanced]');
+        if (all && !all.checked) { all.click(); }`, FIELD);
+      await driver.sleep(500);
+      const got = await driver.executeScript(FIND);
+      await driver.findElement(typed).click();
+      assert.strictEqual(await driver.executeScript(FOLDED, got.cell), false,
+                         "the search did not open");
+      log.debug("Leaving fresh().");
+      return got;
+    };
+    const middle = async function (element) {
+      log.debug("Entering middle().");
+      const at = await driver.executeScript("const r = arguments[0]" +
+        ".getBoundingClientRect(); return { x: r.x + r.width / 2, " +
+        "y: r.y + r.height / 2 };", element);
+      log.debug("Leaving middle().");
+      return at;
+    };
+    const mouse = async function (type, at, button) {
+      log.debug("Entering mouse(). " + type);
+      await driver.sendDevToolsCommand("Input.dispatchMouseEvent",
+        { type: type, x: at.x, y: at.y, button: button, clickCount: 1 });
+      log.debug("Leaving mouse().");
+    };
+    const folds = async function (cell) {
+      log.debug("Entering folds().");
+      await driver.sleep(300);
+      const is = await driver.executeScript(FOLDED, cell);
+      log.debug("Leaving folds().");
+      return is;
+    };
+
+    let got = await fresh();
+    await mouse("mousePressed", await middle(got.button), "left");
+    await driver.actions().sendKeys(Key.TAB).perform();
+    const abandoned = await folds(got.cell);
+    check("a press whose end never came is over at the next key",
+          function () {
+      assert.strictEqual(abandoned, true);
+    });
+
+    got = await fresh();
+    const menuAt = await middle(got.button);
+    await mouse("mousePressed", menuAt, "right");
+    const menu = await folds(got.cell);
+    await mouse("mouseReleased", menuAt, "right");
+    check("a context menu ends the press", function () {
+      assert.strictEqual(menu, true);
+    });
+
+    // Two fingers: the second one's press neither replaces nor ends the
+    // first one's.
+    got = await fresh();
+    const two = await driver.executeScript(`
+      const [cell, button] = arguments;
+      const point = (name, id, primary) => button.dispatchEvent(
+        new PointerEvent(name, { pointerId: id, isPrimary: primary,
+          pointerType: 'touch', bubbles: true }));
+      const open = () => cell.querySelector('.fg-find')
+        .getClientRects().length > 0;
+      const out = [];
+      point('pointerdown', 11, true);
+      button.focus();
+      point('pointerdown', 12, false);
+      point('pointerup', 12, false);
+      out.push(open());
+      point('pointerup', 11, true);
+      return new Promise((done) => setTimeout(() => {
+        out.push(open()); done(out); }, 100));`, got.cell, got.button);
+    check("a second finger neither ends the press nor keeps the search open",
+          function () {
+      assert.deepStrictEqual(two, [true, false]);
+    });
+
+    got = await fresh();
+    const where = await middle(got.button);
+    await driver.sendDevToolsCommand("Emulation.setTouchEmulationEnabled",
+                                     { enabled: true });
+    await driver.sendDevToolsCommand("Input.dispatchTouchEvent",
+      { type: "touchStart", touchPoints: [where] });
+    await driver.sendDevToolsCommand("Input.dispatchTouchEvent",
+      { type: "touchEnd", touchPoints: [] });
+    const touchFolds = await folds(got.cell);
+    const touched = await driver.executeScript("return window.__press;");
+    check("the first touch of the button is the form's submit", function () {
+      assert.strictEqual(touched.sent, 1, JSON.stringify(touched));
+    });
+    check("and the search folds away after it", function () {
+      assert.strictEqual(touchFolds, true);
+    });
+    await driver.sendDevToolsCommand("Emulation.setTouchEmulationEnabled",
+                                     { enabled: false });
+
+    got = await fresh();
+    for (let i = 0; i < 8 && await driver.executeScript(
+      "return arguments[0].contains(document.activeElement);", got.cell);
+      i++) {
+      await driver.actions().sendKeys(Key.TAB).perform();
+    }
+    const keyed = await folds(got.cell);
+    check("the keyboard alone leaves the field, and the search folds away",
+          function () {
+      assert.strictEqual(keyed, true);
+    });
   } finally {
     await driver.quit();
     await api("POST", "/admin-api/applications/forget",
               { application: APPLICATION });
     await api("POST", "/admin-api/users/delete", { user: USER });
   }
-  assert.ok(checks >= 6, "only " + checks + " checks ran; a section has " +
+  assert.ok(checks >= 12, "only " + checks + " checks ran; a section has " +
                                             "stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");
