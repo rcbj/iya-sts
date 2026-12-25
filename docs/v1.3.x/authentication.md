@@ -1384,7 +1384,8 @@ and `/admin/mode` then shows the requirement as not met.
 Whether the people who can change everything must use a second factor depends
 on the organization, so the authentication policy decides it (#246). Its
 `requireSecondFactorForAdministrators` field applies to anyone who holds a
-console role, **Admin Read or Admin Write**, through the roster groups. Set it
+console role, **Admin Read, Admin Write or Security Administrator**, through
+the roster groups. Set it
 in the default realm's policy; every realm inherits it unless the realm saves
 its own.
 

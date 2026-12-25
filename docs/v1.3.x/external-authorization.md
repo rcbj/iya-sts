@@ -515,12 +515,16 @@ round is then another call for Iya-STS, and needs another approval.
 |---|---|---|
 | 401 | `token_required` | no access token |
 | 401 | `invalid_token` | the token is not good for this application, or no longer stands |
-| 403 | `access_denied` | the policy or the delegation refused it, or an approval was used or does not count here |
+| 403 | `access_denied` | the policy or the delegation refused it, no rule is for that tool, or an approval was used or does not count here |
 | 403 | `approval_required` | a person has to approve it first |
 | 403 | `not_approved` | a call that waited was denied, ran out, was used, or is not the one that was approved |
 | 403 | `request_refused` | no rule is for it, or it could be read in two ways |
 | 429 | `too_many_requests` | the gateway was refused for asking too often; `retry-after` says how many seconds to wait |
 | 503 | `temporarily_unavailable` | it could not be established; try again |
+
+A tool that no rule is for is refused in the same words as one the policy
+refuses, so an agent does not learn which tools there are that it may not use.
+The audit log says which of the two it was.
 
 A yes adds nothing to the request and removes nothing from it. A gateway that
 may not ask gets a gRPC error, and never one of these: `UNAUTHENTICATED`,

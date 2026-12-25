@@ -39,7 +39,7 @@ configured exactly as the service is.
 |---|---|
 | `--file` | The LDIF file (RFC 2849). It is read as a stream, so its size does not matter. |
 | `--realm` | The trust realm whose `ou=users` the people go under. The default realm when omitted. |
-| `--batch` | Records per transaction, from 1 to 50,000. The default is 5,000. |
+| `--batch` | Records per batch, from 1 to 50,000. The default is 5,000. |
 | `--skip` | Records to pass over without asking the store. This is for resuming (see below). |
 | `--report` | Where the JSON report goes. Standard output when omitted. |
 
@@ -78,13 +78,17 @@ Each record is one person directly under the realm's `ou=users`:
 
 A refused record is counted and skipped, and the rest of the file is imported.
 
-**One entry per person.** A record's names are its RDN value, every `uid`
-it carries, and every `stspseudonym`. A name already held by another entry
-under `ou=users` is not imported (`STS-LDAP-0160`), and neither is a name
-held by another record in the same file. This is the rule an LDAP add
-enforces. A record whose DN is already in the directory is counted as
-**present** and skipped. That is what makes running the same file twice
-safe: the second run adds nothing.
+**One entry per person.** A record's names are its RDN value, every `uid` it
+carries, and every `stspseudonym`. A name already held by another entry under
+`ou=users` is not imported (`STS-LDAP-0160`), and neither is a name held by a
+record earlier in the same file that was imported. A record that was refused
+holds nothing: it keeps nobody after it out. This is the rule an LDAP add
+enforces, and `--batch` does not change who is imported. The report's reason
+for a refused record names one entry that was there first; where several hold
+one of its names, which of them is named can depend on `--batch`. A record
+whose DN is already in the directory is counted as **present** and skipped.
+That is what makes running the same file twice safe: the second run adds
+nothing.
 
 **A sign-in name.** `stspseudonym` is the one `sts` attribute a record may
 carry. Each value is stored live, including an email: an import is a trusted
@@ -93,7 +97,9 @@ attributes are refused with the other attributes that are not on the
 allowlist (`STS-LDAP-0156`). The shape and the uniqueness rules are the ones
 on [People](people.md#sign-in-names). A value that is this record's own
 `uid` is refused. An email value that is another person's mail address is
-refused (`STS-LDAP-0202`). This record's own `mail` is not that collision.
+refused (`STS-LDAP-0202`), whether that person was in the directory already or
+was imported from a record earlier in the file. This record's own `mail` is
+not that collision.
 
 ## What an imported person is
 
@@ -127,10 +133,17 @@ what each import made.
 ## Size, and resuming
 
 `ldap.maxEntries` applies, read in the realm as an add reads it. The import
-stops at the ceiling (`STS-LDAP-0157`) and keeps what it committed. Raise the
-setting before a large import.
+stops at the ceiling (`STS-LDAP-0157`) and keeps what it committed. The people
+imported up to there are the same for every `--batch`; the counts in the
+report can differ, because a larger batch has read further into the file.
+Raise the setting before a large import.
 
-Every committed batch logs `committed through record R`. A run that stopped
+A batch is one transaction. Where another import takes one of its names at the
+same moment, it is committed in several. A run that failed inside a batch can
+therefore have imported some of its people already; they are counted as
+present when it is resumed.
+
+Every finished batch logs `committed through record R`. A run that stopped
 for any reason can be resumed with `--skip=R`. Running again without `--skip`
 is also correct, only slower, because every record is checked first.
 

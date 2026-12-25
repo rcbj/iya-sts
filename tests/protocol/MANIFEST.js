@@ -1708,6 +1708,7 @@ const JOBS = [
   { file: 'sts_paranoid_pki_settings.js', browser: false, local: true,
     exclusive: true },
   { file: 'sts_paranoid_pki_console.js', browser: true, local: true },
+  { file: 'sts_console_first_press.js', browser: true, local: true },
   { file: 'sts_paranoid_pki_tls.js', browser: false, local: true,
     exclusive: true },
   { file: 'sts_paranoid_pki_outbound.js', browser: false, local: true },

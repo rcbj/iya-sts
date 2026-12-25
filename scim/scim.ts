@@ -317,6 +317,7 @@ interface ScimDeps {
   audit: { audit: Fn };
   directory: Record<'groupsOfUser' | 'resourceIdOfDn' | 'usernameOfEntry' |
                     'claimCreate' | 'readPerson' | 'usersDn' | 'allPersons' |
+                    'principalNamesake' | 'namesakeSentence' |
                     'directoryIsWindowed' |
                     'existingUserEntry' | 'normalizeDn' | 'createUser' |
                     'writePerson' | 'maxEntries' | 'dnForResourceId' |
@@ -3141,6 +3142,14 @@ class Scim {
               clash.dn +
               '. RFC 7643 section 4.1.1 makes userName unique, and this ' +
               'directory keeps one entry per person at every door.'));
+          }
+          // A CHANGED userName is a new username (#3349): see
+          // `principalNamesake()`, which passes one left as it was.
+          const namesake = directory.principalNamesake(userName, existing.dn);
+          if (namesake) {
+            throw coded('STS-LDAP-0312',
+              new SCIMMY.Types.Error(409, 'uniqueness',
+                directory.namesakeSentence(userName, namesake)));
           }
         } else {
           // THE RESOURCE AS IT WILL BE WRITTEN, HELD TO THE REALM'S

@@ -559,6 +559,7 @@ async function run(t) {
       log.debug("Leaving drawView().");
       return null;
     },
+    redrawInPlace: Runtime.prototype.redrawInPlace,
     env: { document: { getElementById: function () {
       return null;
     } } }
