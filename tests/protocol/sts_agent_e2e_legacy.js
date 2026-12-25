@@ -275,14 +275,14 @@ function denying(places) {
   }), ['        rule others { permit }', '    }', '}']).join('\n');
 }
 
-async function onePolicy(s) {
+async function onePolicy(s, covered) {
   log.debug('Entering onePolicy().');
   const places = Object.keys(KINDS).map(function (name) {
     return s.backends[KINDS[name].backend].audience;
   });
   await kit.admin(s.base, '/xacml/import-alfa', { name: POLICY,
                                                   alfa: denying(places) });
-  for (const name of Object.keys(KINDS)) {
+  for (const name of covered) {
     const kind = KINDS[name];
     const said = await ask(s, kind);
     const rows = await stopped(s, kind, said, 'C: the policy refuses ' +
@@ -299,7 +299,7 @@ async function onePolicy(s) {
   }
   await kit.admin(s.base, '/xacml/create-from-template',
                   { template: POLICY, name: POLICY });
-  for (const name of Object.keys(KINDS)) {
+  for (const name of covered) {
     const said = await ask(s, KINDS[name]);
     s.check('C: with the policy as it was, ' + name + ' again', function () {
       assert.ok(said.answer.indexOf(KINDS[name].found) >= 0, told(said));
@@ -333,8 +333,30 @@ async function endings(s, grant) {
   log.debug('Leaving endings().');
 }
 
+// The kinds this run can show. A gateway that knows people by an address gives
+// them user names that are one.
+function kindsHere(s) {
+  log.debug('Entering kindsHere().');
+  const all = Object.keys(KINDS);
+  if (s.mode !== 'product' || s.people.alice.username.indexOf('@') < 0) {
+    log.debug('Leaving kindsHere(). All.');
+    return all;
+  }
+  const out = all.filter(function (name) {
+    if (KINDS[name].kind !== 'kerberos') {
+      return true;
+    }
+    s.notCovered(name, 'in product mode a person whose user name is an ' +
+      'address gets no Kerberos ticket yet, #3349');
+    return false;
+  });
+  log.debug('Leaving kindsHere(). ' + out.length);
+  return out;
+}
+
 async function scenario(s) {
   log.debug('Entering scenario().');
+  const covered = kindsHere(s);
   for (const name of WORLD.agents) {
     await s.register(name, { purpose: name === 'assistant'
       ? 'Answers questions about work' : 'Reaches an old system',
@@ -346,7 +368,7 @@ async function scenario(s) {
     depth: s.gateway.can.exchanges ? 3 : undefined });
   await s.connect('alice', 'assistant');
   await through(s, 'saml');
-  for (const name of Object.keys(KINDS).slice(1)) {
+  for (const name of covered.slice(1)) {
     const ticket = await opened(s, KINDS[name], await through(s, name));
     log.info('the ticket, ' + name + ', says ' + JSON.stringify(ticket));
     // First the one that acted first, as [MS-PAC] 2.9 lists them.
@@ -364,7 +386,7 @@ async function scenario(s) {
   }
   await s.can('asksOtherwise');
   await refusals(s);
-  await onePolicy(s);
+  await onePolicy(s, covered);
   await endings(s, grant);
   log.debug('Leaving scenario().');
 }

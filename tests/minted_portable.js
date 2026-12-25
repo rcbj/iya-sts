@@ -12,8 +12,8 @@
 //      every MariaDB spelling of `minted_queries.js` and `session_queries.js`,
 //      compiled for MariaDB, carries none of PostgreSQL's syntax; and the
 //      PostgreSQL text of those two modules is what it was.
-//   B. AGAINST A REAL POSTGRESQL (STS_TEST_POSTGRES_URL; a schema of the
-//      test's own, made by the driver's open() and dropped), the driver under
+//   B. AGAINST A REAL POSTGRESQL (STS_TEST_POSTGRES_URL; a database of the
+//      test's own, its schema made by the driver's open()), the driver under
 //      `persistence.sqlDialect=portable`, so the library runs on the
 //      reference engine.
 //   C. AGAINST A REAL MARIADB (STS_TEST_MARIADB_URL; a database of the
@@ -835,6 +835,7 @@ async function contracts(t, label, url, engine, sql) {
     // ---- two drivers, overlapping keys, at once --------------------------
     const flushes = [];
     let failed = 0;
+    const reasons = [];
     const racer = function (driver, n) {
       const ups = [];
       const dels = [];
@@ -854,18 +855,32 @@ async function contracts(t, label, url, engine, sql) {
       return driver.saveMinted(ups, dels).catch(function (e) {
         log.debug("Caught in racer(): " + ((e && e.message) || e));
         failed++;
+        reasons.push(((e && e.code) || '') + ' ' + ((e && e.message) || e));
       });
     };
-    for (let n = 0; n < 24; n++) {
-      flushes.push(racer(n % 2 ? a : b, n));
-    }
+    // FOUR AT A TIME A DRIVER, as many as its pool holds (`POOL_FLOOR`), so a
+    // flush never waits for a connection: the wait has a limit of its own
+    // (`persistence.poolWaitMs`), and each deadlock keeps connections for the
+    // second PostgreSQL takes to find it (#3425). The service sends at most
+    // two minted flushes at once from one process.
+    const LANES = require('../persistence/properties').POOL_FLOOR;
+    [b, a].forEach(function (driver, odd) {
+      for (let lane = 0; lane < LANES; lane++) {
+        flushes.push((async function () {
+          for (let n = odd + 2 * lane; n < 24; n += 2 * LANES) {
+            await racer(driver, n);
+          }
+        })());
+      }
+    });
     await Promise.all(flushes);
     const raced = await sql('SELECT count(*) AS n FROM sts_minted WHERE ' +
                             'handle IN (\'test.race\', \'test.plain\')');
     t.check(failed === 0 && Number(raced.rows[0].n) > 0,
-            label + '15. TWENTY-FOUR CONCURRENT FLUSHES FROM TWO DRIVERS ' +
-            'OVER OVERLAPPING KEYS ALL COMMIT (a deadlock is run again)',
-            failed + ' failed, ' + raced.rows[0].n + ' row(s)');
+            label + '15. TWENTY-FOUR FLUSHES FROM TWO DRIVERS, EIGHT AT ' +
+            'ONCE, OVER OVERLAPPING KEYS ALL COMMIT (a deadlock is run again)',
+            failed + ' failed, ' + raced.rows[0].n + ' row(s)' +
+            (failed ? ': ' + reasons.join('; ') : ''));
     const purged = await a.purgeMinted(future);
     t.check(purged > 0, label + '16. purgeMinted removes every row written ' +
             'before the instant', String(purged));
@@ -910,7 +925,7 @@ async function againstPostgres(t) {
   }
   t.log.info('=== B. the driver, portable, against a real PostgreSQL ===');
   const knexStore = require('../persistence/knex_store');
-  const schema = 'minted_portable_' + process.pid;
+  const scratch = 'minted_portable_' + process.pid;
   // VERIFIED, through the driver's own reading of a connection string
   // (`dialOptions()`): the chain and the host name, against the CA file
   // STS_TEST_POSTGRES_CA names (`tests/bulk_import.js`'s variable) or, with
@@ -925,20 +940,30 @@ async function againstPostgres(t) {
   const admin = knexStore.openConnection({
     connectionString: dial.connectionString, ssl: dial.ssl });
   await admin.connect();
-  await admin.query('CREATE SCHEMA ' + schema);
-  const scoped = url + (url.indexOf('?') >= 0 ? '&' : '?') +
-    'options=' + encodeURIComponent('-c search_path=' + schema);
+  // A DATABASE OF ITS OWN, as C has, and not a schema (#3425). `open()` makes
+  // `pg_trgm` IF NOT EXISTS, which is once a DATABASE: where it was already
+  // in `public`, as `postgres/schema.sql` leaves it, a search_path of the
+  // scratch schema alone could not see its operator class. With `public` on
+  // the path as well, open() would find the stack's own tables there.
+  await admin.query('CREATE DATABASE ' + scratch);
+  const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
+  let own = null;
   try {
     const opener = driverFor(scoped, 'postgres');
     await opener.open();
     await opener.close();
+    own = knexStore.openConnection({
+      connectionString: dial.connectionString.replace(
+        /\/[^/?]*(\?|$)/, '/' + scratch + '$1'), ssl: dial.ssl });
+    await own.connect();
     await contracts(t, 'B', scoped, 'postgres', function (text) {
-      return admin.query('SET search_path = ' + schema).then(function () {
-        return admin.query(text);
-      });
+      return own.query(text);
     });
   } finally {
-    await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
+    if (own) {
+      await own.end();
+    }
+    await admin.query('DROP DATABASE ' + scratch + ' WITH (FORCE)');
     await admin.end();
   }
   log.debug("Leaving againstPostgres().");

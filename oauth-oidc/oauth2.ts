@@ -1730,6 +1730,12 @@ class OAuth2Server {
                 error + '" is not declared in the model ' +
                 '(models/oauth/oauth_members.tsp).');
     }
+    // WHAT MAY BE ASKED AGAIN SAYS WHEN (#3312): a client that took the 503
+    // for a refusal would give up a refresh token that is still good.
+    if (status === HttpStatus.SERVICE_UNAVAILABLE &&
+        error === 'temporarily_unavailable' && !res.get('Retry-After')) {
+      res.set('Retry-After', String(OauthOidcProperties.RETRY_AFTER_S));
+    }
     // error-code: none — the wrapper's trace line, not a call to it.
     log.debug("Leaving OAuth2Server.oauthError(). (oauth2.ts)");
     // error-code: none — every caller marks its own condition first.

@@ -4028,6 +4028,12 @@ on #629 (the comment of 2026-10-14). What a maintainer needs:
   by every probe (25.8 s for 5,000 probes at 25,000 entries, 13 ms merged),
   so it is merged after every batch where permitted (`namePendingMerger()`;
   schema 18 has `fastupdate = off` and nothing to merge).
+* **THE FIRST LOOK IS ONE SNAPSHOT (#3429, 2026-12-24)**: `REPEATABLE READ
+  READ ONLY`. Its three statements under READ COMMITTED each saw their own
+  moment, so a person another import committed between them was absent by DN
+  and held by name, and was reported as taken (STS-LDAP-0160, exit 3) while
+  present. `tests/bulk_import.js` D8 makes it happen; D9 and D10 compare
+  every stored row with both files after many races.
 * **ONE TRANSACTION A BATCH, COMMITTED UNDER THE REALM'S IMPORT LOCK** —
   `pg_advisory_xact_lock(629, hashtext(realm))` — taken AFTER the insert,
   held through the authoritative check to the commit (see *THE INSERT AND
