@@ -6715,8 +6715,9 @@ ambient realm — a person through the groups the settings name, an application
 through the lists of the three role entries, by its identifier or a client_id.
 `partyFacts()` reports it as `notDelegated`, so a stored or edited policy
 refuses it with no change. **An agent is asked about by its clients**: the
-one its token names or its only one, else each it may use now, where one yes is
-a yes and it holds nobody's roles; a register that cannot be read is a yes.
+one its token names or its only one, if it may use that one now. Else it holds
+nobody's roles and every client it has is asked, a stopped one too, where one
+yes is a yes. A register that cannot be read is a yes.
 `ownFlag` is what the entry itself says, and what
 Kerberos reads for a service's own sign-in ticket (`kerberos/CLAUDE.md`). The
 actor and a self exchange are not asked about it. The second factor

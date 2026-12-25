@@ -30605,8 +30605,10 @@ const CODES = [
     spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
   { code: 'STS-XACML-0361',
     summary: 'Whether a person or an application holds a console role, or ' +
-      'may be acted for, could not be read; they are treated as holding ' +
-      'one until it can be. Logged once, not for each question.',
+      'may be acted for, could not be read. Until it can be, they are ' +
+      'treated as holding one, and as never acted for; so is an agent whose ' +
+      'clients cannot be read. Logged at most once a minute, not for each ' +
+      'question.',
     spec: '' },
   { code: 'STS-XACML-0362',
     summary: 'The entry of a console role names a client that confers it ' +

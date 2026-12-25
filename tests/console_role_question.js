@@ -371,6 +371,47 @@ function childMain() {
              [asAgent(id), asAgent(other)]);
       });
     }
+    // One of the two is stopped. `credential()` is its record in the register.
+    const credential = function (ref) {
+      return agents.views().filter(function (one) {
+        return one.id === twofold.id;
+      })[0].credentials.filter(function (one) {
+        return one.ref === ref;
+      })[0].id;
+    };
+    const turn = function (what, ref) {
+      world.must(agents.act(what, { id: twofold.id,
+        credential: credential(ref) }, 'the-admin'), what);
+    };
+    turn('suspendCredential', 'crq-agent-second');
+    note(asAgent('crq-agent-second') === 'authority false',
+         'B13. the token names a client that was stopped: its roles are ' +
+         'nobody\'s, and not those of the other',
+         asAgent('crq-agent-second'));
+    await listed(twofold.client, function () {
+      note(asAgent('crq-agent-second').indexOf('subject') === 0,
+           'B13. and it may not be acted for where the other holds a ' +
+           'console role', asAgent('crq-agent-second'));
+    });
+    await listed('crq-agent-second', function () {
+      note(asAgent('crq-agent-second').indexOf('subject') === 0 &&
+           asAgent() === 'allowed false',
+           'B13. or where the stopped one does; with none named the other ' +
+           'is its only one', [asAgent('crq-agent-second'), asAgent()]);
+    });
+    turn('suspendCredential', twofold.client);
+    note(asAgent() === 'authority false',
+         'B14. with none left that it may use, it is nobody known',
+         asAgent());
+    await listed(twofold.client, function () {
+      note(asAgent() === 'subject true',
+           'B14. and what its clients say holds still', asAgent());
+    });
+    ['crq-agent-second', twofold.client].forEach(function (ref) {
+      turn('activateCredential', ref);
+    });
+    note(asAgent('crq-agent-second') === 'allowed false',
+         'B14. until they are active again', asAgent('crq-agent-second'));
     // The register, and one agent's records in it, that cannot be read.
     const kept = credentials.directoryInstalled();
     const garbled = function (id) {
@@ -393,6 +434,21 @@ function childMain() {
         note(answers.join() === 'subject true,subject true',
              'B12. while ' + one[0] + ' cannot be read, it may not', answers);
       });
+    // It can be read, until whether the client may be used is asked.
+    const block = agents.oauthClientBlock;
+    agents.oauthClientBlock = function (ref) {
+      credentials.setDirectory(Object.assign({}, kept,
+                                             { agentEntriesBySlot: fails }));
+      try {
+        return block(ref);
+      } finally {
+        credentials.setDirectory(kept);
+      }
+    };
+    const halfway = [asAgent(), asAgent(twofold.client)];
+    agents.oauthClientBlock = block;
+    note(halfway.join() === 'subject true,subject true',
+         'B12. nor while whether a client may be used cannot be', halfway);
     note(asAgent(twofold.client) === 'allowed false' &&
          !policy.subjectProtected('urn:uuid:' + twofold.id.replace(/./g, '0')),
          'B12. and may again when it can; an id that is no agent\'s is ' +

@@ -659,15 +659,15 @@ class DelegationPolicy {
     // could do nothing for an agent that runs with nobody present.
     const agent = /^urn:uuid:/i.test(wanted)
       ? this.clientsOfAgent(wanted, String(issuedTo || ''))
-      : { clients: [], unread: false };
-    if (agent.clients.length === 1 && this.applicationFor(agent.clients[0])) {
+      : { known: '', asked: [], unread: false };
+    if (agent.known && this.applicationFor(agent.known)) {
       log.debug("Leaving DelegationPolicy.partyFacts(). An agent.");
-      return Object.assign(this.partyFacts(agent.clients[0]), { id: wanted });
+      return Object.assign(this.partyFacts(agent.known), { id: wanted });
     }
-    // WITH SEVERAL AND NOTHING TO SAY WHICH it holds nobody's roles, and it
-    // is never acted for where one of them is not (#3283).
+    // KNOWN BY NONE OF ITS CLIENTS it holds nobody's roles, and it is never
+    // acted for where one of them is not (#3283).
     unread = unread || agent.unread;
-    const never = unread || agent.clients.some((one) => {
+    const never = unread || agent.asked.some((one) => {
       return !!this.applicationFor(one) &&
         !!this.partyFacts(one).notDelegated;
     });
@@ -937,18 +937,24 @@ class DelegationPolicy {
     log.debug("Leaving DelegationPolicy.noteUnread().");
   }
 
-  // The clients an agent may be known by: its own one that the token was
-  // issued to, else each one it has. A token that somebody exchanged names
-  // their client, which says nothing about the agent. Each has to be one
-  // that the agent may authenticate with now, so an agent that was stopped,
-  // or whose client was, is nobody here and holds no role. So is one with two
-  // clients and nothing to say which. `unread` is a register that cannot say.
+  // `known` is the client an agent is known by, whose roles it has: its own
+  // one that the token was issued to, else the only one it has. A token that
+  // somebody exchanged names their client, which says nothing about the
+  // agent. It has to be one that the agent may authenticate with now, so an
+  // agent that was stopped, or whose client was, is known by none, and the
+  // one that was stopped is not replaced by another. So is one with two
+  // clients and nothing to say which.
+  // `asked` is who is asked instead whether it is never acted for: the one
+  // the token names and each it has, STOPPED OR NOT, since stopping a client
+  // does not take back what its entry says. With none at all nobody says so,
+  // and the answer is no: it holds no role either, as anybody unknown.
+  // `unread` is a register that cannot say.
   private clientsOfAgent(name: string, issuedTo: string):
-      { clients: string[], unread: boolean } {
+      { known: string, asked: string[], unread: boolean } {
     const { log } = this.deps;
     log.debug("Entering DelegationPolicy.clientsOfAgent().");
-    const out: { clients: string[], unread: boolean } =
-      { clients: [], unread: false };
+    const out: { known: string, asked: string[], unread: boolean } =
+      { known: '', asked: [], unread: false };
     try {
       const agents = require('./agents');
       const id = name.replace(/^urn:uuid:/i, '').toLowerCase();
@@ -956,20 +962,29 @@ class DelegationPolicy {
         return !!one &&
           String(agents.holderOfClient(one)).toLowerCase() === id;
       };
+      // It answers a register that it cannot read, and does not throw.
+      const usable = function (one: string): boolean {
+        const block = agents.oauthClientBlock(one);
+        if (block && errorCodes.codeOf(block) === 'STS-AGENT-0350') {
+          // error-code: none — recorded below, as what could not be read
+          throw new Error(String(block.errors));
+        }
+        return !block;
+      };
       // First, so that records nobody can read are never "no client".
       const each: string[] =
-        agents.clientsOf(id, Date.now(), { unread: 'throw' });
+        agents.clientsOf(id, Date.now(), { unread: 'throw' }).filter(own);
       const named = issuedTo.replace(/^urn:sts:client:/, '');
-      out.clients = (each.length && own(named) ? [named] : each)
-        .filter(function (one: string): boolean {
-          return own(one) && !agents.oauthClientBlock(one);
-        });
+      const candidates = own(named) ? [named] : each;
+      const open = candidates.filter(usable);
+      out.known = open.length === 1 ? open[0] : '';
+      out.asked = candidates.concat(each);
     } catch (e) {
       out.unread = true;
       this.noteUnread(name, e);
     }
     log.debug("Leaving DelegationPolicy.clientsOfAgent(). " +
-              (out.unread ? 'Not read.' : out.clients.length));
+              (out.unread ? 'Not read.' : !!out.known));
     return out;
   }
 
