@@ -25,7 +25,8 @@
 //   minted.byIndex  the rows filed under one index key of an `indexBy`
 //                   store (`sts_minted_index`, schema version 24): what a
 //                   walk of the whole store used to find, such as every
-//                   refresh token of one family.
+//                   refresh token of one family, in key column order
+//                   after a cursor (#3413).
 //   minted.newest   the live rows of one store in one realm with the
 //                   highest sort value first (2026-10-22, #820): what a
 //                   console list of the newest of a store shows, asked on
@@ -54,7 +55,7 @@ const READ = 'SELECT body FROM sts_minted WHERE handle = $1 AND realm = $2 ' +
 const BY_INDEX = 'SELECT m.key, m.key_sealed, m.body FROM sts_minted_index i ' +
   'JOIN sts_minted m ON m.handle = i.handle AND m.realm = i.realm AND ' +
   'm.key = i.key WHERE i.handle = $1 AND i.realm = $2 AND i.index_key = $3 ' +
-  'AND m.body <> $4 ORDER BY m.key LIMIT $5';
+  'AND i.key > $6 AND m.body <> $4 ORDER BY i.key LIMIT $5';
 
 const PAGE = 'SELECT key, key_sealed, body FROM sts_minted WHERE handle = $1 ' +
   'AND realm = $2 AND key > $3 AND body <> $4 AND (expires_at IS NULL OR ' +
@@ -140,8 +141,8 @@ const MARIADB = {
   'minted.byIndex': 'SELECT m.`key`, m.key_sealed, m.body FROM ' +
     'sts_minted_index i JOIN sts_minted m ON m.handle = i.handle AND ' +
     'm.realm = i.realm AND m.`key` = i.`key` WHERE i.handle = $1 AND ' +
-    'i.realm = $2 AND i.index_key = $3 AND m.body <> $4 ORDER BY m.`key` ' +
-    'LIMIT $5',
+    'i.realm = $2 AND i.index_key = $3 AND i.`key` > $6 AND ' +
+    'm.body <> $4 ORDER BY i.`key` LIMIT $5',
   'minted.page': 'SELECT `key`, key_sealed, body FROM sts_minted WHERE ' +
     'handle = $1 AND realm = $2 AND `key` > $3 AND body <> $4 AND ' +
     '(expires_at IS NULL OR expires_at > $5) ORDER BY `key` LIMIT $6',
@@ -210,7 +211,8 @@ const BY_INDEX_LIMIT = PersistenceProperties.BY_INDEX_LIMIT;
  * @param {string} name - `minted.read`, `minted.page`, `minted.byIndex`,
  *   `minted.newest`, `minted.count` or `minted.estimate`
  * @param {unknown[]} args - `[handle, realm, key]`,
- *   `[handle, realm, indexKey]`, `[handle, realm, now, limit]`,
+ *   `[handle, realm, indexKey, limit?, after?]`,
+ *   `[handle, realm, now, limit]`,
  *   `[handle, realm, now]` or `[handle, realm]`
  * @param {string} [engine] - 'mariadb' for MariaDB's spelling; anything
  *   else (the bridge's thread passes nothing) is PostgreSQL's
@@ -268,7 +270,10 @@ function buildPostgres(name, args) {
     log.debug("Leaving buildPostgres().");
     return { text: BY_INDEX, values: [String(a[0]), String(a[1]),
                                       String(a[2]), TOMBSTONE,
-                                      BY_INDEX_LIMIT] };
+                                      Math.max(1, Math.min(BY_INDEX_LIMIT,
+                                        Math.floor(Number(a[3]) ||
+                                                   BY_INDEX_LIMIT))),
+                                      String(a[4] || '')] };
   }
   log.debug("Leaving buildPostgres().");
   throw new Error('minted_queries: unknown query "' + name + '"');

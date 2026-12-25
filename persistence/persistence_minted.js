@@ -944,6 +944,7 @@ function setDriver(theDriver, activeMode) {
                              countAsync: onDemandCountAsync,
                              countEstimateAsync: onDemandCountEstimateAsync,
                              byIndexAsync: onDemandByIndexAsync,
+                             indexPageAsync: onDemandIndexPageAsync,
                              journalled: pendingWrite });
   // And the fan-in its noted rows' reader (#820, `contributionsOnRead`).
   replication.setContributionReader(
@@ -4783,12 +4784,13 @@ function indexKeyOf(handle, realmId, value) {
  * @param handle - the store's handle
  * @param realmId - the realm
  * @param value - the index value
- * @param strict - throw where the index could not be read, or a row under it
- *   will not open, rather than answer without them; the error's `rows` are
- *   the ones that opened
+ * @param strict - throw unless every row was read and opened; the error's
+ *   `rows` are the ones that opened
+ * @param every - read to the end, for a caller with nobody to leave the rest
+ *   to
  * @returns `[{ key, value }]`, each key the row's name
  */
-function onDemandByIndex(handle, realmId, value, strict) {
+function onDemandByIndex(handle, realmId, value, strict, every) {
   log.debug("Entering onDemandByIndex(). " + handle);
   const bridge = onDemandBridge();
   const digest = indexKeyOf(handle, realmId, value);
@@ -4800,9 +4802,19 @@ function onDemandByIndex(handle, realmId, value, strict) {
     log.debug("Leaving onDemandByIndex(). No bridge or key.");
     return [];
   }
-  let rows = [];
+  const rows = [];
+  let full = false;
   try {
-    rows = bridge.query('minted.byIndex', [handle, realmId, digest]) || [];
+    do {
+      const last = rows[rows.length - 1];
+      const page = bridge.query('minted.byIndex',
+        [handle, realmId, digest].concat(last ? [0, String(last.key)]
+          : [])) || [];
+      page.forEach(function (row) {
+        rows.push(row);
+      });
+      full = page.length >= PersistenceProperties.BY_INDEX_LIMIT;
+    } while (full && every);
   } catch (e) {
     log.debug("Caught in onDemandByIndex(): " + ((e && e.message) || e));
     if (sayUnread('STS-STORE-0084', handle, realmId, 'index ' + digest)) {
@@ -4812,12 +4824,18 @@ function onDemandByIndex(handle, realmId, value, strict) {
     }
     if (strict) {
       log.debug("Leaving onDemandByIndex(). Failed; thrown.");
-      throw unreadable(handle, (e && e.message) || e);
+      throw Object.assign(unreadable(handle, (e && e.message) || e),
+                          { rows: openedRows(handle, rows, false, realmId) });
     }
     log.debug("Leaving onDemandByIndex(). Failed.");
-    return [];
+    return openedRows(handle, rows, false, realmId);
   }
   const out = openedRows(handle, rows, false, realmId);
+  if (strict && full && !every) {
+    log.debug("Leaving onDemandByIndex(). More to read; thrown.");
+    throw Object.assign(unreadable(handle, 'not every row under an index ' +
+                                   'value was read'), { rows: out });
+  }
   if (strict && out.length < rows.length) {
     log.debug("Leaving onDemandByIndex(). Unopened; thrown.");
     const unread = unreadable(handle, 'a row under the index will not open');
@@ -5075,6 +5093,37 @@ function onDemandByIndexAsync(handle, realmId, value) {
     .then(function (rows) {
       return openedRows(handle, rows, false, realmId);
     });
+}
+
+/**
+ * The rows of an on-demand store filed under one index value, from a cursor
+ * on, for a caller that acts on every one (#3413): asked on the read pool, in
+ * key column order. It rejects where the store cannot be asked.
+ *
+ * @param handle - the store's handle
+ * @param realmId - the realm
+ * @param value - the index value
+ * @param {{ after?: string }} [options] - `after`, the cursor answered
+ *   before
+ * @returns a promise of `rows`, `[{ key, value }]`; `next`, the cursor, or
+ *   '' at the end; and `unopened`, how many rows were there and
+ *   would not open
+ */
+async function onDemandIndexPageAsync(handle, realmId, value, options) {
+  log.debug("Entering onDemandIndexPageAsync(). " + handle);
+  const asked = options || {};
+  const digest = indexKeyOf(handle, realmId, value);
+  if (!digest) {
+    log.debug("Leaving onDemandIndexPageAsync(). No key.");
+    throw unreadable(handle, 'its index cannot be asked');
+  }
+  const size = PersistenceProperties.PAGE_LIMIT;
+  const rows = await mintedQueryAsync('minted.byIndex',
+    [handle, realmId, digest, size, String(asked.after || '')]) || [];
+  const out = openedRows(handle, rows, false, realmId);
+  log.debug("Leaving onDemandIndexPageAsync(). " + out.length + " row(s).");
+  return { rows: out, unopened: rows.length - out.length,
+           next: rows.length < size ? '' : String(rows[rows.length - 1].key) };
 }
 
 // The page size `minted_queries.js` answers, read where it is defined.
@@ -6742,6 +6791,7 @@ module.exports = {
   // origin, and that is asserted against a stand-in bridge.
   onDemandRead: onDemandRead,
   onDemandByIndex: onDemandByIndex,
+  onDemandIndexPageAsync: onDemandIndexPageAsync,
   setDemandBridge: function (bridge) {
     log.debug("Entering setDemandBridge().");
     demandBridge = bridge || null;

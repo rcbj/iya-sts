@@ -156,7 +156,9 @@ function opsOver(dialect, runner) {
 // Every query name of the two builder modules, with arguments of each shape.
 const MINTED_NAMES = [
   ['minted.read', ['h', 'r', 'k']], ['minted.page', ['h', 'r', '', 1]],
-  ['minted.byIndex', ['h', 'r', 'i']], ['minted.newest', ['h', 'r', 1, 5]],
+  ['minted.byIndex', ['h', 'r', 'i']],
+  ['minted.byIndex', ['h', 'r', 'i', 5, 'k']],
+  ['minted.newest', ['h', 'r', 1, 5]],
   ['minted.count', ['h', 'r', 1]], ['minted.estimate', ['h', 'r']]
 ];
 const SESSION_NAMES = [
@@ -670,6 +672,30 @@ async function contracts(t, label, url, engine, sql) {
                               '\'test.ix\'');
     const byIndex = await a.mintedQuery('minted.byIndex',
                                         ['test.ix', 'r1', 'ix2']);
+    // EVERY ROW, from a cursor: each question after the last key.
+    const underKeys = function (key, lookups) {
+      return Object.assign({}, ix, { handle: 'test.walk', key: key,
+                                     body: 'b-' + key, lookups: lookups });
+    };
+    await b.saveMinted([underKeys('k1', ['p', 'c']),
+                        underKeys('k2', ['p', 'd']),
+                        underKeys('k3', ['q', 'c']),
+                        underKeys('k4', ['c', 'p'])], []);
+    const pages = [];
+    for (let after = ''; pages.length < 5;) {
+      const page = await a.mintedQuery('minted.byIndex',
+                                       ['test.walk', 'r1', 'c', 2, after]);
+      pages.push(page.map(function (row) {
+        return row.key;
+      }).join('+'));
+      if (page.length < 2) {
+        break;
+      }
+      after = page[1].key;
+    }
+    t.check(pages.join('|') === 'k1+k3|k4',
+            label + '7a. an index question goes on after a key, and ends',
+            JSON.stringify(pages));
     const newest = await a.mintedQuery('minted.newest',
                                        ['test.ix', 'r1', Date.now(), 10]);
     const count = await a.mintedQuery('minted.count',

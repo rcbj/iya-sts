@@ -1912,29 +1912,38 @@ class AdminActions {
         return this.refused('STS-ADMIN-0509', { ok: false, errors: ['Give a ' +
             'subject or a username.'] });
       }
-      let count = 0;
-      try {
-        count = stats.revokeWhere(function (record) {
-          return record.sub === subject || record.username === subject;
-        }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
-        // Exactly where those are filed (#820 part 3).
-        ['s:' + subject, 'u:' + subject]);
-      } catch (e) {
-        log.debug("Caught in AdminActions.tokenAction(): " +
-                  ((e && e.message) || e));
-        if (!e || e.unread !== true) {
-          throw e;
-        }
-        const done = Number(e.revoked) || 0;
-        log.debug("Leaving AdminActions.tokenAction(). Not all read.");
-        return this.refused('STS-ADMIN-1139', { ok: false, errors: ['Not ' +
-          'every token of ' + subject + ' could be read, so not all of them ' +
-          'are revoked; ' + done + ' are. Do it again.'] });
+      const bySubject = function (record) {
+        // A hot path (once per token read): no Entering/Leaving pair.
+        return record.sub === subject || record.username === subject;
+      };
+      const via = 'the admin console (everything for ' + subject + ')';
+      const subjectAnswer = function (count: number) {
+        log.debug("Entering subjectAnswer().");
+        log.debug("Leaving subjectAnswer(). " + count);
+        return { ok: true, revoked: count, message: 'Revoked ' + count +
+                 ' token(s) for ' + subject + '.' };
+      };
+      // On demand, all of exactly where those are filed (#820 part 3, #3413),
+      // answered with a promise.
+      if (stats.tokensOnDemand()) {
+        log.debug("Leaving AdminActions.tokenAction(). A subject, walking.");
+        return stats.revokeUnderAsync(['s:' + subject, 'u:' + subject],
+          bySubject, via, ADMIN_ACT).then(subjectAnswer, (e) => {
+          log.debug("Caught in AdminActions.tokenAction(): " +
+                    ((e && e.message) || e));
+          if (!e || e.unread !== true) {
+            throw e;
+          }
+          return this.refused('STS-ADMIN-1139', { ok: false, errors: ['Not ' +
+            'every token of ' + subject + ' could be read, so not all of ' +
+            'them are revoked; ' + (Number(e.revoked) || 0) + ' are. Do it ' +
+            'again.'] });
+        });
       }
+      const count = stats.revokeWhere(bySubject, via, ADMIN_ACT);
       log.debug("Leaving AdminActions.tokenAction(). Revoked " + count +
                 " for a subject.");
-      return { ok: true, revoked: count,
-               message: 'Revoked ' + count + ' token(s) for ' + subject + '.' };
+      return subjectAnswer(count);
     }
 
     // The users page's button. It is not the same thing as revoke-subject

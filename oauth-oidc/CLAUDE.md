@@ -7032,7 +7032,25 @@ source scan quotes verbatim stays in that file.
   of the job says once how many it could not do.
 * **What still counts what it could read**: the family of a replayed code or
   refresh token and of a refresh refused for its consent, where the family's
-  own mark is what refuses it; and an index key holding more than
-  `BY_INDEX_LIMIT` rows, which answers the first of them.
+  own mark is what refuses it.
 
-`tests/unread_revocation.js`.
+**A revocation covers every token it names (#3413).** A caller that acts on
+the records of an index key walks them from a cursor to the end, and passes
+each once.
+
+* **Whoever can wait does it in the act**: `admin_stats.revokeUnderAsync()`
+  (the console's revocation of a subject) answers once all are revoked.
+* **An act that cannot wait revokes what it read** and leaves the rest to the
+  job. A global sign-out leaves a unit too (`logout/logout.ts`), for what was
+  issued before it began, by the person's name and by their subject: the entry
+  that joins the two may be gone when the job runs.
+* **The job walks as well (`walkFiled()`), about `ROWS_PER_SLICE` records in
+  one run of one change**, so that one subject does not hold up a realm. What
+  is left of the chunk takes its place, each unit with where it had come to,
+  and the claim's value counts such steps, so each is done by one node. No
+  wait is added: the next run goes on. A walk that could not read everything
+  says so at its end and is tried again from the beginning, as before.
+* **The records of one refresh family are read to the end at once**,
+  synchronously: the answer to `/oauth2/revoke` depends on it.
+
+`tests/unread_revocation.js`, `tests/revocation_covers_every_token.js`.

@@ -3864,7 +3864,7 @@ class IndexedMap extends Map {
  * @param {any} [options]
  * @returns {Map<any, any> & { realmMap: (id?: any) => Map<any, any>,
  *   dropHeld: (realmId: string, key: string) => boolean,
- *   lookup: (indexKey: string) => any[],
+ *   lookup: (indexKey: string, must?: boolean, every?: boolean) => any[],
  *   lookupOrThrow: (indexKey: string) => any[], onDemandLive: () => boolean,
  *   lookupEntries: (indexKey: string) =>
  *     { key: any, origin: string, own: boolean, value: any }[],
@@ -3877,6 +3877,10 @@ class IndexedMap extends Map {
  *   getOrThrow: (k: any) => any,
  *   lookupEntriesAsync: (indexKey: string) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
+ *   lookupPageAsync: (indexKey: string,
+ *     options?: { after?: string }) =>
+ *     Promise<{ entries: { key: any, value: any }[], next: string,
+ *       unopened: number }>,
  *   newestAsync: (limit: number) =>
  *     Promise<{ key: any, value: any }[] | null>,
  *   countAsync: () => Promise<number | null>,
@@ -4246,8 +4250,16 @@ function map(options) {
     }
   }
   // Hot path: every on-demand write and read. No Entering/Leaving pair.
+  // Where what is over the bound waits to be written, walking it again at every
+  // write would make the cost of many writes in one turn grow with their
+  // square: it is walked again once a quarter more is held, or a second later.
+  const trimLater = new WeakMap();
   function demandTrim(realmId, target) {
     if (target.size <= demandBound) {
+      return;
+    }
+    const later = trimLater.get(target);
+    if (later && target.size < later.size && Date.now() < later.at) {
       return;
     }
     for (const key of target.keys()) {
@@ -4257,6 +4269,12 @@ function map(options) {
       if (!onDemandReader.journalled(handleName, realmId, key)) {
         target.delete(key);
       }
+    }
+    if (target.size > demandBound) {
+      trimLater.set(target, { size: target.size * 1.25,
+                              at: Date.now() + 1000 });
+    } else {
+      trimLater.delete(target);
     }
   }
   // Hot path: every on-demand read. No Entering/Leaving pair.
@@ -4360,7 +4378,7 @@ function map(options) {
     // (`options.indexBy`, #766); empty for a store that has no index. On
     // demand, the index's rows as well (#820): each kept as it is read, a
     // key held here as it is, and a delete not yet written left out.
-    lookup: function (indexKey, must) {
+    lookup: function (indexKey, must, every) {
       log.debug("Entering lookup().");
       const target = per();
       const held = heldUnder(target, indexKey);
@@ -4374,7 +4392,7 @@ function map(options) {
       let unread = null;
       try {
         rows = onDemandReader.byIndex(handleName, realmId, indexKey,
-                                      must === true) || [];
+                                      must === true, every === true) || [];
       } catch (e) {
         log.debug("Caught in lookup(): " + ((e && e.message) || e));
         if (must !== true) {
@@ -4415,7 +4433,10 @@ function map(options) {
     },
     // `lookup()` for a caller that acts on "there are none": an index that
     // could not be read, or a row under it that will not open, throws. The
-    // error's `keys` are the ones that were read.
+    // error's `keys` are the ones that were read, and the caller sees that
+    // the rest is read (`lookupPageAsync()`). `lookup(key, must, true)`
+    // reads to the end itself, synchronously, for a caller with nobody to
+    // leave the rest to.
     lookupOrThrow: function (indexKey) {
       log.debug("Entering lookupOrThrow().");
       log.debug("Leaving lookupOrThrow().");
@@ -4771,6 +4792,55 @@ function map(options) {
       return Array.from(out, function (e) {
         return { key: e[0], origin: '', own: true, value: e[1] };
       }).concat(foreign);
+    },
+    // EVERY RECORD FILED UNDER ONE INDEX KEY, for a caller that acts on each
+    // (#3413): asked again with `next` as `options.after` until `next` is
+    // ''. The store's rows come in the order of its key column, each once.
+    // What this process holds comes with the first answer.
+    // Answers `{ entries, next, unopened }`: `next` is '' at the end,
+    // `unopened` how many rows would not open. A store that cannot be asked
+    // rejects, with the `entries` held here.
+    lookupPageAsync: async function (indexKey, options) {
+      log.debug("Entering lookupPageAsync().");
+      const asked = options || {};
+      const after = String(asked.after || '');
+      const target = per();
+      const out = new Map();
+      if (!after) {
+        heldUnder(target, indexKey).forEach(function (key) {
+          out.set(key, target.get(key));
+        });
+      }
+      const entriesOf = function () {
+        // A hot path (once per answer of a walk): no Entering/Leaving pair.
+        return Array.from(out, function (e) {
+          return { key: e[0], value: e[1] };
+        });
+      };
+      if (!demandOn()) {
+        log.debug("Leaving lookupPageAsync(). Held.");
+        return { entries: entriesOf(), next: '', unopened: 0 };
+      }
+      const realmId = partitionId(currentId());
+      let page = null;
+      try {
+        page = await onDemandReader.indexPageAsync(handleName, realmId,
+          indexKey, { after: after });
+      } catch (e) {
+        log.debug("Caught in lookupPageAsync(): " + ((e && e.message) || e));
+        throw Object.assign(e, { entries: entriesOf() });
+      }
+      page.rows.forEach(function (row) {
+        // A held row is the fresher, and one deleted here is gone.
+        if (target.has(row.key)) {
+          out.set(row.key, target.get(row.key));
+        } else if (!onDemandReader.journalled(handleName, realmId, row.key)) {
+          out.set(row.key, row.value);
+        }
+      });
+      log.debug("Leaving lookupPageAsync(). " + out.size + " row(s).");
+      return { entries: entriesOf(), next: page.next,
+               unopened: page.unopened };
     },
     // The newest rows of the ambient realm, highest `sortBy` first, as
     // `[{ key, value }]`: the store's newest `limit` and every held row

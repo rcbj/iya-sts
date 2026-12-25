@@ -41,7 +41,7 @@ const ROOT = path.join(__dirname, '..');
  *
  * @returns {void}
  */
-function childMain() {
+async function childMain() {
   const ROOT_DIR = process.env.TI_ROOT;
   const OUT = process.env.TI_OUT;
   const findings = [];
@@ -135,7 +135,7 @@ function childMain() {
       if (expected[i] === null) {
         continue;
       }
-      const got = stats.holdsLiveIssuance('ti-' + i, 'urn:uuid:ti-' + i);
+      const got = await stats.holdsLiveIssuance('ti-' + i, 'urn:uuid:ti-' + i);
       if (got !== expected[i]) {
         wrong.push(i + ':' + got);
       }
@@ -143,11 +143,11 @@ function childMain() {
     note(wrong.length === 0,
          'L1. live access and refresh tokens count, by username and by ' +
          'sub; expired and revoked ones and nothing do not', wrong.join(' '));
-    note(stats.holdsLiveIssuance('ti-1', '') === false &&
-         stats.holdsLiveIssuance('', 'urn:uuid:ti-1') === true,
+    note(await stats.holdsLiveIssuance('ti-1', '') === false &&
+         await stats.holdsLiveIssuance('', 'urn:uuid:ti-1') === true,
          'L2. a token naming only a sub is found by the sub and not by a ' +
          'name it does not carry');
-    note(stats.holdsLiveIssuance('', '') === false,
+    note(await stats.holdsLiveIssuance('', '') === false,
          'L3. nobody named holds nothing');
   } catch (e) {
     note(false, 'the child threw', (e && e.stack) || e);

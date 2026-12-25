@@ -4704,6 +4704,9 @@ memory mode, development, and every in-process test.
   something in asks `getOrThrow()`, and one that acts on "there are none"
   asks the index with `lookupOrThrow()`: a failed query and a row that will
   not open throw there, with what was read on the error (`keys`).
+* **What is over the bound because it waits to be written is not walked again
+  at every write** (`demandTrim()`, #3413): once a quarter more is held, or a
+  second later. Walked at each, many writes in one turn cost their square.
 * **An indexed store is not on demand until its index is COMPLETE.** A row
   stored before schema version 24 has no index row, so a lookup would miss
   it — a revoked family's older tokens among them. Until the store's
@@ -4769,6 +4772,17 @@ memory mode, development, and every in-process test.
   callback answering `false` ends `scanAsync()`'s walk (#1110): the reports
   application's `postLoginProgress` source stops at its limit or its time
   budget without paging the rest of the store.
+
+**A CALLER THAT ACTS ON EVERY ROW OF AN INDEX KEY WALKS IT FROM A CURSOR TO THE
+END (#3413).** `minted.byIndex` answers in the order of the key column, a range
+of the index table's own primary key, and takes the last key read as the
+cursor, so each row is passed once, whatever is added meanwhile. The bodies
+are sealed, so the store cannot leave out rows by what is in them.
+`lookupPageAsync()` (`common/realms.js`) is that for a realm's map: records,
+`next`, and how many rows would not open. The synchronous `lookup()` is strict
+where it is asked to be (`lookupOrThrow()`): it throws unless it read them
+all, and `lookup(key, must, true)` reads to the end itself.
+`tests/on_demand_store.js` D15 and D16, `tests/minted_portable.js` 7a.
 
 **A PER-ORIGIN STORE ON DEMAND (#1001, 2026-10-27).** `admin_stats.users`
 is the first store that is both `merge: 'own'` and `onDemand`, and the reader

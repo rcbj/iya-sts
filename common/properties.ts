@@ -77,6 +77,8 @@ class CommonProperties {
   static readonly ISSUED_NEWEST = 500;
   // common/admin_stats.js
   static readonly REVOKE_BATCH = 500;
+  // and how many of them one turn of the event loop makes
+  static readonly REVOKE_SLICE = 50;
   // common/app_passwords.ts
   static readonly ID_LENGTH = 4;
   // common/app_passwords.ts

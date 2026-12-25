@@ -3420,18 +3420,20 @@ function familyForIssuance(jti, parentJti, parentFamily) {
 
 // The records a store files under a family, `[jti, record]` each. With
 // `unreadOut` the store is read strictly and what could not be is put there.
+// EVERY ONE (#3413), read synchronously to the end, on the refresh-replay path
+// too: the answer depends on it, and a family is the renewals of one grant.
 function recordsOfFamily(store, familyId, unreadOut) {
   log.debug("Entering recordsOfFamily().");
   let jtis = [];
   if (!unreadOut) {
-    jtis = store.lookup(familyId);
+    jtis = store.lookup(familyId, false, true);
     log.debug("Leaving recordsOfFamily().");
     return jtis.map(function (jti) {
       return [jti, store.get(jti)];
     });
   }
   try {
-    jtis = store.lookupOrThrow(familyId);
+    jtis = store.lookup(familyId, true, true);
   } catch (e) {
     log.debug("Caught in recordsOfFamily(): " + ((e && e.message) || e));
     unreadOut.push(e);

@@ -62,6 +62,7 @@ const { log, setJwtRecorder, nameForSubject, subjectForName,
 // config.js and the error-code table and nothing else here, so it cannot join a
 // cycle and it registers no route, so its position is not a position at all.
 const realms = require('./realms');
+const loopSlices = require('./loop_slices');
 // A LEAF: the call counters are written outside a request's unit of work
 // (#1590 P1).
 const writeScope = require('../persistence/write_scope');
@@ -6358,7 +6359,8 @@ function tokenStateOf(record, nowMs) {
 // were given and by their subject, through the register's index — on demand
 // the register is not held whole. Each record once, and only records whose
 // holder IS that person (`holderKeyOf()`), so a lookup may be wide.
-function recordsHeldBy(name) {
+// `unreadOut`, where given, collects what could not be read.
+function recordsHeldBy(name, unreadOut) {
   log.debug("Entering recordsHeldBy().");
   const wanted = String(name || '');
   const key = wholeIdentityOf(wanted).key;
@@ -6374,22 +6376,35 @@ function recordsHeldBy(name) {
   const names = Array.from(new Set([wanted, key].filter(Boolean)));
   let subject = '';
   try {
-    subject = String(subjectForName(key) || '');
+    subject = String((unreadOut ? subjectForNameOrThrow(key)
+      : subjectForName(key)) || '');
   } catch (e) {
     log.debug("Caught in recordsHeldBy(): " + ((e && e.message) || e));
     subject = '';
+    if (unreadOut) {
+      unreadOut.push(e);
+    }
   }
   const keys = new Set();
-  names.forEach(function (one) {
-    tokens.lookup('u:' + one).forEach(function (k) {
+  names.map(function (one) {
+    return 'u:' + one;
+  }).concat(subject ? ['s:' + subject] : []).forEach(function (indexKey) {
+    let found = [];
+    try {
+      found = unreadOut ? tokens.lookupOrThrow(indexKey)
+        : tokens.lookup(indexKey);
+    } catch (e) {
+      log.debug("Caught in recordsHeldBy(): " + ((e && e.message) || e));
+      if (!unreadOut) {
+        throw e;
+      }
+      unreadOut.push(e);
+      found = (e && e.keys) || [];
+    }
+    found.forEach(function (k) {
       keys.add(k);
     });
   });
-  if (subject) {
-    tokens.lookup('s:' + subject).forEach(function (k) {
-      keys.add(k);
-    });
-  }
   const out = [];
   keys.forEach(function (k) {
     const record = tokens.get(k);
@@ -6603,9 +6618,11 @@ const CLAIM_BEARING_KINDS = ['access_token', 'id_token', 'refresh_token'];
  *
  * @param username - the person's name
  * @param sub - the person's subject
- * @returns true when they hold one
+ * @returns a promise of true when they hold one, or when what they hold could
+ *   not all be read: an event about nothing is discarded, one that is not
+ *   sent is missed
  */
-function holdsLiveIssuance(username, sub) {
+async function holdsLiveIssuance(username, sub) {
   log.debug("Entering holdsLiveIssuance(). user=" + username);
   const name = String(username || '');
   const subject = String(sub || '');
@@ -6616,25 +6633,29 @@ function holdsLiveIssuance(username, sub) {
   const nowMs = Date.now();
   let live = false;
   // THE RECORDS FILED UNDER THE PERSON (#766), not the whole register: the
-  // index `tokens` declares holds every record by `username` and by `sub`,
-  // and the test below is the walk's, unchanged.
-  const candidates = new Set((name ? tokens.lookup('u:' + name) : [])
-    .concat(subject ? tokens.lookup('s:' + subject) : []));
-  candidates.forEach(function (key) {
-    const record = tokens.get(key);
-    if (!record || live || CLAIM_BEARING_KINDS.indexOf(record.kind) < 0) {
-      return;
-    }
-    // An application's own token (#221 P5) is filed under its client_id,
-    // and is not a person's of the same name.
-    const theirs = !applicationOfToken(record) &&
-                   ((name && record.username === name) ||
-                    (subject && record.sub === subject));
-    const state = theirs ? tokenStateOf(record, nowMs) : '';
-    if (state === 'valid' || state === 'no expiry stated') {
-      live = true;
-    }
+  // index `tokens` declares holds every record by `username` and by `sub`.
+  // All of them, until one is live (#3413).
+  const done = await walkFiled((name ? ['u:' + name] : [])
+    .concat(subject ? ['s:' + subject] : []), null, function (entries) {
+    live = entries.some(function (entry) {
+      const record = entry.value;
+      if (!record || CLAIM_BEARING_KINDS.indexOf(record.kind) < 0) {
+        return false;
+      }
+      // An application's own token (#221 P5) is filed under its client_id,
+      // and is not a person's of the same name.
+      const theirs = !applicationOfToken(record) &&
+                     ((name && record.username === name) ||
+                      (subject && record.sub === subject));
+      const state = theirs ? tokenStateOf(record, nowMs) : '';
+      return state === 'valid' || state === 'no expiry stated';
+    });
+    return live;
   });
+  if (!live && (done.unread || done.unopened)) {
+    log.debug("Leaving holdsLiveIssuance(). Not all read.");
+    return true;
+  }
   if (!live && name) {
     live = allArtifacts().some(function (one) {
       // recordAssertion()'s kind is 'SAML 2.0' or 'SAML 1.1'.
@@ -8544,7 +8565,8 @@ function userDetail(key) {
  * records, in userDetail()'s shapes, from one pass over each register.
  *
  * @param keys - the identity keys
- * @returns a Map from each key asked to `{ tokens, artifacts }`, newest first
+ * @returns a Map from each key asked to `{ tokens, artifacts }`, newest
+ *   first, with `unread` true where not all could be read
  */
 function holdingsOf(keys) {
   log.debug("Entering holdingsOf(). " + (keys || []).length + " key(s).");
@@ -8577,7 +8599,9 @@ function fileHoldings(out) {
   // a sign-out ends and the person's page lists has to be everything.
   if (tokens.onDemandLive()) {
     out.forEach(function (held, key) {
-      recordsHeldBy(key).forEach(file);
+      const unread = [];
+      recordsHeldBy(key, unread).forEach(file);
+      held.unread = unread.length > 0;
     });
   } else {
     tokens.forEach(file);
@@ -8952,6 +8976,194 @@ async function revokeWhereAsync(predicate, via, how) {
 }
 
 // ---------------------------------------------------------------------------
+// THE TOKENS FILED UNDER INDEX KEYS, REVOKED BY A CALLER THAT CAN WAIT
+// (#3413): the reads are asynchronous, and the loop is given back between
+// revocations.
+//
+// **EVERY TOKEN IS TESTED TWICE, AND THE SECOND TEST DECIDES.** While the
+// reads were out an account may have been enabled again or a token revoked,
+// so each record is asked for again and put to the predicate in the same
+// turn that revokes it: nothing can come between the test and the act. A
+// token issued meanwhile is one issued after this began, which is what a
+// synchronous walk would have made of it.
+//
+// A record that has left the register since it was found is revoked by its
+// jti all the same. WHAT COULD NOT BE READ IS NOT "NONE": what was read is
+// revoked, and then this rejects, with `revoked` and `unread`.
+// ---------------------------------------------------------------------------
+/**
+ * Revokes the tokens filed under any of several index keys that a predicate
+ * picks, without holding the event loop.
+ *
+ * @param indexKeys - the register's index keys ('s:<subject>', …)
+ * @param predicate - chooses the token records to revoke
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @returns a promise of how many were newly revoked; it rejects where not
+ *   every token could be read, with `revoked`, `unread` and, where rows were
+ *   there and would not open, `unopened`
+ */
+async function revokeUnderAsync(indexKeys, predicate, via, how) {
+  log.debug("Entering revokeUnderAsync().");
+  let count = 0;
+  const picked = function (record) {
+    // A hot path (once per token read): no Entering/Leaving pair.
+    return !!record && !!record.revocable && !record.revoked &&
+      !!predicate(record);
+  };
+  if (!tokens.onDemandLive()) {
+    // Held whole, there is no index: every record is asked, as
+    // `revokeWhere()` asks them.
+    await loopSlices.walkInSlices(tokens, function (record) {
+      if (picked(record) && revoke(record.jti, via, how)) {
+        count++;
+      }
+      return false;
+    });
+    log.debug("Leaving revokeUnderAsync(). Held whole; revoked " + count +
+              ".");
+    return count;
+  }
+  const done = await revokePages(indexKeys, predicate, via, how, null);
+  log.debug("Leaving revokeUnderAsync(). Revoked " + done.revoked +
+            " token(s).");
+  return done.revoked;
+}
+
+// ---------------------------------------------------------------------------
+// EVERY RECORD FILED UNDER SOME INDEX KEYS, FOR A CALLER THAT ACTS ON EACH
+// (#3413). The walk goes on from a cursor to the end (`lookupPageAsync()`)
+// and passes each row once.
+//
+// A walk may be cut short: `walk.rows` says after about how many rows, and
+// `next` is then where the following call begins (`walk.from`), plain JSON a
+// job keeps in its row. It names the index key it had come to; where the keys
+// asked are other ones than then, the walk begins again.
+//
+// What could not be read is carried to the end, over any number of calls: the
+// last one says so, and the caller walks it all again.
+// ---------------------------------------------------------------------------
+// Hands the records to `visit` as they are read; one that answers true ends
+// the walk. Answers `next`, null at the end; `rows`, how many were read; and
+// `unread` and `unopened`, what was not.
+async function walkFiled(indexKeys, walk, visit) {
+  log.debug("Entering walkFiled().");
+  // Each once: where a walk goes on is told by its key.
+  const keys = Array.from(new Set(indexKeys.map(String)));
+  const all = keys.join(' ');
+  const given = (walk && walk.from) || null;
+  const at = given && given.of === all ? keys.indexOf(given.key) : -1;
+  const from = at < 0 ? {} : given;
+  const most = walk && walk.rows > 0 ? walk.rows : Infinity;
+  let after = String(from.after || '');
+  let unread = String(from.unread || '');
+  let unopened = Number(from.unopened) || 0;
+  let rows = 0;
+  for (let i = Math.max(0, at); i < keys.length;) {
+    if (rows >= most) {
+      log.debug("Leaving walkFiled(). More to read.");
+      return { rows: rows, unread: '', unopened: 0,
+               next: { key: keys[i], of: all, after: after,
+                       unread: unread, unopened: unopened } };
+    }
+    let page = null;
+    try {
+      page = await tokens.lookupPageAsync(keys[i], { after: after });
+    } catch (e) {
+      log.debug("Caught in walkFiled(): " + ((e && e.message) || e));
+      unread = unread || String((e && e.message) || e);
+      page = { entries: (e && e.entries) || [], next: '', unopened: 0 };
+    }
+    // A question counts, whatever it answered.
+    rows += Math.max(1, page.entries.length);
+    unopened += page.unopened;
+    if (await visit(page.entries) === true) {
+      log.debug("Leaving walkFiled(). Answered.");
+      return { rows: rows, unread: unread, unopened: unopened, next: null };
+    }
+    after = page.next;
+    if (!after) {
+      i++;
+    }
+  }
+  log.debug("Leaving walkFiled(). " + rows + " row(s).");
+  return { rows: rows, unread: unread, unopened: unopened, next: null };
+}
+
+// Revokes the records of such a walk that a predicate picks; `seen`, where
+// given, is handed the records of each step once its own are. Answers
+// `revoked`, `rows` and `next`; rejects at the end of a walk that could not
+// read everything, with `revoked`, `rows`, `unread` and `unopened`.
+async function revokePages(indexKeys, predicate, via, how, walk, seen) {
+  log.debug("Entering revokePages().");
+  let count = 0;
+  const picked = function (record) {
+    // A hot path (once per token read): no Entering/Leaving pair.
+    return !!record && !!record.revocable && !record.revoked &&
+      !!predicate(record);
+  };
+  const done = await walkFiled(indexKeys, walk,
+    async function (entries) {
+      const found = new Map();
+      await loopSlices.eachInSlices(entries, function (entry) {
+        if (picked(entry.value)) {
+          found.set(entry.key, entry.value);
+        }
+      });
+      const keys = Array.from(found.keys());
+      for (let i = 0; i < keys.length; i += REVOKE_BATCH) {
+        const batch = keys.slice(i, i + REVOKE_BATCH);
+        await tokens.warm(batch);
+        await loopSlices.eachInSlices(batch, function (key) {
+          const record = tokens.get(key) || found.get(key);
+          if (picked(record) && revoke(record.jti, via, how, record.exp)) {
+            count++;
+          }
+        }, CommonProperties.REVOKE_SLICE);
+      }
+      if (seen) {
+        seen(entries);
+      }
+    });
+  if (done.unread || done.unopened) {
+    log.debug("Leaving revokePages(). Not all read; thrown.");
+    throw Object.assign(
+      revocationUnread(done.unread || done.unopened + ' will not open', count),
+      { rows: done.rows, unopened: done.unread ? 0 : done.unopened });
+  }
+  log.debug("Leaving revokePages(). Revoked " + count + " token(s).");
+  return { revoked: count, rows: done.rows, next: done.next };
+}
+
+/**
+ * `revokeSignedBy()` for a job, as far as `walk` says.
+ *
+ * @param kid - the signing key's id
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @param walk - `{ from, rows }`: where to begin, and after about how many
+ *   rows to stop
+ * @param seen - given every record the key signed, those revoked before
+ *   included, once what was read with them is revoked
+ * @returns what `revokeHeldByAsync()` does
+ */
+async function revokeSignedByAsync(kid, via, how, walk, seen) {
+  log.debug("Entering revokeSignedByAsync(). " + kid);
+  const signed = function (record) {
+    // A hot path (once per token read): no Entering/Leaving pair.
+    return !!record && record.kid === kid;
+  };
+  const done = await revokePages(['k:' + kid], signed, via, how, walk,
+    function (entries) {
+      seen(entries.map(function (entry) {
+        return entry.value;
+      }).filter(signed));
+    });
+  log.debug("Leaving revokeSignedByAsync(). " + done.revoked + ".");
+  return done;
+}
+
+// ---------------------------------------------------------------------------
 // A PERSON'S OWN TOKENS, REVOKED THROUGH THE INDEX (ASVS 5.0.0 8.3.2,
 // 2026-11-30). `oauth-oidc/authorization_revocation.ts` asks this when a role,
 // a role membership or a group membership is taken from somebody: their
@@ -8983,55 +9195,111 @@ async function revokeWhereAsync(predicate, via, how) {
  */
 function revokeHeldBy(name, kinds, via, how, predicate) {
   log.debug("Entering revokeHeldBy().");
-  const wanted = Array.isArray(kinds) ? kinds : [];
-  const picks = typeof predicate === 'function' ? predicate : function () {
-    return true;
-  };
-  const nowMs = Date.now();
-  let count = 0;
+  const asked = heldBy(name, kinds, predicate);
   // The rows `recordsHeldBy()` answers from, read strictly.
-  const given = String(name || '').trim();
-  const key = wholeIdentityOf(given).key;
-  // A subject is where its tokens are filed, whether or not the directory can
-  // say whose it is now; a name's has to be asked.
-  let subject = /^urn:uuid:/i.test(given) ? given : '';
-  let unasked = null;
-  try {
-    subject = subject || subjectForNameOrThrow(key);
-  } catch (e) {
-    log.debug("Caught in revokeHeldBy(): " + ((e && e.message) || e));
-    unasked = e || new Error('the directory did not answer');
-  }
-  const under = recordsUnder([given, key].filter(Boolean)
-    .map(function (one) {
-      return 'u:' + one;
-    }).concat(subject ? ['s:' + subject] : []));
-  const unread = under.unread || unasked;
+  const under = recordsUnder(asked.keys);
+  let count = 0;
   under.records.forEach(function (record) {
-    if (holderKeyOf(record.username, record.sub) !== key &&
-        !(subject && record.sub === subject)) {
-      return;
-    }
-    if (!record || !record.revocable || record.revoked ||
-        wanted.indexOf(record.kind) < 0 || applicationOfToken(record) ||
-        !picks(record)) {
-      return;
-    }
-    const state = tokenStateOf(record, nowMs);
-    if (state !== 'valid' && state !== 'no expiry stated' &&
-        state !== 'not yet valid') {
-      return;
-    }
-    if (revoke(record.jti, via, how, record.exp)) {
+    if (record.revocable && !record.revoked && asked.test(record) &&
+        revoke(record.jti, via, how, record.exp)) {
       count++;
     }
   });
+  const unread = under.unread || asked.unread;
   if (unread) {
     log.debug("Leaving revokeHeldBy(). Not all read; thrown.");
     throw revocationUnread(unread, count);
   }
   log.debug("Leaving revokeHeldBy(). Revoked " + count + " token(s).");
   return count;
+}
+
+// Where a person's own tokens are filed, the test of one of them, and why the
+// directory could not say all of the first, or null.
+function heldBy(name, kinds, predicate) {
+  log.debug("Entering heldBy().");
+  const wanted = Array.isArray(kinds) ? kinds : [];
+  const nowMs = Date.now();
+  const given = String(name || '').trim();
+  const key = wholeIdentityOf(given).key;
+  // A subject is where its tokens are filed, whether or not the directory can
+  // say whose it is now; a name's has to be asked.
+  let subject = /^urn:uuid:/i.test(given) ? given : '';
+  let unread = null;
+  try {
+    subject = subject || subjectForNameOrThrow(key);
+  } catch (e) {
+    log.debug("Caught in heldBy(): " + ((e && e.message) || e));
+    unread = e || new Error('the directory did not answer');
+  }
+  const test = function (record) {
+    // A hot path (once per token read): no Entering/Leaving pair.
+    return (holderKeyOf(record.username, record.sub) === key ||
+            (!!subject && record.sub === subject)) &&
+      wanted.indexOf(record.kind) >= 0 && !applicationOfToken(record) &&
+      (typeof predicate !== 'function' || !!predicate(record)) &&
+      notEnded(record, nowMs);
+  };
+  log.debug("Leaving heldBy().");
+  return { test: test, unread: unread,
+           keys: [given, key].filter(Boolean).map(function (one) {
+             return 'u:' + one;
+           }).concat(subject ? ['s:' + subject] : []) };
+}
+
+// Whether a token can still be presented, now or later. A hot path (once per
+// token read): no Entering/Leaving pair.
+function notEnded(record, nowMs) {
+  const state = tokenStateOf(record, nowMs);
+  return state === 'valid' || state === 'no expiry stated' ||
+    state === 'not yet valid';
+}
+
+/**
+ * `revokeHeldBy()` for a job, as far as `walk` says.
+ *
+ * @param name - the person's name (or subject)
+ * @param kinds - the token kinds to revoke
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @param predicate - which of the person's records to revoke
+ * @param walk - `{ from, rows }`: where to begin, and after about how many
+ *   rows to stop
+ * @returns a promise of `revoked`, `rows`, and `next`, where the following
+ *   call begins, or null; it rejects at the end where not every token could
+ *   be read, with `revoked`, `rows` and `unread`
+ */
+async function revokeHeldByAsync(name, kinds, via, how, predicate, walk) {
+  log.debug("Entering revokeHeldByAsync().");
+  const asked = heldBy(name, kinds, predicate);
+  const done = await revokePages(asked.keys, asked.test, via, how, walk);
+  if (asked.unread && !done.next) {
+    log.debug("Leaving revokeHeldByAsync(). Not all read; thrown.");
+    throw Object.assign(revocationUnread(asked.unread, done.revoked),
+                        { rows: done.rows });
+  }
+  log.debug("Leaving revokeHeldByAsync(). " + done.revoked + ".");
+  return done;
+}
+
+/**
+ * `revokeFiledUnder()` for a job, as far as `walk` says.
+ *
+ * @param indexKeys - the register's index keys
+ * @param predicate - chooses the token records to revoke
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @param walk - as `revokeHeldByAsync()` takes it
+ * @returns what `revokeHeldByAsync()` does
+ */
+async function revokeFiledUnderAsync(indexKeys, predicate, via, how, walk) {
+  log.debug("Entering revokeFiledUnderAsync().");
+  const nowMs = Date.now();
+  const done = await revokePages(indexKeys, function (record) {
+    return !!predicate(record) && notEnded(record, nowMs);
+  }, via, how, walk);
+  log.debug("Leaving revokeFiledUnderAsync(). " + done.revoked + ".");
+  return done;
 }
 
 // The same for the records filed under index keys a caller names — the
@@ -9062,12 +9330,7 @@ function revokeFiledUnder(indexKeys, predicate, via, how) {
         !predicate(record)) {
       return;
     }
-    const state = tokenStateOf(record, nowMs);
-    if (state !== 'valid' && state !== 'no expiry stated' &&
-        state !== 'not yet valid') {
-      return;
-    }
-    if (revoke(record.jti, via, how, record.exp)) {
+    if (notEnded(record, nowMs) && revoke(record.jti, via, how, record.exp)) {
       count++;
     }
   });
@@ -9715,6 +9978,10 @@ module.exports = {
   setEndedGrantCheck: setEndedGrantCheck,
   hasEndedGrantCheck: hasEndedGrantCheck,
   revokeWhereAsync: revokeWhereAsync,
+  revokeUnderAsync: revokeUnderAsync,
+  revokeHeldByAsync: revokeHeldByAsync,
+  revokeFiledUnderAsync: revokeFiledUnderAsync,
+  revokeSignedByAsync: revokeSignedByAsync,
   tokensOnDemand: tokensOnDemand,
   usersOnDemand: usersOnDemand
 };
