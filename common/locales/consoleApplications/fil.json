@@ -1039,5 +1039,20 @@
   "protection.addList": "Idagdag ang listahan sa field",
   "protection.recipientOne": "Isang expression lang ang hawak ng {field}: mag-iwan ng eksaktong isa sa listahan.",
   "protection.addedN": "Nagdagdag ng {n} expression sa {field}. Pindutin ang I-save sa form para itago ang mga ito.",
-  "embeddedPeps.eventsExcluded": "Hindi kayang dalhin ng mga Shared Signals stream ng application na ito ang pep-policies-changed (hindi ito kasama sa ssfAllowedEvents nito, o iniulat ito ng PEP), kaya nalalaman lang ng mga PEP na ito sa local mode ang pagbabago ng patakaran sa kanilang fallback na pagtatanong: {peps}. Idagdag ang urn:iya:sts:secevent:event-type:pep-policies-changed sa ssfAllowedEvents."
+  "embeddedPeps.eventsExcluded": "Hindi kayang dalhin ng mga Shared Signals stream ng application na ito ang pep-policies-changed (hindi ito kasama sa ssfAllowedEvents nito, o iniulat ito ng PEP), kaya nalalaman lang ng mga PEP na ito sa local mode ang pagbabago ng patakaran sa kanilang fallback na pagtatanong: {peps}. Idagdag ang urn:iya:sts:secevent:event-type:pep-policies-changed sa ssfAllowedEvents.",
+  "gw.heading": "Mga panuntunan ng gateway",
+  "gw.note": "Kung ano ang isang kahilingan sa application na ito kapag nagtanong ang isang gateway tungkol dito sa pamamagitan ng external authorization (envoy.service.auth.v3). Ang pinakatiyak na panuntunan ang nalalapat, at tinatanggihan ang kahilingang walang panuntunan. Walang pinahihintulutan ang isang panuntunan: ang patakaran ang sumasagot sa tanong na pinapangalanan nito.",
+  "gw.none": "Walang panuntunan ng gateway ang application na ito, kaya tinatanggihan ang bawat kahilingang itinatanong ng isang gateway.",
+  "gw.colRequest": "Kahilingan",
+  "gw.colRpc": "JSON-RPC method at tool",
+  "gw.colAction": "Aksyon",
+  "gw.colResource": "Resource",
+  "gw.remove": "Alisin",
+  "gw.mcpHeading": "Mga panuntunan para sa isang MCP server",
+  "gw.mcpNote": "Idinaragdag ang mga panuntunan para sa isang session, sa listahan ng mga tool, at sa pagtawag sa bawat tool ayon sa pangalan nito. Pagkatapos, gumawa ng patakaran mula sa template na \"MCP server behind a gateway\" para sabihin kung aling mga tool ang maaaring tawagin.",
+  "gw.path": "Path ng MCP server",
+  "gw.mcpAdd": "Idagdag ang mga panuntunan",
+  "gw.oneHeading": "Isang panuntunan",
+  "gw.rule": "Ang panuntunan, bilang JSON",
+  "gw.add": "Idagdag ang panuntunan"
 }

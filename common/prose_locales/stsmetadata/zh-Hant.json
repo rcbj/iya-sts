@@ -103,6 +103,10 @@
     "en": "73b5afdb5c895b9d",
     "text": "partial：存取評估 API（第 6 節），由 XACML 引擎依據領域根原則、透過每個領域的屬性目錄作出決定，支援 X-Request-ID 與第 11.3 節的挑戰；存取批次評估 API（第 7 節）及其三種語意；PDP 中繼資料（第 9 節）的兩種形式，包括 signed_metadata；供宣告類型之 PEP 使用的 Obligations Profile 草案；以及針對本服務自有的人員、應用程式、API、委派關係與原則動作的三個搜尋 API（第 8 節），分頁且不具傳遞性。尚缺：搜尋中逐結果的 obligations，以及仍為草案的 OAuth 設定檔。"
   },
+  "stsmetadata.specs.ext-authz.coverage": {
+    "en": "2bf84c5e11eaf25e",
+    "text": "partial: 針對一個 HTTP 要求的 gRPC 方法 Authorization/Check，一則未壓縮的訊息，每個都作為一次 AuthZEN 評估提出。「是」不會變更要求中的任何內容；「否」帶有狀態碼、JSON 本文，401 時還帶有質詢。缺少：純 HTTP 形式、「是」時新增或移除的標頭、動態中繼資料，以及非 HTTP 的連線。"
+  },
   "stsmetadata.specs.authzen-arap.coverage": {
     "en": "196f261782bb4038",
     "text": "partial：可申請的拒絕（context.access_request、evaluation_id、evaluated_at、reason），即領域政策以 access-request 建議標記的 Deny，透過本領域簽署的 binding_token 依值綁定（內嵌宣告與 binding_hash），並透過拒絕記錄依參照綁定；帶 Idempotency-Key 的提交、201 或 202 及 Task Handle；帶 Retry-After 的任務狀態端點；以 POST 或 DELETE 取消；六種狀態；reevaluate 完成模式、在受信任狀態中解析的 approval.id、簽發並驗證的 approval.state（仍須查找），以及以受信任事實送達政策的核准；next_action 與五種原因；每種問題類型；中繼資料成員、jwks_uri 與能力；可申請拒絕上的 request_schema_url，即同源的提交選用補充內容的 JSON Schema；在 authzen.accessRequestDisplay 開啟時，可申請拒絕與 Task Handle 上的 display，使用 advice 自己的措辭或服務以所請求語言給出的措辭。在 authzen.accessRequestForm 開啟時，提供 form_url（拒絕的主體在其中提交申請的入口網站託管表單）與 links.ticket。缺少：基礎設定檔無缺；各配套規範自己的說明寫明其所缺。"
@@ -946,6 +950,10 @@
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
     "text": "POST 一個 AuthZEN subject、action、resource 與 context；取得 decision 為 true 或 false。由 XACML 引擎依領域的「根」原則做決定，請求中帶有 protocol = authzen。屬性只能透過領域的屬性目錄到達原則，未宣告的屬性在每種模式下皆為 400。「呼叫端」依 authzen.callerAuthentication 進行驗證——預設為用戶端憑證，或攜帶 authzen:evaluate 的存取權杖，或兩者皆是——且必須持有 AUTHZEN_PEPS，並具備其所詢問之應用程式的範圍。拒絕為 200 false；PDP 遇到的錯誤為 500，絕不是 false。"
+  },
+  "stsmetadata.endpoints./envoy.service.auth.v3.Authorization/Check.what": {
+    "en": "370be45b712593d7",
+    "text": "Envoy 和其他閘道就其收到的每個 HTTP 要求在此接聽程式上呼叫的 gRPC 方法，預設關閉（authzen.extAuthz）。realm 是簽發閘道用戶端憑證的那個，或路徑中的那個。閘道的准入與 /access/v1 相同；要求的存取權杖說明是誰在要求；應用程式的閘道規則（appExtAuthzRule）說明這是對哪個資源的哪個動作；由 AuthZEN 評估作答。沒有對應規則的要求，或兩個程式可能有不同解讀的要求，會被拒絕。"
   },
   "stsmetadata.endpoints./access/v1/evaluations.what": {
     "en": "8bc09fb8f18ab7e3",

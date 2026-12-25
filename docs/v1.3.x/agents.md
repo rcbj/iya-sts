@@ -531,12 +531,10 @@ a person's approval does not replace it.
 - Only a token exchange takes an SVID as the actor. A GNAP or WS-Trust request
   that goes on from an agent's token rests on that agent's evidence, and one
   that begins a run there has none.
-- An agent that [runs with nobody
-  present](agent-delegation.md#an-agent-that-runs-with-nobody-present) signs in
+- An agent that [runs with nobody present](agent-delegation.md#an-agent-that-runs-with-nobody-present) signs in
   with its own credential and presents no SVID, so such a class is refused it.
 - The token is not bound to the SVID's key and carries no `cnf` for it. To bind
-  a token to a key its holder must prove, use a [certificate-bound or DPoP-bound
-  token](oauth-security.md).
+  a token to a key its holder must prove, use a [certificate-bound or DPoP-bound token](oauth-security.md).
 
 `resolveCredential` names the agent a live reference is bound to. A
 revoked reference does not resolve. The act does not change the agent.
@@ -624,8 +622,7 @@ agent's own client credentials, GNAP and WS-Trust. A client that is not an
 agent's is not asked about. An agent that asks for its own token acts for
 nobody, so it needs no delegation and no host. Its lifecycle, its workload
 evidence, its risk and a hold at any host it has still decide. **Once its
-sponsor has let it [run with nobody
-present](agent-delegation.md#an-agent-that-runs-with-nobody-present), it has no
+sponsor has let it [run with nobody present](agent-delegation.md#an-agent-that-runs-with-nobody-present), it has no
 token of its own**: the same request is decided on that delegation, and needs
 the host.
 
@@ -1068,8 +1065,7 @@ its expiry. No operation returns the link's token: it is in the message, and
 the service keeps its hash. Only an administrator, or the agent's owner or
 an operator, may offer one. The offer is in the audit log.
 
-The link opens the portal ([The workload-evidence
-page](user-facing-pages.md#the-workload-evidence-page)). It does not sign
+The link opens the portal ([The workload-evidence page](user-facing-pages.md#the-workload-evidence-page)). It does not sign
 the person in: they sign in as themselves, and have to be the person it was
 sent to and still the agent's owner, an operator or an administrator. The
 link works once and for fifteen minutes by the server's clock. Evidence that

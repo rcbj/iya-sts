@@ -851,6 +851,7 @@
   "roleSelection": 779,
   "roleSelectionExclusive": 780,
   "appDynamicRoleSelection": 781,
+  "appExtAuthzRule": 1920,
   "xacmlRole": 782,
   "xacmlRevision": 1110,
   "xacmlRevisionDigest": 1111,
