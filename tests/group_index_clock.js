@@ -140,7 +140,9 @@ function scenario(t) {
   t.equal(asked('classesUnder'), classesBefore,
           mode + '2. and asked the store nothing a rebuild asks');
   if (bridge) {
-    t.check((bridge.asked.length - before) / 25 <= 4,
+    // Three, and two more by key where the realm has a KDC: who has the name
+    // that this one would be written like as a principal (#3349).
+    t.check((bridge.asked.length - before) / 25 <= 5,
             mode + '2. a person add asks the store a handful of questions ' +
             'at most, none of them the group index\'s',
             String((bridge.asked.length - before) / 25) + ' per add');
