@@ -187,26 +187,22 @@ async function makeRealm(id, mode) {
 
 async function person(realm, username, attributes) {
   log.debug("Entering person(). " + username);
-  // R_ATTR is a product realm, where a password an administrator set is a
-  // temporary one.
-  const product = realm === R_ATTR;
+  // A password an administrator set is a temporary one in product.
   const temporary = ownPassword.temporaryFor(PASSWORD);
   const made = await ok(rb(realm) + "/admin-api/users/create", {
     username: username, invent: false, credential: "password",
-    password: product ? temporary : PASSWORD,
+    password: temporary,
     attributes: Object.assign({ cn: "Person " + username, givenName: "Pr",
                                 sn: username, mail: username +
                                   "@pr.example.test" }, attributes || {}) },
     "created " + username + " in " + realm);
-  if (product) {
-    await ownPassword.chooseOwn(rb(realm), username, temporary, PASSWORD,
-      function (who, value) {
-        log.debug("Entering setPassword().");
-        log.debug("Leaving setPassword().");
-        return send("POST", rb(realm) + "/admin-api/users/set-password",
-                    { user: who, password: value });
-      });
-  }
+  await ownPassword.chooseOwn(rb(realm), username, temporary, PASSWORD,
+    function (who, value) {
+      log.debug("Entering setPassword().");
+      log.debug("Leaving setPassword().");
+      return send("POST", rb(realm) + "/admin-api/users/set-password",
+                  { user: who, password: value });
+    });
   log.debug("Leaving person().");
   return made;
 }

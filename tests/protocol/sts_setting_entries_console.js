@@ -612,10 +612,19 @@ async function inArabic(driver) {
     return list.value;
   `);
   assert.strictEqual(chosen, "ar-EG", "the chooser offers no ar-EG");
-  await driver.wait(function () {
-    return driver.executeScript(
-      "return document.documentElement.dir === 'rtl';");
-  }, 20000, "the page was not drawn in Arabic");
+  try {
+    await driver.wait(function () {
+      return driver.executeScript(
+        "return document.documentElement.dir === 'rtl';");
+    }, 20000, "the page was not drawn in Arabic");
+  } catch (e) {
+    throw new Error(e.message + ": " + (await driver.getAllWindowHandles())
+      .length + " window(s), and the page says " + await driver.executeScript(
+      "return location.href + ' ' + document.documentElement.lang + ' ' + " +
+      "Array.from(document.querySelectorAll('.err, .ok, .warn'))" +
+      ".map(function (one) { return one.innerText; }).join(' | ');"),
+    { cause: e });
+  }
   await waitForDrawn(driver);
   log.debug("Leaving inArabic().");
 }
