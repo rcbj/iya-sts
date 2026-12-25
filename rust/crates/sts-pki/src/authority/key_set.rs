@@ -100,7 +100,8 @@ type Made = Result<String, String>;
 /// JOSE key, from its public JWK. A composite's ECDSA half written as
 /// `x || y` (draft -03) takes the `0x04` X.509 gives it; any other length
 /// is refused rather than guessed at.
-fn pq_public_pem(alg: &str, jwk: &Json) -> Made {
+#[tracing::instrument(level = "debug", skip(jwk))]
+pub fn pq_public_pem(alg: &str, jwk: &Json) -> Result<String, String> {
     let Some((_, id, ml, field)) =
         PQ_JOSE_IN_X509.iter().find(|(jose, ..)| *jose == alg)
     else {
@@ -133,6 +134,17 @@ fn pq_public_pem(alg: &str, jwk: &Json) -> Made {
         }
     }
     pq_x509::public_pem(id, &public).map_err(|e| e.to_string())
+}
+
+/// The name a post-quantum JOSE algorithm has in X.509, in lower case; empty
+/// for one that has none.
+#[tracing::instrument(level = "debug")]
+pub fn pq_name_in_x509(alg: &str) -> String {
+    PQ_JOSE_IN_X509
+        .iter()
+        .find(|(jose, ..)| *jose == alg)
+        .map(|(_, id, ..)| id.to_lowercase())
+        .unwrap_or_default()
 }
 
 /// Every key of the set that gets a certificate, in Node's order: the RSA
@@ -197,11 +209,7 @@ fn certifiable(set: &Json) -> Vec<Certifiable> {
             slot: alg.into(),
             public_key_pem: pq_public_pem(alg, jwk),
             alg: alg.into(),
-            key_alg: PQ_JOSE_IN_X509
-                .iter()
-                .find(|(jose, ..)| *jose == alg)
-                .map(|(_, id, ..)| id.to_lowercase())
-                .unwrap_or_default(),
+            key_alg: pq_name_in_x509(alg),
             kid: text(jwk, "kid").into(),
             label: format!("{} signing key", alg),
             common_name: format!("JOSE signing ({})", alg),

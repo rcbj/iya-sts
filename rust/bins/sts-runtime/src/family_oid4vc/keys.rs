@@ -34,6 +34,7 @@ use sts_oid4vc::multikey::{did_jwk_of, did_key_of, public_jwk_of};
 use sts_oid4vc::ports::{CoseSigner, HeldKey, JosePolicy};
 use sts_oid4vc::{VcError, VcResult};
 use sts_pki::authority::hierarchy::{ms_of, thumbprint_of, CertifySpec};
+use sts_pki::authority::key_set::{pq_name_in_x509, pq_public_pem};
 use sts_pki::authority::Authority;
 use sts_store::key_sets::KeySet;
 use sts_store::persistence::Persistence;
@@ -418,9 +419,8 @@ fn key_of_row(row: &Json) -> VcResult<JwsKey> {
 fn spki_pem(row: &Json) -> VcResult<String> {
     let jwk = &row["publicJwk"];
     let key = JwsKey::from_jwk(jwk)?;
-    if let Material::Akp { public, .. } = &key.material {
-        let id = text(row, "alg").to_lowercase();
-        return Ok(sts_crypto::pq_x509::public_pem(&id, public)?);
+    if let Material::Akp { .. } = &key.material {
+        return pq_public_pem(text(row, "alg"), jwk).map_err(VcError::new);
     }
     let pem = key.public_key()?.public_key_to_pem();
     let pem = pem.map_err(|e| VcError::new(e.to_string()))?;
@@ -1221,7 +1221,6 @@ impl Keys {
                 )));
             }
         }
-        let quantum = sts_store::key_sets::is_pq_alg(&key.alg);
         let names = json!([{ "kind": "dns", "value": dns_name }]);
         let spec = CertifySpec {
             slot: slot.clone(),
@@ -1237,11 +1236,7 @@ impl Keys {
             }),
             public_key_pem,
             alg: key.alg.clone(),
-            key_alg: if quantum {
-                key.alg.to_lowercase()
-            } else {
-                String::new()
-            },
+            key_alg: pq_name_in_x509(&key.alg),
             profile: Some("digital-signature".to_string()),
             key_usage: Some(vec!["digitalSignature".to_string()]),
             extensions: (!dns_name.is_empty()).then(|| {
