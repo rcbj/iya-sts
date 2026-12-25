@@ -4261,7 +4261,7 @@ function ocspNonceOf(data, sent) {
                                'requires its own' };
     }
     log.debug("Leaving ocspNonceOf(). Nothing was asked.");
-    return { ok: true, state: 'absent' };
+    return { ok: true, state: 'not-ours' };
   }
   if (!Buffer.from(echoed.extnValue.valueBlock.valueHexView).equals(sent)) {
     log.debug("Leaving ocspNonceOf().");
@@ -6501,8 +6501,9 @@ async function annotateRequest(req) {
     const failed = decide({ status: 'unknown', checked: true, revoked: null,
                             unknown: [{ depth: 0, kind: 'error',
                                         refusable: true,
-                                        why: 'the check failed: ' +
-                                             e.message }],
+                                        // What failed is in the log above:
+                                        // this sentence reaches a caller.
+                                        why: 'the check could not be made' }],
                             links: [] }, policy());
     req.certificateRevocation = failed;
     log.debug('Leaving annotateRequest(). Threw.');

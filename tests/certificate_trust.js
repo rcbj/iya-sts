@@ -627,13 +627,18 @@ async function run(t, double, crls) {
   t.check(!secondAsk.ok && secondAsk.code === 'STS-PKI-0118',
           'L. and once read, it is revoked', secondAsk.code);
   // What was read is kept under the realm and the policy it was read for.
-  const otherPolicy = await withSettings({ 'pki.revocationCheck':
-    'hard-fail' }, async () => {
-    return trust.pinnedSync('saml-signer', listedPin.pem);
-  });
-  t.check(!otherPolicy.ok && otherPolicy.code !== 'STS-PKI-0118',
-          'L. an answer read under one policy is not given under another',
-          otherPolicy.code);
+  const others = [['pki.revocationCheck', 'hard-fail'],
+    ['pki.revocationRequireDistributionPoint', 'on'],
+    ['pki.revocationOcsp', 'after-crl'],
+    ['pki.revocationOcspRequireNonce', 'true']];
+  for (const [key, value] of others) {
+    const other = await withSettings({ [key]: value }, async () => {
+      return trust.pinnedSync('saml-signer', listedPin.pem);
+    });
+    t.check(!other.ok && other.code !== 'STS-PKI-0118',
+            'L. an answer read under one ' + key + ' is not given under ' +
+            'another', other.code);
+  }
   const realms = require('../common/realms');
   const secondId = 'pin-verdicts-two';
   realms.create({ id: secondId, name: 'pinned verdicts, the second realm' });
@@ -642,7 +647,15 @@ async function run(t, double, crls) {
   t.check(!inSecond.ok && inSecond.code !== 'STS-PKI-0118',
           'L. nor is one realm\'s answer another realm\'s',
           inSecond.code + ' ' + inSecond.why);
-  realms.remove(secondId);
+  if (!inSecond.ok && inSecond.code !== 'STS-PKI-0118') {
+    // Kept where the check failed, to be looked at.
+    realms.remove(secondId);
+  }
+  const nowhere = trust.pinnedSync('saml-signer', listedPin.pem,
+                                   { named: true, realmId: 'pin-no-such' });
+  t.check(!nowhere.ok && nowhere.code === 'STS-PKI-0271',
+          'L. a realm that does not exist is refused, not thrown',
+          JSON.stringify(nowhere));
   // Nothing is looked up for a pin naming nothing, unless a CA above it does.
   const crossKeysForPins = require('../common/crypto_impl/key_material');
   const quietCa = await kit.mint({ cn: 'pin ca naming nothing', ca: true,

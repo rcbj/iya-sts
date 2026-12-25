@@ -353,6 +353,9 @@ async function thePolicy(t) {
             status.requestVerdict(failing) === annotated,
             'and a check that failed is on the request as an unknown status',
             JSON.stringify(annotated));
+    t.check(JSON.stringify(annotated).indexOf('the test\'s own') < 0,
+            'which does not carry what failed: that is in the log',
+            JSON.stringify(annotated));
   });
   await withSettings({ 'pki.revocationCheck': 'off' }, async function () {
     t.equal(status.policy().effective, 'off',
@@ -1614,10 +1617,12 @@ async function theOcsp(t, fx) {
                             fs.readFileSync(nonced));
   status.resetCache();
   const askedBefore = hits['/ocsp/issuer'];
+  t.equal(askedBefore, issuerHits + 1,
+          'which was dialled exactly once for it');
   const stapled = await status.verdictFor(input(fx.leaf.ocspGood),
                                           { stapled: staple });
   t.check(staple.length > 0 && stapled.status === 'good' &&
-          stapled.links[0].ocspNonce === 'absent' &&
+          stapled.links[0].ocspNonce === 'not-ours' &&
           hits['/ocsp/issuer'] === askedBefore,
           'a stapled answer that echoes somebody else\'s nonce is used, and ' +
           'no responder is asked', JSON.stringify(stapled.links[0]));
@@ -1643,6 +1648,26 @@ async function theOcsp(t, fx) {
             'since #174 says so as NOT DIALLED, naming the setting, rather ' +
             'than as a certificate that names nothing', off.why);
   });
+  // A DELEGATED RESPONDER WHOSE CERTIFICATE NAMES NO SOURCE: whether its
+  // answer is used is the policy's, read where the cached answer is used.
+  status.resetCache();
+  const uses = async function (required) {
+    log.debug("Entering uses().");
+    const got = await withSettings({ 'pki.revocationCheck': 'hard-fail',
+      'pki.revocationRequireDistributionPoint': required },
+    function () {
+      return status.verdictFor(input(fx.leaf.ocspRevoked));
+    });
+    log.debug("Leaving uses().");
+    return got.links[0].answeredBy === 'ocsp';
+  };
+  const delegatedBefore = hits['/ocsp/delegated'];
+  const used = [await uses('off'), await uses('on'), await uses('off')];
+  t.check(used.join() === 'true,false,true' &&
+          hits['/ocsp/delegated'] === delegatedBefore + 1,
+          'whether the answer of a responder that names no source is used is ' +
+          'decided at each use, from one cached answer',
+          JSON.stringify([used, hits['/ocsp/delegated'] - delegatedBefore]));
   log.debug("Leaving theOcsp().");
 }
 

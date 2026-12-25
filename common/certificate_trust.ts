@@ -592,10 +592,10 @@ const pinSources = new Map<string,
 const lastAudit = realms.map({ persist: 'pki.pins.lastAudit' });
 
 // WHAT WAS LAST FETCHED ABOUT A PINNED CERTIFICATE, for the doors that cannot
-// wait (`pinnedSync()`). Keyed by the realm, the revocation policy in force
-// there and the fingerprint: the policy is applied when the answer is fetched,
-// so one realm's answer is never another's, and a policy that was changed is
-// not answered by the one before it.
+// wait (`pinnedSync()`). Keyed by the realm, its revocation settings
+// (`revocationSettings()`) and the fingerprint: they are applied when the
+// answer is fetched, so an answer is given only where, and while, the settings
+// it was read under are in force.
 import CommonProperties = require('./properties');
 const MAX_PIN_VERDICTS = CommonProperties.MAX_PIN_VERDICTS;
 const PIN_VERDICT_MS = CommonProperties.PIN_VERDICT_MS;
@@ -605,7 +605,7 @@ const pinVerdictCount = cacheRegistry.register({
   title: 'Revocation of pinned certificates',
   description: 'What was last fetched about a pinned certificate, for the ' +
     'doors that answer in one tick under paranoid PKI mode. Keyed by the ' +
-    'realm, its revocation policy and the certificate\'s fingerprint.',
+    'realm, its revocation settings and the certificate\'s fingerprint.',
   owner: 'common/certificate_trust.ts', scope: 'process', kind: 'cache',
   bound: 'Enforced: 1024 entries, the oldest write dropped and fetched again ' +
          'when next needed.',
@@ -2235,11 +2235,16 @@ class CertificateTrust {
     helpers.log.debug("Entering CertificateTrust.pinnedSync(). " + id);
     const opts = options || {};
     const realmId = opts.realmId || realms.currentId();
+    const purpose = CertificateTrust.purpose(id);
+    if (CertificateTrust.noSuchRealm(realmId)) {
+      const refused = CertificateTrust.refusedNoRealm(purpose, id);
+      helpers.log.debug("Leaving CertificateTrust.pinnedSync(). No such realm.");
+      return { ok: refused.ok, code: refused.code, why: refused.why };
+    }
     if (!CertificateTrust.applies(id, realmId)) {
       helpers.log.debug("Leaving CertificateTrust.pinnedSync(). Not in force.");
       return { ok: true, code: '', why: '' };
     }
-    const purpose = CertificateTrust.purpose(id);
     const verdict = CertificateTrust.blank(id, true);
     const codes: Json = {};
     const whys: Json = {};
@@ -2329,6 +2334,19 @@ class CertificateTrust {
     return done();
   }
 
+  // What decides a revocation answer in the ambient realm, as one string: the
+  // policy, whether a source must be named, and what is asked and how.
+  private static revocationSettings(): string {
+    helpers.log.debug("Entering CertificateTrust.revocationSettings().");
+    const policy = revocationStatus.policy();
+    helpers.log.debug("Leaving CertificateTrust.revocationSettings().");
+    return [policy.effective, policy.requireDistributionPoint]
+      .concat(['pki.revocationOcsp', 'pki.revocationOcspRequireNonce',
+               'pki.revocationLdap'].map(function (key) {
+        return String(config.value(key));
+      })).join(',');
+  }
+
   // Does it name a list or a responder? One that names neither has nothing a
   // fetch could ask, so a door that cannot wait is not refusing to wait.
   // What was last fetched about a pin, or the fetch begun.
@@ -2352,7 +2370,8 @@ class CertificateTrust {
       return;
     }
     const realm = String(realms.currentId() || '');
-    const key = [realm, local.policy, facts.fingerprint256].join('|');
+    const key = [realm, CertificateTrust.revocationSettings(),
+                 facts.fingerprint256].join('|');
     const held = pinVerdicts.get(key);
     const known = held && held.until > Date.now() ? held : null;
     if (known && !known.verdict.pending) {

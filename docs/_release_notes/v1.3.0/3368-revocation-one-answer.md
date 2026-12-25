@@ -4,11 +4,10 @@ kind: security
 issue: 3368
 backport: "1.2.x, 1.1.x"
 ---
-What was last read about a pinned certificate is kept for the trust realm and
-the revocation policy it was read under, and is no longer given to another
-realm or after the policy changed. While it is being read, the answer says so,
-and no longer that the certificate was revoked. A certificate that cannot be
-read, and a request whose revocation check failed, have an unknown status, so
-`pki.revocationPolicy` `hard-fail` refuses them. A stapled OCSP answer that
-carries a nonce is accepted unless `pki.revocationOcspRequireNonce` is on, and
-a chain's alternative signatures are checked on every certificate of the chain.
+What was read about a pinned certificate is kept for the trust realm and the
+revocation settings it was read under, and while it is being read the answer
+says so. A certificate or a request whose check cannot be made has an unknown
+status, which `pki.revocationCheck` decides as it decides every other unknown.
+A stapled OCSP response that carries a nonce is treated as one that echoes
+none, reported as `not-ours`: `pki.revocationOcspRequireNonce` decides whether
+it is used.
