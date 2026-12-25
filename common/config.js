@@ -2505,7 +2505,8 @@ const SETTINGS = [
     description: 'The bootstrap administrator\'s username (2026-09-13), in ' +
                  'the DEFAULT realm and, since 2026-09-14, in every trust ' +
                  'realm, where it administers that realm only: ' +
-                 'made at startup if absent, a member of both console roles, ' +
+                 'made at startup if absent, a member of Admin Read and ' +
+                 'Admin Write, ' +
                  'forced to change its password at its first sign-in, and ' +
                  'impossible to delete or rename. Until it first signs in to ' +
                  '/admin, every signed-in person may use the console ' +
@@ -2526,7 +2527,7 @@ const SETTINGS = [
                  'cannot overwrite a password. The forced change applies ' +
                  'only to an account this step CREATED — an existing ' +
                  'account of this name keeps its password and is only ' +
-                 'given the two roles.' },
+                 'given the roles.' },
 
   // THE BOOTSTRAP PASSWORD, WHERE THE LOG IS THE WRONG PLACE FOR IT
   // (2026-09-17). The generated-and-logged-once arrangement above is what
@@ -12638,7 +12639,8 @@ const SETTINGS = [
                  'It is an ordinary group under ou=groups, so an ldapmodify, ' +
                  'a SCIM PATCH and the /admin/rbac screen are three doors ' +
                  'onto the same membership. The group need not exist: while ' +
-                 'NEITHER role group has a member, admin.openWhenEmpty ' +
+                 'NONE of the three role groups has a member, ' +
+                 'admin.openWhenEmpty ' +
                  'decides what happens.' },
 
   { key: 'admin.writeGroup', group: 'Admin console', label: 'Admin Write role',
@@ -22321,7 +22323,7 @@ const SETTINGS = [
                  'act on the caller\'s own session and nothing else, and ' +
                  '403s a request that names another name; /admin/logout and ' +
                  '/admin-api/logout are unaffected, because those are the ' +
-                 'operator\'s door and are behind the console\'s two roles.' },
+                 'operator\'s door and are behind the console\'s roles.' },
 
   { key: 'logout.kerberosSignOut', group: 'Logout',
     label: 'A logout stops older Kerberos tickets at the KDC',

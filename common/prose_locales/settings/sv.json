@@ -612,8 +612,8 @@
     "text": "Konto för initial administratör"
   },
   "admin.bootstrapUsername|description": {
-    "en": "938e9e0c7b3b97fa",
-    "text": "Den initiala administratörens användarnamn (2026-09-13), i STANDARDSFÄREN och, sedan 2026-09-14, i varje förtroendesfär, där kontot administrerar enbart den sfären: skapas vid start om det saknas, är medlem i båda konsolrollerna, tvingas byta lösenord vid sin första inloggning och kan inte tas bort eller byta namn. Tills det första gången loggar in i /admin får varje inloggad person använda konsolen (admin.openWhenEmpty). I utvecklingsläge loggar vilket lösenord som helst in det, som för alla. I PRODUKTIONSLÄGE är det också kontot som får ett genererat lösenord när tjänsten startar och INGEN i sfären har några inloggningsuppgifter; namnet och det lösenordet skrivs en gång till filen bootstrap-admin-password i persistence.dataDir, läsbar bara för tjänsten (loggen säger var, och innehåller dem själv bara med admin.logBootstrapPassword på), och är den enda vägen in i en ny produktionsdriftsättning. Det genererade lösenordet skrivs aldrig där någon redan har inloggningsuppgifter, så det kan inte skriva över ett lösenord. Det tvingade bytet gäller bara ett konto som detta steg SKAPADE — ett befintligt konto med det här namnet behåller sitt lösenord och får bara de två rollerna. En förtroendesfärs fil lägger till ett bindestreck och sfärens id till det namnet. En senare start tar bort en fil när lösenordet i den inte längre öppnar dess konto."
+    "en": "1f1e64243a9307b0",
+    "text": "Den initiala administratörens användarnamn (2026-09-13), i STANDARDSFÄREN och, sedan 2026-09-14, i varje förtroendesfär, där kontot administrerar enbart den sfären: skapas vid start om det saknas, är medlem i Admin Read och Admin Write, tvingas byta lösenord vid sin första inloggning och kan inte tas bort eller byta namn. Tills det första gången loggar in i /admin får varje inloggad person använda konsolen (admin.openWhenEmpty). I utvecklingsläge loggar vilket lösenord som helst in det, som för alla. I PRODUKTIONSLÄGE är det också kontot som får ett genererat lösenord när tjänsten startar och INGEN i sfären har några inloggningsuppgifter; namnet och det lösenordet skrivs en gång till filen bootstrap-admin-password i persistence.dataDir, läsbar bara för tjänsten (loggen säger var, och innehåller dem själv bara med admin.logBootstrapPassword på), och är den enda vägen in i en ny produktionsdriftsättning. Det genererade lösenordet skrivs aldrig där någon redan har inloggningsuppgifter, så det kan inte skriva över ett lösenord. Det tvingade bytet gäller bara ett konto som detta steg SKAPADE — ett befintligt konto med det här namnet behåller sitt lösenord och får bara rollerna. En förtroendesfärs fil lägger till ett bindestreck och sfärens id till det namnet. En senare start tar bort en fil när lösenordet i den inte längre öppnar dess konto."
   },
   "admin.bootstrapUsername|restartReason": {
     "en": "0191948468332113",
@@ -5952,8 +5952,8 @@
     "text": "Rollen Admin Read"
   },
   "admin.readGroup|description": {
-    "en": "d881b2685d63c410",
-    "text": "cn för den kataloggrupp vars medlemmar får LÄSA konsolen — varje sida, och varje /admin-api-läsning som den ritas från. Det är en vanlig grupp under ou=groups, så en ldapmodify, en SCIM PATCH och sidan /admin/rbac är tre dörrar till samma medlemskap. Gruppen behöver inte finnas: medan INGEN av rollgrupperna har en medlem avgör admin.openWhenEmpty vad som händer."
+    "en": "3debe4fb81c61ae8",
+    "text": "cn för den kataloggrupp vars medlemmar får LÄSA konsolen — varje sida, och varje /admin-api-läsning som den ritas från. Det är en vanlig grupp under ou=groups, så en ldapmodify, en SCIM PATCH och sidan /admin/rbac är tre dörrar till samma medlemskap. Gruppen behöver inte finnas: medan INGEN av de tre rollgrupperna har en medlem avgör admin.openWhenEmpty vad som händer."
   },
   "admin.writeGroup|label": {
     "en": "09043d5524302247",
@@ -11616,8 +11616,8 @@
     "text": "Tillåt /logout att ange någon annan"
   },
   "logout.anyUser|description": {
-    "en": "fdef1981804067b1",
-    "text": "Om GET|POST /logout respekterar en `username`-parameter som anger någon annan än den som sessionscookien anger. PÅ som standard, och I UTVECKLINGSLÄGE ger det inget som inte redan gällde: inget lösenord kontrolleras på någon inloggningsskärm där, så vem som helst som når den här porten kan redan BLI den personen med en begäran och logga ut sig själv. Det man vinner är ett test utan webbläsare — inventeringen och avslutandet kan drivas utan webbläsare och utan cookie. **I PRODUKTLÄGE IGNORERAS DET**: ett lösenord verifieras där, så att ange någon annan skulle låta en anonym anropare avsluta vilken persons sessioner som helst och återkalla personens tokener, och /logout anger bara den inloggade anroparen oavsett vad detta säger. Att stänga AV det får /logout att agera på anroparens egen session och inget annat, och svarar 403 på en begäran som anger ett annat namn; /admin/logout och /admin-api/logout påverkas inte, eftersom de är operatörens dörr och ligger bakom konsolens två roller."
+    "en": "fa98949a98fdfd30",
+    "text": "Om GET|POST /logout respekterar en `username`-parameter som anger någon annan än den som sessionscookien anger. PÅ som standard, och I UTVECKLINGSLÄGE ger det inget som inte redan gällde: inget lösenord kontrolleras på någon inloggningsskärm där, så vem som helst som når den här porten kan redan BLI den personen med en begäran och logga ut sig själv. Det man vinner är ett test utan webbläsare — inventeringen och avslutandet kan drivas utan webbläsare och utan cookie. **I PRODUKTLÄGE IGNORERAS DET**: ett lösenord verifieras där, så att ange någon annan skulle låta en anonym anropare avsluta vilken persons sessioner som helst och återkalla personens tokener, och /logout anger bara den inloggade anroparen oavsett vad detta säger. Att stänga AV det får /logout att agera på anroparens egen session och inget annat, och svarar 403 på en begäran som anger ett annat namn; /admin/logout och /admin-api/logout påverkas inte, eftersom de är operatörens dörr och ligger bakom konsolens roller."
   },
   "logout.kerberosSignOut|label": {
     "en": "c7e8199f69c4f94b",

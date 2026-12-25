@@ -1048,8 +1048,8 @@
     "text": "/admin-api verlangt ein Zugriffstoken und eine Rolle"
   },
   "mode.requirements.management-api.development": {
-    "en": "a91239e28663677c",
-    "text": "Ein OAuth 2.0-Zugriffstoken, das admin:read oder admin:write trägt, solange adminApi.authRequired eingeschaltet ist (der Standard). Ist es aus: offen. Damit steuern die Tests den Dienst, und so kommt man wieder hinein, wenn niemand eine Rolle innehat — was zugleich heißt, dass jeder, der diesen Port erreichen kann, sich darüber beide Rollen selbst geben kann."
+    "en": "1d87b7fd1e973188",
+    "text": "Ein OAuth 2.0-Zugriffstoken, das admin:read oder admin:write trägt, solange adminApi.authRequired eingeschaltet ist (der Standard). Ist es aus: offen. Damit steuern die Tests den Dienst, und so kommt man wieder hinein, wenn niemand eine Rolle innehat — was zugleich heißt, dass jeder, der diesen Port erreichen kann, sich darüber die Konsolenrollen selbst geben kann."
   },
   "mode.requirements.management-api.product": {
     "en": "2b5a59d171c39596",
@@ -1072,8 +1072,8 @@
     "text": "Die Konsole wird nicht für jeden geöffnet, bevor ihr Bootstrap-Administrator eintrifft"
   },
   "mode.requirements.console-bootstrap-window.development": {
-    "en": "3e57442382188f6c",
-    "text": "Bis sich der Bootstrap-Administrator eines Vertrauensbereichs zum ersten Mal bei /admin anmeldet — oder, wo keiner angelegt wurde, solange der Bestand leer ist — hat jede angemeldete Person beide Konsolenrollen in diesem Vertrauensbereich, solange admin.openWhenEmpty eingeschaltet ist. Jede Anmeldung dieses Kontos schließt das Fenster."
+    "en": "5ec7fc0e4e672e48",
+    "text": "Bis sich der Bootstrap-Administrator eines Vertrauensbereichs zum ersten Mal bei /admin anmeldet — oder, wo keiner angelegt wurde, solange der Bestand leer ist — hat jede angemeldete Person die Konsolenrollen in diesem Vertrauensbereich (alle drei im Standardbereich, sonst Admin Read und Admin Write), solange admin.openWhenEmpty eingeschaltet ist. Jede Anmeldung dieses Kontos schließt das Fenster."
   },
   "mode.requirements.console-bootstrap-window.product": {
     "en": "80feb38828e08d3d",

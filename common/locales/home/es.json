@@ -10,7 +10,7 @@
   "docsNote": "El sitio de GitHub Pages: primeros pasos, configuración y lo que deliberadamente no se comprueba.",
   "consoleLabel": "La consola de administración de esta instancia",
   "consoleNote": "Todo lo que ha hecho este proceso, y los ajustes que cambian el comportamiento de sus endpoints de protocolo.",
-  "consoleRoles": "También pide uno de dos roles.",
+  "consoleRoles": "También pide uno de sus tres roles.",
   "consoleOpen": "Está abierta en esta instancia.",
   "consoleMetadata": "Todos los endpoints que ha registrado este servicio aparecen en ella, en /admin/sts-metadata.",
   "portalLabel": "El portal de usuario de esta instancia",

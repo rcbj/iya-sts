@@ -1048,8 +1048,8 @@
     "text": "/admin-api 需要访问令牌和角色"
   },
   "mode.requirements.management-api.development": {
-    "en": "a91239e28663677c",
-    "text": "当 adminApi.authRequired 开启时（默认），需要携带 admin:read 或 admin:write 的 OAuth 2.0 访问令牌。关闭时：开放。测试正是通过它来驱动的，在无人拥有角色时它也是重新进入的途径——这也意味着任何能访问此端口的人都可以通过它为自己授予两个角色。"
+    "en": "1d87b7fd1e973188",
+    "text": "当 adminApi.authRequired 开启时（默认），需要携带 admin:read 或 admin:write 的 OAuth 2.0 访问令牌。关闭时：开放。测试正是通过它来驱动的，在无人拥有角色时它也是重新进入的途径——这也意味着任何能访问此端口的人都可以通过它为自己授予控制台角色。"
   },
   "mode.requirements.management-api.product": {
     "en": "2b5a59d171c39596",
@@ -1072,8 +1072,8 @@
     "text": "在引导管理员到来之前，控制台不会向所有人开放"
   },
   "mode.requirements.console-bootstrap-window.development": {
-    "en": "3e57442382188f6c",
-    "text": "在 admin.openWhenEmpty 开启期间，直到领域的引导管理员首次登录 /admin——或者在未植入引导管理员时，名单为空期间——每个已登录的人都在该领域拥有两个控制台角色。该账户的任何一次登录都会关闭这个窗口。"
+    "en": "5ec7fc0e4e672e48",
+    "text": "在 admin.openWhenEmpty 开启期间，直到领域的引导管理员首次登录 /admin——或者在未植入引导管理员时，名单为空期间——每个已登录的人都在该领域拥有控制台角色（在默认领域是全部三个，在信任领域是 Admin Read 和 Admin Write）。该账户的任何一次登录都会关闭这个窗口。"
   },
   "mode.requirements.console-bootstrap-window.product": {
     "en": "80feb38828e08d3d",

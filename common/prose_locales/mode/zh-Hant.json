@@ -1048,8 +1048,8 @@
     "text": "/admin-api 需要存取權杖與角色"
   },
   "mode.requirements.management-api.development": {
-    "en": "a91239e28663677c",
-    "text": "當 adminApi.authRequired 開啟（預設）時，需要帶有 admin:read 或 admin:write 的 OAuth 2.0 存取權杖。關閉時：開放。這是測試所驅動的方式，也是沒有任何人持有角色時重新進入的途徑——這也意味著任何能連到此連接埠的人都能透過它授予自己兩個角色。"
+    "en": "1d87b7fd1e973188",
+    "text": "當 adminApi.authRequired 開啟（預設）時，需要帶有 admin:read 或 admin:write 的 OAuth 2.0 存取權杖。關閉時：開放。這是測試所驅動的方式，也是沒有任何人持有角色時重新進入的途徑——這也意味著任何能連到此連接埠的人都能透過它授予自己主控台角色。"
   },
   "mode.requirements.management-api.product": {
     "en": "2b5a59d171c39596",
@@ -1072,8 +1072,8 @@
     "text": "在啟動管理員到來之前，主控台不對所有人開放"
   },
   "mode.requirements.console-bootstrap-window.development": {
-    "en": "3e57442382188f6c",
-    "text": "在領域的啟動管理員首次登入 /admin 之前——或在未植入啟動管理員時，名冊為空的期間——只要 admin.openWhenEmpty 開啟，每個已登入的人都在該領域持有兩個主控台角色。該帳戶的任何一次登入都會關閉此窗口。"
+    "en": "5ec7fc0e4e672e48",
+    "text": "在領域的啟動管理員首次登入 /admin 之前——或在未植入啟動管理員時，名冊為空的期間——只要 admin.openWhenEmpty 開啟，每個已登入的人都在該領域持有主控台角色（在預設領域是全部三個，在信任領域是 Admin Read 和 Admin Write）。該帳戶的任何一次登入都會關閉此窗口。"
   },
   "mode.requirements.console-bootstrap-window.product": {
     "en": "80feb38828e08d3d",

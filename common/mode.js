@@ -4405,7 +4405,7 @@ const REQUIREMENTS = [
                  'default). With it off: open. It is what the tests drive ' +
                  'and the way back in when nobody holds a role — which also ' +
                  'means anybody who can reach this port can grant themselves ' +
-                 'both roles through it.',
+                 'the console roles through it.',
     product: 'The same access token, always. adminApi.authRequired=false ' +
              'is refused on write and ignored where it is stored: this ' +
              'API\'s gate is the console\'s only gate, so nothing may open ' +
@@ -4427,8 +4427,10 @@ const REQUIREMENTS = [
           'administrator arrives',
     development: 'Until a realm\'s bootstrap administrator first signs in ' +
                  'to /admin — or, where none was seeded, while the roster ' +
-                 'is empty — every signed-in person holds both console ' +
-                 'roles in that realm, while admin.openWhenEmpty is on. Any ' +
+                 'is empty — every signed-in person holds the console ' +
+                 'roles in that realm (all three in the default realm, ' +
+                 'Admin Read and Admin Write in a trust realm), ' +
+                 'while admin.openWhenEmpty is on. Any ' +
                  'sign-in by that account closes the window.',
     product: 'Nobody holds a role because of the window, whatever ' +
              'admin.openWhenEmpty says: only the roster decides. Until the ' +
