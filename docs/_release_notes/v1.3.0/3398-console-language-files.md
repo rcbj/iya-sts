@@ -1,7 +1,8 @@
 ---
 title: "The console changes its language on a busy machine too"
 kind: fixed
-issue: 3271
+issue: 3398
+pr: 3417
 ---
 
 Choosing another language in the console fetched every sentence of the console
