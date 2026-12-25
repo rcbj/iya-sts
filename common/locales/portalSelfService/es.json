@@ -56,6 +56,7 @@
   "say.signInAgainConnect": "Vuelva a iniciar sesión antes de conectar un proveedor.",
   "say.returnAddress": "Esa dirección de retorno no pertenece a este servicio.",
   "say.confirmDeletion": "Confirme para solicitar la eliminación.",
+  "say.lastSecurityAdministrator": "Usted es el último administrador de seguridad de este realm que puede iniciar sesión, por lo que su cuenta no se cerró. Pida primero que se asigne el rol a otra persona.",
   "say.marketingWithdrawn": "Se retiró el consentimiento de marketing.",
   "say.marketingAccepted": "Se dio el consentimiento de marketing.",
   "say.busy": "Se está haciendo otro cambio en esta cuenta. Inténtelo de nuevo.",
