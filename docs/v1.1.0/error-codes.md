@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5848** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5851** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -64,7 +64,7 @@ is an ordinary outcome.
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 439
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 761
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 763
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 84
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
@@ -91,7 +91,7 @@ is an ordinary outcome.
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 100
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 76
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 304
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 305
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 24
@@ -2586,6 +2586,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1011` *(retired)* | An assertion's x5c leaf, issued by this realm, names its holder as a service account (urn:sts:sa:<name>, #1827), and in this realm that entry is not one. RETIRED before release (#1827, rcbj 2026-11-16): the assertion grant follows WS-Trust and authenticates the person whichever spelling names them. | — |
 | `STS-OAUTH-1012` | A token request through sts-remote-pep, the public client a remote PEP presents its RFC 7523 self-assertion through, carried no DPoP proof: every token issued to that client is DPoP-bound (RFC 9449) to the PEP's assertion key (#1827's follow-up). | invalid_dpop_proof (HTTP 400) |
 | `STS-OAUTH-1030` | UserInfo refused an access token whose subject names nobody now: the person it was issued for was deleted. Its username is not used instead, because a new person may hold that name (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge (RFC 6750 section 3.1) |
+| `STS-OAUTH-1034` | A refresh was refused for now because the token register, which says what the refresh token rests on, could not be read. Nothing was spent or issued, and the same refresh token works once the store answers. | HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1035` | Not every token to be revoked could be read: at the revocation endpoint, or when a consent was withdrawn. Those that could be read are revoked. The consent is withdrawn all the same; a client sends its revocation request again. | RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable at /oauth2/revoke; elsewhere none (logged) |
 
 ## STS-SAML
 
@@ -5989,6 +5991,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1132` | A token, or a set holding one, was not restored: it was issued under an OAuth grant that was revoked, and every token of a revoked grant stays refused while the grant's revocation is kept (#1590). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1133` | A token revoke or restore was given a value that is not a jti this realm knows, nor a token it can read a jti out of (an opaque handle it did not issue, an encrypted token that will not open, a JWT with no jti). Nothing was changed, and the action neither kept nor logged the value (#2863). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1137` | A token revoke or restore was given a JWT of another realm, or one this service did not issue: no key of this realm signed it and its jti is not recorded here. Nothing was changed. A token is revoked in the realm that issued it, which the answer names where the token's issuer does (#3219). | HTTP 400 (API) or a 303 with error= |
+| `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
 
 ## STS-API
 

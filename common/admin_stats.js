@@ -8084,18 +8084,82 @@ function sessionAuthenticatedOfJti(jti) {
   return !record || record.sessionAuthenticated !== false;
 }
 
+/**
+ * What a token rests on, for the token issued from it: both answers above,
+ * read once. A register that could not be read throws, rather than answering
+ * that the token rests on nothing.
+ *
+ * @param jti - the token's jti
+ * @returns `sessionId`, '' for no sign-on session, and
+ *   `sessionAuthenticated`, as `sessionAuthenticatedOfJti()` says it
+ */
+function restsOnOrThrow(jti) {
+  log.debug("Entering restsOnOrThrow().");
+  const record = (jti && tokens.getOrThrow(String(jti))) || {};
+  log.debug("Leaving restsOnOrThrow().");
+  return { sessionId: String(record.sessionId || ''),
+    sessionAuthenticated: record.sessionAuthenticated !== false };
+}
+
 // Revoke every token matching a predicate, and say how many. Used by the
 // console's "revoke every access token" and "revoke everything for this
 // subject" buttons, which exist because revoking one jti at a time is not how
 // anybody tests a resource server's behaviour when its tokens go bad.
 // `how` is passed to `revoke()` for its observer, as the door stated it.
+// WHAT COULD NOT BE READ IS NOT "REVOKED NONE". A revocation by index reads
+// strictly: every record it can read is revoked, and then it throws, with
+// `revoked` saying how many. The caller says the act is not finished.
+function revocationUnread(why, revoked) {
+  log.debug("Entering revocationUnread().");
+  const out = new Error('not every token could be read to be revoked: ' +
+                        ((why && why.message) || why));
+  log.debug("Leaving revocationUnread().");
+  return Object.assign(out, { revoked: revoked, unread: true });
+}
+
+// The records filed under index keys, each once, and the first thing that
+// could not be read, or null.
+function recordsUnder(indexKeys) {
+  log.debug("Entering recordsUnder().");
+  const keys = new Set();
+  let unread = null;
+  indexKeys.forEach(function (indexKey) {
+    let found = [];
+    try {
+      found = tokens.lookupOrThrow(String(indexKey));
+    } catch (e) {
+      log.debug("Caught in recordsUnder(): " + ((e && e.message) || e));
+      unread = unread || e;
+      found = (e && e.keys) || [];
+    }
+    found.forEach(function (key) {
+      keys.add(key);
+    });
+  });
+  const records = [];
+  keys.forEach(function (key) {
+    try {
+      const record = tokens.getOrThrow(key);
+      if (record) {
+        records.push(record);
+      }
+    } catch (e) {
+      log.debug("Caught in recordsUnder(): " + ((e && e.message) || e));
+      unread = unread || e;
+    }
+  });
+  log.debug("Leaving recordsUnder(). " + records.length + " record(s).");
+  return { records: records, unread: unread };
+}
+
 /**
  * Revokes every token a predicate picks.
  *
  * @param predicate - chooses the token records to revoke
  * @param via - which door revoked them
  * @param how - the door's statement of the act, passed to `revoke()`
- * @returns how many were newly revoked
+ * @returns how many were newly revoked; throws, with `revoked`, where what
+ *   was to be revoked could not all be read
  */
 // ---------------------------------------------------------------------------
 // ON DEMAND (#820 part 3) THE REGISTER IS NOT HELD WHOLE, so a predicate
@@ -8118,15 +8182,12 @@ function revokeWhere(predicate, via, how, candidates) {
   if (!tokens.onDemandLive()) {
     tokens.forEach(visit);
   } else if (Array.isArray(candidates)) {
-    const keys = new Set();
-    candidates.forEach(function (indexKey) {
-      tokens.lookup(String(indexKey)).forEach(function (key) {
-        keys.add(key);
-      });
-    });
-    keys.forEach(function (key) {
-      visit(tokens.get(key));
-    });
+    const under = recordsUnder(candidates);
+    under.records.forEach(visit);
+    if (under.unread) {
+      log.debug("Leaving revokeWhere(). Not all read; thrown.");
+      throw revocationUnread(under.unread, count);
+    }
   } else {
     // Collected first: revoking writes the register a walk is reading. Each
     // is then held, so `revoke()` does not read it from the store again.
@@ -8667,6 +8728,7 @@ module.exports = {
   sessionIdOfJti: sessionIdOfJti,
   sessionIdOfJtiOrThrow: sessionIdOfJtiOrThrow,
   sessionAuthenticatedOfJti: sessionAuthenticatedOfJti,
+  restsOnOrThrow: restsOnOrThrow,
   recordAssertion: recordAssertion,
   recordTicket: recordTicket,
   recordCredential: recordCredential,
