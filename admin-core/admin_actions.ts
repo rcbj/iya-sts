@@ -7062,8 +7062,8 @@ class AdminActions {
   // says it on both halves of this page and it is worth repeating at the one
   // moment somebody has just made one: a group here changes what a directory
   // client sees and what a token SAYS, and changes nothing about what that
-  // token can DO — with the two console roles as the only exceptions, and those
-  // are granted on /admin/rbac rather than here.
+  // token can DO — with the three console roles as the only exceptions, and
+  // those are granted on /admin/rbac rather than here.
   // ---------------------------------------------------------------------------
   /**
    * Creates a group or adds a member, on `/admin/groups`; a group grants
@@ -7235,7 +7235,7 @@ class AdminActions {
                                  'set-mail, set-policy, add-owner, ' +
                                  'remove-owner. ' +
                                  'Removing ' +
-                                 'a member is /admin/rbac for the two ' +
+                                 'a member is /admin/rbac for the three ' +
                                  'console roles, and an ldapmodify or a SCIM ' +
                                  'PATCH ' +
                                       'for every other group; deleting one ' +

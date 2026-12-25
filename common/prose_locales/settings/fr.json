@@ -9204,8 +9204,8 @@
     "text": "Les membres peuvent lire la liste des membres de leur groupe"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "En mode PRODUIT, indique si une personne liée par LDAP peut lire member, uniqueMember et memberUid sur un groupe dont elle est membre. Une personne ne voit un groupe que si elle en fait partie, et alors seulement son cn, sa description et son objectClass ; activé, la liste des membres est aussi visible. AVERTISSEMENT — sur les groupes de rôles de la console (admin.readGroup, admin.writeGroup), cette liste nomme chaque administrateur, et sur n’importe quel groupe elle nomme des personnes que ldap.directoryReadableAttributes pourrait autrement masquer. Les administrateurs lisent chaque groupe en entier. Le développement n’autorise aucune lecture LDAP."
+    "en": "f8b91737c1352542",
+    "text": "En mode PRODUIT, indique si une personne liée par LDAP peut lire member, uniqueMember et memberUid sur un groupe dont elle est membre. Une personne ne voit un groupe que si elle en fait partie, et alors seulement son cn, sa description et son objectClass ; activé, la liste des membres est aussi visible. AVERTISSEMENT — sur les groupes de rôles de la console (admin.readGroup, admin.writeGroup, admin.securityGroup), cette liste nomme chaque administrateur, et sur n’importe quel groupe elle nomme des personnes que ldap.directoryReadableAttributes pourrait autrement masquer. Les administrateurs lisent chaque groupe en entier. Le développement n’autorise aucune lecture LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -11600,8 +11600,8 @@
     "text": "Groupes pour lesquels on n’agit jamais"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Des groupes de l’annuaire, par cn ou DN, dont les membres ne font jamais l’objet d’une délégation ni d’une usurpation d’identité, dans aucun protocole — la forme courante des Protected Users d’Active Directory. Les listes Admin Read et Admin Write de la console sont en outre toujours protégées. Une personne ou une application peut aussi être protégée sur sa propre entrée (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Des groupes de l’annuaire, par cn ou DN, dont les membres ne font jamais l’objet d’une délégation ni d’une usurpation d’identité, dans aucun protocole — la forme courante des Protected Users d’Active Directory. Les listes Admin Read, Admin Write et Security Administrator de la console sont en outre toujours protégées. Une personne ou une application peut aussi être protégée sur sa propre entrée (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",

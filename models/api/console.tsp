@@ -747,7 +747,7 @@ op `getConsoleShell`(`parameters/0/schema`: "files",
   #{
     `operationId`:"setConsoleLanguage",
     `summary`:"Set the language the console is drawn in, for yourself",
-    `description`:"Writes the signed-in person's own `preferredLanguage` (RFC 2798), or removes it when `lang` is empty, and answers the console's catalogs in the language now in force. A tag no catalog answers is refused (400, STS-I18N-0008).\n\n**Mirrors** `GET /admin` on the admin console.",
+    `description`:"Writes the signed-in person's own `preferredLanguage` (RFC 2798), or removes it when `lang` is empty, and answers the console's catalogs in the language now in force. With catalogs=files, the language member names the static catalog files rather than carrying the catalogs. A tag no catalog answers is refused (400, STS-I18N-0008).\n\n**Mirrors** `GET /admin` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -763,10 +763,20 @@ op `getConsoleShell`(`parameters/0/schema`: "files",
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"catalogs",
+        `in`:"query",
+        `required`:false,
+        `description`:"files: name the static catalog files instead of carrying the catalogs.",
+        `schema`:null
+      }
+    ],
     `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:console"]},#{`bearerAuth`:#[]}]
   })
-op `setConsoleLanguage`(@js(#{`$open`:true}) `requestBody/content/application~1json/schema`: {
+op `setConsoleLanguage`(`parameters/0/schema`: "files",
+  @js(#{`$open`:true}) `requestBody/content/application~1json/schema`: {
     @js(#{
       `description`:"A BCP 47 tag a catalog answers, such as `fr-CA`, or empty to follow the browser."
     }) `lang`?: string
@@ -2636,6 +2646,13 @@ op `getConsoleNewApplicationForm`(`responses/200/content/application~1json/schem
         `required`:false,
         `schema`:null,
         `description`:"Which page of `groupPermissions` to return, clamped as `page` is."
+      },
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`shown` answers in `users` only the people the console draws: the 20 that match `userq` from `userfrom`, and none once `user` names somebody. The default is `all`, every identity known."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:console"]},#{`bearerAuth`:#[]}]
@@ -2667,6 +2684,7 @@ op `getConsoleDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema
   @js(#{`minimum`:1}) `parameters/24/schema`: integer,
   @js(#{`minimum`:1}) `parameters/25/schema`: integer,
   @js(#{`minimum`:1}) `parameters/26/schema`: integer,
+  `parameters/27/schema`: "all" | "shown",
   `responses/200/content/image~1svg+xml/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `drawing`?: WithWidthHeightFailed;

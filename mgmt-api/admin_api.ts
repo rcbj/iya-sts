@@ -2664,6 +2664,25 @@ class AdminApi {
       return Promise.resolve({ status: HttpStatus.BAD_REQUEST,
                                body: { ok: false, errors: checked.errors } });
     }
+    // THE AUTHORITY IT NEEDS NOW (#3279): an act held as Admin Write's that
+    // has since become a Security Administrator's is not run on Admin Write.
+    let security: any = null;
+    try {
+      security = self.securityChangeOf(req);
+    } catch (e) {
+      log.debug("Caught in AdminApi.replayHeld(): " +
+                ((e && e.message) || e));
+      security = { kind: 'unknown' };
+    }
+    if (security && row.authority !== 'SECURITY_ADMIN') {
+      // Not logged: the audit row of the approval carries the code.
+      log.debug("Leaving AdminApi.replayHeld(). Another authority now.");
+      return Promise.resolve({ status: HttpStatus.CONFLICT,
+                               errorCode: 'STS-ADMIN-1140', body: {
+        ok: false, errors: ['The act now needs a Security Administrator, ' +
+                            'and was asked for without one. Ask for it ' +
+                            'again.'] } });
+    }
     const requester = row.requester || {};
     const caller = {
       kind: requester.kind || 'person', name: requester.name,
@@ -3738,10 +3757,17 @@ class AdminApi {
       { method: 'GET', path: BASE + '/sts-metadata', tag: 'Service',
         operationId: 'getStsMetadata',
         mirrors: 'GET /admin/sts-metadata',
+        parameters: [
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'shown'] },
+            description: '`shown` leaves out `endpoints`, whose paths ' +
+                         '`rows` lists too and which the console does not ' +
+                         'draw; the default is `all`, the whole answer.' }
+        ],
         handler: function (req, res) {
           log.debug("Entering the management API metadata endpoint.");
-          self.sendJson(res, 200,
-                        require('../sts_metadata').pageJson(baseUrlOf(req)));
+          self.sendJson(res, 200, require('../sts_metadata').pageJson(
+            baseUrlOf(req), (req.query || {}).rows === 'shown'));
           log.debug("Leaving the management API metadata endpoint.");
         } },
 
@@ -4149,6 +4175,8 @@ class AdminApi {
         mirrors: 'GET /admin/account-api',
         handler: function (req, res) {
           log.debug("Entering the management API account API endpoint.");
+          // Compressed, as the management document is, for its reason (#3398).
+          ShellDocument.compressDocument(req, res);
           // LAZILY, for the explorer's reason: the account API gathers its
           // operations from the portal's page modules when its routes are
           // registered, and this file is loaded later than that anyway.
@@ -5286,9 +5314,9 @@ class AdminApi {
       // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13).
       // `debuggerAdmin.debuggerView()` and nothing else — rule 7 — and
       // read-only: the debugger's settings are `config/set` like every other
-      // row, and who may USE it is the two console roles, granted at
-      // `rbac/grant`. Pinned to the front process, which is the only one
-      // holding the listener and the api child.
+      // row, and who may USE it is whoever holds Admin Read or Admin Write,
+      // granted at `rbac/grant`. Pinned to the front process, which is the
+      // only one holding the listener and the api child.
       // ---------------------------------------------------------------------
       { method: 'GET', path: BASE + '/debugger', tag: 'Service',
         operationId: 'getDebugger',
@@ -5601,13 +5629,21 @@ class AdminApi {
       // administrator's own preferredLanguage, written through the person
       // editor as the portal's and the sign-in screen's choosers write it,
       // and the console's catalogs in the new language answered so the page
-      // is drawn again without a second request. An empty `lang` removes the
+      // is drawn again without a second request, or with `catalogs=files` the
+      // names of their files, which the console asks for: megabytes in an
+      // answer that cannot be compressed. An empty `lang` removes the
       // preference and follows the browser. It needs the console role
       // alone (the gate's frame list): it changes nothing but the caller's
       // own entry. A refused tag is English, as every refusal is.
       { method: 'POST', path: BASE + '/console/language', kind: 'console',
         tag: 'Service',
         operationId: 'setConsoleLanguage',
+        parameters: [
+          { name: 'catalogs', in: 'query', required: false,
+            description: 'files: name the static catalog files instead of ' +
+                         'carrying the catalogs.',
+            schema: { type: 'string', enum: ['files'] } }
+        ],
         mirrors: 'GET /admin',
         handler: function (req, res) {
           log.debug("Entering the console language endpoint.");
@@ -7380,9 +7416,18 @@ class AdminApi {
       { method: 'GET', path: BASE + '/config', tag: 'Configuration',
         operationId: 'getConfig',
         mirrors: 'GET /admin/config',
+        parameters: [
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'index'] },
+            description: '`index` answers each setting in `groups` as its ' +
+                         '`key`, `editable` and `overridden` alone, which ' +
+                         'is what the console draws; the default is `all`, ' +
+                         'every setting described.' }
+        ],
         handler: function (req, res) {
           log.debug("Entering the management API configuration endpoint.");
-          self.sendJson(res, 200, admin.configJson());
+          self.sendJson(res, 200, admin.configJson(
+            (req.query || {}).rows === 'index'));
           log.debug("Leaving the management API configuration endpoint.");
         } },
 
@@ -10925,6 +10970,13 @@ class AdminApi {
             description: '`svg` answers the drawing alone, as a document ' +
                          'with no links in it. `json`, the default, ' +
                          'answers everything.' }
+        ]).concat([
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'shown'] },
+            description: '`shown` answers in `users` only the people the ' +
+                         'console draws: the 20 that match `userq` from ' +
+                         '`userfrom`, and none once `user` names somebody. ' +
+                         'The default is `all`, every identity known.' }
         ]),
         handler: function (req, res) {
           log.debug("Entering the management API delegation user endpoint.");
@@ -12929,7 +12981,11 @@ class AdminApi {
     // A CONSOLE OPERATION (#454) mirrors the page it draws as its
     // management twin does: `/admin-api/console/delegation/map` is
     // `/admin/delegation/map`, and the frame is `/admin`.
+    // THE PATH BELOW `/admin-api`, wherever it is asked (#3279): express
+    // takes the prefix off for the gate, which is mounted on it, and leaves
+    // it on for a route's own handler.
     const path = BASE + String(req.path || '')
+      .replace(/^\/admin-api(?=\/|$)/, '')
       .replace(/^\/console(?=\/|$)/, '');
     let action = '';
     let resource = path;
@@ -13309,7 +13365,7 @@ class AdminApi {
       res.append('Set-Cookie', PageLocale.cookieLine(tag));
     }
     this.sendJson(res, HttpStatus.OK, { ok: true, locale: this
-      .consoleLocale(req, res) });
+      .consoleLocale(req, res, (req.query || {}).catalogs === 'files') });
     log.debug("Leaving AdminApi.consoleSetLanguage(). " + (tag || 'removed'));
   }
 

@@ -410,6 +410,16 @@ realm's roster, an application that is a member of the role — or is refused
 knowing whether an entry holds the role treats it as holding it.
 `admin-ui/CLAUDE.md` 8a-ii.
 
+## TWO-PERSON APPROVAL REFUSES A ROLE HERE (#3279, 2026-12-24)
+
+While `admin.dualControl` is on, a write that would give an administrator role
+is a 403, `STS-SCIM-0097`, whatever `scim.protectAdministrators` says. The
+question is the directory's (`roleHolderAdded()`, `ldap/CLAUDE.md`), asked in
+`putEntry()` where the principal's door is `scim`, so **a new SCIM write runs
+as `writePrincipal(req)` or it is not asked**, the HOBA registration included.
+`twoPersonRefusal()` writes the audit row itself inside a Bulk, whose own row
+carries no operation's code.
+
 ## ADMINISTRATORS ARE NOT REPLICATED, EITHER WAY (#2733, rcbj 2026-12-14)
 
 The demo that found it: realm `acme`'s client, `groupMode: all`, pushed its

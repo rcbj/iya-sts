@@ -1892,8 +1892,8 @@
     "text": "非規格端點。/admin/secrets 所繪製的一切，以 JSON 提供：`secrets`——每個機密一個成員，含提供者、位置、欄位、是否與另一個機密共用位置、`lastRead` 及其自己的探測——以及 `stores`，每個「存放區」一個成員而非每個機密一個，因為保存在同一處的兩個機密共享其狀態。**失敗的探測是一個成員，而不是不存在**，帶有 ok:false，並在 `status` 中附上存放區的 HTTP 狀態，而且這裡有一半的探測「本來就應該」失敗：本服務持有的身分只繫結到兩條讀取路徑，因此對其他任何路徑的 403 正表示唯讀原則正常運作。**回覆中沒有任何機密，其中也沒有任何內容來自讀取機密**——每個探測都是中繼資料讀取，而 common/secrets.js 會在提供者回應的任何內容離開該模組之前，刪除拒絕清單中的成員名稱。需要 admin:read，且刻意沒有對應的寫入操作。對應 GET /admin/secrets。"
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "非規格端點。/admin/debugger 所繪製的一切，以 JSON 提供：`embedded` 以及決定它的設定與模式、接聽程式的 `port` 以及是否正在 `listening`、用戶端、資源伺服器、權限及其對象，以及 `api` 下的子程序——狀態、pid、通訊端、啟動次數、失敗次數、最後一次結束與最後一次錯誤，以及產品模式下允許的位址範圍。需要 admin:read 且唯讀：設定透過 config/set，而誰可以使用偵錯工具則由兩個主控台角色決定。由前端程序回應，因為只有它持有接聽程式。對應 GET /admin/debugger。"
+    "en": "788b6fd9eacdbe0c",
+    "text": "非規格端點。/admin/debugger 所繪製的一切，以 JSON 提供：`embedded` 以及決定它的設定與模式、接聽程式的 `port` 以及是否正在 `listening`、用戶端、資源伺服器、權限及其對象，以及 `api` 下的子程序——狀態、pid、通訊端、啟動次數、失敗次數、最後一次結束與最後一次錯誤，以及產品模式下允許的位址範圍。需要 admin:read 且唯讀：設定透過 config/set，而持有 Admin Read 或 Admin Write 者可以使用偵錯工具。由前端程序回應，因為只有它持有接聽程式。對應 GET /admin/debugger。"
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2032,8 +2032,8 @@
     "text": "在內嵌 LDAP 目錄的 ou=users 下建立項目，並設定或簽發所提供的認證資訊"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有兩個例外：沒有任何端點依群組做決策，唯一會這麼做的兩個是 admin.readGroup 與 admin.writeGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
+    "en": "31ffd41030640803",
+    "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有三個例外：沒有任何端點依群組做決策，唯一會這麼做的三個是 admin.readGroup、admin.writeGroup 與 admin.securityGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",
