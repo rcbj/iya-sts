@@ -482,6 +482,15 @@ policy. rcbj's decisions on #186, each load-bearing:
   forwardable, so the policy's own protected-user refusal (`STS-KRB-0177`,
   `KDC_ERR_POLICY`) is no longer what a protected user meets at S4U2Proxy:
   the evidence refusal comes first.
+* **A SERVICE THAT HOLDS A CONSOLE ROLE IS A PROTECTED SUBJECT (#3283)**, as a
+  person in one of the roster groups is, and what cannot be read is protected
+  too (`common/CLAUDE.md` 3az). `isProtected()`'s third argument is the AS
+  exchange asking about the ticket of the principal's OWN sign-in: there a
+  service protected by its role alone keeps the forwardable ticket it needs
+  to act for users, and everywhere else (a forwarded TGT, S4U2Self, the ticket
+  S4U2Proxy issues, `mintTicket()`) it is protected. **What this KDC does not
+  decide**: that forwardable ticket can be referred to a trusted realm, and
+  whether it is forwarded there is that realm's KDC's to say.
 * **S4U_DELEGATION_INFO NAMES (#489).** Each transited service is written
   `SPN@REALM` and the S4U2proxyTarget is the bare SPN — what Samba
   (`samba_kdc_update_delegation_info_blob()`) and MIT
@@ -3373,7 +3382,8 @@ development created an account of that name, which no policy let anyone
 impersonate, so the S4U2Proxy after it failed on non-forwardable evidence.
 
 * **ONE RESOLVER, `krb5_principals.js`'s `resolveEnterpriseName()`**, whose
-  header has the order: userPrincipalName (ignoring case), the implicit UPN
+  header has the order: the username itself (#3349, the next section),
+  userPrincipalName (ignoring case), the implicit UPN
   (`<username>@` this Kerberos realm or the trust realm's DNS domain, a
   person there), mail, a suffix a trust routes (`routeHost()`) as a
   referral, and this realm's own suffix as the user part. A step naming two
@@ -3409,6 +3419,75 @@ impersonate, so the S4U2Proxy after it failed on non-forwardable evidence.
 `tests/kerberos_enterprise_names.js` covers all of it in process, twelve
 concurrent requests included; `tests/protocol/sts_kerberos_delegation.js`
 5h–5j drive MIT's `kvno -U person@REALM` and `kvno -U <mail>` over TCP.
+
+## A USERNAME THAT HOLDS AN '@' (#3349, 2026-12-24)
+
+**A username may be an address, and is keyed and answered like any other.**
+Until #3349 `krb5_person_keys.ts`'s `personNameProblem()` refused the
+character, so in product those people had no keys and were said not to exist.
+RFC 4120 gives an `@` inside a component no meaning; what it can do is make
+one text two people's name. `krb5_principals.js`'s `userNameRefusal()` is the
+one place that decides it, and its header argues each case:
+
+* **An ordinary name is the username and nothing else.** It is refused
+  (`STS-KRB-0282`, KDC_ERR_PRINCIPAL_NOT_UNIQUE) only beside the person whose
+  implicit UPN it is, because a service that prints a principal could not
+  tell the two apart.
+* **An enterprise name** asks for the username first, and is refused where
+  another person has it as `userPrincipalName` too.
+* **A suffix that is a trusted realm's name** is refused for both, whether or
+  not anybody has the name. IGNORING CASE, and it is the one comparison of a
+  realm here that does (`Krb5Trusts.partnerNamed()`), because the directory
+  finds a username ignoring case. The rest stay exact.
+* **A mail refuses nobody.** An address somebody can write must not end
+  another person's sign-in, and it gains them neither the name nor the key.
+
+**The first holder keeps the name.** `namesWrittenAlike()` says which other
+user names are written like one as a principal here, and the directory's
+`principalNamesake()` refuses a NEW name beside a person who has one of them
+(STS-LDAP-0312; `ldap/CLAUDE.md` has the doors). A realm with no KDC refuses
+nothing, so a pair can still exist, and the next paragraph is for it.
+
+**Kerberos keys are kept only under a person's own username, as the directory
+spells it** (#3419): `krb5_person_keys.ts`'s `keyName()`, which every
+derivation and keytab goes through, and `personKeys()`, which answers for that
+name.
+
+**Kerberos tickets are only under a person's own username too** (#3419):
+`krb5_principals.js`'s `ticketNameRefusal()` asks the directory whose the
+client's name is (`nameStanding()`), at the TGS and a renewal, for S4U2Proxy's
+evidence, for a user-to-user ticket and at the acceptor. A new place that takes
+a ticket asks it as well. The ticket is held to the person's entry too
+(`isHolders()`): by the RID in its PAC, or without a PAC by when it was issued.
+A realm that is served here is asked in its own context, whichever realm the
+ticket came to. A service, a principal of a realm that is not served here and a
+name with no person's record are not asked about.
+
+**A directory that cannot be read refuses with KDC_ERR_SVC_UNAVAILABLE (29)**,
+recorded as `STS-KRB-0272`, here and in `accountRefusal()`, which asks whether
+an account is disabled: a client that nothing is known about is not called
+revoked or unknown.
+
+**A principal's record merges in the store** (`mergeRecords()`, the store's
+`mergeRow`, so a compare and set): the copy with the entry's present RID stays,
+the sign-outs are the later of both.
+
+**`userNameRefusal()` is asked at each request**, before the
+account is read or (in development) made: `answerAsReq()`, which PKINIT comes
+through too, `resolveS4u()`, `crossRealmSelf()` and `mintTicket()`. A new
+place that issues for a named person asks it as well. A name without an `@`
+costs nothing; one with costs a read of the trust register and at most three
+indexed lookups. A lookup that fails is `STS-KRB-0275`, never "unique".
+
+**`personNameProblem()` says only what may have KEYS.** Whether a person is
+disabled and whether they need a second factor are asked for every name. A
+refusal for the characters (`STS-KRB-0283`) is decided before anybody is
+looked up, so it may say why; the refusal for nobody (`STS-KRB-0103`) says
+"spelled exactly so", which is true of a name that differs only in case as
+well. The log line for either refusal of a name with an `@` is once a minute
+(`common/log_interval.ts`); each refusal still carries its code.
+
+`tests/kerberos_address_names.js` drives all of it in both modes.
 
 ## A TICKET AS A WS-TRUST OR TOKEN-EXCHANGE TOKEN (#658, 2026-11-03)
 

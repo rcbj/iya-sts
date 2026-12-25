@@ -2728,6 +2728,7 @@ op `getConsoleDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema
       `chains`?: integer;
       `roles`?: WithInitialIntermediaryTarget2
     })[];
+    @js(#{`description`:"Whether the register held every identity when this was answered. It is about the whole register: with `rows=shown`, `true` does not mean that `users` lists everybody."})
     `usersComplete`?: boolean;
     `chooser`?: `WithTotalEntriesKey2`;
     `mapKey`?: string;

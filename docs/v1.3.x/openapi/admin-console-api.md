@@ -3164,7 +3164,7 @@ As `application/json`:
 | `users[].tokens.other` | integer |  |  |
 | `users[].tokens.revoked` | integer |  |  |
 | `users[].tokens.valid` | integer |  |  |
-| `usersComplete` | boolean |  |  |
+| `usersComplete` | boolean |  | Whether the register held every identity when this was answered. It is about the whole register: with `rows=shown`, `true` does not mean that `users` lists everybody. |
 
 As `image/svg+xml`.
 
