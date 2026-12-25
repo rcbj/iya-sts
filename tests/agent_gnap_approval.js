@@ -183,6 +183,9 @@ function surround() {
     covers: function () {
       return true;
     },
+    kindOf: function () {
+      return 'ciba';
+    },
     ended: function () {
       return null;
     },

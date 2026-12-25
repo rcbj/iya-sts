@@ -132,6 +132,10 @@ interface AgentFacts {
   approvalKind: string;
   // The one operation on the one resource the approval is of, or null.
   approvedFor: Approved | null;
+  // The kind an approval was given as and the kinds asked for, where the
+  // question is about that approval alone.
+  approvalGiven?: string;
+  approvalNeeded?: string[];
   // The never lists of the realm and of every agent of the chain.
   forbidden: ReturnType<typeof operations.forbiddenOf>;
   // Every class the realm, those agents and the links give an operation.

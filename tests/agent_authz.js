@@ -249,6 +249,10 @@ const RULES = Object.freeze({
       one.unattended = true;
     });
   }, '0793'],
+  'approval-strength': [A.ACCEPT_APPROVAL, (f) => {
+    f.approvalGiven = 'ciba';
+    f.approvalNeeded = ['none', 'webauthn'];
+  }, '0745'],
   'approval': [A.ISSUE, (f) => {
     f.approvalKind = 'ciba';
     f.approval = 'required';
@@ -290,6 +294,30 @@ function eachRule(t, d) {
       'is not asked');
   });
   log.debug('Leaving eachRule().');
+}
+
+// The kind an approval was given as, against every kind that is asked for.
+function strength(t) {
+  log.debug('Entering strength().');
+  t.log.info('=== 1. how strong an approval is ===');
+  const order = ['none', 'ciba', 'webauthn'];
+  t.equal(boundary.APPROVALS.join(), order.join(), '1. the one order');
+  order.forEach(function (given, i) {
+    order.forEach(function (needed, j) {
+      t.equal(verdicts.acceptsApproval(given, [needed]).ok, i >= j,
+        '1. given as ' + given + ' where ' + needed + ' is asked for');
+      t.equal(verdicts.acceptsApproval(given, ['none', needed, 'ciba']).ok,
+        i >= j && i >= 1, '1. and where ciba is asked for as well');
+    });
+  });
+  for (const [given, needed] of [['', ['none']], ['', []],
+    ['ciba', []], ['webauthn', ['']], ['webauthn', ['ciba', 'a word']],
+    ['a word', ['none']], ['a word', ['a word']], [undefined, ['none']]]) {
+    refused(t, verdicts.acceptsApproval(given, needed), '0745',
+      'approval-strength', '1. ' + JSON.stringify([given, needed]) +
+      ' is a kind that is missing or not known');
+  }
+  log.debug('Leaving strength().');
 }
 
 // The comparison, against the standard functions that say the same thing.
@@ -495,6 +523,7 @@ function run(t) {
   log.debug('Entering run().');
   const d = decider();
   eachRule(t, d);
+  strength(t);
   itself(t, d);
   approvedWhole(t, d);
   begun(t);

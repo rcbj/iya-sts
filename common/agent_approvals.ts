@@ -107,6 +107,12 @@ const ANSWERED = 'That request has already been answered.';
 
 const ENDED = 'That request has ended.';
 
+const WEAKER = 'The delegation asks for a stronger approval than the one ' +
+  'given. Name the transaction under a new transaction_id.';
+
+const STRONGER = 'The delegation asks for a stronger sign-in now. Sign in ' +
+  'again to answer.';
+
 const UNSAVED = 'The answer could not be recorded. Try again.';
 
 type State = 'pending' | 'expired' | 'approved' | 'denied' | 'cancelled' |
@@ -184,6 +190,8 @@ interface ApprovalRow extends Bound {
   hostId: string;
   /** The standing approval this was a run of, or ''. */
   standingId: string;
+  /** The kind it was approved as, which is `approval` where it is absent. */
+  given?: string;
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -239,6 +247,8 @@ interface ApprovalDeps {
   setting(key: string): number;
   /** Why a waiting request can no longer be used, or null. */
   ended(row: ApprovalRow): Json;
+  /** The kind of approval a delegation asks for now, or '' if unreadable. */
+  kindOf(relationshipId: string): string;
   /** The standing approvals (`agent_standing.ts`). */
   standing(): Json;
   /** Whether the delegation covers one operation on one resource. */
@@ -294,6 +304,9 @@ class AgentApprovals {
   static readonly CODE_ENDED = 'STS-AGENT-0502';
   static readonly CODE_OUTSIDE = 'STS-AGENT-0505';
 
+  static readonly CODE_WEAKER = 'STS-AGENT-0745';
+  static readonly CODE_UNREAD = 'STS-AGENT-0746';
+
   static readonly CODE_NOT_ENDED_BY = 'STS-AGENT-0515';
 
   static readonly CODE_NOT_ENDED = 'STS-AGENT-0516';
@@ -337,6 +350,11 @@ class AgentApprovals {
       covers: function (relationshipId: string, operation: string,
           resource: string): boolean {
         return AgentApprovals.coversNow(relationshipId, operation, resource);
+      },
+      kindOf: function (relationshipId: string): string {
+        const read = require('./agent_delegations').read(relationshipId);
+        return read && read.ok === true
+          ? String(read.relationship.approval || '') : '';
       },
       standing: function (): Json {
         return require('./agent_standing');
@@ -395,6 +413,65 @@ class AgentApprovals {
       questions: [{ operation: operation, resource: resource }] }).ok;
     helpers.log.debug("Leaving AgentApprovals.coversNow(). " + yes);
     return yes;
+  }
+
+  /**
+   * Whether an approval given as one kind is enough, as the policy says it
+   * (`xacml/agent_boundary.ts`, `approval-strength`).
+   *
+   * @param given - the kind it was given as
+   * @param needed - every kind that is asked for
+   * @returns true only where the policy permits it
+   */
+  accepts(given: unknown, needed: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.accepts().");
+    const verdict = require('../xacml/agent_verdicts').acceptsApproval(
+      String(given || ''), needed);
+    log.debug("Leaving AgentApprovals.accepts(). " + (verdict.ok ||
+      verdict.refused.why));
+    return verdict.ok === true;
+  }
+
+  // The kind the delegation asks for now, or '' where it cannot be read.
+  private kindNow(relationshipId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.kindNow().");
+    let kind = '';
+    try {
+      kind = require('../xacml/agent_boundary')
+        .strongest([this.deps.kindOf(relationshipId)]);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.kindNow(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentApprovals.kindNow(). " + kind);
+    return kind;
+  }
+
+  // The kind an approval is asked for as: the stronger of the request's and
+  // the delegation's. '' where the delegation cannot be read.
+  private needed(relationshipId: string, asked: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.needed().");
+    const now = this.kindNow(relationshipId);
+    const out = now ? require('../xacml/agent_boundary')
+      .strongest([now, asked]) : '';
+    log.debug("Leaving AgentApprovals.needed(). " + out);
+    return out;
+  }
+
+  // Why an approval of one kind cannot be used for a transaction, or null.
+  private kindRefusal(given: unknown, asked: Asked): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.kindRefusal().");
+    const now = this.kindNow(asked.relationshipId);
+    const out = !now
+      ? this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED)
+      : (this.accepts(given, [asked.approval, now]) ? null
+        : this.refuse(AgentApprovals.CODE_WEAKER, WEAKER, 'invalid_grant'));
+    log.debug("Leaving AgentApprovals.kindRefusal(). " + !!out);
+    return out;
   }
 
   /**
@@ -556,12 +633,14 @@ class AgentApprovals {
     const at = now();
     const yes = !!asked && typeof q.transactionHash === 'string' &&
       q.transactionHash !== '' &&
-      store.keys('hash:' + q.transactionHash).some(function (key) {
+      store.keys('hash:' + q.transactionHash).some((key) => {
         const row = store.get(key);
         const held = row ? party(row.agentId) : null;
         return !!row && !!held && held.identity === asked.identity &&
           row.relationshipId === q.relationshipId &&
-          ((row.state === 'approved' && row.expiresAt > at) ||
+          ((row.state === 'approved' && row.expiresAt > at &&
+            this.accepts(row.given, [row.approval,
+              this.kindNow(row.relationshipId)])) ||
            (row.state === 'spent' && row.goodUntil > at));
       });
     log.debug("Leaving AgentApprovals.isApproved(). " + yes);
@@ -889,11 +968,22 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.ask(). Full.");
       return this.refuse(AgentApprovals.CODE_FULL, FULL);
     }
-    const who = approvers.of(asked.relationshipId);
-    const first = who.person && approvers.available(who.person)
-      ? [who.person] : [];
-    const people = first.length || !who.group ? first
-      : await approvers.members(who.group);
+    let who: Json = null;
+    let first: string[] = [];
+    let people: string[] = [];
+    try {
+      who = approvers.of(asked.relationshipId);
+      first = who.person && approvers.available(who.person)
+        ? [who.person] : [];
+      people = first.length || !who.group ? first
+        : await approvers.members(who.group);
+    } catch (e) {
+      // Nobody is asked in the place of somebody who may well be there.
+      log.debug("Caught in AgentApprovals.ask(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentApprovals.ask(). Unreadable.");
+      return this.refuse(AgentApprovals.CODE_UNREAD, UNCONFIRMED);
+    }
     if (!people.length) {
       log.debug("Leaving AgentApprovals.ask(). Nobody.");
       return this.refuse(AgentApprovals.CODE_NOBODY, NOBODY);
@@ -964,7 +1054,8 @@ class AgentApprovals {
 
   /**
    * Puts a request to the group once the first part of its time has passed
-   * without an answer.
+   * without an answer, or once the person can give none. Where the directory
+   * cannot say, it stays where it is until the next time.
    *
    * @param key - the row's key
    * @returns a promise of whether anybody was added
@@ -973,13 +1064,21 @@ class AgentApprovals {
     const { log, store, now, approvers } = this.deps;
     log.debug("Entering AgentApprovals.widen().");
     const row = store.get(key);
-    if (!row || row.state !== 'pending' || row.widened || !row.group ||
-        row.expiresAt <= now() ||
-        (row.widenAt > now() && approvers.available(row.person))) {
-      log.debug("Leaving AgentApprovals.widen(). Not now.");
+    let people: string[] = [];
+    try {
+      if (!row || row.state !== 'pending' || row.widened || !row.group ||
+          row.expiresAt <= now() ||
+          (row.widenAt > now() && approvers.available(row.person))) {
+        log.debug("Leaving AgentApprovals.widen(). Not now.");
+        return false;
+      }
+      people = await approvers.members(row.group);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.widen(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentApprovals.widen(). Unreadable.");
       return false;
     }
-    const people = await approvers.members(row.group);
     const held = store.get(key);
     if (!held || held.state !== 'pending' || held.widened) {
       log.debug("Leaving AgentApprovals.widen(). Answered meanwhile.");
@@ -1020,7 +1119,8 @@ class AgentApprovals {
     const row = store.get(key);
     const refused = !row || row.hash !== hash
       ? this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH)
-      : (this.stateRefusal(row) || asked.refusal());
+      : (this.stateRefusal(row) || asked.refusal() ||
+         this.kindRefusal(row.given, asked));
     if (refused) {
       // A hold placed while the claim was asked for: nothing was issued, so
       // the approval is still there when the hold is lifted.
@@ -1074,7 +1174,8 @@ class AgentApprovals {
       refused = this.stateRefusal(held) || this.refuse(
         AgentApprovals.CODE_PENDING, PENDING, 'authorization_pending');
     } else {
-      refused = asked.refusal();
+      refused = asked.refusal() ||
+        (run.ok === true ? this.kindRefusal(run.given, asked) : null);
     }
     if (refused || run.ok !== true) {
       await claimStore.release(claimed.handle);
@@ -1095,7 +1196,7 @@ class AgentApprovals {
       expiresAt: at + setting('agents.approvalLifetimeS') * 1000,
       state: 'spent', answeredBy: run.chosenBy, answeredAt: at, amr: [],
       goodUntil: at + setting('agents.approvedTokenLifetimeS') * 1000,
-      hostId: asked.hostId || '', standingId: id
+      hostId: asked.hostId || '', standingId: id, given: run.given
     };
     store.put(key, row);
     standing.ran(id, asked);
@@ -1139,8 +1240,11 @@ class AgentApprovals {
     const { log, now } = this.deps;
     log.debug("Entering AgentApprovals.answerable().");
     const row = this.rowOf(id);
+    const relations = row ? this.relationsNow(row, username) : [];
     let refused: Json = null;
-    if (!row || !this.relationsTo(row, username).length) {
+    if (!relations) {
+      refused = this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED);
+    } else if (!row || !relations.length) {
       refused = this.refuse(AgentApprovals.CODE_NOT_YOURS, NOT_YOURS);
     } else if (row.state === 'expired' || row.expiresAt <= now()) {
       refused = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED);
@@ -1219,6 +1323,8 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.answer(). No standing approval.");
       return terms;
     }
+    // The kind the policy was asked about, just before this.
+    const kind = this.needed(found.row.relationshipId, found.row.approval);
     const key = found.row.key;
     const claimed = await this.claim(was === 'approved'
       ? AgentApprovals.SPEND_SCOPE : AgentApprovals.ANSWER_SCOPE, key);
@@ -1236,6 +1342,14 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.answer(). Changed meanwhile.");
       return again.refused || this.refuse(AgentApprovals.CODE_ENDED, ENDED);
     }
+    const strong = approve ? this.needed(again.row.relationshipId,
+                                         again.row.approval) : kind;
+    if (approve && !this.accepts(kind, [strong])) {
+      await claimStore.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.answer(). Another kind now.");
+      return strong ? this.refuse(AgentApprovals.CODE_WEAKER, STRONGER)
+        : this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED);
+    }
     const state: State = approve ? 'approved'
       : (was === 'approved' ? 'cancelled' : 'denied');
     const written = store.change(key, function (copy) {
@@ -1243,6 +1357,9 @@ class AgentApprovals {
       copy.answeredBy = username;
       copy.answeredAt = now();
       copy.amr = ((facts && facts.amr) || []).map(String);
+      if (approve) {
+        copy.given = kind;
+      }
     }) as ApprovalRow;
     this.record(written, 'agent.approval.' + state, username,
       approve ? 'success' : 'refused', username + ' ' +
@@ -1268,8 +1385,9 @@ class AgentApprovals {
   /**
    * Asks the access-control policy whether a person may answer a request:
    * who asks, whether they are one of its approvers now, what became of it,
-   * and how they signed in. `answer()` reads the request again under its
-   * claim, so what was decided here still holds when it is written.
+   * how they signed in, and the stronger of the kind of approval asked for
+   * and the one the delegation says now. `answer()` reads the request again
+   * under its claim, so what was decided here still holds when it is written.
    *
    * @param id - the request
    * @param caller - who asks, as `agent_administration.ts` describes them
@@ -1284,17 +1402,23 @@ class AgentApprovals {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.refusalOf(). " + act);
     const row = this.rowOf(id);
-    const relations = row ? this.relationsTo(row, caller.name) : [];
+    const known = row ? this.relationsNow(row, caller.name) : [];
+    const relations = known || [];
     // What has expired or was answered is nobody's to decide any more, and
     // only its approvers are told so.
-    const over = relations.length
-      ? this.answerable(id, caller.name).refused : null;
+    const needed = row ? this.needed(row.relationshipId, row.approval) : '';
+    const over = !known
+      ? this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED)
+      : !relations.length ? null
+      : (this.answerable(id, caller.name).refused ||
+         (act === 'approve' && !needed
+           ? this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED) : null));
     const out = over || this.deps.administration().decide({
       kind: 'agent-approval', id: row ? row.id : '',
       act: act === 'deny' && row && row.state === 'approved' ? 'withdraw'
         : act,
       caller: caller, relations: relations, state: row ? [row.state] : [],
-      approval: row ? row.approval : undefined, signIn: signIn });
+      approval: row ? needed || row.approval : undefined, signIn: signIn });
     log.debug("Leaving AgentApprovals.refusalOf(). " + !out);
     return out;
   }
@@ -1309,6 +1433,21 @@ class AgentApprovals {
     return key ? store.get(key) : null;
   }
 
+  // `relationsTo()`, or null where the directory cannot be read.
+  private relationsNow(row: ApprovalRow, username: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.relationsNow().");
+    let out: string[] | null = null;
+    try {
+      out = this.relationsTo(row, username);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.relationsNow(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentApprovals.relationsNow(). " + !!out);
+    return out;
+  }
+
   // `approver` for somebody the request was put to, whom the register and
   // the directory still name.
   private relationsTo(row: ApprovalRow, username: string): string[] {
@@ -1317,7 +1456,7 @@ class AgentApprovals {
     const who = String(username || '').toLowerCase();
     const yes = !!who && row.asked.some(function (one) {
       return one.toLowerCase() === who;
-    }) && approvers.available(username) && this.stillApprover(row, username);
+    }) && this.stillApprover(row, username) && approvers.available(username);
     log.debug("Leaving AgentApprovals.relationsTo(). " + yes);
     return yes ? ['approver'] : [];
   }
@@ -1393,7 +1532,8 @@ class AgentApprovals {
       id: row.id, state: row.state, agentId: row.agentId,
       relationshipId: row.relationshipId, sessionId: row.sessionId,
       agents: row.agents.slice(),
-      subject: row.subject, approval: row.approval,
+      subject: row.subject,
+      approval: this.needed(row.relationshipId, row.approval) || row.approval,
       transactionId: t.transaction_id, operation: t.actions[0],
       resource: t.identifier,
       details: Object.keys(t.details || {}).map(function (name) {
@@ -1435,7 +1575,7 @@ class AgentApprovals {
    * One whose delegation, agent or session has ended is not among them.
    *
    * @param username - the person
-   * @returns the requests
+   * @returns the requests; it throws where the directory cannot be read
    */
   waitingFor(username: string): Json[] {
     const { log, store } = this.deps;
@@ -1445,7 +1585,13 @@ class AgentApprovals {
     const rows = (who ? store.keys('asked:' + who) : [])
       .map(function (key) {
         const row = store.get(key);
-        return row ? self.answerable(row.id, username).row : null;
+        const found = row ? self.answerable(row.id, username) : null;
+        if (found && errorCodes.codeOf(found.refused) ===
+            AgentApprovals.CODE_UNREAD) {
+          // A page without it would say that nothing waits.
+          throw new Error('whom a request waits for could not be read');
+        }
+        return found ? found.row : null;
       }).filter(function (row): row is ApprovalRow {
         return !!row && !self.deps.ended(row);
       }).sort(function (a, b) {

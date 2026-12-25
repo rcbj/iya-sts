@@ -55686,11 +55686,11 @@ op `clearAgentCompromise`(
 @hoisted model AgentHoldCheckBody {
   @js(#{`description`:"The agent that wants to proceed. A client id is not this id."})
   `agentId`?: string;
-  @js(#{`description`:"The agent-host id. It has to be a host in this realm's register. A missing host is a refusal, not a pass."})
+  @js(#{`description`:"The agent-host id. It has to be a host in this realm's register. Left out with `holdId`, it is the host of that hold; left out alone it is a refusal, not a pass."})
   `hostId`?: string;
   @js(#{`description`:"The user, when the check names one. Omitted, any hold on the host is a refusal."})
   `userId`?: string;
-  @js(#{`description`:"A hold id. An unknown id is a refusal, not a pass. Omitted checks the user and host."})
+  @js(#{`description`:"A hold id, in place of `hostId`: naming both is refused. An unknown id is a refusal, not a pass. Omitted checks the user and host."})
   `holdId`?: string
 }
 
@@ -55787,7 +55787,7 @@ op `restoreAgentHold`(
   #{
     `operationId`:"checkAgentHold",
     `summary`:"Whether an agent may proceed on a host (#3028)",
-    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared`, for a hold that was lifted, or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
+    `description`:"Whether `agentId` may proceed on `hostId`, or on the host of the hold that `holdId` names; a request that names both is refused. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared`, for a hold that was lifted, or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The agent is not held. A held agent is not this answer.",`content`:#{`application/json`:#{`schema`:null}}},

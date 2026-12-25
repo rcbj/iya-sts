@@ -811,8 +811,9 @@ async function childBody() {
     'not-delegate', 'other-client', 'uncovered', 'semantics', 'no-principal',
     'no-host', 'held', 'lifecycle', 'restricted-delegator',
     'inactive-delegator', 'attestation', 'session-other', 'session-ended',
-    'no-session', 'compromised', 'unassessed', 'answerable', 'approval',
-    'first-use-off', 'credential', 'oversized', 'value'];
+    'no-session', 'compromised', 'unassessed', 'answerable',
+    'approval-strength', 'approval', 'first-use-off', 'credential',
+    'oversized', 'value'];
   const text = require('fs').readFileSync(
     ROOT + '/xacml/agent_verdicts.js', 'utf8');
   const words = [];
@@ -835,7 +836,7 @@ async function childBody() {
       '0397', '0398', '0416', '0417', '0418', '0419', '0420', '0421', '0430',
       '0431', '0433', '0435', '0438', '0439', '0440', '0441', '0443', '0445',
       '0446', '0537', '0625', '0626', '0710', '0711', '0713', '0714', '0715',
-      '0716', '0790', '0791', '0793', '0795'];
+      '0716', '0745', '0790', '0791', '0793', '0795'];
   // Said of a register, and not a refusal of the agent, or one that reaches
   // the decision as `unreadable`, which is a fault whatever the code.
   const apart = ['0469', '0522'];

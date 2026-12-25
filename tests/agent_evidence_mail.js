@@ -24,6 +24,8 @@
 //  5. A link past its fifteen minutes is refused by the server's clock.
 //  6. Evidence the register refuses does not spend the link.
 //  7. A claim that is not answered, and mail that is not queued, refuse.
+//  8. The person, the agent and the link are read again once the link is
+//     claimed, and a refusal gives the claim back (#3404).
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -338,6 +340,61 @@ async function keeping(t, owner) {
   log.debug('Leaving keeping().');
 }
 
+// The person, the agent and the link are read again once it is claimed.
+async function current(t, owner) {
+  log.debug('Entering current().');
+  t.log.info('=== 8. what is true when it is recorded ===');
+  const claims = Links.defaultDeps().claims;
+  const heir = person('heir');
+  const during = function (change) {
+    log.debug('Entering during().');
+    const seen = { released: 0 };
+    seen.links = new Links({ claims: {
+      claim: async function (opts) {
+        const got = await claims.claim(opts);
+        change();
+        return got;
+      },
+      release: function (handle) {
+        seen.released += 1;
+        return claims.release(handle);
+      }
+    } });
+    log.debug('Leaving during().');
+    return seen;
+  };
+  const agent = agentOf(owner, []);
+  const link = offer(agent, owner);
+  const own = function (dn) {
+    log.debug('Entering own().');
+    const said = agents.act('update', { id: agent.id, owner: dn }, ADMIN);
+    t.check(said.ok === true, '8. (another owner)', JSON.stringify(said));
+    log.debug('Leaving own().');
+  };
+  const moved = during(function () {
+    own(heir.dn);
+  });
+  refused(t, await submit(link, owner, agent, {}, moved.links),
+    'STS-AGENT-0532', '8. somebody who stopped being the owner while it ' +
+    'was claimed records nothing');
+  t.check(moved.released === 1 && attestations(agent).length === 0 &&
+    links.stored(link.out.offerId).spent === false,
+  '8. and the link is not spent');
+  own(owner.dn);
+  const ended = during(function () {
+    agents.act('revokeCredential', { id: agent.id,
+      credential: agent.credential }, ADMIN);
+  });
+  const kept = offer(agent, owner);
+  t.check((await submit(link, owner, agent)).ok === true,
+    '8. it is used once they are the owner again');
+  refused(t, await submit(kept, owner, agent, {}, ended.links),
+    'STS-AGENT-0531', '8. nor is evidence recorded for a credential that ' +
+    'was revoked meanwhile');
+  t.equal(ended.released, 1, '8. and that link is not spent either');
+  log.debug('Leaving current().');
+}
+
 async function failing(t, owner) {
   log.debug('Entering failing().');
   t.log.info('=== 7. what cannot be known, or sent ===');
@@ -392,6 +449,7 @@ async function run(t) {
     await recording(t, owner);
     await keeping(t, owner);
     await failing(t, owner);
+    await current(t, owner);
   } finally {
     mail.send = send;
   }
