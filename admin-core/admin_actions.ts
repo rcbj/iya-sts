@@ -1912,11 +1912,25 @@ class AdminActions {
         return this.refused('STS-ADMIN-0509', { ok: false, errors: ['Give a ' +
             'subject or a username.'] });
       }
-      const count = stats.revokeWhere(function (record) {
-        return record.sub === subject || record.username === subject;
-      }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
-      // Exactly where those are filed (#820 part 3).
-      ['s:' + subject, 'u:' + subject]);
+      let count = 0;
+      try {
+        count = stats.revokeWhere(function (record) {
+          return record.sub === subject || record.username === subject;
+        }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
+        // Exactly where those are filed (#820 part 3).
+        ['s:' + subject, 'u:' + subject]);
+      } catch (e) {
+        log.debug("Caught in AdminActions.tokenAction(): " +
+                  ((e && e.message) || e));
+        if (!e || e.unread !== true) {
+          throw e;
+        }
+        const done = Number(e.revoked) || 0;
+        log.debug("Leaving AdminActions.tokenAction(). Not all read.");
+        return this.refused('STS-ADMIN-1139', { ok: false, errors: ['Not ' +
+          'every token of ' + subject + ' could be read, so not all of them ' +
+          'are revoked; ' + done + ' are. Do it again.'] });
+      }
       log.debug("Leaving AdminActions.tokenAction(). Revoked " + count +
                 " for a subject.");
       return { ok: true, revoked: count,

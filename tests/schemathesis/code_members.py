@@ -102,6 +102,11 @@ HELP_TEXT_BY_ROUTE = {
     "/admin-api/crypto": (
         ".families[].algorithms[].how",
     ),
+    # encryption_admin.ts's constant sentence on where a realm signs (#1955),
+    # which names the refusal of a blocking HSM call.
+    "/admin-api/encryption": (
+        ".signingKeys.note",
+    ),
     "/admin-api/est": (
         ".mode.inForce",
         ".mode.product",

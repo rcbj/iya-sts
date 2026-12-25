@@ -91,6 +91,8 @@ const CELL_URN_PREFIX = SubjectUrn.CELL;
 import CommonProperties = require('./properties');
 const LEAF_LIFETIME_MS = CommonProperties.LEAF_LIFETIME_MS;
 const CHECK_MS = CommonProperties.CHECK_MS;
+// An operation not answered because this process was behind its store.
+const BEHIND = 'STS-CELL-0229';
 // The largest JSON body an operation takes or returns. Operations carry a
 // session, a subject's state, a page of directory entries — never a bulk.
 const MAX_OP_BYTES = CommonProperties.MAX_OP_BYTES;
@@ -142,6 +144,15 @@ interface OpContext {
 }
 
 type OpHandler = (body: any, ctx: OpContext) => Promise<any> | any;
+
+/**
+ * `reads`: the answer rests on what this cell stored (`upToDate()`).
+ * `'unless-current'` is for one a sign-in waits for: no read is made where
+ * this process knows that nothing was written since its last one.
+ */
+interface OpOptions {
+  reads?: boolean | 'unless-current';
+}
 
 // What `status()` counts.
 interface Counters {
@@ -763,15 +774,100 @@ class CellChannel {
    *
    * @param name - `[a-z0-9-]+`
    * @param handler - `(body, { peer }) => answer`, possibly a promise
+   * @param opts - `reads` for an operation whose answer rests on what this
+   *   cell stored: it runs once that was read, and is answered 503 without
    */
-  registerOp(name: string, handler: OpHandler): void {
+  registerOp(name: string, handler: OpHandler, opts?: OpOptions): void {
     log.debug("Entering CellChannel.registerOp(). " + name);
     if (!/^[a-z0-9-]+$/.test(String(name))) {
       throw new Error('cell_channel: "' + name + '" is not an operation ' +
                       'name ([a-z0-9-]+).');
     }
-    this.ops.set(String(name), handler);
+    this.ops.set(String(name), opts && opts.reads
+      ? CellChannel.afterReading(handler, opts.reads === 'unless-current')
+      : handler);
     log.debug("Leaving CellChannel.registerOp().");
+  }
+
+  /**
+   * Applies what this cell's other processes and nodes have committed, for an
+   * operation whose answer rests on it: the listener is the front process's,
+   * and most of what it is asked about was written by a request worker. It
+   * waits `CELL_CATCH_UP_MS` at the most, and operations that arrive together
+   * share one read of the change log.
+   *
+   * @param store - the persistence module, or a test's
+   * @param waitMs - how long, for a test
+   * @returns a promise of whether that was done; it never rejects
+   */
+  static async upToDate(store?: any, waitMs?: number): Promise<boolean> {
+    log.debug("Entering CellChannel.upToDate().");
+    let timer: NodeJS.Timeout | undefined;
+    let out = false;
+    try {
+      const from = store || require('../persistence/persistence');
+      const late = new Promise<any>(function (resolve) {
+        timer = setTimeout(resolve, waitMs || CommonProperties.CELL_CATCH_UP_MS,
+                           { caughtUp: false, coordinating: true });
+      });
+      const state = from.clusterStore()
+        ? await Promise.race([from.syncNow(), late]) : null;
+      // A process that coordinates with nobody has nothing to hear.
+      out = !state || state.caughtUp !== false ||
+        state.coordinating === false;
+    } catch (e) {
+      log.debug("Caught in CellChannel.upToDate(): " +
+                ((e && e.message) || e));
+    } finally {
+      clearTimeout(timer);
+    }
+    log.debug("Leaving CellChannel.upToDate(). " + out);
+    return out;
+  }
+
+  // What the workers had written when this process last read the store.
+  private static readAt: number | null = null;
+
+  // The writes of this node's workers, as this process heard of them, or null
+  // where only the store can tell: a node of a cluster hears of no other
+  // node's before it asks.
+  private static heard(): number | null {
+    log.debug("Entering CellChannel.heard().");
+    log.debug("Leaving CellChannel.heard().");
+    return require('../cluster/cluster').enabled() ? null
+      : require('./request_pool').writesHeard();
+  }
+
+  // `upToDate()`, without the read where nothing was written since the last.
+  private static async current(): Promise<boolean> {
+    log.debug("Entering CellChannel.current().");
+    // Taken before the read, so a write during it is not counted as read.
+    const heard = CellChannel.heard();
+    if (heard !== null && heard === CellChannel.readAt) {
+      log.debug("Leaving CellChannel.current(). Nothing was written.");
+      return true;
+    }
+    const out = await CellChannel.upToDate();
+    if (out) {
+      CellChannel.readAt = heard;
+    }
+    log.debug("Leaving CellChannel.current(). " + out);
+    return out;
+  }
+
+  // The handler, run only when what this cell stored has been read.
+  private static afterReading(handler: OpHandler,
+                              unlessCurrent: boolean): OpHandler {
+    log.debug("Entering CellChannel.afterReading().");
+    log.debug("Leaving CellChannel.afterReading().");
+    return async function (body: any, ctx: OpContext) {
+      if (!(await (unlessCurrent ? CellChannel.current()
+        : CellChannel.upToDate()))) {
+        throw errorCodes.mark(new Error('this cell has not read what it ' +
+                                        'stored; ask again'), BEHIND);
+      }
+      return handler(body, ctx);
+    };
   }
 
   /**
@@ -837,10 +933,12 @@ class CellChannel {
         reply(200, answer === undefined ? {} : answer);
       }, function (err) {
         self.counters.failures += 1;
-        log.error(errorCodes.tag('STS-CELL-0036') + 'cells: the ' +
-                  'operation "' + name + '" called by cell "' + peer +
-                  '" failed: ' + ((err && err.message) || err));
-        reply(500, { error: String((err && err.message) || err) });
+        const behind = errorCodes.codeOf(err) === BEHIND;
+        log.error(errorCodes.tag(behind ? BEHIND : 'STS-CELL-0036') +
+                  'cells: the operation "' + name + '" called by cell "' +
+                  peer + '" failed: ' + ((err && err.message) || err));
+        reply(behind ? HttpStatus.SERVICE_UNAVAILABLE : 500,
+              { error: String((err && err.message) || err) });
       });
     });
     log.debug("Leaving CellChannel.answerOp().");
@@ -1251,8 +1349,8 @@ export = {
   listen: (app: any) => channel.listen(app),
   close: (): Promise<void> => channel.close(),
   ensureLeaf: () => channel.ensureLeaf(),
-  registerOp: (name: string, handler: OpHandler): void =>
-    channel.registerOp(name, handler),
+  registerOp: (name: string, handler: OpHandler, opts?: OpOptions): void =>
+    channel.registerOp(name, handler, opts),
   opNames: (): string[] => channel.opNames(),
   call: (cellId: string, name: string, body: any): Promise<any> =>
     channel.call(cellId, name, body),

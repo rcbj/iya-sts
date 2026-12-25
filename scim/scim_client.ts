@@ -685,14 +685,14 @@ class ScimClients {
       const ch = channel();
       ch.registerOp(OP_GROUP_SHARE, function (body: Json): Promise<Json> {
         return self.answerGroupShare(body);
-      });
+      }, { reads: true });
       ch.registerOp(OP_SUMMARY, function (body: Json,
                                           ctx: Json): Promise<Json> {
         return self.answerSummary(body, ctx);
-      });
+      }, { reads: true });
       ch.registerOp(OP_ACT, function (body: Json, ctx: Json): Promise<Json> {
         return self.answerAct(body, ctx);
-      });
+      }, { reads: true });
     } catch (e) {
       log.debug("Caught in ScimClients.registerCellOps(): " +
                 ((e && e.message) || e));

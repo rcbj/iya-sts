@@ -153,6 +153,8 @@ interface SigningRotationDeps {
   // withdrawal finds the tokens it signed there, and their sessions
   // (#1392, rcbj's D4). Lazy, as the rest.
   tokens: () => Json;
+  // The job that ends what could not be read (`authorization_revocation.ts`).
+  leftovers: () => Json;
   now: () => number;
 }
 
@@ -232,6 +234,9 @@ class SigningRotation {
       },
       history: function (): Json {
         return require('./signing_history');
+      },
+      leftovers: function (): Json {
+        return require('../oauth-oidc/authorization_revocation');
       },
       tokens: function (): Json {
         return require('./admin_stats');
@@ -1029,7 +1034,10 @@ class SigningRotation {
   // (`admin_stats.recordsSignedBy()`): no token is kept, only its record.
   // A failure is recorded (STS-KEYS-0299) and undoes nothing: the key is
   // already withdrawn and its certificate stays revoked. The register and
-  // the sessions are store-backed, so every node sees what was ended.
+  // the sessions are store-backed, so every node sees what was ended. Where
+  // the register could not all be read, what could be is ended now and the
+  // job of `oauth-oidc/authorization_revocation.ts` calls this again
+  // (`again`) until it could.
   // ---------------------------------------------------------------------------
   /**
    * Revokes the tokens a withdrawn signing key signed and ends the sessions
@@ -1038,8 +1046,10 @@ class SigningRotation {
    * @param realmId - the realm id
    * @param unit - the key's signing unit
    * @param kid - the key's id
-   * @param options - `{ compromised, requestedBy }`
-   * @returns `{ tokensRevoked, sessionsEnded, accounts, failed }`
+   * @param options - `{ compromised, requestedBy }`, and `again` where the
+   *   job tries what could not be read before
+   * @returns `{ tokensRevoked, sessionsEnded, accounts, failed }`, with
+   *   `unread` where not every token could be read
    */
   withdrawSigner(realmId: string, unit: string, kid: string,
                  options?: Json): Json {
@@ -1061,9 +1071,15 @@ class SigningRotation {
       try {
         records = register.recordsSignedBy(kid);
       } catch (e) {
-        problems.push('the tokens it signed could not be read: ' +
-                      ((e && e.message) || e));
-        records = [];
+        log.debug("Caught in SigningRotation.withdrawSigner(): " +
+                  ((e && e.message) || e));
+        out.unread = !!(e && e.unread);
+        records = (e && e.records) || [];
+        if (!o.again || !out.unread) {
+          problems.push('not every token it signed could be read' +
+                        (out.unread ? ', and the rest are tried again: '
+                          : ': ') + ((e && e.message) || e));
+        }
       }
       const sessionIds: string[] = [];
       records.forEach(function (record: Json): void {
@@ -1076,8 +1092,14 @@ class SigningRotation {
         out.tokensRevoked = register.revokeSignedBy(kid, 'signing-key',
           { initiatingEntity: o.requestedBy ? 'admin' : 'policy' });
       } catch (e) {
-        problems.push('its tokens could not be revoked: ' +
-                      ((e && e.message) || e));
+        log.debug("Caught in SigningRotation.withdrawSigner(): " +
+                  ((e && e.message) || e));
+        out.tokensRevoked = Number(e && e.revoked) || 0;
+        out.unread = out.unread || !!(e && e.unread);
+        if (!e || e.unread !== true) {
+          problems.push('its tokens could not be revoked: ' +
+                        ((e && e.message) || e));
+        }
       }
       const authn = self.deps.authn();
       sessionIds.forEach(function (sid: string): void {
@@ -1103,6 +1125,16 @@ class SigningRotation {
                         ((e && e.message) || e));
         }
       });
+      // After the sessions: the job of another node may do the rest at once,
+      // and what is ended here is reported here.
+      if (out.unread && !o.again) {
+        self.deps.leftovers().revocationLeft({
+          change: 'signing-key-withdrawn', target: kid,
+          actor: String(o.requestedBy || ''), why: via,
+          units: [{ carried: {}, signer: { unit: unit, kid: kid,
+            compromised: !!o.compromised,
+            requestedBy: String(o.requestedBy || '') } }] });
+      }
       log.debug("Leaving a callback in SigningRotation.withdrawSigner().");
     });
     if (o.compromised) {
@@ -2201,5 +2233,6 @@ export = {
   replaceRevokedNext: slot.forward('replaceRevokedNext'),
   rotationView: slot.forward('rotationView'),
   pinSigningKey: slot.forward('pinSigningKey'),
-  unpinSigningKey: slot.forward('unpinSigningKey')
+  unpinSigningKey: slot.forward('unpinSigningKey'),
+  withdrawSigner: slot.forward('withdrawSigner')
 };
