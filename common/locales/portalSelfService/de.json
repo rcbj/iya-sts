@@ -56,6 +56,7 @@
   "say.signInAgainConnect": "Melden Sie sich erneut an, bevor Sie einen Anbieter verbinden.",
   "say.returnAddress": "Diese Rücksprungadresse gehört nicht zu diesem Dienst.",
   "say.confirmDeletion": "Bestätigen Sie, um die Löschung zu beantragen.",
+  "say.lastSecurityAdministrator": "Sie sind der letzte Sicherheitsadministrator dieses Realms, der sich anmelden kann; Ihr Konto wurde deshalb nicht geschlossen. Lassen Sie die Rolle zuerst einer anderen Person zuweisen.",
   "say.marketingWithdrawn": "Die Zustimmung zu Marketing wurde widerrufen.",
   "say.marketingAccepted": "Die Zustimmung zu Marketing wurde erteilt.",
   "say.busy": "An diesem Konto wird gerade eine andere Änderung vorgenommen. Versuchen Sie es erneut.",

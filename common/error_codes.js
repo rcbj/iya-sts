@@ -32741,14 +32741,16 @@ const CODES = [
       'the person is the last one holding it in the realm, and the last ' +
       'one is never removed, by anybody (rcbj, 2026-12-19, #3072). The ' +
       'same for a write or delete of the realm\'s Security Administrator ' +
-      'group, or a delete of its last person, by any door.',
+      'group, or a delete of its last person, by any door, and for the ' +
+      'last one who can sign in closing their own account (#3345).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
   { code: 'STS-ADMIN-1136',
     summary: 'A revoke of the Security Administrator\'s role was refused: ' +
       'another removal from the same roster held the claim that keeps two ' +
       'removals of the last two apart across nodes, or the claim store ' +
-      'could not be asked. Nothing was changed (#3072).',
+      'could not be asked. Nothing was changed (#3072). The same for a ' +
+      'Security Administrator closing their own account (#3345).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
   { code: 'STS-ADMIN-1137',
