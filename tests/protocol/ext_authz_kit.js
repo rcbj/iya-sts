@@ -34,6 +34,21 @@ const LIST = 'mcp.list';
 const CALL = 'mcp.call';
 const TOOLS = Object.freeze(['look', 'pay']);
 
+// A tool with an operation of its own, which a person approves each time.
+const TRANSFER = 'transfer';
+
+// The policy for that one and the server's others.
+const HOLDS = [
+  'namespace holds {',
+  '    attribute protocol { category = environmentCat',
+  '        id = "urn:sts:xacml:protocol" type = string }',
+  '    policy open {',
+  '        apply firstApplicable',
+  '        target clause protocol == "authzen"',
+  '        rule all { permit }',
+  '    }',
+  '}'].join('\n');
+
 /**
  * Makes the realm.
  *
@@ -114,6 +129,46 @@ async function realm(root, tag, path) {
     return r.json.access_token;
   }
 
+  // The person in their portal: what waits for them, and their answer.
+  async function person() {
+    log.debug('Entering person().');
+    const portal = await portalSignin.signInToThePortal(base, w.username,
+      null, { password: w.password });
+    log.debug('Leaving person().');
+    return { waiting: async function () {
+      const page = await portal.page('/portal/agent-approvals');
+      assert.ok(Array.isArray(page.json.rows), page.text.slice(0, 300));
+      return page.json.rows;
+    }, answer: async function (row, how) {
+      const said = await portal.api('POST', '/account-api/agent-approvals',
+                                    { action: how, id: row.id });
+      assert.strictEqual(said.status, HttpStatus.OK,
+                         said.text.slice(0, 300));
+    } };
+  }
+
+  // From here on calls can wait for a person, and one tool's always do.
+  // Answers that tool and an agent that may call it.
+  async function holding() {
+    log.debug('Entering holding().');
+    await kit.classify(base, [CONNECT, LIST, CALL].map(function (one) {
+      return one + '=read';
+    }).concat(TRANSFER + '=consequential').join(','));
+    await kit.admin(base, '/applications/add', { application: w.tool,
+      attribute: 'appExtAuthzRule', value: JSON.stringify({ path: path,
+        method: 'POST', rpc: 'tools/call', tool: TRANSFER, action: TRANSFER,
+        type: 'tool', id: '{tool}' }) });
+    await kit.admin(base, '/xacml/import-alfa', { name: 'holds-open',
+                                                  alfa: HOLDS });
+    await kit.admin(base, '/xacml/set-root', { name: 'holds-open' });
+    await setting('authzen.extAuthzHoldCalls', true);
+    const one = await agent('holds', {
+      resources: [w.audience, w.tool, TRANSFER].concat(TOOLS),
+      operations: [CONNECT, LIST, CALL, TRANSFER] });
+    log.debug('Leaving holding().');
+    return { tool: TRANSFER, agent: one };
+  }
+
   // The token for one call, once the person has approved it in the portal.
   async function approved(one, name, args) {
     log.debug('Entering approved(). ' + name);
@@ -130,17 +185,12 @@ async function realm(root, tag, path) {
     const asked = await go();
     assert.strictEqual(asked.json.error, 'authorization_pending',
                        asked.text.slice(0, 300));
-    const portal = await portalSignin.signInToThePortal(base, w.username,
-      null, { password: w.password });
-    const page = await portal.page('/portal/agent-approvals');
-    const row = (page.json.rows || []).filter(function (each) {
+    const portal = await person();
+    const row = (await portal.waiting()).filter(function (each) {
       return each.transactionId === details.transaction_id;
     })[0];
-    assert.ok(row, 'nothing waits in the portal: ' +
-      page.text.slice(0, 300));
-    const said = await portal.api('POST', '/account-api/agent-approvals',
-                                  { action: 'approve', id: row.id });
-    assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+    assert.ok(row, 'nothing waits in the portal');
+    await portal.answer(row, 'approve');
     const got = await go();
     assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));
     log.debug('Leaving approved().');
@@ -159,6 +209,7 @@ async function realm(root, tag, path) {
     audience: w.audience, gateway: { name: gateway, cert: certificate,
                                      key: String(key) },
     agent: agent, token: token, free: free, approved: approved,
+    person: person, holding: holding,
     setting: setting, remove: function () {
       return kit.admin(root, '/realms/remove', { id: id });
     } };
