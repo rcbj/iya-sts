@@ -17,6 +17,7 @@
 // A static utility class, on `web_kit.ts`'s terms: no state, no log.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import XacmlFields = require('./web_xacml_fields');
 
 type Json = any;
 
@@ -36,11 +37,18 @@ interface Kind {
 
 // A row of an operation's list. What a field reads of it is checked against
 // the operation's model when this is compiled.
+type In<A, L extends string> =
+  A extends { [K in L]?: (infer R)[] } ? R : never;
+// One that answers one of its rows too has the list in one of its answers.
 type Row<O extends keyof IyaApi.AdminOperations, L extends string> =
-  IyaApi.AdminAnswer<O> extends { [K in L]?: (infer R)[] } ? R : never;
+  Exclude<In<IyaApi.AdminAnswer<O>, L>, string>;
 type Application = Row<'getApplications', 'applications'>;
 type Platform = Row<'getAgentPlatforms', 'platforms'>;
 type Operation = Row<'getAgentOperations', 'operations'>;
+type Group = Row<'getGroups', 'groups'>;
+
+const GROUP = { path: 'groups', list: 'groups', word: 'groups', noun: 'group',
+                label: (row: Group) => row.cn };
 
 const PLATFORM = { path: 'agent-platforms', named: true,
                    list: 'platforms',
@@ -79,6 +87,19 @@ const KINDS: Record<string, Kind> = {
     value: (row: Application) => row.identifier,
     label: (row: Application) => row.name && row.name !== row.identifier
       ? row.name : '' },
+  // A group by its entry, and as a policy compares it.
+  groups: Object.assign({ value: (row: Group) => row.dn }, GROUP),
+  groupkeys: Object.assign({ value: (row: Group) =>
+    XacmlFields.normal(row.dn) }, GROUP),
+  // A person by username.
+  usernames: { path: 'users', list: 'users', word: 'people', noun: 'person',
+    value: (row: Row<'getUsers', 'users'>) => row.key,
+    label: (row: Row<'getUsers', 'users'>) => row.name &&
+      row.name !== row.key ? row.name : '' },
+  devices: { path: 'devices', list: 'devices', word: 'devices',
+             noun: 'device', named: true,
+             value: (row: Row<'getDevices', 'devices'>) => row.id,
+             label: (row: Row<'getDevices', 'devices'>) => row.label },
   roles: { path: 'roles', list: 'shownRoles', page: 'rolesPage',
            word: 'roles', noun: 'role',
            value: (row: Row<'getRoles', 'shownRoles'>) => row.name,

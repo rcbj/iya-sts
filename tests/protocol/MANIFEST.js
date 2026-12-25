@@ -287,6 +287,12 @@ const JOBS = [
   // One realm, which the runner removes when it passed.
   { file: 'sts_agent_holds_console.js',  browser: true, local: true,
     timeoutMs: 600000 },
+  // PROTOCOLS → XACML (#3028), in Chrome: what a field names is searched for,
+  // in a template, a rule, an AuthZEN caller's scope, a decision and a
+  // refused form. `local: true`: the page is ours. One realm, which the
+  // runner removes when it passed.
+  { file: 'sts_xacml_fields_console.js', browser: true, local: true,
+    timeoutMs: 600000 },
   // DIRECTORY → AGENTS → HOSTS (#3271), in Chrome: from an agent whose host
   // nobody registered to the host, its session, a change and its end.
   // `local: true`: the page is ours. One realm, which the runner removes

@@ -2635,14 +2635,19 @@ class WebPages {
         'xacml-tab-metadata': WebPages.withEndpoints('', view, context.t),
         'xacml-tab-settings': XacmlPage.render(view, context),
         'xacml-tab-policies':
-          XacmlPage.policiesBody(context, view.xacmlPolicies),
-        'xacml-tab-editor': XacmlPage.editorBody(context, view.xacmlEditor),
-        'xacml-tab-peps': XacmlPage.pepsBody(context, view.xacmlPeps),
+          XacmlPage.policiesBody(context, view.xacmlPolicies,
+            view.state),
+        'xacml-tab-editor': XacmlPage.editorBody(context, view.xacmlEditor,
+            view.state),
+        'xacml-tab-peps': XacmlPage.pepsBody(context,
+          Object.assign({}, view.xacmlPeps, { state: view.state })),
         'xacml-tab-pep-clusters':
-          XacmlPage.clustersBody(context, view.xacmlPepClusters || {}),
-        'xacml-tab-decide': XacmlPage.decideBody(context, view.xacmlDecide),
+          XacmlPage.clustersBody(context, Object.assign({},
+            view.xacmlPepClusters, { state: view.state })),
+        'xacml-tab-decide': XacmlPage.decideBody(context, view.xacmlDecide,
+            view.state),
         'xacml-tab-authzen':
-          XacmlPage.authzenBody(context, view.xacmlAuthzen)
+          XacmlPage.authzenBody(context, view.xacmlAuthzen, view.state)
       };
       const rendered = XacmlPage.xacmlTabs(context.t).map(function (one) {
         return { id: one.id, label: one.label,

@@ -1,0 +1,420 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: web_xacml_fields.ts
+//
+// ---------------------------------------------------------------------------
+// WHAT THE FIELDS OF PROTOCOLS → XACML NAME (#3028): rows of the one table of
+// searched fields (`web_agent_people.ts`), which draws them. Each says what a
+// field is posted as, what is searched for, and what is put in the box.
+//
+// WHAT IS PUT IN THE BOX IS WHAT THE OPERATION, OR THE POLICY, COMPARES, which
+// is not always a distinguished name: a decision is asked about a username, a
+// client id or an agent's id, and a policy that names a group names its DN
+// without capitals (`DelegationPolicy.normalizeDn()`). A choice that would
+// never match is worse than none, so an attribute whose value no list has (an
+// agent's owner, which is kept by its entryUUID) is not searched for.
+//
+// A policy may name what is not in this realm, so every field here can be
+// typed in.
+//
+// A static utility class, on `web_kit.ts`'s terms: no state, no log.
+// ---------------------------------------------------------------------------
+
+type Json = any;
+
+interface Lookup {
+  path: string;
+  // The name, '' for one that has no other, null where nothing has the value,
+  // undefined where that cannot be told.
+  read(answer: Json): string | null | undefined;
+}
+
+// How many of a list are asked for to find the one with a name.
+const NAMING_PER = 100;
+
+const PARTIES = ['people', 'applications', 'agents'];
+
+// The value of a policy's test, by what the attribute it is tested against
+// holds.
+const VALUES: Record<string, Json> = {
+  subject: { kinds: PARTIES, by: 'handle' },
+  person: { kinds: ['people'] },
+  owner: { kinds: ['people', 'groups'], by: 'normal' },
+  group: { kind: 'groups', named: true },
+  groupkey: { kind: 'groupkeys', named: true },
+  role: { kind: 'roles' },
+  application: { kind: 'applications' },
+  host: { kind: 'hosts' },
+  delegation: { kind: 'delegations' },
+  device: { kind: 'devices' }
+};
+
+const SUBJECT = 'urn:oasis:names:tc:xacml:1.0:subject:';
+const RESOURCE = 'urn:oasis:names:tc:xacml:1.0:resource:';
+const OWN = 'urn:sts:xacml:';
+
+// What each attribute a policy may test holds. The vocabulary is
+// `xacml_templates.ts`'s and `xacml_request.js`'s; the short names are the
+// directory's own.
+const ATTRIBUTES: Record<string, string> = {
+  [SUBJECT + 'subject-id']: 'subject',
+  [RESOURCE + 'resource-id']: 'application',
+  [OWN + 'role']: 'role',
+  [OWN + 'role-from-token']: 'role',
+  [OWN + 'required-role']: 'role',
+  [OWN + 'required-all-role']: 'role',
+  [OWN + 'authorizing-role']: 'role',
+  [OWN + 'owner-required-role']: 'role',
+  [OWN + 'exchange:source-required-role']: 'role',
+  [OWN + 'exchange:target-required-role']: 'role',
+  [OWN + 'exchange:subject-group']: 'groupkey',
+  [OWN + 'exchange:actor-subject-group']: 'groupkey',
+  [OWN + 'exchange:protected-group']: 'groupkey',
+  [OWN + 'uma:requesting-party-group']: 'groupkey',
+  [OWN + 'report-shared-group']: 'groupkey',
+  [OWN + 'object-owner']: 'owner',
+  [OWN + 'owner-identity']: 'owner',
+  [OWN + 'client-id']: 'application',
+  [OWN + 'exchange:source']: 'application',
+  [OWN + 'fga:application']: 'application',
+  [OWN + 'authzen:application']: 'application',
+  [OWN + 'authzen:request-application']: 'application',
+  [OWN + 'role-eligibility:application']: 'application',
+  [OWN + 'role-eligibility:role-application']: 'application',
+  [OWN + 'agent:audience']: 'application',
+  [OWN + 'agent:host']: 'host',
+  [OWN + 'agent:delegation']: 'delegation',
+  [OWN + 'device-id']: 'device',
+  memberof: 'group',
+  manager: 'person',
+  secretary: 'person'
+};
+
+// The parameters of the policy templates, by their names: a list is one box
+// of values with a comma between them.
+const PARAMETERS: Record<string, string> = {
+  adminRoles: 'roles', readerRoles: 'roles',
+  neverLockOut: 'applications', requirePhishingResistant: 'applications',
+  requireHardwareProtected: 'applications', deviceExempt: 'applications',
+  clients: 'applications', application: 'application', resource: 'application',
+  owner: 'application', deniedOperations: 'operations'
+};
+
+const FIELDS: Record<string, Json> = {
+  // Whose AuthZEN scope or callbacks are set: a name or a DN.
+  xCaller: { name: 'caller', kinds: ['people', 'applications'], named: true },
+  xScope: { name: 'applications', kind: 'applications', many: true,
+            max: 256 },
+  // A remote PEP's own entry, and the application it is embedded in.
+  xPepName: { name: 'name', kind: 'usernames', named: true },
+  xMember: { name: 'pep', kind: 'usernames', named: true, max: 128 },
+  xBound: { name: 'application', kind: 'applications' },
+  // The decision tester's.
+  xSubject: { name: 'subject', kinds: PARTIES, by: 'handle', named: true },
+  xResource: { name: 'resource', kind: 'applications' },
+  // A template's parameter, `<field>.<template>.<parameter>`.
+  xOne: { name: '', kind: 'applications' },
+  xRoles: { name: '', kind: 'roles', list: true, max: 8192 },
+  xApplications: { name: '', kind: 'applications', list: true, max: 8192 },
+  xOperations: { name: '', kind: 'operations', list: true, max: 8192 }
+};
+Object.keys(VALUES).forEach(function (what) {
+  const common = Object.assign({}, VALUES[what],
+                               VALUES[what].kinds ? { named: true } : {});
+  // `<field>.<path>`: the literal of a Match, and one in an expression.
+  FIELDS['xMatch-' + what] = Object.assign({ name: 'value' }, common);
+  FIELDS['xValue-' + what] = Object.assign({ name: 'lexical' }, common);
+});
+Object.keys(FIELDS).forEach((token) => {
+  FIELDS[token].typed = true;
+});
+
+// The acts of the forms these fields are in: a refused one is drawn again as
+// it was sent. One of each kind of form is on a page but for a template's and
+// a node's, which the member here tells apart.
+const ACTS: Record<string, string> = { 'set-scope': '', 'set-callbacks': '',
+  'issue-pep-credential': '', 'set-pep-application': '',
+  'add-pep-cluster-member': '', 'create-from-template': 'template',
+  'edit-match': 'path', 'edit-value': 'path' };
+// The member an editing form is told by: another of the same act has not
+// what the draft is of.
+const HAS: Record<string, string> = { 'edit-match': 'value',
+                                      'edit-value': 'lexical' };
+
+// Where a person, a group, an application and an agent are listed.
+const LISTS: Record<string, Json> = {
+  people: { path: 'users', id: 'key',
+            name: (row: Json) => row.name || row.key },
+  groups: { path: 'groups', id: 'cn', name: (row: Json) => row.cn },
+  applications: { path: 'applications', id: 'identifier',
+                  name: (row: Json) => row.name || row.identifier },
+  agents: { path: 'agents', id: 'id', name: (row: Json) => row.displayName }
+};
+
+// What names the kinds of one list, where the kind is not the list's.
+const LISTED: Record<string, string> = { groups: 'groups',
+  groupkeys: 'groups', usernames: 'people' };
+
+/**
+ * The searched fields of Protocols → XACML.
+ */
+class XacmlFields {
+  /** The rows, by the name a search is told apart by. */
+  static readonly FIELDS = FIELDS;
+
+  /**
+   * Whether a page's forms can have one of these fields.
+   *
+   * @param page - the console path a form posts to
+   * @returns true for the XACML pages
+   */
+  static isPage(page: string): boolean {
+    return page === '/admin/xacml' || page.indexOf('/admin/xacml/') === 0;
+  }
+
+  /**
+   * Whether a search is one of these fields'.
+   *
+   * @param token - the search's attribute
+   * @returns true for one of them
+   */
+  static accepts(token: string): boolean {
+    return Object.prototype.hasOwnProperty.call(FIELDS,
+                                                String(token).split('.')[0]);
+  }
+
+  /**
+   * The field of a value in a policy.
+   *
+   * @param place - `xMatch` or `xValue`
+   * @param attributeId - the attribute the value is compared with
+   * @param path - the node's path
+   * @returns the search's attribute, or '' where the attribute does not hold
+   *   something a list has
+   */
+  static ofAttribute(place: string, attributeId: unknown,
+                     path: string): string {
+    const id = String(attributeId || '')
+      .replace(/^urn:sts:xacml:attribute:/, '');
+    const key = id.indexOf(':') < 0 ? id.toLowerCase() : id;
+    return Object.prototype.hasOwnProperty.call(ATTRIBUTES, key)
+      ? place + '-' + ATTRIBUTES[key] + '.' + path : '';
+  }
+
+  /**
+   * The field of a value inside an expression: what it is compared with is
+   * the attribute named nearest to it, among the arguments of the function it
+   * is in or, for a list of values, of the one around that.
+   *
+   * @param tree - the policy's rows (`GET /admin-api/xacml/editor`)
+   * @param path - the value's path
+   * @returns `token`, the search's attribute, and `attributeId`; both '' for
+   *   a value that is compared with no one attribute, or with none of these
+   */
+  static ofExpression(tree: Json[], path: string): Json {
+    const none = { token: '', attributeId: '' };
+    let around = String(path);
+    for (let up = 0; up < 2; up += 1) {
+      const cut = around.lastIndexOf('.args.');
+      if (cut < 0) {
+        return none;
+      }
+      around = around.slice(0, cut);
+      const near = (tree || []).filter((row: Json) =>
+        String(row.path).indexOf(around + '.args.') === 0 && row.edit &&
+        row.edit.node && row.edit.node.kind === 'designator');
+      if (near.length) {
+        const id = near[0].edit.node.attributeId;
+        return near.length === 1 ? { attributeId: id,
+          token: XacmlFields.ofAttribute('xValue', id, path) } : none;
+      }
+    }
+    return none;
+  }
+
+  /**
+   * The field of a template's parameter.
+   *
+   * @param template - the template's id
+   * @param parameter - the parameter's name
+   * @returns the search's attribute, or '' for one that names nothing here
+   */
+  static ofParameter(template: string, parameter: string): string {
+    const what = Object.prototype.hasOwnProperty.call(PARAMETERS, parameter)
+      ? PARAMETERS[parameter] : '';
+    const token = { roles: 'xRoles', applications: 'xApplications',
+                    operations: 'xOperations', application: 'xOne' }[what];
+    return token ? token + '.' + template + '.' + parameter : '';
+  }
+
+  /**
+   * The name a template's parameter is posted under.
+   *
+   * @param token - the search's attribute
+   * @returns the name
+   */
+  static parameterOf(token: string): string {
+    return 'p_' + String(token).split('.').pop();
+  }
+
+  /**
+   * Under what a page keeps the draft of the form a field is in: several
+   * forms post one act, and each is of one template or one node.
+   *
+   * @param action - the form's act, '' for a filter
+   * @param token - the search's attribute
+   * @returns the key in `state.drafts`
+   */
+  static draftKey(action: string, token: string): string {
+    const rest = String(token).split('.').slice(1);
+    // The decision tester's `action` is what is asked about, and no act.
+    if (token === 'xSubject' || token === 'xResource') {
+      return '';
+    }
+    const by = ACTS[action];
+    return !by ? action : action + '.' +
+      (by === 'template' ? rest[0] : rest.join('.'));
+  }
+
+  /**
+   * The key of the draft of a form that was refused.
+   *
+   * @param action - the form's act
+   * @param fields - the form's fields
+   * @returns the key, or '' for a form that has none of these fields
+   */
+  static refusedKey(action: string, fields: Json): string {
+    const own = (of: Json, name: string): boolean =>
+      Object.prototype.hasOwnProperty.call(of || {}, name);
+    if (!own(ACTS, action) || (HAS[action] && !own(fields, HAS[action]))) {
+      return '';
+    }
+    const by = ACTS[action];
+    return !by ? action : action + '.' +
+      String(([] as unknown[]).concat((fields || {})[by])[0] || '');
+  }
+
+  /**
+   * A search's rows for a field that is given something else than the entry's
+   * name: what a decision, or a policy, compares.
+   *
+   * @param token - the search's attribute
+   * @param which - what was searched for, of the field's kinds
+   * @param answer - the list operation's JSON, or null when it failed
+   * @returns the rows, or null for a field that takes them as they are
+   */
+  static rows(token: string, which: string, answer: Json): Json[] | null {
+    const by = XacmlFields.accepts(token)
+      ? FIELDS[String(token).split('.')[0]].by : '';
+    if (!by || !answer) {
+      return null;
+    }
+    const list = LISTS[which];
+    const kind: Record<string, string> = { people: 'person',
+      groups: 'group', applications: 'application', agents: 'agent' };
+    return (answer[list.path] || []).map((row: Json) => ({ kind: kind[which],
+      value: by === 'normal' ? XacmlFields.normal(row.dn)
+        : String(row[list.id] || ''),
+      label: String(list.name(row) || '') }));
+  }
+
+  /**
+   * What is asked for the name beside a field of these.
+   *
+   * @param token - the search's attribute
+   * @param value - what the box holds
+   * @returns the questions, or null for a field that is named by its kind's
+   *   own id, or not here
+   */
+  static namesOf(token: string, value: string): Lookup[] | null {
+    const field = XacmlFields.accepts(token)
+      ? FIELDS[String(token).split('.')[0]] : null;
+    return field && field.named ? XacmlFields.lookups(value,
+      field.kinds || [LISTED[field.kind]]) : null;
+  }
+
+  /**
+   * The first name there is.
+   *
+   * @param lookups - `namesOf()`'s
+   * @param ask - asks one path, and gives its JSON or null when it failed
+   * @returns the name, '' for one that has no other; null where nothing has
+   *   the value; undefined where that cannot be told
+   */
+  static async firstName(lookups: Lookup[],
+                         ask: (path: string) => Promise<Json>):
+    Promise<string | null | undefined> {
+    let told: null | undefined = null;
+    for (const one of lookups) {
+      const name = one.read(await ask(one.path));
+      if (typeof name === 'string') {
+        return name;
+      }
+      told = name === undefined ? undefined : told;
+    }
+    return told;
+  }
+
+  /**
+   * A distinguished name as a policy compares it.
+   *
+   * @param dn - the name
+   * @returns it without capitals and without the space around a comma
+   */
+  static normal(dn: unknown): string {
+    return String(dn || '').trim().split(',')
+      .map((part) => part.trim().toLowerCase()).join(',');
+  }
+
+  /**
+   * What is asked for the name of a person, a group, an application or an
+   * agent that a box names, one after the other until one has it.
+   *
+   * @param value - what the box holds, by its entry or by its own name
+   * @param kinds - what the field takes
+   * @returns the questions
+   */
+  static lookups(value: string, kinds: string[]): Lookup[] {
+    const dn = XacmlFields.normal(value);
+    const byEntry = /^[a-z][a-z0-9-]*=[^,]*,/.test(dn);
+    const place = !byEntry ? '' : /,ou=groups,/.test(dn) ? 'groups'
+      : /,ou=applications,/.test(dn) ? 'applications' : 'people';
+    // An entry is asked for by the value its name begins with.
+    const asked = byEntry ? value.slice(value.indexOf('=') + 1)
+      .split(/(?<!\\),/)[0].replace(/\\(.)/g, '$1').trim() : value;
+    return kinds.filter((kind) => byEntry ? kind === place
+      : kind === 'agents' ? /^urn:uuid:/i.test(value)
+        : !/^urn:uuid:/i.test(value)).map((kind) => {
+      const list = LISTS[kind];
+      return { path: '/admin-api/' + list.path + '?' + new URLSearchParams({
+        q: asked, per: String(NAMING_PER) }).toString(),
+      read: (answer: Json): string | null | undefined => {
+        if (!answer || !Array.isArray(answer[list.path])) {
+          return undefined;
+        }
+        const row = answer[list.path].find((one: Json) => byEntry
+          ? XacmlFields.normal(one.dn) === dn
+          : String(one[list.id]).toLowerCase() === value.toLowerCase());
+        const name = row ? String(list.name(row) || '') : '';
+        return row ? (name === value ? '' : name)
+          : Number(answer.pages) > 1 ? undefined : null;
+      } };
+    });
+  }
+
+  /**
+   * A list of values in one box, as its parts.
+   *
+   * @param text - what the box holds
+   * @returns the values
+   */
+  static listed(text: unknown): string[] {
+    return String(text || '').split(/[,\n]/).map((one) => one.trim())
+      .filter(Boolean);
+  }
+}
+
+export = XacmlFields;

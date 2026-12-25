@@ -2285,8 +2285,10 @@ class WebKit {
    * @param redraw - the route the grid's round trips post to
    * @param t - optional; the translator (#539), the default when left out
    * @param opts - optional, for `principals`: `kinds`, what may be chosen
-   *   (`people`, `groups`, `applications`), and `many` for a list; and for a
-   *   kind of `web_agent_finds.ts`: `word` and `noun`, its messages' cases
+   *   (`people`, `groups`, `applications`, `agents`), and `many` for a list;
+   *   for a kind of `web_agent_finds.ts`: `word` and `noun`, its messages'
+   *   cases; `called`, the field's name in the messages where the attribute
+   *   is not one; and `handles`, where a DN is not what is chosen
    * @returns the search as HTML
    */
   static fieldSearchOf(attribute, kind, found, redraw,
@@ -2303,13 +2305,15 @@ class WebKit {
     const which = found && accepted.indexOf(found.which) >= 0
       ? found.which : 'people';
     const noun = own ? own.noun : kind === 'groups' || (parties && which === 'groups')
-      ? 'group' : parties && which === 'people' ? 'person' : 'application';
+      ? 'group' : parties && which === 'people' ? 'person'
+        : parties && which === 'agents' ? 'agent' : 'application';
     // THE WORDS ARE MESSAGES (#539): the noun and the kind are `select`
     // parameters, so a translation says each case whole.
     const searched = own ? own.word : kind === 'principals'
       ? (accepted.length > 1 ? 'principals' : 'people')
       : kind === 'groups' ? 'groups' : parties ? 'parties' : 'applications';
     const action = WebKit.esc(redraw + '#fgc-' + attribute);
+    const called = (opts && opts.called) || attribute;
     const button = function (name, value, label, tipText, cls?, off?) {
       return '<button type="submit" class="secondary ' + (cls || '') +
         '" name="' + name + '" value="' + WebKit.esc(value) +
@@ -2321,7 +2325,11 @@ class WebKit {
                           { kind: own ? 'people' : searched,
                             n: WebKit.FIND_PER_PAGE });
     const placeholder = t.text('consoleKit.find.placeholder',
-                               { kind: searched });
+      { kind: accepted.indexOf('agents') >= 0 ? 'handles'
+        : accepted.join(' ') === 'people applications' ? 'parties'
+          : searched });
+    const handles = opts && opts.handles
+      ? t.text('consoleKit.find.find.tip', { kind: 'people' }) : '';
     const kindRadio = function (value, label, tipText) {
       return '<label class="fg-radio"' + WebKit.tip(tipText) + '>' +
         '<input type="radio" name="fgkind.' + WebKit.esc(attribute) +
@@ -2330,17 +2338,19 @@ class WebKit {
     };
     const kinds = accepted.length > 1
       ? '<div class="fg-bool fg-kinds" role="radiogroup" aria-label="' +
-        WebKit.esc(t.text('consoleKit.find.what', { attribute: attribute })) +
+        WebKit.esc(t.text('consoleKit.find.what', { attribute: called })) +
         '">' +
         accepted.map(function (one) {
           return one === 'groups'
             ? kindRadio(one, t.text('consoleKit.find.groups'),
-                        t.text('consoleKit.find.groups.tip'))
-            : one === 'applications'
-              ? kindRadio(one, t.text('consoleKit.find.applications'),
-                          t.text('consoleKit.find.applications.tip'))
-              : kindRadio('people', t.text('consoleKit.find.people'),
-                          t.text('consoleKit.find.people.tip'));
+                        handles || t.text('consoleKit.find.groups.tip'))
+            : one === 'agents'
+              ? kindRadio(one, t.text('consoleKit.find.agents'), handles)
+              : one === 'applications'
+                ? kindRadio(one, t.text('consoleKit.find.applications'),
+                  handles || t.text('consoleKit.find.applications.tip'))
+                : kindRadio('people', t.text('consoleKit.find.people'),
+                  handles || t.text('consoleKit.find.people.tip'));
         }).join('') + '</div>'
       : '';
     // The placeholder was drawn unescaped and still is, through esc(): it
@@ -2351,7 +2361,7 @@ class WebKit {
       '" value="' + WebKit.esc(found ? found.query : '') + '" ' +
       'placeholder="' + WebKit.esc(placeholder) + '" aria-label="' +
       WebKit.esc(t.text('consoleKit.find.for', { placeholder: placeholder,
-                                                attribute: attribute })) +
+                                                attribute: called })) +
       '"' + WebKit.tip(boxTip) + '>' +
       button('fgsearch', attribute, t.text('consoleKit.find.find'),
              t.text('consoleKit.find.find.tip',
@@ -2372,7 +2382,7 @@ class WebKit {
         ? button('fgadd', attribute + '|' + one.value,
                  t.text('consoleKit.find.use'),
                  t.text('consoleKit.find.use.tip',
-                        { value: one.value, attribute: attribute }), 'fg-add')
+                        { value: one.value, attribute: called }), 'fg-add')
         : button('fgadd', attribute + '|' + one.value,
                  t.text('consoleKit.find.add'),
                  t.text('consoleKit.find.add.tip', { value: one.value }),

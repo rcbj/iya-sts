@@ -34,6 +34,7 @@
 // ---------------------------------------------------------------------------
 import AgentFinds = require('./web_agent_finds');
 import WebKit = require('./web_kit');
+import XacmlFields = require('./web_xacml_fields');
 
 type Json = any;
 
@@ -49,6 +50,12 @@ interface Field {
   // Which of a page's forms it is in, where two post the same action.
   form?: string;
   max?: number;
+  // One box of values with a comma between them.
+  list?: boolean;
+  // Whether the name of what it holds is shown beside it, and what is chosen
+  // where that is not the entry's name (`web_xacml_fields.ts`).
+  named?: boolean;
+  by?: string;
 }
 
 // By the name its search is told apart by. `offer` is the person asked to
@@ -98,6 +105,8 @@ const FIELDS: Record<string, Field> = {
   spiffe: { name: 'ref', kind: 'spiffe', typed: true },
   issuer: { name: 'issuer', kind: 'issuers', typed: true }
 };
+// And those of Protocols → XACML, each by a name no field here has.
+Object.assign(FIELDS, XacmlFields.FIELDS);
 
 // What the reference of a credential being issued is, by its kind. The other
 // kinds have no list: a certificate's is its thumbprint.
@@ -133,7 +142,8 @@ class AgentPeople {
    * @returns true for the operators
    */
   static many(token: string): boolean {
-    return AgentPeople.accepts(token) && !!FIELDS[base(token)].many;
+    return AgentPeople.accepts(token) && !!(FIELDS[base(token)].many ||
+                                            FIELDS[base(token)].list);
   }
 
   /**
@@ -158,6 +168,9 @@ class AgentPeople {
    * @returns the key in `state.drafts`
    */
   static draftKey(action: string, token: string): string {
+    if (XacmlFields.accepts(token)) {
+      return XacmlFields.draftKey(action, token);
+    }
     const form = FIELDS[base(token)].form;
     const own = String(token).slice(base(token).length);
     return action + (action && form ? ':' + form : '') + own;
@@ -183,7 +196,7 @@ class AgentPeople {
    * @returns the name
    */
   static nameOf(token: string): string {
-    return FIELDS[base(token)].name;
+    return FIELDS[base(token)].name || XacmlFields.parameterOf(token);
   }
 
   /**
@@ -194,7 +207,10 @@ class AgentPeople {
    * @returns the values, without the empty ones
    */
   static held(fields: Json, token: string): string[] {
-    const raw = (fields || {})[FIELDS[base(token)].name];
+    const raw = (fields || {})[AgentPeople.nameOf(token)];
+    if (FIELDS[base(token)].list) {
+      return XacmlFields.listed(raw);
+    }
     return ([] as unknown[]).concat(raw === undefined || raw === null ? []
       : raw).map((one) => String(one).trim()).filter(Boolean);
   }
@@ -215,9 +231,12 @@ class AgentPeople {
     const draft = Object.assign({}, fields);
     if (asked.add) {
       const held = AgentPeople.held(fields, token);
-      draft[FIELDS[base(token)].name] = !AgentPeople.many(token) ? asked.add
-        : held.some((one) => one.toLowerCase() === asked.add.toLowerCase())
-          ? held : held.concat([asked.add]);
+      const list = !!FIELDS[base(token)].list;
+      const all = held.some((one) =>
+        one.toLowerCase() === asked.add.toLowerCase())
+        ? held : held.concat([asked.add]);
+      draft[AgentPeople.nameOf(token)] = list ? all.join(', ')
+        : AgentPeople.many(token) ? all : asked.add;
     }
     const was = before || {};
     return Object.assign({}, was, {
@@ -257,10 +276,12 @@ class AgentPeople {
       ? t.html('consoleAgents.people.gone') : o.gone;
     // AN ID IS SHOWN WITH ITS NAME, which the runtime puts in the line after
     // the box (`nameField()`), whichever way the value got there.
-    const named = kind === 'references' || AgentFinds.named(kind);
+    const named = !field.list && (kind === 'references' || !!field.named ||
+                                  AgentFinds.named(kind));
     // Of several boxes the first is the one a required field needs.
     const box = (one: string, id: string, first: boolean): string =>
-      '<input type="text" name="' + field.name + '" size="32" ' +
+      '<input type="text" name="' + WebKit.esc(AgentPeople.nameOf(token)) +
+      '" size="32" ' +
       'maxlength="' + String(field.max || 1024) + '" value="' + esc(one) +
       '"' +
       (id ? ' id="' + esc(id) + '"' : '') +
@@ -277,7 +298,9 @@ class AgentPeople {
         box(one, i === values.length ? 'fgv-' + token : '', !i)).join(' ')
       : box(values[0] || '', o.id || 'fgv-' + token, true)) +
       WebKit.fieldSearchOf(token, kind, found, o.post, t,
-        { kinds: field.kinds, many: !!field.many,
+        { kinds: field.kinds, many: AgentPeople.many(token),
+          called: XacmlFields.accepts(token)
+            ? WebKit.plainTextOf(o.label) : '', handles: !!field.by,
           word: field.kind ? (kind === 'references' ? kind
             : (of as Json).word) : '',
           noun: of ? of.noun : 'application' }) +
@@ -303,8 +326,9 @@ class AgentPeople {
               attrs?: string): string {
     const open = !!(finds || {})[token];
     return '<div id="fgc-' + WebKit.esc(token) + '" class="fg-cell fg-search' +
+      (XacmlFields.accepts(token) ? ' fg-solo' : '') +
       (open ? ' fg-search-open' : '') + '" tabindex="-1">' +
-      (AgentPeople.many(token) ? '<span class="fg-name">' + label + '</span>'
+      (FIELDS[base(token)].many ? '<span class="fg-name">' + label + '</span>'
         : '<label class="fg-name" for="fgv-' + WebKit.esc(token) + '">' +
           label +
           '</label>') +
