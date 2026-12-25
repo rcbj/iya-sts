@@ -47,8 +47,10 @@ device. Type a part of the name under the field and choose from the results;
 the field gets the value a policy or a decision compares, which is a username,
 an identifier or a distinguished name, and what it is called stands beside it.
 In the policy editor the search follows the attribute a value is compared
-with: a role for `urn:sts:xacml:role`, a group for `memberOf`. What the realm
-does not have can be typed.
+with: a role for `urn:sts:xacml:role`, a group for `memberOf`, a person or an
+application for the owner of an agent or of a resource. What the realm does
+not have can be typed. The settings that name a policy, a group or a role have
+the same search.
 
 The API equivalents are `GET /admin-api/xacml`, `/xacml/policies`,
 `/xacml/editor?policy=<name>`, `/xacml/peps`, `/xacml/decide` and
