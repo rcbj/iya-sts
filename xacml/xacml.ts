@@ -156,6 +156,8 @@ import model = require('./xacml_model');
 import json = require('./xacml_json');
 import pdp = require('./xacml_pdp');
 import store = require('./xacml_store');
+import agentToolPolicy = require('./agent_tool_policy');
+import transactionTokenPolicy = require('./transaction_token_policy');
 import pip = require('./xacml_pip');
 // The datatype table, for `POST /xacml/pip` alone: a resolver answers with
 // PARSED values and a caller's engine wants the LEXICAL form its own parser
@@ -415,6 +417,8 @@ interface XacmlSurfaceDeps {
   // `authzen.tokenExchange` decide which tuples the service answers by the
   // binding's fixed rules.
   loadAuthzenExchange(): { TOKEN_TYPES: Record<string, string> };
+  loadAgentDecision(): { forEdge(): { held: boolean,
+                                      personTypes: string[] } };
   loadAuthorizationDetails(): { declaredTypes(): Record<string, unknown> |
                                                  null };
   sha256Base64(text: string): string;
@@ -619,6 +623,11 @@ class XacmlSurface {
         helpers.log.debug("Entering loadAuthzenCatalogue().");
         helpers.log.debug("Leaving loadAuthzenCatalogue().");
         return require('../authzen/authzen_catalogue');
+      },
+      loadAgentDecision: function (): any {
+        helpers.log.debug("Entering loadAgentDecision().");
+        helpers.log.debug("Leaving loadAgentDecision().");
+        return require('../authzen/agent_decision');
       },
       loadAuthzenExchange: function (): any {
         helpers.log.debug("Entering loadAuthzenExchange().");
@@ -1113,6 +1122,12 @@ class XacmlSurface {
   // registry that cannot be read is NOT an empty list (that would send every
   // enforcing application to the root): the whole catalogue is refused with
   // a 500 (`STS-FGA-0108`), and the edge keeps the one it holds.
+  //
+  // **AND WHETHER THE REALM HAS AN AI AGENT (#3028).** What an agent may do is
+  // decided from registers an edge does not hold, so `agentSubjects` tells it
+  // which subjects to forward: while `held`, all but a plain id of one of
+  // `personTypes`. Never a list of agents, which could be long, and which
+  // would be stale for the agent registered since. It is in the digest too.
   // ===========================================================================
   /**
    * The `authorization_details` types this realm's applications declare,
@@ -1217,10 +1232,11 @@ class XacmlSurface {
       return { token: '', body: null,
                unreadable: String((e && e.message) || e) };
     }
+    const agentSubjects = this.deps.loadAgentDecision().forEdge();
     const realm = String(realms.currentId() || '');
     const token = this.deps.sha256Base64(JSON.stringify({
       realm: realm, apiObject: !!object, rows: rows, settings: settings,
-      fgaApplications: fgaApplications }))
+      fgaApplications: fgaApplications, agentSubjects: agentSubjects }))
       .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const body = {
       syncToken: token,
@@ -1230,6 +1246,7 @@ class XacmlSurface {
       leftOut: read.problems.length,
       settings: settings,
       fgaApplications: fgaApplications,
+      agentSubjects: agentSubjects,
       note: 'The AuthZEN attribute catalogue of this realm: the rows of ' +
             'authzenAttribute on sts-authzen-api, read as this service ' +
             'reads them for POST /access/v1/evaluation, and the settings ' +
@@ -1238,7 +1255,10 @@ class XacmlSurface {
             'request with exactly these, or not at all. fgaApplications ' +
             'names the applications that enforce fine-grained ' +
             'authorization: an evaluation about one of them is decided by ' +
-            'this service alone, so an edge PDP forwards it here.'
+            'this service alone, so an edge PDP forwards it here. So is ' +
+            'an evaluation about an AI agent: while agentSubjects.held, an ' +
+            'edge PDP forwards every subject but a plain id of one of ' +
+            'agentSubjects.personTypes.'
     };
     log.debug('Leaving XacmlSurface.authzenCatalogue(). ' + rows.length +
               ' row(s).');
@@ -3105,9 +3125,9 @@ class XacmlSurface {
   // ---------------------------------------------------------------------------
   /**
    * Returns what `GET /xacml/pep/policies` sends: every enabled policy
-   * except this service's own four (by setting: access, issuance, risk
-   * response and signal response) and every policy an application owns
-   * (`xacmlApplication`), and the names of those withheld.
+   * except this service's own five (by setting: access, issuance, risk
+   * response and signal response; by name: agent authorization) and every
+   * policy an application owns (`xacmlApplication`), and the names of those withheld.
    *
    * @returns `{ root, policies, withheld }`
    */
@@ -3118,13 +3138,16 @@ class XacmlSurface {
     // The four lists of this service's own policies — here, the bound pull
     // (`xacml_pep_registry.ts`), a route's choice
     // (`xacml_pep_route_policies.ts`) and AuthZEN's repository
-    // (`fga_pep.ts`) — name the same four settings (#2662).
+    // (`fga_pep.ts`) — name the same four settings (#2662)
+    // and the agent authorization policy (#3028).
     const internal = [config.value('xacml.accessPolicy') || 'access-control',
                       config.value('xacml.issuancePolicy') || 'role-issuance',
                       config.value('xacml.riskResponsePolicy') ||
                         'risk-response',
                       config.value('xacml.signalResponsePolicy') ||
-                        'signal-response']
+                        'signal-response',
+                      agentToolPolicy.POLICY_NAME,
+                      transactionTokenPolicy.POLICY_NAME]
       .map(function (one) { return String(one).toLowerCase(); });
     const withheld = [];
     const policies = store.all().filter(function (row) {
@@ -3707,7 +3730,7 @@ class XacmlSurface {
       // THIS SERVICE'S OWN POLICIES ARE NOT PUSHED (2026-09-06), AND THEY ARE
       // THE ONLY THINGS EVER WITHHELD FROM A PEP.
       //
-      // Four documents in this repository are not about somebody else's
+      // Five documents in this repository are not about somebody else's
       // boundary at all — they are how THIS SERVICE decides its own questions:
       //
       //   * `xacml.accessPolicy` (`access-control`) decides who reaches the
@@ -3722,9 +3745,14 @@ class XacmlSurface {
       //     (`xacml_risk_pep.ts`);
       //   * `xacml.signalResponsePolicy` (`signal-response`, #62) decides
       //     whether this service's own console or portal ends its sessions on
-      //     a received CAEP or RISC event (`xacml_signal_pep.ts`).
+      //     a received CAEP or RISC event (`xacml_signal_pep.ts`);
+      //   * `agent-authorization` (#3028) decides what an AI agent may do
+      //     with a delegation, from registers only this service holds
+      //     (`agent_tool_policy.ts`);
+      //   * `transaction-token-issuance` (#3028) decides who is issued a
+      //     Transaction Token (`transaction_token_policy.ts`).
       //
-      // The last two are built in and never seeded, so only a realm's
+      // The two before it are built in and never seeded, so only a realm's
       // OVERRIDE is a repository entry — and until #2662 an override was
       // sent to every remote PEP, because this filter named only the first
       // two.

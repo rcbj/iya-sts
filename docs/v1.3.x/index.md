@@ -214,6 +214,7 @@ then the policy they are held to, then how each is configured.
 spoke ·
 [Policies](policies.md): the seven kinds, and how a named policy is chosen ·
 [Service accounts](service-accounts.md) ·
+[Agents](agents.md) ·
 [LDAP](ldap.md) ·
 [LDAP schema](ldap-schema.md) ·
 [Abstract data model](data-model.md) ·
@@ -222,6 +223,16 @@ spoke ·
 [Configuring LDAP](configure-ldap.md) ·
 [SCIM 2.0](scim.md) ·
 [Bulk directory import](bulk-import.md).
+
+**Agent identity** (draft for 1.3.0): an identity of its own for an AI
+agent, and how a person passes it a limited authority.
+[Agent identity](agent-identity.md) ·
+[Agent delegation](agent-delegation.md) ·
+[Agent sessions and tokens](agent-tokens.md) ·
+[Agent approvals](agent-approvals.md) ·
+[Agent authorization, risk and signals](agent-authorization.md) ·
+[Agent gateways](agent-gateways.md) ·
+[Governance of agents](agent-governance.md).
 
 **Configuration recipes** — what to register, which settings to change and
 what the client sends, each given as admin console steps and as Management

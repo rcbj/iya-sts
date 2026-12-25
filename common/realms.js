@@ -1487,6 +1487,14 @@ function restorePersistedField(realmId, field, image) {
 
 function create(given) {
   log.debug("Entering create(). id=" + (given || {}).id);
+  const limited = !(given && (given.restored || given.replicated)) &&
+    require('./protected_fields').limitRefusal({
+      write: 'setting',
+      settings: Object.keys((given || {}).overrides || {}) });
+  if (limited) {
+    log.debug("Leaving create(). It limits agents.");
+    return limited;
+  }
   // Read back or replicated: a stored value no longer valid is skipped,
   // not the realm (restorableOverrides()).
   const spec = given && (given.restored || given.replicated) &&
@@ -1674,6 +1682,19 @@ function update(id, changes) {
                            errorCodes.codeOf(textErrors));
   }
   if (spec.overrides !== undefined) {
+    // The object replaces the realm's, so what it leaves out is changed too.
+    const now = spec.overrides || {};
+    const limited = !spec.replicated &&
+      require('./protected_fields').limitRefusal({ write: 'setting',
+        settings: Object.keys(Object.assign({}, realm.overrides, now))
+          .filter(function (key) {
+            return JSON.stringify(now[key]) !==
+              JSON.stringify(realm.overrides[key]);
+          }) });
+    if (limited) {
+      log.debug("Leaving update(). It limits agents.");
+      return limited;
+    }
     // A REPLICATED UPDATE IS NOT RE-JUDGED AS A WHOLE (2026-11-15, GitHub
     // Actions run #300), for the reason the mode and Kerberos rules below
     // are not asked of it: the process that took the write judged it.
@@ -1864,6 +1885,12 @@ function checkRealmOverrideCode(key, raw) {
  */
 function setOverride(id, key, raw) {
   log.debug("Entering setOverride(). id=" + id + ", key=" + key);
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'setting', settings: [key] });
+  if (limited) {
+    log.debug("Leaving setOverride(). It limits agents.");
+    return limited;
+  }
   const realm = realms.get(String(id || ''));
   if (!realm) {
     log.debug("Leaving setOverride(). No such realm.");
@@ -1945,6 +1972,12 @@ function setOverride(id, key, raw) {
  */
 function clearOverride(id, key) {
   log.debug("Entering clearOverride(). id=" + id + ", key=" + key);
+  const limited = require('./protected_fields').limitRefusal(
+    { write: 'setting', settings: [key] });
+  if (limited) {
+    log.debug("Leaving clearOverride(). It limits agents.");
+    return limited;
+  }
   const realm = realms.get(String(id || ''));
   if (!realm) {
     log.debug("Leaving clearOverride(). No such realm.");
@@ -3004,6 +3037,12 @@ async function retireMarked(realm, o) {
  */
 function remove(id, options) {
   log.debug("Entering remove(). id=" + id);
+  const limited = !(options && options.replicated) &&
+    require('./protected_fields').limitRefusal({ write: 'realm' });
+  if (limited) {
+    log.debug("Leaving remove(). It limits agents.");
+    return limited;
+  }
   // A REMOVAL ANOTHER PROCESS MADE IS ITS TO WRITE DOWN (#2403's follow-up).
   // Every purge is handed `{ replicated }`, and the two that delete rows
   // from the store (the keystore's and the used-assertion history's) leave
@@ -3853,6 +3892,26 @@ class IndexedMap extends Map {
     const held = this.byIndex.get(String(indexKey));
     return held ? Array.from(held) : [];
   }
+
+  // How many are filed there, and the first few, without copying the rest.
+  lookupCount(indexKey) {
+    const held = this.byIndex.get(String(indexKey));
+    return held ? held.size : 0;
+  }
+
+  lookupFirst(indexKey, limit) {
+    const out = [];
+    const held = this.byIndex.get(String(indexKey));
+    if (held && limit > 0) {
+      for (const key of held) {
+        out.push(key);
+        if (out.length >= limit) {
+          break;
+        }
+      }
+    }
+    return out;
+  }
 }
 
 // The JSDoc (#50) says what a caller holds: a Map, plus `realmMap()`. The
@@ -3864,7 +3923,10 @@ class IndexedMap extends Map {
  * @param {any} [options]
  * @returns {Map<any, any> & { realmMap: (id?: any) => Map<any, any>,
  *   dropHeld: (realmId: string, key: string) => boolean,
- *   lookup: (indexKey: string) => any[], onDemandLive: () => boolean,
+ *   lookup: (indexKey: string) => any[],
+ *   lookupOrThrow: (indexKey: string) => any[], onDemandLive: () => boolean,
+ *   lookupCount: (indexKey: string) => number,
+ *   lookupFirst: (indexKey: string, limit: number) => any[],
  *   lookupEntries: (indexKey: string) =>
  *     { key: any, origin: string, own: boolean, value: any }[],
  *   scan: (fn: (value: any, key: any) => void) => void,
@@ -4145,10 +4207,11 @@ function map(options) {
   // store refuses what it does not find, so a read that fails answers
   // absent; here it THROWS out of `get()`, and the caller says what not
   // knowing means. An index question (`lookup()`) is not strict: such a
-  // store is asked by key. NOT ASKED BEFORE THE RESTORE where it is also
-  // key-resident: until `loadResidentKeys()` has run, every key is absent.
-  // `server.js` restores before it binds a listener, and a request worker
-  // before it takes a request.
+  // store is asked by key, and `lookupOrThrow()` is the one that is. NOT
+  // ASKED BEFORE THE RESTORE where it is also key-resident: until
+  // `loadResidentKeys()` has run, every key is absent. `server.js` restores
+  // before it binds a listener, and a request worker before it takes a
+  // request.
   // -------------------------------------------------------------------------
   const strict = onDemand && options.onDemand.strict === true;
   const demandBound = onDemand && Number(options.onDemand.maxEntries) > 0
@@ -4372,7 +4435,7 @@ function map(options) {
     // (`options.indexBy`, #766); empty for a store that has no index. On
     // demand, the index's rows as well (#820): each kept as it is read, a
     // key held here as it is, and a delete not yet written left out.
-    lookup: function (indexKey) {
+    lookup: function (indexKey, must) {
       log.debug("Entering lookup().");
       const target = per();
       const held = heldUnder(target, indexKey);
@@ -4382,7 +4445,21 @@ function map(options) {
       }
       const realmId = partitionId(currentId());
       const out = new Set(held);
-      (onDemandReader.byIndex(handleName, realmId, indexKey) || [])
+      let rows = [];
+      let unread = null;
+      try {
+        rows = onDemandReader.byIndex(handleName, realmId, indexKey,
+                                      must === true) || [];
+      } catch (e) {
+        log.debug("Caught in lookup(): " + ((e && e.message) || e));
+        if (must !== true) {
+          throw e;
+        }
+        // What could be read is still answered for, on the error below.
+        unread = e;
+        rows = (e && e.rows) || [];
+      }
+      rows
         .forEach(function (row) {
           // ANOTHER PROCESS'S ROW of a `merge: 'own'` store (#1001) is not
           // a key of this Map: it cannot be `get()`, and cached under the
@@ -4403,8 +4480,41 @@ function map(options) {
           out.add(row.key);
         });
       demandTrim(realmId, target);
+      if (unread) {
+        unread.keys = Array.from(out);
+        log.debug("Leaving lookup(). Unread; thrown.");
+        throw unread;
+      }
       log.debug("Leaving lookup(). " + out.size + " key(s).");
       return Array.from(out);
+    },
+    // `lookup()` for a caller that acts on "there are none": an index that
+    // could not be read, or a row under it that will not open, throws. The
+    // error's `keys` are the ones that were read.
+    lookupOrThrow: function (indexKey) {
+      log.debug("Entering lookupOrThrow().");
+      log.debug("Leaving lookupOrThrow().");
+      return facade.lookup(indexKey, true);
+    },
+    // How many keys `lookup()` would answer, and the first few of them
+    // (#3028). A store held whole copies no more than it answers; one on
+    // demand asks as `lookup()` does.
+    lookupCount: function (indexKey) {
+      log.debug("Entering lookupCount().");
+      const target = /** @type {any} */ (per());
+      const count = target instanceof IndexedMap && !demandOn()
+        ? target.lookupCount(indexKey) : facade.lookup(indexKey).length;
+      log.debug("Leaving lookupCount(). " + count);
+      return count;
+    },
+    lookupFirst: function (indexKey, limit) {
+      log.debug("Entering lookupFirst().");
+      const target = /** @type {any} */ (per());
+      const out = target instanceof IndexedMap && !demandOn()
+        ? target.lookupFirst(indexKey, limit)
+        : facade.lookup(indexKey).slice(0, limit);
+      log.debug("Leaving lookupFirst(). " + out.length);
+      return out;
     },
     // EVERY ROW FILED UNDER AN INDEX VALUE, WITH WHOSE IT IS (#1001,
     // 2026-10-27). `lookup()` answers KEYS, which is the whole answer for a

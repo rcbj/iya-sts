@@ -371,7 +371,7 @@ home copies the session to the visiting cell:
                         ┌────────────────────────────────┴──────────┐
                         ▼                                           ▼
                fail-closed  (default)                    fail-open
-               refresh:   invalid_grant                  refresh: allowed for
+               refresh:   503 (STS-CELL-0056)            refresh: allowed for
                sign-in:   503 (STS-CELL-0030)            cells.failOpenGraceS
                LDAP bind: unavailable (52)               sign-in: still 503
                                                          (a new sign-in

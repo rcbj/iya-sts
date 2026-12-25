@@ -685,14 +685,14 @@ class ScimClients {
       const ch = channel();
       ch.registerOp(OP_GROUP_SHARE, function (body: Json): Promise<Json> {
         return self.answerGroupShare(body);
-      });
+      }, { reads: true });
       ch.registerOp(OP_SUMMARY, function (body: Json,
                                           ctx: Json): Promise<Json> {
         return self.answerSummary(body, ctx);
-      });
+      }, { reads: true });
       ch.registerOp(OP_ACT, function (body: Json, ctx: Json): Promise<Json> {
         return self.answerAct(body, ctx);
-      });
+      }, { reads: true });
     } catch (e) {
       log.debug("Caught in ScimClients.registerCellOps(): " +
                 ((e && e.message) || e));
@@ -6125,9 +6125,14 @@ class ScimClients {
       }
       if (given.name !== undefined && String(given.name).trim() &&
           String(given.name).trim() !== before.name) {
-        applications().updateApplication(before.identifier, {
+        const named = applications().updateApplication(before.identifier, {
           attribute: 'appName', mode: 'set', value: String(given.name).trim(),
           actor: actor });
+        if (!named.ok) {
+          log.debug("Leaving ScimClients.actHere(). The name was refused.");
+          return this.refusal(errorCodes.codeOf(named) || 'STS-SCIMC-0017',
+                              named.errors || []);
+        }
       }
       this.forget(before);
       this.changed(before.identifier, 'was changed', actor);

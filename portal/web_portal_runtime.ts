@@ -124,7 +124,7 @@ const ABORTED = { aborted: true };
 const ACCOUNT_KEY = 'sts-portal-account';
 // What a sign-in's extra parameters carry that is this runtime's and not
 // the authorization request's.
-const OWN_EXTRAS = ['expect', 'another', 'login_hint'];
+const OWN_EXTRAS = ['expect', 'another', 'login_hint', 'kept'];
 
 /**
  * The user portal's runtime: sign-in, routing and forms.
@@ -164,6 +164,11 @@ class PortalRuntime extends SpaClient {
   private announcements: WebAnnouncements | null = null;
   // What an act left to say on the next page drawn: `{ message, error }`.
   private flash: Json;
+  // The words on the button of the act under way ('' where they are not
+  // known), or null with none.
+  private pressedAct: string | null = null;
+  // The form it is of.
+  private pressedForm: Json = null;
   // The path and query of the page last drawn: a `popstate` that changes
   // neither is a fragment's, which the browser has already answered.
   private drawnAt: string;
@@ -318,13 +323,20 @@ class PortalRuntime extends SpaClient {
    * @param returnTo - the path and query to land on after
    * @param extra - `prompt` and `acr_values` for a step-up; for a switch
    *   (#561) `login_hint` ('' for none), `expect` (the subject the answer
-   *   must be for) and `another`; or nothing
+   *   must be for) and `another`; `kept` where the page has just kept what
+   *   it held for this sign-in; or nothing
    * @returns nothing
    */
   async beginSignIn(returnTo: string, extra?: Json): Promise<void> {
     const verifier = this.random(32);
     const state = this.random(16);
     const asked = extra || {};
+    // WHAT A PAGE KEPT IS FOR THE SIGN-IN IT LEFT FOR (#3028). One that was
+    // given up leaves its record behind, and the next sign-in, made for
+    // another reason, must not say that something was not sent.
+    if (!asked.kept) {
+      this.env.sessionStorage.removeItem(RESTORE_KEY);
+    }
     // `expect` and `another` are written only where a switch set them, so
     // the record of an ordinary sign-in is the one it always was.
     const record: Json = { verifier: verifier, state: state,
@@ -521,7 +533,8 @@ class PortalRuntime extends SpaClient {
       }
       if (!access.token) {
         if (access.signIn) {
-          await this.beginSignIn(this.here());
+          await (method === 'GET' ? this.beginSignIn(this.here())
+                                  : this.leaveInAct(this.here()));
           return null;
         }
         return { status: HttpStatus.FORBIDDEN, json: { ok: false, errors: [
@@ -625,7 +638,7 @@ class PortalRuntime extends SpaClient {
    * @param opts - `protect: false` sends the call as it is. The default
    *   asks for an identifier when the index says this operation redeems
    *   one (#2447). Until that index is loaded, and for every operation it
-   *   does not mark, the call is unchanged.
+   *   does not mark, the call is unchanged. `headers` go with the call.
    * @returns the response, or NEEDS_SIGN_IN
    */
   async sendOnce(method: string, target: string, body?: Json,
@@ -634,7 +647,8 @@ class PortalRuntime extends SpaClient {
     if (protect && this.transactionSpec(method, target)) {
       return this.sendProtected(method, target, body);
     }
-    return this.dispatch(method, target, body);
+    return this.dispatch(method, target, body, undefined,
+                         opts && opts.headers);
   }
 
   /**
@@ -645,10 +659,11 @@ class PortalRuntime extends SpaClient {
    * @param target - the absolute URL
    * @param body - an object, sent as JSON, or nothing
    * @param transactionId - the identifier, or nothing
+   * @param more - further headers, or nothing
    * @returns the response, NEEDS_SIGN_IN or ABORTED
    */
   async dispatch(method: string, target: string, body?: Json,
-                 transactionId?: string): Promise<Json> {
+                 transactionId?: string, more?: Json): Promise<Json> {
     // THE IDENTITY IT IS SENT FOR (#561): a switch aborts it, and whatever
     // comes back after one is ABORTED, never drawn.
     const identity = this.identity;
@@ -667,11 +682,11 @@ class PortalRuntime extends SpaClient {
       // ONE IS HELD (#2168).
       const token = this.tokenFor(method, this.resource());
       const writing = token !== this.accessToken;
-      const headers: Json = {
+      const headers: Json = Object.assign({}, more, {
         'Authorization': 'DPoP ' + token,
         'DPoP': await this.proof(method, target, token),
         'Accept': 'application/json'
-      };
+      });
       if (body !== undefined && body !== null) {
         headers['Content-Type'] = 'application/json';
       }
@@ -913,47 +928,73 @@ class PortalRuntime extends SpaClient {
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
     // THE PAGE'S CHOICES GO FIRST (#2220), as the console's do (#508).
-    await this.savePageState();
+    const kept = await this.savePageState();
     await this.beginSignIn(this.here() + String(this.env.location.hash || ''),
-      prompt ? { scope: scope, prompt: prompt, max_age: '0' }
-             : { scope: scope });
+      prompt ? { scope: scope, prompt: prompt, max_age: '0', kept: kept }
+             : { scope: scope, kept: kept });
   }
 
   /**
    * Keeps the page's choices across a sign-in that leaves it (#2220,
    * `common/web_page_state.ts`).
    *
+   * @returns whether anything was kept
+   */
+  savePageState(): Promise<boolean> {
+    return WebPageState.save(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject,
+      notSent: typeof this.pressedAct === 'string', act: this.pressedAct,
+      form: this.pressedForm });
+  }
+
+  /**
+   * Leaves the page to sign in, in the middle of an act or not (#3028): a
+   * fresher or stronger sign-in an act was answered with, or a session that
+   * ended under it. The act is not sent again, and the page says so when it
+   * is back.
+   *
+   * @param returnTo - the path and query to land on after
+   * @param extra - `beginSignIn()`'s
    * @returns nothing
    */
-  async savePageState(): Promise<void> {
-    await WebPageState.save(this.env, RESTORE_KEY, {
-      prefix: this.prefix, path: this.here(), subject: this.subject });
+  async leaveInAct(returnTo: string, extra?: Json): Promise<void> {
+    const kept = typeof this.pressedAct === 'string' &&
+      await this.savePageState();
+    await this.beginSignIn(returnTo,
+                           Object.assign({}, extra, { kept: kept }));
   }
 
   /**
    * After a sign-in that left the page: puts its choices back for the same
-   * realm, page and person, and says nothing was sent.
+   * realm, page and person, and says nothing was sent. It says it once, and
+   * sends nothing itself. Where the form that was pressed is on the page, the
+   * words are above its button and have the focus. The button does not: a key
+   * still held from the sign-in would press it.
    *
    * @returns nothing
    */
   async restorePageState(): Promise<void> {
     const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
-    if (done.state === 'none') {
+    const key = WebPageState.keyOf(done);
+    if (!key) {
       return;
     }
     const t = this.t;
-    const key = done.state === 'other' ? 'browser.stateOtherPerson'
-                                       : 'browser.stateRestored';
     const doc = this.env.document;
     const main = doc && doc.querySelector ? doc.querySelector('.main') : null;
     if (main && t && t.has(key)) {
-      WebSafeDom.insert(main, 'afterbegin', '<div class="' +
-        (done.state === 'other' || done.unplaced ? 'err' : 'ok') +
-        '" role="status">' +
-        (done.unplaced && !done.restored ? '' : t.html(key)) + (done.unplaced
-          ? t.html('browser.stateUnplaced', { n: done.unplaced }) : '') +
-        '</div>');
+      WebSafeDom.insert(done.form || main,
+        done.form ? 'beforebegin' : 'afterbegin', '<div class="' +
+        (done.state === 'restored' ? 'ok' : 'err') + '" role="status"' +
+        (done.state === 'notSent' ? ' id="not-sent"' : '') +
+        (done.form ? ' tabindex="-1"' : '') + '>' +
+        t.html(key, { act: done.act || '' }) + '</div>');
+      const said = done.form && done.form.previousElementSibling;
+      if (said && typeof said.focus === 'function') {
+        said.focus({ preventScroll: true });
+        said.scrollIntoView({ block: 'center' });
+      }
     }
   }
 
@@ -981,11 +1022,14 @@ class PortalRuntime extends SpaClient {
    * @param path - the path under the realm, `/account-api/...` with its
    *   query
    * @param body - for a POST, an object
+   * @param headers - further headers, or nothing
    * @returns `{ status, json, res }`, or null when a sign-in began
    */
-  async apiJson(method: string, path: string, body?: Json): Promise<Json> {
+  async apiJson(method: string, path: string, body?: Json,
+                headers?: Json): Promise<Json> {
     const identity = this.identity;
-    let res = await this.sendOnce(method, this.url(path), body);
+    const opts = headers ? { headers: headers } : undefined;
+    let res = await this.sendOnce(method, this.url(path), body, opts);
     // A WRITE THE READ TOKEN CANNOT MAKE (#2168): the account API names
     // `account:manage`, the second authorization gets it, and the write is
     // sent once more — the same closure, so it never leaves memory. A step
@@ -996,14 +1040,16 @@ class PortalRuntime extends SpaClient {
       if (identity !== this.identity) {
         return null;
       }
-      res = await this.sendOnce(method, this.url(path), body);
+      res = await this.sendOnce(method, this.url(path), body, opts);
     }
     if (res === ABORTED) {
       return null;
     }
     if (res === NEEDS_SIGN_IN) {
-      await this.beginSignIn(this.here() + String(this.env.location.hash ||
-                                                  ''));
+      // A PAGE READ AGAIN AFTER AN ACT WAS DONE lost nothing.
+      const back = this.here() + String(this.env.location.hash || '');
+      await (method === 'GET' ? this.beginSignIn(back)
+                              : this.leaveInAct(back));
       return null;
     }
     const json = await res.json().catch(function () {
@@ -1013,6 +1059,41 @@ class PortalRuntime extends SpaClient {
       return null;
     }
     return { status: res.status, json: json, res: res };
+  }
+
+  /**
+   * Sends an act whose stronger sign-in may be asked for in a window of its
+   * own (#3028): a form marked `data-step="window"`. The person pressed the
+   * button on what the page shows, the page stays as it is under the window,
+   * and the same act goes once more when the sign-in is done. One given up
+   * sends nothing and leaves the refusal on the page. Where no window can be
+   * had the page leaves, as for any other act, and the act is not sent.
+   *
+   * @param path - the operation's path under the realm
+   * @param body - the act
+   * @returns `apiJson()`'s answer
+   */
+  async sendInWindow(path: string, body: Json): Promise<Json> {
+    const identity = this.identity;
+    const first = await this.apiJson('POST', path, body);
+    const need = first && first.json && first.json.stepUp;
+    if (!need || !this.hasStepWindow()) {
+      return first;
+    }
+    const t = this.t;
+    const stepped = await this.stepUp(this.resource(), ['account:manage'],
+      true, { acrValues: need.acrValues || '',
+              message: need.acrValues && t && t.has('portal.step.passkey')
+                ? t.text('portal.step.passkey') : '' });
+    if (identity !== this.identity) {
+      return null;
+    }
+    const last = stepped ? await this.apiJson('POST', path, body) : first;
+    if (last && last.json && last.json.stepUp) {
+      // Said on the page, which is not left for a second sign-in.
+      last.json = Object.assign({}, last.json, { stepUp: undefined });
+    }
+    return last;
   }
 
   // An operation that takes no token is `publicJson()`, `WebPage`'s (#570).
@@ -1313,6 +1394,9 @@ class PortalRuntime extends SpaClient {
     }
     const query = SpaClient.queryOf(this.env.location.search);
     const page = PortalPages.find(path);
+    // Approval tasks, notifications and agent hosts are drawn by
+    // this same account-api GET, as CIBA is. A host id is the
+    // query. There is no second router.
     const forNobody = page && (page.access || 'person') !== 'person';
     // SIGN IN WITH ANOTHER ACCOUNT, ASKED FROM ANOTHER PAGE (#561): a public
     // page's control links here with `accounts=another`, and the portal's
@@ -1431,10 +1515,11 @@ class PortalRuntime extends SpaClient {
     // it is in no address a server or a log sees: it goes in a header.
     const linkToken = new URLSearchParams(
       String(this.env.location.hash || '').replace(/^#/, '')).get('token');
+    const linkHeader = linkToken ? { 'X-Link-Token': linkToken } : {};
     const answer = forNobody
-      ? await this.publicJson('GET', target, undefined,
-                              linkToken ? { 'X-Link-Token': linkToken } : {})
-      : await this.apiJson('GET', target);
+      ? await this.publicJson('GET', target, undefined, linkHeader)
+      : await this.apiJson('GET', target, undefined,
+                           page.linkToken ? linkHeader : undefined);
     if (!answer) {
       return;
     }
@@ -1519,6 +1604,26 @@ class PortalRuntime extends SpaClient {
    * @returns nothing
    */
   async submit(form: Json, submitter: Json): Promise<void> {
+    // The act under way, for a sign-in that interrupts it (`leaveInAct()`).
+    this.pressedAct = WebPageState.labelOf(submitter);
+    this.pressedForm = form;
+    try {
+      await this.sendForm(form, submitter);
+    } finally {
+      this.pressedAct = null;
+      this.pressedForm = null;
+    }
+  }
+
+  /**
+   * Sends a form to its operation and draws what it answered, `submit()`'s
+   * work.
+   *
+   * @param form - the form
+   * @param submitter - the button that was pressed, if any
+   * @returns nothing
+   */
+  async sendForm(form: Json, submitter: Json): Promise<void> {
     // A FORM ON AN OWNER'S PAGE (#607) goes to the management API operation
     // it names, with the owner token, and the page is drawn again with what
     // it answered.
@@ -1554,8 +1659,11 @@ class PortalRuntime extends SpaClient {
       return;
     }
     const forNobody = op.access !== 'person';
+    const windowed = !forNobody && form.getAttribute('data-step') ===
+      'window';
     const answer = forNobody ? await this.publicJson('POST', op.path, fields)
-                             : await this.apiJson('POST', op.path, fields);
+      : (windowed ? await this.sendInWindow(op.path, fields)
+        : await this.apiJson('POST', op.path, fields));
     if (!answer) {
       return;
     }
@@ -1749,7 +1857,8 @@ class PortalRuntime extends SpaClient {
       return;
     }
     if (json.stepUp) {
-      await this.beginSignIn(this.here(), {
+      await this.leaveInAct(this.here() +
+                            String(this.env.location.hash || ''), {
         prompt: json.stepUp.prompt || 'login',
         acr_values: json.stepUp.acrValues || '',
         max_age: json.stepUp.maxAge });

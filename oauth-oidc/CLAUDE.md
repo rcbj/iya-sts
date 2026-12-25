@@ -1477,9 +1477,10 @@ so must `admin-ui/admin.ts`.
    5.5's `essential`: enforcing it means demanding a proof this grant has no
    parameter to carry.
 
-   **`PROTOCOL_CLAIMS` IS TWELVE NAMES AND IT IS A LIST RATHER THAN A
+   **`PROTOCOL_CLAIMS` IS TWELVE NAMES, WITH THE SEVEN THAT STATE AN AGENT'S
+   DELEGATION (#3028), AND IT IS A LIST RATHER THAN A
    BEHAVIOUR.** What an assertion carries beyond the profile's own claims is
-   copied onto the issued token (§3 claim 8) and the twelve are stripped first —
+   copied onto the issued token (§3 claim 8) and those are stripped first —
    an `exp` copied off an assertion would be a token lifetime chosen by whoever
    signed it. `accessToken()` puts them UNDER the protocol's own claims and OVER
    the console's configured ones: the protocol always wins, and an assertion is
@@ -2183,8 +2184,10 @@ so must `admin-ui/admin.ts`.
    declared type and the audience plan would not refuse it, it is outstanding
    unless `consumeConsented(username, client_id, digest)` finds an Allow — a
    persisted `realms.map` entry the consent POST writes
-   (`noteConsented()`) and this pass SPENDS. The digest is a SHA-256 of the
-   canonical array, so an Allow for 12.50 is not one for 13.00, and a query
+   (`noteConsented()`) and this pass SPENDS, once across the cluster
+   (`cluster_claims`, scope `oauth.consent-answer`; an answer the store cannot
+   say is unspent is none, and the person is asked again). The digest is a
+   SHA-256 of the canonical array, so an Allow for 12.50 is not one for 13.00, and a query
    marker a client could add itself was refused as the mechanism. Scopes are
    recorded as before; details never are. `openid_credential` keeps the scope
    rules, which is what every OpenID4VCI wallet already meets. `prompt=none`
@@ -6996,3 +6999,198 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## An agent's grants (#3028)
+
+**No branch of `tokenGrant()` may issue a token about somebody else to an
+agent's client without a live relationship.** The client's credential is
+asked before any branch (`agentClientRefusal()`, and again in
+`vetAuthorizationRequest()`, `authenticateEndpointCaller()` and
+`cibaPushTokens()`, which issue or answer without the token endpoint's gate).
+The exchange asks `projectTokenExchange()`, whose refusal is final whatever
+`requested_token_type` was sent: it alone reads the session, the act chain
+and the approval. A person's own grant asks `applyAgentGrant()`. A new grant
+that names a person asks one of the two.
+
+**An assertion reaches an agent only as the kind its header declares**
+(`agent_assertion.ts`). The RFC 7523 and 7522 grants, both tokens of an
+exchange and UMA's `claim_token` are about people: `barred()` refuses one
+that names a local agent, wherever it names it, and one an agent's own client
+presents. `assertion_grant.js`'s `verify()` refuses a declared WAG or ID-JAG
+before any key is chosen, because the keys it would choose are an
+application's or a certificate's. Whoever adds a door that takes another
+issuer's word for a name asks `barred()` there. A read of an UNVERIFIED token
+(development) asks it too.
+
+**A platform's assertion is valid in code and permitted by policy**
+(`agent_platform_grant.ts`). It is verified against its registration's own
+keys and spent; then `common/agent_issuance.ts` asks the policies. The registration's
+limits and the assertion's own are `limits`, holders of the same coverage
+question as each link of the delegation, so no subset is computed there. A
+check of authority added to that file is a bug. `tests/workload_grant.js`,
+`tests/identity_assertion_grant.js`.
+
+**An agent is made at its first use only after the policies were asked about
+it as it will be** (`wouldIssue()`, with `proposed` for the agent and `rows`
+for its delegation). It is `issue()`'s own question, so a new rule about
+issuing holds there too, and a refused grant leaves no agent and takes no
+place under the limit. `issue()` asks again of the agent that was made: a hold
+may have come in between.
+
+**Where work began at another issuer, `sts_origin` says so, and an ordinary
+client's token does not**, because that token is on released lines. The token
+register keeps it instead (`asserted_by`, `restsOnOrThrow()`), through a
+renewal and an exchange, and an agent's token exchange states it. Once the
+register has forgotten the token, nothing does. It is never authority.
+
+**A Transaction Token (#3028, section 22) goes through neither of the two**,
+because it is no access token and names nobody new.
+`transaction_token.ts` takes the request in `tokenGrant()` before
+any subject token is read, and refuses it, or answers it, alone. What holds it
+apart:
+
+* **Its kind is refused by the verifier.** `helpers.verifyOwnJws()` and
+  `verifyOwnCompactJws()` refuse `txntoken+jwt` unless the caller asks for it,
+  and refuse everything else when it does, so a new door is closed without
+  knowing the type. The doors that read a token some other way ask
+  `helpers.isTransactionToken()`: `dpop.ts`, `client_auth.js`,
+  `assertion_grant.js`, `verifyIdTokenHint()` and WS-Trust's `readOwnJwt()`.
+* **`tctx` is read from the registers**, never from the subject token's word
+  alone, and the caller's own is under `requested`.
+* **Who may have one is asked of the policy engine twice** (rcbj, 2026-12-23):
+  `xacml/transaction_token_policy.ts` for every client, and
+  `xacml/agent_verdicts.ts`, with the door `txn`, where an agent acts. A new
+  condition is a rule in one of the two and never an `if` here.
+* **A replacement asks it all again**, before and after it claims its number
+  (`txn#n`, `cluster_claims.ts`): two processes cannot both be the eighth.
+* **`sts_origin` is copied off the subject token's claims, whole or not at
+  all**: one that is not exactly an issuer and a subject, with the tenant
+  where that issuer has several (section 20), refuses (0662),
+  because a token without it says the work began here. The token then ends no
+  later than its subject token, as an ordinary exchange's does. The issuer is
+  a fact of the first policy (`outsideIssuers`, 0663).
+* **The token is recorded nowhere**: not in the register of issued tokens,
+  not in the log, and the audit row has its `txn`.
+
+**The transaction to approve is the request's `authorization_details`, never
+a claim** (`settleTokenExchangeApproval()`). The `agent_transaction` type is
+accepted at the token exchange alone, and `withoutStrayTransaction()` refuses
+one that no approval covered, because the token would carry it as if one had.
+
+**A person's own grant to an agent's client is an exchange in effect.** The
+code, device and CIBA grants, and `cibaPushTokens()`, ask
+`agentPersonGrant()` before they spend what they redeem; consent is not a
+delegation. `AgentRenewal.personRefusal()` stops the person earlier (rcbj,
+2026-12-23): at the authorization endpoint above consent, on the device page
+and its approval, and at `bc-authorize`. `refuseUndelegated()` in `issue()` is the backstop: a grant that
+names no relationship mints an agent's client nothing but its own
+client-credentials token, so a new grant is refused until it asks.
+
+**A renewal is decided again** (`agent_renewal.ts`). `agent_binding`, inside
+the refresh token's JWE, names the relationship and what the first token said
+of the agent; GNAP's rotation and release ask the same class. Where an
+approval was spent there is no refresh token, because the approval was for one
+transaction. An execution session that has ended refuses, and the same class
+answers introspection and every door a derived token comes back to (`ended()`).
+**A token has what its delegator still holds**: introspection and this
+service's own resource endpoints read the scope claim through
+`AgentRenewal.use()`. A token with no scope left has ended, and so has one
+for an API that is no longer passed on: it names all of its audiences wherever
+it is presented, so it is never good for some of them. RFC 7662
+section 2.2 lets the answer differ from the token. A permission is matched
+under its bare name only on a token for its own API.
+
+**A client that becomes an agent's loses what it held** (#3028). The
+directory's write of an agent's entry calls
+`AuthorizationRevocation.clientBound()` in the turn that stores it, and stores
+nothing where that fails, having restored what it had revoked. It ignores
+`oauth2.revokeOnAuthorizationChange`: that setting is about a permission, and
+this about who the token acts for. Another node may be minting meanwhile, so
+no order of the two writes is enough: `AgentRenewal.former()` refuses, where it
+is presented, any token that names no agent and whose client an agent's entry
+records, and `refuseUndelegated()` marks or refuses every mint. GNAP's
+`client_id` is an instance id, not in the register's client index, so a GNAP
+token is refused at use and not revoked.
+
+**What the delegation allows is the PDP's to answer** (`xacml/CLAUDE.md`, *THE
+TWO AGENT POLICIES*). A grant checks that its request is whole and in time, and
+asks `common/agent_issuance.ts` for the rest: `agent_projection.ts` binds the
+subject token, `agent_workload_grant.ts` and `agent_identity_assertion.ts` read
+theirs, and none compares a scope with a delegation. An agent's own
+`client_credentials` token asks too, and carries `sts_agent`, so that a later
+use can be decided. **A hold stops a live token while it stands**, and the
+same token is good again once it is lifted.
+
+**An agent acting for an agent is issued on the stored row between them**
+(`agent_exchange.ts`, `onward()`, at every door). The presented token's
+`relationshipId` says which row it was issued on; the next row must be live,
+have that one as its parent, and lead back to a delegation the subject made.
+Only a token this realm signed is asked (`ownSubject`): development reads
+others unverified. The `act` chain is not read for it, because the chain is
+not authority.
+
+**The delegator is the party the token was issued about, of the kind it
+says** (`common/token_party.ts`, #3028, 2026-12-23). A person and an
+application may have one name, and until then each door looked the name up
+among people, so an application's own token was served on its namesake's
+delegation and never on its own. `TokenParty.of()` reads the kind off the
+claims, `dnOf()` looks the name up among that kind only, and `named()` is for
+a SAML assertion, which says no kind: a name two parties have is neither.
+**Never look a delegator up by a bare name.**
+
+**What the issued `act` says comes from that same row**
+(`AgentActChain.onRelationship()`): the presenter, then each row's delegate up
+through `parent`. The first live delegation that happens to name the presenter
+(`issuedAct()`) is only for a token with no relationship id. **The token names
+those rows too, in `relationshipAncestors`** (`ancestors()`), at the three
+mints and in both introspection answers. `act` names parties, and a delegation
+revoked and made again is another one between the same two, so a tool that
+holds a Transaction Token to an access token compares ids. A chain that cannot
+be read whole is left out and never cut short. No assertion and no configured
+claim may state it or `relationshipId`. GNAP's `act` is
+still the chain of deriving clients, each agent's own client named as the agent
+(`gnap/CLAUDE.md`). A refresh or a GNAP rotation that carries a scope, an
+audience or a resource the delegation no longer passes on is refused rather
+than narrowed (`AgentRenewal`, `STS-AGENT-0352`), so a client learns that it
+lost something.
+
+## A register that cannot be read (2026-12-24)
+
+"Could not be read" is never "there is none" here, on two sides.
+
+* **A refresh reads what its token rests on once, strictly**
+  (`restsOn()`, `admin_stats.restsOnOrThrow()`): the sign-on session and
+  whether it was authenticated, before anything is spent. Unread is 503
+  `temporarily_unavailable` (`STS-OAUTH-1034`). **An exchange asks it of a
+  token this realm issued, and only an agent's exchange is refused** where it
+  cannot be read (`STS-AGENT-0871`), before an approval is spent. A `sid` in
+  another issuer's token is not looked at.
+* **A revocation by index reads strictly** (`admin_stats.js`'s
+  `recordsUnder()`): what can be read is revoked, then it throws an error with
+  `unread` and `revoked`, so no caller takes the count as done. `/oauth2/revoke`
+  answers 503 (`STS-OAUTH-1035`, RFC 7009 section 2.2.1), the console's
+  revocation of a subject is refused (`STS-ADMIN-1139`), and a change of
+  authorization, a sign-out and a withdrawal of consent leave the rest to the
+  `oauth2.authorization-revocation` job, and so do a compromised device, a
+  signal a hosted surface received and a withdrawn signing key, whose
+  sessions are ended with the tokens as they can be read.
+* **What was left is a change of its own** in the job's store, with a time
+  before which it is not tried again, under a key that is not its `id`. A node
+  of an earlier release looks a change up by its `id`, so it leaves these
+  alone in a rolling upgrade, where it would have counted a unit it does not
+  know as done.
+* **A person whose subject the directory could not say is not done either**
+  (`helpers.subjectForNameOrThrow()`): their tokens filed under it alone would
+  be missed.
+* **A write the store refuses gives up only in the act** (`STS-OAUTH-1025`):
+  there is no row to come back to. The job keeps the slice under its cursor
+  with a wait (`keepSlice()`), holds up the rest of that change and goes on
+  to the others.
+* **No log line per failure**: an act's own row or answer says it, and a run
+  of the job says once how many it could not do.
+* **What still counts what it could read**: the family of a replayed code or
+  refresh token and of a refresh refused for its consent, where the family's
+  own mark is what refuses it; and an index key holding more than
+  `BY_INDEX_LIMIT` rows, which answers the first of them.
+
+`tests/unread_revocation.js`.

@@ -150,6 +150,7 @@ import writeScope = require('../persistence/write_scope');
 import credentials = require('../common/credentials');
 import DirectorySecrets = require('../ldap/directory_secrets');
 import realms = require('../common/realms');
+import SecurityOperations = require('../common/security_operations');
 import stats = require('../common/admin_stats');
 import rbac = require('../admin-ui/admin_rbac');
 // THE MODE, for the one product-mode step a realm's creation takes: its
@@ -1912,11 +1913,25 @@ class AdminActions {
         return this.refused('STS-ADMIN-0509', { ok: false, errors: ['Give a ' +
             'subject or a username.'] });
       }
-      const count = stats.revokeWhere(function (record) {
-        return record.sub === subject || record.username === subject;
-      }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
-      // Exactly where those are filed (#820 part 3).
-      ['s:' + subject, 'u:' + subject]);
+      let count = 0;
+      try {
+        count = stats.revokeWhere(function (record) {
+          return record.sub === subject || record.username === subject;
+        }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
+        // Exactly where those are filed (#820 part 3).
+        ['s:' + subject, 'u:' + subject]);
+      } catch (e) {
+        log.debug("Caught in AdminActions.tokenAction(): " +
+                  ((e && e.message) || e));
+        if (!e || e.unread !== true) {
+          throw e;
+        }
+        const done = Number(e.revoked) || 0;
+        log.debug("Leaving AdminActions.tokenAction(). Not all read.");
+        return this.refused('STS-ADMIN-1139', { ok: false, errors: ['Not ' +
+          'every token of ' + subject + ' could be read, so not all of them ' +
+          'are revoked; ' + done + ' are. Do it again.'] });
+      }
       log.debug("Leaving AdminActions.tokenAction(). Revoked " + count +
                 " for a subject.");
       return { ok: true, revoked: count,
@@ -2451,10 +2466,11 @@ class AdminActions {
    * `{ ok, why }` answer to the `{ ok, errors }` every other resource answers.
    *
    * @param body - the parsed body, whose `action` names the act
+   * @param context - `security`: the door asked for a security administrator
    * @returns `{ ok, errors, why, … }`, or a promise of it
    */
   xacmlAction(body: IyaApi.AdminActionBody<
-    '/admin-api/xacml'>) {
+    '/admin-api/xacml'>, context?: { security?: boolean }) {
     const { log } = this.deps;
     const self = this;
     log.debug('Entering AdminActions.xacmlAction(). action=' + (body ||
@@ -2464,7 +2480,8 @@ class AdminActions {
       return this.refused('STS-ADMIN-0501',
                           { ok: false, errors: [this.noXacml().message] });
     }
-    const answered = xacmlPages.action(body);
+    const answered = xacmlPages.action(body,
+                                       !!context && context.security === true);
     // `issue-pep-certificate` (2026-09-13) answers a PROMISE — a key pair and a
     // certificate are both asynchronous — and every other XACML action answers
     // a result. Settled here rather than by making every action asynchronous,
@@ -2488,6 +2505,21 @@ class AdminActions {
       log.debug('Leaving converted(). ok=' + result.ok);
       return self.refusedBy('STS-ADMIN-0517', result);
     }
+  }
+
+  /**
+   * Whether an XACML act would change a policy that decides standing
+   * approvals (#3028), which only a security administrator may.
+   *
+   * @param body - the parsed body, whose `action` names the act
+   * @returns whether it would; false where there is no XACML module
+   */
+  xacmlChangesStanding(body: Record<string, any>): boolean {
+    const { log } = this.deps;
+    log.debug('Entering AdminActions.xacmlChangesStanding().');
+    const yes = !!xacmlPages && xacmlPages.changesStanding(body) === true;
+    log.debug('Leaving AdminActions.xacmlChangesStanding(). ' + yes);
+    return yes;
   }
 
   /**
@@ -7696,6 +7728,11 @@ class AdminActions {
     }
     if (syncConfidential) {
       const synced = applications.writeOauthConfidential(identifier);
+      if (synced && synced.errors) {
+        log.debug("Leaving AdminActions.updateApplicationFields(). The " +
+                  "client type was not stored.");
+        return this.refusedBy('STS-REG-0020', synced);
+      }
       if (synced && synced.changed) {
         changed.push('oauthConfidential');
       }
@@ -8293,12 +8330,14 @@ class AdminActions {
       return this.refused('STS-REG-0294', { ok: false,
         errors: ['The access type was not saved: ' + parsed.problem + '.'] });
     }
-    for (let j = 0; j < mine.length; j++) {
-      applications.updateApplication(identifier, {
+    let added: any = { ok: true };
+    for (let j = 0; added.ok && j < mine.length; j++) {
+      added = applications.updateApplication(identifier, {
         mode: 'remove', attribute: 'oauthAuthorizationDetailsType',
         value: mine[j] });
     }
-    const added = applications.updateApplication(identifier, {
+    // One that would not go leaves the rest as they were.
+    added = !added.ok ? added : applications.updateApplication(identifier, {
       mode: 'add', attribute: 'oauthAuthorizationDetailsType', value: value });
     if (!added.ok) {
       // PUT BACK what was there, so a refused replacement does not leave the
@@ -8392,12 +8431,14 @@ class AdminActions {
                                  value: string): any {
     const { log, applications } = this.deps;
     log.debug("Entering AdminActions.replaceAccessTypeValue().");
-    for (let j = 0; j < mine.length; j++) {
-      applications.updateApplication(identifier, {
+    let added: any = { ok: true };
+    for (let j = 0; added.ok && j < mine.length; j++) {
+      added = applications.updateApplication(identifier, {
         mode: 'remove', attribute: 'oauthAuthorizationDetailsType',
         value: mine[j] });
     }
-    const added = applications.updateApplication(identifier, {
+    // One that would not go leaves the rest as they were.
+    added = !added.ok ? added : applications.updateApplication(identifier, {
       mode: 'add', attribute: 'oauthAuthorizationDetailsType', value: value });
     if (!added.ok) {
       mine.forEach(function (old: string): void {
@@ -8689,11 +8730,12 @@ class AdminActions {
       });
       log.debug("Leaving AdminActions.writeDidKeyPair()'s undo().");
     };
+    let write: any = { ok: true };
     removed.forEach(function (old) {
-      applications.updateApplication(identifier, {
+      write = !write.ok ? write : applications.updateApplication(identifier, {
         mode: 'remove', attribute: 'didPublicKeyJwk', value: old });
     });
-    const write = applications.updateApplication(identifier, {
+    write = !write.ok ? write : applications.updateApplication(identifier, {
       mode: 'add', attribute: 'didPublicKeyJwk', value: added });
     if (!write.ok) {
       undo(false);
@@ -10121,7 +10163,12 @@ class AdminActions {
                                      '/oauth2/register, which RFC 9700 mode ' +
                                           'already treats as public.'] });
       }
-      applications.forgetRegistration(identifier);
+      if (!applications.forgetRegistration(identifier)) {
+        log.debug("Leaving AdminActions.applicationsAction(). The " +
+                  "registration was not revoked.");
+        return this.refusedBy('STS-REG-0020',
+                              applications.notStored(identifier));
+      }
       log.debug("Leaving AdminActions.applicationsAction(). The registration " +
                 "was revoked.");
       return { ok: true, application: applications.get(identifier),
@@ -12307,6 +12354,60 @@ class AdminActions {
    */
   realmsAction(body: IyaApi.AdminActionBody<
     '/admin-api/realms'>) {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.realmsAction().");
+    log.debug("Leaving AdminActions.realmsAction().");
+    return this.securitySettings(String((body && body.id) || '').trim(),
+                                 () => this.realmsActed(body));
+  }
+
+  /**
+   * Runs an act that may change a setting only a Security Administrator
+   * changes, and records each one it did change, from what to what. The row
+   * of the request itself names no setting.
+   *
+   * @param realmId - the realm whose settings the act writes
+   * @param act - the act
+   * @returns what the act answered
+   */
+  private securitySettings(realmId: string, act: () => any): any {
+    const { log, realms, config, auditLog } = this.deps;
+    log.debug("Entering AdminActions.securitySettings().");
+    const read = function (): Record<string, string> {
+      log.debug("Entering read().");
+      const out: Record<string, string> = {};
+      realms.run(realms.get(realmId) ? realmId : '', function (): void {
+        SecurityOperations.AGENT_SETTINGS.forEach(function (key): void {
+          out[key] = String(config.value(key));
+        });
+      });
+      log.debug("Leaving read().");
+      return out;
+    };
+    const before = read();
+    const record = function (result: any): any {
+      log.debug("Entering record().");
+      const after = result && result.ok ? read() : before;
+      Object.keys(after).filter((key) => after[key] !== before[key])
+        .forEach(function (key): void {
+          auditLog.audit({ action: 'admin.security.setting', target: key,
+            protocol: 'Management API', channel: 'http', outcome: 'success',
+            summary: key + ' was changed from ' + before[key] + ' to ' +
+              after[key] + '.',
+            detail: { realm: realmId || 'default', previous: before[key],
+                      next: after[key] } });
+        });
+      log.debug("Leaving record().");
+      return result;
+    };
+    const answer = act();
+    log.debug("Leaving AdminActions.securitySettings().");
+    return answer && typeof answer.then === 'function' ? answer.then(record)
+      : record(answer);
+  }
+
+  private realmsActed(body: IyaApi.AdminActionBody<
+    '/admin-api/realms'>) {
     const { log, credentials, realms, rbac, mode, errorCodes,
             serviceAccounts } = this.deps;
     log.debug("Entering AdminActions.realmsAction(). action=" + (body &&
@@ -12758,6 +12859,15 @@ class AdminActions {
    */
   configAction(body: IyaApi.AdminActionBody<
     '/admin-api/config'>, mayNotChange?: (key: string) => boolean) {
+    const { log, realms } = this.deps;
+    log.debug("Entering AdminActions.configAction().");
+    log.debug("Leaving AdminActions.configAction().");
+    return this.securitySettings(String(realms.currentId() || ''),
+                                 () => this.configActed(body, mayNotChange));
+  }
+
+  private configActed(body: IyaApi.AdminActionBody<
+    '/admin-api/config'>, mayNotChange?: (key: string) => boolean) {
     const { log, config } = this.deps;
     const self = this;
     log.debug("Entering AdminActions.configAction(). action=" + (body &&
@@ -12769,6 +12879,9 @@ class AdminActions {
     // value first: that is the shape the form is drawn in.
     const resetKey = body && body.reset !== undefined
       ? String(body.reset || '').trim() : '';
+    // The answer is the one of the action that was posted, whose model it is
+    // held to: `set-many` has no `key`.
+    const ofSection = !!resetKey && String(body.action || '') === 'set-many';
     if (resetKey) {
       body = { action: 'reset', key: resetKey, from: body.from };
     } else if (body) {
@@ -12898,6 +13011,8 @@ class AdminActions {
 
     if (action === 'reset') {
       const key = String(body.key || '').trim();
+      const before = ofSection && this.configKnows(key) ? config.text(key)
+        : '';
       const result = config.clearOverride(key);
       if (!result.ok) {
         log.debug("Leaving AdminActions.configAction(). reset refused.");
@@ -12905,11 +13020,13 @@ class AdminActions {
       }
       log.debug("Leaving AdminActions.configAction(). reset ok.");
       const shown = this.maskedSettingFor(key);
-      return { ok: true, key: key,
-               setting: shown,
-               message: key + ' is back to its ' + config.sourceOf(key) + ' ' +
-                   'value, "' +
-                        shown.text + '".' };
+      const message = key + ' is back to its ' + config.sourceOf(key) +
+        ' value, "' + shown.text + '".';
+      return ofSection
+        ? { ok: true, applied: [key],
+            changed: config.text(key) === before ? [] : [key],
+            settings: [shown], message: message }
+        : { ok: true, key: key, setting: shown, message: message };
     }
 
     if (action === 'reset-all') {
@@ -15352,6 +15469,7 @@ export = {
   permissionsAction: slot.forward('permissionsAction'),
   noXacml: slot.forward('noXacml'),
   xacmlAction: slot.forward('xacmlAction'),
+  xacmlChangesStanding: slot.forward('xacmlChangesStanding'),
   USER_FIELD_PREFIX: USER_FIELD_PREFIX,
   userFieldsFrom: slot.forward('userFieldsFrom'),
   truthy: slot.forward('truthy'),

@@ -138,6 +138,9 @@ class CommonProperties {
   static readonly LEAF_LIFETIME_MS = 24 * 60 * 60 * 1000;
   // common/cell_channel.ts
   static readonly CHECK_MS = 60 * 60 * 1000;
+  // How long an operation another cell asked waits to have read what its own
+  // cell has stored. Shorter than anybody waits for its answer.
+  static readonly CELL_CATCH_UP_MS = 2000;
   // common/cell_channel.ts
   static readonly MAX_OP_BYTES = 1024 * 1024;
   // common/cell_locator.ts
@@ -293,6 +296,32 @@ class CommonProperties {
   static readonly NONCE_MAX_BYTES = 64;
   // common/device_enrolment.ts
   static readonly NONCE_DEFAULT_BYTES = 32;
+  // common/agents.ts
+  static readonly AGENT_DISPLAY_NAME_MAX = 256;
+  // common/agents.ts: purpose, description and a lifecycle reason
+  static readonly AGENT_TEXT_MAX = 1024;
+  // common/agents.ts: the list's own page, the console's sizes
+  static readonly AGENT_PAGE_DEFAULT = 50;
+  // common/agents.ts
+  static readonly AGENT_PAGE_MAX = 300;
+  // common/agents.ts: credentials and attestations kept on one agent
+  static readonly AGENT_CREDENTIAL_MAX = 32;
+  // common/agents.ts
+  static readonly AGENT_ATTESTATION_MAX = 32;
+  // common/agents.ts: events kept on one credential
+  static readonly AGENT_HISTORY_MAX = 16;
+  // common/agents.ts: the attestation text that is hashed and not stored
+  static readonly AGENT_ATTESTATION_TEXT_MAX = 4096;
+  // common/agents.ts: declared capabilities stored on one agent
+  static readonly AGENT_CAPABILITY_MAX = 32;
+  // common/agents.ts: one declared capability
+  static readonly AGENT_CAPABILITY_ITEM_MAX = 256;
+  // common/agents.ts: named operators stored on one agent
+  static readonly AGENT_OPERATOR_MAX = 32;
+  // common/agent_delegations.ts: values in one list of a delegation, and the
+  // length of one, as the portal's model has them
+  static readonly AGENT_DELEGATION_LIST_MAX = 64;
+  static readonly AGENT_DELEGATION_VALUE_MAX = 1024;
   // common/devices.ts
   static readonly ANDROID_BATCH = 200;
   // common/devices.ts and others
@@ -634,6 +663,9 @@ class CommonProperties {
   static readonly RETIRING_GRACE_MS = 30000;
   // common/realms.js
   static readonly PAGE_FROM_ROWS = 500;
+
+  /** The most rows a full agent register drops at one write (#3028). */
+  static readonly AGENT_STORE_BATCH = 100;
   // common/request_headers.ts and others
   static readonly MAX_NAME_SAID = 128;
   // common/request_phases.js and others

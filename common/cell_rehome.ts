@@ -416,7 +416,7 @@ class CellRehome {
     require('./cell_channel').registerOp('adopt-person',
       function (b: any, c: any) {
         return self.opAdoptPerson(b, c);
-      });
+      }, { reads: true });
     log.debug("Leaving CellRehome.install().");
   }
 }

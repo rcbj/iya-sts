@@ -158,7 +158,7 @@
   "everyArrivalB": ".",
   "headingSignalsFrom": "Shared Signals from this partner",
   "signalsSignsIn": "The partner's CAEP and RISC events about the people it signs in. A verified one is acted on as the <code>signal-response</code> policy permits — by default ending the sessions THIS relationship started for the person, and on <code>account-disabled</code> blocking its sign-ins of them until its <code>account-enabled</code>. A local sign-in and every other partner are untouched.",
-  "signalsOnly": "This partner signs nobody in: it only sends CAEP and RISC events. By default they are recorded and nothing more, except a device's compliance, which is set. Its people are the ones linked to it below (<code>&lt;iss&gt; &lt;sub&gt;</code>, or <code>opaque &lt;id&gt;</code>), or matched by mail where <code>fedSignalEmailMatch</code> is on.",
+  "signalsOnly": "This partner signs nobody in: it only sends CAEP and RISC events. By default they are recorded and nothing more, except a device's compliance, which is set, and an AI agent reported compromised, which is suspended. Its people are the ones linked to it below (<code>&lt;iss&gt; &lt;sub&gt;</code>, or <code>opaque &lt;id&gt;</code>), or matched by mail where <code>fedSignalEmailMatch</code> is on.",
   "receiving": "Receiving",
   "yes": "yes",
   "noSignalsOff": "no — fedSignalsEnabled is off",

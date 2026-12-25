@@ -201,11 +201,14 @@ stageText()
   echo "${text}"
 }
 
-# The FROM of a stage's text.
+# The FROM of a stage's text. awk reads the text to its end: bash writes it
+# a line at a time, and a reader that stops at the first line (`head -1`, or
+# awk's `exit`) now and then breaks the pipe under that write, which
+# `pipefail` makes a failure with no message.
 stageBase()
 {
-  echo "$1" | head -1 | awk '{
-    for (i = 2; i <= NF; i++) { if ($i !~ /^--/) { print $i; exit } } }'
+  echo "$1" | awk 'NR == 1 {
+    for (i = 2; i <= NF; i++) { if ($i !~ /^--/) { print $i; break } } }'
 }
 
 # The paths a stage's text copies from the build context, one a line,
@@ -332,7 +335,7 @@ inputs()
           for src in ${sources};
           do
             if ! echo "${deps}" | tr ',' '\n' |
-                 grep -q -x -F -e "file:${src}" -e "dir:${src}";
+                 grep -x -F -e "file:${src}" -e "dir:${src}" > /dev/null;
             then
               fail "${dockerfile}'s ${stage} copies ${src} from the" \
                    "build context, which ${name}'s row does not name"

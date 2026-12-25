@@ -1,0 +1,13 @@
+{
+  "lead": "Vad en person har låtit en agent göra igen utan att fråga. Bara personens eget godkännande startar ett. Policyn <code>agent-approval</code> avgör vad som får upprepas, hur länge och hur ofta.",
+  "page": "Stående godkännanden",
+  "head": "{name, select, agent {Agent} activity {Aktivitet} limits {Gränser} by {Godkänt av} taken {Körningar} until {Till} status {Status} other {Ändra}}",
+  "limit": "{limit, select, exact {endast {value}} any {vad som helst} other {upp till {value}}}",
+  "state": "{state, select, active {aktivt} revoked {återkallat} error {avslutat: en ny typ av fel} risk {avslutat: risk} runs {avslutat: inga körningar kvar} date {avslutat: datumet har passerat} other {avslutat}}",
+  "days": "Dagar",
+  "runs": "Körningar",
+  "shorten": "Förkorta",
+  "revoke": "Återkalla",
+  "restore": "Återställ efter en granskning",
+  "empty": "Ingen agent får upprepa något i den här sfären."
+}

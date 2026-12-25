@@ -27,6 +27,9 @@ Do not edit it by hand.
 
 | Model | TypeSpec | Container | Attributes |
 |---|---|---|---|
+| [Agent](#agent) | `Agent` | ou=agents | 28 |
+| [AgentDelegation](#agentdelegation) | `AgentDelegation` | ou=delegations | 19 |
+| [AgentPlatform](#agentplatform) | `AgentPlatform` | ou=agentPlatforms | 19 |
 | [Application](#application) | `Application` | ou=applications | 373 |
 | [Attribute source](#attribute-source) | `AttributeSource` | ou=attributesources | 4 |
 | [Claims provider](#claims-provider) | `ClaimProvider` | ou=claimproviders | 2 |
@@ -77,6 +80,9 @@ answers. The list is the model's `@protectedField`.
 
 | Model | Container | Protected fields |
 |---|---|---|
+| Agent | ou=agents | `cn` (It names the entry: the agent id, a UUID. A client id is never this.)<br>`owner` (It decides who administers the agent.)<br>`stsAgentSponsor` (It decides who answers for the agent.)<br>`stsAgentLifecycle` (It decides whether the agent may be used.)<br>`stsAgentLifecycleChange` (The record of who changed the lifecycle, and why.)<br>`stsAgentCreatedBy` (The record of who created the agent.)<br>`stsAgentExpiresAt` (It decides how long the agent may be used.)<br>`stsAgentOperator` (It decides who administers the agent.)<br>`stsAgentApprovalPolicy` (It names the rule for a standing approval, a Security Administrator's to set.)<br>`stsAgentUnassessedRisk` (It says what the agent counts as while nobody has assessed its risk, a Security Administrator's to set.)<br>`stsAgentCompromised` (It says that the agent is compromised, which only a Security Administrator takes back.)<br>`stsAgentValidFrom` (It decides when the agent may first be used.)<br>`stsAgentAutonomyLevel` (A statement the reports about the agent rest on.)<br>`stsAgentDeputy` (It decides who has the rights of an owner who left.)<br>`stsAgentSponsorOffer` (It decides who may become the sponsor.)<br>`stsAgentForbiddenOperation` (It decides what the agent may never do.)<br>`stsAgentForbiddenResource` (It decides what the agent may never use.)<br>`stsAgentOperationClass` (It decides what the agent needs an approval for.)<br>`stsAgentReview` (The record of who reviewed the agent, and when it is due again.)<br>`stsAgentPauseCondition` (What the people of the agent rely on to stop it.)<br>`stsAgentPauseRule` (It decides when the agent is stopped.)<br>`stsAgentDrill` (The record of whether the agent could be stopped.)<br>`stsAgentCounted` (It decides whether the statistics count the agent.)<br>`stsAgentCredential` (It decides which credentials are the agent.) |
+| AgentDelegation | ou=delegations | `cn` (It names the entry: the relationship id, a UUID.)<br>`stsDelegationDelegator` (It decides whose authority is passed on.)<br>`stsDelegationDelegate` (It decides who may use it.)<br>`stsDelegationSponsor` (It decides who answers for it.)<br>`stsDelegationScope` (A bound of what is passed on.)<br>`stsDelegationAudience` (A bound of what is passed on.)<br>`stsDelegationResource` (A bound of what is passed on.)<br>`stsDelegationOperation` (A bound of what is passed on.)<br>`stsDelegationDepth` (A bound of how far it is passed on.)<br>`stsDelegationExpiresAt` (A bound of how long it may be used.)<br>`stsDelegationStatus` (It decides whether it may be used.)<br>`stsDelegationHistory` (The record of who changed the status.)<br>`stsDelegationParent` (It decides which delegation bounds it.)<br>`stsDelegationDownstream` (It decides who it may be passed on to.)<br>`stsDelegationApproval` (It decides whether a person has to approve a use.)<br>`stsDelegationBackupApproverGroup` (It decides who may approve what the agent asks for.)<br>`stsDelegationOperationClass` (It decides what needs an approval.)<br>`stsDelegationUnattended` (It decides whether the agent may act with nobody present.)<br>`stsDelegationNotBefore` (A bound of when it may be used.) |
+| AgentPlatform | ou=agentPlatforms | `cn` (It names the entry: the registration id, a UUID.) |
 | Application | ou=applications | `appIdentifier` (The application's key, which every protocol finds it by.)<br>`cn` (It names the entry.) |
 | Attribute source | ou=attributesources | `cn` (It names the entry: the source's name.) |
 | Claims provider | ou=claimproviders | none |
@@ -105,6 +111,117 @@ answers. The list is the model's `@protectedField`.
 | XACML policy enforcement point cluster | ou=pepClusters | none |
 | XACML policy | ou=policies | none |
 | XACML policy repository | ou=policies | none |
+
+## Agent
+
+TypeSpec model `Agent`.
+Container `ou=agents`.
+Recorded in `./agents`.
+One entry per agent. An agent is not a person, a client, a service account or a device. The cn is a UUID this service assigns. A client id is never that id.
+
+| Class | Origin | OID | Kind | Superior | Description |
+|---|---|---|---|---|---|
+| `stsAgent` | this service | `1.3.6.1.4.1.67607.1.2.28` | structural | top | The agent: who owns it, who sponsors it, and the lifecycle this service records. |
+| `top` | RFC | `2.5.6.0` | abstract |  | The abstract class every entry carries. |
+
+| Attribute | Values | Origin | OID | Description |
+|---|---|---|---|---|
+| `cn` | one | RFC | `2.5.4.3` | The agent id, a UUID this service assigns. A client id is never this. |
+| `description` | one | RFC | `2.5.4.13` | A note an administrator wrote. Absent when none was given. |
+| `owner` | one | RFC | `2.5.4.32` | The DN of the one person who owns the agent. An agent does not own itself, and an application is not an owner. |
+| `stsAgentApprovalPolicy` | one | this service | `1.3.6.1.4.1.67607.1.1.1716` | The name of the standing-approval policy that applies to this agent. Absent uses the realm default. A security administrator sets it. Naming a policy confers no authority. |
+| `stsAgentAutonomyLevel` | one | this service | `1.3.6.1.4.1.67607.1.1.1801` | How far the agent works by itself: autonomous, semiAutonomous or supervised. A statement for reviews and reports, which no decision reads. Absent when nobody said. |
+| `stsAgentCapability` | several | this service | `1.3.6.1.4.1.67607.1.1.1714` | A capability the agent declares. It is a description, not a permission, and it is not a client id or a SPIFFE ID. Absent when none was declared. |
+| `stsAgentCompromised` | one | this service | `1.3.6.1.4.1.67607.1.1.1761` | TRUE while the agent is marked as compromised, which refuses it whatever a policy says. The service keeps the mark in its shared records too, and those decide while they are there; this value is what a start without them reads. |
+| `stsAgentCounted` | one | this service | `1.3.6.1.4.1.67607.1.1.1740` | TRUE once this service has counted the agent in its statistics, so that it is counted once. Every entry this service writes carries it; one an LDAP client added gets it when the agent is first used. |
+| `stsAgentCreatedBy` | one | this service | `1.3.6.1.4.1.67607.1.1.1705` | The subject of the token that created the agent. Not changed afterwards. |
+| `stsAgentCredential` | one | this service | `1.3.6.1.4.1.67607.1.1.1707` | The credentials and the workload attestations, as one JSON value. A credential is a reference: an OAuth client id, a certificate fingerprint, a SPIFFE ID, or an outside workload's issuer and subject, with its status and its history. An attestation is a digest, the credential it names, and when it expires. Never a secret, and never the attestation bytes. Absent when the agent has none. |
+| `stsAgentDeputy` | one | this service | `1.3.6.1.4.1.67607.1.1.1802` | The DN of one person, not the owner, who has the owner's rights over the agent while the owner is disabled or gone, and none at any other time. Absent when none was named. |
+| `stsAgentDisplayName` | one | this service | `1.3.6.1.4.1.67607.1.1.1703` | The name an administrator sees. Absent when none was given. |
+| `stsAgentDrill` | one | this service | `1.3.6.1.4.1.67607.1.1.1812` | The last shutdown drill, as one JSON value: id, at, by, from (the lifecycle it had), state, longestMs, doors and completedAt. Absent when none was run. |
+| `stsAgentExpiresAt` | one | this service | `1.3.6.1.4.1.67607.1.1.1706` | When the agent expires, as an ISO-8601 instant, or absent when it does not expire. The stored lifecycle stays what the last act wrote. |
+| `stsAgentForbiddenOperation` | several | this service | `1.3.6.1.4.1.67607.1.1.1805` | An operation this agent may never do, whatever its delegation allows and whoever approves. It counts beside the realm's list and never takes from it. |
+| `stsAgentForbiddenResource` | several | this service | `1.3.6.1.4.1.67607.1.1.1806` | A resource or an audience this agent may never use, or the start of one. It counts beside the realm's list and never takes from it. |
+| `stsAgentLifecycle` | one | this service | `1.3.6.1.4.1.67607.1.1.1701` | The lifecycle this service stored: pending, active, suspended, restricted, quarantined, expired, revoked or terminated. What a reader sees is worked out from this, stsAgentValidFrom and stsAgentExpiresAt. |
+| `stsAgentLifecycleChange` | one | this service | `1.3.6.1.4.1.67607.1.1.1702` | The last lifecycle act, as one JSON value: at, actor, from, to, and reason when one was given. |
+| `stsAgentOperationClass` | several | this service | `1.3.6.1.4.1.67607.1.1.1807` | What one operation does when this agent asks for it, as operation=class: read, reversible or consequential. It counts beside the realm's class, so it can only make an operation stricter. |
+| `stsAgentOperator` | several | this service | `1.3.6.1.4.1.67607.1.1.1715` | The DN of a person, or of a group whose members, may administer this agent: disable it, enable it, change its configuration in this realm, and restore a hold. An operator cannot change the owner, the sponsor, or the operators. Being an operator gives no right to approve what the agent asks for. Absent when the owner has named none. |
+| `stsAgentPauseCondition` | several | this service | `1.3.6.1.4.1.67607.1.1.1810` | A condition under which the agent is to be stopped, for a person to read. This service checks none of it. |
+| `stsAgentPauseRule` | several | this service | `1.3.6.1.4.1.67607.1.1.1811` | A condition this service checks and what follows from it, such as suspend:refusals=20/3600. One that cannot be read refuses the agent. |
+| `stsAgentPurpose` | one | this service | `1.3.6.1.4.1.67607.1.1.1704` | What the agent is for. Absent when none was given. |
+| `stsAgentReview` | one | this service | `1.3.6.1.4.1.67607.1.1.1809` | The periodic review, as one JSON value: everyDays (0 for the realm's), due, told, and last (at, by, answer and note). Absent when none is due and none was made. |
+| `stsAgentSponsor` | one | this service | `1.3.6.1.4.1.67607.1.1.1700` | The DN of the one person who sponsors the agent. The same person may also own it. A group, an application or an agent is not a sponsor. |
+| `stsAgentSponsorOffer` | one | this service | `1.3.6.1.4.1.67607.1.1.1803` | The last request to take over from a sponsor who left, as one JSON value: id, from, to, at, state (open, accepted, declined or withdrawn) and answeredAt. Absent when nobody was asked. |
+| `stsAgentUnassessedRisk` | one | this service | `1.3.6.1.4.1.67607.1.1.1760` | What this agent counts as while nobody has assessed its risk: LOW, MEDIUM, HIGH, or refuse. Absent uses the realm's agents.unassessedRisk. Any other value refuses. A security administrator sets it. |
+| `stsAgentValidFrom` | one | this service | `1.3.6.1.4.1.67607.1.1.1800` | When the agent may first be used, as an ISO-8601 instant, or absent when it may be used at once. The stored lifecycle does not change when it passes. |
+
+## AgentDelegation
+
+TypeSpec model `AgentDelegation`.
+Container `ou=delegations`.
+Recorded in `./agent_delegations`.
+One delegation relationship. The delegator and the delegate are a person, a group, an application, or an agent. The row is a constraint. It is not a grant of authority.
+
+| Class | Origin | OID | Kind | Superior | Description |
+|---|---|---|---|---|---|
+| `stsDelegation` | this service | `1.3.6.1.4.1.67607.1.2.29` | structural | top | The delegation relationship: who delegated, to whom, the sponsor, and the constraints. Not an agent. |
+| `top` | RFC | `2.5.6.0` | abstract |  | The abstract class every entry carries. |
+
+| Attribute | Values | Origin | OID | Description |
+|---|---|---|---|---|
+| `cn` | one | RFC | `2.5.4.3` | The relationship id, a UUID this service assigns. |
+| `stsDelegationApproval` | one | this service | `1.3.6.1.4.1.67607.1.1.1730` | The approval the relationship requires: none, ciba, or webauthn. A child cannot weaken it. |
+| `stsDelegationAudience` | several | this service | `1.3.6.1.4.1.67607.1.1.1721` | An audience the relationship allows. A child cannot add one. |
+| `stsDelegationBackupApproverGroup` | one | this service | `1.3.6.1.4.1.67607.1.1.1804` | The DN of the group whose members are asked to approve when the first approver is not available or does not answer in time. Absent, nobody else is asked. A child has none: its chain's first relationship says. |
+| `stsDelegationDelegate` | one | this service | `1.3.6.1.4.1.67607.1.1.1718` | Who received the delegation, in the same forms as the delegator. The reverse order is a different relationship. |
+| `stsDelegationDelegator` | one | this service | `1.3.6.1.4.1.67607.1.1.1717` | Who delegated. A person DN, a group DN, an application DN, an agent id urn:uuid, or a DN directly under ou=agents. |
+| `stsDelegationDepth` | one | this service | `1.3.6.1.4.1.67607.1.1.1724` | How many hops this relationship may still cover, including itself. A human-to-agent grant defaults to 1. A child cannot exceed the parent's remaining depth. |
+| `stsDelegationDownstream` | several | this service | `1.3.6.1.4.1.67607.1.1.1729` | An agent a further delegation may name. It may be named before it is registered; a delegation to it is refused until it is. A child cannot add one, and cannot name a delegate that is not here. |
+| `stsDelegationExpiresAt` | one | this service | `1.3.6.1.4.1.67607.1.1.1725` | When the relationship expires, as an ISO-8601 instant. A grant with none is refused. A child cannot outlast the parent. |
+| `stsDelegationHistory` | one | this service | `1.3.6.1.4.1.67607.1.1.1727` | The status history, as one JSON value: at, act, from, and to. Not inferred from an agent. |
+| `stsDelegationNotBefore` | one | this service | `1.3.6.1.4.1.67607.1.1.1731` | The earliest instant the relationship may be used, or absent. A child cannot start earlier than the parent. |
+| `stsDelegationOperation` | several | this service | `1.3.6.1.4.1.67607.1.1.1723` | An operation the relationship allows. A child cannot add one. |
+| `stsDelegationOperationClass` | several | this service | `1.3.6.1.4.1.67607.1.1.1808` | What one operation does under this relationship, as operation=class: read, reversible or consequential. It counts beside the realm's class, the agents' and those of the relationships above it, so it can only make an operation stricter. |
+| `stsDelegationParent` | one | this service | `1.3.6.1.4.1.67607.1.1.1728` | The parent relationship's id, or absent on a root. Revoking the parent revokes every child. |
+| `stsDelegationResource` | several | this service | `1.3.6.1.4.1.67607.1.1.1722` | A resource the relationship allows. A child cannot add one. |
+| `stsDelegationScope` | several | this service | `1.3.6.1.4.1.67607.1.1.1720` | A scope the relationship allows. A child cannot add one. Empty allows nothing. |
+| `stsDelegationSponsor` | one | this service | `1.3.6.1.4.1.67607.1.1.1719` | The sponsor. A person, a group, or an application. Not an agent. |
+| `stsDelegationStatus` | one | this service | `1.3.6.1.4.1.67607.1.1.1726` | The stored status: active, suspended, or revoked. An agent's lifecycle does not change it. |
+| `stsDelegationUnattended` | one | this service | `1.3.6.1.4.1.67607.1.1.1840` | Whether the agent may run on this relationship with nobody present: TRUE; FALSE where it once could and no longer may; or absent, where it never could. Only the agent's sponsor grants it. A child has it only where its parent does, and is not given it unless it says so. |
+
+## AgentPlatform
+
+TypeSpec model `AgentPlatform`.
+Container `ou=agentPlatforms`.
+Recorded in `./agent_platforms`.
+One outside platform whose agent assertions this realm redeems, made by a Security Administrator. It says who is believed, and authorizes nothing by itself.
+
+| Class | Origin | OID | Kind | Superior | Description |
+|---|---|---|---|---|---|
+| `stsAgentPlatform` | this service | `1.3.6.1.4.1.67607.1.2.40` | structural | top | A platform registration: the issuer, its keys, its tenant, and the limits a redeemed grant is held to. Not an agent. |
+| `top` | RFC | `2.5.6.0` | abstract |  | The abstract class every entry carries. |
+
+| Attribute | Values | Origin | OID | Description |
+|---|---|---|---|---|
+| `cn` | one | RFC | `2.5.4.3` | The registration id, a UUID this service assigns. |
+| `stsAgentPlatformAgentLimit` | one | this service | `1.3.6.1.4.1.67607.1.1.1792` | How many agents first use may register, at most 100. |
+| `stsAgentPlatformAudience` | several | this service | `1.3.6.1.4.1.67607.1.1.1789` | An audience a grant of this registration may be for. Empty allows nothing. |
+| `stsAgentPlatformCreatedBy` | one | this service | `1.3.6.1.4.1.67607.1.1.1796` | Who registered it. |
+| `stsAgentPlatformDelegationDays` | one | this service | `1.3.6.1.4.1.67607.1.1.1793` | How many days the delegation that first use records lasts. |
+| `stsAgentPlatformFederation` | one | this service | `1.3.6.1.4.1.67607.1.1.1794` | The federation relationship whose links say which person an id-jag subject is. |
+| `stsAgentPlatformFirstUse` | one | this service | `1.3.6.1.4.1.67607.1.1.1791` | TRUE when an unknown workload of this issuer is registered as an agent the first time it presents a grant. Absent is off. |
+| `stsAgentPlatformHost` | one | this service | `1.3.6.1.4.1.67607.1.1.1790` | The agent host the holds are asked about, by its id. |
+| `stsAgentPlatformIssuer` | one | this service | `1.3.6.1.4.1.67607.1.1.1782` | The issuer identifier, an https URL. An assertion matches when its iss is this exact string. |
+| `stsAgentPlatformJwks` | one | this service | `1.3.6.1.4.1.67607.1.1.1785` | The JWK Set the issuer signs with, public keys only. With stsAgentPlatformJwksUri it is one or the other. No key an assertion carries is ever used. |
+| `stsAgentPlatformJwksUri` | one | this service | `1.3.6.1.4.1.67607.1.1.1786` | The https URL the JWK Set is fetched from. |
+| `stsAgentPlatformName` | one | this service | `1.3.6.1.4.1.67607.1.1.1780` | The name an administrator reads. It is never matched. |
+| `stsAgentPlatformOperation` | several | this service | `1.3.6.1.4.1.67607.1.1.1797` | An operation the delegation made at a first use lists. First use needs one. |
+| `stsAgentPlatformProfile` | one | this service | `1.3.6.1.4.1.67607.1.1.1781` | Which grant this registration redeems: wag, a Workload Authorization Grant, or id-jag, an Identity Assertion Authorization Grant. Never both. |
+| `stsAgentPlatformScope` | several | this service | `1.3.6.1.4.1.67607.1.1.1788` | A scope a grant of this registration may carry. Empty allows nothing. |
+| `stsAgentPlatformSponsor` | one | this service | `1.3.6.1.4.1.67607.1.1.1787` | The person every agent of a wag registration acts for. A redeemed grant needs a live delegation from them. |
+| `stsAgentPlatformStatus` | one | this service | `1.3.6.1.4.1.67607.1.1.1795` | active or suspended. Nothing of a suspended registration is accepted. |
+| `stsAgentPlatformTenantClaim` | one | this service | `1.3.6.1.4.1.67607.1.1.1783` | The claim that tells the tenants of one issuer apart, or absent. An assertion without the claim does not match. |
+| `stsAgentPlatformTenantValue` | one | this service | `1.3.6.1.4.1.67607.1.1.1784` | The value that claim must have, compared exactly. |
 
 ## Application
 

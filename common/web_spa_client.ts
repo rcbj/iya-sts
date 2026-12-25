@@ -1491,11 +1491,13 @@ class SpaClient extends WebPage {
    * @param resource - the resource indicator the write was for
    * @param named - the scopes the refusal named
    * @param fresh - whether a fresh sign-in is asked for whatever is named
+   * @param demand - with `fresh`, `acrValues` the sign-in has to meet and
+   *   the `message` the bar says; either may be left out
    * @returns true when a write token carrying every scope asked for is held
    *   and the write may be sent again; false otherwise
    */
-  async stepUp(resource: string, named: string[],
-               fresh?: boolean): Promise<boolean> {
+  async stepUp(resource: string, named: string[], fresh?: boolean,
+               demand?: Json): Promise<boolean> {
     const self = this;
     // ONE AT A TIME: a second write waits for the step in progress, and
     // then asks again only for what it did not bring.
@@ -1514,7 +1516,8 @@ class SpaClient extends WebPage {
     })) {
       return true;
     }
-    const step = this.stepOnce(resource, wanted, held, !!fresh);
+    const step = this.stepOnce(resource, wanted, held, !!fresh,
+                               demand || {});
     this.stepping = step;
     try {
       return await step;
@@ -1524,16 +1527,28 @@ class SpaClient extends WebPage {
   }
 
   /**
+   * Whether this browser can ask for a step in a window of its own.
+   *
+   * @returns true when it has windows and a channel to hear one on
+   */
+  hasStepWindow(): boolean {
+    const win = this.env.window;
+    return !!win && typeof win.open === 'function' &&
+      typeof win.BroadcastChannel === 'function';
+  }
+
+  /**
    * One second authorization, the body of `stepUp()`.
    *
    * @param resource - the resource indicator
    * @param wanted - the scopes asked for
    * @param held - the scopes the write token in hand carries
    * @param fresh - whether a fresh sign-in is asked for
+   * @param demand - `stepUp()`'s
    * @returns whether a write token carrying every scope asked for is held
    */
   async stepOnce(resource: string, wanted: string[], held: string[],
-                 fresh: boolean): Promise<boolean> {
+                 fresh: boolean, demand: Json): Promise<boolean> {
     const self = this;
     // FOUR KINDS OF REQUEST. `silent` (`prompt=none`) for an ordinary write
     // scope, answered out of the session; `recent` (`prompt=none`,
@@ -1561,7 +1576,7 @@ class SpaClient extends WebPage {
     const scope = scopes.join(' ');
     const win = this.env.window;
     const BC = win && win.BroadcastChannel;
-    if (!win || typeof win.open !== 'function' || typeof BC !== 'function') {
+    if (!this.hasStepWindow()) {
       await this.leaveForStepUp(scope, must || fresh ? 'login' : '');
       return false;
     }
@@ -1581,6 +1596,9 @@ class SpaClient extends WebPage {
       if (kind === 'fresh') {
         extra.prompt = 'login';
         extra.max_age = '0';
+        if (demand.acrValues) {
+          extra.acr_values = String(demand.acrValues);
+        }
       }
       request = { verifier: verifier, state: state, kind: kind,
                   silent: kind === 'silent' || kind === 'recent',
@@ -1592,7 +1610,8 @@ class SpaClient extends WebPage {
       for (let round = 0; round < 3 && !answered; round++) {
         const outcome = await this.awaitStepAnswer(channel, request, words,
           request.silent ? words.pending
-            : (request.kind === 'fresh' ? words.fresh : words.signIn));
+            : (request.kind === 'fresh' ? demand.message || words.fresh
+                                      : words.signIn));
         if (!outcome || outcome.cancelled) {
           return false;
         }

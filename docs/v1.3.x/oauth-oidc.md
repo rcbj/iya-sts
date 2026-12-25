@@ -643,6 +643,9 @@ agreed each application may ask for. Whichever door is used:
   consent. A refresh token carries the instant its grant was made, and the
   refresh grant refuses it (`invalid_grant`) when a consent it stood on was
   withdrawn at or after that instant. Consenting again does not revive it.
+* **A renewal is refused while the token register cannot be read**: HTTP 503
+  `temporarily_unavailable`. Nothing is spent, and the same refresh token
+  works when it is presented again later.
 * **The refresh grant re-checks consent at every refresh**, in both modes,
   against the directory. That makes it hold on every node, including for a
   token the withdrawal's revocation never saw.
@@ -1872,7 +1875,8 @@ the request was a verified request object.
 `authorization_details` is accepted at the authorization, token and PAR
 endpoints. A **type belongs to the resource application that declares it**
 (`oauthAuthorizationDetailsType`, a name or a JSON definition with a JSON
-Schema), plus the built-in OpenID4VCI `openid_credential`. An unknown or
+Schema), plus the built-in OpenID4VCI `openid_credential` and, in a token
+exchange only, [`agent_transaction`](agents.md#approving-one-transaction). An unknown or
 non-conforming detail is refused `invalid_authorization_details` in every mode.
 The token is addressed to the type's resource. Consent draws each detail and is
 asked **every time**. The refresh token keeps the whole grant, and a token
@@ -1905,7 +1909,8 @@ and must compile (`STS-REG-0374`). A definition stored before then is still
 used as it is; the application's Access types tab marks it, and
 `/admin/mode`'s `access-type-schemas` row lists it, until it is rewritten.
 `authorization_details_types_supported` in both discovery documents is
-`openid_credential` plus every declared type in the realm. A named
+`openid_credential` and every declared type in the realm, then
+`agent_transaction` where an agent of the realm has an OAuth client. A named
 authorization server may publish a narrower list, and a client may register
 `authorization_details_types` (section 10) to limit itself. `authorization_details`
 is also accepted inside a request object.
@@ -2218,6 +2223,9 @@ since [#102](https://github.com/rcbj/iya-sts/issues/102) it follows section 2.1:
 * **A refresh token takes its grant with it.** Revoking one revokes every
   refresh token of its family and every access token issued beside them.
   Revoking an access token revokes that token alone.
+* **503 `temporarily_unavailable` means it is not finished** (section 2.2.1):
+  not every token of the grant could be read. The token presented is revoked
+  all the same. Send the request again.
 
 `revocation_endpoint_auth_methods_supported` is the same list as
 introspection's, `none` included.
@@ -2255,6 +2263,8 @@ it may not name this service's own protected scopes.
 An RFC 7592 update must name the client's own `client_id` and, if it sends a
 `client_secret`, the one it was issued. A registration access token for a
 client that no longer exists is revoked and answered `401 invalid_token`.
+An update or a delete of a client that an [agent](agents.md) holds is answered
+`403 access_denied`: an agent does not change its own client.
 
 A **software statement** (RFC 7591 section 2.3) is trusted when this realm
 issued it (from an application's page or

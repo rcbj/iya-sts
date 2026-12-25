@@ -362,6 +362,17 @@ model Request {
   @element(#{ xml: "Delegatable", occurs: "optional", read: true,
               inSignedBody: true, cite: "WS-Trust 1.3 section 9.3" })
   delegatable?: string;
+
+  /**
+   * This service's own (#3028): the execution session an agent's request
+   * runs in. In the RST's namespace, as every other child is read. Without
+   * it the session is the one the agent already has for this delegation and
+   * AppliesTo, or a new one.
+   */
+  @element(#{ xml: "AgentSession", occurs: "optional", read: true,
+              inSignedBody: true,
+              cite: "this service (#3028); WS-Trust 1.3 section 3.1 (xs:any)" })
+  agentSession?: string;
 }
 
 // ---------------------------------------------------------------------------

@@ -98,6 +98,7 @@ import InstanceSlot = require('../common/instance_slot');
 // The ambient realm a revision is reconciled in (#2352); loaded long before
 // this module, so the require moves nothing.
 import realms = require('../common/realms');
+import ProtectedFields = require('../common/protected_fields');
 // The engine's vocabulary. Nothing here reads it, but the original required it
 // at this point, and an `import` whose name is unused is dropped by the
 // compiler — so it stays a bare require, which is kept, to leave the load
@@ -107,6 +108,7 @@ import xml = require('./xacml_xml');
 // The save's bound on a regexp-match pattern (#2220); `xacml_xml.js` has
 // already loaded it, so the require moves nothing.
 import validate = require('./xacml_validate');
+import StandingPolicy = require('./standing_policy');
 
 // The directory functions this module calls, installed by
 // `ldap/ldap_server.js`.
@@ -183,6 +185,9 @@ interface WriteOptions {
   pepRoute?: string | null;
   // #1072. Absent means "keep what the entry already says", as above.
   role?: string | null;
+  // #3028. A security administrator asks, so an entry that decides standing
+  // approvals may change. Without it no door changes one.
+  security?: boolean;
 }
 
 // What `write()` answers.
@@ -198,6 +203,7 @@ interface XacmlStoreDeps {
   log: { debug(message: string): void; warn(message: string): void };
   errorCodes: {
     tag(code: string): string;
+    codeOf(target: any): string;
     mark<T>(target: T, code: string): T;
   };
   xml: { parsePolicy(document: string): any };
@@ -916,7 +922,9 @@ class XacmlStore {
    * @param name - the entry name, 1 to 128 letters, digits, dots, dashes or
    * underscores
    * @param document - the XACML XML document
-   * @param options - `enabled` (default true), `isRoot` and `description`
+   * @param options - `enabled` (default true), `isRoot`, `description` and
+   * `security`: a security administrator asks, which an entry that decides
+   * standing approvals needs
    * @returns `{ ok: true, id, kind }`, or `{ ok: false, why }` carrying its
    * error code for no directory, a bad name, a document that does not
    * validate (with its `problems`), a second root or a refused entry
@@ -925,6 +933,12 @@ class XacmlStore {
         options?: WriteOptions | null): WriteResult {
     const { log, errorCodes } = this.deps;
     log.debug('Entering XacmlStore.write(). name=' + name);
+    const limited = ProtectedFields.limitRefusal({ write: 'policy' });
+    if (limited) {
+      log.debug('Leaving XacmlStore.write(). It limits agents.');
+      return errorCodes.mark({ ok: false, why: limited.errors.join(' ') },
+                             errorCodes.codeOf(limited));
+    }
     const settings = options || {};
     if (!this.haveDirectory()) {
       log.debug('Leaving XacmlStore.write(). No directory.');
@@ -941,6 +955,13 @@ class XacmlStore {
                                'names the DIRECTORY ENTRY; the PolicyId ' +
                                'inside the document is a separate thing and ' +
                                'may be any URI.' }, 'STS-XACML-0029');
+    }
+    if (settings.security !== true && this.standingChange(name, document,
+        settings.enabled !== false)) {
+      log.debug('Leaving XacmlStore.write(). A security administrator\'s.');
+      return errorCodes.mark({ ok: false,
+               why: 'Only a Security Administrator may make this change: ' +
+                    StandingPolicy.WHY + '.' }, 'STS-API-0138');
     }
     let described;
     try {
@@ -1091,15 +1112,56 @@ class XacmlStore {
   }
 
   /**
+   * Whether a write would change what decides standing approvals (#3028):
+   * the entry decides them before it or after it, and its document, its name
+   * or whether it is enabled would differ. The name is compared as the
+   * directory compares it, in any case.
+   *
+   * @param name - the entry's name
+   * @param document - its document after the write, or null when it goes or
+   *   the document is not known
+   * @param enabled - whether it is enabled after the write
+   * @returns whether it would
+   */
+  standingChange(name: string, document: string | null,
+                 enabled?: boolean): boolean {
+    const { log } = this.deps;
+    log.debug('Entering XacmlStore.standingChange(). name=' + name);
+    const wanted = String(name).toLowerCase();
+    const before = this.all().filter(function (row) {
+      return row.name.toLowerCase() === wanted;
+    })[0] || null;
+    const same = !!before && before.name === name &&
+      before.document === document && before.enabled === enabled;
+    const yes = !same && (!!before || document !== null) &&
+      StandingPolicy.guards([name], [before && before.document, document]);
+    log.debug('Leaving XacmlStore.standingChange(). ' + yes);
+    return yes;
+  }
+
+  /**
    * Deletes a policy entry, then tells the change observer.
    * @param name - the entry name
+   * @param options - `security`, as `write()` takes it
    * @returns true when an entry was removed
    */
-  remove(name: string): boolean {
+  remove(name: string, options?: { security?: boolean }): boolean {
     const { log } = this.deps;
     log.debug('Entering XacmlStore.remove(). name=' + name);
+    if (ProtectedFields.limitRefusal({ write: 'policy' })) {
+      log.debug('Leaving XacmlStore.remove(). It limits agents.');
+      return false;
+    }
     if (!this.haveDirectory()) {
       log.debug('Leaving XacmlStore.remove(). No directory.');
+      return false;
+    }
+    if (!(options && options.security === true) &&
+        this.standingChange(name, null)) {
+      log.warn(this.deps.errorCodes.tag('STS-API-0138') + 'xacml: the ' +
+               'policy "' + name + '" was not removed: ' +
+               StandingPolicy.WHY + '.');
+      log.debug('Leaving XacmlStore.remove(). A security administrator\'s.');
       return false;
     }
     const removed = directory.deletePolicy(name);
@@ -1841,6 +1903,7 @@ export = {
   repository: slot.forward('repository'),
   write: slot.forward('write'),
   remove: slot.forward('remove'),
+  standingChange: slot.forward('standingChange'),
   describe: slot.forward('describe'),
   parseDocument: slot.forward('parseDocument')
 };

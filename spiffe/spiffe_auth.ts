@@ -1476,6 +1476,18 @@ class SpiffeAuth {
         notes.push('registration entry ' + entry.id + ' is marked downstream');
       }
     });
+    // AN AI AGENT'S SVID ADMINISTERS NOTHING HERE (#3028), whatever names it:
+    // registration entries and the authorities are what its own identity is
+    // read from. `common/agent_limits.ts` asks the built-in policy.
+    if (entities.admin || entities.downstream) {
+      const limits = require('../common/agent_limits');
+      if (limits.credentialRefusal('spiffe', id, limits.WRITES.trust)) {
+        entities.admin = false;
+        entities.downstream = false;
+        notes.push('it is the credential of an AI agent, which administers ' +
+                   'nothing here');
+      }
+    }
     if (spiffeId.isAgentId(id)) {
       const agent = registry.agentById(id);
       if (!agent) {
