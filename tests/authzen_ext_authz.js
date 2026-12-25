@@ -42,6 +42,8 @@ const nodeCrypto = require('crypto');
 const http2 = require('http2');
 const path = require('path');
 
+const HttpStatus = require('../common/http_status');
+
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_AUTHZEN_EXT_AUTHZ_CHILD';
 const MARK = 'EXT-AUTHZ-CHILD ';
@@ -282,7 +284,7 @@ async function childBody() {
     JSON.stringify(r.raw.ok_response) === '{}',
   'A. and nothing is added to the request', brief(r));
   r = await call({ http: as(alice, { path: '/invoices/inv-2' }) });
-  t.check(r.status === 403 && r.body.error === 'access_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
     'A. one it does not permit is 403', brief(r));
   const evaluated = [];
   for (const id of ['inv-1', 'inv-2']) {
@@ -353,7 +355,8 @@ async function childBody() {
 
   // -- D ------------------------------------------------------------------
   r = await call({});
-  t.check(r.status === 401 && r.body.error === 'token_required' &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED &&
+    r.body.error === 'token_required' &&
     r.headers.some(function (one) {
       return one.header.key === 'www-authenticate' &&
         one.header.value === 'Bearer';
@@ -373,7 +376,8 @@ async function childBody() {
   });
   for (const name of Object.keys(bad)) {
     r = await call({ http: as(bad[name]) });
-    t.check(r.status === 401 && r.body.error === 'invalid_token',
+    t.check(r.status === HttpStatus.UNAUTHORIZED &&
+      r.body.error === 'invalid_token',
       'D. ' + name + ' is 401', brief(r));
   }
   const refused = {
@@ -388,7 +392,8 @@ async function childBody() {
   };
   for (const name of Object.keys(refused)) {
     r = await call({ http: as(alice, refused[name]) });
-    t.check(r.status === 403 && r.body.error === 'request_refused',
+    t.check(r.status === HttpStatus.FORBIDDEN &&
+      r.body.error === 'request_refused',
       'D. ' + name + ' is 403', brief(r));
   }
 
@@ -397,12 +402,13 @@ async function childBody() {
     params: { protocolVersion: '1' } })) });
   t.check(r.ok === true, 'E. initialize, by the policy', brief(r));
   r = await call({ http: as(alice, rpc({ method: 'tools/list' })) });
-  t.check(r.status === 403, 'E. the list, which no rule of the policy ' +
+  t.check(r.status === HttpStatus.FORBIDDEN,
+    'E. the list, which no rule of the policy ' +
     'permits', brief(r));
   r = await call({ http: as(alice, tool('look')) });
   t.check(r.ok === true, 'E. a tool it permits', brief(r));
   r = await call({ http: as(alice, tool('remove')) });
-  t.check(r.status === 403 && r.body.error === 'access_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
     'E. and one it does not', brief(r));
 
   // -- F ------------------------------------------------------------------
@@ -416,7 +422,8 @@ async function childBody() {
   };
   r = await call({ http: as(alice) });
   k.applications.get = get;
-  t.check(r.status === 503 && r.body.error === 'temporarily_unavailable',
+  t.check(r.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    r.body.error === 'temporarily_unavailable',
     'F. one rule that is not one, and no rule is used: 503', brief(r));
   const isRevoked = stats.isRevoked;
   stats.isRevoked = function () {
@@ -424,7 +431,8 @@ async function childBody() {
   };
   r = await call({ http: as(alice) });
   stats.isRevoked = isRevoked;
-  t.check(r.status === 503, 'F. a register that cannot be read: 503',
+  t.check(r.status === HttpStatus.SERVICE_UNAVAILABLE,
+    'F. a register that cannot be read: 503',
     brief(r));
 
   // -- G ------------------------------------------------------------------
@@ -461,11 +469,14 @@ async function childBody() {
   t.check(behind.ok === true, 'G. the proof is still good for the server ' +
     'behind', JSON.stringify(behind));
   r = await proved(good);
-  t.check(r.status === 401, 'G. and is good once here', brief(r));
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+    'G. and is good once here', brief(r));
   r = await proved(proof({ htu: 'https://files.extgate.example/other' }));
-  t.check(r.status === 401, 'G. a proof for another URL', brief(r));
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+    'G. a proof for another URL', brief(r));
   r = await proved(proof(), 'Bearer');
-  t.check(r.status === 401, 'G. a bound token as a bearer token', brief(r));
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+    'G. a bound token as a bearer token', brief(r));
 
   // -- H ------------------------------------------------------------------
   const transaction = { type: 'agent_transaction', transaction_id: 'ext-1',
@@ -497,10 +508,11 @@ async function childBody() {
   t.check(r.ok === true, 'H. an agent, within its delegation', brief(r));
   r = await call({ http: as(await agentToken(parties.free),
                             tool('remove')) });
-  t.check(r.status === 403, 'H. and outside it', brief(r));
+  t.check(r.status === HttpStatus.FORBIDDEN, 'H. and outside it', brief(r));
   const w = parties.asks;
   r = await call({ http: as(await agentToken(w), tool('pay', shown)) });
-  t.check(r.status === 403 && r.body.error === 'approval_required' &&
+  t.check(r.status === HttpStatus.FORBIDDEN &&
+    r.body.error === 'approval_required' &&
     r.body.approval.actions[0] === 'mcp.call' &&
     r.body.approval.identifier === 'pay',
   'H. an approval is needed: denied, and it says so', brief(r));
@@ -519,7 +531,8 @@ async function childBody() {
   };
   const withIt = await agentToken(w, { authorization_details: [transaction] });
   r = await call({ http: as(withIt, tool('pay', shown)) });
-  t.check(r.status === 403 && r.body.error === 'approval_required',
+  t.check(r.status === HttpStatus.FORBIDDEN &&
+    r.body.error === 'approval_required',
     'H. a transaction nobody approved', brief(r));
   await settle();
   const said = await inRealm(function () {
@@ -533,7 +546,7 @@ async function childBody() {
     JSON.stringify(spent));
   r = await call({ http: as(withIt, tool('pay', Object.assign({}, shown,
     { amount: '99.00' }))) });
-  t.check(r.status === 403 && r.body.error === 'access_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
     'H. approved, and other arguments: no', brief(r));
   const claim = claims.claim;
   claims.claim = function () {
@@ -541,7 +554,8 @@ async function childBody() {
   };
   r = await call({ http: as(withIt, tool('pay', shown)) });
   claims.claim = claim;
-  t.check(r.status === 503, 'H. whether it was made cannot be read: 503',
+  t.check(r.status === HttpStatus.SERVICE_UNAVAILABLE,
+    'H. whether it was made cannot be read: 503',
     brief(r));
   const many = await Promise.all(Array.from({ length: 20 }, function () {
     return call({ http: as(withIt, tool('pay', shown)) });
@@ -549,12 +563,12 @@ async function childBody() {
   t.check(many.filter(function (one) {
     return one.ok;
   }).length === 1 && many.every(function (one) {
-    return one.ok || one.status === 403;
+    return one.ok || one.status === HttpStatus.FORBIDDEN;
   }), 'H. approved, twenty at once: one yes', many.map(function (one) {
     return one.ok ? 'yes' : one.status;
   }).join());
   r = await call({ http: as(withIt, tool('pay', shown)) });
-  t.check(r.status === 403 && r.body.error === 'access_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
     'H. and called again: no', brief(r));
 
   // -- I ------------------------------------------------------------------
@@ -631,7 +645,7 @@ async function childBody() {
     for (const one of all) {
       const got = await one.answer;
       if ((got.ok === true) !== one.yes ||
-          (!one.yes && got.status !== 403)) {
+          (!one.yes && got.status !== HttpStatus.FORBIDDEN)) {
         wrong.push(one.id + ' ' + brief(got));
       }
     }
@@ -729,7 +743,7 @@ async function childBody() {
     return at;
   };
   const far = await listening(function (req, res) {
-    res.writeHead(200, { 'Content-Type': req.url === '/grpc'
+    res.writeHead(HttpStatus.OK, { 'Content-Type': req.url === '/grpc'
       ? 'application/grpc' : 'text/plain', 'Transfer-Encoding': 'chunked',
     Trailer: 'grpc-status' });
     res.write('x');
@@ -738,8 +752,9 @@ async function childBody() {
   });
   const near = await listening(function (req, res) {
     http.get({ port: far.address().port, path: req.url }, function (got) {
-      res.writeHead(200, { 'Content-Type': got.headers['content-type'],
-                           'Transfer-Encoding': 'chunked' });
+      res.writeHead(HttpStatus.OK, {
+        'Content-Type': got.headers['content-type'],
+        'Transfer-Encoding': 'chunked' });
       relay.relay(got, res);
       got.pipe(res);
     });
