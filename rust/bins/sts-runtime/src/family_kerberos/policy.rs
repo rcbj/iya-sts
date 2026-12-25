@@ -179,8 +179,11 @@ impl Information for World {
 }
 
 impl SignInFacts for World {
-    fn held_factors(&self, _: &str, _: &str) -> Asked<Vec<String>> {
-        missing("the factors a person holds")
+    fn held_factors(&self, _: &str, username: &str) -> Asked<Vec<String>> {
+        Ok(crate::family_issuance::factors_held(
+            &self.credentials,
+            username,
+        ))
     }
     fn device_bound_required(&self, _: &str, application: &str) -> Asked<bool> {
         Ok(self.passkeys.device_bound_required(application))

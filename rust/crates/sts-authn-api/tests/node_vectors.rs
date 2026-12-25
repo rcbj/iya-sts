@@ -131,6 +131,7 @@ fn build(version: &str) -> Built {
         directory: directory.clone(),
         persistence,
         resets: Arc::new(|| false),
+        refused_factors: Arc::new(|_, _, _| ()),
         claims: sts_cluster::membership::StoreClaims::new(
             sts_cluster::membership::MemoryClusterStore::new(Arc::new(
                 sts_core::time::now_ms_f64,

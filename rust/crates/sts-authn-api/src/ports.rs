@@ -155,6 +155,14 @@ pub trait SignInFacts: AccountSignals {
     fn audit(&self, row: &Json);
     /// `stats.recordRefusedAuthentication(row)` (#954).
     fn note_refused(&self, row: &Json);
+    /// `mail_uses.secondFactorRefused()`: tells a person that somebody who
+    /// passed their first factor was refused at the second.
+    fn second_factor_refused(
+        &self,
+        username: &str,
+        method: &str,
+        after_password: bool,
+    );
     /// `realms.active() || cells.isMulti()`: whether a credential id this
     /// realm cannot place may be another realm's or cell's, so the browser
     /// is never told to forget it (`signalsUnknown()`).

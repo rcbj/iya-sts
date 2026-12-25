@@ -21,7 +21,8 @@
 //! another slice's crate. Their sentences and codes are Node's and come
 //! with those ports.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
@@ -36,11 +37,30 @@ pub const ACTIVATE_PATH: &str = "/portal/activate";
 /// The portal's address verification page.
 pub const VERIFY_PATH: &str = "/portal/verify-email";
 
+/// The portal's page of a person's recent sign-ins.
+pub const SIGN_INS_PATH: &str = "/portal/sign-ins";
+
+/// The kinds of unusual sign-in a person is told of.
+const SIGN_IN_ALERT_KINDS: [&str; 5] = [
+    "new-device",
+    "new-country",
+    "anonymiser",
+    "after-refusals",
+    "unusual",
+];
+
+/// At most this many people whose notice the channel refused are held.
+const REFUSED_SECOND_FACTOR_CAP: usize = 10_000;
+
 /// The uses, over the channel.
 pub struct MailUses {
     mail: Arc<Mail>,
     settings: Arc<Settings>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// Whose notice of a refused second factor the channel refused, and
+    /// when: no row of the outbox holds the window for them.
+    // realm: the key's first half.
+    unsent: Mutex<HashMap<(String, String), i64>>,
 }
 
 /// `encodeURIComponent()`.
@@ -165,6 +185,7 @@ impl MailUses {
             mail,
             settings,
             now,
+            unsent: Mutex::default(),
         }
     }
 
@@ -686,6 +707,189 @@ impl MailUses {
             "via": "an administrator" }),
             made,
         )
+    }
+
+    /// `signInAlertsOn()`: whether a person can be told of a sign-in.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sign_in_alerts_on(&self) -> bool {
+        self.settings.value_of("mail.signInAlerts").as_bool()
+            && self.settings.value_of("mail.securityNotices").as_bool()
+            && self.mail.available()
+    }
+
+    /// `signInAlert(username, facts)`: a sign-in that succeeded looking
+    /// unusual. A kind told already in `mail.signInAlertWindowS` is left
+    /// out, and nothing is sent where every kind was. Of the `facts`:
+    /// `kinds`, `at`, `city`, `subdivision`, `country`, `browser`, `os`
+    /// and `method`.
+    #[tracing::instrument(level = "debug", skip(self, facts, made))]
+    pub fn sign_in_alert(
+        &self,
+        username: &str,
+        facts: &Json,
+        made: &mut Made,
+    ) -> UseResult {
+        if username.is_empty() || !self.sign_in_alerts_on() {
+            return UseResult::Skipped(skipped("off"));
+        }
+        let window = self.settings.value_of("mail.signInAlertWindowS").as_int();
+        let given = facts["kinds"].as_array().cloned().unwrap_or_default();
+        let mut known: Vec<&str> = Vec::new();
+        for kind in given.iter().filter_map(Json::as_str) {
+            if SIGN_IN_ALERT_KINDS.contains(&kind) && !known.contains(&kind) {
+                known.push(kind);
+            }
+        }
+        let told = |kind: &str| {
+            let key = format!("kind:{kind}");
+            self.mail
+                .queued_within(username, "sign-in-alert", &key, window)
+        };
+        let mut fresh = known;
+        fresh.retain(|kind| !told(kind));
+        let Some((first, others)) = fresh.split_first() else {
+            return UseResult::Skipped(skipped("nothing that is not told"));
+        };
+        let text = |k: &str| {
+            let text = crate::js::text_or_empty(facts.get(k));
+            text.trim().to_string()
+        };
+        let place: Vec<String> = ["city", "subdivision", "country"]
+            .into_iter()
+            .map(text)
+            .filter(|part| !part.is_empty())
+            .collect();
+        let or = |text: String, other: &str| {
+            if text.is_empty() {
+                other.to_string()
+            } else {
+                text
+            }
+        };
+        let (browser, os) = (text("browser"), text("os"));
+        let device = if browser.is_empty() && os.is_empty() {
+            MailUses::said("signIn.deviceUnknown", None)
+        } else {
+            let named = json!({ "browser": or(browser, "?"),
+                                "os": or(os, "?") });
+            MailUses::said("signIn.device", Some(named))
+        };
+        let at = facts["at"].as_i64().filter(|at| *at > 0);
+        let what: Vec<Json> = fresh
+            .iter()
+            .map(|kind| {
+                MailUses::said("signIn.kind", Some(json!({ "kind": kind })))
+            })
+            .collect();
+        // Each kind is a key: the message is about every one of them, so a
+        // later sign-in that shows any of them finds it.
+        let also: Vec<String> =
+            others.iter().map(|kind| format!("kind:{kind}")).collect();
+        let req = json!({
+            "username": username, "template": "sign-in-alert",
+            "values": {
+                "username": username,
+                "when": { "date": at.unwrap_or_else(|| (self.now)()) },
+                "place": if place.is_empty() {
+                    MailUses::said("signIn.placeUnknown", None)
+                } else {
+                    json!(place.join(", "))
+                },
+                "device": device,
+                "method": MailUses::said("signIn.method", Some(
+                    json!({ "kind": or(text("method"), "other") }))),
+                "what": { "list": what }
+            },
+            "links": { "link": SIGN_INS_PATH },
+            "dedupKey": format!("kind:{first}"),
+            "dedupAlso": also,
+            "dedupWindowS": window,
+            "via": "a sign-in alert", "actor": ""
+        });
+        UseResult::Sent(self.sent(req, made))
+    }
+
+    /// `refusedAttempts(username, facts)`: passwords refused for an account
+    /// as often as the sign-in limit allows, once in the window.
+    #[tracing::instrument(level = "debug", skip(self, made))]
+    pub fn refused_attempts(
+        &self,
+        username: &str,
+        count: i64,
+        minutes: i64,
+        made: &mut Made,
+    ) -> UseResult {
+        if username.is_empty() || !self.sign_in_alerts_on() {
+            return UseResult::Skipped(skipped("off"));
+        }
+        let window = self.settings.value_of("mail.signInAlertWindowS").as_int();
+        let req = json!({
+            "username": username, "template": "sign-in-refusals",
+            "values": { "username": username, "when": self.instant(),
+                        "count": count.to_string(),
+                        "minutes": minutes.to_string() },
+            "links": { "link": SIGN_INS_PATH },
+            "dedupKey": "refusals", "dedupWindowS": window,
+            "via": "a sign-in alert", "actor": ""
+        });
+        UseResult::Sent(self.sent(req, made))
+    }
+
+    /// `secondFactorRefused(username, facts)`: a sign-in got past its first
+    /// factor and was refused at the second. At most one in
+    /// `mail.secondFactorAlertWindowS` for a person, however many are
+    /// refused: whoever holds a password cannot fill its owner's mailbox.
+    #[tracing::instrument(level = "debug", skip(self, made))]
+    pub fn second_factor_refused(
+        &self,
+        username: &str,
+        method: &str,
+        after_password: bool,
+        made: &mut Made,
+    ) -> UseResult {
+        if username.is_empty() || !self.sign_in_alerts_on() {
+            return UseResult::Skipped(skipped("off"));
+        }
+        let window = "mail.secondFactorAlertWindowS";
+        let window = self.settings.value_of(window).as_int();
+        let who = (sts_core::realm::current_id(), username.to_string());
+        let now = (self.now)();
+        let held =
+            || self.unsent.lock().unwrap_or_else(PoisonError::into_inner);
+        let lasts = window.saturating_mul(1000);
+        if held().get(&who).is_some_and(|at| now - at < lasts) {
+            return UseResult::Skipped(skipped("refused in the window"));
+        }
+        held().remove(&who);
+        let (template, key) = ("second-factor-refused", "second-factor");
+        if self.mail.queued_within(username, template, key, window) {
+            return UseResult::Skipped(skipped("told in the window"));
+        }
+        let first = if after_password { "password" } else { "other" };
+        let req = json!({
+            "username": username, "template": template,
+            "values": {
+                "username": username, "when": self.instant(),
+                "method": MailUses::said("signIn.method", Some(
+                    json!({ "kind": method }))),
+                "advice": MailUses::said("secondFactor.advice", Some(
+                    json!({ "first": first })))
+            },
+            "links": { "link": SIGN_INS_PATH },
+            "dedupKey": key, "dedupWindowS": window,
+            "via": "a sign-in alert", "actor": ""
+        });
+        let out = self.sent(req, made);
+        if !out.ok && !out.refused.is_empty() {
+            let mut held = held();
+            if held.len() >= REFUSED_SECOND_FACTOR_CAP {
+                let oldest = held.iter().min_by_key(|(_, at)| **at);
+                let oldest = oldest.map(|(who, _)| who.clone());
+                oldest.and_then(|who| held.remove(&who));
+            }
+            held.insert(who, now);
+        }
+        UseResult::Sent(out)
     }
 
     /// `addressChanged(username, former, new)`: told to the former address.

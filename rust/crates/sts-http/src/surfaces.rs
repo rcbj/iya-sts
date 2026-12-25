@@ -741,6 +741,20 @@ const DESCRIPTION: &str = "/description.js";
 /// The country outlines of the console's map: a file, and no script.
 const OUTLINES: &str = "/admin/geo-outlines.json";
 
+/// Where the browser fingerprint's library is installed, and what the
+/// sign-in screen does with it.
+const FINGERPRINT_LIBRARY: &str =
+    "node_modules/@fingerprintjs/fingerprintjs/dist";
+const FINGERPRINT_GLUE: &str = r#"(function () {
+  var field = document.getElementById("device-fp");
+  if (!field || typeof FingerprintJS === "undefined") { return; }
+  FingerprintJS.load({ monitoring: false })
+    .then(function (fp) { return fp.get(); })
+    .then(function (result) { field.value = result.visitorId;
+      window.stsDeviceFingerprint = result.visitorId; })
+    .catch(function () { field.value = ""; });
+})();"#;
+
 /// The families whose description page loads `<family>/description.js`.
 // `/xacml/description.js` is not here: everything under `/xacml` is behind
 // the XACML family's client-certificate gate, so that family serves it
@@ -793,6 +807,7 @@ pub struct SurfaceHost {
     gates: RwLock<Arc<dyn SurfaceGates>>,
     /// The slot its pages' locale policy is given to.
     locales: std::sync::OnceLock<Arc<LateLocales>>,
+    fingerprint: OnceLock<String>,
 }
 
 /// The not-a-form refusal a static application answers a POST with.
@@ -879,6 +894,7 @@ impl SurfaceHost {
             bundles,
             gates: RwLock::new(Arc::new(NoGates)),
             locales: std::sync::OnceLock::new(),
+            fingerprint: OnceLock::new(),
         })
     }
 
@@ -947,6 +963,26 @@ impl SurfaceHost {
     pub fn description_script(&self, request: &HeaderMap) -> Option<Response> {
         let file = self.bundles.built(DESCRIPTION)?;
         Some(files::send_file(request, &file, "application/javascript"))
+    }
+
+    /// `GET /authn/fingerprint.js`: the library and what fills the sign-in
+    /// form's field with it. Where the library is not installed, the script
+    /// does nothing and the form is sent without a fingerprint.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn fingerprint_script(&self) -> Response {
+        let script = self.fingerprint.get_or_init(|| {
+            let dir = self.bundles.root.join(FINGERPRINT_LIBRARY);
+            let library = files::read_file(&dir, "fp.min.js", "").raw;
+            let library = String::from_utf8_lossy(&library);
+            format!("{library}\n{FINGERPRINT_GLUE}\n")
+        });
+        let mut answer =
+            crate::typed_text("application/javascript", script.clone());
+        answer.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=3600"),
+        );
+        answer
     }
 
     fn gates(&self) -> Arc<dyn SurfaceGates> {

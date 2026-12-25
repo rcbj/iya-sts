@@ -1152,6 +1152,7 @@ impl Stack {
         let mails: Arc<OnceLock<(Arc<crate::mail::MailChannel>, Arc<Mode>)>> =
             Arc::default();
         let resets = mails.clone();
+        let refused = mails.clone();
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
                 index: index.clone(),
@@ -1167,6 +1168,18 @@ impl Stack {
                     let channel = resets.get();
                     channel.is_some_and(|(mail, mode)| mail.offers_reset(mode))
                 }),
+                refused_factors: Arc::new(
+                    move |who, method, after_password| {
+                        let method = method.to_string();
+                        let notice = crate::mail::SignInNotice::SecondFactor {
+                            method,
+                            after_password,
+                        };
+                        if let Some((mail, _)) = refused.get() {
+                            mail.tell_sign_in(who, notice);
+                        }
+                    },
+                ),
                 version,
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
@@ -1555,6 +1568,7 @@ impl Stack {
         if mails.set((admin_stack.mail.clone(), mode.clone())).is_err() {
             return Err("a service has one mail channel".to_string());
         }
+        risk.mailed_by(&admin_stack.mail);
         let attested = Arc::<crate::realm_piv::TokenSlot>::default();
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.

@@ -272,9 +272,28 @@ impl IssuanceFacts for Facts {
     }
 }
 
+/// `heldFactors()`: what `username` could be asked to step up with. An app
+/// password, a recovery code or an e-mailed code steps nobody up.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn factors_held(
+    credentials: &sts_credentials::credentials::Credentials,
+    username: &str,
+) -> Vec<String> {
+    let has = credentials.mechanisms_for(username);
+    let keys = |lane: &str| has[lane].as_u64().unwrap_or(0) > 0;
+    let held: &[&str] = if keys("mfaKeys") || keys("primaryKeys") {
+        &["security-key", "second-factor"]
+    } else if has["totp"] == true {
+        &["second-factor"]
+    } else {
+        &[]
+    };
+    held.iter().map(|one| one.to_string()).collect()
+}
+
 impl SignInFacts for Facts {
-    fn held_factors(&self, _: &str, _: &str) -> Asked<Vec<String>> {
-        missing("the factors a person holds")
+    fn held_factors(&self, _: &str, username: &str) -> Asked<Vec<String>> {
+        Ok(factors_held(&self.credentials, username))
     }
     fn device_bound_required(&self, _: &str, application: &str) -> Asked<bool> {
         Ok(self.passkeys.device_bound_required(application))

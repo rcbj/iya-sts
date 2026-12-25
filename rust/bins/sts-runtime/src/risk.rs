@@ -23,7 +23,9 @@ use sts_risk::catalogue::Download;
 use sts_risk::datasets::Datasets;
 use sts_risk::engine::{Engine, Facts};
 use sts_risk::failures::{FailurePorts, Failures};
-use sts_risk::ports::{AccessReview, DatasetPorts, MdsVerdict, PortFuture};
+use sts_risk::ports::{
+    AccessReview, DatasetPorts, MdsVerdict, PersonMail, PortFuture,
+};
 use sts_risk::quota::Quota;
 use sts_risk::store::RiskStore;
 use sts_risk::upload::Uploads;
@@ -38,6 +40,7 @@ use sts_trust::revocation::{Options, Presented};
 
 use crate::conditional_access::Conditional;
 use crate::family::Shared;
+use crate::mail::{MailChannel, SignInNotice};
 use crate::outbound::{Ask, Effect};
 use crate::threads::Threads;
 use crate::trust::Trust;
@@ -85,6 +88,7 @@ pub(crate) struct Risk {
     around: Arc<Around>,
     service: Arc<Service>,
     review: Arc<Review>,
+    mail: Arc<ToPeople>,
     settings: Arc<Settings>,
     mode: Arc<Mode>,
     registry: Arc<RealmRegistry>,
@@ -347,6 +351,42 @@ impl AccessReview for Review {
     }
 }
 
+/// What a person is told by e-mail, through the channel, which is made
+/// after the engine and before anything is served.
+#[derive(Default)]
+struct ToPeople(OnceLock<Weak<MailChannel>>);
+
+impl ToPeople {
+    fn tell(&self, username: &str, notice: SignInNotice) -> Result<(), String> {
+        let channel = self.0.get().and_then(Weak::upgrade);
+        let channel = channel.ok_or("there is no mail channel to ask")?;
+        channel.tell_sign_in(username, notice);
+        Ok(())
+    }
+}
+
+impl PersonMail for ToPeople {
+    fn sign_in_alert(
+        &self,
+        username: &str,
+        alert: &sts_risk::engine::Alert,
+    ) -> Result<(), String> {
+        self.tell(username, SignInNotice::Unusual(alert.clone()))
+    }
+    fn tells_refusals(&self) -> bool {
+        let channel = self.0.get().and_then(Weak::upgrade);
+        channel.is_some_and(|channel| channel.tells_sign_ins())
+    }
+    fn refused_attempts(
+        &self,
+        name: &str,
+        count: i64,
+        minutes: i64,
+    ) -> Result<(), String> {
+        self.tell(name, SignInNotice::Refused { count, minutes })
+    }
+}
+
 /// What another node changed.
 struct Heard(Weak<Risk>);
 
@@ -406,13 +446,13 @@ impl Risk {
             conditional: OnceLock::new(),
             service: service.clone(),
         });
-        // Nothing here sends mail to a person.
+        let mail = Arc::new(ToPeople::default());
         let engine = Engine::new(
             parts.settings.clone(),
             store.clone(),
             datasets.clone(),
             service.clone(),
-            (None, Some(review.clone())),
+            (Some(mail.clone()), Some(review.clone())),
             Some(&parts.caches),
         );
         let failures = Failures::new(
@@ -420,7 +460,7 @@ impl Risk {
             store.clone(),
             datasets.clone(),
             service.clone(),
-            None,
+            Some(mail.clone()),
         );
         // Uploads in progress are counted in rows every node reads, under
         // the names every node gives them.
@@ -452,6 +492,7 @@ impl Risk {
             around,
             service,
             review,
+            mail,
             rechecked: RealmMap::new(
                 &parts.lifecycle,
                 &parts.handles,
@@ -512,6 +553,7 @@ impl Risk {
             .conditional
             .get()
             .ok_or("nobody reviews a risk")?;
+        self.mail.0.get().ok_or("nobody can be told of a sign-in")?;
         self.around.scheduler.get().ok_or("risk has no scheduler")?;
         Ok(())
     }
@@ -534,6 +576,14 @@ impl Risk {
             .is_err()
         {
             tracing::debug!("risk: conditional access was given already");
+        }
+    }
+
+    /// The channel people are told through.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn mailed_by(&self, channel: &Arc<MailChannel>) {
+        if self.mail.0.set(Arc::downgrade(channel)).is_err() {
+            tracing::debug!("risk: the mail channel was given already");
         }
     }
 

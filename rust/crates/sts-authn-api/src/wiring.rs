@@ -1406,11 +1406,16 @@ pub struct Facts {
     pub directory: Arc<DirectoryPorts>,
     pub unconfigured: Arc<Unconfigured>,
     pub resets: Resets,
+    pub refused_factors: RefusedFactors,
 }
 
 /// Whether a forgotten password can be reset by its person, in the ambient
 /// realm: the mail channel's to say.
 pub type Resets = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// Tells a person, by name, of a refused second factor: which it was, and
+/// whether a password came before it.
+pub type RefusedFactors = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
 
 impl cred_ports::AccountSignals for Facts {
     fn recovery_information_changed(&self, facts: &Json) {
@@ -1548,7 +1553,7 @@ impl SignInFacts for Facts {
     }
 
     fn fingerprinting(&self) -> Json {
-        Json::Bool(false)
+        Json::Bool(self.env.setting("risk.fingerprinting") == Json::Bool(true))
     }
 
     fn breached<'a>(&'a self, password: &'a str) -> crate::ports::Screened<'a> {
@@ -1574,6 +1579,15 @@ impl SignInFacts for Facts {
 
     fn note_refused(&self, row: &Json) {
         tracing::info!("authn: a refused authentication: {}", row);
+    }
+
+    fn second_factor_refused(
+        &self,
+        username: &str,
+        method: &str,
+        after_password: bool,
+    ) {
+        (self.refused_factors)(username, method, after_password);
     }
 }
 
@@ -1653,6 +1667,7 @@ pub struct RuntimeParts {
     pub directory: Arc<MemoryDirectory>,
     pub persistence: Arc<Persistence>,
     pub resets: Resets,
+    pub refused_factors: RefusedFactors,
     /// The claims every node shares.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// The build's version (`version.json`).
@@ -1858,6 +1873,7 @@ impl SignInStack {
                 directory,
                 unconfigured,
                 resets: parts.resets.clone(),
+                refused_factors: parts.refused_factors.clone(),
             }),
             keys,
             webauthn,
