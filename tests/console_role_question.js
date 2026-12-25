@@ -15,7 +15,8 @@
 //    its own, what cannot be read, and what it reads for one answer.
 // B. Who may be acted for (`common/delegation_policy.ts`): each holder, by
 //    each protocol, beside an ordinary person and application, which may. The
-//    actor, and an exchange of one's own token, are as they were.
+//    actor, and an exchange of one's own token, are as they were. An agent
+//    with several clients and none named is asked about by each of them.
 // C. Kerberos: the ticket of a service's own sign-in stays forwardable where
 //    its console role alone protects it, and nothing else does.
 // D. A client named on a console role's entry confers nothing: at the roles,
@@ -322,6 +323,80 @@ function childMain() {
       note(decide('crq-ordinary').allowed && decide('crq-plain').allowed,
            'B8. and still acts for others');
     });
+
+    // An agent, by the clients it has.
+    const world = require(ROOT + '/tests/tools/agent_authz_world');
+    const registers = world.registers();
+    const agents = registers.agents;
+    const keeper = world.person(registers, 'crq-agents-owner');
+    const twofold = world.agent(registers, keeper, { host: false });
+    const asAgent = function (named) {
+      const one = inProduct(function () {
+        return policy.decide({ protocol: 'OAuth 2.0',
+          targetKind: 'audience', requested: '', actor: 'crq-front',
+          subject: twofold.urn, subjectClient: named || '',
+          source: ['crq-front'], targets: ['crq-back'] });
+      });
+      return (one.allowed ? 'allowed' : one.refusal) + ' ' +
+        policy.subjectProtected(twofold.urn);
+    };
+    const listed = function (id, body) {
+      return withRole('ADMIN_READ', { roleMemberApplication: [id] }, body);
+    };
+    note(asAgent() === 'allowed false', 'B9. an agent with one client may ' +
+         'be acted for', asAgent());
+    await listed(twofold.client, function () {
+      note(asAgent() === 'subject true',
+           'B9. and may not where that client holds a console role',
+           asAgent());
+    });
+    client('crq-agent-second');
+    world.must(agents.act('issueCredential', { id: twofold.id,
+      kind: 'oauth-client', ref: 'crq-agent-second' }, 'the-admin'),
+    'a second client');
+    note(asAgent() === 'authority false' &&
+         asAgent(twofold.client) === 'allowed false' &&
+         asAgent('crq-agent-second') === 'allowed false',
+         'B10. with two, and neither a holder, it is nobody known where ' +
+         'none is named, and allowed by each that is', asAgent());
+    for (const [id, other] of [[twofold.client, 'crq-agent-second'],
+                               ['crq-agent-second', twofold.client]]) {
+      await listed(id, function () {
+        note(asAgent() === 'subject true',
+             'B11. with two, one of them a holder and none named, it may ' +
+             'not', asAgent());
+        note(asAgent(id).indexOf('subject') === 0 &&
+             asAgent(other).indexOf('allowed') === 0,
+             'B11. and one that is named is the one asked about',
+             [asAgent(id), asAgent(other)]);
+      });
+    }
+    // The register, and one agent's records in it, that cannot be read.
+    const kept = credentials.directoryInstalled();
+    const garbled = function (id) {
+      const row = kept.readAgentEntry(id);
+      const attributes = Object.assign({}, row.attributes);
+      Object.keys(attributes).forEach(function (key) {
+        if (key.toLowerCase() === 'stsagentcredential') {
+          attributes[key] = ['{'];
+        }
+      });
+      return Object.assign({}, row, { attributes: attributes });
+    };
+    [['the register', { readAgentEntry: fails }],
+     ['its index', { agentEntriesBySlot: fails }],
+     ['the agent\'s records', { readAgentEntry: garbled }]].forEach(
+      function (one) {
+        credentials.setDirectory(Object.assign({}, kept, one[1]));
+        const answers = [asAgent(), asAgent(twofold.client)];
+        credentials.setDirectory(kept);
+        note(answers.join() === 'subject true,subject true',
+             'B12. while ' + one[0] + ' cannot be read, it may not', answers);
+      });
+    note(asAgent(twofold.client) === 'allowed false' &&
+         !policy.subjectProtected('urn:uuid:' + twofold.id.replace(/./g, '0')),
+         'B12. and may again when it can; an id that is no agent\'s is ' +
+         'nobody', asAgent(twofold.client));
 
     // --- C. Kerberos --------------------------------------------------------
     const ticket = function (name, signIn) {

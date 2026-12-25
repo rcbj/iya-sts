@@ -631,15 +631,7 @@ class DelegationPolicy {
         facts = credentials.delegationFactsOf(wanted) || {};
       } catch (e) {
         unread = true;
-        // Once a minute, whatever else is read meanwhile, not once per
-        // question.
-        const more = require('./log_interval').due('STS-XACML-0361');
-        if (more !== null) {
-          log.error(errorCodes.tag('STS-XACML-0361') + 'delegation_policy: ' +
-                    'what "' + wanted + '" allows could not be read, and ' +
-                    'until it can be, nobody may act for whoever is asked ' +
-                    'about: ' + ((e && e.message) || e) + more);
-        }
+        this.noteUnread(wanted, e);
       }
     }
     if (facts.found && facts.person) {
@@ -665,16 +657,24 @@ class DelegationPolicy {
     // entry says what it holds and whether it may be delegated. Read as
     // nobody, it had not even EVERYBODY's role, and in product mode a gateway
     // could do nothing for an agent that runs with nobody present.
-    const client = /^urn:uuid:/i.test(wanted)
-      ? this.clientOfAgent(wanted, String(issuedTo || '')) : '';
-    if (client && this.applicationFor(client)) {
+    const agent = /^urn:uuid:/i.test(wanted)
+      ? this.clientsOfAgent(wanted, String(issuedTo || ''))
+      : { clients: [], unread: false };
+    if (agent.clients.length === 1 && this.applicationFor(agent.clients[0])) {
       log.debug("Leaving DelegationPolicy.partyFacts(). An agent.");
-      return Object.assign(this.partyFacts(client), { id: wanted });
+      return Object.assign(this.partyFacts(agent.clients[0]), { id: wanted });
     }
+    // WITH SEVERAL AND NOTHING TO SAY WHICH it holds nobody's roles, and it
+    // is never acted for where one of them is not (#3283).
+    unread = unread || agent.unread;
+    const never = unread || agent.clients.some((one) => {
+      return !!this.applicationFor(one) &&
+        !!this.partyFacts(one).notDelegated;
+    });
     log.debug("Leaving DelegationPolicy.partyFacts(). Nobody known.");
     return { id: wanted, kind: /^urn:uuid:/i.test(wanted) ? 'user'
                                                          : 'application',
-             registered: false, roles: [], notDelegated: unread,
+             registered: false, roles: [], notDelegated: never,
              ownFlag: unread, groups: [],
              semantics: [], defaultSemantics: '', delegatesTo: [],
              subjectGroups: [], accepts: [], mayAct: '' };
@@ -922,16 +922,33 @@ class DelegationPolicy {
     return registered;
   }
 
-  // The client an agent is known by, or '': its own one that the token was
-  // issued to, else the only one it has. A token that somebody exchanged
-  // names their client, which says nothing about the agent. It has to be one
+  // The line for what could not be read: once a minute, whatever else is
+  // read meanwhile, not once per question.
+  private noteUnread(who: string, e: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering DelegationPolicy.noteUnread().");
+    const more = require('./log_interval').due('STS-XACML-0361');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-XACML-0361') + 'delegation_policy: ' +
+                'what "' + who + '" allows could not be read, and ' +
+                'until it can be, nobody may act for whoever is asked ' +
+                'about: ' + ((e && e.message) || e) + more);
+    }
+    log.debug("Leaving DelegationPolicy.noteUnread().");
+  }
+
+  // The clients an agent may be known by: its own one that the token was
+  // issued to, else each one it has. A token that somebody exchanged names
+  // their client, which says nothing about the agent. Each has to be one
   // that the agent may authenticate with now, so an agent that was stopped,
   // or whose client was, is nobody here and holds no role. So is one with two
-  // clients and nothing to say which, and one whose register cannot be read.
-  private clientOfAgent(name: string, issuedTo: string): string {
+  // clients and nothing to say which. `unread` is a register that cannot say.
+  private clientsOfAgent(name: string, issuedTo: string):
+      { clients: string[], unread: boolean } {
     const { log } = this.deps;
-    log.debug("Entering DelegationPolicy.clientOfAgent().");
-    let out = '';
+    log.debug("Entering DelegationPolicy.clientsOfAgent().");
+    const out: { clients: string[], unread: boolean } =
+      { clients: [], unread: false };
     try {
       const agents = require('./agents');
       const id = name.replace(/^urn:uuid:/i, '').toLowerCase();
@@ -939,18 +956,20 @@ class DelegationPolicy {
         return !!one &&
           String(agents.holderOfClient(one)).toLowerCase() === id;
       };
+      // First, so that records nobody can read are never "no client".
+      const each: string[] =
+        agents.clientsOf(id, Date.now(), { unread: 'throw' });
       const named = issuedTo.replace(/^urn:sts:client:/, '');
-      const usable = (own(named) ? [named]
-        : agents.clientsOf(id, Date.now())).filter(function (one: string):
-          boolean {
-        return own(one) && !agents.oauthClientBlock(one);
-      });
-      out = usable.length === 1 ? String(usable[0]) : '';
+      out.clients = (each.length && own(named) ? [named] : each)
+        .filter(function (one: string): boolean {
+          return own(one) && !agents.oauthClientBlock(one);
+        });
     } catch (e) {
-      log.debug("Caught in DelegationPolicy.clientOfAgent(): " +
-                ((e && e.message) || e));
+      out.unread = true;
+      this.noteUnread(name, e);
     }
-    log.debug("Leaving DelegationPolicy.clientOfAgent(). " + !!out);
+    log.debug("Leaving DelegationPolicy.clientsOfAgent(). " +
+              (out.unread ? 'Not read.' : out.clients.length));
     return out;
   }
 
