@@ -132,6 +132,22 @@ class ReasonField {
   static readonly ACTS = ACTS;
 
   /**
+   * The control's rules, which the console's stylesheet and the portal's both
+   * take: a list is as wide as its longest reason, in some languages wider
+   * than the cell it stands in. In a table it has a width of its own, and
+   * what is round that table scrolls where the table is still too wide.
+   */
+  static readonly CSS =
+    '.reason-field{display:inline-flex;flex-wrap:wrap;gap:4px;' +
+    'max-width:100%;vertical-align:middle}' +
+    '.reason-field>select,.reason-field>input{min-width:0;max-width:100%}' +
+    '.formrow>:has(.reason-field){min-width:0;max-width:100%}' +
+    'td .reason-field{width:11rem}' +
+    'td .reason-field>select,td .reason-field>input{width:100%;' +
+    'box-sizing:border-box}' +
+    ':has(>table td .reason-field){overflow-x:auto;max-width:100%}';
+
+  /**
    * The key of a stored reason that is one of the usual ones.
    *
    * @param text - the reason as it is stored
@@ -173,17 +189,19 @@ class ReasonField {
     const option = (value: string, said: string): string =>
       '<option value="' + value + '"' + (value === key ? ' selected' : '') +
       '>' + t.html('reasons.' + said) + '</option>';
-    return '<select data-reason="' + (options.required ? 'required' : '') +
+    return '<span class="reason-field"><select data-reason="' +
+      (options.required ? 'required' : '') +
       '" data-field="' + name + '"' +
       (options.id ? ' id="' + esc(options.id) + '"' : '') +
       (options.required ? ' required' : '') + '>' + option('', 'choose') +
       keys.map((one: string): string => option(one, one)).join('') +
-      option(OTHER, OTHER) + '</select> ' +
-      '<input type="text" name="' + name + '" size="40" maxlength="' + options.max + '" autocomplete="off" ' +
+      option(OTHER, OTHER) + '</select>' +
+      '<input type="text" name="' + name + '" size="40" maxlength="' +
+      options.max + '" autocomplete="off" ' +
       'aria-label="' + esc(t.text('reasons.otherText')) + '" placeholder="' +
       esc(t.text('reasons.otherText')) + '" value="' + esc(held) + '"' +
       (key === OTHER ? (options.required ? ' required' : '') : ' hidden') +
-      '>';
+      '></span>';
   }
 
   private static lists(doc: Json): Json[] {

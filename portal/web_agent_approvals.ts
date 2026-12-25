@@ -295,7 +295,7 @@ class AgentApprovalPages {
         '</th></tr>' +
         rows.map(function (row: Json): string {
           return '<tr class="agent-row" data-id="' +
-            kit.esc(row.id) + '"><td>' + kit.esc(row.at || '') +
+            kit.esc(row.id) + '"><td>' + kit.esc(kit.instantText(row.at, t)) +
             '</td><td>' + kit.esc(row.summary || '') + '</td></tr>';
         }).join('') + '</table>'
       : '<p class="sub">' + t.html('portalAgents.approvals.empty') +

@@ -489,6 +489,11 @@ const JOBS = [
   // person has, what was typed outliving a look at another tab, and a narrow
   // window. `local: true`: the pages are ours. The realm is removed.
   { file: 'sts_agent_pages.js',          browser: true, local: true },
+  // WHERE A REASON IS CHOSEN IN A TABLE (#3322): the list and its table keep
+  // to their section, in a normal and a narrow window, in English and in
+  // German; and the agent pages draw a time as the console does.
+  // `local: true`: the pages are ours. The realm is removed.
+  { file: 'sts_reason_control.js',       browser: true, local: true },
   // WHAT TIME DOES TO AN AGENT (#3028): an emailed evidence link after its
   // fifteen minutes, and an agent in quarantine counted against its
   // platform's limit once its place is no longer held. In a service the job

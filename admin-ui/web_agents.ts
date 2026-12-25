@@ -181,7 +181,7 @@ class AgentsPage {
         esc(agent.sponsor || '—') + '</td><td>' +
         AgentsPage.stateText(t, agent.lifecycle) + '</td><td>' +
         AgentsPage.stateText(t, agent.effectiveLifecycle) + '</td><td>' +
-        esc(agent.expiresAt || '—') + '</td></tr>';
+        esc(WebKit.instantText(agent.expiresAt)) + '</td></tr>';
     }).join('');
     const table = '<div class="wide"><table class="grid"><caption>' +
       t.html('consoleAgents.page') + '</caption><thead><tr><th>' +
@@ -288,7 +288,7 @@ class AgentsPage {
     const changeCell = change
       ? AgentsPage.stateText(t, change.from) + ' → ' +
         AgentsPage.stateText(t, change.to) + ' ' +
-        esc(change.actor) + ' ' + esc(change.at) +
+        esc(change.actor) + ' ' + esc(WebKit.instantText(change.at)) +
         (change.reason ? ' ' + esc(ReasonField.said(change.reason, t)) : '')
       : '—';
     const table = '<div class="wide"><table class="grid"><tbody>' +
@@ -309,7 +309,7 @@ class AgentsPage {
       AgentsPage.row(t.html('consoleAgents.effective'),
         AgentsPage.stateText(t, agent.effectiveLifecycle)) +
       AgentsPage.row(t.html('consoleAgents.expires'),
-        esc(agent.expiresAt || '—')) +
+        esc(WebKit.instantText(agent.expiresAt))) +
       AgentsPage.row(t.html('consoleAgents.approvalPolicy'),
         '<code>' + esc(agent.approvalPolicy || 'agent-approval') +
         '</code>') +
@@ -332,7 +332,7 @@ class AgentsPage {
         t.html('consoleAgents.showHolds') + '</a>') +
       AgentsPage.row(t.html('consoleAgents.createdBy'),
         esc(agent.createdBy || '—') +
-        (agent.createdAt ? ' <code>' + esc(agent.createdAt) + '</code>' :
+        (agent.createdAt ? ' ' + esc(WebKit.instantText(agent.createdAt)) :
           '')) +
       AgentsPage.row(t.html('consoleAgents.reason'), changeCell) +
       '</tbody></table></div>';
@@ -509,8 +509,9 @@ class AgentsPage {
     const body = rows.map(function (att: Json): string {
       return '<tr><td><code>' + esc(att.id) + '</code></td><td><code>' +
         esc(att.credentialId) + '</code></td><td><code>' +
-        esc(att.digest) + '</code></td><td>' + esc(att.presentedAt) +
-        '</td><td>' + esc(att.expiresAt) + '</td><td>' +
+        esc(att.digest) + '</code></td><td>' +
+        esc(WebKit.instantText(att.presentedAt)) +
+        '</td><td>' + esc(WebKit.instantText(att.expiresAt)) + '</td><td>' +
         AgentsPage.yesNo(t, att.fresh) + '</td></tr>';
     }).join('');
     const empty = '<tr><td colspan="6">' +
@@ -541,8 +542,10 @@ class AgentsPage {
         '<a href="/admin/agent-delegations?relationship=' +
         esc(encodeURIComponent(String(one.delegationId || ''))) +
         '"><code>' + esc(one.delegationId) + '</code></a></td><td>' +
-        esc(one.audience) + '</td><td>' + esc(one.openedAt) + '</td><td>' +
-        esc(one.endedAt || one.expiresAt) + '</td><td>' +
+        esc(one.audience) + '</td><td>' +
+        esc(WebKit.instantText(one.openedAt)) +
+        '</td><td>' + esc(WebKit.instantText(one.endedAt || one.expiresAt)) +
+        '</td><td>' +
         AgentsPage.yesNo(t, one.live) + '</td></tr>';
     }).join('');
     return '<div class="wide">' +

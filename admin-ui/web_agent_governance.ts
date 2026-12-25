@@ -103,7 +103,8 @@ class AgentGovernancePage {
     const drill = agent.lastDrill;
     return '<div class="wide"><table class="grid"><caption>' + word('heading') +
       '</caption><tbody>' +
-      row(word('validFrom'), agent.validFrom) +
+      row(word('validFrom'), agent.validFrom &&
+        WebKit.instantText(agent.validFrom)) +
       '<tr><th>' + word('autonomyLevel') + '</th><td>' +
       (agent.autonomyLevel ? word('level', { value: agent.autonomyLevel })
         : '—') + '</td></tr>' +
@@ -111,18 +112,19 @@ class AgentGovernancePage {
       row(word('operators'), agent.operators) +
       '<tr><th>' + word('sponsorOffer') + '</th><td>' + (offer
         ? word('offer', { value: String(offer.state || ''),
-          to: String(offer.to || ''), at: String(offer.at || '') }) : '—') +
+          to: String(offer.to || ''),
+          at: WebKit.instantText(offer.at) }) : '—') +
       '</td></tr>' +
       LISTS.map((name) => row(word(name), agent[name])).join('') +
       '<tr><th>' + word('review') + '</th><td>' +
       (review.due ? word(review.overdue ? 'overdue' : 'due',
-        { at: String(review.due) }) : word('noReview')) +
+        { at: WebKit.instantText(review.due) }) : word('noReview')) +
       (last && last.at ? '<br>' + word('lastReview', {
-        value: String(last.answer || ''), at: String(last.at),
+        value: String(last.answer || ''), at: WebKit.instantText(last.at),
         by: String(last.by || '') }) : '') + '</td></tr>' +
       '<tr><th>' + word('drill') + '</th><td>' + (drill
         ? word('lastDrill', { value: String(drill.state || ''),
-          at: String(drill.at || ''), by: String(drill.by || '') }) +
+          at: WebKit.instantText(drill.at), by: String(drill.by || '') }) +
           (drill.longestMs === null || drill.longestMs === undefined ? ''
             : '<br>' + word('drillLongest',
               { count: Number(drill.longestMs) })) : '—') +
@@ -290,7 +292,8 @@ class AgentGovernancePage {
       word('signed')];
     return WebKit.note(word('recordLead')) + WebKit.frame(
       '<p>' + (record ? (record.valid ? word('signedBy', {
-        by: String(record.signer || ''), at: String(record.signedAt || '')
+        by: String(record.signer || ''),
+        at: WebKit.instantText(record.signedAt)
       }) : word('unverifiable')) : word('unsigned')) + '</p><p>' + (check
         ? word('checked', { value: String(check.state || '') })
         : '<a href="' + RECORD + '?check=true">' + word('check') + '</a>') +

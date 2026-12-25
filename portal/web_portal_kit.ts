@@ -38,6 +38,7 @@ import CertificateDialogView = require('../admin-ui/web_certificate_dialog');
 // The default dark palette (#1324). The portal does not link `/web/card.css`,
 // so the block has to travel with this stylesheet. A `web_` module.
 import WebDarkPalette = require('../common/web_dark_palette');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
@@ -800,13 +801,27 @@ class PortalKit {
    * as written, themed, and the realm's brand rules last (#717).
    */
   static readonly STYLE = PortalKit.themed(STYLE_AS_WRITTEN) +
-    NO_INLINE_STYLE + CertificateDialogView.CSS + PortalKit.BRAND_CSS +
+    NO_INLINE_STYLE + CertificateDialogView.CSS + ReasonField.CSS +
+    PortalKit.BRAND_CSS +
     // After themed(), so the dark hexes are not rewritten (#1324).
     WebDarkPalette.BLOCK;
   /**
    * The icons a page draws, by name.
    */
   static readonly ICONS = PORTAL_ICONS;
+
+  /**
+   * An instant an answer gives, in the reader's language. What is no instant
+   * is drawn as it is.
+   *
+   * @param at - the instant
+   * @param t - the translator
+   * @returns the text
+   */
+  static instantText(at: unknown, t: Json): string {
+    const ms = typeof at === 'number' ? at : Date.parse(String(at || ''));
+    return Number.isFinite(ms) && t.date ? t.date(ms) : String(at || '');
+  }
 
   /**
    * Escapes text for HTML.

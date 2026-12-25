@@ -789,6 +789,18 @@ class WebKit {
     return new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z');
   }
 
+  /**
+   * An instant an answer gives, a text or milliseconds, as `whenText()` has
+   * it. What is no instant is drawn as it is.
+   *
+   * @param at - the instant
+   * @returns the text; a dash when there is none
+   */
+  static instantText(at) {
+    const ms = typeof at === 'number' ? at : Date.parse(String(at || ''));
+    return Number.isFinite(ms) ? WebKit.whenText(ms) : String(at || '—');
+  }
+
   // A long opaque value, shortened for the table but recoverable: the full
   // string is the title attribute, so it can be hovered and read. Truncating
   // with no way back would make the jti column decorative, and the jti is the

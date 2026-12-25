@@ -746,6 +746,7 @@ import UsersPage = require('./web_users');
 // page that draws them, read into the console's stylesheet: the console's
 // policy is `style-src 'self'`, with no 'unsafe-inline'.
 import CertificateDialogView = require('./web_certificate_dialog');
+import ReasonField = require('../common/web_reason_field');
 import ExplorerPage = require('./web_explorer');
 import PqcBadgeView = require('./web_pqc_badge');
 import RiskPage = require('./web_risk');
@@ -4240,8 +4241,9 @@ class AdminConsole {
       // `.formlabel` is a row's label that labels a GROUP rather than one
       // control (a `role="group"`'s name: the PEP route forms' Methods and
       // Mechanisms), drawn exactly as a row's `<label>` is.
+      // A label may hold a DN, which has no place of its own to break at.
       'label,.formrow .formlabel{font-size:.78em;font-weight:600;' +
-      'color:#555}' +
+      'color:#555;overflow-wrap:anywhere}' +
 
       // ---------------------------------------------------------------------
       // THE SEARCH PANE UNDER A CHOOSER (chooserPane()). `max-height` with
@@ -4924,7 +4926,8 @@ class AdminConsole {
     // NO INLINE STYLE ANYWHERE IN THE CONSOLE (2026-11-10): what were
     // `style=""` attributes and `<style>` blocks drawn with a page are rules
     // here, so the shell's policy can drop 'unsafe-inline'.
-    const noInline = CertificateDialogView.CSS + ExplorerPage.scoped(
+    const noInline = CertificateDialogView.CSS + ReasonField.CSS +
+      ExplorerPage.scoped(
       '.api-explorer') + PqcBadgeView.CSS + UsersPage.CSS + RiskPage.CSS +
       '#geo-map{max-width:960px}' +
       '.geo-swatch{display:inline-block;vertical-align:middle;' +

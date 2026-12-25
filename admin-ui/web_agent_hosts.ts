@@ -274,7 +274,9 @@ class AgentHostsPage {
       c.write ? ['end'] : []);
     const rows = (v.sessions || []).map((one: Json): string =>
       '<tr data-id="' + esc(one.id) + '"><td>' + ['<code>' + esc(one.id) +
-        '</code>', esc(one.how || '—'), esc(one.openedAt), esc(one.usedAt)]
+        '</code>', esc(one.how || '—'),
+        esc(WebKit.instantText(one.openedAt)),
+        esc(WebKit.instantText(one.usedAt))]
         .concat(c.write ? [AgentHostsPage.form(v.host.id, 'end-session',
           '<input type="hidden" name="sessionId" value="' + esc(one.id) +
           '">', word(t, 'end'), true)] : []).join('</td><td>') +

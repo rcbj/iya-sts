@@ -143,7 +143,7 @@ class AgentDelegationsPage {
         esc(one.sponsor || '—'),
         AgentDelegationsPage.texts(one.operations),
         AgentDelegationsPage.word(t, 'state', { state: String(one.state) }),
-        esc(one.expiresAt || '—')], one.id);
+        esc(WebKit.instantText(one.expiresAt))], one.id);
     }), empty);
   }
 
@@ -294,8 +294,8 @@ class AgentDelegationsPage {
       ['delegate', AgentDelegationsPage.party(row.delegate,
                                               self.delegateName)],
       ['sponsor', esc(row.sponsor || '—')],
-      ['from', esc(row.notBefore || '—')],
-      ['expires', esc(row.expiresAt || '—')],
+      ['from', esc(WebKit.instantText(row.notBefore))],
+      ['expires', esc(WebKit.instantText(row.expiresAt))],
       ['depth', esc(String(row.depth))],
       ['delegates', ([] as string[]).concat(row.delegates || []).map(
         function (one: string): string {
@@ -335,21 +335,24 @@ class AgentDelegationsPage {
       ['session', 'audience', 'opened', 'expires', 'live'],
       (v.sessions || []).map(function (one: Json): string {
         return AgentDelegationsPage.row(['<code>' + esc(one.id) + '</code>',
-          esc(one.audience), esc(one.openedAt), esc(one.expiresAt),
+          esc(one.audience), esc(WebKit.instantText(one.openedAt)),
+          esc(WebKit.instantText(one.expiresAt)),
           word(t, 'live', { live: one.live ? 'yes' : 'no' })]);
       }), 'noSessions');
     const waiting = AgentDelegationsPage.table(t, 'waiting',
       ['activity', 'asked', 'expires'],
       (v.waiting || []).map(function (one: Json): string {
-        return AgentDelegationsPage.row([doing(one), esc(one.at),
-          esc(one.expiresAt)]);
+        return AgentDelegationsPage.row([doing(one),
+          esc(WebKit.instantText(one.at)),
+          esc(WebKit.instantText(one.expiresAt))]);
       }), 'noWaiting');
     const standing = AgentDelegationsPage.table(t, 'standing',
       ['activity', 'by', 'runs', 'expires', 'state'],
       (v.standing || []).map(function (one: Json): string {
         return AgentDelegationsPage.row([doing(one), esc(one.chosenBy),
           esc(String(one.runs)) + ' / ' + esc(String(one.maxRuns)),
-          esc(one.endsAt), word(t, 'state', { state: String(one.state) })]);
+          esc(WebKit.instantText(one.endsAt)),
+          word(t, 'state', { state: String(one.state) })]);
       }), 'noStanding');
     return sessions + WebKit.note(word(t, 'endedSessions') +
       ' <a href="/admin/agents?agent=' + esc(encodeURIComponent(agent)) +
@@ -369,7 +372,7 @@ class AgentDelegationsPage {
     return AgentDelegationsPage.table(t, 'history',
       ['when', 'change', 'who', 'reason'],
       history.slice().reverse().map(function (one: Json): string {
-        return AgentDelegationsPage.row([esc(one.at),
+        return AgentDelegationsPage.row([esc(WebKit.instantText(one.at)),
           word(t, 'change', { act: String(one.act) }),
           esc(one.actor || '—') + (one.through ? '<br>' +
             word(t, 'through', { door: String(one.through) }) : ''),

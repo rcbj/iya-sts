@@ -17,17 +17,22 @@
 //    required.
 // 4. What was chosen or typed is there again when the page is drawn again.
 // 5. A form with two reasons keeps them apart.
+// 6. The console and the portal have its rules in their stylesheets.
+// 7. An instant is drawn for a reader, on every agent page.
 // ===========================================================================
 
 const fs = require('fs');
 const path = require('path');
 const messages = require('../common/web_messages');
 const ReasonField = require('../common/web_reason_field');
+const ConsoleKit = require('../admin-ui/web_kit');
+const PortalKit = require('../portal/web_portal_kit');
 
 const log = require('bunyan').createLogger({ name: 'web_reason_field',
   level: process.env.LOG_LEVEL || 'info' });
 
-const LOCALES = path.join(__dirname, '..', 'common', 'locales', 'reasons');
+const ROOT = path.join(__dirname, '..');
+const LOCALES = path.join(ROOT, 'common', 'locales', 'reasons');
 const LANGUAGES = ['ar', 'de', 'en', 'es', 'fil', 'fr', 'hi', 'sv',
                    'zh-Hans', 'zh-Hant'];
 
@@ -36,6 +41,15 @@ function catalog(language) {
   log.debug('Leaving catalog().');
   return JSON.parse(fs.readFileSync(path.join(LOCALES, language + '.json'),
                                     'utf8'));
+}
+
+// A module as it was written, or as the image has it.
+function source(name) {
+  log.debug('Entering source(). ' + name);
+  const file = path.join(ROOT, name);
+  log.debug('Leaving source().');
+  return fs.readFileSync(fs.existsSync(file + '.ts') ? file + '.ts'
+    : file + '.js', 'utf8');
 }
 
 function translator(language) {
@@ -223,6 +237,50 @@ function again(t) {
   log.debug('Leaving again().');
 }
 
+// 6. Both applications have the control's rules, or a list is as wide as its
+// longest reason. What they do is `protocol/sts_reason_control.js`'s.
+function styled(t) {
+  log.debug('Entering styled().');
+  t.check(/^<span class="reason-field"><select [^]*<\/span>$/.test(
+    ReasonField.control('hold', translator('en'), { max: 9 })),
+  '6. the list and its box are one element');
+  t.check(PortalKit.STYLE.indexOf(ReasonField.CSS) >= 0,
+    '6. the portal has its rules');
+  t.check(/ReasonField\.CSS/.test(source('admin-ui/admin')),
+    '6. and so has the console');
+  log.debug('Leaving styled().');
+}
+
+// 7. An instant is drawn as a reader reads it, and no agent page draws the
+// text the API answers. The portal's Supervision page is not among them yet.
+function times(t) {
+  log.debug('Entering times().');
+  const AT = '2026-12-25T03:50:27.220Z';
+  t.equal(ConsoleKit.instantText(AT), '2026-12-25 03:50:27Z',
+          '7. a text, on the console');
+  t.equal(ConsoleKit.instantText(Date.parse(AT)), '2026-12-25 03:50:27Z',
+          '7. and milliseconds');
+  t.equal(ConsoleKit.instantText(''), '—', '7. none is a dash');
+  t.equal(ConsoleKit.instantText('soon'), 'soon', '7. no instant is kept');
+  t.check(!/T03:50/.test(PortalKit.instantText(AT, translator('de'))) &&
+    /2026/.test(PortalKit.instantText(AT, translator('de'))),
+  '7. the portal has it in the reader\'s language');
+  const raw = /(esc|String)\((String\()?\w+(\.\w+)*\.(at|\w+At|due|notBefore)\b/;
+  const pages = ['admin-ui', 'portal'].reduce(function (all, dir) {
+    return all.concat(fs.readdirSync(path.join(ROOT, dir))
+      .filter((name) => /^web_agent\w*\.(ts|js)$/.test(name) &&
+        !/^web_agent_supervision\./.test(name))
+      .map((name) => dir + '/' + name.replace(/\.\w+$/, '')));
+  }, ['admin-ui/web_approvals']);
+  t.check(pages.length >= 15, '7. the agent pages are read', pages.length);
+  pages.forEach(function (page) {
+    const found = raw.exec(source(page));
+    t.check(!found, '7. ' + page + ' draws no raw time',
+            found && found[0]);
+  });
+  log.debug('Leaving times().');
+}
+
 module.exports = {
   name: 'web_reason_field',
   describe: 'The reason for an act is chosen from a list, stored in English ' +
@@ -234,6 +292,8 @@ module.exports = {
     other(t);
     again(t);
     several(t);
+    styled(t);
+    times(t);
     log.debug('Leaving run().');
   }
 };

@@ -100,7 +100,7 @@ class AgentHoldsPage {
       function (one: Json): string {
         return AgentHoldsPage.word(t, 'event', { action: String(one.action),
           actor: String(one.actor || '—'),
-          at: new Date(Number(one.at)).toISOString() }) + (one.reason
+          at: WebKit.instantText(Number(one.at)) }) + (one.reason
           ? '<br><q>' + WebKit.esc(ReasonField.said(one.reason, t)) + '</q>'
           : '');
       }).join('<br>');

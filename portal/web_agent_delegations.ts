@@ -113,9 +113,7 @@ class AgentDelegationPages {
 
   // An instant in the reader's language, or as it came.
   private static day(instant: unknown, t: Json): string {
-    const at = Date.parse(String(instant || ''));
-    return kit.esc(Number.isFinite(at) && t.date ? t.date(at)
-      : String(instant || ''));
+    return kit.esc(kit.instantText(instant, t));
   }
 
   // One drop-down list. An option is `[value, label]`, the label HTML.

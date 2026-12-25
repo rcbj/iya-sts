@@ -103,7 +103,8 @@ class AgentRiskPage {
     const scores = AgentRiskPage.table(t, 'assessments', ['at', 'level',
       'score', 'source', 'signals', 'reason', 'counts'],
     (risk.assessments || []).map(function (one: Json): string[] {
-      return [esc(one.at), '<code>' + esc(one.level) + '</code>',
+      return [esc(WebKit.instantText(one.at)),
+        '<code>' + esc(one.level) + '</code>',
         esc(String(one.score)), esc(one.source) + (one.by ? '<br>' +
           esc(one.by) : ''), esc((one.signals || []).join(', ') || '—'),
         esc(ReasonField.said(one.reason, t) || '—'), yes(one.counts)];
@@ -134,7 +135,8 @@ class AgentRiskPage {
         string[] {
         return ['<a href="' + PAGE + '?agent=' +
           esc(encodeURIComponent(String(one.agentId || ''))) + '"><code>' +
-          esc(one.agentId) + '</code></a>', esc(one.at), esc(one.source) +
+          esc(one.agentId) + '</code></a>', esc(WebKit.instantText(one.at)),
+        esc(one.source) +
           (one.by && one.by !== one.source ? '<br>' + esc(one.by) : ''),
         esc(ReasonField.said(one.reason, t) || '—')];
       })));

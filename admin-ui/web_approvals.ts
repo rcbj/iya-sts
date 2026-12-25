@@ -105,8 +105,9 @@ class ApprovalsPage {
         esc(row.operationId) + '</code> · <code>' + esc(row.id) +
         '</code></small><br>' + bodyOf(row) + '</td><td>' +
         esc(row.requester) + '<br><small>' + esc(row.authority) +
-        '</small></td><td><small>' + esc(row.createdAt) + '<br>' +
-        esc(row.expiresAt) + '</small></td><td><strong>' +
+        '</small></td><td><small>' +
+        esc(kit.instantText(row.createdAt)) + '<br>' +
+        esc(kit.instantText(row.expiresAt)) + '</small></td><td><strong>' +
         statusOf(row) + '</strong>' + (row.decidedBy
           ? '<br><small>' + t.html('consoleApprovals.by',
                                    { who: row.decidedBy }) + '</small>'
@@ -116,13 +117,14 @@ class ApprovalsPage {
     }).join('');
     const held = '<h2 data-tab="held">' +
       t.html('consoleApprovals.heldHeading') + '</h2>' +
-      kit.frame('<table class="grid"><thead><tr><th>' +
+      kit.frame('<div class="wide"><table class="grid"><thead><tr><th>' +
       t.html('consoleApprovals.thAct') + '</th><th>' +
       t.html('consoleApprovals.thRequester') + '</th><th>' +
       t.html('consoleApprovals.thWhen') + '</th><th>' +
       t.html('consoleApprovals.thStatus') + '</th><th></th></tr></thead>' +
       '<tbody>' + (rows || '<tr><td colspan="5">' +
-      t.html('consoleApprovals.empty') + '</td></tr>') + '</tbody></table>');
+      t.html('consoleApprovals.empty') + '</td></tr>') +
+      '</tbody></table></div>');
     const table = '<h2 data-tab="table">' +
       t.html('consoleApprovals.tableHeading') + '</h2>' +
       kit.frame('<p>' + t.html('consoleApprovals.tableLead') + '</p>' +
