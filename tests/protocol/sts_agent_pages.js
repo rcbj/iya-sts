@@ -20,6 +20,8 @@
 //    host has the Hosts tab, and one with none has not.
 // 5. What was typed on one tab is there after a look at another.
 // 6. Neither page scrolls sideways in a narrow window.
+// 7. An agent that was activated says which of its credentials was not, and
+//    the button there activates it.
 //
 // STS_TEST_SCREENSHOT_DIR keeps pictures; nothing is asserted about one.
 //
@@ -345,6 +347,51 @@ async function theWidths(w) {
   log.debug('Leaving theWidths().');
 }
 
+async function theCredential(who, w) {
+  log.debug('Entering theCredential().');
+  const notice = '#agent-credentials-waiting';
+  const client = 'agpg-client-' + STAMP;
+  const at = AGENTS + '?agent=' + w.agent;
+  await kit.admin(BASE, '/applications/create', { identifier: client,
+    kind: 'oauth2-client', name: client, protocols: ['oauth2'],
+    fields: { oauthClientId: [client] } });
+  await kit.admin(BASE, '/agents/issueCredential', { id: w.agent,
+    kind: 'oauth-client', ref: client });
+  await who.open(at);
+  const pending = await who.shows(notice);
+  await who.press('activate', { hidden: { action: 'activate', id: w.agent } });
+  const activated = await who.told();
+  await who.open(at);
+  const waiting = await who.shows(notice);
+  await picture(who, 'credential-waiting');
+  await who.press('activateCredential', { form: notice + ' form',
+    hidden: { action: 'activateCredential', id: w.agent } });
+  const done = await who.told();
+  await who.open(at);
+  const after = await who.shows(notice);
+  const row = (await kit.call('GET', BASE + '/admin-api/agents?agent=' +
+    encodeURIComponent(w.agent))).json.agent;
+  check('7. a pending agent says nothing of a credential that waits',
+    function () {
+      assert.strictEqual(pending, '');
+    });
+  check('7. once it is active, the page names the client that is not',
+    function () {
+      assert.strictEqual(activated.error, '');
+      assert.ok(waiting.indexOf(client) >= 0, waiting);
+    });
+  check('7. the button in the notice activates it, and the notice is gone',
+    function () {
+      assert.strictEqual(done.error, '');
+      assert.strictEqual(after, '');
+      assert.strictEqual(row.lifecycle, 'active');
+      assert.deepStrictEqual(row.credentials.map(function (one) {
+        return [one.ref, one.status];
+      }), [[client, 'active']]);
+    });
+  log.debug('Leaving theCredential().');
+}
+
 async function test() {
   log.debug('Entering test().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
@@ -363,13 +410,14 @@ async function test() {
     await thePortal(w);
     await whatWasTyped(w);
     await theWidths(w);
+    await theCredential(w.admin, w);
   } finally {
     await w.admin.close();
     await w.alice.close();
     await w.bob.close();
   }
   assert.deepStrictEqual(failed, [], failed.length + ' check(s) failed');
-  assert.ok(checks >= 23, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 26, 'only ' + checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
