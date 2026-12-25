@@ -137,7 +137,7 @@ function registry(t) {
 // ---------------------------------------------------------------------------
 // 2. THE LIBRARY.
 // ---------------------------------------------------------------------------
-function library(t) {
+async function library(t) {
   log.debug("Entering library().");
   t.log.info('=== 2. parse, coverage, digest, consent, audience ===');
   const codeOf = function (r) {
@@ -264,13 +264,13 @@ function library(t) {
           !details.needsConsent([{ type: 'openid_credential' }]) &&
           !details.needsConsent(null),
           '2w. a declared type needs consent; openid_credential does not');
-  t.check(!details.consumeConsented('r96-alice', 'c', digestA),
+  t.check(!await details.consumeConsented('r96-alice', 'c', digestA),
           '2x. nothing is consented before Allow');
   details.noteConsented('r96-alice', 'c', digestA);
-  t.check(!details.consumeConsented('r96-bob', 'c', digestA) &&
-          !details.consumeConsented('r96-alice', 'c', digestC) &&
-          details.consumeConsented('r96-alice', 'c', digestA) &&
-          !details.consumeConsented('r96-alice', 'c', digestA),
+  t.check(!await details.consumeConsented('r96-bob', 'c', digestA) &&
+          !await details.consumeConsented('r96-alice', 'c', digestC) &&
+          await details.consumeConsented('r96-alice', 'c', digestA) &&
+          !await details.consumeConsented('r96-alice', 'c', digestA),
           '2y. an Allow is for one person, one array, and is spent once');
 
   const own = 'https://sts.example/resource';
@@ -967,7 +967,7 @@ function inAChild(t) {
 async function run(t) {
   log.debug("Entering run().");
   registry(t);
-  library(t);
+  await library(t);
   inAChild(t);
   log.debug("Leaving run().");
 }

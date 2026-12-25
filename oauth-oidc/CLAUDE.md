@@ -2074,8 +2074,10 @@ so must `admin-ui/admin.ts`.
    declared type and the audience plan would not refuse it, it is outstanding
    unless `consumeConsented(username, client_id, digest)` finds an Allow — a
    persisted `realms.map` entry the consent POST writes
-   (`noteConsented()`) and this pass SPENDS. The digest is a SHA-256 of the
-   canonical array, so an Allow for 12.50 is not one for 13.00, and a query
+   (`noteConsented()`) and this pass SPENDS, once across the cluster
+   (`cluster_claims`, scope `oauth.consent-answer`; an answer the store cannot
+   say is unspent is none, and the person is asked again). The digest is a
+   SHA-256 of the canonical array, so an Allow for 12.50 is not one for 13.00, and a query
    marker a client could add itself was refused as the mechanism. Scopes are
    recorded as before; details never are. `openid_credential` keeps the scope
    rules, which is what every OpenID4VCI wallet already meets. `prompt=none`
@@ -6660,3 +6662,23 @@ string, an array holding a non-string — are `invalid_client_metadata`
 (RFC 7591 section 3.2.2), `STS-OAUTH-1007`. Until then each was recorded
 under `STS-OAUTH-1005` and accepted. A member the model does not name is
 still ignored, as section 2 says.
+
+## A register that cannot be read (2026-12-24)
+
+"Could not be read" is never "there is none" here, on two sides.
+
+* **A refresh reads what its token rests on once, strictly**
+  (`restsOn()`, `admin_stats.restsOnOrThrow()`): the sign-on session and
+  whether it was authenticated, before anything is spent. Unread is 503
+  `temporarily_unavailable` (`STS-OAUTH-1034`).
+* **A revocation by index reads strictly** (`admin_stats.js`'s
+  `recordsUnder()`): what can be read is revoked, then it throws an error with
+  `unread` and `revoked`, so no caller takes the count as done. `/oauth2/revoke`
+  answers 503 (`STS-OAUTH-1035`, RFC 7009 section 2.2.1), the console's
+  revocation of a subject is refused (`STS-ADMIN-1139`), and a sign-out and a
+  withdrawal of consent stand, the withdrawal logged (`STS-OAUTH-1035`): there
+  is no job on this line that revokes the rest. The refresh grant refuses both
+  kinds of refresh token by itself, and this service's own APIs refuse a
+  token of an ended session.
+
+`tests/unread_revocation.js`.

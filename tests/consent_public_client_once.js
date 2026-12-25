@@ -161,12 +161,31 @@ function childMain() {
          digest !== details.scopeAnswerDigestOf('openid'),
          '3a. the answer\'s digest is the set of scopes, apart from a ' +
          'details digest', digest);
-    note(!details.consumeConsented('cpo-alice', PUBLIC, digest),
+    note(!await details.consumeConsented('cpo-alice', PUBLIC, digest),
          '3b. nothing is left to spend once the pass has spent it');
     details.noteConsented('cpo-alice', PUBLIC, digest, null);
-    note(details.consumeConsented('cpo-alice', PUBLIC, digest) &&
-         !details.consumeConsented('cpo-alice', PUBLIC, digest),
+    note(await details.consumeConsented('cpo-alice', PUBLIC, digest) &&
+         !await details.consumeConsented('cpo-alice', PUBLIC, digest),
          '3c. an answer recorded is spent exactly once');
+    // At two nodes: the other one still holds the row this one has spent.
+    const node = require(ROOT_DIR + '/tests/tools/other_node_first').install();
+    const held = require(ROOT_DIR + '/common/realms')
+      .handleFor('authorization_details.consented');
+    const spendAt = function (expires) {
+      held.restore('default', 'cpo-alice ' + PUBLIC + ' ' + digest,
+                   { expires: expires, lowered: null });
+      return details.consumeConsented('cpo-alice', PUBLIC, digest);
+    };
+    const until = Date.now() + 60000;
+    const both = await Promise.all([spendAt(until), spendAt(until)]);
+    note(both.filter(Boolean).length === 1 && !await spendAt(until),
+         '3d. of two nodes holding one answer, one spends it', both.join());
+    note(await spendAt(until + 1), '3e. and the person\'s next answer to ' +
+         'the same question counts');
+    node.away(true);
+    note(!await spendAt(until + 2), '3f. an answer the store cannot say is ' +
+         'unspent is none');
+    node.restore();
 
     // --- 4. a confidential client is unaffected --------------------------
     r = await authorize(CONFIDENTIAL, 'c1');

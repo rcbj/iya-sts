@@ -320,6 +320,15 @@ edits the row as it is held NOW; there is no `saveAccount()`.
 * **One change per key, across the cluster**: a key change claims
   `acme.key-change` for the key it replaces. The claim is given back when
   the change could not be made.
+* **One account per key, across the cluster**: an account that opens with a
+  key or changes to it holds the key's lock (`Acme.lockNewKey()`,
+  `common/holder_lock.js`, scope `acme.new-key`) in the realm it was asked
+  in, until the handler has ended and its writes have committed, not until the
+  client hangs up. Who comes second waits, catches up with the store and finds
+  the key's account. The lock is not kept after that, so a key an account has
+  left is free at once. Neither claim may be made for the service instead of
+  the realm: an account's id comes from its key alone, and one key may have an
+  account in two realms.
 * **The account's own key is the proof, not the key index**, two separate
   rows: `accountByThumbprint()` answers only an account whose `thumbprint` is
   the one asked about.

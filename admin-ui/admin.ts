@@ -4494,7 +4494,10 @@ class AdminConsole {
       // The off-screen default button of /admin/applications/new — see the
       // form there. Off-screen rather than `display:none`, which some
       // browsers skip when choosing the button Enter presses.
-      '.default-submit{position:absolute;left:-10000px;width:1px;height:1px;' +
+      // Off the START edge, where a page does not scroll: `left` made one read
+      // from right to left ten thousand pixels wide (#3353).
+      '.default-submit{position:absolute;inset-inline-start:-10000px;' +
+      'width:1px;height:1px;' +
       'overflow:hidden}' +
       // ---------------------------------------------------------------------
       // THE APPLICATION FIELD GRID (2026-09-30): cells that wrap to as many
