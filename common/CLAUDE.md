@@ -8528,24 +8528,38 @@ concurrent first requests to those realms on B (`cluster/CLAUDE.md`, *A node's
 thread and its lifetime*, has the numbers either side of the fix).
 `service_state.ts`'s cold-start settle had the same loop over every realm.
 
-* **`helpers.prepareKeySet(realmId)`** generates the four RSA pairs with
+* **`helpers.prepareKeySet(realmId)`** generates every key pair of the set with
   `crypto.generateKeyPair` — libuv's threads, never this one — and hands them
   to the factory through `prepared`; `makeStsKeys(made)` assembles the set
   either way, so there is ONE assembly and the two doors cannot disagree about
   its shape (`crypto.selfSignedRsaCertificate()` takes `rsaPrivateKeyPem`).
-  The six curve keys, the secret and the certificate signature stay on the
-  thread: tens of milliseconds. **The factory's order is untouched** — stored,
-  a sibling's, then generated — and a prepared set the factory does not use is
-  dropped. It never rejects: a failure is `STS-CORE-0092` and the read
-  generates on the thread as before.
+  The secret and the certificate signature stay on the thread: tens of
+  milliseconds (the curve pairs did too until #3251). **The factory's order is
+  untouched** — stored, a sibling's, then generated — and a prepared set the
+  factory does not use is dropped. It never rejects: a failure is
+  `STS-CORE-0092` and the read generates on the thread as before.
+* **A reader waits for the next keys and not for their certificates** (#3251).
+  Current and next are published together (#1392), so a JWKS waits for the
+  mint. It waited for a certificate of each next key too, with no limit, which
+  is longer than the ten seconds a client gives. `scheduleNextGenerations()`
+  leaves the certification in flight; a signature whose use case asks for a
+  certificate waits for it, within `CERTIFICATE_WAIT_MS`. So the first JWKS of
+  a realm may name a next key without its `x5c`.
 * **`prepareKeySets(ids)`** runs them one after another with a `setImmediate`
   between realms: one realm's four generations fill the default thread pool,
   which DNS, the file system and scrypt share.
 * **Callers**: the middleware in `app.js` below the cluster barrier (the
   request's realm — after the first request a map lookup), the realm list and
-  drill-down on both admin surfaces, and `settleSigningKeys()`. A read reached
-  another way — an LDAP bind, a KDC exchange, a background sweep — still
-  generates on the thread, one realm.
+  drill-down on both admin surfaces, and `settleSigningKeys()`. **And every
+  signer that can wait** (`keySetInTheMaking()`, #3251): the first signature in
+  a new realm need not come from a request to it. The create of a product realm
+  gives its administrator a password, and that event is signed in the new realm
+  while the middleware had prepared the realm that was asked. **ONE PATH IS
+  LEFT**: a synchronous signer or read that is the first in a new realm and
+  comes another way — an LDAP bind, a KDC exchange, a background sweep — still
+  generates on the thread. It costs that process one key set, once per realm:
+  1.2 s on a GitHub runner, 2.4 s on a loaded laptop, in which it answers
+  nobody. The two key renewal jobs came that way and skip such a realm now.
 * **Node's own asynchronous door**: RSA and EC generation is node's OpenSSL
   with an asynchronous door of its own, on libuv's thread pool, which costs no
   IPC and no child — the door the post-quantum keys use too since #363. 3aa's
@@ -8729,9 +8743,17 @@ KEYS* block; what a caller needs:
   a new DEK's row is queued at once, and every writer of sealed rows waits for
   `keystore.settleDeks()` first — this file's own key and PKI rows,
   `persistence.js`'s flush, `persistence_minted.js`'s flush, and
-  `cluster_secrets.ts`. **A new direct writer of sealed values owes the same
-  wait.** A value under a DEK not held is refused (`STS-KEYS-0092`) and the
-  rows are read again in the background.
+  `cluster_secrets.ts`, and the direct writers: `audit_store.js`,
+  `used_assertions.js`, `report/stores.ts` and `risk_store.ts` (#3344).
+  **A new direct writer of sealed values owes the same wait, AFTER it has
+  sealed**, since the seal is what makes the key. **The wait REJECTS while a
+  key made here is not in the store** (`STS-KEYS-0301`, #3344; it resolved
+  whatever the outcome, and a restart before the retry lost what had been
+  written under the key). It tries the key's row again first, so a caller
+  only has to fail its write and keep it, as with the store down. A failed
+  reservation under a key the store holds rejects nothing
+  (`awaitDekRows()`). A value under a DEK not held is refused
+  (`STS-KEYS-0092`) and the rows are read again in the background.
 * **WHERE NOTHING IS STORED A DEK IS DERIVED** from the KEK (`deriveDek()`),
   and its id (`d.` + the base64url context) names what it was derived for, so a
   sibling thread with the same ephemeral KEK derives it from the id alone.
@@ -11642,6 +11664,15 @@ and `crypto`; none of them requires it back. The two vendored PKI modules,
 P3 (`crypto.x509…()`, `crypto.keyMaterial…()` and the tables
 `X509_KEY_USAGE_BITS`, `X509_EKU_OIDS`, `KEY_MATERIAL_KEY_ALGS` and the
 rest), never by a require.
+
+**A REALM'S LIST OF ISSUERS IS ITS OWN BRANCH AND ITS STORE (#3269).**
+`pki.issuers()` leaves out the Root, and any stored authority under it with no
+Intermediate between (`issuerIsTheRoots()`), except in the default realm.
+`issue()` refuses one that is named (`STS-PKI-0341`), `importCa()` refuses a
+Root for a realm's scope (`STS-PKI-0342`), and `admin_scope.ts` answers a
+realm's administrator 403 for both. The chain above a certificate still ends
+at the Root: `chainFor()` asks `pki.chainAuthorityFor()`, which answers a
+certificate and never a key. Do not ask `issuerFor()` for a chain.
 
 ### It is not `pki.js` and it is not the renderer
 
@@ -18711,7 +18742,9 @@ owning to holding this service's permissions are closed as a FACT:
   — the console's, the portal's, the management API's, the debugger's), one
   that is a member of such a role, or one DECLARING a protected scope — its
   owner regenerating the secret would hold what it holds;
-* a service account holding such a role (or REMOTE_PEPS, XACML_USER) — its
+* a service account holding such a role, or a built-in one held through a
+  group a setting names (`groupSetting`: REMOTE_PEPS, XACML_USER,
+  AUTHZEN_PEPS, PIV_KEY_RECOVERY) — its
   owner pushing the rotated password to a destination they read would be the
   same;
 * and anything an administrator MARKED: `stsOwnerProtected` TRUE on the entry
@@ -20079,6 +20112,11 @@ Three jobs, the module deciding WHEN and the key's owner what a renewal IS,
 store of kid → instant), because neither kind of key records when it was
 made and a stored row is never changed. So the first run after an upgrade
 rotates nothing. `tests/key_renewal.js` A, D and E hold it.
+
+**THE LAST TWO MAKE NO REALM ITS FIRST KEYS** (#3251): they ask
+`helpers.keySetIfMade()`, as the signing rotation does, and a realm with no
+set waits for their next turn. `.of()` made the whole set on the event loop
+for a realm created a moment before. `tests/realm_first_key_read.js` E.
 
 ## `claim_locales.ts`: A STORED LANGUAGE OF EIGHT CLAIMS (#1328)
 

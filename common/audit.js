@@ -3755,8 +3755,9 @@ function recordHttp(req, res, detail) {
 // line records has those values replaced too (`REDACTED_CAPABILITIES`).
 // THE PENDING CONSENT'S ID (#576) is one more: `/authn-api/consent/{id}`,
 // the capability `/oauth2/consent?consent=` always carried.
+// CASE-INSENSITIVE, as express matches a path.
 const REDACTED_PATHS =
-  /(\/authn-api\/(?:pending|password-change|wallet|mfa|consent)\/)[^/?#]+/g;
+  /(\/authn-api\/(?:pending|password-change|wallet|mfa|consent)\/)[^/?#]+/gi;
 // And a mailed sign-in link's token (#573, `/authn/email-link/open?t=`),
 // which is a credential rather than a capability over a step.
 const REDACTED_CAPABILITIES = ['authn', 'mfa', 'state', 'response_code',
@@ -3775,6 +3776,20 @@ function redactedPath(path) {
   log.debug("Leaving redactedPath().");
   return String(path || '').replace(REDACTED_PATHS, '$1(redacted)')
     .replace(REDACTED_QUERY_VALUES, '$1(redacted)');
+}
+
+/**
+ * The path of a request as any log line writes it (#3372): without its query,
+ * and with every capability in it replaced. Never throws: a log line may be
+ * the last thing a request does. A hot path (the barrier's line), so no
+ * Entering/Leaving pair, which would drown the log.
+ *
+ * @param req - the request, node's or express's
+ * @returns the path
+ */
+function requestPath(req) {
+  return redactedPath(String((req && (req.originalUrl || req.url)) || '')
+    .split('?')[0]);
 }
 
 /**
@@ -4533,6 +4548,7 @@ module.exports = {
   restoreFromStore: restoreFromStore,
   CATEGORIES: CATEGORIES,
   redactedPath: redactedPath,
+  requestPath: requestPath,
   redactedQuery: redactedQuery,
   loggedPath: loggedPath,
   loggedQuery: loggedQuery,

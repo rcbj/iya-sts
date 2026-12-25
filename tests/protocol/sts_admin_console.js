@@ -1273,9 +1273,13 @@ async function submitButtonOf(driver, formIndex, buttonText) {
     const f = document.forms[arguments[0]];
     return Array.from(f.elements).map(function (e, i) {
       return { i: i, type: e.type, text: (e.textContent || e.value || '').trim(),
+               aside: e.hasAttribute('formaction'),
                hidden: e.getAttribute('aria-hidden') === 'true' };
     }).filter(function (e) {
       return (e.type === 'submit' || e.type === 'image') && !e.hidden;
+    }).sort(function (a, b) {
+      // A row's Reset, or a field's Find, is not the form's own button.
+      return Number(a.aside) - Number(b.aside) || a.i - b.i;
     });
   `, formIndex);
   assert.ok(buttons.length > 0,

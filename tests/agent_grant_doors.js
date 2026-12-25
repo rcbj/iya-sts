@@ -531,6 +531,34 @@ function childMain() {
       note(later.status === HttpStatus.OK, '3. and ' + what + ' with the ' +
         'same token is answered once it can be', brief(later));
     }
+    // Nor is a person's approval spent on it.
+    const approvals = require(ROOT_DIR + '/common/agent_approvals');
+    const paying = agentOf('paying');
+    delegate(paying, { approval: 'ciba', operations: ['pay'] });
+    // One token is exchanged by one agent.
+    alice = await personToken();
+    const pay = function () {
+      return exchange(paying.client, 'access_token', { scope: READ,
+        authorization_details: JSON.stringify([{ type: 'agent_transaction',
+          transaction_id: 'agd-' + stamp, actions: ['pay'],
+          identifier: AUDIENCE, payee: 'Acme Ltd', amount: '10.00',
+          currency: 'USD' }]) });
+    };
+    const pending = await pay();
+    const waiting = approvals.waitingFor(ALICE)[0] || {};
+    const agreed = await approvals.answer(waiting.id, ALICE, true, {});
+    note(refusedAs(pending, HttpStatus.BAD_REQUEST,
+                   'authorization_pending') && agreed.ok === true,
+    'fixture: a person approves a transaction', brief(pending) +
+      JSON.stringify(agreed));
+    const kept = await away(pay);
+    const spent = await pay();
+    note(refusedAs(kept, HttpStatus.SERVICE_UNAVAILABLE,
+                   'temporarily_unavailable') &&
+      spent.status === HttpStatus.OK &&
+      claimsOf(spent).operations.join() === 'pay',
+    '3. an approval is not spent on a token that cannot be looked up',
+    brief(kept) + ' then ' + brief(spent));
     // No agent is a party to it, and it is answered as it always was.
     const plainly = await away(function () {
       return swap({ subject_token: alice.json.access_token });

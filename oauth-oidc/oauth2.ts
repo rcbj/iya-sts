@@ -14345,7 +14345,7 @@ class OAuth2Server {
     return { ok: true, sub: String(claims.sub || ''), claims: claims };
   }
 
-  private authorizeRequest(req: Req, res: Res): Json {
+  private async authorizeRequest(req: Req, res: Res): Promise<Json> {
     const { log, hasScope, issuerStates, authn, bcp, applications,
             errorCodes, stepUp, richAuthorization, consent, consentScreen,
             sessionOf, nameForSubject } = this.deps;
@@ -14839,8 +14839,9 @@ class OAuth2Server {
         consent.alwaysAsks(String(q.client_id || '').trim())
         ? richAuthorization.scopeAnswerDigestOf(q.scope) : '';
       const scopesAnswered = !!scopeAnswerDigest && !wantsConsent &&
-        richAuthorization.consumeConsented((session.user || {}).username,
-                                           q.client_id, scopeAnswerDigest);
+        await richAuthorization.consumeConsented((session.user || {}).username,
+                                                 q.client_id,
+                                                 scopeAnswerDigest);
       const decision: Json = consent.required()
         ? consent.outstanding({ username: (session.user || {}).username,
                                 clientId: q.client_id,
@@ -14867,8 +14868,8 @@ class OAuth2Server {
         richAuthorization.needsConsent(consentDetails.details)
         ? richAuthorization.digestOf(consentDetails.details) : '';
       const detailsAllowed = detailsDigest
-        ? richAuthorization.consumeConsent((session.user || {}).username,
-                                           q.client_id, detailsDigest)
+        ? await richAuthorization.consumeConsent((session.user || {}).username,
+                                                 q.client_id, detailsDigest)
         : null;
       const detailsOutstanding = !!detailsDigest && !detailsAllowed;
       // THE LIMITS THE PERSON LOWERED ON THE SCREEN (#432 phase 5) are what
@@ -26920,9 +26921,16 @@ class OAuth2Server {
       return undefined;
     });
 
-    app.get('/oauth2/authorize', self.authorizeEndpoint.bind(self));
+    // What it rejects with goes where a throw goes: express awaits nothing.
+    const authorize = function (req: Req, res: Res,
+                                next: (e?: unknown) => void): void {
+      log.debug("Entering authorize().");
+      Promise.resolve(self.authorizeEndpoint(req, res)).catch(next);
+      log.debug("Leaving authorize().");
+    };
+    app.get('/oauth2/authorize', authorize);
     // OIDC Core section 3.1.2.1: GET and POST (#118).
-    app.post('/oauth2/authorize', self.authorizeEndpoint.bind(self));
+    app.post('/oauth2/authorize', authorize);
 
     // -------------------------------------------------------------------------
     // GET /oauth2/rfc9700 — what this mode is, and whether it is on.
