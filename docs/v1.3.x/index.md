@@ -5,6 +5,16 @@ nav_order: 1
 
 # iya-sts
 
+> **Pre-release documentation.** Release 1.3.0 is not out yet. These pages
+> describe the version in development, and may change until it is released.
+> The current release line is 1.2.x; choose it in the version list of the page.
+>
+> **New in 1.3.0: identities for AI agents.** An agent gets an identity of its
+> own, a person passes it a limited authority, and a gateway asks Iya-STS
+> about each call. Start with [Agent identity](agent-identity.md), then
+> [Agent gateways](agent-gateways.md) and
+> [Envoy external authorization](external-authorization.md).
+
 An identity service in a single container. It speaks every protocol family
 the sidebar lists, about two protocol-independent objects. A
 [user](people.md) is one person. An [application](applications.md) is one

@@ -56,6 +56,10 @@ can put a prefix before the method's path may use
 `/realm/acme/envoy.service.auth.v3.Authorization/Check`. With none of them,
 the default realm answers.
 
+This is the set-up where the MCP server receives the agent's own token. A
+gateway that exchanges the token for the server is set up a little
+differently: see [With token exchange](#with-token-exchange).
+
 ### Envoy
 
 Tested with Envoy 1.40.2. The filter goes before the router:
@@ -178,23 +182,125 @@ approved call through again.
 ## The token
 
 The request needs an access token of the realm in `Authorization`, addressed
-to the MCP server's application. It is verified as a resource server verifies
+to the application that has the rules: the MCP server's, or the gateway's
+[with token exchange](#with-token-exchange). It is verified as a resource server verifies
 one, and its standing is asked for each request: a revoked token, delegation
 or session stops the next one.
 
-**External authorization does not exchange the token.** The gateway passes the
-request on as it received it, so the MCP server receives the agent's own
-token. That token must have the MCP server's audience, one of its
-application's `oauthAudience`, and not the gateway's. Two things follow:
+**External authorization does not exchange the token.** It answers yes or no.
+A gateway that does nothing more passes the request on as it received it, so
+the MCP server receives the agent's own token. That token must have the MCP
+server's audience, one of its application's `oauthAudience`, and not the
+gateway's. Two things follow:
 
 - The agent needs a token for each MCP server.
 - The MCP server must still verify the token, and must accept no other
   audience.
 
-Use [the AuthZEN form with token exchange](agent-gateways.md#agentgateway)
-instead when the agent should hold one token for the gateway, when a tool
-should get a token that names the gateway in its chain, or when the agent must
-not hold a token that a tool accepts.
+**A gateway can do both: ask here, and exchange the token itself.** Use that
+when a tool should get a token that names the gateway in its chain, or when
+the agent must not hold a token that a tool accepts.
+
+### With token exchange
+
+The agent sends a token addressed to the gateway. The gateway asks Iya-STS
+about the request, and after a yes it exchanges the token (RFC 8693) for one
+whose only audience is the MCP server. Tested with agentgateway 1.8.1.
+
+The token is the gateway's here, so the gateway is what the realm is asked
+about. Beside [what every gateway needs](agent-gateways.md#what-every-gateway-needs-in-the-realm):
+
+- **Put the rules on the application whose `oauthAudience` is the gateway's
+  audience**, not on the MCP server's. Name that application in the
+  `appAuthzenApplication` of the application that asks.
+- **Write one rule for each tool**, with the operation and the resource that
+  the agents' [delegations](agent-delegation.md) name, and a rule for
+  `initialize`, `notifications/initialized`, `ping` and `tools/list`:
+
+  ```json
+  {"path": "/payroll/mcp", "method": "POST", "rpc": "tools/call",
+   "tool": "summary", "action": "read", "type": "tool",
+   "id": "https://payroll.example.com/tools/summary"}
+  ```
+
+In agentgateway, both are policies of `mcp`:
+
+```yaml
+gateways:
+  default:
+    port: 3000
+mcp:
+  gateways: default
+  statefulMode: stateless
+  prefixMode: never
+  failureMode: failClosed
+  policies:
+    jwtAuth:
+      mode: strict
+      issuer: "https://sts.example.com/realm/acme"
+      audiences: ["https://gateway.example.com"]
+      jwks:
+        url: "https://sts.example.com/realm/acme/oauth2/jwks"
+      preserveToken: true
+    extAuthz:
+      host: "sts.example.com:443"
+      policies:
+        backendTLS:
+          root: /etc/agentgateway/iya-sts-root.pem
+          cert: /etc/agentgateway/gateway.crt
+          key: /etc/agentgateway/gateway.key
+      protocol:
+        grpc: {}
+      failureMode: deny
+      includeRequestBody:
+        maxRequestBytes: 65536
+        packAsBytes: true
+  endpoints:
+  - path: /payroll/mcp
+    targets:
+    - name: payroll
+      mcp:
+        host: "https://payroll.example.com/mcp"
+      policies:
+        backendAuth:
+          oauthTokenExchange:
+            host: "sts.example.com:443"
+            path: /realm/acme/oauth2/token
+            policies:
+              backendTLS:
+                root: /etc/agentgateway/iya-sts-root.pem
+            subjectToken:
+              source:
+                expression: "jwt.rawToken.unredacted()"
+            clientAuth:
+              method: clientSecretPost
+              clientId: edge-gateway-exchange
+              clientSecret:
+                file: /etc/agentgateway/client-secret
+            audiences: ["https://payroll.example.com"]
+            scopes: ["payroll.read"]
+            cache:
+              maxEntries: 0
+```
+
+- **`preserveToken: true` is needed.** agentgateway takes the token out of the
+  request once `jwtAuth` has verified it. Iya-STS then sees no token, and
+  refuses every request with `token_required`.
+- **`cache.maxEntries: 0`** makes agentgateway exchange the token for each
+  call. A token it kept would go on working at the tool after the delegation
+  was revoked, unless the tool
+  [introspects](oauth-oidc.md#introspection-and-revocation) it.
+- It refuses a whole JWK Set for one key of a type it does not know. Set
+  [`keys.signingAlgorithms`](configuration.md) in the realm to algorithms it
+  does know, such as `RS256,ES384`.
+
+**The list shows a tool that the agent may not call**, and the call is
+refused. agentgateway can shorten the list when it asks by
+[AuthZEN](agent-gateways.md#agentgateway) instead.
+
+[A call that needs an approval](#a-call-that-needs-an-approval) is tested
+where the agent's own token goes to the MCP server. It is not tested together
+with an exchange.
 
 **A token bound to a key needs its proof.** A DPoP proof is checked against
 the method and the URL the gateway reports. It is accepted once here, and is
@@ -262,8 +368,9 @@ Each of these could be read one way here and another way by the server.
 
 ## A call that needs an approval
 
-When the policy or the delegation asks for [a person's
-approval](agent-approvals.md), the answer is a refusal that says so:
+When the policy or the delegation asks for
+[a person's approval](agent-approvals.md), the answer is a refusal that says
+so:
 
 ```
 HTTP/1.1 403 Forbidden

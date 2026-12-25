@@ -37,6 +37,10 @@ AuthZEN is an addition. The XACML endpoints (`/xacml`, `/xacml/pdp`,
 the two is where the decision is made: a remote PEP pulls the policies and
 decides locally, and an AuthZEN PEP asks this service per request.
 
+A gateway that speaks Envoy's protocol instead of AuthZEN can ask by
+[Envoy external authorization](external-authorization.md), which turns each
+HTTP request into one of these questions.
+
 The [remote PEP](remote-pep.md#an-authzen-edge-pdp) container answers the same
 access evaluations itself, as an **edge PDP** over the policy and the attribute
 catalogue it pulls from the realm — so a PEP in its network can ask a PDP
@@ -1705,4 +1709,6 @@ an `authzen:evaluate` access token, which may be signed with ML-DSA
   policy
 * [Remote PEP](remote-pep.md) — the container that pulls the policies and
   decides locally, and answers AuthZEN as an edge PDP
+* [Envoy external authorization](external-authorization.md) — a gateway asks
+  in Envoy's form, and it is answered as an AuthZEN evaluation
 * [Error codes](error-codes.md) — the `STS-AUTHZEN-*` section

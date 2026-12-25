@@ -138,9 +138,14 @@ end. [Agent tokens](agent-tokens.md) has the whole table.
 Envoy, agentgateway and other gateways can ask with
 [Envoy external authorization](external-authorization.md) instead of AuthZEN.
 It needs less configuration, and works for an MCP server and for any other
-HTTP service. **It exchanges no token**, so the agent holds a token for each
-tool server itself, and a listing is permitted or refused as a whole. A call
-can wait for a person's approval there. That page says when to use which.
+HTTP service. A listing is permitted or refused as a whole, so it can show a
+tool that the agent may not call.
+
+External authorization is only the question. The agent either holds a token
+for each tool server itself, and then a call can wait for a person's approval,
+or the gateway also
+[exchanges the token](external-authorization.md#with-token-exchange), as
+agentgateway can.
 
 ### An agent that hands on part of its task
 
@@ -199,7 +204,11 @@ refused for the rest.
 
 ### agentgateway
 
-It does the whole flow itself. In its `mcp` configuration:
+It does the whole flow itself. It can ask for the decision in two ways: by
+AuthZEN, as here, which also shortens the list of tools, or by
+[Envoy external authorization](external-authorization.md#with-token-exchange),
+which it has built in and which needs no conditions or rules in the gateway.
+In its `mcp` configuration:
 
 - `jwtAuth` with `mode: strict`, the realm's issuer, the gateway's audience
   and the realm's `jwks_uri`;
