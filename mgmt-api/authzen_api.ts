@@ -181,6 +181,8 @@ class AuthzenApi {
             result = await loadAdmin().act(body, {
               via: 'api',
               actor: String(verified.name || ''),
+              // Whose realm decides who they are in this one.
+              caller: req.adminApiCaller || null,
               roles: Array.isArray(verified.roles) ? verified.roles : [] });
           } catch (e) {
             log.error(errorCodes.tag('STS-AUTHZEN-0034') + 'authzen: an ' +

@@ -263,6 +263,7 @@ import krb5Principals = require('../kerberos/krb5_principals');
 // this require moves no route and closes no cycle, which is rule 3e's test
 // answered NO: a plain require rather than an eighth forwarded collaborator.
 import krb5PersonKeys = require('../kerberos/krb5_person_keys');
+import CallerIdentity = require('../common/caller_identity');
 
 // ---------------------------------------------------------------------------
 // THE SEVEN, AS THE CONSOLE HANDS THEM OVER. See the header: this file does
@@ -4156,7 +4157,7 @@ class AdminActions {
       const { serviceAccounts } = this.deps;
       const adding = action === 'add-service-account-owner';
       const owner = String(body.owner == null ? '' : body.owner).trim();
-      const caller = { caller: ctx.admin ? ctx.admin.username : '' };
+      const caller = { caller: CallerIdentity.nameHere(ctx.admin) };
       const result: any = adding
         ? serviceAccounts.addOwner(who, owner, caller)
         : serviceAccounts.removeOwner(who, owner, caller);
@@ -4272,7 +4273,7 @@ class AdminActions {
       owners: body.owners,
       destination: body.destination,
       secretName: body.secretName
-    }, { caller: ctx.admin ? ctx.admin.username : '' });
+    }, { caller: CallerIdentity.nameHere(ctx.admin) });
     const ownersOf = function (account) {
       log.debug("Entering ownersOf().");
       log.debug("Leaving ownersOf().");

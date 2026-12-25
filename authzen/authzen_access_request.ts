@@ -211,7 +211,14 @@ interface Terms {
 
 // An approver, as the two doors name one.
 interface Approver {
+  // Who decides, as this realm knows them: a person's username here, or the
+  // `urn:uuid:` subject of one who is of another realm
+  // (`common/caller_identity.ts`). Every lookup and comparison is by this.
   username: string;
+  // How a page names them, and the actor of an audit row, where those are
+  // not `username`.
+  label?: string;
+  actor?: string;
   // `portal` or `admin-api`.
   door: string;
   // The roles the door established (the management API's), unioned in by
@@ -1357,6 +1364,13 @@ class AccessRequests {
       application: scoped.application,
       evaluationId: String(bound.evaluation_id || ''),
       subject: bound.subject,
+      // WHOSE ENTRIES THE TWO ARE, where they are people of this realm: a
+      // name can be changed, and given to somebody else, before the
+      // decision. See `sameNames()`.
+      subjectEntry: self.isPersonType(bound.subject)
+        ? self.personEntryOf((bound.subject || {}).id) || '' : '',
+      requesterEntry: caller.kind === 'application'
+        ? '' : self.personEntryOf(caller.name) || '',
       resource: bound.resource,
       action: bound.action,
       context: bound.context || {},
@@ -1727,7 +1741,7 @@ class AccessRequests {
     const { log } = this.deps;
     log.debug("Entering AccessRequests.callersTask().");
     const task = self.task(String(id || '').slice(0, MAX_ID));
-    if (!task || task.requester !== caller.name) {
+    if (!task || !self.isRequester(caller, task)) {
       self.problem(res, 404, 'unknown_task', 'STS-AUTHZEN-0080',
                    'There is no such task for this caller.');
       log.debug("Leaving AccessRequests.callersTask(). Unknown.");
@@ -1853,6 +1867,8 @@ class AccessRequests {
       }
     };
     add(username);
+    let own = '';
+    let unread = false;
     let who: Json = { dn: '', keys: [] };
     try {
       who = this.deps.loadOwnership().identityOf(username) || who;
@@ -1871,18 +1887,147 @@ class AccessRequests {
           [].concat(at[key] || []).forEach(add);
         } else if (lower === 'entryuuid') {
           [].concat(at[key] || []).forEach(function (one: unknown) {
-            add('urn:uuid:' + String(one));
+            own = 'urn:uuid:' + String(one).toLowerCase();
+            add(own);
           });
         }
       });
     } catch (e) {
+      unread = true;
       log.debug("Caught in AccessRequests.approverIdentity(): " +
                 ((e && e.message) || e));
     }
     log.debug("Leaving AccessRequests.approverIdentity(). " +
               identity.length);
     return { dn: String(who.dn || ''), keys: who.keys || [],
-             identity: identity };
+             identity: identity, entry: own, unread: unread };
+  }
+
+  /**
+   * Whether a subject's type is one this realm resolves to a person
+   * (`authzen.resolveSubjectTypes`).
+   *
+   * @param subject - the bound subject
+   * @returns true when it is
+   */
+  private isPersonType(subject: Json): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessRequests.isPersonType().");
+    const raw = config.value('authzen.resolveSubjectTypes');
+    const out = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+      .map(function (one: unknown) {
+        return String(one).trim();
+      }).filter(Boolean)
+      .indexOf(String((isObject(subject) ? subject : {}).type || '')) >= 0;
+    log.debug("Leaving AccessRequests.isPersonType(). " + out);
+    return out;
+  }
+
+  /**
+   * The entry a name belongs to now, as `urn:uuid:<entryUUID>`, where it is
+   * a person of this realm.
+   *
+   * @param name - a username, a DN or a subject
+   * @returns the entry, '' when the name is no person's here, or null when
+   *   the directory cannot be read
+   */
+  private personEntryOf(name: unknown): string | null {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.personEntryOf().");
+    let out: string | null = '';
+    try {
+      const hooks = this.deps.loadAdmin().directoryHooks();
+      const text = String(name == null ? '' : name).trim();
+      const entry = text && hooks ? hooks.locate(text) : null;
+      const at = (entry && entry.person && entry.attributes) || {};
+      Object.keys(at).forEach(function (key: string) {
+        const value = [].concat(at[key] || [])[0];
+        if (key.toLowerCase() === 'entryuuid' && value) {
+          out = 'urn:uuid:' + String(value).toLowerCase();
+        }
+      });
+    } catch (e) {
+      out = null;
+      log.debug("Caught in AccessRequests.personEntryOf(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving AccessRequests.personEntryOf(). " +
+              (out ? 'A person.' : 'Nobody.'));
+    return out;
+  }
+
+  /**
+   * Whether a request is this caller's own. One made by a person of the
+   * realm belongs to that entry and to nobody else, whatever either is
+   * called now; any other goes by the name. A caller whose entry cannot be
+   * read has none.
+   *
+   * @param caller - the admitted caller
+   * @param row - a task, or a bundle's row
+   * @returns true when it is theirs
+   */
+  private isRequester(caller: Json, row: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.isRequester().");
+    const own = caller.kind === 'application' ? ''
+      : this.personEntryOf(caller.name);
+    const out = own !== null &&
+      (row.requesterEntry ? row.requesterEntry === own
+                          : row.requester === caller.name);
+    log.debug("Leaving AccessRequests.isRequester(). " + out);
+    return out;
+  }
+
+  /**
+   * An approver's names, as the policy's self-approval comparison has to
+   * see them for one request. The policy compares NAMES, and a person can
+   * be renamed, and their old name given to somebody else, between the
+   * request and the decision. So where the row knows whose entry the
+   * subject or the requester was, the entry decides: that person's
+   * recorded name is among the approver's names exactly when the approver
+   * is that entry. A row that knows none — an application, a name nobody
+   * here has, a row written before this — is compared by name as before.
+   * An approver whose entry cannot be read is taken for that person.
+   *
+   * @param task - the row
+   * @param who - `approverIdentity()`'s answer
+   * @returns the names to send
+   */
+  private sameNames(task: Json, who: Json): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.sameNames().");
+    // A hot path inside one decision: no Entering/Leaving pair.
+    const lower = function (value: unknown): string {
+      return String(value == null ? '' : value).toLowerCase();
+    };
+    const sides = [
+      { name: lower((task.subject || {}).id), entry: task.subjectEntry },
+      { name: lower(task.requester), entry: task.requesterEntry }
+    ].filter(function (one: Json) {
+      return !!one.name;
+    });
+    const out: string[] = who.identity.slice();
+    const known = sides.filter(function (one: Json) {
+      return !!one.entry && (!!who.entry || who.unread);
+    });
+    // First who the approver is not, then who they are.
+    known.forEach(function (one: Json) {
+      const byName = sides.some(function (other: Json) {
+        return other.name === one.name && known.indexOf(other) < 0;
+      });
+      const at = out.indexOf(one.name);
+      if (!who.unread && one.entry !== who.entry && !byName && at >= 0) {
+        out.splice(at, 1);
+      }
+    });
+    known.forEach(function (one: Json) {
+      if ((who.unread || one.entry === who.entry) &&
+          out.indexOf(one.name) < 0) {
+        out.push(one.name);
+      }
+    });
+    log.debug("Leaving AccessRequests.sameNames(). " + out.length);
+    return out;
   }
 
   /**
@@ -1983,7 +2128,7 @@ class AccessRequests {
         application: String(task.application || ''),
         eligible: self.eligible(approver.username, task),
         door: approver.door,
-        approverIdentity: identity.identity
+        approverIdentity: self.sameNames(task, identity)
       }
     });
     // A PERMIT, AND NOTHING LESS. The gate allows everything where no
@@ -2020,13 +2165,18 @@ class AccessRequests {
     if (approver.door === 'emergency') {
       limits.push(now + self.seconds('authzen.accessRequestEmergencyS'));
     }
-    const approval = { id: 'apr_' + helpers.randomId(24), approvedAt: now,
+    const approval: Json = { id: 'apr_' + helpers.randomId(24),
+                       approvedAt: now,
                        approvedUntil: Math.min.apply(null, limits),
                        approver: approver.username || approver.door,
                        door: approver.door, revokedAt: 0 };
+    if (approver.label && approver.label !== approval.approver) {
+      approval.approverLabel = approver.label;
+    }
     task.approval = approval;
-    task.decidedBy = approval.approver;
-    self.finish(task, 'approved', { actor: approval.approver, why: why });
+    task.decidedBy = approval.approverLabel || approval.approver;
+    self.finish(task, 'approved', {
+      actor: approver.actor || approval.approver, why: why });
     self.remember('approval', approval.id, task.id, {},
                   Number(task.keepUntil));
     log.debug("Leaving AccessRequests.approve().");
@@ -2067,13 +2217,16 @@ class AccessRequests {
                        ? 'live approval' : 'pending access request') +
                      ' with that id in this realm.');
     }
+    // For a row and a sentence; `approver.username` is what decides.
+    const actor = approver.actor || approver.username;
+    const shown = approver.label || approver.username;
     const answer = self.mayDecide(task, approver);
     if (!answer.allowed) {
       audit.audit({ action: 'authzen.access-request.approver-refused',
-                    actor: approver.username, protocol: 'AuthZEN',
+                    actor: actor, protocol: 'AuthZEN',
                     errorCode: 'STS-AUTHZEN-0088',
                     detail: 'The access-control policy refused ' +
-                            approver.username + ' the ' + decision + ' of ' +
+                            shown + ' the ' + decision + ' of ' +
                             task.id + ' (via ' + approver.door + '): ' +
                             String(answer.why || '').slice(0, 300) });
       log.debug("Leaving AccessRequests.decide(). The policy refused.");
@@ -2083,20 +2236,20 @@ class AccessRequests {
                      String(answer.why || ''));
     }
     if (decision === 'approve') {
-      self.approve(task, approver, 'approved by ' + approver.username +
+      self.approve(task, approver, 'approved by ' + shown +
                    ' via the ' + approver.door);
     } else if (decision === 'deny') {
-      task.decidedBy = approver.username;
-      self.finish(task, 'denied', { actor: approver.username,
-                                    why: 'denied by ' + approver.username +
+      task.decidedBy = shown;
+      self.finish(task, 'denied', { actor: actor,
+                                    why: 'denied by ' + shown +
                                          ' via the ' + approver.door });
     } else {
       task.approval.revokedAt = self.nowS();
       self.save(task);
       audit.audit({ action: 'authzen.access-request.revoked',
-                    actor: approver.username, protocol: 'AuthZEN',
+                    actor: actor, protocol: 'AuthZEN',
                     detail: 'The approval of ' + task.id + ' was revoked ' +
-                            'by ' + approver.username + ' via the ' +
+                            'by ' + shown + ' via the ' +
                             approver.door + '; a re-evaluation carrying it ' +
                             'is not approved from now on.' });
     }
@@ -2277,7 +2430,8 @@ class AccessRequests {
       approval: approval ? { id: approval.id,
                              approvedAt: approval.approvedAt,
                              approvedUntil: approval.approvedUntil,
-                             approver: approval.approver,
+                             approver: approval.approverLabel ||
+                                       approval.approver,
                              revoked: !!approval.revokedAt } : null,
       approvers: { roles: (task.terms || {}).roles || [],
                    groups: (task.terms || {}).groups || [],

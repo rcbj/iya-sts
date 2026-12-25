@@ -750,6 +750,16 @@ header argues each. What a maintainer needs quickly:
   forge those facts. The Rust edge PDP does not reserve it (nor
   `supported_obligations`, a drift predating this); its catalogue arrives
   through this `parse()`, so no such row can reach it either.
+* **WHOSE REQUEST IT IS GOES BY THE ENTRY (2026-12-24).** The policy compares
+  names, and a person can be renamed, and their old name given to somebody
+  else, between the request and the decision. The row records the entry of the
+  subject and of the requester where each is a person of the realm
+  (`subjectEntry`, `requesterEntry`), and `sameNames()` puts the recorded name
+  among the approver's exactly when the approver is that entry; an approver
+  whose entry cannot be read is taken for that person. A row without an entry
+  (an application, one written before this) is compared by name.
+  `isRequester()` asks the same entry for the status and the cancellation; a
+  caller whose entry cannot be read has no request.
 * **Who may decide is the access-control policy's**: resource
   `authzen-access-request`, action `approve-access-request`, the facts in
   `access_gate.ts`'s `accessRequestObject`. The built-in document's FOURTH

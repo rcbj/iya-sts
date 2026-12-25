@@ -2381,6 +2381,37 @@ function trimmed(value, limit) {
   return text.slice(0, limit) + '… (' + text.length + ' characters)';
 }
 
+// THE REALM OF AN ACTOR WHO IS NOT OF THIS ONE (#539). A row is in the log of
+// the realm it is about, and its `actor` is a name: somebody of another realm,
+// a service administrator, reads there as this realm's person of that name.
+// So the row says `actorRealm` in its detail, and only then. Read off the
+// caller the gate verified, and only where the row's actor IS that caller.
+function actorRealmOf(info) {
+  log.debug("Entering actorRealmOf().");
+  const req = ambientRequest();
+  const res = req && req.res;
+  const caller = (info && info.caller) ||
+    (res && res.locals && res.locals.apiCaller);
+  const realm = String((caller && caller.realm) || '');
+  const other = !!realm && !!(info && info.actor) &&
+    String(info.actor) === String(caller.name || '') &&
+    realm !== realms.currentId();
+  log.debug("Leaving actorRealmOf(). " + other);
+  return other ? realm : '';
+}
+
+// `detailOf()`, with `actorRealm` where the actor is of another realm.
+function detailWithRealm(source, info) {
+  log.debug("Entering detailWithRealm().");
+  const out = detailOf(source);
+  const realm = actorRealmOf(info);
+  if (realm) {
+    out.actorRealm = realm;
+  }
+  log.debug("Leaving detailWithRealm().");
+  return out;
+}
+
 function detailOf(source) {
   log.debug("Entering detailOf().");
   const out = {};
@@ -2493,8 +2524,8 @@ function record(event) {
                       (typeof info.detail === 'string' ? info.detail : '')),
                      MAX_SUMMARY_LENGTH),
     detail: typeof info.detail === 'string'
-      ? (info.summary ? detailOf({ note: info.detail }) : {})
-      : detailOf(info.detail)
+      ? detailWithRealm(info.summary ? { note: info.detail } : {}, info)
+      : detailWithRealm(info.detail, info)
   };
   // THE CHAIN (ASVS 5.0.0 16.4.2): the checksum of the row this process wrote
   // before it in this realm, covered by this row's own checksum. A row taken
@@ -2951,6 +2982,8 @@ function recordHttp(req, res, detail) {
               statusOutcome,
     errorCode: errorCode,
     actor: actor,
+    // For `actorRealm`: `finish` may run outside the request's context.
+    caller: caller || undefined,
     target: path,
     channel: 'http',
     // Named from the request rather than left to the ambient source: a
