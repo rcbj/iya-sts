@@ -490,8 +490,9 @@ class CellSessions {
   }
 
   // It answers when what it ended is stored, and fails where something could
-  // not be ended: home's delivery is then tried again (`cell_deliveries.ts`),
-  // and the projection is kept so that the next try finds the person.
+  // not be ended or stored: home's delivery is then tried again
+  // (`cell_deliveries.ts`). The projection is kept until the rest is stored,
+  // so that the next try, in whatever process, finds the person.
   private async opRevokeSubject(body: any,
                                 ctx: { peer: string }): Promise<any> {
     log.debug("Entering CellSessions.opRevokeSubject().");
@@ -503,35 +504,53 @@ class CellSessions {
       throw new Error('a malformed revocation');
     }
     let out = { ended: 0, all: true };
+    let person: any = null;
     confirmed.delete(String(body.realm || '') + '|' + uuid);
     realms.run(realm, function () {
       const held = projections.get(uuid);
       if (!held || String(held.home || '') !== ctx.peer) {
         return;
       }
+      person = held;
       out = CellSessions.endHere(String(held.name || ''),
                                  String(body.reason || 'revoked at home'));
-      if (out.all) {
-        projections.delete(uuid);
-        CellSessions.dematerialize(realm.id || '', held);
-      }
     });
-    // Everything written so far, so that a try after a failed one waits for
-    // what that one ended too.
+    await CellSessions.storedOrThrow();
+    if (!out.all) {
+      log.debug("Leaving CellSessions.opRevokeSubject(). Not everything.");
+      throw new Error('not everything held here could be ended');
+    }
+    if (person) {
+      realms.run(realm, function () {
+        const held = projections.get(uuid);
+        // Another session of theirs, sent while this waited, brought a
+        // projection of its own (`expiresAt`), and it is not what was ended.
+        if (held && held.home === person.home &&
+            held.expiresAt === person.expiresAt) {
+          projections.delete(uuid);
+          CellSessions.dematerialize(realm.id || '', held);
+        }
+      });
+      await CellSessions.storedOrThrow();
+    }
+    log.debug("Leaving CellSessions.opRevokeSubject(). " + out.ended);
+    return { ended: out.ended };
+  }
+
+  // Waits for everything this process has written so far, so that a try
+  // after a failed one waits for what that one ended too: a write that
+  // failed is still to be written, and is sent again here.
+  private static async storedOrThrow(): Promise<void> {
+    log.debug("Entering CellSessions.storedOrThrow().");
     const stored = await require('../persistence/persistence')
       .commitThrough();
     if (stored.some(function (one: any) {
       return one && one.error;
     })) {
-      log.debug("Leaving CellSessions.opRevokeSubject(). Not stored.");
+      log.debug("Leaving CellSessions.storedOrThrow(). Not stored.");
       throw new Error('what was ended here could not be stored');
     }
-    if (!out.all) {
-      log.debug("Leaving CellSessions.opRevokeSubject(). Not everything.");
-      throw new Error('not everything held here could be ended');
-    }
-    log.debug("Leaving CellSessions.opRevokeSubject(). " + out.ended);
-    return { ended: out.ended };
+    log.debug("Leaving CellSessions.storedOrThrow().");
   }
 
   // Everything this cell holds for a person, ended the one way this

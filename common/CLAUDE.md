@@ -14029,7 +14029,12 @@ a delivery (`cell_deliveries.ts`) is tried again. These need no read, and
 
 **`revoke-subject` answers when what it ended is stored**
 (`persistence.commitThrough()`), and fails while that is not so, or while
-anything that can be ended was not (`logout.terminate()`'s `failures`), keeping the projection so that home's next try finds the person.
+anything that can be ended was not (`logout.terminate()`'s `failures`). The
+projection goes only after the rest is stored, in a commit of its own, so that
+home's next try finds the person in any process; one that a new session
+brought meanwhile stays. This line has no `durably()`: a write that failed
+stays queued in the process that made it, and the next try sends it again
+(`tests/cell_revocation_stored.js`).
 
 **D9, THE TRAVELLER'S SIGN-IN, IS `authn.ts`'s** (`restartAtHome()`): the
 login form asks the routing index for the typed name before anything is
