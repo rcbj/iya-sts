@@ -53,6 +53,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import catalogue = require('./authzen_catalogue');
 import Classes = require('../common/domain_classes');
+import CallerIdentity = require('../common/caller_identity');
 
 const { log } = helpers;
 
@@ -1019,7 +1020,12 @@ class AuthzenAdmin {
       out = requests.cancelByAdministratorOnce(id, String(who.actor));
     } else {
       out = requests.decideOnce(id, action.replace(/-access-request$/, ''),
-                            { username: String(who.actor),
+                            { username: who.caller
+                                ? CallerIdentity.principal(who.caller)
+                                : String(who.actor),
+                              label: who.caller
+                                ? CallerIdentity.label(who.caller) : '',
+                              actor: String(who.actor),
                               door: 'admin-api',
                               roles: Array.isArray(who.roles)
                                 ? who.roles.map(String) : [] });

@@ -133,7 +133,8 @@ function as(username) {
   log.debug('Entering as().');
   log.debug('Leaving as().');
   return { via: 'api', actor: username,
-           admin: username ? { username: username, sub: '' } : null };
+           admin: username ? { username: username, sub: '',
+                               realm: realms.currentId() } : null };
 }
 
 function act(body, ctx) {

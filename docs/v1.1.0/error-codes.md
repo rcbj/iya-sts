@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5851** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5853** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -51,7 +51,7 @@ is an ordinary outcome.
 
 * [HTTP front door (`STS-HTTP`)](#sts-http) — 22
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
-* [Service core (`STS-CORE`)](#sts-core) — 111
+* [Service core (`STS-CORE`)](#sts-core) — 112
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 55
 * [Persistence and coordination (`STS-STORE`)](#sts-store) — 114
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 34
@@ -88,7 +88,7 @@ is an ordinary outcome.
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
 * [XACML and access policy (`STS-XACML`)](#sts-xacml) — 232
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 141
-* [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 100
+* [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 101
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 76
 * [Admin console (`STS-ADMIN`)](#sts-admin) — 305
@@ -270,6 +270,7 @@ Raised from: server.js, common/protocol_stack.ts, common/config.js, common/confi
 | `STS-CORE-0177` | One or more settings have no row in env/defaults.js (or the file is not there) and no value in any layer above it, so each takes the image's own default. The defaults file is older than the image — usually an env/ directory mounted or copied from an earlier release. The service starts; the warning names each setting and the file. | none — a warning logged at startup; nothing is refused |
 | `STS-CORE-0178` | One or more settings in env/defaults.js hold a value that is not the image's default. The file's value is used, as before the upgrade; a defaults file copied from an earlier release pins every default changed since. The warning names each setting and the file. | none — a warning logged at startup; nothing is refused |
 | `STS-CORE-0179` | env/defaults.js is present and could not be loaded (it does not parse, or throws), so the service refused to start. A missing file is not this: the image's own defaults are used (STS-CORE-0177). | — |
+| `STS-CORE-0195` | What is about a management API caller's own entry was not done, because the realm that issued their token is not known here: it was deleted while the request ran (common/caller_identity.ts, #539). | HTTP 403, error forbidden |
 
 ## STS-WORKER
 
@@ -5550,6 +5551,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0121` | A remote PEP's access token arrived at /access/v1 while xacml.pepAuthentication is certificate, which accepts a remote PEP only by its client certificate (#1827). | HTTP 401, WWW-Authenticate: DPoP error="invalid_token" |
 | `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api and /account-api; 503 problem+json on a PEP's cancellation; the code is recorded, not sent |
 | `STS-AUTHZEN-0173` | An AuthZEN caller's client certificate verified, and the account it belongs to is disabled or could not be read. | HTTP 401, an error message |
+| `STS-AUTHZEN-0200` | An access request was not made, because the directory could not be read and so the entries it is about are not known (#539). Nothing was recorded; the same request can be sent again. | HTTP 503, application/problem+json |
 
 ## STS-FGA
 

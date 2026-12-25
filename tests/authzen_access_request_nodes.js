@@ -605,7 +605,9 @@ async function sectionP(t) {
   const res = response();
   await action.handler({ params: { action: 'deny-access-request' },
                          body: {}, headers: {}, query: {},
-                         adminApiCaller: { name: 'carol', roles: [] } },
+                         adminApiCaller: { name: 'carol', roles: [],
+                           realm: require('../common/realms')
+                             .currentId() } },
                        res);
   const { PortalAccessRequests } =
     require('../portal/portal_access_requests');
