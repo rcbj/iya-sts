@@ -35,6 +35,7 @@
 const urls = require("./url_match.js");
 const assert = require("assert");
 const http = require("http");
+const https = require("https");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
@@ -88,7 +89,8 @@ function kit(name) {
 
   // ONE REQUEST. `o.json` is sent as JSON, `o.form` as a form (an object, or
   // a string sent as written so that a repeated parameter can be), `o.raw`
-  // as given; `o.jar` is a cookie jar kept across calls. Never follows.
+  // as given; `o.jar` is a cookie jar kept across calls; `o.over` is a held
+  // connection (`heldConnection()`) to send it on. Never follows.
   async function send(url, o) {
     log.debug("Entering send(). " + ((o && o.method) || "GET") + " " + url);
     const opts = o || {};
@@ -115,8 +117,10 @@ function kit(name) {
       }
     }
     const method = opts.method || (body !== undefined ? "POST" : "GET");
-    const r = await fetch(url, { method: method, redirect: "manual",
-                                 headers: headers, body: body });
+    const r = opts.over
+      ? await opts.over.request(url, method, headers, body)
+      : await fetch(url, { method: method, redirect: "manual",
+                           headers: headers, body: body });
     if (opts.jar) {
       keep(opts.jar, r.headers.getSetCookie ? r.headers.getSetCookie() : []);
     }
@@ -132,6 +136,61 @@ function kit(name) {
     log.debug("Leaving send(). status=" + r.status);
     return { status: r.status, json: json, text: text, headers: r.headers,
              location: r.headers.get("location") || "" };
+  }
+
+  // ONE CONNECTION, HELD. In the `cluster` mode every `fetch()` opens a new
+  // connection and the balancer picks a node for each (tests/tools/
+  // fresh-connections.js), while the pool's cookie names a worker and not a
+  // node. A job that has to meet one PROCESS again therefore keeps its
+  // connection as well as its jar. `sockets()` counts what was opened, so
+  // the job can say that it was one; `close()` ends it.
+  function heldConnection() {
+    log.debug("Entering heldConnection().");
+    const secure = /^https:/.test(base);
+    const agent = new (secure ? https : http).Agent({ keepAlive: true,
+                                                      maxSockets: 1 });
+    const seen = new Set();
+    const request = function (url, method, headers, body) {
+      log.debug("Entering heldConnection().request().");
+      const sent = Object.assign({}, headers);
+      if (body !== undefined) {
+        sent["Content-Length"] = Buffer.byteLength(body);
+      }
+      log.debug("Leaving heldConnection().request().");
+      return new Promise(function (resolve, reject) {
+        const r = (secure ? https : http).request(url, { method: method,
+          headers: sent, agent: agent }, function (res) {
+          const parts = [];
+          const answered = new Headers();
+          for (let i = 0; i < res.rawHeaders.length; i += 2) {
+            answered.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
+          }
+          res.on("data", function (part) {
+            parts.push(part);
+          });
+          res.on("error", reject);
+          res.on("end", function () {
+            resolve({ status: res.statusCode, headers: answered,
+                      text: async function () {
+                        return Buffer.concat(parts).toString("utf8");
+                      } });
+          });
+        });
+        r.on("socket", function (socket) {
+          seen.add(socket);
+        });
+        r.on("error", reject);
+        r.end(body);
+      });
+    };
+    log.debug("Leaving heldConnection().");
+    return { request: request,
+             sockets: function () {
+               return seen.size;
+             },
+             close: function () {
+               agent.destroy();
+             } };
   }
 
   // Drops the members a form must not carry (undefined), so a caller can
@@ -722,6 +781,7 @@ function kit(name) {
   log.debug("Leaving kit().");
   return { log: log, base: base, STAMP: STAMP, HOST: HOST, check: check,
            count: count, sleep: sleep, rb: rb, send: send, ok: ok,
+           heldConnection: heldConnection,
            shown: shown, realm: realm, set: set, unset: unset,
            coded: coded, setProcess: setProcess,
            resetProcess: resetProcess, app: app, appSet: appSet,

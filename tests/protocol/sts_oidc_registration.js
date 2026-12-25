@@ -34,7 +34,8 @@
 //   2c. a registered response_types and grant_types ENFORCED;
 //   2d. an RFC 7523 assertion verified against a fetched jwks_uri, the set
 //      cached by the worker that fetched it (section 2d's requests stay on
-//      one, by the pool's cookie), a new kid not fetched for inside
+//      one, by the pool's cookie and one held connection, which in the
+//      `cluster` mode is one node), a new kid not fetched for inside
 //      `oauth2.clientJwksRefetchS` and fetched past it, a non-set and a
 //      redirect refused, and an http jwks_uri never dialled with
 //      `federation.outboundAllowHttp` off; and, where the service runs more
@@ -66,7 +67,7 @@ const urls = require("./url_match.js");
 const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
-const FLOOR = 62;
+const FLOOR = 63;
 // The request pool's routing cookie (`common/request_pool.js`), with or
 // without product's prefix. It names the worker that answered.
 const POOL_PIN = /^(__Host-|__Secure-)?sts_pool$/;
@@ -355,6 +356,14 @@ async function registration() {
 }
 
 // ------------------------------------------------------------------ 2d
+// A CALLER THAT STAYS WITH ONE PROCESS: a jar, whose pool cookie names the
+// request worker, and one connection, which a balancer gives to one node.
+function caller() {
+  log.debug("Entering caller().");
+  log.debug("Leaving caller().");
+  return { jar: {}, over: K.heldConnection() };
+}
+
 // The value of the pool's cookie in a jar, or "" where no pool answered.
 function workerOf(jar) {
   log.debug("Entering workerOf().");
@@ -365,24 +374,30 @@ function workerOf(jar) {
   return name ? jar[name] : "";
 }
 
-// A jar held by a request worker other than `own`'s, or null. Requests with
-// no cookie go to the least loaded worker, so several at once reach several;
+// A caller held by a request worker other than `own`'s, or null; on whichever
+// node, a worker of another number is another process. Requests with no
+// cookie go to the least loaded worker, so several at once reach several;
 // they ask for a grant type nobody has, which fetches nothing.
 async function anotherWorker(own) {
   log.debug("Entering anotherWorker().");
   for (let round = 0; round < 10; round += 1) {
-    const jars = await Promise.all(Array.from({ length: 16 },
+    const callers = await Promise.all(Array.from({ length: 16 },
       async function () {
-        const jar = {};
-        await K.send(K.rb(D) + "/oauth2/token", { jar: jar,
-          form: { grant_type: "urn:example:no-such-grant" } });
-        return jar;
+        const one = caller();
+        await K.send(K.rb(D) + "/oauth2/token", { jar: one.jar,
+          over: one.over, form: { grant_type: "urn:example:no-such-grant" } });
+        return one;
       }));
-    const other = jars.filter(function (jar) {
-      return workerOf(jar) && workerOf(jar) !== workerOf(own);
+    const other = callers.filter(function (one) {
+      return workerOf(one.jar) && workerOf(one.jar) !== workerOf(own.jar);
     })[0];
+    callers.forEach(function (one) {
+      if (one !== other) {
+        one.over.close();
+      }
+    });
     if (other) {
-      log.debug("Leaving anotherWorker(). " + workerOf(other));
+      log.debug("Leaving anotherWorker(). " + workerOf(other.jar));
       return other;
     }
   }
@@ -398,20 +413,21 @@ async function fetchedKeys() {
     await K.app(D, one[0], { oauthClientId: one[0],
       oauthJwksUri: L.origin + one[1], oauthAssertionIssuer: one[0] });
   }
-  // ONE JAR FOR EVERY REQUEST OF THIS SECTION. A fetched set is kept by the
-  // process that fetched it (`oauth-oidc/client_jwks.js`), so a service with
-  // several request workers fetches it once in each. The pool's cookie keeps
-  // a client on one worker, which is where the counts below hold.
-  const jar = {};
+  // ONE CALLER FOR EVERY REQUEST OF THIS SECTION. A fetched set is kept by
+  // the process that fetched it (`oauth-oidc/client_jwks.js`), so a service
+  // with several request workers fetches it once in each. The caller stays
+  // with one worker of one node, which is where the counts below hold.
+  const own = caller();
   const tokenWith = function (id, key, from) {
     log.debug("Entering tokenWith().");
+    const by = from || own;
     const now = Math.floor(Date.now() / 1000);
     log.debug("Leaving tokenWith().");
-    return K.send(K.rb(D) + "/oauth2/token", { jar: from || jar, form: {
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion: K.jws("ES256", { kid: key.kid }, { iss: id,
-        sub: "or-person", aud: ISS + "/oauth2/token", jti: K.rand(12),
-        iat: now, exp: now + 120 }, key) } });
+    return K.send(K.rb(D) + "/oauth2/token", { jar: by.jar, over: by.over,
+      form: { grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+              assertion: K.jws("ES256", { kid: key.kid }, { iss: id,
+                sub: "or-person", aud: ISS + "/oauth2/token", jti: K.rand(12),
+                iat: now, exp: now + 120 }, key) } });
   };
   let r = await tokenWith("or-keyed", K1);
   check("2d. an RFC 7523 assertion verifies against the fetched jwks_uri",
@@ -438,11 +454,11 @@ async function fetchedKeys() {
   let fetched = 1;
   const workers = Number(await facts.setting(K.base + "/admin-api",
                                              "workers.requestCount"));
-  if (workerOf(jar) && workers > 1) {
-    const other = await anotherWorker(jar);
+  if (workerOf(own.jar) && workers > 1) {
+    const other = await anotherWorker(own);
     check("2d. another of the " + workers + " request workers was reached",
           function () {
-      assert.ok(other, "only worker " + workerOf(jar) + " answered");
+      assert.ok(other, "only worker " + workerOf(own.jar) + " answered");
     });
     const first = await tokenWith("or-keyed", K2, other);
     const afterFirst = hits["/jwks"];
@@ -458,7 +474,9 @@ async function fetchedKeys() {
       assert.strictEqual(afterSecond, 2);
       assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
       assert.strictEqual(hits["/jwks"], 2);
+      assert.strictEqual(other.over.sockets(), 1, "its connection was lost");
     });
+    other.over.close();
     fetched = 2;
   } else {
     log.info("  2d. one process answers here: no second worker to ask.");
@@ -495,6 +513,11 @@ async function fetchedKeys() {
     assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(!hits["/jwks-plain"]);
   });
+  check("2d. every request of this section went over one connection, so to " +
+        "one node", function () {
+    assert.strictEqual(own.over.sockets(), 1);
+  });
+  own.over.close();
   log.debug("Leaving fetchedKeys().");
 }
 
