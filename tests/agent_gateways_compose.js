@@ -12,8 +12,8 @@
 // docker-compose-agent-gateways.yml brings agentgateway, ContextForge, Obot
 // and Bifrost up beside the test stack, and tests/agent-gateways/ holds what
 // configures them. Envoy and a second agentgateway, which ask by external
-// authorization (#3257), are there too. This holds those files to what the jobs that drive the
-// gateways cannot see from a passing run:
+// authorization (#3257), are there too. This holds those files to what the
+// jobs that drive the gateways cannot see from a passing run:
 //
 //   * a digest names each image, and no variable stands anywhere in it;
 //   * a gateway is only ever started by asking: every service is behind the

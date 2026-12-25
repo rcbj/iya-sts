@@ -175,7 +175,8 @@ approved call through again.
   while Iya-STS cannot be reached. **A realm where `authzen.extAuthz` is off
   counts as that too**, and so does a gateway whose certificate has expired or
   was revoked. A problem with the request itself, such as a missing token, is
-  a refusal under either setting.
+  a refusal under either setting, and so is a fault inside Iya-STS while it
+  answers a check.
 - Leave the path as the client sent it, or let the gateway normalize it
   before the check, so that both see the same one.
 
@@ -362,7 +363,10 @@ request is refused.
   needs none or that a server may take for a separator, and a request that
   differs from a more specific rule's in letter case only;
 - two headers whose names differ in letter case only, and a header that names
-  another method or URL;
+  another method or URL, `X-Forwarded-Prefix`, `X-Forwarded-Uri` and
+  `X-Forwarded-Method` included;
+- an access token in the query or in a form, beside the one in
+  `Authorization`. Iya-STS sees a form only when the gateway sends the body;
 - where a rule reads the body: a body that is missing, cut short, compressed
   or not UTF-8, one with the same member twice, a batch, and anything that is
   not one JSON-RPC message.
@@ -409,8 +413,11 @@ characters: a call with more cannot be approved this way. The next call with the
 when two arrive at once, or at two nodes. **A yes is spent when it is given**:
 if the MCP server then fails, the call needs a new approval.
 
-For a rule without `rpc`, the action and the resource are compared, and the
-body is not.
+**An approval is good only under a rule for `tools/call`.** Under any other
+rule Iya-STS does not compare what is sent with what the person was shown, so
+a request that needs an approval there is refused with `access_denied`, and so
+is one that has an approval. Give an operation that needs an approval a tool
+of its own.
 
 An agent whose delegation asks for an approval of everything has no token to
 open an MCP session with. Use an approval by
@@ -423,7 +430,7 @@ reading and another for the calls that need an approval.
 |---|---|---|
 | 401 | `token_required` | no access token |
 | 401 | `invalid_token` | the token is not good for this application, or no longer stands |
-| 403 | `access_denied` | the policy or the delegation refused it, or an approval was used |
+| 403 | `access_denied` | the policy or the delegation refused it, or an approval was used or does not count here |
 | 403 | `approval_required` | a person has to approve it first |
 | 403 | `request_refused` | no rule is for it, or it could be read in two ways |
 | 503 | `temporarily_unavailable` | it could not be established; try again |

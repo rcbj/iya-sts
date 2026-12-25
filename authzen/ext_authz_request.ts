@@ -17,6 +17,7 @@
 //                "%", ";" or a control character; an escape in small letters;
 //                bytes that are not UTF-8; "//", "." and ".."; ";"; and a
 //                query, unless the rule allows one.
+//   A TOKEN      one in the query or in a form, beside the header's.
 //   THE HEADERS  one that names another method or another URL, and two names
 //                that differ in case only.
 //   THE BODY     only where a rule asks for it. One JSON-RPC 2.0 request or
@@ -66,13 +67,16 @@ const METHOD = /^[A-Z]{1,16}$/;
 // A header by which a request says it is another one.
 const OTHERWISE = Object.freeze(['x-http-method-override', 'x-http-method',
   'x-method-override', 'x-original-url', 'x-rewrite-url',
-  'x-original-method', 'x-original-uri']);
+  'x-original-method', 'x-original-uri', 'x-forwarded-method',
+  'x-forwarded-uri', 'x-forwarded-prefix']);
 
 const PARTIAL = 'x-envoy-auth-partial-body';
 
 const ENVELOPE = Object.freeze(['jsonrpc', 'id', 'method', 'params']);
 
 const PARAMS = Object.freeze(['name', 'arguments', '_meta']);
+
+const FORM_TYPE = /^application\/x-www-form-urlencoded\s*(;|$)/i;
 
 const JSON_TYPE = /^application\/json\s*(;\s*charset\s*=\s*"?utf-8"?\s*)?$/i;
 
@@ -116,7 +120,7 @@ class ExtAuthzRequest {
     }
     why = why || ExtAuthzRequest.pathProblem(path) ||
       (ExtAuthzRequest.carriesToken(query) ? 'an access token in the query'
-        : '');
+        : '') || ExtAuthzRequest.formProblem(h, headers);
     log.debug("Leaving ExtAuthzRequest.read(). " + (why || 'Read.'));
     return why ? { why: why } : { method: method, path: path,
       query: cut >= 0 || query !== '', headers: headers };
@@ -194,11 +198,50 @@ class ExtAuthzRequest {
     return out;
   }
 
-  // Whether a query has an access token in it (RFC 6750 section 2.3). The
-  // server would take that one, and the one in the header was asked about.
+  // Bytes that were sent, or none.
+  private static bytesOf(http: any): Buffer {
+    log.debug("Entering ExtAuthzRequest.bytesOf().");
+    log.debug("Leaving ExtAuthzRequest.bytesOf().");
+    return Buffer.isBuffer(http.raw_body) ? http.raw_body
+      : Buffer.from(http.raw_body || []);
+  }
+
+  // Why a body is not all there, or not there as it was sent: '' if it is.
+  private static bodyProblem(headers: Record<string, string>): string {
+    log.debug("Entering ExtAuthzRequest.bodyProblem().");
+    const partial = headers[PARTIAL];
+    const encoding = headers['content-encoding'];
+    const why = partial !== undefined &&
+      partial.trim().toLowerCase() !== 'false' ? 'a part of a body'
+      : (encoding !== undefined &&
+         encoding.trim().toLowerCase() !== 'identity' ? 'an encoded body'
+        : '');
+    log.debug("Leaving ExtAuthzRequest.bodyProblem(). " + (why || 'None.'));
+    return why;
+  }
+
+  // A form can have an access token in it too (RFC 6750 section 2.2). One
+  // whose body the gateway did not send cannot be looked into.
+  private static formProblem(http: any, headers: Record<string, string>):
+      string {
+    log.debug("Entering ExtAuthzRequest.formProblem().");
+    const form = FORM_TYPE.test(String(headers['content-type'] || '').trim());
+    const text = form ? ExtAuthzRequest.bytesOf(http).toString('latin1') ||
+      String(http.body || '') : '';
+    const why = !text ? '' : ExtAuthzRequest.bodyProblem(headers) ||
+      (ExtAuthzRequest.carriesToken(text) ? 'an access token in the form'
+        : '');
+    log.debug("Leaving ExtAuthzRequest.formProblem(). " + (why || 'None.'));
+    return why;
+  }
+
+  // Whether a query or a form has an access token in it. The server would
+  // take that one, and the one in the header was asked about. Some servers
+  // part the members at ";" as well.
   private static carriesToken(query: string): boolean {
     log.debug("Entering ExtAuthzRequest.carriesToken().");
-    const out = Array.from(new URLSearchParams(query).keys())
+    const out = Array.from(new URLSearchParams(query.replace(/;/g, '&'))
+      .keys())
       .some(function (name) {
         return name.trim().toLowerCase() === 'access_token';
       });
@@ -216,27 +259,26 @@ class ExtAuthzRequest {
   static message(http: any, headers: Record<string, string>):
       { why?: string, message?: Message } {
     log.debug("Entering ExtAuthzRequest.message().");
-    const raw = Buffer.isBuffer(http.raw_body) ? http.raw_body
-      : Buffer.from(http.raw_body || []);
+    const raw = ExtAuthzRequest.bytesOf(http);
     const size = Number(http.size || 0);
     const length = headers['content-length'];
-    const encoding = headers['content-encoding'];
+    // Envoy says -1 where the request did not say how long it is, and says
+    // of each body whether it is a part of one.
+    const unsaid = size === -1 && length === undefined &&
+      headers[PARTIAL] !== undefined;
+    const problem = ExtAuthzRequest.bodyProblem(headers);
     let why = '';
     if (!raw.length) {
       why = http.body ? 'the body as text and not as bytes'
         : 'no body, where the rules need one';
     } else if (http.body) {
       why = 'two bodies';
-    } else if (headers[PARTIAL] !== undefined &&
-               headers[PARTIAL].trim().toLowerCase() !== 'false') {
-      why = 'a part of a body';
-    } else if ((size !== 0 && size !== raw.length) ||
+    } else if (problem) {
+      why = problem;
+    } else if ((size !== 0 && size !== raw.length && !unsaid) ||
                (length !== undefined &&
                 length.trim() !== String(raw.length))) {
       why = 'a body of another length than the request says';
-    } else if (encoding !== undefined &&
-               encoding.trim().toLowerCase() !== 'identity') {
-      why = 'an encoded body';
     } else if (!JSON_TYPE.test(String(headers['content-type'] || ''))) {
       why = 'a body that is not application/json';
     }
@@ -267,6 +309,8 @@ class ExtAuthzRequest {
       (!body || typeof body !== 'object' ? 'a body that is not an object'
         : '') || ExtAuthzRequest.memberProblem(text);
     const plain = function (value: unknown): boolean {
+      log.debug("Entering plain().");
+      log.debug("Leaving plain().");
       return !!value && typeof value === 'object' && !Array.isArray(value);
     };
     const id = why ? undefined : body.id;

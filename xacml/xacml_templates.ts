@@ -5976,10 +5976,14 @@ const TEMPLATES: TemplateRow[] = [
     build: function (answers, options) {
       log.debug('Entering buildMcpServer().');
       const is = function (value: string, category: string, id: string) {
+        log.debug('Entering is(). ' + id);
+        log.debug('Leaving is().');
         return B.match(F1 + 'string-equal', B.value(TYPE.STRING, value),
                        B.designator(category, id, TYPE.STRING));
       };
       const action = function (name: string) {
+        log.debug('Entering action(). ' + name);
+        log.debug('Leaving action().');
         return is(name, model.CATEGORY.ACTION, model.ATTRIBUTE.ACTION_ID);
       };
       const application = String(answers.application || '');
@@ -5997,6 +6001,8 @@ const TEMPLATES: TemplateRow[] = [
           effect: model.EFFECT.PERMIT,
           description: 'A call of ' + tools.join(', ') + '.',
           target: B.targetOf([[action('mcp.call')],
+            [is('tool', model.CATEGORY.RESOURCE,
+                'urn:sts:xacml:authzen:resource-type')],
             tools.map(function (tool: string) {
               return is(tool, model.CATEGORY.RESOURCE,
                         model.ATTRIBUTE.RESOURCE_ID);

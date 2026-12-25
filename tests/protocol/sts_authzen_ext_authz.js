@@ -23,6 +23,7 @@
 // 6. Two hundred checks at once on one connection, a third of them refused:
 //    each gets its own answer, and /healthcheck answers meanwhile.
 // 7. The audit log has a row for each, with the code that was not sent.
+// 8. The rules of several MCP servers, added at the same moment, all stay.
 //
 // `local: true`: the API is ours. The realm is removed when the job passed.
 // ===========================================================================
@@ -200,6 +201,34 @@ async function approval(w, client) {
   log.debug('Leaving approval().');
 }
 
+// What is added at once stays, whichever process each act is served by.
+async function rules(w) {
+  log.debug('Entering rules().');
+  const at = Array.from({ length: 6 }, function (_one, i) {
+    return '/at-once-' + (i % 5) + '/mcp';
+  });
+  const said = await Promise.all(at.map(function (one) {
+    return kit.call('POST', w.base +
+      '/admin-api/applications/add-mcp-gateway-rules',
+    { application: w.application, path: one });
+  }));
+  const entry = await kit.call('GET', w.base +
+    '/admin-api/applications?application=' +
+    encodeURIComponent(w.application));
+  job.check('8. the rules of five servers added at once are all there',
+    function () {
+      said.forEach(function (one) {
+        assert.strictEqual(one.status, HttpStatus.OK, one.text.slice(0, 300));
+      });
+      at.forEach(function (one) {
+        const count = entry.text.split('\\"path\\":\\"' + one + '\\"')
+          .length - 1;
+        assert.ok(count >= 8 && count % 8 === 0, one + ': ' + count);
+      });
+    });
+  log.debug('Leaving rules().');
+}
+
 async function crowd(client, token) {
   log.debug('Entering crowd().');
   const names = ['look', 'pay', 'remove'];
@@ -273,6 +302,7 @@ async function main() {
   await audited(w);
   // After the audit log is read, because it fills a page of that.
   await crowd(client, await w.free(await w.agent('many')));
+  await rules(w);
   failed('5. with no certificate it is the default realm\'s, which is off',
          await check(nobody, tool(free.token, 'look')),
          grpc.status.UNIMPLEMENTED);
@@ -283,7 +313,7 @@ async function main() {
   client.close();
   nobody.close();
   await w.remove();
-  assert.ok(job.checks >= 20, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 21, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');
 }

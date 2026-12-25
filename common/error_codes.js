@@ -32440,6 +32440,16 @@ const CODES = [
       'answered: a fault, or the record of the approved calls that ' +
       'were made could not be read.',
     spec: 'the gateway answers its client 503' },
+  { code: 'STS-AUTHZEN-0198',
+    summary: 'A gateway\'s request rested on a person\'s approval, or ' +
+      'needed one, and its gateway rule is not for tools/call, so what ' +
+      'was approved cannot be compared with what is sent.',
+    spec: 'the gateway answers its client 403' },
+  { code: 'STS-AUTHZEN-0199',
+    summary: 'The gateway rules of an MCP server were not written, ' +
+      'because other requests changed the application\'s rules each ' +
+      'time they were.',
+    spec: 'HTTP 400 at the door' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +

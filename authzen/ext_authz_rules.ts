@@ -145,6 +145,8 @@ class ExtAuthzRules {
       return ExtAuthzRules.refused('A gateway rule is a JSON object.');
     }
     const text = function (name: string): string {
+      log.debug("Entering text(). " + name);
+      log.debug("Leaving text().");
       return given[name] === undefined || given[name] === null ? ''
         : (typeof given[name] === 'string' ? given[name].trim() : '\u0000');
     };
@@ -358,6 +360,7 @@ class ExtAuthzRules {
   private static covers(rule: Rule, path: string, folded: boolean):
       Record<string, string> | null {
     log.debug("Entering ExtAuthzRules.covers().");
+    // A HOT PATH, once a segment and rule: no Entering/Leaving pair.
     const fold = function (text: string): string {
       return folded ? text.toUpperCase().toLowerCase() : text;
     };
@@ -423,6 +426,8 @@ class ExtAuthzRules {
   static named(rules: Rule[], asked: Asked): Named {
     log.debug("Entering ExtAuthzRules.named().");
     const pick = function (folded: boolean): Rule[] {
+      log.debug("Entering pick(). " + folded);
+      // A HOT PATH, twice a rule: no Entering/Leaving pair.
       const same = function (one: string, other: string): boolean {
         return folded ? one.toUpperCase().toLowerCase() ===
           other.toUpperCase().toLowerCase() : one === other;
@@ -435,6 +440,7 @@ class ExtAuthzRules {
       const tool = here.filter(function (one) {
         return !!one.tool;
       });
+      log.debug("Leaving pick(). " + here.length);
       return tool.length ? tool : here;
     };
     const exact = pick(false);
@@ -472,6 +478,8 @@ class ExtAuthzRules {
     log.debug("Entering ExtAuthzRules.mcpSet().");
     const rule = function (method: string, rpc: string, action: string,
                            type: string, id: string): Rule {
+      log.debug("Entering rule(). " + method + ' ' + rpc);
+      log.debug("Leaving rule().");
       return { path: path, method: method, rpc: rpc, tool: '', query: '',
                action: action, type: type, id: id };
     };

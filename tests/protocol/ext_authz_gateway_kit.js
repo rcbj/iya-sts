@@ -12,8 +12,8 @@
 // file of its name in tests/agent-gateways/.
 //
 // 1. An agent opens a session with the MCP server behind the gateway, lists
-//    its tools and calls one. The server gets the agent's own token, as the
-//    gateway got it: nothing here exchanges it.
+//    its tools and calls one, also in a body sent in chunks. The server gets
+//    the agent's own token, as the gateway got it: nothing here exchanges it.
 // 2. A tool the policy does not permit, no token, a token for something else,
 //    a batch, a member that is there twice and a body over the gateway's
 //    limit: none of them reaches the server.
@@ -29,6 +29,7 @@
 // ---------------------------------------------------------------------------
 
 const assert = require('assert');
+const http = require('http');
 const net = require('net');
 const HttpStatus = require('../../common/http_status');
 const serviceTrust = require('../tools/service_trust.js');
@@ -195,6 +196,29 @@ async function play(gateway, jobLog) {
     await calls('1. a tool runs, called with the agent\'s own token', mcp,
                 'look', { at: 'it' }, token);
 
+    // With no Content-Length: Envoy then says -1 for the body's size.
+    const chunks = tools.ran.length;
+    const unsaid = await new Promise(function (resolve, reject) {
+      const at = new URL(url + PATH);
+      const request = http.request({ host: at.hostname, port: at.port,
+        path: at.pathname, method: 'POST', headers: {
+          'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked',
+          Accept: 'application/json, text/event-stream',
+          Authorization: 'Bearer ' + token } }, function (answer) {
+        answer.resume().on('end', function () {
+          resolve(answer.statusCode);
+        });
+      });
+      request.on('error', reject);
+      request.write('{"jsonrpc":"2.0","id":1,"method":"tools/call",');
+      request.end('"params":{"name":"look","arguments":{}}}');
+    });
+    job.check('1. so does one whose length the request does not say',
+      function () {
+        assert.strictEqual(unsaid, HttpStatus.OK);
+        assert.strictEqual(tools.ran.length, chunks + 1);
+      });
+
     await stops('2. a tool the policy does not permit', function () {
       return mcp.call('remove');
     }, HttpStatus.FORBIDDEN, 'access_denied');
@@ -273,7 +297,7 @@ async function play(gateway, jobLog) {
     await stops('5. a revoked delegation stops the next call', function () {
       return mcp.call('look');
     }, HttpStatus.UNAUTHORIZED, 'invalid_token');
-    assert.ok(job.checks >= 18, 'only ' + job.checks + ' checks ran');
+    assert.ok(job.checks >= 19, 'only ' + job.checks + ' checks ran');
     await w.remove();
     log.debug('Leaving steps().');
   }

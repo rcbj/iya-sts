@@ -56,6 +56,9 @@ interface Asker {
   // `context.sts_agent`, for an agent.
   agent?: Json;
   claims?: Json;
+  // The approval behind the transaction the token names, and until when it
+  // holds, in milliseconds.
+  approval?: { id: string, goodUntil: number };
 }
 
 /** What the reader needs. */
@@ -175,12 +178,14 @@ class ExtAuthzToken {
   }
 
   // The claims of a token of this realm, or null.
-  private claimsOf(token: string): { claims: Json, opaque: boolean } {
+  // An unknown handle is counted for the gateway's address, as at every door.
+  private claimsOf(token: string, req: Json):
+      { claims: Json, opaque: boolean } {
     log.debug("Entering ExtAuthzToken.claimsOf().");
     let claims: Json = null;
     let opaque = false;
     if (token.indexOf('.') < 0) {
-      const found = this.deps.oauth().opaque.lookup(token);
+      const found = this.deps.oauth().opaque.resolve(token, req);
       claims = found && found.kind === 'active' ? found.claims : null;
       opaque = true;
     } else {
@@ -216,7 +221,7 @@ class ExtAuthzToken {
       return refuse(read.headers.authorization === undefined ? 'none'
         : 'token', ExtAuthzToken.CODE_NONE, 'no bearer or DPoP token');
     }
-    const { claims, opaque } = this.claimsOf(token);
+    const { claims, opaque } = this.claimsOf(token, req);
     const jwt = this.deps.oauth().jwt;
     const now = Math.floor(Date.now() / 1000);
     let why = '';
@@ -262,6 +267,8 @@ class ExtAuthzToken {
     const { dpop, sender } = this.deps.oauth();
     const mtls = this.deps.mtls();
     const refuse = function (why: string): Asker {
+      log.debug("Entering refuse(). " + why);
+      log.debug("Leaving refuse().");
       return ExtAuthzToken.refuse('token', ExtAuthzToken.CODE_BINDING, why);
     };
     const cnf = claims.cnf && typeof claims.cnf === 'object' ? claims.cnf
@@ -335,6 +342,8 @@ class ExtAuthzToken {
     if (found) {
       named.scopes = found.scopes;
       named.audiences = found.audiences;
+      asker.approval = { id: String(found.approvalId),
+                         goodUntil: Number(found.goodUntil) };
     }
     log.debug("Leaving ExtAuthzToken.approved(). " + !!found);
     return asker;

@@ -45,7 +45,13 @@
 // itself exchanges that token and the tool holds the call against it. Here
 // the gateway passes the token on as it is. So the yes that needed the
 // approval is claimed, once for the cluster, and a tool's arguments have to
-// be what the person was shown.
+// be what the person was shown. Only a `tools/call` rule has those to compare,
+// so an approval is good for nothing under any other rule.
+//
+// A FAULT IS A DENIAL TOO. An HTTP 500 is, to a gateway, a service that could
+// not be asked, and it may be set to let the request through then. So
+// whatever fails from the reading of a check on is answered 503 in the
+// protocol's own message, in the last resort by bytes that need no encoder.
 //
 // WHAT A CLIENT IS TOLD is a word and a sentence. The code and the reason go
 // on the audit row.
@@ -85,6 +91,10 @@ const GRPC_TYPE = /^application\/grpc(\+proto)?\s*(;|$)/i;
 const PREFIX = 5;
 
 const APPROVAL = 'urn:sts:xacml:obligation:agent-approval';
+
+// CheckResponse { status { code: UNAVAILABLE }
+//                 denied_response { status { code: 503 } } }
+const LAST = Buffer.from('0a02080e12050a0308f703', 'hex');
 
 const REQUEST_ID = /^[\x21-\x7e]{1,128}$/;
 
@@ -262,9 +272,11 @@ class ExtAuthz {
     const most = PREFIX +
       Number(this.deps.config.value('authzen.extAuthzMaxMessageBytes'));
     const tooLarge = function (): void {
+      log.debug("Entering tooLarge().");
       self.fail(res, GRPC.RESOURCE_EXHAUSTED, 'STS-AUTHZEN-0184',
                 'The message is larger than this realm takes.');
       req.resume();
+      log.debug("Leaving tooLarge().");
     };
     if (Number(req.headers['content-length'] || 0) > most) {
       tooLarge();
@@ -314,11 +326,14 @@ class ExtAuthz {
   private messageOf(body: Buffer): Json {
     log.debug("Entering ExtAuthz.messageOf().");
     let out: Json = null;
+    // Outside the try: without it no message can be read, and that says
+    // nothing about this one.
+    const coder = this.coder();
     // A compressed message (flag 1) is not taken, and a second one neither.
     if (Buffer.isBuffer(body) && body.length >= PREFIX && body[0] === 0 &&
         body.readUInt32BE(1) === body.length - PREFIX) {
       try {
-        out = this.coder().requestDeserialize(body.subarray(PREFIX));
+        out = coder.requestDeserialize(body.subarray(PREFIX));
       } catch (e) {
         log.debug("Caught in ExtAuthz.messageOf(): " +
                   ((e && (e as Error).message) || e));
@@ -347,7 +362,13 @@ class ExtAuthz {
   // Answers with one CheckResponse.
   private send(res: Json, answer: Json): void {
     log.debug("Entering ExtAuthz.send().");
-    const message = this.coder().responseSerialize(answer);
+    this.write(res, this.coder().responseSerialize(answer));
+    log.debug("Leaving ExtAuthz.send().");
+  }
+
+  // Writes one encoded CheckResponse.
+  private write(res: Json, message: Buffer): void {
+    log.debug("Entering ExtAuthz.write().");
     const prefix = Buffer.alloc(PREFIX);
     prefix.writeUInt32BE(message.length, 1);
     res.statusCode = HttpStatus.OK;
@@ -360,7 +381,46 @@ class ExtAuthz {
     }
     res.addTrailers({ 'grpc-status': String(GRPC.OK) });
     res.end(Buffer.concat([prefix, message]));
-    log.debug("Leaving ExtAuthz.send().");
+    log.debug("Leaving ExtAuthz.write().");
+  }
+
+  /**
+   * Answers a check that met a fault: 503, by whatever still works.
+   *
+   * @param res - the response
+   * @param e - what was thrown
+   * @param who - the caller, where it was admitted
+   */
+  fault(res: Json, e: unknown, who: string): void {
+    log.debug("Entering ExtAuthz.fault().");
+    log.error(this.deps.errorCodes.tag('STS-AUTHZEN-0197') + 'authzen: a ' +
+              'gateway\'s check could not be answered: ' +
+              ((e && (e as Error).message) || e));
+    try {
+      this.deps.audit.audit({ action: 'authzen.decision', actor: who,
+        protocol: 'AuthZEN', errorCode: 'STS-AUTHZEN-0197',
+        summary: 'POST ' + CHECK_PATH + ' answered no: a fault.' });
+    } catch (again) {
+      // The line above has it.
+      log.debug("Caught in ExtAuthz.fault(): " +
+                ((again && (again as Error).message) || again));
+    }
+    if (res.headersSent) {
+      // Half an answer is none: the gateway's call fails.
+      if (!res.writableEnded) {
+        res.destroy();
+      }
+      log.debug("Leaving ExtAuthz.fault(). It was being answered.");
+      return;
+    }
+    try {
+      this.deny(res, { said: 'temporarily_unavailable' });
+    } catch (again) {
+      log.debug("Caught in ExtAuthz.fault(): " +
+                ((again && (again as Error).message) || again));
+      this.write(res, LAST);
+    }
+    log.debug("Leaving ExtAuthz.fault().");
   }
 
   // Answers no.
@@ -433,11 +493,23 @@ class ExtAuthz {
    */
   async check(req: Json, res: Json): Promise<void> {
     log.debug("Entering ExtAuthz.check().");
-    const caller = this.callerOf(req, res);
-    if (!caller) {
-      log.debug("Leaving ExtAuthz.check(). Not admitted.");
-      return;
+    let caller: Json = null;
+    try {
+      caller = this.callerOf(req, res);
+      if (caller) {
+        await this.answer(req, res, caller);
+      }
+    } catch (e) {
+      log.debug("Caught in ExtAuthz.check(): " +
+                ((e && (e as Error).message) || e));
+      this.fault(res, e, caller ? caller.name : '');
     }
+    log.debug("Leaving ExtAuthz.check(). " + !!caller);
+  }
+
+  // Answers a check of a caller that may ask.
+  private async answer(req: Json, res: Json, caller: Json): Promise<void> {
+    log.debug("Entering ExtAuthz.answer().");
     const message = this.messageOf(req.rawBody);
     const attributes = message && message.attributes;
     const http = attributes && attributes.request && attributes.request.http;
@@ -445,14 +517,14 @@ class ExtAuthz {
       this.fail(res, GRPC.INVALID_ARGUMENT, 'STS-AUTHZEN-0185',
                 'This is not one uncompressed CheckRequest about an HTTP ' +
                 'request.');
-      log.debug("Leaving ExtAuthz.check(). No request.");
+      log.debug("Leaving ExtAuthz.answer(). No request.");
       return;
     }
     const read = ExtAuthzRequest.read(http);
     // The realm's registers about a token are where it was minted.
     if (!read.why && this.deps.relay(req, res,
         ExtAuthzToken.presented(read.headers as Json).token)) {
-      log.debug("Leaving ExtAuthz.check(). Another cell's.");
+      log.debug("Leaving ExtAuthz.answer(). Another cell's.");
       return;
     }
     const extensions = attributes.context_extensions || {};
@@ -463,25 +535,16 @@ class ExtAuthz {
       this.fail(res, GRPC.PERMISSION_DENIED, String(scoped.code),
                 'This caller may not ask about that application, or has to ' +
                 'name one in context_extensions.application.');
-      log.debug("Leaving ExtAuthz.check(). No application.");
+      log.debug("Leaving ExtAuthz.answer(). No application.");
       return;
     }
     const sent = String((read.headers || {})['x-request-id'] || '');
     const id = REQUEST_ID.test(sent) ? sent : '';
-    let denial: Denial | null;
-    try {
-      denial = read.why
-        ? { said: 'request_refused', code: 'STS-AUTHZEN-0192',
-            why: read.why, tell: true }
-        : await this.judge(req, attributes, http, read, caller,
-                           scoped.application, id);
-    } catch (e) {
-      log.error(this.deps.errorCodes.tag('STS-AUTHZEN-0197') + 'authzen: a ' +
-                'gateway\'s check could not be answered: ' +
-                ((e && (e as Error).message) || e));
-      denial = { said: 'temporarily_unavailable', code: 'STS-AUTHZEN-0197',
-                 why: 'a fault' };
-    }
+    const denial: Denial | null = read.why
+      ? { said: 'request_refused', code: 'STS-AUTHZEN-0192',
+          why: read.why, tell: true }
+      : await this.judge(req, attributes, http, read, caller,
+                         scoped.application, id);
     if (denial && denial.code) {
       this.deps.audit.audit({ action: 'authzen.decision',
         actor: caller.name, protocol: 'AuthZEN', errorCode: denial.code,
@@ -495,7 +558,7 @@ class ExtAuthz {
       // Nothing is added to the request and nothing is taken from it.
       this.send(res, { status: { code: GRPC.OK }, ok_response: {} });
     }
-    log.debug("Leaving ExtAuthz.check(). " + !denial);
+    log.debug("Leaving ExtAuthz.answer(). " + !denial);
   }
 
   // The question the request is, asked: null for a yes.
@@ -568,6 +631,15 @@ class ExtAuthz {
         : { said: 'access_denied', code: result.code,
             why: 'AuthZEN did not take the question' };
     }
+    if (result.undecided) {
+      log.debug("Leaving ExtAuthz.ask(). Undecided.");
+      return { said: 'temporarily_unavailable' };
+    }
+    // Without the arguments of a call, what a person approves cannot be held
+    // to what is sent.
+    const incomparable: Denial = { said: 'access_denied',
+      code: 'STS-AUTHZEN-0198', why: 'an approval, where the rule is not for ' +
+        'tools/call and its arguments cannot be compared' };
     const handed = ((result.context || {}).obligations || [])
       .map(function (one: Json): string {
         return String((one.properties || {}).xacml_obligation || one.type);
@@ -575,7 +647,7 @@ class ExtAuthz {
     if (result.decision !== true) {
       log.debug("Leaving ExtAuthz.ask(). No.");
       return handed.indexOf(APPROVAL) < 0 ? { said: 'access_denied' }
-        : { said: 'approval_required',
+        : !args ? incomparable : { said: 'approval_required',
             approval: { action: action, resource: resource } };
     }
     // A yes with something to carry out, which no gateway is told by this
@@ -588,7 +660,8 @@ class ExtAuthz {
     const transaction = (asker.agent || {}).transaction;
     const about = !!transaction && [].concat(transaction.actions)
       .map(String).indexOf(action) >= 0 && transaction.identifier === resource;
-    const out = about ? await this.once(transaction, asker, args) : null;
+    const out = !about ? null : (asker.approval && !args ? incomparable
+      : await this.once(transaction, asker, args));
     log.debug("Leaving ExtAuthz.ask(). " + !out);
     return out;
   }
@@ -602,11 +675,17 @@ class ExtAuthz {
       return { said: 'access_denied', code: 'STS-AUTHZEN-0196',
                why: 'the arguments are not what the person approved' };
     }
-    const left = Number(asker.claims.exp) * 1000 - Date.now();
+    // For as long as either the token or the approval is good. Another token
+    // may name the transaction once this one has run out.
+    const until = Math.max(Number(asker.claims.exp) * 1000,
+                           asker.approval ? asker.approval.goodUntil : 0);
     const claimed = await this.deps.claim({ scope: ExtAuthz.CALL_SCOPE,
-      value: JSON.stringify([asker.agent.delegation, asker.agent.session,
-                             transaction.transaction_id]),
-      ttlMs: left + AuthzenProperties.EXT_AUTHZ_CLAIM_SLACK_S * 1000 });
+      // The agent as well: a token may name no delegation and no session, and
+      // each agent chooses its own transaction ids.
+      value: JSON.stringify([asker.subject.id, asker.agent.delegation,
+        asker.agent.session, transaction.transaction_id]),
+      ttlMs: until - Date.now() +
+        AuthzenProperties.EXT_AUTHZ_CLAIM_SLACK_S * 1000 });
     log.debug("Leaving ExtAuthz.once(). " + claimed.ok);
     return claimed.ok === true ? null : (claimed.reason === 'used'
       ? { said: 'access_denied', code: 'STS-AUTHZEN-0196',
@@ -640,6 +719,16 @@ class ExtAuthz {
     const self = this;
     app.post(CHECK_PATH, function (req: Json, res: Json): Promise<void> {
       return self.check(req, res);
+    });
+    // What fails on the way to the check, in its reading or in what every
+    // request passes. No Entering/Leaving pair: every fault passes it.
+    app.use(function extAuthzFault(e: unknown, req: Json, res: Json,
+                                   next: (e: unknown) => void): void {
+      if (req.path === CHECK_PATH) {
+        self.fault(res, e, '');
+      } else {
+        next(e);
+      }
     });
     log.debug("Leaving ExtAuthz.registerRoutes().");
   }
