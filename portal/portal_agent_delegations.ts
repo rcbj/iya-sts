@@ -828,14 +828,15 @@ class PortalAgentDelegations {
       log.debug("Leaving PortalAgentDelegations.grant(). Refused.");
       return this.refused(ctx, res, result);
     }
-    const listed = this.listFor(me, {});
     log.debug("Leaving PortalAgentDelegations.grant().");
-    return ctx.json(res, 200, Object.assign({
+    // To the list, and away from the agent the form was for.
+    return ctx.json(res, 200, {
       ok: true as const,
       id: String(result.relationship.id),
       message: ctx.translatorFor(me.username)
-        .text('portalAgents.delegation.granted')
-    }, listed.ok === true ? { view: listed.view } : {}));
+        .text('portalAgents.delegation.granted'),
+      go: ctx.PORTAL + '/agent-delegations'
+    });
   }
 
   /**
