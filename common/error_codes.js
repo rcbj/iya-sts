@@ -27700,6 +27700,11 @@ const CODES = [
       'listed: the credentials, the hosts or the chain that say where the ' +
       'agent runs could not be read (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0744',
+    summary: 'A request to place a restriction hold named a hold as well as ' +
+      'an agent host. The host is named alone, so nothing was placed ' +
+      '(#3404).',
+    spec: '' },
   // How many agents a person may let act in a row: 0770 to 0789.
   { code: 'STS-AGENT-0770',
     summary: 'A person was refused a delegation in the user portal because ' +

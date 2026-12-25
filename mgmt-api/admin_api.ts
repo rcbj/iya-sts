@@ -15673,19 +15673,20 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
     } },
   // THE HOLDS ON ONE AGENT HOST (#3028), for its owners and its operators.
   // A restore names the hold, so its host is read from the hold as stored
-  // and never from the body.
+  // and never from the body. The list is of one host only where the
+  // parameter is one string, which is how the list reads it.
   { method: 'GET', kind: 'agent-host', path: '/agent-holds',
     target: function target(query) {
       log.debug("Entering target().");
       log.debug("Leaving target().");
-      return String(query.host || '');
+      return typeof query.host === 'string' ? query.host : '';
     } },
   { method: 'POST', kind: 'agent-host',
     pattern: /^\/agent-holds\/(place|restore)$/,
-    target: function target(query, body) {
+    target: function target(query, body, action) {
       log.debug("Entering target().");
       log.debug("Leaving target().");
-      return require('./agent_holds_api').hostOf(body);
+      return require('./agent_holds_api').hostOf(action, body);
     } },
   { method: 'GET', kind: 'service-account', path: '/service-accounts',
     target: function target(query) {
