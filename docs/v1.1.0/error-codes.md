@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5854** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5856** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -86,7 +86,7 @@ is an ordinary outcome.
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
 * [Device register (`STS-DEVICE`)](#sts-device) — 56
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 232
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 234
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 141
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 100
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
@@ -5292,6 +5292,8 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0358` | The writes of a change to a realm's XACML policies did not commit. The lock was given back, and the next change reads what the store holds. | none — a log line; the request is answered by the write barrier |
 | `STS-XACML-0359` | The access policy refused a XACML request or a remote PEP request: the client certificate verified, and the account it belongs to is disabled or could not be read. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
 | `STS-XACML-0360` | The access policy refused a XACML request or a remote PEP request: this service issued the client certificate, and its holder has no entry in the realm or no longer lists the certificate. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
+| `STS-XACML-0361` | Whether a person or an application holds a console role, or may be acted for, could not be read; they are treated as holding one until it can be. Logged once, not for each question. | — |
+| `STS-XACML-0362` | The entry of a console role names a client that confers it (roleConferredBy). It confers nothing; take the value off the entry. Logged once for each entry. | — |
 | `STS-XACML-0363` | The issuance gate refused in product because a fact its decision rests on could not be read: the risk, the registered device or the application's protocols. | the token is not issued |
 | `STS-XACML-0364` | The passkey profile that says whether an application requires a device-bound session could not be read. Product takes it as required, development as not required. | — |
 

@@ -24659,6 +24659,16 @@ const CODES = [
       'request: this service issued the client certificate, and its holder ' +
       'has no entry in the realm or no longer lists the certificate.',
     spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0361',
+    summary: 'Whether a person or an application holds a console role, or ' +
+      'may be acted for, could not be read; they are treated as holding ' +
+      'one until it can be. Logged once, not for each question.',
+    spec: '' },
+  { code: 'STS-XACML-0362',
+    summary: 'The entry of a console role names a client that confers it ' +
+      '(roleConferredBy). It confers nothing; take the value off the entry. ' +
+      'Logged once for each entry.',
+    spec: '' },
   { code: 'STS-XACML-0363',
     summary: 'The issuance gate refused in product because a fact its ' +
       'decision rests on could not be read: the risk, the registered ' +
