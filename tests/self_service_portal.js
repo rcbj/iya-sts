@@ -158,7 +158,7 @@ function stubs(state) {
           return { stored: { attributes: attributes } };
         },
         securityRosterClosingRefusal: function () {
-          return null;
+          return state.roster ? state.roster() : null;
         },
         setRegistrationFacts: function (who, facts) {
           // The directory's append, so a later read sees the line.
@@ -205,6 +205,7 @@ function stubs(state) {
     },
     accountState: function () {
       return { setDisabled: function () {
+        reads.locks = (reads.locks || 0) + 1;
         return { ok: true };
       } };
     },
@@ -416,6 +417,24 @@ module.exports = {
             delSaid[0].body.signedOut === true,
             '5. a deletion request answers signedOut',
             JSON.stringify(delSaid));
+
+    // #3345: a roster that cannot be read, and one somebody else is changing.
+    const rosters = [['cannot be read', 'STS-SREG-0015', function () {
+      throw new Error('the directory is down');
+    }], ['is being changed elsewhere', 'STS-ADMIN-1136', function () {
+      return { ok: false, reason: 'security-roster-claim' };
+    }]];
+    for (const [what, code, roster] of rosters) {
+      const kept = stubs({ switches: ALL_ON, roster: roster });
+      const keptSaid = [];
+      await new portal.PortalRegistration(kept.deps)
+        .requestDeletion(fakeCtx(keptSaid), {}, caller, { confirm: true });
+      t.check(keptSaid.length === 1 &&
+              keptSaid[0].status === HttpStatus.CONFLICT &&
+              keptSaid[0].code === code && !kept.reads.locks,
+              '5. no account is closed while the Security Administrators\' ' +
+              'roster ' + what, JSON.stringify(keptSaid));
+    }
 
     t.log.info('=== 6. the page ===');
     t.check(Page.render({ enabled: false }, { t: T })

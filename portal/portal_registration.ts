@@ -72,6 +72,8 @@ type AccountCaller = import('../types/account-api').AccountCaller;
 
 const UNAVAILABLE = 'Registration is not available.';
 const NOT_STORED = 'The directory did not store that change.';
+const ROSTER_CLAIMED = 'Another change to who holds the Security ' +
+  'Administrator role was being made; nothing was changed.';
 const LAST_SECURITY_ADMINISTRATOR = 'The last Security Administrator of ' +
   'the realm who can sign in may not close their own account.';
 const FIELD = 'That field cannot be set.';
@@ -1038,6 +1040,8 @@ class PortalRegistration {
             reason: 'self-service deletion'
           });
       } catch (e) {
+        // A roster that cannot be read is no answer, and the account is not
+        // closed on it, in either mode.
         log.debug("Caught in PortalRegistration.requestDeletion(): " +
           ((e && e.message) || e));
         answer = null;
@@ -1088,9 +1092,9 @@ class PortalRegistration {
     }
     if (disabled && disabled.reason === 'security-roster-claim') {
       this.note('registration.delete-request', 'STS-ADMIN-1136', 'refused',
-        who, NOT_STORED, {});
+        who, ROSTER_CLAIMED, {});
       ctx.refuse(res, HttpStatus.CONFLICT, 'STS-ADMIN-1136',
-        this.say(ctx, caller, 'notStored'));
+        this.say(ctx, caller, 'busy'));
       log.debug("Leaving PortalRegistration.deletionLocked(). The claim.");
       return;
     }

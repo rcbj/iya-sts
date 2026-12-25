@@ -5693,6 +5693,8 @@ function securityRosterClosingRefusal(username) {
   const roster = securityRosterDn();
   const stored = roster ? entries.get(normalizeDn(roster)) : null;
   if (!moduleLoaded || !stored) {
+    // The group is made at the role's first grant, so a realm without it has
+    // no holder, and nobody in it is held back.
     log.debug('Leaving securityRosterClosingRefusal(). No roster.');
     return null;
   }
