@@ -18,6 +18,7 @@
 // 4. One instance once, two at the same moment, and the limit.
 // 5. The registration access token changes nothing of an agent.
 // 6. What fails part way is taken back.
+// 7. The same instance at two nodes at once is one agent and one client.
 // ===========================================================================
 
 const kit = require('./agent_grant_kit.js');
@@ -350,6 +351,83 @@ function childMain() {
       note(unstored.ok === false && unstored.status === 400,
         '6. a client that is not stored has no agent',
         JSON.stringify(unstored));
+
+      // --- 7. The same instance at two nodes. They share the claim and the
+      // store. What the other node wrote reaches this one when it catches
+      // up, which it does after it has the claim.
+      const reg = w.load('common/agent_registration');
+      const lock = w.load('common/registration_lock');
+      const store = w.load('persistence/persistence');
+      const was = { clusterStore: store.clusterStore, syncNow: store.syncNow,
+                     make: reg.make };
+      let arrives = async () => ({ caughtUp: true });
+      store.clusterStore = () => true;
+      store.syncNow = () => arrives();
+      const atBoth = () => byPublisher(described({ instance_id: 'i-nodes' }));
+      try {
+        // The other node is in the middle of it, and holds the claim.
+        let finish = null;
+        const there = lock.withLock('realm', () => new Promise((done) => {
+          finish = done;
+        }), 'agents.registration');
+        while (!finish) {
+          await new Promise(setImmediate);
+        }
+        await refused('7. one that another node is making now', atBoth, 503,
+          'temporarily_unavailable');
+        finish({ ok: true });
+        await there;
+
+        // Both were accepted before either was made. The other node had the
+        // claim first, so what it made arrives here within our own.
+        const agentsBefore = made().length;
+        const clientsBefore = applications.count();
+        const other = new AgentRegistration({
+          withLock: (fn) => Promise.resolve(fn({ caughtUp: true })) });
+        let parked = null;
+        reg.make = function (input) {
+          return parked ? was.make.call(reg, input)
+            : new Promise((done) => {
+              parked = { input: input, done: done };
+            });
+        };
+        const theirs = atBoth();
+        while (!parked) {
+          await new Promise(setImmediate);
+        }
+        arrives = async function () {
+          if (!parked.made) {
+            parked.made = await other.make(parked.input);
+          }
+          return { caughtUp: true };
+        };
+        const ours = await atBoth();
+        parked.done(parked.made);
+        const won = await theirs;
+        note(won.status === 201 && ours.status === 400 &&
+          ours.json.error === 'invalid_client_metadata' &&
+          !ours.json.client_id && ours.text.indexOf('STS-') < 0,
+        '7. of the same instance at two nodes at once, one is registered ' +
+          'and the other is refused', won.status + ' ' + ours.status + ' ' +
+          ours.text.slice(0, 300));
+        const ends = made().filter((row) => row.id === idOf(won));
+        note(made().length === agentsBefore + 1 &&
+          applications.count() === clientsBefore + 1 && ends.length === 1 &&
+          ends[0].lifecycle === 'pending' &&
+          !!applications.get(won.json.client_id),
+        '7. and there is one agent and one client, the first one\'s',
+        made().length + ' ' + applications.count());
+        reg.make = was.make;
+
+        // A node that cannot hear the others decides nothing.
+        arrives = async () => ({ caughtUp: false, coordinating: true });
+        await refused('7. one at a node that did not catch up',
+          () => byPublisher(described()), 503, 'temporarily_unavailable');
+      } finally {
+        Object.assign(store, { clusterStore: was.clusterStore,
+                               syncNow: was.syncNow });
+        reg.make = was.make;
+      }
       server.close();
     });
 }
