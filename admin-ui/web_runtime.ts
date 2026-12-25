@@ -2195,6 +2195,36 @@ class ConsoleRuntime extends SpaClient {
   // left alone (`start()`).
   // `targetFragment()` is `WebPage`'s (#570), inherited.
 
+  // A PRESS THAT WRITES NOTHING LEAVES THE READER WHERE THEY ARE: a field's
+  // Find, Use and Add, a "+", a bin. `draw()` navigates to the address's
+  // fragment again (`targetFragment()`), and on a page whose sections are
+  // tabs that is the top of the tab, screens above the field in use. The
+  // browser scrolls to a fragment after the drawing as well as during it,
+  // so the place is put back again once that has settled.
+  /**
+   * Draws the page in hand again and keeps the reader's place on it.
+   *
+   * @param banner - the banner to draw, '' for none
+   * @returns nothing
+   */
+  redrawInPlace(banner: string): void {
+    const win = this.env.window;
+    const known = !!win && typeof win.scrollTo === 'function';
+    const x = known ? Number(win.scrollX) || 0 : 0;
+    const y = known ? Number(win.scrollY) || 0 : 0;
+    this.drawView(null, banner);
+    if (!known) {
+      return;
+    }
+    const back = function () {
+      win.scrollTo(x, y);
+    };
+    back();
+    if (win.requestAnimationFrame) {
+      win.requestAnimationFrame(back);
+    }
+  }
+
   /**
    * Draws the page in hand again, with what a just-finished act left.
    *
@@ -2830,7 +2860,7 @@ class ConsoleRuntime extends SpaClient {
     // hidden `action` is the write (`web_answers.ts`).
     if (page && this.view && WebAnswers.isRoundTrip(page, fields)) {
       this.view.json = WebAnswers.roundTrip(page, fields, this.view.json);
-      this.drawView(null, '');
+      this.redrawInPlace('');
       return;
     }
     // FILL asks for the invented person and writes nothing either.
@@ -2845,7 +2875,7 @@ class ConsoleRuntime extends SpaClient {
       const drawn = WebAnswers.filled(fields, invent.json, this.view.json,
                                       this.t);
       this.view.json = drawn.json;
-      this.drawView(null, drawn.banner);
+      this.redrawInPlace(drawn.banner);
       return;
     }
     const operation = page ? WebForms.resolve(
@@ -3312,7 +3342,7 @@ class ConsoleRuntime extends SpaClient {
     finds[asked.attribute] = found;
     this.view.json = Object.assign({}, this.view.json, {
       state: { draft: drafted, finds: finds } });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     // THE CELL STAYS OPEN BY ITS CLASS (`fg-search-open`, #462), drawn from
     // `finds`; focus in its box is a convenience on top, so typing can go
     // on. Put back after the drawing has settled: `draw()` re-navigates to
@@ -3363,7 +3393,7 @@ class ConsoleRuntime extends SpaClient {
       state: Object.assign({}, before, {
         pepRoute: WebAnswers.pepRouteState(fields, before.pepRoute || null,
                                            found) }) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     if (!found) {
       return;
     }
@@ -3429,7 +3459,7 @@ class ConsoleRuntime extends SpaClient {
     draft.at = kind === 'destinations' ? 'destination' : 'owners';
     this.view.json = Object.assign({}, this.view.json, {
       state: Object.assign({}, before, { serviceAccount: draft }) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     const doc = this.env.document;
     const refocus = function () {
       const box = doc.getElementById('fgq-' + kind);
@@ -3475,7 +3505,7 @@ class ConsoleRuntime extends SpaClient {
       state: Object.assign({}, before, {
         [stateKey || 'groupOwners']: { find: found, notice: '',
                                        error: [] } }) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     const doc = this.env.document;
     const refocus = function () {
       const box = doc.getElementById('fgq-owners');
@@ -3528,7 +3558,7 @@ class ConsoleRuntime extends SpaClient {
     this.view.json = Object.assign({}, this.view.json, {
       state: AgentPeople.stateAfter((this.view.json || {}).state, fields,
                                     asked, found) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     const doc = this.env.document;
     const refocus = function () {
       const box = doc.getElementById(found ? 'fgq-' + token

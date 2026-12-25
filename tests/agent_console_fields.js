@@ -300,6 +300,27 @@ async function references(t) {
   log.debug('Leaving references().');
 }
 
+// A search draws its page again and leaves the reader where they were, also
+// when the browser scrolls to the fragment after the drawing.
+async function samePlace(t) {
+  log.debug('Entering samePlace().');
+  const later = [];
+  const win = { scrollX: 0, scrollY: 1200,
+    scrollTo: (x, y) => { win.scrollY = y; },
+    requestAnimationFrame: (fn) => later.push(fn) };
+  const rt = runtimeOf({ applications: [], entries: [] }, {
+    env: { window: win, document: { getElementById: () => null } },
+    drawView: () => { win.scrollY = 40; } });
+  await rt.agentPeopleSearch({ action: 'issueCredential',
+    kind: 'oauth-client', fgsearch: 'ref', 'fgfind.ref': 'x' });
+  const drawn = win.scrollY;
+  win.scrollY = 40;
+  later.forEach((fn) => fn());
+  same(t, [drawn, win.scrollY], [1200, 1200],
+       'F. a search leaves the reader where they were on the page');
+  log.debug('Leaving samePlace().');
+}
+
 async function newNames(t) {
   log.debug('Entering newNames().');
   const lines = [];
@@ -476,6 +497,7 @@ async function run(t) {
   drafts(t);
   await references(t);
   await newNames(t);
+  await samePlace(t);
   await names(t);
   operations(t);
   log.debug('Leaving run().');
