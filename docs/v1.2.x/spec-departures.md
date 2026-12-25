@@ -74,7 +74,7 @@ is covered in its own section. Two development conveniences follow from the
 same premise but depart from no specification: `/logout?username=` lets anyone
 sign any named person out (`logout.anyUser`, default `true`, ignored in
 product), and while the bootstrap `admin` has not yet signed in to `/admin`,
-every signed-in person holds both console roles (`admin.openWhenEmpty`, default
+every signed-in person holds every console role (`admin.openWhenEmpty`, default
 `true`, ignored in product).
 
 ## OAuth 2.0 and OpenID Connect

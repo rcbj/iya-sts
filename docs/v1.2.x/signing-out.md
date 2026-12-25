@@ -135,8 +135,9 @@ which is the most misleading thing this endpoint could do.
 
 Three more limits, all honest rather than missing:
 
-* **A Kerberos service ticket keeps working against the service that accepts
-  it.** The sign-out instant is checked at the *KDC*, and accepting a service
+* **A Kerberos service ticket keeps working against any other service that
+  accepts it.** This service's own Kerberos sign-in refuses one from before
+  the sign-out. The sign-out instant is checked at the *KDC*, and accepting a service
   ticket never contacts the KDC. A fresh `AS-REQ` also succeeds — signing out
   is not being locked out — but does not lift the instant (#111): its new
   ticket is accepted, and every ticket-granting ticket from before the
@@ -326,7 +327,7 @@ protocol.
 | | Who it is for | Difference |
 |---|---|---|
 | `/logout` | a person, about themselves | no console role needed; it is the browser that loads the notifications |
-| `/admin/logout` | an operator, about somebody else | behind the console's two roles; filtered and paged; has two **NON-SPEC** undos — restoring a revoked token, and clearing a Kerberos sign-out instant (development mode only) |
+| `/admin/logout` | an operator, about somebody else | behind the console's roles; filtered and paged; has two **NON-SPEC** undos — restoring a revoked token, and clearing a Kerberos sign-out instant (development mode only) |
 | `GET|POST /admin-api/logout` | a test | five operations: `global`, `end`, `retry-backchannel`, `restore-token`, `restore-kerberos` (refused in product mode) |
 
 All three call one pair of functions, which is what stops them coming to
@@ -357,7 +358,7 @@ the button is pressed: a browser session ends with its relying parties notified
 and its refresh tokens revoked; an LDAP row closes a socket; a Kerberos row
 stamps a sign-out instant on the **principal**, refusing every ticket that
 principal authenticated before now, and still reaches no service ticket already
-in a cache.
+in a cache, except at this service's own sign-in.
 
 ## A partner ending the session
 

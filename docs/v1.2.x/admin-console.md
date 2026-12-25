@@ -178,12 +178,13 @@ must also set up a second factor at that first sign-in (see
 possible, and is on you.
 
 **In development mode, until `admin` first signs in to `/admin`, anybody who
-signs in holds both roles**, and every page says so in a banner. Its first
+signs in holds every console role** (in a trust realm, Admin Read and Admin
+Write), and every page says so in a banner. Its first
 console sign-in ends that window for everybody who holds no role, which is why
 the screen tells you to grant yourself a role first if you will need the
 console afterwards. `admin.openWhenEmpty` turns the window off. Where no
-bootstrap administrator was seeded, the console is open while *neither* group
-has a member. A deployment whose roster already had members when `admin` was
+bootstrap administrator was seeded, the console is open while *none* of the
+role groups has a member. A deployment whose roster already had members when `admin` was
 first seeded has the window closed at once.
 
 **Product mode never opens that window**, whatever `admin.openWhenEmpty` says —
@@ -1089,7 +1090,8 @@ signing in to an application naming it (`appPasswordPolicy`) — see
   code or link;
 * whether a second factor is required of everybody
   (`requireSecondFactor: always`) or of those who hold one (`if-held`);
-* what an administrator (Admin Read or Admin Write) who holds none meets at
+* what an administrator (Admin Read, Admin Write or Security Administrator)
+  who holds none meets at
   sign-in (`requireSecondFactorForAdministrators`): an offer they can
   **Ignore** (`offer`, the default for now), a requirement (`always`, which
   the built-in administrator is only ever offered), or nothing more than
@@ -1369,7 +1371,7 @@ presented a credential.
 #### What a group grants
 
 **A group grants nothing by being a group.** What a group grants is what a role
-or a roster names it for: the two console roles (above), the XACML
+or a roster names it for: the three console roles (above), the XACML
 `REMOTE_PEPS` and `XACML_USER` rosters ([XACML](xacml.md)), and a configured
 role's group members (`/admin/roles`). Both pages say so where a reader will
 see it.
@@ -2609,8 +2611,8 @@ mode does not check. A realm in product mode does not show it.
   mark is all it changes. Nothing consults the mark when the artifact is
   presented, so it goes on working until it expires. Signing the principal
   out is a different act: this KDC then refuses a TGS-REQ whose ticket
-  authenticated before the sign-out, and that refusal does not reach a
-  service ticket already in a cache. A verifiable credential is not on this
+  authenticated before the sign-out, and this service's own sign-in refuses an older
+  service ticket; no other service does. A verifiable credential is not on this
   list: its status list is how one is revoked. See
   [OpenID4VCI](oid4vci.md#status-lists).
 * **This console does not draw front-channel logout.** It does end sign-on
@@ -2687,8 +2689,8 @@ project), and this service serves the result:
   Until #1717 it did, and read those headers as its own credential.
 
 **Only console administrators get in.** The gate asks, on every request,
-whether the session's person is a member of the Admin Read or Admin Write group
-of the default realm — so a role revoked from somebody already signed in stops
+whether the session's person is a member of the Admin Read, Admin Write or
+Security Administrator group of the default realm — so a role revoked from somebody already signed in stops
 working at their next request. Anybody else who signs in is shown a page saying
 the debugger is for administrators, with a way to sign out.
 

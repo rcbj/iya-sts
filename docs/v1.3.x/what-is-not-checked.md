@@ -664,7 +664,7 @@ get one easily; product checks it.
 |---|---|
 | `/scim/v2` | one of RFC 7644 section 2's schemes; the OAuth ones need `scim:read` or `scim:write` |
 | the SPIRE Server API | an X509-SVID over mutual TLS, authorized against SPIRE's per-method table |
-| `/admin` | a session and one of two roles held through directory groups |
+| `/admin` | a session and one of three roles held through directory groups |
 | `/admin-api` | an OAuth 2.0 access token audienced to it, with `admin:read` or `admin:write` |
 | the Shared Signals endpoints | an access token with the read scope (`ssf.read`) or the write scope (`ssf.manage`), which includes read |
 | `/xacml/*` and `POST /xacml/pip` | a verified client certificate whose entry holds `XACML_USER` or `REMOTE_PEPS` |
@@ -738,9 +738,9 @@ once per instance).
 ### The admin console, at `/admin`
 
 **There is no setting that opens this console.** Every page and form needs a
-sign-on session and one of two roles: **Admin Read** and **Admin Write**. The
-roles are two ordinary directory groups — `cn=admin-read` and `cn=admin-write`
-by default — so `/admin/rbac`, `POST /admin-api/rbac/grant`, an `ldapmodify` and
+sign-on session and one of three roles: **Admin Read**, **Admin Write** and
+**Security Administrator**. The roles are three ordinary directory groups —
+`cn=admin-read`, `cn=admin-write` and `cn=security-admin` by default — so `/admin/rbac`, `POST /admin-api/rbac/grant`, an `ldapmodify` and
 a SCIM `PATCH` are four doors onto one membership. Each trust realm has a roster
 of its own, confined to that realm; the default realm's is the service roster.
 
@@ -754,7 +754,7 @@ groups must be bound as somebody holding Admin Write, and nobody may write
 *typed* a name that holds a role.
 
 **In development, until the bootstrap administrator first signs in, anybody
-who signs in by any method holds both roles**, and every page says so.
+who signs in by any method holds every console role**, and every page says so.
 `admin.openWhenEmpty` (on by default) is that window; its first console sign-in
 ends it.
 
