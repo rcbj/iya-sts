@@ -86,7 +86,7 @@ async function main() {
     assert.strictEqual(ids, "admin-console,report,user-portal");
   });
   if (!view.body.ready) {
-    log.info("  [skip] the send — nothing can be delivered here: " +
+    log.warn("  [skip] the send — nothing can be delivered here: " +
              view.body.why);
     log.info(checks + " check(s) passed.");
     log.debug("Leaving main(). Not ready.");

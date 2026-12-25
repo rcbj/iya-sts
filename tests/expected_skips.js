@@ -139,23 +139,27 @@ function runAs(kind, leftOut) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'expected-skips-'));
   const env = Object.assign({}, process.env, { LOG_LEVEL: 'warn',
     STS_TEST_RUN_KIND: kind, STS_TEST_RUN_LEFT_OUT: leftOut || '',
-    // A service that is never asked for anything: the one protocol job is
-    // skipped for want of its peer first.
+    // The runner starts no service: its one protocol job is skipped for want
+    // of a peer (B6).
     STS_TEST_SERVICE_URL: '' });
   delete env.SAML_PEER_PYSAML2_URL;
   delete env.COVERAGE;
+  delete env.NODE_V8_COVERAGE;
   const out = spawnSync(process.execPath, [RUN_REPORT, '--quiet',
     '--only=' + PEER_JOB + ',upgrade_script_release', '--report-dir=' + dir],
-    { cwd: ROOT, env: env, encoding: 'utf8', timeout: 240000 });
+    { cwd: ROOT, env: env, encoding: 'utf8', timeout: 60000 });
   const answer = { code: out.status,
                    text: (out.stdout || '') + (out.stderr || ''),
-                   job: null, xml: '' };
+                   job: null, xml: '',
+                   served: false };
   const latest = path.join(dir, 'latest');
   if (fs.existsSync(path.join(latest, 'summary.json'))) {
     answer.job = JSON.parse(fs.readFileSync(path.join(latest, 'summary.json'),
                                             'utf8'))
       .jobs.filter(function (one) { return one.name === PEER_JOB; })[0];
     answer.xml = fs.readFileSync(path.join(latest, 'report.xml'), 'utf8');
+    answer.served = fs.readdirSync(path.join(latest, 'logs'))
+      .some(function (one) { return /service|peer\.log$/.test(one); });
   }
   fs.rmSync(dir, { recursive: true, force: true });
   log.debug('Leaving runAs(). ' + answer.code);
@@ -193,6 +197,31 @@ function theRunner(t) {
             .test(source),
           'B5. an expected skip that ran is a warning and not part of the ' +
           'exit code');
+  t.check(!red.served && !green.served && !bare.served &&
+          !/service|listening/i.test((red.job || {}).why || ''),
+          'B6. a run whose every protocol job is skipped starts no service ' +
+          'and no test peer');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'expected-skips-ran-'));
+  try {
+    const job = { suite: 'protocol', name: 'x', file: 'x.js', ms: 1,
+                  status: 'passed', failures: [], logName: '',
+                  expectedToSkip: 'no such thing here',
+                  assertions: [{ ok: true, what: 'A1' }] };
+    const meta = { runId: 'x', host: 'h', node: 'n', wallMs: 0,
+                   tree: { commit: 'c' }, commandLine: '' };
+    runner.writeXml(dir, [job], meta);
+    runner.writeHtml(dir, [job], meta);
+    const xml = fs.readFileSync(path.join(dir, 'report.xml'), 'utf8');
+    const html = fs.readFileSync(path.join(dir, 'report.html'), 'utf8');
+    t.check(/name="EXPECTED TO SKIP AND RAN: no such thing here"\/>/
+      .test(xml) && /tests="2" failures="0" skipped="0"/.test(xml) &&
+            /<h2 class="skip">Expected to skip, and ran</.test(html) &&
+            /expectedToSkipAndRan: skips\.ran/.test(source),
+            'B7. it is in the JUnit, the HTML report and summary.json, and ' +
+            'fails nothing', xml.slice(0, 700));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   log.debug('Leaving theRunner().');
 }
 
@@ -304,8 +333,9 @@ function everyJobRuns(t) {
   }), 'D3. every row there has a ticket, a reason and a job');
   // `optIn` is a switch the kinds do not carry, so it says nothing here.
   const begun = manifest.JOBS.filter(function (entry) {
-    return excused(entry).some(function (one) { return one.key !== 'optIn'; }) &&
-      runs(entry).length;
+    return excused(entry).some(function (one) {
+      return one.key !== 'optIn';
+    }) && runs(entry).length;
   }).map(nameOf);
   t.equal(begun.join(', '), '', 'D4. and none of them has begun to run');
   log.debug('Leaving everyJobRuns().');

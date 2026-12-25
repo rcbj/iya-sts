@@ -656,7 +656,7 @@ async function withMitKinit(ctx, used) {
   log.debug("Entering withMitKinit().");
   log.info("=== 8. MIT kinit with FAST and OTP ===");
   if (!hasMit() || process.env.STS_KRB5_MIT === "off") {
-    log.info("  [skip] section 8 — MIT Kerberos (kinit) is not " +
+    log.warn("  [skip] section 8 — MIT Kerberos (kinit) is not " +
              "installed on this machine, so " +
              "this section is SKIPPED; sections 3 to 6 drove FAST and OTP " +
              "with this job's own client.");

@@ -859,7 +859,7 @@ async function test() {
     assert.strictEqual(dirP.status, HttpStatus.OK, JSON.stringify(dirP.body));
   });
   if (/^https:/.test(base)) {
-    log.info("  [skip] the product-mode refusal of plain HTTP needs a " +
+    log.warn("  [skip] the product-mode refusal of plain HTTP needs a " +
              "plain listener serving ACME, and this stack's main port is " +
              "TLS; tests/acme_protocol.js asserts it in process.");
   }

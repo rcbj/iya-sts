@@ -404,7 +404,7 @@ async function test() {
   let trustedStream = "";
   if (!caFile) {
     skipped += 3;
-    log.info("[skip] the CA-file delivery: " + testCa.skipReason());
+    log.warn("[skip] the CA-file delivery: " + testCa.skipReason());
   } else {
     await setting(DEV, "ssf.pushCaFile", caFile);
     r = await create(token, certified.url + "/events");

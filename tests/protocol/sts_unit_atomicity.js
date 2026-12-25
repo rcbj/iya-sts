@@ -235,8 +235,8 @@ async function sectionA() {
               JSON.stringify(whole));
   });
   if (CELLS) {
-    log.info("  (cells mode: a realm's seeded directory is its creating " +
-             "cell's; B is not asked)");
+    log.warn("  [skip] section A at node B — cells mode: a realm's seeded " +
+             "directory is its creating cell's");
     log.debug("Leaving sectionA(). Cells.");
     return;
   }

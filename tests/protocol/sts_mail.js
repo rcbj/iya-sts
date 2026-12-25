@@ -115,7 +115,7 @@ function check(what, fn) {
 function skip(what, why) {
   log.debug("Entering skip().");
   skipped += 1;
-  log.info("  [skip] " + what + " — " + why);
+  log.warn("  [skip] " + what + " — " + why);
   log.debug("Leaving skip().");
 }
 

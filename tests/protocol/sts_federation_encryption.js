@@ -975,7 +975,7 @@ async function setUp() {
     acsHost === "[::1]" || acsHost === "::1";
   idpRealmOidc = !isProduct && !loopback;
   if (!isProduct && loopback) {
-    log.info("  [skip] the IdP realm's own encrypting OpenID Provider — " +
+    log.warn("  [skip] the IdP realm's own encrypting OpenID Provider — " +
              "the service answers on " + acsHost + ", a loopback address, " +
              "where an implicit-grant client may not register its redirect " +
              "URI (OpenID Connect Registration section 2): the IdP realm's " +

@@ -337,7 +337,7 @@ async function theAcceptor(ticket) {
   log.debug("Entering theAcceptor().");
   log.info("=== 3. an AP-REQ with an rc4-hmac initiator subkey ===");
   if (!K.spnegoOn) {
-    log.info("  [skip] section 3 — krb5.spnegoAuthentication is off here");
+    log.warn("  [skip] section 3 — krb5.spnegoAuthentication is off here");
     log.debug("Leaving theAcceptor(). Skipped.");
     return;
   }
@@ -444,7 +444,7 @@ async function mitKinit() {
   log.debug("Entering mitKinit().");
   log.info("=== 6. MIT kinit with permitted_enctypes = rc4-hmac ===");
   if (!hasMit() || process.env.STS_KRB5_MIT === "off") {
-    log.info("  [skip] section 6 — MIT Kerberos (kinit) is not " +
+    log.warn("  [skip] section 6 — MIT Kerberos (kinit) is not " +
              "installed here, so this section " +
              "is SKIPPED; section 1 drove the same exchange with this job's " +
              "own client.");

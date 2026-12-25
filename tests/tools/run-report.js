@@ -1067,6 +1067,9 @@ function jobRow(j) {
       return '<div class="detail"><span class="skip">section skipped</span> ' +
         escapeHtml(one) + '</div>';
     }).join('') +
+    (j.expectedToSkip ? '<div class="detail"><span class="skip">expected ' +
+      'to skip, and ran</span> ' + escapeHtml(j.expectedToSkip) + '</div>'
+                      : '') +
     '</td><td>' + status + '</td><td class="num">' + counts +
     '</td><td class="num">' + (j.status === 'skipped' ? '—' : j.ms + ' ms') +
     '</td><td>' + (j.logName
@@ -1181,6 +1184,19 @@ function writeHtml(runDir, results, meta) {
     html += '</table>';
   }
 
+  const surprises = results.filter(function (j) { return j.expectedToSkip; });
+  if (surprises.length) {
+    html += '<h2 class="skip">Expected to skip, and ran</h2><p>Not a ' +
+      'failure. The list in <code>tests/protocol/EXPECTED_SKIPS.js</code> is ' +
+      'out of date for this kind of run.</p><table><tr><th>job</th>' +
+      '<th>why it was expected to skip</th></tr>';
+    surprises.forEach(function (j) {
+      html += '<tr><td><code>' + escapeHtml(j.name) + '</code></td><td>' +
+        escapeHtml(j.expectedToSkip) + '</td></tr>';
+    });
+    html += '</table>';
+  }
+
   Object.keys(bySuite).forEach(function (suite) {
     html += '<h2>' + escapeHtml(SUITE_TITLE[suite] || suite) + '</h2>';
     html += '<table><tr><th>job</th><th>result</th><th>assertions</th>' +
@@ -1252,6 +1268,13 @@ function writeXml(runDir, results, meta) {
         escapeXml(j.suite + '.' + j.name) +
         '" name="' + escapeXml(j.name + ' (the job)') + '" time="' +
         (j.ms / 1000).toFixed(3) + '">' + body + '</testcase>\n');
+    }
+    // A case that passed: seen in a dashboard, and not red.
+    if (j.expectedToSkip) {
+      cases.push('    <testcase classname="' +
+        escapeXml(j.suite + '.' + j.name) + '" name="' +
+        escapeXml('EXPECTED TO SKIP AND RAN: ' + j.expectedToSkip) +
+        '"/>\n');
     }
     const failures = j.assertions.filter(function (
         a) { return !a.ok; }).length +
@@ -2119,6 +2142,115 @@ async function startTestPeer(runDir, logsDir) {
   return null;
 }
 
+// WHAT THIS RUN HAS NOT GOT FOR A JOB, or '' when it can run: each a
+// deliberate exclusion, decided from the environment alone, so that main()
+// can ask it before it starts a service nobody would drive (#3423).
+function exclusionWhy(job, dockerHere, havePeer) {
+  log.debug('Entering exclusionWhy(). ' + job.name);
+  if (job.docker && !dockerHere.ok) {
+    // A DELIBERATE EXCLUSION — see haveDocker() above for why this one is a
+    // skip where everything else here is a failure. The reason travels with
+    // it into the report, the JUnit and the summary, and it names what is
+    // therefore unchecked rather than only what did not run.
+    const why = 'no launcher provided a remote PEP (XACML_PEP_URL), so ' +
+                'this job would have to build an image and start a ' +
+                'container of its own — and no docker daemon answered (' +
+                dockerHere.why + '). ./run-tests.sh brings one up ' +
+                'as part of its stack and never takes this branch; a ' +
+                'run with no such stack — a bare run-report.js, or a ' +
+                'coverage run — is what does. The ' +
+                'remote XACML PEP therefore has NO end-to-end coverage in ' +
+                'this run: what stands is tests/xacml_pep.js, which loads ' +
+                'that container\'s modules in a child process and makes no ' +
+                'HTTP request, and sts_xacml_endpoints.js, where the TEST ' +
+                'impersonates a PEP and nothing evaluates what it pulled.';
+    log.debug('Leaving exclusionWhy(). Excluded.');
+    return why;
+  }
+  if (job.conformance && !process.env.CONFORMANCE_SUITE_URL) {
+    // A DELIBERATE EXCLUSION, as the docker one above is (#176): the
+    // OpenID conformance suite is three containers and a JVM, and
+    // ./run-tests.sh starts them only in the modes STS_TEST_CONFORMANCE_MODES
+    // names, handing this job their address. The reason says what is
+    // therefore unchecked in this run.
+    const why = 'no CONFORMANCE_SUITE_URL: this run brought up no OpenID ' +
+                'conformance suite. ./run-tests.sh does in the modes ' +
+                'STS_TEST_CONFORMANCE_MODES names (`memory` by ' +
+                'default); in this one the FAPI plans are unchecked by ' +
+                'the suite, and what stands is the local FAPI jobs ' +
+                '(sts_fapi_baseline, sts_fapi_advanced, sts_fapi2, ' +
+                'sts_fapi2_message_signing, sts_fapi_ciba).';
+    log.debug('Leaving exclusionWhy(). Excluded.');
+    return why;
+  }
+  if (job.samlPeer && !process.env[SAML_PEER_URLS[job.samlPeer]]) {
+    // A DELIBERATE EXCLUSION, as the conformance one above is
+    // (#189-#192): the peer is a second container ./run-tests.sh brings up
+    // only in the modes STS_TEST_SAML_PEERS_MODES names, handing the job
+    // its address. The reason says what is therefore unchecked here.
+    const why = 'no ' + SAML_PEER_URLS[job.samlPeer] + ': this run ' +
+                'brought up no ' + job.samlPeer + ' SAML peer. ' +
+                './run-tests.sh does in the modes ' +
+                'STS_TEST_SAML_PEERS_MODES names (`memory` and ' +
+                '`single-node` by default); in this ' +
+                'one the interoperability of the SAML profiles with ' +
+                job.samlPeer + ' is unchecked, and what stands is the ' +
+                'local SAML jobs and tests/saml_interop_findings.js.';
+    log.debug('Leaving exclusionWhy(). Excluded.');
+    return why;
+  }
+  if (job.agentGateway && !process.env['AGENT_GATEWAY_' +
+      job.agentGateway.toUpperCase() + '_URL']) {
+    // A DELIBERATE EXCLUSION, the SAML peers' (#3028): the gateway is
+    // somebody else's image, brought up only in the modes
+    // STS_TEST_AGENT_GATEWAYS_MODES names. One that was brought up and does
+    // not answer FAILS its job.
+    const why = 'this run brought up no ' + job.agentGateway + ' MCP ' +
+                'gateway. ./run-tests.sh does in the modes ' +
+                'STS_TEST_AGENT_GATEWAYS_MODES names (none by default); ' +
+                'here ' + job.agentGateway + ' in front of tools is ' +
+                'unchecked, and what stands is the local agent jobs.';
+    log.debug('Leaving exclusionWhy(). Excluded.');
+    return why;
+  }
+  if (job.clientLab && !process.env.CLIENT_LAB_URL) {
+    // A DELIBERATE EXCLUSION, the test peer's (#2056): the client lab is
+    // the real client software and the virtual smart cards this job
+    // drives (tests/client-lab/), and ./run-tests.sh starts it in every
+    // local mode, handing the job CLIENT_LAB_URL. An AWS target, and a
+    // service this runner starts itself, have none.
+    const why = 'no CLIENT_LAB_URL: this run has no client lab ' +
+                '(tests/client-lab/). ./run-tests.sh brings one up in ' +
+                'every local mode; a service handed in with ' +
+                '--service-url — an AWS target — and ./run-coverage.sh ' +
+                'have none, so in this run the real clients and the ' +
+                'virtual cards this job drives are unchecked, and what ' +
+                'stands is the job\'s run in the local modes.';
+    log.debug('Leaving exclusionWhy(). Excluded.');
+    return why;
+  }
+  if (job.testPeer && !havePeer) {
+    // A DELIBERATE EXCLUSION, as the two above are (#586): the test peer
+    // is the far party of the protocol this job drives — a resource
+    // server, since the service's own demonstration one is development
+    // only (#585) — and ./run-tests.sh starts it in every local mode,
+    // handing the job STS_TEST_PEER_URL. An AWS target has none.
+    const why = 'no STS_TEST_PEER_URL: this run has no test peer ' +
+                '(tests/peer/). ./run-tests.sh brings one up in every ' +
+                'local mode, and this runner starts one beside a service ' +
+                'it starts itself (./run-coverage.sh); a service handed ' +
+                'in with --service-url — an AWS target — has none, so in ' +
+                'this run the resource ' +
+                'server this job presents its tokens at is unchecked, and ' +
+                'what stands is the job\'s run in the local modes and ' +
+                'tests/test_peer.js.';
+    log.debug('Leaving exclusionWhy(). Excluded.');
+    return why;
+  }
+  log.debug('Leaving exclusionWhy(). It can run.');
+  return '';
+}
+
 async function main() {
   log.debug('Entering main().');
   const opts = parseArgs(process.argv.slice(2));
@@ -2292,6 +2424,33 @@ async function main() {
     log.info('collecting V8 coverage into ' + path.join(coverageDir, 'raw'));
   }
 
+  // ---- can the container-driven job(s) run? -------------------------------
+  //
+  // TWO WAYS, AND THE FIRST ONE IS THE ORDINARY ONE. A launcher that brought a
+  // remote PEP up as part of its stack hands the job `XACML_PEP_URL`, and the
+  // job then shells out to nothing at all — which is what makes this work in
+  // the containerized stack, where the runner is itself a container with no
+  // docker in it. Only a run with NO such container needs a daemon, because
+  // then the job builds an image and starts one of its own.
+  //
+  // So the probe is skipped entirely when a PEP was provided. That ordering
+  // matters: `haveDocker()` would answer NO inside the tests container and the
+  // job would be skipped for the lack of something it was never going to use.
+  const wantDocker = jobs.some(function (j) { return j.docker; });
+  const pepProvided = !!process.env.XACML_PEP_URL;
+  const dockerHere = (!wantDocker || pepProvided)
+    ? { ok: true, provided: pepProvided }
+    : haveDocker();
+  if (wantDocker && pepProvided) {
+    log.info('a remote PEP was provided at ' + process.env.XACML_PEP_URL +
+             ' (realm ' + (process.env.XACML_PEP_REALM || '?') + '), so the ' +
+             'container-driven job(s) drive it and need no docker here.');
+  } else if (wantDocker && dockerHere.ok) {
+    log.info('no remote PEP was provided, and docker ' + dockerHere.version +
+             ' is answering — the container-driven job(s) will start one of ' +
+             'their own.');
+  }
+
   // ---- the service the protocol jobs drive ------------------------------
   //
   // Two shapes, and only the second is started here — see THE SERVICE UNDER
@@ -2301,9 +2460,21 @@ async function main() {
   // this runner owns" are different sentences to a person reading a failure.
   let instance = null;
   let protocolWhy = '';
-  const haveProtocolJobs = jobs.some(function (j) {
+  // A SERVICE IS WANTED BY A JOB THAT WILL RUN (#3423): where every protocol
+  // job chosen is skipped for something this run has not got, none is started
+  // or waited for. A service this runner starts gets a test peer beside it.
+  const chosen = jobs.filter(function (j) {
     return j.suite === 'protocol' && !switchedOffWhy(j, switches);
   });
+  const haveProtocolJobs = chosen.some(function (j) {
+    return !exclusionWhy(j, dockerHere, !!process.env.STS_TEST_PEER_URL ||
+                         !opts.serviceUrl);
+  });
+  if (chosen.length && !haveProtocolJobs) {
+    protocolWhy = 'each one chosen needs something this run has not got, so ' +
+      'no service was started for them';
+    log.info('No protocol job will run: ' + protocolWhy + '.');
+  }
   if (haveProtocolJobs && opts.serviceUrl) {
     // COVERAGE CANNOT COME OUT OF A SERVICE THIS RUNNER ONLY SPEAKS HTTP TO,
     // and saying so here is the whole handling. V8 writes its data from INSIDE
@@ -2443,32 +2614,6 @@ async function main() {
              'adminApi.authRequired=false.');
   }
 
-  // ---- can the container-driven job(s) run? -------------------------------
-  //
-  // TWO WAYS, AND THE FIRST ONE IS THE ORDINARY ONE. A launcher that brought a
-  // remote PEP up as part of its stack hands the job `XACML_PEP_URL`, and the
-  // job then shells out to nothing at all — which is what makes this work in
-  // the containerized stack, where the runner is itself a container with no
-  // docker in it. Only a run with NO such container needs a daemon, because
-  // then the job builds an image and starts one of its own.
-  //
-  // So the probe is skipped entirely when a PEP was provided. That ordering
-  // matters: `haveDocker()` would answer NO inside the tests container and the
-  // job would be skipped for the lack of something it was never going to use.
-  const wantDocker = jobs.some(function (j) { return j.docker; });
-  const pepProvided = !!process.env.XACML_PEP_URL;
-  const dockerHere = (!wantDocker || pepProvided)
-    ? { ok: true, provided: pepProvided }
-    : haveDocker();
-  if (wantDocker && pepProvided) {
-    log.info('a remote PEP was provided at ' + process.env.XACML_PEP_URL +
-             ' (realm ' + (process.env.XACML_PEP_REALM || '?') + '), so the ' +
-             'container-driven job(s) drive it and need no docker here.');
-  } else if (wantDocker && dockerHere.ok) {
-    log.info('no remote PEP was provided, and docker ' + dockerHere.version +
-             ' is answering — the container-driven job(s) will start one of ' +
-             'their own.');
-  }
   // ---- run them ---------------------------------------------------------
   const started = Date.now();
   // The log names are fixed by the job's place in the list BEFORE anything
@@ -2518,134 +2663,16 @@ async function main() {
     // --only); an intended job that did not run is a failure, because the
     // thing it was going to check is unchecked either way and only one of
     // those two words makes somebody look.
-    if (job.docker && !dockerHere.ok) {
-      // A DELIBERATE EXCLUSION — see haveDocker() above for why this one is a
-      // skip where everything else here is a failure. The reason travels with
-      // it into the report, the JUnit and the summary, and it names what is
-      // therefore unchecked rather than only what did not run.
-      const why = 'no launcher provided a remote PEP (XACML_PEP_URL), so ' +
-                  'this job would have to build an image and start a ' +
-                  'container of its own — and no docker daemon answered (' +
-                  dockerHere.why + '). ./run-tests.sh brings one up ' +
-                  'as part of its stack and never takes this branch; a ' +
-                  'run with no such stack — a bare run-report.js, or a ' +
-                  'coverage run — is what does. The ' +
-                  'remote XACML PEP therefore has NO end-to-end coverage in ' +
-                  'this run: what stands is tests/xacml_pep.js, which loads ' +
-                  'that container\'s modules in a child process and makes no ' +
-                  'HTTP request, and sts_xacml_endpoints.js, where the TEST ' +
-                  'impersonates a PEP and nothing evaluates what it pulled.';
+    // `docker` and the rest: what this run has not got for the job.
+    const excluded = exclusionWhy(job, dockerHere,
+                                  !!process.env.STS_TEST_PEER_URL);
+    if (excluded) {
       log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
-               why);
+               excluded);
       log.debug('Leaving runOne(). Not run.');
       return Object.assign({}, job, {
         status: 'skipped', ms: 0, code: null, assertions: [],
-        failures: [], why: why
-      });
-    }
-    if (job.conformance && !process.env.CONFORMANCE_SUITE_URL) {
-      // A DELIBERATE EXCLUSION, as the docker one above is (#176): the
-      // OpenID conformance suite is three containers and a JVM, and
-      // ./run-tests.sh starts them only in the modes STS_TEST_CONFORMANCE_MODES
-      // names, handing this job their address. The reason says what is
-      // therefore unchecked in this run.
-      const why = 'no CONFORMANCE_SUITE_URL: this run brought up no OpenID ' +
-                  'conformance suite. ./run-tests.sh does in the modes ' +
-                  'STS_TEST_CONFORMANCE_MODES names (`memory` by ' +
-                  'default); in this one the FAPI plans are unchecked by ' +
-                  'the suite, and what stands is the local FAPI jobs ' +
-                  '(sts_fapi_baseline, sts_fapi_advanced, sts_fapi2, ' +
-                  'sts_fapi2_message_signing, sts_fapi_ciba).';
-      log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
-               why);
-      log.debug('Leaving runOne(). Not run.');
-      return Object.assign({}, job, {
-        status: 'skipped', ms: 0, code: null, assertions: [],
-        failures: [], why: why
-      });
-    }
-    if (job.samlPeer && !process.env[SAML_PEER_URLS[job.samlPeer]]) {
-      // A DELIBERATE EXCLUSION, as the conformance one above is
-      // (#189-#192): the peer is a second container ./run-tests.sh brings up
-      // only in the modes STS_TEST_SAML_PEERS_MODES names, handing the job
-      // its address. The reason says what is therefore unchecked here.
-      const why = 'no ' + SAML_PEER_URLS[job.samlPeer] + ': this run ' +
-                  'brought up no ' + job.samlPeer + ' SAML peer. ' +
-                  './run-tests.sh does in the modes ' +
-                  'STS_TEST_SAML_PEERS_MODES names (`memory` and ' +
-                  '`single-node` by default); in this ' +
-                  'one the interoperability of the SAML profiles with ' +
-                  job.samlPeer + ' is unchecked, and what stands is the ' +
-                  'local SAML jobs and tests/saml_interop_findings.js.';
-      log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
-               why);
-      log.debug('Leaving runOne(). Not run.');
-      return Object.assign({}, job, {
-        status: 'skipped', ms: 0, code: null, assertions: [],
-        failures: [], why: why
-      });
-    }
-    if (job.agentGateway && !process.env['AGENT_GATEWAY_' +
-        job.agentGateway.toUpperCase() + '_URL']) {
-      // A DELIBERATE EXCLUSION, the SAML peers' (#3028): the gateway is
-      // somebody else's image, brought up only in the modes
-      // STS_TEST_AGENT_GATEWAYS_MODES names. One that was brought up and does
-      // not answer FAILS its job.
-      const why = 'this run brought up no ' + job.agentGateway + ' MCP ' +
-                  'gateway. ./run-tests.sh does in the modes ' +
-                  'STS_TEST_AGENT_GATEWAYS_MODES names (none by default); ' +
-                  'here ' + job.agentGateway + ' in front of tools is ' +
-                  'unchecked, and what stands is the local agent jobs.';
-      log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
-               why);
-      log.debug('Leaving runOne(). Not run.');
-      return Object.assign({}, job, {
-        status: 'skipped', ms: 0, code: null, assertions: [],
-        failures: [], why: why
-      });
-    }
-    if (job.clientLab && !process.env.CLIENT_LAB_URL) {
-      // A DELIBERATE EXCLUSION, the test peer's (#2056): the client lab is
-      // the real client software and the virtual smart cards this job
-      // drives (tests/client-lab/), and ./run-tests.sh starts it in every
-      // local mode, handing the job CLIENT_LAB_URL. An AWS target, and a
-      // service this runner starts itself, have none.
-      const why = 'no CLIENT_LAB_URL: this run has no client lab ' +
-                  '(tests/client-lab/). ./run-tests.sh brings one up in ' +
-                  'every local mode; a service handed in with ' +
-                  '--service-url — an AWS target — and ./run-coverage.sh ' +
-                  'have none, so in this run the real clients and the ' +
-                  'virtual cards this job drives are unchecked, and what ' +
-                  'stands is the job\'s run in the local modes.';
-      log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
-               why);
-      log.debug('Leaving runOne(). Not run.');
-      return Object.assign({}, job, {
-        status: 'skipped', ms: 0, code: null, assertions: [],
-        failures: [], why: why
-      });
-    }
-    if (job.testPeer && !process.env.STS_TEST_PEER_URL) {
-      // A DELIBERATE EXCLUSION, as the two above are (#586): the test peer
-      // is the far party of the protocol this job drives — a resource
-      // server, since the service's own demonstration one is development
-      // only (#585) — and ./run-tests.sh starts it in every local mode,
-      // handing the job STS_TEST_PEER_URL. An AWS target has none.
-      const why = 'no STS_TEST_PEER_URL: this run has no test peer ' +
-                  '(tests/peer/). ./run-tests.sh brings one up in every ' +
-                  'local mode, and this runner starts one beside a service ' +
-                  'it starts itself (./run-coverage.sh); a service handed ' +
-                  'in with --service-url — an AWS target — has none, so in ' +
-                  'this run the resource ' +
-                  'server this job presents its tokens at is unchecked, and ' +
-                  'what stands is the job\'s run in the local modes and ' +
-                  'tests/test_peer.js.';
-      log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
-               why);
-      log.debug('Leaving runOne(). Not run.');
-      return Object.assign({}, job, {
-        status: 'skipped', ms: 0, code: null, assertions: [],
-        failures: [], why: why
+        failures: [], why: excluded
       });
     }
     if (job.suite === 'protocol' && !instance) {
@@ -3053,7 +3080,18 @@ async function main() {
 
   // ---- a skip nobody expects is a failure (#3423) ------------------------
   // Before the reports, so that every one of them says the same.
+  // A job that was expected to skip and RAN is marked and shown, and is not
+  // red: a job that runs in more places than the list says is no fault in the
+  // tree, and failing the run would punish what the list hopes for. What is
+  // out of date is the list, so every report says so.
   const skips = expectedSkips.judge(results, manifest.JOBS, thisRun);
+  skips.ran.forEach(function (one) {
+    results.forEach(function (j) {
+      if (j.suite === 'protocol' && j.name === one.name) {
+        j.expectedToSkip = one.why;
+      }
+    });
+  });
   skips.unexpected.forEach(function (j) {
     results[results.indexOf(j)] = unexpectedSkip(j, thisRun.kind);
   });
@@ -3084,6 +3122,8 @@ async function main() {
     serviceKind: instance ? (instance.external ? 'container' : 'in-process')
                           : '',
     protocolWhy: protocolWhy,
+    // The jobs EXPECTED_SKIPS.js expects to skip here and that ran.
+    expectedToSkipAndRan: skips.ran,
     // The cluster restarts of this run (STS_TEST_RESTART_POINTS), each with
     // every node's memory before and after; tools/cluster-restart.js.
     restarts: restarts,
@@ -3104,6 +3144,7 @@ async function main() {
                }).length,
                failures: j.failures, why: j.why || '', log: j.logName,
                sectionsSkipped: j.sectionsSkipped || [],
+               expectedToSkip: j.expectedToSkip || '',
                realmsRemoved: j.realmsRemoved || 0 };
     }) }, null, 2) + '\n');
   pointLatestAt(opts.reportDir, runDir);

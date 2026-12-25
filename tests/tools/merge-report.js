@@ -153,7 +153,9 @@ function merge(opts) {
                assertionsFailed: j.assertions.filter(function (a) {
                  return !a.ok;
                }).length,
-               failures: j.failures, why: j.why || '', log: j.logName };
+               failures: j.failures, why: j.why || '', log: j.logName,
+               sectionsSkipped: j.sectionsSkipped || [],
+               expectedToSkip: j.expectedToSkip || '' };
     }) }, null, 2) + '\n');
   const failed = results.filter(function (j) {
     return j.status === 'failed';

@@ -471,7 +471,7 @@ async function product(plainHost) {
   });
   const where = testCa.caLocation();
   if (!where) {
-    log.info("  [skip] " + PROD + ": the https half — " +
+    log.warn("  [skip] " + PROD + ": the https half — " +
              testCa.skipReason());
     log.debug("Leaving product(). No shared directory.");
     return;

@@ -556,7 +556,7 @@ async function withMitKinit(certs, chain) {
   const plugin = pkinitPlugin();
   if (process.env.STS_KRB5_MIT === "off" || !onPath("kinit") ||
       !onPath("klist") || !plugin) {
-    log.info("  [skip] section 4 — MIT Kerberos (kinit, klist) " +
+    log.warn("  [skip] section 4 — MIT Kerberos (kinit, klist) " +
              "or its PKINIT plugin " +
              "(krb5-pkinit: krb5/plugins/preauth/pkinit.so) is not " +
              "installed on this machine, so this section is SKIPPED; " +

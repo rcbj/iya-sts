@@ -1627,16 +1627,16 @@ async function itAuthenticatesOnItsKey() {
 //
 // IT NEEDS A DOCKER DAEMON THIS JOB CAN REACH, which a launcher's runner
 // container does not have (see test()). Without one the section says so at
-// warn and asserts nothing; with one — a hand run, a coverage run — it runs.
+// warn (`[skip]`) and asserts nothing; with one — a hand run, a coverage run — it runs.
 // ---------------------------------------------------------------------------
 async function twoPepsOnKeysAlone() {
   log.debug("Entering twoPepsOnKeysAlone().");
   log.info("=== 11. Two PEPs on keys alone, xacml.pepAuthentication=token ===");
   if (!pep.network || !pep.pdpUrl ||
       !dockerQuiet(["version", "--format", "{{.Server.Version}}"]).ok) {
-    log.warn("Section 11 needs a docker daemon and the network this job's " +
-             "own container ran on, and this run has neither (a launcher " +
-             "owns the PEP). It asserted nothing.");
+    log.warn("  [skip] section 11 — it needs a docker daemon and the " +
+             "network this job's own container ran on, and this run has " +
+             "neither (a launcher owns the PEP)");
     log.debug("Leaving twoPepsOnKeysAlone(). Skipped.");
     return;
   }

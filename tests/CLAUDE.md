@@ -502,9 +502,9 @@ narrows it. Cells are not a stage.
 tests" — the integrator is testing the TypeScript implementation, and the
 #444 session keeps its own runs. Off, each is reported SKIPPED with the
 reason `#444 tests switched off (STS_TEST_444=off)` — the summary's one
-`SKIPPED:` line for all of them, `<skipped>` in the JUnit — never dropped and never counted
-as passed (*A JOB THAT CANNOT RUN IS A FAILURE*, below: this is a deliberate
-exclusion). `--plan` lists them.
+`SKIPPED:` line for all of them, `<skipped>` in the JUnit — never dropped
+and never counted as passed (*A JOB THAT CANNOT RUN IS A FAILURE*, below:
+this is a deliberate exclusion). `--plan` lists them.
 
 * **The marker is `optIn: '444'` on the job's `MANIFEST.js` entry**;
   `OPT_IN_SWITCHES` there is the closed set of switches. In-process files
@@ -868,8 +868,10 @@ Three things about the report runner are decisions rather than mechanics:
 * **AND A SKIP NOBODY EXPECTS IS RED (#3423).** `protocol/EXPECTED_SKIPS.js`
   holds which jobs may skip in which kind of run, each with its reason. A run
   says which kind it is in `STS_TEST_RUN_KIND` (the mode, `coverage`, `unit`,
-  `aws`), and any other skip fails it. A job expected to skip that ran is a
-  warning. A job a filter left out is not mentioned. Before it, a job could
+  `aws`), and any other skip fails it. A job expected to skip that ran is not
+  red: it is a warning, and is shown in the HTML report, the JUnit and
+  `summary.json`, since it is the list that is out of date. A job a filter
+  left out is not mentioned. Before it, a job could
   stop running everywhere with every run green: the four MCP gateways had
   never run in CI, and four client-lab jobs returned early in every coverage
   run and were counted as passed.
@@ -881,12 +883,23 @@ Three things about the report runner are decisions rather than mechanics:
     (`STS_TEST_RUN_LEFT_OUT`): the conformance suite, the SAML peers, the
     gateways and the PEP cluster may skip only in a mode that did not bring
     them up.
+  * **A SKIP THAT DEPENDS ON THE IMAGE OR THE ENVIRONMENT IS RED TOO**, where
+    it was grey before: `sts_debugger_signin` on an image built with
+    `DEBUGGER_IMAGE=debugger-none`, `sts_kerberos_pkinit` in a tests image
+    without `openssl`, `sts_tlsfuzzer` when the listeners present a kind of
+    certificate it cannot test, `sts_spiffe_broker` when it cannot reach a
+    realm's endpoint. In a kind of run where that is meant, add the job to
+    that kind's list with the reason; otherwise the image or the stack is
+    what to mend.
+  * **When every protocol job chosen is skipped for something the run has not
+    got, the runner starts no service** (`exclusionWhy()`).
   * **An AWS target is not judged**, and nor is a bare `run-report.js`: the
     skips are printed, with a line saying so.
   * **A job in no kind of run a workflow starts** is on `IN_NO_WORKFLOW`
     there with its ticket, or `expected_skips.js` fails.
   * **A section a job leaves out** is a line `  [skip] <what> — <why>`, which
-    is what `t.skip(section, why)` writes for an in-process file. The runner
+    is what `t.skip(section, why)` writes for an in-process file, always at
+    `warn`, so that the count does not depend on `LOG_LEVEL=info`. The runner
     counts them apart from the assertions, in the summary, the report and the
     JUnit. They are not judged.
 * **AND A UNIT JOB DOES NOT INHERIT THE STACK'S DEPLOYMENT VARIABLES**
@@ -1063,8 +1076,9 @@ module.exports = {
 
 `t` is a harness from `harness.js`: `t.check(condition, what, detail)`,
 `t.equal(actual, expected, what)`, `t.ok`, `t.bad`, `t.skip(section, why)`
-for a section this run has nothing for, and `t.log` (a bunyan logger). **Do not throw for an ordinary failure** — a throw is reserved for a
-test that could not RUN, and `run.js` reports that differently on purpose,
+for a section this run has nothing for, and `t.log` (a bunyan logger). **Do
+not throw for an ordinary failure** — a throw is reserved for a test that
+could not RUN, and `run.js` reports that differently on purpose,
 because a test that did not run has not passed.
 
 **A route module you require gives you NO ROUTES unless you register them
