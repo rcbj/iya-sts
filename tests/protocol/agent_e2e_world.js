@@ -840,6 +840,42 @@ async function make(root, spec, gateway, state) {
   };
 
   /**
+   * What the application checks of an ID token: the signature with the
+   * published key, who issued it, whom it is for, that it is still good, and
+   * that it answers this sign-in.
+   *
+   * @param {string} idToken - the ID token
+   * @param {string} nonce - what the application sent
+   * @returns {Promise<object>} its header and its claims
+   */
+  w.checksIdToken = async function (idToken, nonce) {
+    log.debug('Entering checksIdToken().');
+    assert.ok(idToken, 'the sign-in brought no ID token');
+    const parts = idToken.split('.');
+    const read = (part) => JSON.parse(Buffer.from(part, 'base64url')
+      .toString('utf8'));
+    const header = read(parts[0]);
+    const claims = read(parts[1]);
+    const jwk = (await kit.call('GET', w.metadata.jwks_uri)).json.keys
+      .find((one) => one.kid === header.kid);
+    assert.ok(jwk, 'the key of the ID token is not published');
+    const key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+    const signed = Buffer.from(parts[0] + '.' + parts[1]);
+    const signature = Buffer.from(parts[2], 'base64url');
+    const hash = 'sha' + String(header.alg).slice(2);
+    assert.ok(/^(RS|ES)(256|384|512)$/.test(header.alg), header.alg);
+    assert.ok(crypto.verify(hash, signed, jwk.kty === 'EC'
+      ? { key: key, dsaEncoding: 'ieee-p1363' } : key, signature),
+    'the ID token\'s signature');
+    assert.strictEqual(claims.iss, w.metadata.issuer);
+    assert.ok([].concat(claims.aud).includes(web), 'its audience');
+    assert.ok(claims.exp > Date.now() / 1000, 'it has expired');
+    assert.strictEqual(claims.nonce, nonce, 'its nonce');
+    log.debug('Leaving checksIdToken().');
+    return { header, claims };
+  };
+
+  /**
    * A person signs in to the application their agent is in, in their own
    * browser, for a token addressed to one place.
    *
@@ -854,11 +890,12 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering signIn(). ' + who);
     const verifier = crypto.randomBytes(32).toString('base64url');
     const state = crypto.randomBytes(12).toString('hex');
+    const nonce = crypto.randomBytes(12).toString('hex');
     const address = w.metadata.authorization_endpoint + '?' +
       new URLSearchParams({ response_type: 'code', client_id: web,
-        redirect_uri: landing, scope: audience ? w.permissions(audience,
-          wanted || scopes).join(' ') : 'openid',
-        state: state, code_challenge: s256(verifier),
+        redirect_uri: landing, scope: audience ? ['openid'].concat(
+          w.permissions(audience, wanted || scopes)).join(' ') : 'openid',
+        state: state, nonce: nonce, code_challenge: s256(verifier),
         code_challenge_method: 'S256',
         resource: audience || site });
     const landed = new URL(await w.people[who].visit(address, landing));
@@ -870,6 +907,9 @@ async function make(root, spec, gateway, state) {
     assert.ok(got.json.access_token, who + '\'s token: ' + got.status + ' ' +
       got.text.slice(0, 300));
     const token = got.json.access_token;
+    // OpenID Connect: the ID token says who signed in, and the application
+    // checks it as Core 1.0 section 3.1.3.7 says before it uses anything.
+    w.idToken = await w.checksIdToken(got.json.id_token, nonce);
     w.secrets[who + '\'s token ' + Object.keys(w.secrets).length] = token;
     w.people[who].sub = JSON.parse(Buffer.from(token.split('.')[1],
       'base64url').toString('utf8')).sub;
