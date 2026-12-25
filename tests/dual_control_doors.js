@@ -128,7 +128,8 @@ const NOT_HELD = {
   removeOathToken: 'a key',
   // An agent's (#3028): the words a host is described by, which nothing reads
   // as a role, and the group asked to approve what an agent asks for.
-  createAgentHost: 'a host\'s own words', updateAgentHost: 'a host\'s own words',
+  createAgentHost: 'a host\'s own words',
+  updateAgentHost: 'a host\'s own words',
   grantAgentDelegation: 'who is asked to approve, not who is in the group',
   // A person: `memberOf` is the directory's and no door writes it (D1, D2).
   createUser: 'no membership', setUserAttribute: 'no membership',
