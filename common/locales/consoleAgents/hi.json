@@ -67,6 +67,7 @@
   "attestWorkload": "एक अनुप्रमाणन दर्ज करें",
   "state": "{state, select, pending {लंबित} active {सक्रिय} suspended {निलंबित} quarantined {क्वारंटीन में} restricted {प्रतिबंधित} expired {अवधि समाप्त} revoked {निरस्त} terminated {समाप्त किया गया} other {{state}}}",
   "credentialState": "{state, select, active {सक्रिय} inactive {निष्क्रिय} suspended {निलंबित} expired {अवधि समाप्त} revoked {निरस्त} other {{state}}}",
+  "credentialsWaiting": "एजेंट काम कर रहा है, लेकिन उसके ये क्रेडेंशियल नहीं। जब तक आप हर एक को सक्रिय नहीं करते, इनसे उसे कोई टोकन नहीं मिलता।",
   "approvalPolicy": "स्थायी अनुमोदन नीति",
   "approvalPolicyHelp": "XACML के नीतियाँ पृष्ठ पर किसी सक्षम प्रविष्टि का नाम। खाली का अर्थ <code>agent-approval</code> है।",
   "setApprovalPolicy": "इस नीति का उपयोग करें",

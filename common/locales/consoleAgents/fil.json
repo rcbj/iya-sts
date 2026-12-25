@@ -67,6 +67,7 @@
   "attestWorkload": "Magtala ng pagpapatunay",
   "state": "{state, select, pending {nakabinbin} active {aktibo} suspended {suspendido} quarantined {naka-quarantine} restricted {limitado} expired {expired na} revoked {binawi} terminated {winakasan} other {{state}}}",
   "credentialState": "{state, select, active {aktibo} inactive {hindi aktibo} suspended {suspendido} expired {expired na} revoked {binawi} other {{state}}}",
+  "credentialsWaiting": "Gumagana ang ahente, pero hindi ang mga kredensyal nitong ito. Wala itong makukuhang token gamit ang mga ito hangga’t hindi mo ina-activate ang bawat isa.",
   "approvalPolicy": "Patakaran sa nakatayong pag-apruba",
   "approvalPolicyHelp": "Ang pangalan ng isang naka-enable na entry sa pahina ng mga patakaran ng XACML. Kapag blangko, <code>agent-approval</code> ang gagamitin.",
   "setApprovalPolicy": "Gamitin ang patakarang ito",

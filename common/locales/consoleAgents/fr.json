@@ -67,6 +67,7 @@
   "attestWorkload": "Consigner une attestation",
   "state": "{state, select, pending {en attente} active {actif} suspended {suspendu} quarantined {en quarantaine} restricted {restreint} expired {expiré} revoked {révoqué} terminated {terminé} other {{state}}}",
   "credentialState": "{state, select, active {actif} inactive {inactif} suspended {suspendu} expired {expiré} revoked {révoqué} other {{state}}}",
+  "credentialsWaiting": "L’agent fonctionne, mais pas ces justificatifs. Il n’obtient aucun jeton avec eux tant que vous n’activez pas chacun d’eux.",
   "approvalPolicy": "Politique d’approbation permanente",
   "approvalPolicyHelp": "Le nom d’une entrée activée de la page Politiques de XACML. Vide équivaut à <code>agent-approval</code>.",
   "setApprovalPolicy": "Utiliser cette politique",

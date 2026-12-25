@@ -67,6 +67,7 @@
   "attestWorkload": "Registrera en attestering",
   "state": "{state, select, pending {väntande} active {aktiv} suspended {avstängd} quarantined {i karantän} restricted {begränsad} expired {utgången} revoked {återkallad} terminated {avslutad} other {{state}}}",
   "credentialState": "{state, select, active {aktiv} inactive {inaktiv} suspended {avstängd} expired {utgången} revoked {återkallad} other {{state}}}",
+  "credentialsWaiting": "Agenten är i drift, men inte de här autentiseringsuppgifterna. Den får ingen token med dem förrän du aktiverar var och en.",
   "approvalPolicy": "Policy för stående godkännanden",
   "approvalPolicyHelp": "Namnet på en aktiverad post på XACML:s policysida. Tomt betyder <code>agent-approval</code>.",
   "setApprovalPolicy": "Använd den här policyn",

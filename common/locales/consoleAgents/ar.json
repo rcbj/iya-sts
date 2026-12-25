@@ -67,6 +67,7 @@
   "attestWorkload": "تسجيل تصديق",
   "state": "{state, select, pending {بانتظار التفعيل} active {نشط} suspended {معلّق} quarantined {في الحجر} restricted {مقيّد} expired {منتهي الصلاحية} revoked {مُبطَل} terminated {مُنهى} other {{state}}}",
   "credentialState": "{state, select, active {نشطة} inactive {غير نشطة} suspended {معلّقة} expired {منتهية الصلاحية} revoked {مُبطلة} other {{state}}}",
+  "credentialsWaiting": "الوكيل يعمل، لكن بيانات الاعتماد هذه لا تعمل. لن يحصل بها على أي رمز مميز حتى تُفعّل كل واحدة منها.",
   "approvalPolicy": "سياسة الموافقة الدائمة",
   "approvalPolicyHelp": "اسم إدخال مُفعّل في صفحة سياسات XACML. وتركه فارغًا يعني <code>agent-approval</code>.",
   "setApprovalPolicy": "استخدام هذه السياسة",
