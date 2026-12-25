@@ -3829,7 +3829,10 @@ class AdminConsole {
       // window — CSS cannot subtract an offset it does not know, and the only
       // way to close that inch would be a script this console does not have.
       // It costs nothing: the list is scrollable in that state as well.
-      '.side{flex:0 0 13.5rem;position:sticky;top:1rem;max-height:calc(100vh ' +
+      // `min-width:0`, or a long realm name in the chooser is the column's
+      // least width, and a narrow window scrolls sideways.
+      '.side{flex:0 0 13.5rem;min-width:0;position:sticky;top:1rem;' +
+      'max-height:calc(100vh ' +
       '- 2rem);display:flex;flex-direction:column}' +
       // `min-width:0` on a flex child is what stops a wide table inside the
       // card from pushing the whole layout past the viewport: without it the

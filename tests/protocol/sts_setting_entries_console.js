@@ -655,7 +655,9 @@ async function setUp() {
   log.debug("Entering setUp().");
   await apiOk("POST", "/admin-api/realms/create", {
     id: REALM, domain: REALM + ".example.net",
-    name: "Setting entries test realm",
+    // Longer than a narrow window is wide, in the chooser of the realms.
+    name: "Setting entries test realm, whose name is a whole sentence so " +
+      "that the list of realms is wider than a narrow window is",
     description: "Created by tests/protocol/sts_setting_entries_console.js " +
                  "(#3256); the runner removes it once the job passes."
   });

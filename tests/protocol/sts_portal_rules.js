@@ -76,6 +76,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password.js");
 const portal = require("./portal_signin.js");
 const HttpStatus = require('../../common/http_status');
 
@@ -186,13 +187,26 @@ async function makeRealm(id, mode) {
 
 async function person(realm, username, attributes) {
   log.debug("Entering person(). " + username);
+  // R_ATTR is a product realm, where a password an administrator set is a
+  // temporary one.
+  const product = realm === R_ATTR;
+  const temporary = ownPassword.temporaryFor(PASSWORD);
   const made = await ok(rb(realm) + "/admin-api/users/create", {
     username: username, invent: false, credential: "password",
-    password: PASSWORD,
+    password: product ? temporary : PASSWORD,
     attributes: Object.assign({ cn: "Person " + username, givenName: "Pr",
                                 sn: username, mail: username +
                                   "@pr.example.test" }, attributes || {}) },
     "created " + username + " in " + realm);
+  if (product) {
+    await ownPassword.chooseOwn(rb(realm), username, temporary, PASSWORD,
+      function (who, value) {
+        log.debug("Entering setPassword().");
+        log.debug("Leaving setPassword().");
+        return send("POST", rb(realm) + "/admin-api/users/set-password",
+                    { user: who, password: value });
+      });
+  }
   log.debug("Leaving person().");
   return made;
 }
