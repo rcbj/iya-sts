@@ -272,8 +272,8 @@
     "text": "管理员的第二因素"
   },
   "authn.FIELDS.requireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "适用于持有控制台角色（Admin Read 或 Admin Write）但没有第二因素的任何人。`offer`：每次登录时向其显示设置第二因素的步骤，并带有“忽略”按钮。`always`：他们必须先设置一个才能登录——默认领域的内置管理员（admin.bootstrapUsername）除外，该管理员只会被建议设置，这样服务永远不会出现无人能登录的情况。`if-held`：与其他所有人一样，按上一个字段处理。比 `always` 弱：仅凭密码登录的管理员，就是任何知道该密码的人都能冒充的管理员。"
+    "en": "d514674b92b7422f",
+    "text": "适用于持有控制台角色（Admin Read、Admin Write 或 Security Administrator）但没有第二因素的任何人。`offer`：每次登录时向其显示设置第二因素的步骤，并带有“忽略”按钮。`always`：他们必须先设置一个才能登录——默认领域的内置管理员（admin.bootstrapUsername）除外，该管理员只会被建议设置，这样服务永远不会出现无人能登录的情况。`if-held`：与其他所有人一样，按上一个字段处理。比 `always` 弱：仅凭密码登录的管理员，就是任何知道该密码的人都能冒充的管理员。"
   },
   "authn.FIELDS.requireAttestedHardware.label": {
     "en": "231d6b2e19c32f3c",
@@ -520,8 +520,8 @@
     "text": "`if-held`：当一个人持有第二因素（或其条目注明 stsMfaRequired）时，要求其提供第二因素。`always`：此领域中的每个人都要提供，没有第二因素的人会在下次登录时被引导去注册一个。此项取代了 authn.mfaRequired。没有“从不”选项：已持有的因素总会被要求提供。"
   },
   "authn.SCHEMA.attributes.stsAuthnRequireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "适用于持有控制台角色（Admin Read 或 Admin Write）但没有第二因素的任何人。`offer`：每次登录时向其显示设置第二因素的步骤，并带有“忽略”按钮。`always`：他们必须先设置一个才能登录——默认领域的内置管理员（admin.bootstrapUsername）除外，该管理员只会被建议设置，这样服务永远不会出现无人能登录的情况。`if-held`：与其他所有人一样，按上一个字段处理。比 `always` 弱：仅凭密码登录的管理员，就是任何知道该密码的人都能冒充的管理员。"
+    "en": "d514674b92b7422f",
+    "text": "适用于持有控制台角色（Admin Read、Admin Write 或 Security Administrator）但没有第二因素的任何人。`offer`：每次登录时向其显示设置第二因素的步骤，并带有“忽略”按钮。`always`：他们必须先设置一个才能登录——默认领域的内置管理员（admin.bootstrapUsername）除外，该管理员只会被建议设置，这样服务永远不会出现无人能登录的情况。`if-held`：与其他所有人一样，按上一个字段处理。比 `always` 弱：仅凭密码登录的管理员，就是任何知道该密码的人都能冒充的管理员。"
   },
   "authn.SCHEMA.attributes.stsAuthnRequireAttestedHardware.what": {
     "en": "2ac1dc57bed7309d",

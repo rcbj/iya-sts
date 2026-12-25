@@ -53,7 +53,7 @@
   "body.renaming": "<strong>重命名角色组不会移动任何人。</strong>成员仍留在原来的组中，而该组在名称更改的那一刻就不再授予任何权限——新名称在有人加入之前也不授予任何权限。<code>/admin-api</code> 有意不受这四项设置中任何一项的控制：当没有角色持有者能登录时，它是重新进入的途径，这也是开启访问控制不会破坏驱动管理 API 的测试套件的原因。",
   "rbacMemberCell.neverHereTitle": "此人在目录中有条目，但此处还没有人以其身份完成过身份验证，因此 Users 中没有关于此人的页面。",
   "rbacMemberCell.neverHere": "从未来过",
-  "rbacCaveat.before": "<strong>这两个组是本服务中唯一会授予权限的组，而它们授予的就是此控制台。</strong>此处的其他所有组仍然不授予任何权限——请参阅",
+  "rbacCaveat.before": "<strong>这三个组是本服务中唯一会授予权限的组，而它们授予的就是此控制台。</strong>此处的其他所有组仍然不授予任何权限——请参阅",
   "rbacCaveat.link": "组",
-  "rbacCaveat.after": "，那里也有说明——即使这两个组，在 <code>/admin</code> 之外也不授予任何权限：任何令牌的范围都不会改变，任何断言都不会增加属性，任何 Kerberos PAC 都不受影响，<code>admin-write</code> 的成员从 <code>/oauth2/token</code> 得到的回答与其他任何人完全相同。它们也是普通的目录条目，因此 <code>ldapmodify</code>、SCIM PATCH、此页面以及 <code>POST /admin-api/rbac/grant</code> 是通往同一成员关系的四扇门——这是有意为之而非漏洞：一个没有测试能授予的角色，也是没有测试能检验的角色。"
+  "rbacCaveat.after": "，那里也有说明——即使这三个组，在 <code>/admin</code> 之外也不授予任何权限：任何令牌的范围都不会改变，任何断言都不会增加属性，任何 Kerberos PAC 都不受影响，<code>admin-write</code> 的成员从 <code>/oauth2/token</code> 得到的回答与其他任何人完全相同。它们也是普通的目录条目，因此 <code>ldapmodify</code>、SCIM PATCH、此页面以及 <code>POST /admin-api/rbac/grant</code> 是通往同一成员关系的四扇门——这是有意为之而非漏洞：一个没有测试能授予的角色，也是没有测试能检验的角色。"
 }

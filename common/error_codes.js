@@ -15689,8 +15689,9 @@ const CODES = [
       'fedSubjectDomain or fedSubjectPattern).',
     spec: 'HTTP 403 page' },
   { code: 'STS-FED-0093',
-    summary: 'A federated sign-in named a console administrator (Admin Read ' +
-      'or Admin Write) or a holder of REMOTE_PEPS, and the relationship ' +
+    summary: 'A federated sign-in named a console administrator (Admin Read, ' +
+      'Admin Write or Security Administrator) or a holder of REMOTE_PEPS, ' +
+      'and the relationship ' +
       'does not set fedMayAssertAdministrators.',
     spec: 'HTTP 403 page' },
   { code: 'STS-FED-0094',
@@ -29523,7 +29524,7 @@ const CODES = [
       'every mode, STS-XACML-0258.',
     spec: 'none — a warning in the log', retired: true },
   { code: 'STS-XACML-0075',
-    summary: 'A write put a person or a group on ADMIN_READ or ADMIN_WRITE; ' +
+    summary: 'A write put a person or a group on a console role; ' +
       'their people are the console roster\'s, granted on /admin/rbac, and ' +
       'only an application is added on the role (#303).',
     spec: 'none (a console or management API refusal, HTTP 400)' },
@@ -29594,9 +29595,9 @@ const CODES = [
       'PEOPLE signing in through that client, so the write was refused.',
     spec: '' },
   { code: 'STS-XACML-0089',
-    summary: 'One of the two console roles was to be conferred by a client ' +
-      '(roleConferredBy, #454); their people are the console roster\'s, so ' +
-      'the write was refused.',
+    summary: 'A console role was to be conferred by a client ' +
+      '(roleConferredBy, #454); its people are the console roster\'s, so the ' +
+      'write was refused.',
     spec: '' },
   { code: 'STS-XACML-0168',
     summary: 'No issuance policy, not even the built-in one, could answer ' +
@@ -33499,8 +33500,8 @@ const CODES = [
       'held for that trust domain.',
     spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-ADMIN-0582',
-    summary: 'A console role grant or revoke named a role that is neither ' +
-      'Admin Read nor Admin Write.',
+    summary: 'A console role grant or revoke named a role that is not one of ' +
+      'the console\'s: Admin Read, Admin Write or Security Administrator.',
     spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-ADMIN-0583',
     summary: 'A console role grant named somebody whose name cannot be a ' +
@@ -33705,7 +33706,8 @@ const CODES = [
     spec: 'a 303 back to /admin/oauth2/monitor with error=', retired: true },
   { code: 'STS-ADMIN-0706',
     summary: 'The bootstrap administrator could not be created in the ' +
-      'default realm, or could not be given both console roles, at startup.',
+      'default realm, or could not be given Admin Read and Admin Write, at ' +
+      'startup.',
     spec: 'none — logged' },
   { code: 'STS-ADMIN-0720',
     summary: 'Issuing an application a TLS client certificate was refused ' +
@@ -33918,7 +33920,8 @@ const CODES = [
       'ssf.read, ssf.manage, or an application permission its resource ' +
       'lists in oauthRoleGatedPermission — was asked for on behalf of a ' +
       'person or an application no held role authorizes it for (for a ' +
-      'person\'s console roles: no Admin Read or Admin Write, not signed ' +
+      'person\'s console roles: none of Admin Read, Admin Write and ' +
+      'Security Administrator, not signed ' +
       'in, or the bootstrap administrator before its claim), and was left ' +
       'off the tokens (#302, #303).',
     spec: 'none — the token is issued without that scope (RFC 6749 ' +
@@ -37318,8 +37321,8 @@ const CODES = [
       'build its report.',
     spec: 'HTTP 500 page or JSON' },
   { code: 'STS-DBG-0024',
-    summary: 'The debugger was refused because neither console role group ' +
-      'has a member: the empty-roster rule that opens the console to ' +
+    summary: 'The debugger was refused because no console role group has a ' +
+      'member: the empty-roster rule that opens the console to ' +
       'everybody does not open the debugger.',
     spec: 'HTTP 403 at the debugger' },
   { code: 'STS-DBG-0030',
@@ -37523,7 +37526,8 @@ const CODES = [
   { code: 'STS-REPORT-0045',
     summary: 'A token the default realm issued was presented to another ' +
       'realm\'s report API and its subject is not a service ' +
-      'administrator — a person holding Admin Read or Admin Write on the ' +
+      'administrator — a person holding Admin Read, Admin Write or Security ' +
+      'Administrator on the ' +
       'default realm\'s console roster now — so it was refused: only a ' +
       'service administrator reaches every realm\'s reports (#1038).',
     spec: 'forbidden (HTTP 403)' },

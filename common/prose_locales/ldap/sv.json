@@ -12,8 +12,8 @@
     "text": "inget. Ingen objectClass upprätthålls och inget attribut kontrolleras mot en syntax, så en post kan bära vilka attribut som helst som en klient skickar. En riktig katalog skulle avvisa det mesta av det."
   },
   "ldap.service.authenticationFacts": {
-    "en": "50b11d2cbd23b36a",
-    "text": "där det protokoll som godtog autentiseringsuppgiften säger HUR den presenterades — vilket i dag är inloggningsskärmen och ingenting annat, eftersom amr är ett OIDC-ordförråd — bär posten även authnMethod (varje RFC 8176-metod som den här personen har använt här, ackumulerat), mfaAuthenticated (TRUE eller FALSE för den SENASTE autentiseringen, överskrivet varje gång) och mfaLastAuthTime (när flerfaktorsautentisering senast skedde, rensas aldrig). Det här är den här tjänstens egna namn och inte schema. En WebAuthn-ceremoni efter ett lösenord skriver TRUE; samma ceremoni använd lösenordsfritt skriver authnMethod hwk utan pwd bredvid och mfaAuthenticated FALSE, eftersom en faktor är en faktor hur nätfiskeresistent den än är. Ingenting här LÄSER dem: ingen token bär dem och ingen slutpunkt avgör något utifrån dem, precis som en grupp här inte beviljar något — utom de två grupper som avgör vem som får använda administratörskonsolen, vilket är det enda undantaget någonstans i den här katalogen och är begränsat till den konsolen."
+    "en": "c8f39456451771e1",
+    "text": "där det protokoll som godtog autentiseringsuppgiften säger HUR den presenterades — vilket i dag är inloggningsskärmen och ingenting annat, eftersom amr är ett OIDC-ordförråd — bär posten även authnMethod (varje RFC 8176-metod som den här personen har använt här, ackumulerat), mfaAuthenticated (TRUE eller FALSE för den SENASTE autentiseringen, överskrivet varje gång) och mfaLastAuthTime (när flerfaktorsautentisering senast skedde, rensas aldrig). Det här är den här tjänstens egna namn och inte schema. En WebAuthn-ceremoni efter ett lösenord skriver TRUE; samma ceremoni använd lösenordsfritt skriver authnMethod hwk utan pwd bredvid och mfaAuthenticated FALSE, eftersom en faktor är en faktor hur nätfiskeresistent den än är. Ingenting här LÄSER dem: ingen token bär dem och ingen slutpunkt avgör något utifrån dem, precis som en grupp här inte beviljar något — utom de tre grupper som avgör vem som får använda administratörskonsolen, vilket är det enda undantaget någonstans i den här katalogen och är begränsat till den konsolen."
   },
   "ldap.service.implementation": {
     "en": "8097f8996f966e83",
@@ -1144,8 +1144,8 @@
     "text": "DE MELLANHÄNDER SOM DEN HÄR APPLIKATIONEN GODTAR som agerande för någon annan när den är MÅLET för en delegering — den resursbaserade motsvarigheten till Kerberos msDS-AllowedToActOnBehalfOfOtherIdentity, satt på baksidan. En applikationsidentifierare för mellanhanden per värde."
   },
   "applications.schema.attributes.appDelegationSubjectGroup.what": {
-    "en": "ccd774803e78bb21",
-    "text": "DE PERSONER SOM DEN HÄR MELLANHANDEN FÅR AGERA FÖR, som grupp-DN:er: ett subjekt måste vara medlem i en av dem. TOMT BETYDER VEM SOM HELST som inte är skyddad — en person som bär stsNotDelegated, eller en medlem av konsolens förteckning för Admin Read eller Admin Write, delegeras aldrig oavsett vad detta säger."
+    "en": "72d3699bab0e7f66",
+    "text": "DE PERSONER SOM DEN HÄR MELLANHANDEN FÅR AGERA FÖR, som grupp-DN:er: ett subjekt måste vara medlem i en av dem. TOMT BETYDER VEM SOM HELST som inte är skyddad — en person som bär stsNotDelegated, eller en medlem av konsolens förteckning för Admin Read, Admin Write eller Security Administrator, delegeras aldrig oavsett vad detta säger."
   },
   "applications.schema.attributes.appDelegationSemantics.what": {
     "en": "9faf00ab16755dec",

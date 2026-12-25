@@ -1269,8 +1269,8 @@ class DebuggerServer {
           self.sendPage(res, 403, 'The debugger is for administrators',
                         (verdict.code === 'STS-DBG-0024'
                           ? '<p><strong>Nobody is an administrator ' +
-                            'yet.</strong> While neither console role ' +
-                            'group has a member the admin console opens to ' +
+                            'yet.</strong> While no console role group has ' +
+                            'a member the admin console opens to ' +
                             'everybody so that the first role can be ' +
                             'granted; the debugger does not. Grant ' +
                             'somebody Admin Read or Admin Write on ' +
@@ -1290,8 +1290,9 @@ class DebuggerServer {
                         self.esc(session.user.username) +
                         '</code>. The identity ' +
                         'protocol debugger is available to console ' +
-                        'administrators — members of the ' +
-                        'Admin Read or Admin Write group — and this account ' +
+                        'administrators — members of the Admin Read, Admin ' +
+                        'Write or Security Administrator group — and this ' +
+                        'account ' +
                         'is not one now.</p>' +
                         '<p class="muted">' + self.esc(verdict.why) + '</p>' +
                         self.signOutForm(session));

@@ -2525,8 +2525,9 @@ const SETTINGS = [
                  'the DEFAULT realm and, since 2026-09-14, in every trust ' +
                  'realm, where it administers that realm only: ' +
                  'made at startup if absent, a member of Admin Read and ' +
-                 'Admin Write, ' +
-                 'forced to change its password at its first sign-in, and ' +
+                 'Admin Write (and in the default realm of Security ' +
+                 'Administrator), forced to change its password at its ' +
+                 'first sign-in, and ' +
                  'impossible to delete or rename. Until it first signs in to ' +
                  '/admin, every signed-in person may use the console ' +
                  '(admin.openWhenEmpty). In development any password signs ' +
@@ -12669,20 +12670,21 @@ const SETTINGS = [
   //
   // FOUR SETTINGS AND THEY ARE ONE FEATURE. The console at /admin used to be
   // open, and every document here said so at length. It now asks for a session
-  // from the authentication service and for one of two roles held in the
+  // from the authentication service and for one of three roles held in the
   // embedded directory.
   //
-  // The roles ARE two ordinary groups under ou=groups — cn=admin-read and
-  // cn=admin-write by default — rather than a store of this console's own, for
+  // The roles ARE three ordinary groups under ou=groups — cn=admin-read,
+  // cn=admin-write and cn=security-admin by default — rather than a store of
+  // this console's own, for
   // the one-store reason every other part of this service follows: an
   // `ldapmodify`, a SCIM PATCH, the /admin/rbac screen and the management API
   // all write membership, and two stores would each look right alone and never
-  // see each other. It is also why these two are the FIRST groups in this
+  // see each other. It is also why these are the FIRST groups in this
   // service that grant anything, and why the sentence "a group here grants
   // nothing" is now qualified everywhere it appears rather than deleted: it is
   // still true of every OTHER group bar the two XACML role groups
-  // (`roles.remotePepGroup`, `roles.xacmlUserGroup`), and of these two
-  // everywhere except this console.
+  // (`roles.remotePepGroup`, `roles.xacmlUserGroup`), and of these everywhere
+  // except this console.
   { key: 'admin.readGroup', group: 'Admin console', label: 'Admin Read role',
     env: 'ADMIN_READ_GROUP', type: 'string', dflt: 'admin-read', runtime: true,
     // PROCESS-WIDE SINCE 2026-09-14 (#32): a realm may not carry it, because it
@@ -12764,7 +12766,7 @@ const SETTINGS = [
 
   // -------------------------------------------------------------------------
   // THE MANAGEMENT API'S OWN GATE (2026-09-09), which is a different question
-  // from the console's two roles above.
+  // from the console's roles above.
   //
   // `/admin-api` is a machine surface: there is no browser, no session and no
   // sign-in screen, so it is reached with an OAuth 2.0 access token. What the
@@ -12975,7 +12977,8 @@ const SETTINGS = [
                  'at all. The moment the FIRST grant is made the older rule ' +
                  'enforces the roster. With the bootstrap administrator ' +
                  'seeded, turning this off is safe — that account is a ' +
-                 'member of Admin Read and Admin Write. If ' +
+                 'member of Admin Read and Admin Write, and in the default ' +
+                 'realm of Security Administrator too. If ' +
                  'you are locked out anyway, ' +
                  '/admin-api is the way back in: POST /admin-api/rbac/grant ' +
                  'with an access token carrying admin:write, or — if nobody ' +
@@ -18372,8 +18375,9 @@ const SETTINGS = [
                  'against; telephoneNumber, title and the rest are personal ' +
                  'data; memberOf and employeeType tell them who the ' +
                  'administrators are. Credentials are never readable ' +
-                 'whatever this says. Administrators (Admin Read or Admin ' +
-                 'Write) read everything in scope. Development authorizes no ' +
+                 'whatever this says. Administrators (Admin Read, Admin ' +
+                 'Write or Security Administrator) read everything in ' +
+                 'scope. Development authorizes no ' +
                  'LDAP read.' },
 
   // A GROUP'S MEMBER LIST, to a member of it (#106). Off by default: being in
@@ -21803,7 +21807,7 @@ const SETTINGS = [
   // The one feature in this service that reads the directory's GROUPS back out
   // and puts them somewhere a protocol client can see. Everything else about a
   // group here is still true — see /admin/groups: a group GRANTS nothing (bar
-  // the console's two role groups and the two XACML role groups below), no
+  // the console's role groups and the two XACML role groups below), no
   // other endpoint checks one, and nothing decides anything on the claim. What
   // changed is that a token can now CARRY it, which is a different sentence
   // and the two must not be merged; it is the same distinction this service

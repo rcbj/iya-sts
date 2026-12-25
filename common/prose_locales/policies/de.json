@@ -272,8 +272,8 @@
     "text": "Zweiter Faktor für Administratoren"
   },
   "authn.FIELDS.requireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "Für jede Person mit einer Konsolenrolle (Admin Read oder Admin Write), die keinen zweiten Faktor besitzt. `offer`: ihr wird bei jeder Anmeldung der Schritt zum Einrichten gezeigt, mit einer Schaltfläche „Ignorieren“. `always`: sie muss einen einrichten, bevor sie angemeldet wird — außer dem eingebauten Administrator des Standardbereichs (admin.bootstrapUsername), dem einer nur angeboten wird, damit ein Dienst nie ohne jemanden dasteht, der sich anmelden kann. `if-held`: wie alle anderen, nach dem Feld oben. SCHWÄCHER ALS `always`: ein Administrator allein mit Passwort ist ein Administrator, der jeder ist, der das Passwort hat."
+    "en": "d514674b92b7422f",
+    "text": "Für jede Person mit einer Konsolenrolle (Admin Read, Admin Write oder Security Administrator), die keinen zweiten Faktor besitzt. `offer`: ihr wird bei jeder Anmeldung der Schritt zum Einrichten gezeigt, mit einer Schaltfläche „Ignorieren“. `always`: sie muss einen einrichten, bevor sie angemeldet wird — außer dem eingebauten Administrator des Standardbereichs (admin.bootstrapUsername), dem einer nur angeboten wird, damit ein Dienst nie ohne jemanden dasteht, der sich anmelden kann. `if-held`: wie alle anderen, nach dem Feld oben. SCHWÄCHER ALS `always`: ein Administrator allein mit Passwort ist ein Administrator, der jeder ist, der das Passwort hat."
   },
   "authn.FIELDS.requireAttestedHardware.label": {
     "en": "231d6b2e19c32f3c",
@@ -520,8 +520,8 @@
     "text": "`if-held`: eine Person wird nach einem zweiten Faktor gefragt, wenn sie einen besitzt (oder ihr Eintrag stsMfaRequired sagt). `always`: jede Person in diesem Bereich wird danach gefragt, und wer keinen besitzt, wird bei der nächsten Anmeldung zum Einrichten eines Faktors geschickt. Dies hat authn.mfaRequired ersetzt. Ein „never“ gibt es nicht, ein vorhandener Faktor wird immer verlangt."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "Für jede Person mit einer Konsolenrolle (Admin Read oder Admin Write), die keinen zweiten Faktor besitzt. `offer`: ihr wird bei jeder Anmeldung der Schritt zum Einrichten gezeigt, mit einer Schaltfläche „Ignorieren“. `always`: sie muss einen einrichten, bevor sie angemeldet wird — außer dem eingebauten Administrator des Standardbereichs (admin.bootstrapUsername), dem einer nur angeboten wird, damit ein Dienst nie ohne jemanden dasteht, der sich anmelden kann. `if-held`: wie alle anderen, nach dem Feld oben. SCHWÄCHER ALS `always`: ein Administrator allein mit Passwort ist ein Administrator, der jeder ist, der das Passwort hat."
+    "en": "d514674b92b7422f",
+    "text": "Für jede Person mit einer Konsolenrolle (Admin Read, Admin Write oder Security Administrator), die keinen zweiten Faktor besitzt. `offer`: ihr wird bei jeder Anmeldung der Schritt zum Einrichten gezeigt, mit einer Schaltfläche „Ignorieren“. `always`: sie muss einen einrichten, bevor sie angemeldet wird — außer dem eingebauten Administrator des Standardbereichs (admin.bootstrapUsername), dem einer nur angeboten wird, damit ein Dienst nie ohne jemanden dasteht, der sich anmelden kann. `if-held`: wie alle anderen, nach dem Feld oben. SCHWÄCHER ALS `always`: ein Administrator allein mit Passwort ist ein Administrator, der jeder ist, der das Passwort hat."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireAttestedHardware.what": {
     "en": "2ac1dc57bed7309d",

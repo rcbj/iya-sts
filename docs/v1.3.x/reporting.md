@@ -38,9 +38,9 @@ Directory → Roles (`/admin/roles`), the way `admin:read` and `admin:write`
 are decided by `ADMIN_READ` and `ADMIN_WRITE`:
 
 - **`REPORT_USE`** authorizes `report:use`. A person holds it by being in
-  the group `report-users`, as a direct member of the role, or by holding
-  Admin Read or Admin Write on the realm's console roster; an application
-  holds it by being a member of the role.
+  the group `report-users`, as a direct member of the role, or by holding Admin
+  Read, Admin Write or Security Administrator on the realm's console roster; an
+  application holds it by being a member of the role.
 - **`REPORT_ADMIN`** authorizes `report:admin`. A person holds it through
   `report-admins`, as a direct member, or by holding Admin Write on the
   realm's console roster. It does not imply `report:use`: the page asks
@@ -60,11 +60,11 @@ refreshed and is dropped after ten minutes. A program's own `report:use` or
 
 Both groups are created empty. **A console administrator has reports
 without joining either group**: Admin Write is a report administrator in
-its realm, and Admin Read a report user. A realm's own administrators
-have this in their realm only. **The default realm's administrators are
-the service's**, and they reach every realm's reports: the realm field
-keeps their token when it moves to another realm, as the console's realm
-switcher does. Anybody else's default-realm token is refused under another
+its realm, and Admin Read or Security Administrator a report user. A realm's own
+administrators have this in their realm only. **The default realm's
+administrators are the service's**, and they reach every realm's reports: the
+realm field keeps their token when it moves to another realm, as the console's
+realm switcher does. Anybody else's default-realm token is refused under another
 realm's prefix, and they sign in to that realm instead.
 
 A token is issued only the report scopes its subject's roles authorize,

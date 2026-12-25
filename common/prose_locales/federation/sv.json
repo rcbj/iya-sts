@@ -416,8 +416,8 @@
     "text": "EN REGEL OVANPÅ POLICYN: ett reguljärt uttryck som den lokala postens DN måste matcha I SIN HELHET (det förankras åt dig), till exempel uid=[^,]+,ou=users,.* — för en post som den här inloggningen skulle skapa, det DN den skulle skapas på. Högst 256 tecken, ingen bakåtreferens och ingen kvantifierare tillämpad på en grupp som själv är kvantifierad, och det testas mot högst 1024 tecken, så ett mönster kan inte fås att backa i minuter. Tomt: inget mönster."
   },
   "fed.schema.attributes.fedMayAssertAdministrators.what": {
-    "en": "74c845779242205c",
-    "text": "LÅT DEN HÄR PARTNERN LOGGA IN EN KONSOLADMINISTRATÖR. AV som standard, och av betyder att en person i förteckningen för Admin Read eller Admin Write — eller som har REMOTE_PEPS — avvisas oavsett vad som annars gäller, en giltig länk inräknad (STS-FED-0093). Att slå på det gör den här partnerns signeringsnyckel till en nyckel till konsolen för varje administratör som är länkad till den."
+    "en": "92508f603753f075",
+    "text": "LÅT DEN HÄR PARTNERN LOGGA IN EN KONSOLADMINISTRATÖR. AV som standard, och av betyder att en person i förteckningen för Admin Read, Admin Write eller Security Administrator — eller som har REMOTE_PEPS — avvisas oavsett vad som annars gäller, en giltig länk inräknad (STS-FED-0093). Att slå på det gör den här partnerns signeringsnyckel till en nyckel till konsolen för varje administratör som är länkad till den."
   },
   "fed.schema.attributes.fedSignalEmailMatch.what": {
     "en": "9a124c8b72f692ec",

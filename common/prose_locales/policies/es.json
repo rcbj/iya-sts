@@ -272,8 +272,8 @@
     "text": "Segundo factor para administradores"
   },
   "authn.FIELDS.requireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "Para cualquiera que tenga un rol de consola (Admin Read o Admin Write) y no tenga segundo factor. `offer`: en cada inicio de sesión se le muestra el paso que configura uno, con un botón Ignorar. `always`: debe configurar uno antes de iniciar sesión, salvo el administrador integrado del dominio predeterminado (admin.bootstrapUsername), al que solo se le ofrece, para que un servicio nunca se quede sin nadie que pueda iniciar sesión. `if-held`: como todos los demás, según el campo anterior. MÁS DÉBIL QUE `always`: un administrador con solo una contraseña es un administrador que puede ser cualquiera que tenga la contraseña."
+    "en": "d514674b92b7422f",
+    "text": "Para cualquiera que tenga un rol de consola (Admin Read, Admin Write o Security Administrator) y no tenga segundo factor. `offer`: en cada inicio de sesión se le muestra el paso que configura uno, con un botón Ignorar. `always`: debe configurar uno antes de iniciar sesión, salvo el administrador integrado del dominio predeterminado (admin.bootstrapUsername), al que solo se le ofrece, para que un servicio nunca se quede sin nadie que pueda iniciar sesión. `if-held`: como todos los demás, según el campo anterior. MÁS DÉBIL QUE `always`: un administrador con solo una contraseña es un administrador que puede ser cualquiera que tenga la contraseña."
   },
   "authn.FIELDS.requireAttestedHardware.label": {
     "en": "231d6b2e19c32f3c",
@@ -520,8 +520,8 @@
     "text": "`if-held`: se pide un segundo factor a una persona cuando tiene uno (o su entrada indica stsMfaRequired). `always`: se pide a todos en este dominio, y a quien no tenga ninguno se le envía a registrar uno en su próximo inicio de sesión. Esto reemplazó a authn.mfaRequired. No existe \"nunca\": un factor que se tiene siempre se pide."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "Para cualquiera que tenga un rol de consola (Admin Read o Admin Write) y no tenga segundo factor. `offer`: en cada inicio de sesión se le muestra el paso que configura uno, con un botón Ignorar. `always`: debe configurar uno antes de iniciar sesión, salvo el administrador integrado del dominio predeterminado (admin.bootstrapUsername), al que solo se le ofrece, para que un servicio nunca se quede sin nadie que pueda iniciar sesión. `if-held`: como todos los demás, según el campo anterior. MÁS DÉBIL QUE `always`: un administrador con solo una contraseña es un administrador que puede ser cualquiera que tenga la contraseña."
+    "en": "d514674b92b7422f",
+    "text": "Para cualquiera que tenga un rol de consola (Admin Read, Admin Write o Security Administrator) y no tenga segundo factor. `offer`: en cada inicio de sesión se le muestra el paso que configura uno, con un botón Ignorar. `always`: debe configurar uno antes de iniciar sesión, salvo el administrador integrado del dominio predeterminado (admin.bootstrapUsername), al que solo se le ofrece, para que un servicio nunca se quede sin nadie que pueda iniciar sesión. `if-held`: como todos los demás, según el campo anterior. MÁS DÉBIL QUE `always`: un administrador con solo una contraseña es un administrador que puede ser cualquiera que tenga la contraseña."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireAttestedHardware.what": {
     "en": "2ac1dc57bed7309d",

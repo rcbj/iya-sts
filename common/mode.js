@@ -1569,7 +1569,7 @@ function requiresCellKek() {
 // Does the console's BOOTSTRAP WINDOW open the console to anybody who signs in
 // (2026-09-22, #103)? Until a realm's bootstrap administrator first signs in
 // to `/admin` — or, where none was seeded, while its roster is empty — the
-// window grants BOTH console roles to every signed-in person while
+// window grants the console roles to every signed-in person while
 // `admin.openWhenEmpty` is on. Development answers yes: a new stack must be
 // drivable by whoever signs in first, and every job signs in under a random
 // name. Product answers no, and there is no setting that says otherwise: the
@@ -1582,7 +1582,7 @@ function requiresCellKek() {
 // `POST /admin-api/rbac/grant`. Read in the realm whose window it is, which
 // `admin-ui/admin_rbac.ts` binds. See `admin-ui/CLAUDE.md` 8a.
 /**
- * Tells whether the console's bootstrap window grants both console roles to
+ * Tells whether the console's bootstrap window grants the console roles to
  * every signed-in person while `admin.openWhenEmpty` is on.
  *
  * @returns true in development mode
@@ -1614,8 +1614,9 @@ function authorizesDirectoryWrites() {
 }
 
 // Is a READ over the directory's own socket authorized against the identity
-// that bound (#106, 2026-09-23)? Product mode: an administrator (Admin Read or
-// Admin Write — the default realm's roster over every realm, a realm's own
+// that bound (#106, 2026-09-23)? Product mode: an administrator (Admin Read,
+// Admin Write or Security Administrator — the default realm's roster over every
+// realm, a realm's own
 // over that realm) reads everything in scope; anybody else reads their OWN
 // entry, the attributes `ldap.directoryReadableAttributes` names of other
 // people (none by default), the groups they are a member of, and the
@@ -4792,7 +4793,8 @@ const REQUIREMENTS = [
                  'Kerberos key, and any DN binds — an application\'s ' +
                  'included — which is what lets a test drive the raw socket ' +
                  'with no setup.',
-    product: 'Somebody holding Admin Read or Admin Write — on the default ' +
+    product: 'Somebody holding Admin Read, Admin Write or Security ' +
+             'Administrator — on the default ' +
              'realm\'s roster, which reaches every realm, or on a realm\'s ' +
              'own, which reaches that realm — reads every entry in scope. ' +
              'Anybody else reads their OWN entry whole; of another person, ' +

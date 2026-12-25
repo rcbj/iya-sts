@@ -1304,8 +1304,8 @@
     "text": "任何连接都能看到每个条目以及除 Kerberos 密钥外的每个属性，任何 DN 都能绑定——包括应用的 DN——这样测试无需任何准备即可直接驱动原始套接字。"
   },
   "mode.requirements.directory-read-authorization.product": {
-    "en": "4e4200c1388999dd",
-    "text": "拥有 Admin Read 或 Admin Write 的人——在默认领域的名单上（覆盖所有领域），或在某个领域自己的名单上（覆盖该领域）——可以读取范围内的每个条目。其他任何人可以完整读取自己的条目；对于他人，只能读取 ldap.directoryReadableAttributes 指明的属性（默认为无，因此他人根本不可见）；组只有在自己是其成员时才可见，而且只能看到其 cn、description 和 objectClass（开启 ldap.groupMembersReadable 时还包括其成员）；容器则只能看到名称。应用、联合、策略、角色、信任锚和 SPIFFE 注册对他们不可见。读取者无权看到的条目会像不存在的条目一样应答 noSuchObject（32），无权读取的属性不出现在结果中，对搜索过滤器也不可见，对其进行比较会以 50 拒绝。不指明人员的绑定 DN——应用的、联合的——会在读取其密码之前以 49 拒绝。根 DSE 和对 CRL 条目的基准读取保持开放，凭据对任何人都保持隐藏。"
+    "en": "72534f3609d46cc1",
+    "text": "拥有 Admin Read、Admin Write 或 Security Administrator 的人——在默认领域的名单上（覆盖所有领域），或在某个领域自己的名单上（覆盖该领域）——可以读取范围内的每个条目。其他任何人可以完整读取自己的条目；对于他人，只能读取 ldap.directoryReadableAttributes 指明的属性（默认为无，因此他人根本不可见）；组只有在自己是其成员时才可见，而且只能看到其 cn、description 和 objectClass（开启 ldap.groupMembersReadable 时还包括其成员）；容器则只能看到名称。应用、联合、策略、角色、信任锚和 SPIFFE 注册对他们不可见。读取者无权看到的条目会像不存在的条目一样应答 noSuchObject（32），无权读取的属性不出现在结果中，对搜索过滤器也不可见，对其进行比较会以 50 拒绝。不指明人员的绑定 DN——应用的、联合的——会在读取其密码之前以 49 拒绝。根 DSE 和对 CRL 条目的基准读取保持开放，凭据对任何人都保持隐藏。"
   },
   "mode.requirements.directory-binds.what": {
     "en": "3f010c21151814fb",

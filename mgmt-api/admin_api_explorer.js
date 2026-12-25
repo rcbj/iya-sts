@@ -94,7 +94,7 @@
   //
   // `/admin-api` requires an OAuth 2.0 access token. This page is drawn by
   // the ADMIN CONSOLE, which authenticates the person reading it and knows
-  // which of the two roles they hold — so the console mints a token carrying
+  // which roles they hold — so the console mints a token carrying
   // exactly those scopes and puts it here. A reader with Admin Read alone
   // gets `admin:read`, and pressing Try it on a POST gets them a 403 from
   // the same policy that would refuse them anywhere else.

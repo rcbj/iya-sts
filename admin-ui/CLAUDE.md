@@ -6,7 +6,7 @@ say; the rest are listed after the table and argued in their own sections.
 | File | What it is |
 |---|---|
 | `admin.ts` | Every page, every form, the shell they are drawn in, and the GATE in front of all of them. The largest file in the repository, because every page's HTML and every page's JSON view are built in the same function — deliberately, for the reason `../mgmt-api/CLAUDE.md` gives. |
-| `admin_rbac.ts` | **Who may use it.** Two roles, held as two ordinary groups in the embedded directory. A library (rule 3): it registers nothing. |
+| `admin_rbac.ts` | **Who may use it.** Three roles, held as three ordinary groups in the embedded directory. A library (rule 3): it registers nothing. |
 | `delegation_map.ts`, `web_delegation_map.ts` | **The delegation picture**, at `/admin/delegation/map` — and, since 2026-08-26, one person's whole picture at `/admin/delegation/user`, which is the same renderer over a graph carrying two more kinds of line. Layout with `@dagrejs/dagre`, every shape its own SVG. **Since #444's phase 2b (2026-11-14) the layout and drawing are `web_delegation_map.ts`, which the console's script bundles (dagre with it) and lays the picture out with in the browser; `delegation_map.ts` is the server's wrapper over the same code** (the `svg` answers still carry, the key) — see *The pictures are laid out in the browser*, below. A library (rule 3): it registers nothing and is HANDED what each box is. |
 | `pki_admin.ts` | **The certificate authority**, at `/admin/pki` — Root, Intermediate and Issuing per trust realm, the signing key pairs it issues to applications and (since 2026-09-11) to PEOPLE, and since 2026-09-10 **the Certificate Workbench**: the parent project's *PKI / X.509* workflow as one form of a hundred and fifteen fields, over `common/pki_authoring.ts`. It draws its own page (like `crypto_metadata.ts`) and is required at **18a**, which is why it needs no slot. |
 | `crypto_metadata.ts` | **The crypto report**, at `/admin/crypto-metadata` — what this service does when it signs, verifies, encrypts or decrypts, for every identity service it advertises. It draws its own page (like `../sts_metadata.ts`, not like everything else here) and fills `setCryptoReporter()` so `/admin-api/crypto` can mirror it. See the section below. |
@@ -2336,7 +2336,7 @@ A list of realms, of jobs, of runs, of applications, of people, of tokens, of
 entries in a store — anything a deployment, an operator or time can add to —
 grows until the page is unusable, and the run that discovers it is the run on a
 service with fifty realms rather than the one on a developer's machine. A list
-with a fixed set of members (the nine leaf profiles, the two console roles, the
+with a fixed set of members (the nine leaf profiles, the console roles, the
 six built-in roles) does not need it.
 
 Use what is already here rather than a new mechanism: `adminViews.pagedRows(
@@ -2852,7 +2852,7 @@ would move every `/ldap` route ahead of the management API's own.
 installed `createGroup` alone would leave the Add member control answering "no
 directory is loaded" on a service whose directory plainly is. And it holds
 NEITHER a delete NOR a remove, deliberately — taking a member out of a group is
-`admin_rbac.ts`'s `revoke()` for the two console roles and an `ldapmodify` or a
+`admin_rbac.ts`'s `revoke()` for the console roles and an `ldapmodify` or a
 SCIM `PATCH` for every other group, and deleting a group is a SCIM `DELETE` or
 an `ldapdelete`. Those doors exist and work; what did not exist anywhere but
 SCIM and the raw socket was CREATION.
@@ -2948,7 +2948,7 @@ owns the store, and reimplementing any of it here is how the console and an
   rather than as the answer it is. See rule 6 for the rest of it.
   **IT WRITES SINCE 2026-09-06 AND UNTIL THEN IT DID NOT**, which is worth
   saying because of what the absence looked like: this page could report a
-  dangling member, a claimed membership and the two groups that decide who may
+  dangling member, a claimed membership and the three groups that decide who may
   use the console, and could not create any of them — the only two doors onto a
   group in this directory were an `ldapadd` on the raw socket and
   `POST /scim/v2/Groups`. **Rule 7 could not have found that.** It is a parity
@@ -3959,7 +3959,8 @@ trail cannot hold is the page's own zoom trail, under the window selector.
 
 The console gate is UNCONDITIONAL — `mode.gatesConsole()`, where this read
 `admin.authRequired` until that setting was removed on 2026-09-06. Every page
-and every form under `/admin` needs a session and one of two roles. The rest of the numbered rules are
+and every form under `/admin` needs a session and one of three roles. The rest
+of the numbered rules are
 unchanged by it; this is the eighth because nothing it says was true before.
 
 **AND SINCE 2026-09-06 THE SESSION IS THIS CONSOLE'S OWN, GOT THROUGH THE
@@ -3973,7 +3974,7 @@ own, in a cookie of its own (`sts_admin`). `common/oidc_rp.ts` runs the
 flow and argues it; four things about it are this file's.
 
 * **THE ROLES DID NOT MOVE.** `gateStateFor()` still asks `admin_rbac.ts`
-  about the two directory groups, and the whole of 8a is untouched. What
+  about the directory groups, and the whole of 8a is untouched. What
   changed is where the NAME comes from: an ID Token this service issued and
   verified, rather than a session object read out of another module's store.
   Everything 8 says about what the gate proves — that somebody typed a name
@@ -4105,7 +4106,7 @@ view with the click silently discarded.
 segment boundaries, so `/admin-api` does not match — and that is the arrangement
 rather than an accident being relied on. `../mgmt-api/CLAUDE.md` carries the
 argument. Until 2026-09-09 the honest consequence was that anybody who could
-reach this port could grant themselves both roles through the API; that API now
+reach this port could grant themselves every role through the API; that API now
 takes an access token carrying `admin:write` unless `adminApi.authRequired`
 is turned off. The
 gate exists so a client can be driven
@@ -4113,7 +4114,8 @@ through 302/401/403 and a role model, not to make this service safe to expose.
 
 **THREE STATES, AND EVERY PAGE SAYS WHICH.** `gateBanner()` — off (the old
 open-console warning, unchanged and still true of the port), on with an EMPTY
-ROSTER (anybody who signs in holds both roles, said loudly), and on and enforced
+ROSTER (anybody who signs in holds the console roles, said loudly), and on and
+enforced
 (who you are and what you hold). They are different enough that one banner with a
 detail changed would have been the wrong shape. `gateStateFor()` computes it and
 the guard's decision from ONE call, because the two were written separately at
@@ -4428,7 +4430,8 @@ well on a console that has lost its nav everywhere.
 
 ## 8a. THE ROLES ARE DIRECTORY GROUPS, AND THAT IS THE DECISION MOST LIKELY TO BE UNDONE
 
-`cn=admin-read` and `cn=admin-write` under `ou=groups`, both renameable. NOT a
+`cn=admin-read`, `cn=admin-write` and `cn=security-admin` under `ou=groups`,
+each renameable. NOT a
 store of `admin_rbac.ts`'s own, and the reason is the one-store rule this service
 follows everywhere it has been tempted otherwise: a second membership store would
 be a second answer to "is alice an admin" that an `ldapmodify`, a SCIM PATCH and
@@ -4474,8 +4477,9 @@ design:
 
 * `seedBootstrapAdministrator()` runs from `server.js` inside the default realm,
   before `credentials.bootstrap()`. It creates `admin.bootstrapUsername` if
-  absent, marks it `stsBootstrapAdministrator`, and grants both roles
-  (`via: 'bootstrap'`). It sets `pwdReset: TRUE` **only on an account it
+  absent, marks it `stsBootstrapAdministrator`, and grants Admin Read and Admin
+  Write, and in the default realm Security Administrator (`via: 'bootstrap'`).
+  It sets `pwdReset: TRUE` **only on an account it
   created**, so a restart does not force a password change again, and neither
   does an existing `admin`.
 * **The window is open until `stsConsoleClaimedAt` is written**, which
@@ -4624,12 +4628,13 @@ Directory → Policies warns a reader without it; the API decides.
 It was asserted in `README.md`, three `CLAUDE.md` files, `sts_metadata.js`,
 `group_claims.js`, `ldap_server.js`, `docs/` and on `/admin/groups` itself. Every
 one of them was QUALIFIED and none deleted, because the general claim is still
-the one that matters: it is true of every group but these two, and true of these
-two everywhere except this console. Deleting it would leave a reader believing
+the one that matters: it is true of every group but these three, and true of
+these three everywhere except this console. Deleting it would leave a reader
+believing
 that adding somebody to `cn=developers` changed what their token could do.
 
 The exact shape of the qualification is worth keeping if any of it is reworded:
-these two groups grant **this console and nothing else** — no token's scopes
+these three groups grant **this console and nothing else** — no token's scopes
 change, no assertion gains an attribute, no Kerberos PAC is affected, no protocol
 endpoint reads them, and `groups.claim` carries `admin-write` into an access token
 exactly as it carries any other group, where still nothing reads it.
@@ -4644,7 +4649,7 @@ than by refusing the roster. rcbj's four decisions are the design:
 
 | Question | Answer |
 |---|---|
-| Who is on a realm's roster | the realm's own `cn=admin-read` and `cn=admin-write`, and a seeded `admin` with a forced password change |
+| Who is on a realm's roster | the realm's own `cn=admin-read`, `cn=admin-write` and `cn=security-admin`, and a seeded `admin` with a forced password change |
 | What a realm administrator reaches | their realm; service pages, actions and settings are hidden and refused |
 | How the plain `/admin` and `/portal` pick a realm | a chooser — a list of every realm, remembered on the `sts_realm` cookie |
 | The machine door | a realm-scoped `sts-api-client` token per realm (`sts-management-api` until #1139) |
@@ -4713,7 +4718,8 @@ one; the page is simply visible and reachable to every realm administrator.
 
 `admin_rbac.seedBootstrapAdministrator(realmId)` runs for every realm at startup
 (`server.js`) and when a realm is created (`realmsAction()`), with the same
-rules as the default realm's (8a): both roles, `pwdReset` on an account it
+rules as the default realm's (8a), less the third role: Admin Read and Admin
+Write, `pwdReset` on an account it
 created, and a window open until THAT account signs in through its realm —
 `noteConsoleSignIn()` closes the window of `session.derivedFromRealm`. While a
 realm's window is open, anybody signed in through that realm holds both of that
@@ -4870,11 +4876,12 @@ would cost an afternoon:
   says so on every page: a form that read one realm and wrote another is the
   surprise this arrangement exists to avoid, and the only way a reader can tell
   which realm they are in is if it is named where they are looking.
-* **THE TWO ROLES ARE PER REALM SINCE 2026-09-14, AND THE DEFAULT REALM'S ARE
+* **THE ROLES ARE PER REALM SINCE 2026-09-14, AND THE DEFAULT REALM'S ARE
   THE SERVICE ROSTER.** This bullet said *there is deliberately no per-realm
   administrator; if there is ever to be one, it is a per-realm container in the
   directory rather than a second store here* — and that is what was built: each
-  realm's own `cn=admin-read` and `cn=admin-write`, no second store, confined to
+  realm's own `cn=admin-read`, `cn=admin-write` and (#645) `cn=security-admin`,
+  no second store, confined to
   the realm by `admin_scope.ts`. `/admin/rbac` under a realm prefix is that
   realm's roster. 8d argues it.
 * **THE CONSOLE'S SESSION IS STILL THE DEFAULT REALM'S, AND WHICH ROSTER IT IS
@@ -4886,7 +4893,7 @@ would cost an afternoon:
   was `sessionAnywhere()`. Switching realm therefore switches rather than asking
   somebody to sign in again, and a session minted inside `acme` opens nothing:
   the gate has to agree with the roster, which is the default realm's
-  `ou=groups`, or creating a realm would be a way to grant yourself both roles.
+  `ou=groups`, or creating a realm would be a way to grant yourself every role.
   Only this console reads a session across a realm boundary at all — in the
   realm switched to, `/oauth2/authorize`, `/wsfed` and the two SAML profiles see
   none, and the banner says so.
@@ -6463,8 +6470,9 @@ and would still not have one if this page had never moved.
 
 **THE MOVE IS A STRONGER GATE AND NOT A WEAKER ONE**, which is worth saying
 because "we moved it out of the authenticated API" reads the other way round.
-Before: no credential at all. After: a sign-on session, plus Admin Read or Admin
-Write, plus — for every call the page makes — an access token carrying only what
+Before: no credential at all. After: a sign-on session, plus Admin Read, Admin
+Write or Security Administrator, plus — for every call the page makes — an
+access token carrying only what
 those roles grant.
 
 ### The token the page is handed, and the line it must not cross
@@ -6484,7 +6492,7 @@ they would get from a terminal. What the console removes is the step where a
 person copies a credential out of a shell and into a form; it removes no check.
 
 **MINTED IN THE DEFAULT REALM WHEREVER THE PAGE IS READ**, for the reason the
-two console roles are pinned to that realm: `admin_api.js` verifies against the
+console roles are pinned to that realm: `admin_api.js` verifies against the
 default realm's key and computes the audience outside any realm, because that
 credential is service-wide. A page that minted with the ambient realm's key
 would hand out a token its own API refuses, inside every realm but one.
@@ -8589,7 +8597,7 @@ module always was, and imports the kit by its relative path.
 | `web_dashboard.ts` | `/admin`, the console index (#446): the totals, the guide — every page this reader may see, grouped as the sidebar is (`consoleGuide()`, `guideItem()`, `isNavGroup()`) — what the console deliberately does not do (`notDone()`, in development mode only, #753), and where the JSON is. Drawn from `GET /admin-api/status`, which answers `AdminConsole.dashboardJson()` since #446: `consoleJson()`'s totals and `sections` (`visibleSections()` for the caller's gate), `persistence`, `testDouble` and `base`. `dashboardJson` is the fifth name `tests/admin_actions_layer.js` lets the API call on the console: the guide is the console describing its own pages. |
 | `web_sts_metadata.ts` | `/admin/sts-metadata` (#446): `sts_metadata.ts`'s `renderInner()` and its helpers, drawn from `GET /admin-api/sts-metadata` (asked with `rows=shown`, which leaves out `endpoints`, since #3398; a file the console saves is always the whole answer, `documentOf()`; `StsMetadata.pageJson()`: `metadataJson()` with the router's `rows`, `https`, `rfc9700`, the authorization servers served and the group order). The router is still read on the server — that is the page — and the operation requires `sts_metadata.ts` lazily, since it is built last. `tests/console_web_bundle.js` D-drift asks that answer for undocumented and stale paths in process, the check `tests/protocol/sts_metadata.js` makes over HTTP. |
 | `web_forms.ts` | Which `/admin-api` operation a console form is (#446, step 5). The static console has no server of its own, so a submitted form goes to the operation that mirrors it, read off `GET /admin-api`'s `operations` — every operation's `mirrors` (rule 7's declaration) and an action route's per-action path. A form resolves by its page and its `action` field, or by its page alone where one POST operation mirrors it, or by the action its page is named after (`POST /admin/keys/export`); anything else is null and the runtime refuses it rather than guess. `tests/console_web_bundle.js` F0 holds that every POST form a converted page draws resolves (378 form actions on 2026-10-05). |
-| `web_shell.ts` | The console's frame (#446, step 5): the sidebar (brand, realm chooser, the sections this reader may see), the head row (title, refresh, account menu), the trail, the gate's banner, a realm's removal banner, and the foot (persistence, the build, what the process runs as). `frame(shell, page)` draws it from the SHELL ANSWER, `AdminConsole.shellJson()` — `GET /admin-api/console` — and the page's own `title`, `active`, `up`, `inner` and realm-relative `path`. **`page()` draws through it** — no served page does since 2026-10-08, when the realm chooser became a page of its own (`RealmChooser.page()`); `tests/realm_retiring.js` still draws its banners through it; the frame it replaced (`pageLegacy()`) and the byte-for-byte parity test that held the two equal were deleted after the cutover (#446). The shell answer keeps the old frame's two gates apart: `gate` for the banners (what a caller handed `page()`), `navAuthority` and `sections` from the request. The constants the frame draws with (`MAX_CRUMB`, `SIGNOUT_PATH`, `REALM_SWITCH_PATH`, `ACTIVE_NAV_FOCUS`) and the open-gate banner live here. `shellJson` is the sixth name the layer test lets the API call on the console. **Since #454 the frame is reached with ADMIN_CONSOLE alone**, which the console's client confers on everybody signing in to it, so a person holding neither console role gets an answer rather than a 403 — and that answer carries no sections and no runtime facts (`holdsNoConsoleRole()`): the banner says what they hold, and nothing behind a link would let them in. |
+| `web_shell.ts` | The console's frame (#446, step 5): the sidebar (brand, realm chooser, the sections this reader may see), the head row (title, refresh, account menu), the trail, the gate's banner, a realm's removal banner, and the foot (persistence, the build, what the process runs as). `frame(shell, page)` draws it from the SHELL ANSWER, `AdminConsole.shellJson()` — `GET /admin-api/console` — and the page's own `title`, `active`, `up`, `inner` and realm-relative `path`. **`page()` draws through it** — no served page does since 2026-10-08, when the realm chooser became a page of its own (`RealmChooser.page()`); `tests/realm_retiring.js` still draws its banners through it; the frame it replaced (`pageLegacy()`) and the byte-for-byte parity test that held the two equal were deleted after the cutover (#446). The shell answer keeps the old frame's two gates apart: `gate` for the banners (what a caller handed `page()`), `navAuthority` and `sections` from the request. The constants the frame draws with (`MAX_CRUMB`, `SIGNOUT_PATH`, `REALM_SWITCH_PATH`, `ACTIVE_NAV_FOCUS`) and the open-gate banner live here. `shellJson` is the sixth name the layer test lets the API call on the console. **Since #454 the frame is reached with ADMIN_CONSOLE alone**, which the console's client confers on everybody signing in to it, so a person holding no console role gets an answer rather than a 403 — and that answer carries no sections and no runtime facts (`holdsNoConsoleRole()`): the banner says what they hold, and nothing behind a link would let them in. |
 | `web_runtime.ts`, `web_console.ts` | **The static console's runtime** (#446 step 5), bundled by `build-typescript.sh` as `admin-ui/console.js` from `web_console.ts`, which only hands `ConsoleRuntime` the browser's objects and starts it. Sign-in is the code flow with PKCE S256 at the authorization server of the realm the console was opened in, `resource` that realm's `/admin-api`; the verifier, state and return path cross the redirect in sessionStorage, the tokens are held in memory only (a reload signs in again, silently while the sign-on session lasts). DPoP on every request with a non-extractable P-256 key made per page load, `ath` on API proofs, a server's nonce kept and a `use_dpop_nonce` refusal retried once, the refresh token rotated with the same key. Pages are routed on the console's own paths and drawn by `WebPages.render()` in `WebShell.frame()` (the shell is `GET /admin-api/console`, whose gate is the TOKEN's — `AdminApi.consoleGateOf()` over `meJson()`); a POST form goes to `WebForms.resolve()`'s operation or is refused; an act's answer is drawn as `respondToAction()` drew it, a reveal on the page that asked, a file saved; the realm switcher moves in place. Every browser object arrives through the constructor, which is what `tests/console_runtime.js` drives. **Served since the cutover (step 6)**: `/admin` and `/admin/*` answer the shell document with this script (`AdminConsole.shellDocument()`, drawn and sent through `common/shell_document.ts` since #570, its bytes unchanged), any other method 404. **No submit button stands in for it** (moved verbatim from the root `CLAUDE.md`'s scripted-pages table, 2026-10-13): a form has nowhere to post but the API, which takes a token a page without script cannot hold, so the shell's `<noscript>` says the console needs its script and nothing else is drawn; its policy adds `connect-src 'self'` beside `script-src 'self'`. **What it shares moved to `common/` on #570** (`common/CLAUDE.md`, 3cl): `ConsoleRuntime extends SpaClient extends WebPage`, both now `common/web_spa_client.ts` and `common/web_page.ts`, and `realmLinks()`, `targetFragment()` and `saveBase64()` are `WebPage`'s; the formatter is `common/web_messages.ts`; `sendConsoleFile()` and `acceptedEncoding()` hand their work to `ShellDocument`. Two rules it keeps from the server's form parser: a `formaction`'s query and the pressed button's value each TAKE THE PLACE of a field of the same name (Generate secret is `action=generate-secret` beside a create form's hidden `action=create`; since #454 that helper is the console's own operation, `/admin-api/console/applications/generate-secret`, and the runtime's form table is `GET /admin-api/console/operations`, both kinds, where it was the management index, and its request schemas come from both documents), and `shapeFields()` sends a form as its operation's schema takes it — a `patternProperties` member (the field grid's boxes) kept, a column of `attribute` boxes carried into `attributes`; `tests/console_web_bundle.js` F1b fails on a value dropped on the way and F0b on a named button that would be sent as its form's action. **A JOINED FIELD (#219)**: a control named `a|b` whose values are `x|y` is sent as the two fields `a=x` and `b=y` (`splitJoinedFields()`), which is how a form offers only the pairs that go together — Monitoring → Risk's *Dataset and its format* — without the API taking a combined member; F1b sends forms through the same split. **A SESSION THAT ENDS DOES NOT TAKE THE PAGE WITH IT (#508, rcbj 2026-10-07)**: a request that needs a sign-in WAITS (`send()` over `sendOnce()`), under a bar whose *Sign in again* opens the realm's own `/oauth2/authorize` in a popup (state prefixed `popup.`); that window's callback hands the code back over the `sts-console-signin` BroadcastChannel and closes, and this page redeems it with its own verifier and DPoP key and sends what was waiting, once — nothing for a different `sub`. *Sign in on this page* (and every case the popup cannot serve) keeps the forms' changed choices in sessionStorage (`sts-console-restore`, `common/web_page_state.ts`; never anything typed, a password, file, hidden field or anything named for a secret, `keepsField()`; since #3028 put back only into the same form, and an act that was not sent is said with its button's words even where there was no choice) and the address with its fragment, and puts them back after for the same realm, page and person, saying nothing was sent. **Re-authentication is always the central sign-in** (rcbj): nothing here authenticates, extends a session or keeps one alive — a session is absolute, and a fresh sign-in by the same person adds an event to it without moving its end, which is why there is no 'stay signed in' warning. `tests/console_reauth.js` holds it with stand-ins. **READ SCOPES AT SIGN-IN SINCE #2168** (ASVS 5.0.0 10.2.3, rcbj's decision): `SCOPE` is `openid admin:read admin:console`; a write the API refuses `insufficient_scope` (which `/admin-api` names since #2168, `mgmt-api/CLAUDE.md` *`GET /admin-api/me`*) is stepped up by `writeStep()` over `SpaClient.stepUp()` (`common/CLAUDE.md` 3cl) — `admin:write` silently, `admin:security` silently only for a sign-in within `max_age=300` (`SpaClient.FRESH_MAX_AGE_S`) and with `prompt=login max_age=0` otherwise — and sent again from memory with the write token; a 401 on the write token drops it (and `insufficient_user_authentication` there steps again fresh, `NEEDS_FRESH_STEP`, rather than signing the read session in again); a #508 sign-in again drops every write token. Forms are drawn from `me.write || holds ∋ ADMIN_WRITE` (and the same for security), never from the read token alone — and so are the views' own `canWrite` (`/admin-api/logout`) and `you.write` (`/admin-api/rbac`) since #2200, through `AdminViews.apiGateStateOf()` over the gate's `adminApiHeldRoles()`, while the operation still refuses a write without the scope. **AFTER THE REALM SWITCHER (#2200)** the step is the SIGNING-IN realm's: `finishSignIn()` records `issuerPrefix`, and `resource()`, `callbackUrl()` and the authorization request's `redirect_uri` are `issuerUrl()`'s, so a service administrator on a realm's page is stepped by the default realm, where their account is, and the write goes to the realm on screen. `tests/spa_write_scope_step.js`, `tests/read_scope_gates.js` 1g. **Since #2220**: `start()` asks for session storage beside WebCrypto (`SpaClient.sessionStorageMissing()`); a blocked sign-in window says `consoleRuntime.reauth.popupBlocked`; the passkey upgrade asks `WebWebAuthn.missing()` before it begins anything; the Copy buttons go through `common/web_clipboard.ts` ("Copy failed" translated); and #508's form-state functions live in `common/web_page_state.ts`, kept here as delegates. |
 | `web_answers.ts` | **What a form's answer draws where a notice is not enough** (#446, the cutover): the three kinds of answer the deleted console handlers answered with a page. A secret shown once — a generated or reset password, an activation or reset link, an app password, a realm's bootstrap password, a keytab, an EAB key, a SCEP challenge, a private key (DID, RFC 8705 client certificate, a person's assertion key, a remote PEP's listener) — drawn in place, never on a URL or in the history (`once()`). A round trip that writes nothing — the grids' "+" and bin, the view switch — drawn again from what the form holds and never sent, because those forms' hidden `action` is the write (`roundTrip()`). A redraw from an answer — a refused create or edit with its boxes, Fill (`GET /admin-api/users/new?invent=`), Generate secret and a loaded RFC 9728 document in the new-application form, the PKI workbench's next draft (`workbench` on a pane action's answer), an OpenID Federation resolution (`redraw()`). `tests/console_answers.js` holds it. |
 | `web_account_api.ts` | `/admin/account-api` (#568): the OpenAPI document of `/account-api`, the user portal's API, drawn by tag from `GET /admin-api/account-api` — each operation, the portal page or form it mirrors, who may call it, its parameters, request body and answers, and the document's own link. **It calls nothing**, unlike the explorer beside it: every account API operation acts on the signed-in person's own account with their token, which a console token is not. Filed under Service beside the explorer. |

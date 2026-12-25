@@ -106,7 +106,7 @@ runtime's header and title.
 
 Every browser-facing surface here until now was for somebody else. The sign-in
 screen is a step in another protocol's flow. The consent screen asks one
-question and leaves. `/admin` is for an operator and is gated on two roles.
+question and leaves. `/admin` is for an operator and is gated on three roles.
 **Nothing let a person see what this identity provider knows about THEM, or
 change how they authenticate.**
 
