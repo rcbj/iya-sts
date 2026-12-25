@@ -3001,6 +3001,109 @@ function personDisabled(nameComponents, realm) {
   return disabled;
 }
 
+// Whether a name's suffix is this realm's own: its Kerberos realm's name or
+// its DNS domain, ignoring case.
+function ownSuffix(suffix) {
+  log.debug('Entering ownSuffix().');
+  const wanted = String(suffix || '').toLowerCase();
+  const own = [current().DOMAIN, realms.domainOf(realms.current())]
+    .map(function (one) {
+      return String(one || '').toLowerCase();
+    });
+  log.debug('Leaving ownSuffix().');
+  return !!wanted && own.indexOf(wanted) !== -1;
+}
+
+// ---------------------------------------------------------------------------
+// A USER NAME WITH AN '@' THAT ALSO NAMES SOMEBODY ELSE (#3349). A user name
+// may be an address, and a principal of one component is that USER NAME and
+// nothing else. The same text can be read a second way, though, and one name
+// must never reach two people, so two cases are refused with
+// KDC_ERR_PRINCIPAL_NOT_UNIQUE:
+//
+//   * ITS SUFFIX IS A TRUSTED REALM'S NAME. `bob@PARTNER.COM` is that
+//     realm's bob, and the entry under the name is that person's (#3215).
+//     This KDC gives no ticket under it, whether or not there is an entry.
+//     The realm is compared IGNORING CASE, where every other comparison of
+//     a realm here is exact: the entry is found ignoring case, so in any
+//     case it is the same entry.
+//   * IT IS ANOTHER PERSON'S PRINCIPAL. `alice@<this realm>` beside a person
+//     `alice` reads as alice wherever a service prints a principal. For an
+//     NT-ENTERPRISE name (`upn`) another person's `userPrincipalName` is
+//     refused too; an ordinary name never asks for a UPN, so there it is no
+//     second reading. A mail never refuses anybody.
+//
+// ASKED AT EACH REQUEST, before anything else is read of the name, and never
+// settled when an entry is written: neither the order the entries came in
+// nor a trust added later matters, and taking the conflict away ends it. A
+// name without '@' costs nothing. "Could not be asked" is refused as that.
+// The client is told that the name is not unique, never who else holds it;
+// the log says who.
+// ---------------------------------------------------------------------------
+/**
+ * Says why a user name holding an '@' may have no ticket: it also names
+ * another person, or somebody of a trusted realm.
+ *
+ * @param nameComponents - the principal's name components
+ * @param realm - the Kerberos realm; the ambient KDC's own by default
+ * @param upn - whether the request read the name as a UPN (NT-ENTERPRISE)
+ * @returns null, or `{ outcome: 'refused', code, errorCode, eText }`
+ */
+function userNameRefusal(nameComponents, realm, upn) {
+  log.debug('Entering userNameRefusal().');
+  const ctx = current();
+  const text = Array.isArray(nameComponents) && nameComponents.length === 1
+    ? String(nameComponents[0] || '') : '';
+  const at = text.lastIndexOf('@');
+  if (at === -1 || !ctx.active || (realm || ctx.REALM) !== ctx.REALM) {
+    log.debug('Leaving userNameRefusal(). Nothing to ask.');
+    return null;
+  }
+  const notUnique = function (why) {
+    log.debug('Entering notUnique().');
+    log.info(errorCodes.tag('STS-KRB-0282') + 'krb5: the user name ' + text +
+             ' is refused: ' + why + '.');
+    log.debug('Leaving notUnique().');
+    return { outcome: 'refused', code: 8, errorCode: 'STS-KRB-0282',
+             eText: 'the name ' + text + ' is not unique, so it has no ' +
+                    'ticket in this realm' };
+  };
+  try {
+    const own = ownSuffix(text.slice(at + 1));
+    const register = own ? null : trustRegister();
+    const partner = register ? register.partnerNamed(text.slice(at + 1)) : '';
+    if (partner) {
+      log.debug('Leaving userNameRefusal(). A trusted realm\'s name.');
+      return notUnique('its suffix is the trusted realm ' + partner);
+    }
+    if ((!own && !upn) || !keySource ||
+        typeof keySource.userNameHolders !== 'function') {
+      log.debug('Leaving userNameRefusal(). One reading.');
+      return null;
+    }
+    const found = keySource.userNameHolders(text, own ? text.slice(0, at)
+                                                      : '', !!upn);
+    if (!found) {
+      throw new Error('who holds the name could not be asked');
+    }
+    if (found.held && found.others.length) {
+      log.debug('Leaving userNameRefusal(). Another person\'s too.');
+      return notUnique('it is the user name of ' + found.held + ' and also ' +
+                       'names ' + found.others.join(', '));
+    }
+  } catch (e) {
+    log.debug('Caught in userNameRefusal(): ' + ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-KRB-0275') + 'krb5: the directory could ' +
+              'not be asked who ' + text + ' is (' + ((e && e.message) || e) +
+              ').');
+    log.debug('Leaving userNameRefusal(). Unreadable.');
+    return { outcome: 'refused', code: 6, errorCode: 'STS-KRB-0275',
+             eText: 'the directory could not be asked who ' + text + ' is' };
+  }
+  log.debug('Leaving userNameRefusal(). None.');
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // AN NT-ENTERPRISE NAME (#2705; RFC 6806 section 5, [MS-SFU] 3.1.5.1.1.1).
 //
@@ -3015,6 +3118,8 @@ function personDisabled(nameComponents, realm) {
 // It is resolved to the PERSON the directory says it names, in this order,
 // the first that names anybody winning:
 //
+//   0. an entry whose USER NAME is the whole text (#3349), unless
+//      `userNameRefusal()` refuses it;
 //   1. an entry whose `userPrincipalName` is the name, ignoring case — AD's
 //      explicit UPN, and the name `common/certificate_binding.ts`'s `upn`
 //      method matches;
@@ -3117,11 +3222,16 @@ function resolveEnterpriseName(principal, realm) {
     log.debug('Leaving ask(). ' + (found ? found.length : 'not asked'));
     return found ? found.map(String) : null;
   };
-  const own = [ctx.DOMAIN, realms.domainOf(realms.current())]
-    .map(function (one) {
-      return String(one || '').toLowerCase();
-    }).indexOf(suffix) !== -1;
+  const own = ownSuffix(suffix);
   try {
+    // A USER NAME IS FIRST (#3349), and is refused where the same text also
+    // names another person.
+    const exact = ask('username', text);
+    if (exact && exact.length) {
+      const refusal = userNameRefusal([text], ctx.REALM, true);
+      log.debug('Leaving resolveEnterpriseName(). A user name.');
+      return refusal || person(exact[0], 'the user name');
+    }
     const upn = ask('upn', text);
     if (upn && upn.length > 1) {
       log.debug('Leaving resolveEnterpriseName(). Two UPNs.');
@@ -3321,7 +3431,13 @@ const PERSON_REFUSALS = {
     eText: 'krb5.personKeys is off, so no directory person has Kerberos keys ' +
            'on this KDC' },
   'unknown': { errorCode: 'STS-KRB-0103',
-    eText: 'no such principal: there is nobody by that name in the directory' },
+    // True of a name that differs from somebody's only in case, too.
+    eText: 'no such principal: there is nobody by that name, spelled ' +
+           'exactly so, in the directory' },
+  'unusable': { errorCode: 'STS-KRB-0283',
+    // Said of the characters, before anybody is looked up.
+    eText: 'this cannot be the Kerberos name of a person: it holds a space, ' +
+           'one of / \\ = , or a control character, or is too long' },
   'none': { errorCode: 'STS-KRB-0104',
     eText: 'this principal has no Kerberos keys yet - sign in once with the ' +
            'password, or reset it' },
@@ -4817,6 +4933,7 @@ module.exports = {
   personDisabled: personDisabled,
   // RFC 6806's NT-ENTERPRISE names (#2705).
   resolveEnterpriseName: resolveEnterpriseName,
+  userNameRefusal: userNameRefusal,
   personSecondFactor: personSecondFactor,
   outdatedKeyRefusal: outdatedKeyRefusal,
   decideSignIn: decideSignIn,

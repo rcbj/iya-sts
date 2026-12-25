@@ -3561,7 +3561,7 @@ Raised from: kerberos/.
 | `STS-KRB-0100` | The principal database's key source slot was offered something incomplete and refused it whole; no person and no stored service key will be used. | — |
 | `STS-KRB-0101` | A product-mode AS-REQ named a person and this process has no key source (no directory) to read Kerberos keys from. | KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0102` | A product-mode AS-REQ named a person while krb5.personKeys is off. | KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
-| `STS-KRB-0103` | A product-mode AS-REQ named a person who is not in the default trust realm's directory. | KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
+| `STS-KRB-0103` | A product-mode Kerberos request named somebody nobody in the trust realm's directory is called exactly. The letter case counts. | KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0104` | A product-mode AS-REQ named a person who has no Kerberos keys, or whose keys were derived from a password they no longer have; they are told to sign in once with the password. | KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6) with an e-text saying so |
 | `STS-KRB-0105` | A person's stored Kerberos keys could not be opened (sealed under another key-encryption key, not this service's shape, or bound to another name). | KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0106` | Reading a stored service principal key threw; the configured account, if any, answered instead. | — |
@@ -3733,13 +3733,15 @@ Raised from: kerberos/.
 | `STS-KRB-0272` | Whether a client principal's account is disabled could not be read from the directory, so the KDC refused it as it refuses a disabled account, until the directory answers (#2865). | RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18) |
 | `STS-KRB-0273` | An NT-ENTERPRISE client name, in an AS-REQ or an S4U2Self, named nobody: not one component, an empty user or suffix, or a name no person here holds as userPrincipalName or mail whose suffix is neither this realm's nor routed by a trust (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0274` | An NT-ENTERPRISE client name is the userPrincipalName, or the mail, of more than one person, so it was refused rather than resolved to one of them (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_PRINCIPAL_NOT_UNIQUE (8) |
-| `STS-KRB-0275` | The directory could not be asked who an NT-ENTERPRISE client name is, so the request was refused as naming nobody (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
+| `STS-KRB-0275` | The directory could not be asked who a client name is, an NT-ENTERPRISE name (#2705) or a user name holding an "@" (#3349), so the request was refused. | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0276` | An AS-REQ named an NT-ENTERPRISE client whose suffix a Kerberos trust routes, and was answered with a client referral to that partner realm (#2705). | RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the referred realm |
 | `STS-KRB-0277` | An S4U2Proxy request was refused: its evidence ticket has expired, is not yet valid or is flagged INVALID. | KRB_AP_ERR_TKT_EXPIRED (32) or KRB_AP_ERR_TKT_NYV (33) |
 | `STS-KRB-0278` | A PKINIT client certificate was refused because whose it is could not be looked up. | KDC_ERR_CLIENT_NAME_MISMATCH (75) |
 | `STS-KRB-0279` | A Kerberos ticket was presented before its start time, or carries the INVALID flag. | RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33) |
 | `STS-KRB-0280` | A Kerberos service ticket was refused because its client signed out after it was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
 | `STS-KRB-0281` | An S4U2Proxy request was refused: the user its evidence ticket names signed out after that ticket was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
+| `STS-KRB-0282` | A Kerberos request was refused because its client name, a user name holding an "@", is not one person's: it is also another person's principal or userPrincipalName, or ends in the name of a trusted Kerberos realm (#3349). The log names the other. | RFC 4120 section 7.5.9: KDC_ERR_PRINCIPAL_NOT_UNIQUE (8) |
+| `STS-KRB-0283` | A product-mode Kerberos request named a person by a name that cannot be a Kerberos name here: it holds a space, "/", "\\", "=", "," or a control character, or is longer than 255 characters (#3349). | KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 
 ## STS-LDAP
 

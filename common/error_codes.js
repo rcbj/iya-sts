@@ -17237,8 +17237,8 @@ const CODES = [
              'off.',
     spec: 'KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
   { code: 'STS-KRB-0103',
-    summary: 'A product-mode AS-REQ named a person who is not in the default ' +
-      'trust realm\'s directory.',
+    summary: 'A product-mode Kerberos request named somebody nobody in the ' +
+      'trust realm\'s directory is called exactly. The letter case counts.',
     spec: 'KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
   { code: 'STS-KRB-0104',
     summary: 'A product-mode AS-REQ named a person who has no Kerberos keys, ' +
@@ -18119,8 +18119,9 @@ const CODES = [
     spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
       'KDC_ERR_PRINCIPAL_NOT_UNIQUE (8)' },
   { code: 'STS-KRB-0275',
-    summary: 'The directory could not be asked who an NT-ENTERPRISE client ' +
-      'name is, so the request was refused as naming nobody (#2705).',
+    summary: 'The directory could not be asked who a client name is, an ' +
+      'NT-ENTERPRISE name (#2705) or a user name holding an "@" (#3349), so ' +
+      'the request was refused.',
     spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
       'KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
   { code: 'STS-KRB-0276',
@@ -18149,6 +18150,17 @@ const CODES = [
     summary: 'An S4U2Proxy request was refused: the user its evidence ' +
       'ticket names signed out after that ticket was issued.',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20)' },
+  { code: 'STS-KRB-0282',
+    summary: 'A Kerberos request was refused because its client name, a ' +
+      'user name holding an "@", is not one person\'s: it is also another ' +
+      'person\'s principal or userPrincipalName, or ends in the name of a ' +
+      'trusted Kerberos realm (#3349). The log names the other.',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_PRINCIPAL_NOT_UNIQUE (8)' },
+  { code: 'STS-KRB-0283',
+    summary: 'A product-mode Kerberos request named a person by a name that ' +
+      'cannot be a Kerberos name here: it holds a space, "/", "\\", "=", ' +
+      '"," or a control character, or is longer than 255 characters (#3349).',
+    spec: 'KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',

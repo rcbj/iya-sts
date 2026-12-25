@@ -1182,7 +1182,9 @@ async function ensurePerson(base, username, password) {
     password: ownPassword.temporaryFor(password),
     attributes: { cn: "Test " + username, givenName: "Test",
                   sn: String(username), displayName: "Test " + username,
-                  mail: String(username) + "@suite.example.test" }
+                  // A user name that is an address is its own (#3349).
+                  mail: String(username).indexOf("@") > 0 ? String(username)
+                    : String(username) + "@suite.example.test" }
   });
   await ownPassword.ownPassword(base, username, password,
     function (who, value) {

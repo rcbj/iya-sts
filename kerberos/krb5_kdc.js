@@ -1540,6 +1540,17 @@ async function crossRealmSelf(ctx, forUser, intent, x509) {
 
   // 2. THE USER'S REALM.
   if (userRealm === ours) {
+    const clash = principals.userNameRefusal(forUser.userName.name, ours);
+    if (clash) {
+      log.debug("Leaving crossRealmSelf(). The name is not one person's.");
+      // error-code: none — the code is the refusal's own, STS-KRB-0282 or 0275
+      return refuseS4u(intent, clash.code, {
+        errorCode: clash.errorCode,
+        crealm: ticketPart.crealm, cname: ticketPart.cname,
+        realm: ours, sname: body.sname,
+        eText: 'S4U2Self: ' + clash.eText
+      });
+    }
     if (typeof principals.personDisabled === 'function' &&
         principals.personDisabled(forUser.userName.name, ours)) {
       log.debug("Leaving crossRealmSelf(). The named account is disabled.");
@@ -2025,6 +2036,19 @@ async function resolveS4u(ctx) {
     // not involved and never proves anything. A reserved name still fails,
     // which is the only way to see what a service gets back when it
     // impersonates somebody who does not exist.
+    // NOR A NAME THAT IS NOT ONE PERSON'S (#3349), as at the AS exchange.
+    const clash = principals.userNameRefusal(forUser.userName.name,
+                                             forUser.userRealm);
+    if (clash) {
+      log.debug("Leaving resolveS4u(). The name is not one person's.");
+      // error-code: none — the code is the refusal's own, STS-KRB-0282 or 0275
+      return refuseS4u(intent, clash.code, {
+        errorCode: clash.errorCode,
+        crealm: ticketPart.crealm, cname: ticketPart.cname,
+        realm: ctx.answeringRealm, sname: body.sname,
+        eText: 'S4U2Self: ' + clash.eText
+      });
+    }
     // A DISABLED ACCOUNT CANNOT BE IMPERSONATED (2026-09-17) either: an
     // S4U2Self ticket is a ticket FOR that person.
     if (typeof principals.personDisabled === 'function' &&
@@ -3521,6 +3545,19 @@ async function answerAsReq(request, fast) {
   // hands back the REASON beside a refusal, because "no such principal" is the
   // wrong sentence for somebody who exists and simply has no keys yet: that
   // person is told to sign in once, which is the thing that derives them.
+  // A USER NAME THAT ALSO NAMES SOMEBODY ELSE (#3349), in both modes and
+  // before anything is read or created under it. See krb5_principals.js's
+  // userNameRefusal().
+  const clash = principals.userNameRefusal(body.cname.name, asRealm);
+  if (clash) {
+    log.debug("Leaving answerAsReq(). The name is not one person's.");
+    return errorReply(clash.code, {
+      // error-code: none — the code is the refusal's own, STS-KRB-0282 or 0275
+      errorCode: clash.errorCode,
+      crealm: body.realm, cname: body.cname, sname: body.sname,
+      eText: clash.eText
+    });
+  }
   // A DISABLED ACCOUNT (2026-09-17), in both modes and before the lookup —
   // which in development mode would create the principal. RFC 4120's
   // KDC_ERR_CLIENT_REVOKED (18), the code the `locked` fixture below already
@@ -7305,6 +7342,12 @@ async function mintTicket(spec) {
   }
   let client = null;
   if (clientRealm === answeringRealm) {
+    const clash = principals.userNameRefusal(clientName.name, clientRealm);
+    if (clash) {
+      log.debug('Leaving mintTicket(). The name is not one person\'s.');
+      // error-code: none — the code is the refusal's own, STS-KRB-0282 or 0275
+      return refuse(clash.errorCode, clash.eText);
+    }
     if (principals.personDisabled(clientName.name, clientRealm)) {
       log.debug('Leaving mintTicket(). A disabled subject.');
       return refuse('STS-KRB-0246', clientName.name.join('/') + '@' +

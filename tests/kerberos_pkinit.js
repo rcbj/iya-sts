@@ -1333,6 +1333,8 @@ function inProduct(t) {
 
 module.exports = {
   productScenario: productScenario,
+  // The PKINIT client, for kerberos_address_names.js (#3349).
+  makeClient: makeClient,
   name: 'kerberos_pkinit',
   describe: 'PKINIT (RFC 4556, 8070, 8636, 5349): a certificate as the ' +
             'Kerberos pre-authentication, and anonymous PKINIT (RFC 8062) ' +

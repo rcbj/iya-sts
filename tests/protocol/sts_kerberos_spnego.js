@@ -146,6 +146,8 @@ const apiBase = base + "/admin-api";
 // principal table names this file. The password is long and mixed because a
 // product-mode password policy applies to it like any other.
 const USER = usernameFor("krb5-spnego");
+// And one whose user name is an address (#3349).
+const ADDRESS = usernameFor("krb5-address") + "@people.krb5-spnego.test";
 const PERSON_PASSWORD = "Krb5-Spnego-Passw0rd!-" +
                         String(Date.now()).slice(-6);
 
@@ -341,10 +343,11 @@ async function learnTheService() {
 // or a node that has not seen the entry yet — so a wrong key is still
 // reported at once.
 // ---------------------------------------------------------------------------
-async function asForThePerson(transport) {
+async function asForThePerson(transport, name) {
   log.debug("Entering asForThePerson(). " + transport.label);
+  const who = name || USER;
   const started = Date.now();
-  let result = await wire.asExchange(transport, K.realm, USER,
+  let result = await wire.asExchange(transport, K.realm, who,
                                      { password: K.password });
   const waiting = function (r) {
     log.debug("Entering waiting().");
@@ -357,11 +360,11 @@ async function asForThePerson(transport) {
   };
   while (waiting(result)) {
     await pause(500);
-    result = await wire.asExchange(transport, K.realm, USER,
+    result = await wire.asExchange(transport, K.realm, who,
                                    { password: K.password });
   }
   if (Date.now() - started > 600) {
-    log.info("  the KDC keyed " + USER + " after " +
+    log.info("  the KDC keyed " + who + " after " +
              (Date.now() - started) + "ms");
   }
   log.debug("Leaving asForThePerson().");
@@ -837,6 +840,41 @@ async function asOverProxy(tcp, tcpTgt, spn) {
   log.debug("Leaving asOverProxy().");
 }
 
+// ---------------------------------------------------------------------------
+// 5. A PERSON WHOSE USER NAME IS AN ADDRESS (#3349): a TGT, a service ticket
+// and the SPNEGO sign-in, each under the whole user name.
+// ---------------------------------------------------------------------------
+async function anAddressAsUserName(tcp, spn) {
+  log.debug("Entering anAddressAsUserName().");
+  log.info("=== 5. a user name that is an address, " + ADDRESS + " ===");
+  await registry.ensurePerson(base, ADDRESS, PERSON_PASSWORD);
+  const result = await asForThePerson(tcp, ADDRESS);
+  check("TCP: a person whose user name is an address gets a TGT under it",
+        function () {
+          assert.ok(result.tgt, "no TGT for " + ADDRESS + ": " +
+                    JSON.stringify(result.second || result.first));
+          assert.deepStrictEqual(result.tgt.client.name, [ADDRESS]);
+        });
+  const ticket = await wire.tgsExchange(tcp, result.tgt,
+    { type: 3, name: spn.split("/") }, K.realm);
+  check("TCP: and a ticket for " + spn, function () {
+    assert.ok(ticket.ok, String(ticket.error));
+    assert.deepStrictEqual(ticket.client.name, [ADDRESS]);
+  });
+  if (K.spnegoOn) {
+    const signedIn = await negotiateWith(await wire.negTokenInit(
+      await wire.apRequest(ticket), { mic: true }));
+    const view = spnegoState(signedIn.body);
+    check("SPNEGO signs in the whole user name", function () {
+      assert.strictEqual(signedIn.status, HttpStatus.OK, text(signedIn.body));
+      assert.ok(signedIn.cookie, "no sts_session cookie was set");
+      assert.ok(view && view.kind === "signed-in" &&
+                view.username === ADDRESS, JSON.stringify(view));
+    });
+  }
+  log.debug("Leaving anAddressAsUserName().");
+}
+
 async function test() {
   log.debug("Entering test().");
   // NOT PUBLISHED HERE (2026-09-21): a runner that knows the environment it
@@ -890,10 +928,11 @@ async function test() {
     await spnegoSwitchedOff(ticket);
   }
   await asOverProxy(tcp, tgt, spn);
+  await anAddressAsUserName(tcp, spn);
 
   // A FLOOR, so a section that silently stopped being called fails the job
   // rather than passing it with fewer assertions.
-  const floor = K.spnegoOn ? 34 : 21;
+  const floor = K.spnegoOn ? 37 : 23;
   assert.ok(checks >= floor, "only " + checks + " checks ran (floor " +
             floor + "); a section has stopped being called.");
   log.info(checks + " check(s) passed.");

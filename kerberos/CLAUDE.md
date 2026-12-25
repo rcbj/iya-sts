@@ -3373,7 +3373,8 @@ development created an account of that name, which no policy let anyone
 impersonate, so the S4U2Proxy after it failed on non-forwardable evidence.
 
 * **ONE RESOLVER, `krb5_principals.js`'s `resolveEnterpriseName()`**, whose
-  header has the order: userPrincipalName (ignoring case), the implicit UPN
+  header has the order: the username itself (#3349, the next section),
+  userPrincipalName (ignoring case), the implicit UPN
   (`<username>@` this Kerberos realm or the trust realm's DNS domain, a
   person there), mail, a suffix a trust routes (`routeHost()`) as a
   referral, and this realm's own suffix as the user part. A step naming two
@@ -3409,6 +3410,44 @@ impersonate, so the S4U2Proxy after it failed on non-forwardable evidence.
 `tests/kerberos_enterprise_names.js` covers all of it in process, twelve
 concurrent requests included; `tests/protocol/sts_kerberos_delegation.js`
 5h–5j drive MIT's `kvno -U person@REALM` and `kvno -U <mail>` over TCP.
+
+## A USERNAME THAT HOLDS AN '@' (#3349, 2026-12-24)
+
+**A username may be an address, and is keyed and answered like any other.**
+Until #3349 `krb5_person_keys.ts`'s `personNameProblem()` refused the
+character, so in product those people had no keys and were said not to exist.
+RFC 4120 gives an `@` inside a component no meaning; what it can do is make
+one text two people's name. `krb5_principals.js`'s `userNameRefusal()` is the
+one place that decides it, and its header argues each case:
+
+* **An ordinary name is the username and nothing else.** It is refused
+  (`STS-KRB-0282`, KDC_ERR_PRINCIPAL_NOT_UNIQUE) only beside the person whose
+  implicit UPN it is, because a service that prints a principal could not
+  tell the two apart.
+* **An enterprise name** asks for the username first, and is refused where
+  another person has it as `userPrincipalName` too.
+* **A suffix that is a trusted realm's name** is refused for both, whether or
+  not anybody has the name. IGNORING CASE, and it is the one comparison of a
+  realm here that does (`Krb5Trusts.partnerNamed()`), because the directory
+  finds a username ignoring case. The rest stay exact.
+* **A mail refuses nobody.** An address somebody can write must not end
+  another person's sign-in, and it gains them neither the name nor the key.
+
+**It is asked at each request, never when an entry is written**, before the
+account is read or (in development) made: `answerAsReq()`, which PKINIT comes
+through too, `resolveS4u()`, `crossRealmSelf()` and `mintTicket()`. A new
+place that issues for a named person asks it as well. A name without an `@`
+costs nothing; one with costs a read of the trust register and at most three
+indexed lookups. A lookup that fails is `STS-KRB-0275`, never "unique".
+
+**`personNameProblem()` says only what may have KEYS.** What is asked ABOUT a
+person — disabled, a second factor — is asked for every name, one the KDC
+will not key included; do not put the check back in front of those. A refusal
+for the characters (`STS-KRB-0283`) is decided before anybody is looked up,
+so it may say why; the refusal for nobody (`STS-KRB-0103`) says "spelled
+exactly so", which is true of a name that differs only in case as well.
+
+`tests/kerberos_address_names.js` drives all of it in both modes.
 
 ## A TICKET AS A WS-TRUST OR TOKEN-EXCHANGE TOKEN (#658, 2026-11-03)
 

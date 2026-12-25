@@ -239,6 +239,8 @@ interface PrincipalDatabase {
     acceptorKeyMissing?(spn: string): boolean;
     personDisabled?(name: string): boolean;
     peopleNamed?(kind: string, value: string): string[] | null;
+    userNameHolders?(name: string, implicit: string,
+                     upn: boolean): Json | null;
     personSecondFactor?(name: string): Json;
     decideSignIn?(name: string, detail: Json): Promise<Json>;
     outdatedKeyRefusal?(name: string, etype: number,
@@ -613,7 +615,12 @@ class Krb5PersonKeys {
   }
 
   // A principal name this file will key: one component, printable, and
-  // nothing that `ldap_server.js`'s lookup would read as a DN or a DID.
+  // nothing that `ldap_server.js`'s lookup would read as a DN. AN '@' IS
+  // ALLOWED (#3349): a user name may be an address, and RFC 4120 puts no
+  // meaning on the character inside a component. Which names with one reach
+  // two people is `krb5_principals.js`'s `userNameRefusal()`, asked at each
+  // request. A name refused here is refused for its characters alone,
+  // whoever it is, so the KDC may say why.
   private personNameProblem(name: unknown): string {
     const { log } = this.deps;
     log.debug("Entering Krb5PersonKeys.personNameProblem().");
@@ -622,7 +629,7 @@ class Krb5PersonKeys {
       log.debug("Leaving Krb5PersonKeys.personNameProblem().");
       return 'no name';
     }
-    if (text.length > 255 || /[\s/@=,\\\x00-\x1f]/.test(text)) {
+    if (text.length > 255 || /[\s/=,\\\x00-\x1f]/.test(text)) {
       log.debug("Leaving Krb5PersonKeys.personNameProblem().");
       return 'not a single-component principal name';
     }
@@ -1457,7 +1464,7 @@ class Krb5PersonKeys {
     }
     if (this.personNameProblem(name)) {
       log.debug('Leaving Krb5PersonKeys.personKeys(). Not a usable name.');
-      return { state: 'unknown' };
+      return { state: 'unusable' };
     }
     const current = directory.readPerson(name);
     if (!current) {
@@ -1575,6 +1582,62 @@ class Krb5PersonKeys {
     return found;
   }
 
+  // WHO ELSE A USER NAME WITH AN '@' COULD BE (#3349), the facts under
+  // `krb5_principals.js`'s `userNameRefusal()`. `held` is the entry whose
+  // user name this is, in the entry's own spelling. `others` are the user
+  // names of the OTHER people the same text names: `implicit` is the user
+  // part where the suffix is this realm's own (so the text is that person's
+  // implicit UPN), and with `upn` the holders of it as `userPrincipalName`
+  // are asked too. Two answers for one entry are one person, told by the DN.
+  // A mail is never asked: anybody who can write one could otherwise stop
+  // another person's Kerberos.
+  /**
+   * The person whose user name this is, and the other people the same text
+   * names.
+   *
+   * @param name - the user name
+   * @param implicit - the user part, where the suffix is this realm's own
+   * @param upn - whether to ask who holds the name as `userPrincipalName`
+   * @returns `{ held, others }`, `held` empty for nobody; or null when who
+   *   holds the name could not be asked. Throws where the directory could
+   *   not be read
+   */
+  userNameHolders(name: string, implicit: string, upn: boolean): Json | null {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Krb5PersonKeys.userNameHolders().');
+    if (!directory) {
+      log.debug('Leaving Krb5PersonKeys.userNameHolders(). No directory.');
+      return null;
+    }
+    const held = directory.readPerson(name);
+    if (!held) {
+      log.debug('Leaving Krb5PersonKeys.userNameHolders(). Nobody\'s.');
+      return { held: '', others: [] };
+    }
+    const asked: string[] = implicit ? [implicit] : [];
+    if (upn) {
+      const holders = typeof directory.peopleNamed === 'function'
+        ? directory.peopleNamed('upn', name) : null;
+      if (!holders) {
+        log.debug('Leaving Krb5PersonKeys.userNameHolders(). The UPN could ' +
+                  'not be asked.');
+        return null;
+      }
+      asked.push(...holders.map(String));
+    }
+    const others: string[] = [];
+    for (const one of asked) {
+      const found = directory.readPerson(one);
+      if (found && found.dn !== held.dn) {
+        others.push(String(found.username || one));
+      }
+    }
+    log.debug('Leaving Krb5PersonKeys.userNameHolders(). ' + others.length +
+              ' other(s).');
+    return { held: String(held.username || name), others: others };
+  }
+
   // A DISABLED ACCOUNT (2026-09-17): `pwdAccountLockedTime` on the person's
   // entry, which the KDC refuses with KDC_ERR_CLIENT_REVOKED (18) in EVERY
   // mode — so it is asked whether or not this directory holds the person's
@@ -1594,7 +1657,9 @@ class Krb5PersonKeys {
     const { log, audit, errorCodes } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.personDisabled(). name=' + name);
-    if (!directory || this.personNameProblem(name)) {
+    // EVERY NAME IS ASKED ABOUT, one the KDC would not key included
+    // (#3349): what may not have keys is another question.
+    if (!directory || !name) {
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Nothing to ask.');
       return false;
     }
@@ -1676,7 +1741,8 @@ class Krb5PersonKeys {
     log.debug('Entering Krb5PersonKeys.personSecondFactor(). name=' + name);
     const none = { person: false, totp: false, key: false, holds: false,
                    required: false, byUser: false, needed: false };
-    if (!this.directory || this.personNameProblem(name) ||
+    // Asked for every name, as `personDisabled()` is (#3349).
+    if (!this.directory || !name ||
         typeof credentials.secondFactorDemand !== 'function') {
       log.debug('Leaving Krb5PersonKeys.personSecondFactor(). Nothing to ' +
                 'ask.');
@@ -5144,6 +5210,9 @@ class Krb5PersonKeys {
                                   this.personDisabled.bind(this),
                                 // #2705: who an enterprise name is.
                                 peopleNamed: this.peopleNamed.bind(this),
+                                // #3349: who else a user name could be.
+                                userNameHolders:
+                                  this.userNameHolders.bind(this),
                                 personSecondFactor:
                                   this.personSecondFactor.bind(this),
                                 // #499: the AS-REQ's risk, at the door.

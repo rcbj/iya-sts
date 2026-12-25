@@ -114,16 +114,17 @@ Windows service that runs S4U2Self for a UPN. The KDC accepts an enterprise
 name in an AS-REQ, in PA-FOR-USER and in PA-S4U-X509-USER, and resolves it to
 a person in this order:
 
-1. the person whose `userPrincipalName` is the name (case is ignored);
-2. the implicit UPN, `<username>@<suffix>`, where the suffix is this
+1. the person whose username is the whole name;
+2. the person whose `userPrincipalName` is the name (case is ignored);
+3. the implicit UPN, `<username>@<suffix>`, where the suffix is this
    Kerberos realm's name or the trust realm's DNS domain and a person has
    that username;
-3. the person whose `mail` is the name;
-4. a suffix that one of this realm's [Kerberos trusts](#kerberos-trusts)
+4. the person whose `mail` is the name;
+5. a suffix that one of this realm's [Kerberos trusts](#kerberos-trusts)
    routes: an AS-REQ gets a client referral (`KDC_ERR_WRONG_REALM`, the
    partner in `crealm`, `STS-KRB-0276`), and S4U2Self is referred toward
    that realm;
-5. otherwise, with this realm's own suffix, the user part as a username.
+6. otherwise, with this realm's own suffix, the user part as a username.
 
 A step that matches two people refuses the name with
 `KDC_ERR_PRINCIPAL_NOT_UNIQUE` (`STS-KRB-0274`) instead of choosing one. A
@@ -570,6 +571,33 @@ refused.
   the keytab a create, rotate or keytab download hands over, once. An LDAP
   search and the directory dump withhold both key attributes, ciphertext
   included.
+
+#### Usernames that are addresses
+
+A username may hold an `@`, such as `alice@people.example.com`. That person
+has Kerberos keys and tickets like anybody else. Their principal is the whole
+username in this realm, `alice@people.example.com@EXAMPLE.COM`, so a client
+that reads an `@` as the start of the realm needs the first one escaped:
+`kinit 'alice\@people.example.com'`, or `kinit -E alice@people.example.com`.
+
+One name never stands for two people. The KDC refuses such a username with
+`KDC_ERR_PRINCIPAL_NOT_UNIQUE` (`STS-KRB-0282`) in these cases, and the log
+says who else the name is:
+
+* **It is another person's principal**: `alice@example.com`, where this
+  Kerberos realm is `EXAMPLE.COM` and there is a person `alice`.
+* **It is another person's `userPrincipalName`**, for a request that sends
+  the name as an enterprise name. An ordinary name is always the username.
+* **It ends in the name of a trusted Kerberos realm**, in any letter case.
+  People named under a trusted realm's name get their tickets from that
+  realm. A domain under that name, such as `mail.partner.com` for the realm
+  `PARTNER.COM`, is not that name.
+
+This is decided at each request, so renaming one of the two, or removing the
+trust, ends it. Another person's `mail` never refuses a username.
+
+A Kerberos name is matched exactly, the letter case included. A username with
+a space, `/`, `\`, `=` or `,` cannot be a Kerberos name (`STS-KRB-0283`).
 
 #### How a person's keys are derived
 
