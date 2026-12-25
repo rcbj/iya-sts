@@ -3881,10 +3881,10 @@ class ConsoleRuntime extends SpaClient {
     }
   }
 
-  // A SEARCH STAYS OPEN WHILE THE POINTER IS DOWN (#3443). Pressing a button
-  // moves the focus to it, and a search that folded away at that moment moved
-  // the button up from under the pointer: the release landed below it, and
-  // the first press of Save after a search did nothing.
+  // A SEARCH STAYS OPEN WHILE THE POINTER IS DOWN (#3443, #3028). Pressing a
+  // button moves the focus to it, and a search that folded away at that
+  // moment moved the button up from under the pointer: the release landed
+  // below it, and the first press of Save after a search did nothing.
   //
   // THE END OF A PRESS MAY NEVER COME: a context menu takes the release, or
   // the window loses the focus. So a key, the menu and the blur end one too,

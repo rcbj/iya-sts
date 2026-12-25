@@ -427,6 +427,12 @@ function childMain() {
            .children[2].attrs) === '{"href":"/portal/agent-approvals"}',
          'F7. what waits is said once, in one banner of its kind, which ' +
          'links to its page and stays', JSON.stringify(heard));
+    WebAnnouncements.across(doc, function () {
+      body.children = [fakeElement('main')];
+    });
+    note(body.children.length === 2 && body.children[1] === box &&
+         box.children.length === 1,
+         'F9. the waiting banner stays when a page is drawn under it');
     box.children[0].children[0].children[2].listeners.click();
     note(box.children.length === 0, 'F8. and goes when it is followed');
     // A page drawn while a banner is on the screen.
