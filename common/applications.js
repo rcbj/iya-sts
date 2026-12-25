@@ -9461,12 +9461,21 @@ function save(record, how) {
   }
   // WITH THE NAMES IT OWNS (#1230): the store replaces those and keeps
   // whatever else is on the entry. See ownedAttributeNames().
-  const written = !!backing.writeApplication(record.identifier,
-                                             attributesFor(record), {
-                                               owned: ownedAttributeNames(),
-                                               observation: !!(how &&
-                                                 how.observation)
-                                             });
+  const answer = backing.writeApplication(record.identifier,
+                                          attributesFor(record), {
+                                            owned: ownedAttributeNames(),
+                                            observation: !!(how &&
+                                              how.observation),
+                                            byService: !!(how &&
+                                              how.byService)
+                                          });
+  // A REFUSAL THE DIRECTORY EXPLAINS (#3279) is left on `how.refused` for a
+  // caller that answers somebody; for every other it is not stored.
+  const refused = !!(answer && answer.ok === false);
+  if (refused && how) {
+    how.refused = answer;
+  }
+  const written = !!answer && !refused;
   if (written && !(how && how.quiet)) {
     noteCredentialWrite(record, how);
   }
@@ -10876,7 +10885,14 @@ function register(clientId, registration, options) {
   applyRegistrationFields(record, registration,
                           (options || {}).softwareStatement,
                           { created: !loaded.known || sightingOnly });
-  const written = save(record);
+  const how = {};
+  const written = save(record, how);
+  if (how.refused) {
+    // NOT STORED BECAUSE IT MAY NOT BE (#3279), unlike a full container
+    // below: the caller answers that nothing was registered.
+    log.debug("Leaving register(). The directory refused the entry.");
+    return null;
+  }
   audit.audit({
     action: loaded.known ? 'application.update' : 'application.create',
     actor: '', protocol: 'OAuth 2.0', channel: 'internal',
@@ -12065,7 +12081,13 @@ function createApplication(detail) {
   // hand" and "turned up once and never again" would look alike.
   noteDescription(record, 'created from the console; nothing has ' +
                           'authenticated for it yet');
-  if (!save(record)) {
+  const how = {};
+  if (!save(record, how)) {
+    if (how.refused) {
+      log.debug("Leaving createApplication(). The directory refused it.");
+      return errorCodes.mark({ ok: false, errors: how.refused.errors },
+                             errorCodes.codeOf(how.refused));
+    }
     log.debug("Leaving createApplication(). The container would not take it.");
     log.debug("Leaving createApplication().");
     return errorCodes.mark({ ok: false, errors: ['The ou=applications ' +
@@ -13269,7 +13291,12 @@ function updateApplication(identifier, change) {
     }
   }
   record.lastAt = record.lastAt || Date.now();
-  save(record, { actor: asked.actor || '' });
+  const how = { actor: asked.actor || '' };
+  if (!save(record, how) && how.refused) {
+    log.debug("Leaving updateApplication(). The directory refused it.");
+    return errorCodes.mark({ ok: false, errors: how.refused.errors },
+                           errorCodes.codeOf(how.refused));
+  }
   // The ATTRIBUTE is named and the value is not, because two of the editable
   // attributes are credentials. That is the same rule every LDAP row in this
   // service follows and it is why it is applied here rather than judged per
@@ -20305,7 +20332,7 @@ function seedInternalApplication(spec) {
   // QUIET (#221 P5): the service provisioning its own clients when a realm
   // or the process starts is not a change to a principal anybody could have
   // known — see save()'s header.
-  if (!save(record, { quiet: true })) {
+  if (!save(record, { quiet: true, byService: true })) {
     log.warn(errorCodes.tag('STS-REG-0020') +
              'applications: "' + spec.identifier + '" was not seeded — the ' +
              'ou=applications container is full (applications.max) or the ' +

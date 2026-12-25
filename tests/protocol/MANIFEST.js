@@ -2148,6 +2148,9 @@ const JOBS = [
   // an LDAP add of an application registering it.
   { file: 'sts_ldap_rules.js', browser: false, local: true,
     optIn: '444' },
+  // #3279: with two-person approval on, LDAP and SCIM give nobody an
+  // administrator role, in a development and a product realm.
+  { file: 'sts_dual_control_directory.js', browser: false, local: true },
   // A policy, a group and a person each deleted, made again under the name
   // and changed at once (#3327): over several workers and nodes.
   { file: 'sts_directory_made_again.js', browser: false, local: true },

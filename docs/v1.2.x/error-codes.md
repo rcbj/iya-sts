@@ -3944,6 +3944,8 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0307` | The back-link upgrade (#1622) dropped memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
 | `STS-LDAP-0308` | The directory refused a write that would change a protected field of an existing entry (#2971): an attribute the model marks @protectedField — a group's or a role's members, a person's uid, cn or sn, the name of an entry — written for a door (SCIM, the management API, the account API) whose caller does not hold ADMIN_WRITE in the realm, in every mode. Nothing was written. | the door's own refusal (SCIM 403, a management API 403, an account API 403) |
 | `STS-LDAP-0309` | An LDAP modify or modifyDN would change a protected field of an existing entry (#2971) and the bound DN does not hold Admin Write — an anonymous connection included, in every mode. The changes were applied to none of the entry. | RFC 4511 resultCode insufficientAccessRights (50) |
+| `STS-LDAP-0310` | An LDAP add, modify or modifyDN would give an administrator role to somebody who does not hold it, and two-person approval (admin.dualControl) is on in the realm. Nothing was changed; the role is given on the console, where a second administrator approves it (#3279). | RFC 4511 resultCode unwillingToPerform (53) |
+| `STS-LDAP-0311` | A person or an application was not written because an administrator role already names it, and two-person approval (admin.dualControl) is on in the realm: it would have held the role with nobody's approval. Any door that makes one can meet it: the console, a first sign-in, a registration. Take the name off the role's group or entry first (#3279). | the door's own refusal (HTTP 400, or 403 for a federated sign-in) |
 
 ## STS-ATTR
 
@@ -4145,6 +4147,7 @@ Raised from: scim/.
 | `STS-SCIM-0094` | A SCIM filter was refused: its grouped conditions cannot be evaluated exactly (an unclosed group, "not" before a value filter, too many conditions once written without the groups, or a group in the value filter of a PATCH path). | 400 invalidFilter (RFC 7644 section 3.12) |
 | `STS-SCIM-0095` | A SCIM BulkRequest was refused: an operation refers to its own bulkId, which cannot be resolved. | 400 invalidValue (RFC 7644 section 3.12) |
 | `STS-SCIM-0096` | A SCIM credential was accepted, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401 with every scheme's challenge |
+| `STS-SCIM-0097` | A SCIM write would give an administrator role to somebody who does not hold it, and two-person approval (admin.dualControl) is on in the realm, whatever scim.protectAdministrators says. Nothing was changed; the role is given on the console, where a second administrator approves it (#3279). | HTTP 403 with a SCIM Error |
 
 ## STS-SPIFFE
 
@@ -6771,6 +6774,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1137` | A token revoke or restore was given a JWT of another realm, or one this service did not issue: no key of this realm signed it and its jti is not recorded here. Nothing was changed. A token is revoked in the realm that issued it, which the answer names where the token's issuer does (#3219). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1138` | A change of a realm's two-person approval settings was sent in one request with a setting of the whole service. Different administrators decide the two, so nothing was changed; send them apart (#3174). | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
+| `STS-ADMIN-1140` | An approved administrator act was not run: the administrator role, group or members it concerns changed after it was asked for, or it now needs a Security Administrator and was asked for without one. It is recorded as failed; ask for it again (#3279). | HTTP 409 { ok: false, errors } |
+| `STS-ADMIN-1142` | Two-person approval is on, and an administrator role's group was to be created with members in it. It is created with nobody in it, and each member is added by an act of its own, which a second administrator approves (#3279). | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

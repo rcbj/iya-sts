@@ -1892,8 +1892,8 @@
     "text": "NON-SPEC. Tout ce qu’affiche /admin/secrets, en JSON : `secrets` — un membre par secret avec le fournisseur, l’emplacement, le champ, s’il partage l’emplacement de l’autre secret, `lastRead` et ses propres sondes — et `stores`, un membre par MAGASIN plutôt que par secret, car deux secrets conservés au même endroit partagent son état. **UNE SONDE QUI A ÉCHOUÉ EST UN MEMBRE ET NON UNE ABSENCE**, avec ok:false et le statut HTTP du magasin dans `status`, et ici la moitié d’entre elles sont CENSÉES échouer : l’identité que détient ce service est liée à deux chemins de lecture ; une 403 sur toute autre chose est donc la politique en lecture seule qui fonctionne. **RIEN DANS LA RÉPONSE N’EST UN SECRET ET RIEN N’Y PROVIENT DE LA LECTURE D’UN SECRET** — chaque sonde est une lecture de métadonnées et common/secrets.js supprime une liste de noms de membres interdits de tout ce que répond un fournisseur avant que cela ne quitte ce module. admin:read, et il n’y a délibérément aucune écriture à côté. Reflète GET /admin/secrets."
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "NON-SPEC. Tout ce qu’affiche /admin/debugger, en JSON : `embedded` ainsi que le paramètre et le mode qui en ont décidé, le `port` de l’écouteur et s’il est `listening`, le client, le serveur de ressources, la permission et son audience, et sous `api` le processus enfant — état, pid, socket, démarrages, échecs, dernière sortie et dernière erreur, et les plages d’adresses autorisées en mode produit. admin:read et en lecture seule : les paramètres relèvent de config/set, et qui peut utiliser le débogueur relève des deux rôles de la console. Répondu par le processus frontal, le seul à détenir l’écouteur. Reflète GET /admin/debugger."
+    "en": "788b6fd9eacdbe0c",
+    "text": "NON-SPEC. Tout ce qu’affiche /admin/debugger, en JSON : `embedded` ainsi que le paramètre et le mode qui en ont décidé, le `port` de l’écouteur et s’il est `listening`, le client, le serveur de ressources, la permission et son audience, et sous `api` le processus enfant — état, pid, socket, démarrages, échecs, dernière sortie et dernière erreur, et les plages d’adresses autorisées en mode produit. admin:read et en lecture seule : les paramètres relèvent de config/set, et qui peut utiliser le débogueur est quiconque détient Admin Read ou Admin Write. Répondu par le processus frontal, le seul à détenir l’écouteur. Reflète GET /admin/debugger."
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2032,8 +2032,8 @@
     "text": "crée une entrée sous ou=users dans l’annuaire LDAP intégré, et définit ou émet le justificatif qui lui est fourni"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "NON-SPEC. Chaque groupe de l’annuaire LDAP intégré ; ?group=<dn> est le détail. Un processus sans annuaire répond 200 avec directory:false et un groupe absent avec found:false, car ce sont toutes deux des réponses plutôt que des erreurs. UN GROUPE N’ACCORDE RIEN ICI, à deux exceptions près : aucun point de terminaison ne décide quoi que ce soit en fonction d’un groupe, et les deux seuls qui le font sont admin.readGroup et admin.writeGroup, qui indiquent qui peut utiliser la console. Un jeton PEUT en porter un — groups.claim est activé par défaut — et porter un fait n’est pas agir en conséquence. Reflète GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "NON-SPEC. Chaque groupe de l’annuaire LDAP intégré ; ?group=<dn> est le détail. Un processus sans annuaire répond 200 avec directory:false et un groupe absent avec found:false, car ce sont toutes deux des réponses plutôt que des erreurs. UN GROUPE N’ACCORDE RIEN ICI, à trois exceptions près : aucun point de terminaison ne décide quoi que ce soit en fonction d’un groupe, et les trois seuls qui le font sont admin.readGroup, admin.writeGroup et admin.securityGroup, qui indiquent qui peut utiliser la console. Un jeton PEUT en porter un — groups.claim est activé par défaut — et porter un fait n’est pas agir en conséquence. Reflète GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",
