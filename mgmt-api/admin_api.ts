@@ -5669,13 +5669,21 @@ class AdminApi {
       // administrator's own preferredLanguage, written through the person
       // editor as the portal's and the sign-in screen's choosers write it,
       // and the console's catalogs in the new language answered so the page
-      // is drawn again without a second request. An empty `lang` removes the
+      // is drawn again without a second request, or with `catalogs=files` the
+      // names of their files, which the console asks for: megabytes in an
+      // answer that cannot be compressed. An empty `lang` removes the
       // preference and follows the browser. It needs the console role
       // alone (the gate's frame list): it changes nothing but the caller's
       // own entry. A refused tag is English, as every refusal is.
       { method: 'POST', path: BASE + '/console/language', kind: 'console',
         tag: 'Service',
         operationId: 'setConsoleLanguage',
+        parameters: [
+          { name: 'catalogs', in: 'query', required: false,
+            description: 'files: name the static catalog files instead of ' +
+                         'carrying the catalogs.',
+            schema: { type: 'string', enum: ['files'] } }
+        ],
         mirrors: 'GET /admin',
         handler: function (req, res) {
           log.debug("Entering the console language endpoint.");
@@ -13638,7 +13646,7 @@ class AdminApi {
       res.append('Set-Cookie', PageLocale.cookieLine(tag));
     }
     this.sendJson(res, HttpStatus.OK, { ok: true, locale: this
-      .consoleLocale(req, res) });
+      .consoleLocale(req, res, (req.query || {}).catalogs === 'files') });
     log.debug("Leaving AdminApi.consoleSetLanguage(). " + (tag || 'removed'));
   }
 
