@@ -937,7 +937,7 @@ every policy but `off` (`STS-PKI-0189`).
 | | |
 |---|---|
 | OCSP freshness | `thisUpdate` not in the future and `nextUpdate` not past, within `pki.revocationClockSkewS`; a response with no `nextUpdate` is fresh for `pki.revocationOcspMaxAgeS` |
-| OCSP nonce | always sent; a response echoing a **different** one is a replay and refused; one echoing **none** is believed (RFC 5019 responders cannot echo one) unless `pki.revocationOcspRequireNonce` is on |
+| OCSP nonce | always sent; a response echoing a **different** one is a replay and refused; one echoing **none** is believed (RFC 5019 responders cannot echo one) unless `pki.revocationOcspRequireNonce` is on. A **stapled** response was not asked for by this service, so a nonce in it is compared with nothing: it is treated as one that echoes none, and reported as `not-ours` |
 | A responder's `unknown` | is **unknown** — refused under hard-fail, and not turned into good by a CRL that does not list the certificate. A CRL that lists it still wins |
 | A delta CRL | fetched from the `freshestCRL` on the certificate or its base; merged only when it is from the same issuer and scope, its `BaseCRLNumber` is no newer than the base's `cRLNumber` and its own number is greater. `removeFromCRL` takes an entry off. A delta that cannot be applied leaves a base's **permanent** revocation standing and makes everything else unknown |
 | An indirect CRL | must declare `indirectCRL`; each entry belongs to the `certificateIssuer` before it, so a serial is matched only under the right issuer |

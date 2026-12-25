@@ -3932,9 +3932,11 @@ async function responderStatusOf(parsedCert, x509, target) {
   const result = await crlRoute(responderTarget);
   log.debug('Leaving responderStatusOf(). ' + result.status);
   return { status: result.status, kind: result.kind || '',
-           refusable: result.status === 'unknown'
-             ? (result.none ? policy().requireDistributionPoint :
-                !!result.refusable) : false,
+           // The answer is cached for every realm, so what a realm's policy
+           // decides is not in it: `none` is read where the answer is used.
+           none: result.status === 'unknown' && !!result.none,
+           refusable: result.status === 'unknown' && !result.none &&
+                      !!result.refusable,
            why: 'from its CRL: ' + result.why };
 }
 
@@ -4044,6 +4046,18 @@ function ocspNonceOf(data, sent) {
     }
     log.debug("Leaving ocspNonceOf().");
     return { ok: true, state: 'absent' };
+  }
+  if (!sent) {
+    // A STAPLE: this service asked nothing, so there is no nonce of its own
+    // to compare, and the one echoed is somebody else's.
+    if (config.value('pki.revocationOcspRequireNonce') === true) {
+      log.debug("Leaving ocspNonceOf(). Not this service's.");
+      return { ok: false, why: 'it answers a nonce this service did not ' +
+                               'send, and pki.revocationOcspRequireNonce ' +
+                               'requires its own' };
+    }
+    log.debug("Leaving ocspNonceOf(). Nothing was asked.");
+    return { ok: true, state: 'not-ours' };
   }
   if (!Buffer.from(echoed.extnValue.valueBlock.valueHexView).equals(sent)) {
     log.debug("Leaving ocspNonceOf().");
@@ -5197,7 +5211,8 @@ async function ocspRoute(target) {
     // in; and soft-fail believes it and says so, because accepting what could
     // not be established is what soft-fail is.
     if (responderStatus && responderStatus.status === 'unknown' &&
-        responderStatus.refusable &&
+        (responderStatus.none ? policy().requireDistributionPoint
+                              : responderStatus.refusable) &&
         policy().effective === 'hard-fail') {
       log.warn(errorCodes.tag('STS-PKI-0127') + 'revocation: the answer from ' +
                url +
@@ -5710,11 +5725,7 @@ async function verdictFor(input, options) {
   }
   if (!walked.readable) {
     log.debug('Leaving verdictFor(). Unreadable.');
-    return decide({ status: 'unknown', checked: true, revoked: null,
-                    unknown: [{ depth: 0, kind: 'unreadable', refusable: false,
-                                why: 'the certificate could not be read, so ' +
-                                     'there is nothing to look up' }],
-                    links: [] }, pol);
+    return decide(unreadableLeaf(), pol);
   }
   const locallyRevoked = walked.links.some(function (one) {
     return one.status === 'revoked';
@@ -5735,6 +5746,18 @@ async function verdictFor(input, options) {
   }
   log.debug('Leaving verdictFor().');
   return decide(summarise(walked.links, true), pol);
+}
+
+// A leaf that could not be read: its status is unknown, and refusable, since
+// a check that cannot be made is not a check that passed.
+function unreadableLeaf() {
+  log.debug('Entering unreadableLeaf().');
+  log.debug('Leaving unreadableLeaf().');
+  return { status: 'unknown', checked: true, revoked: null,
+           unknown: [{ depth: 0, kind: 'unreadable', refusable: true,
+                       why: 'the certificate could not be read, so there is ' +
+                            'nothing to look up' }],
+           links: [] };
 }
 
 // The SYNCHRONOUS door: the register only, never a fetch. For a path this
@@ -5769,6 +5792,10 @@ function localVerdictFor(input) {
                                 why: 'the chain could not be walked: ' +
                                      e.message }],
                     links: [] }, pol);
+  }
+  if (!walked.readable) {
+    log.debug('Leaving localVerdictFor(). Unreadable.');
+    return decide(unreadableLeaf(), pol);
   }
   walked.links.forEach(function (one) {
     if (one.source === 'crl') {
@@ -6229,10 +6256,11 @@ function decide(verdict, pol) {
  * Computes the verdict for a request's client certificate onto
  * `req.certificateRevocation`, for synchronous doors to read.
  *
- * Refuses nothing, and never fails the request: an error is logged and
- * nothing is set.
+ * Refuses nothing, and never fails the request: an error is logged, and the
+ * verdict is that the status could not be established, which the policy
+ * decides at the door as it does every other unknown.
  * @param req - the express request
- * @returns the verdict, or null when nothing was presented or it failed
+ * @returns the verdict, or null when nothing was presented
  */
 async function annotateRequest(req) {
   log.debug('Entering annotateRequest().');
@@ -6246,12 +6274,22 @@ async function annotateRequest(req) {
     log.debug('Leaving annotateRequest(). ' + req.certificateRevocation.status);
     return req.certificateRevocation;
   } catch (e) {
-    // A request must not hang or fail because the annotation did. Nothing is
-    // set, and every door reads an absent verdict as "not consulted".
+    // A request must not hang or fail because the annotation did. But an
+    // absent verdict reads as "not consulted" at every door, and a check that
+    // failed is an unknown: hard-fail refuses the certificate where it is
+    // used, soft-fail takes it and says so.
     log.error(errorCodes.tag('STS-PKI-0121') + 'revocation: annotating a ' +
-              'request failed and was skipped: ' + e.message);
+              'request failed: ' + e.message);
+    const failed = decide({ status: 'unknown', checked: true, revoked: null,
+                            unknown: [{ depth: 0, kind: 'error',
+                                        refusable: true,
+                                        // What failed is in the log above:
+                                        // this sentence reaches a caller.
+                                        why: 'the check could not be made' }],
+                            links: [] }, policy());
+    req.certificateRevocation = failed;
     log.debug('Leaving annotateRequest(). Threw.');
-    return null;
+    return failed;
   }
 }
 

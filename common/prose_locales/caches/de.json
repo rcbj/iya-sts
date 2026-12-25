@@ -1168,8 +1168,8 @@
     "text": "Widerruf gepinnter Zertifikate"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "Was zuletzt über ein gepinntes Zertifikat abgerufen wurde, für die Türen, die im paranoiden PKI-Modus in einem Tick antworten. Schlüssel ist der Fingerabdruck des Zertifikats."
+    "en": "044dbdae4fcf6128",
+    "text": "Was zuletzt über ein gepinntes Zertifikat abgerufen wurde, für die Türen, die im paranoiden PKI-Modus in einem Tick antworten. Schlüssel sind der Bereich, seine Sperrprüfungseinstellungen und der Fingerabdruck des Zertifikats."
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",
