@@ -2516,7 +2516,7 @@ it. Every tab, the open ones included, is a link: an XACML tab opens
 `/admin/xacml` at that tab, and a PEP tab or sub-tab opens the PEP's page
 at that tab, so **Configured Routes** leads back to the list. Just below
 the tab rows is **← Back to routes**, then the heading **Route detail:
-<id>** with the route's path, and below it a fourth row, the route's own
+(the route's id)** with the route's path, and below it a fourth row, the route's own
 tabs: **Metadata** (its effective state and the listeners that serve it),
 **Settings**, **Authentication**, **Authorization**, **Identity sent to
 backend** and **Remove the route**; a reader sees Metadata alone. With no
