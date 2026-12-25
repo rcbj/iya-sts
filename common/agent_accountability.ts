@@ -279,18 +279,22 @@ class AgentAccountability {
 
   /**
    * Follows a change of the setting in the ambient realm: another name is
-   * another entry, and an empty one forgets it. The settings a service
-   * starts with arrive here before its rows do, so without a row only the
-   * request that sets a name resolves it.
+   * another entry, and an empty one forgets it. Only the request that makes
+   * the change does so: another node hears of the setting and of the row, and
+   * a service that starts has its settings before its rows.
    */
   follow(): void {
     const { log, store } = this.deps;
     log.debug("Entering AgentAccountability.follow().");
     const name = this.deps.person();
     const held = store.get(PERSON);
+    if (!this.deps.writing()) {
+      log.debug("Leaving AgentAccountability.follow(). Not the writer.");
+      return;
+    }
     if (held && !name) {
       store.remove(PERSON);
-    } else if (name && (held ? held.name !== name : this.deps.writing())) {
+    } else if (name && (!held || held.name !== name)) {
       this.settle(name);
     }
     log.debug("Leaving AgentAccountability.follow().");
