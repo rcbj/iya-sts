@@ -1,0 +1,304 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+"use strict";
+//
+// File: sts_console_first_press.js
+//
+// ===========================================================================
+// THE FIRST PRESS OF A FORM'S BUTTON AFTER A FIELD'S SEARCH (#3443).
+//
+// `local: true`: this repository's console, in a browser. A field's search
+// shows only while its cell is in use, so pressing the form's own button
+// folds it away. It used to fold as the pointer went down: the button moved
+// up, the release landed below it, and the first press did nothing.
+//
+// The pointer is a real one (WebDriver actions: move, down, up), because a
+// `click()` from a script has no moment between down and up and never showed
+// the fault. The form's `submit` is caught before the console sees it, so
+// nothing is created. Both ways a search is open are pressed: by the focus in
+// its cell, and holding a search's results.
+// ===========================================================================
+
+const assert = require("assert");
+const { Command, Option } = require("commander");
+const { Builder, By } = require("selenium-webdriver");
+const chrome = require("selenium-webdriver/chrome");
+const browserFlags = require("./browser_flags.js");
+// A password the person holds as their own (#2160).
+const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
+
+var appconfig;
+let appconfigProblem = null;
+try {
+  appconfig = require(process.env.CONFIG_FILE);
+} catch (e) {
+  // The launchers always set CONFIG_FILE; a hand-run without one must still
+  // load, the arrangement tests/protocol/wait_for.js has.
+  appconfigProblem = e;
+  appconfig = {};
+}
+
+var bunyan = require("bunyan");
+var log = bunyan.createLogger({ name: "sts_console_first_press",
+                                level: appconfig.LOG_LEVEL || "info" });
+if (appconfigProblem) {
+  log.debug("CONFIG_FILE could not be read, so the configuration is empty: " +
+            appconfigProblem.message);
+}
+
+var stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
+var base = String(process.env.OID4VCI_ISSUER_URL ||
+                  stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
+const STAMP = Date.now().toString(36);
+const USER = "first-press-" + STAMP;
+const PASSWORD = "First-press-Passw0rd!-" + STAMP;
+const PAGE = "/admin/applications/new";
+
+let checks = 0;
+function check(what, fn) {
+  log.debug("Entering check().");
+  fn();
+  checks += 1;
+  log.info("  [ok] " + what);
+  log.debug("Leaving check().");
+}
+
+async function api(method, path, payload) {
+  log.debug("Entering api(). " + method + " " + path);
+  const reply = await fetch(base + path, {
+    method: method,
+    headers: payload === undefined ? {} :
+      { "content-type": "application/json" },
+    body: payload === undefined ? undefined : JSON.stringify(payload)
+  });
+  const raw = await reply.text();
+  let json = null;
+  try {
+    json = JSON.parse(raw);
+  } catch (e) {
+    log.debug("Caught in api(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving api().");
+  return { status: reply.status, raw: raw, json: json };
+}
+
+async function waitForDrawn(driver) {
+  log.debug("Entering waitForDrawn().");
+  await driver.wait(async function () {
+    const now = await driver.executeScript(`
+      if (document.readyState !== 'complete') { return ''; }
+      const lede = document.querySelector('p.lede');
+      if (lede && /^Signing in/.test(lede.textContent)) { return ''; }
+      return document.querySelector('.pagehead') ? 'drawn' : '';
+    `).catch(function (e) {
+      // A document torn down under the probe: asked again.
+      log.debug("Caught in waitForDrawn(): " + ((e && e.message) || e));
+      return "";
+    });
+    return now || false;
+  }, 20000, "the console never drew the page");
+  log.debug("Leaving waitForDrawn().");
+}
+
+async function signIn(driver) {
+  log.debug("Entering signIn().");
+  await driver.get(base + "/admin?realm=default");
+  await driver.wait(async function () {
+    return (await driver.findElements(By.css("input[name='username']")))
+      .length > 0;
+  }, 15000, "the sign-in screen never drew its form.");
+  await (await driver.findElement(By.css("input[name='username']")))
+    .sendKeys(USER);
+  await (await driver.findElement(By.css("input[name='password']")))
+    .sendKeys(PASSWORD);
+  await (await driver.findElement(By.id("kc-login"))).click();
+  let clickedAt = 0;
+  await driver.wait(async function () {
+    const at = await driver.getCurrentUrl();
+    if (at.indexOf("/authn/login") < 0 && at.indexOf("/authn/mfa-setup") < 0) {
+      return true;
+    }
+    const ignore = await driver.findElements(By.id("mfa-setup-ignore"));
+    if (ignore.length && Date.now() - clickedAt > 5000) {
+      clickedAt = Date.now();
+      await ignore[0].click().catch(function (e) {
+        // A button the page redrew between the find and the click.
+        log.debug("Caught in signIn(): " + ((e && e.message) || e));
+      });
+    }
+    return false;
+  }, 20000, "signing in left the browser on the sign-in screen.");
+  await waitForDrawn(driver);
+  log.debug("Leaving signIn().");
+}
+
+// Finds the last visible field with a search in the create form and the form's
+// own button, brings the button into view, and catches that button's submit.
+const FIND = `
+  const seen = function (el) { return el.getClientRects().length > 0; };
+  const cells = Array.from(document.querySelectorAll('form .fg-search'))
+    .filter(seen);
+  const cell = cells[cells.length - 1];
+  if (!cell) { return null; }
+  const form = cell.closest('form');
+  const button = Array.from(form.querySelectorAll('button')).filter(
+    function (one) {
+      return seen(one) && !one.closest('.fg-cell') && !one.name &&
+        (one.type || 'submit') === 'submit' &&
+        !one.classList.contains('default-submit') &&
+        !one.hasAttribute('formaction') &&
+        one.getBoundingClientRect().top > cell.getBoundingClientRect().bottom;
+    })[0];
+  if (!button) { return null; }
+  window.__press = { hit: null, sent: 0 };
+  if (!window.__pressWired) {
+    window.__pressWired = true;
+    window.addEventListener('click', function (e) {
+      window.__press.hit = e.target.textContent.trim().slice(0, 40);
+    }, true);
+    window.addEventListener('submit', function (e) {
+      if (e.submitter && !e.submitter.hasAttribute('formaction')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        window.__press.sent += 1;
+      }
+    }, true);
+  }
+  cell.scrollIntoView({ block: 'center' });
+  return { cell: cell, button: button, id: cell.id,
+           label: button.textContent.trim().slice(0, 40) };
+`;
+
+const FOLDED = "const f = arguments[0].querySelector('.fg-find');" +
+  "return !f || f.getClientRects().length === 0;";
+
+// Presses the form's button once with the pointer, and reads what came of it.
+async function pressOnce(driver, found) {
+  log.debug("Entering pressOnce().");
+  const top = "return arguments[0].getBoundingClientRect().top;";
+  const before = await driver.executeScript(top, found.button);
+  await driver.actions({ async: false }).move({ origin: found.button })
+    .press().perform();
+  // The press is held long enough for a redraw to show.
+  await driver.sleep(150);
+  const during = await driver.executeScript(top, found.button);
+  await driver.actions().release().perform();
+  await driver.sleep(300);
+  const result = await driver.executeScript("return window.__press;");
+  result.moved = Math.round(during - before);
+  result.folded = await driver.executeScript(FOLDED, found.cell);
+  log.debug("Leaving pressOnce().");
+  return result;
+}
+
+async function test() {
+  log.debug("Entering test().");
+  log.info(PAGE + " at " + base);
+  const temporary = ownPassword.temporaryFor(PASSWORD);
+  const created = await api("POST", "/admin-api/users/create", {
+    username: USER, invent: false,
+    attributes: { cn: USER, givenName: "First", sn: "Press",
+                  mail: USER + "@press.test" },
+    credential: "password", password: temporary });
+  assert.ok(created.status === HttpStatus.OK, created.raw.slice(0, 300));
+  await ownPassword.chooseOwn(base, USER, temporary, PASSWORD,
+    function (who, value) {
+      log.debug("Entering setPassword().");
+      log.debug("Leaving setPassword().");
+      return api("POST", "/admin-api/users/set-password",
+                 { user: who, password: value });
+    });
+  const granted = await api("POST", "/admin-api/rbac/grant",
+                            { username: USER, role: "write" });
+  assert.strictEqual(granted.status, HttpStatus.OK, granted.raw.slice(0, 300));
+
+  const options = new chrome.Options();
+  // Tall enough that the field and the form's button are both in view.
+  options.addArguments("--headless=new", "--no-sandbox",
+      "--disable-dev-shm-usage", "--window-size=1400,3000");
+  browserFlags.addBrowserAccessFlags(options, base);
+  const driver = await new Builder().forBrowser("chrome")
+      .setChromeOptions(options).build();
+  try {
+    await signIn(driver);
+    await driver.get(base + PAGE);
+    await waitForDrawn(driver);
+    // The fields with a search belong to a protocol, and show once it is
+    // ticked.
+    const boxes = await driver.findElements(
+      By.css("input[name='protocols'][value='oauth2']"));
+    if (boxes.length && !(await boxes[0].isSelected())) {
+      await driver.executeScript("arguments[0].click();", boxes[0]);
+      await driver.sleep(500);
+    }
+
+    log.info("=== a. the search is open because the field is in use ===");
+    let found = await driver.executeScript(FIND);
+    assert.ok(found, "no visible field with a search above a button on " +
+                     PAGE);
+    log.info("the field " + found.id + ", the button " + found.label);
+    await (await found.cell.findElement(
+      By.css("input:not([type=hidden]):not([type=checkbox])"))).click();
+    assert.strictEqual(await driver.executeScript(FOLDED, found.cell), false,
+                       "the search did not open");
+    const first = await pressOnce(driver, found);
+    check("the first press of the button is the form's submit", function () {
+      assert.strictEqual(first.sent, 1, JSON.stringify(first));
+    });
+    check("the button stays where it is while the pointer is down",
+          function () {
+      assert.strictEqual(first.moved, 0, JSON.stringify(first));
+    });
+    check("and the search folds away once it is up", function () {
+      assert.strictEqual(first.folded, true, JSON.stringify(first));
+    });
+
+    log.info("=== b. the search is open because it holds results ===");
+    await (await found.cell.findElement(
+      By.css("input:not([type=hidden]):not([type=checkbox])"))).click();
+    const box = await found.cell.findElement(
+      By.css(".fg-find input[type=text], .fg-find input[type=search], " +
+             ".fg-find input:not([type])"));
+    await box.sendKeys("sts");
+    await (await found.cell.findElement(By.css(".fg-find button"))).click();
+    await driver.wait(async function () {
+      return (await driver.findElements(By.css(".fg-search-open"))).length > 0;
+    }, 20000, "the search never showed its results");
+    await driver.sleep(500);
+    // The page was drawn again: the elements are new.
+    found = await driver.executeScript(FIND);
+    const second = await pressOnce(driver, found);
+    check("the first press after a search is the form's submit", function () {
+      assert.strictEqual(second.sent, 1, JSON.stringify(second));
+    });
+    check("and the results fold away once the pointer is up", function () {
+      assert.strictEqual(second.moved, 0, JSON.stringify(second));
+      assert.strictEqual(second.folded, true, JSON.stringify(second));
+    });
+  } finally {
+    await driver.quit();
+    await api("POST", "/admin-api/users/delete", { user: USER });
+  }
+  assert.ok(checks >= 5, "only " + checks + " checks ran; a section has " +
+                                            "stopped being called.");
+  log.info(checks + " check(s) passed.");
+  log.info("Test completed successfully.");
+  log.debug("Leaving test().");
+}
+
+const program = new Command();
+program
+  .name("sts_console_first_press")
+  .description("The first press of a button after a search (#3443).")
+  .addOption(new Option("-u, --url <url>", "base url (this test reads it " +
+                                           "from the environment)"))
+  .parse(process.argv);
+
+test().then(function () {
+  process.exit(0);
+}, function (e) {
+  log.error(e.stack || e.message);
+  process.exit(1);
+});
