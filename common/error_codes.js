@@ -4960,6 +4960,12 @@ const CODES = [
       'signing.retire run, or revoking it again, tries again (#1392, ' +
       'rcbj\'s D4).',
     spec: 'none — the revocation stands' },
+  { code: 'STS-KEYS-0301',
+    summary: 'Something sealed under a new data key was not written, ' +
+      'because the key\'s own row could not be (STS-KEYS-0093 says why). ' +
+      'What was to be written is kept, and is tried again after the key ' +
+      'row, so nothing is stored that a restart could not open (#3344).',
+    spec: 'HTTP 503 where a response waited for the write' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

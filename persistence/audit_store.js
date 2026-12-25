@@ -248,6 +248,17 @@ function flushWhenEncryptionsArrive() {
   log.debug("Leaving audit_store.flushWhenEncryptionsArrive().");
 }
 
+// The data keys the rows about to be written are sealed under are in the
+// store first (#3344, STS-KEYS-0301): a rejection is a refused write, which
+// keeps every row for the next.
+function keysStored() {
+  log.debug("Entering audit_store.keysStored().");
+  const keystore = require('../common/keystore');
+  log.debug("Leaving audit_store.keysStored().");
+  return Promise.resolve(typeof keystore.settleDeks === 'function'
+    ? keystore.settleDeks() : null);
+}
+
 // The sealed form of one row, or null when it cannot be sealed: refused
 // (`sealRefused()`, the row is kept) or no key (it is not written, as an
 // unsealable minted row is not).
@@ -289,7 +300,9 @@ function flush() {
   const attempt = reserveFor(batch).then(function () {
     const split = sealPrefix(batch);
     kept = split.kept;
-    return split.rows.length ? driver.auditInsert(split.rows) : 0;
+    return split.rows.length ? keysStored().then(function () {
+      return driver.auditInsert(split.rows);
+    }) : 0;
   });
   log.debug("Leaving audit_store.flush(). " + batch.length + " row(s).");
   flushing = attempt.then(function (n) {
@@ -490,7 +503,9 @@ function insertRows(realmId, rows) {
     return reserveFor(items).then(function () {
       const split = sealPrefix(items);
       if (!split.kept.length) {
-        return driver.auditInsert(split.rows);
+        return keysStored().then(function () {
+          return driver.auditInsert(split.rows);
+        });
       }
       round += 1;
       const keystore = require('../common/keystore');

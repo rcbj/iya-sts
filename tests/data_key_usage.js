@@ -37,6 +37,12 @@
 //   H. A CRASH BEFORE THE RESERVATION LANDS: a process that adopted the
 //      key seals its advance with the store refusing and exits; it sealed
 //      at most the advance, and the stored total does not include them.
+//   J. THE KEY BEFORE WHAT IT SEALS (#3344): with the store refusing the row
+//      of a new key, `settleDeks()` rejects (STS-KEYS-0301), at every wait
+//      until the row lands; a failed RESERVATION under a stored key rejects
+//      nothing;
+//      once the store takes the row again the wait passes, and a process
+//      started afterwards opens the value.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -107,7 +113,10 @@ function childMain() {
     }
     return {
       setFailing: function (v) { failing = v; },
+      // A refusal of some rows only.
+      refuse: null,
       row: function (k) { return read()[k] || null; },
+      all: read,
       loadKeys: function () {
         const o = read();
         return Promise.resolve(Object.keys(o).map(function (k) {
@@ -120,7 +129,7 @@ function childMain() {
           ? { realm: k, material: o[k] } : null);
       },
       saveKeys: function (k, t) {
-        if (failing) {
+        if (failing || (this.refuse && this.refuse(k))) {
           return Promise.reject(new Error('the store is down'));
         }
         under(function () {
@@ -139,8 +148,9 @@ function childMain() {
         return Promise.resolve();
       },
       mergeKeys: function (k, text, merge) {
+        const refused = this.refuse && this.refuse(k);
         return Promise.resolve().then(function () {
-          if (failing) {
+          if (failing || refused) {
             throw new Error('the store is down');
           }
           return under(function () {
@@ -216,6 +226,82 @@ function childMain() {
     const store = fileStore(DIR + '/store.json');
     keystore.setStore(store);
     await keystore.start();
+
+    if (MODE === 'unstored') {
+      // ------------------------------------------------------------- J
+      const errorCodes = require(ROOT + '/common/error_codes');
+      const settled = function () {
+        return keystore.settleDeks().then(function () {
+          return '';
+        }, function (e) {
+          return errorCodes.codeOf(e) || e.message;
+        });
+      };
+      const stored = function (id) {
+        return (store.row('dek:service:default') || '').indexOf(id) >= 0;
+      };
+      store.refuse = function (k) { return k.indexOf('dek:') === 0; };
+      const value = seal('j-0');
+      const id = idOf(value);
+      const first = await settled();
+      const second = await settled();
+      note(first === 'STS-KEYS-0301' && second === 'STS-KEYS-0301' &&
+           !stored(id), 'J1. a new key whose row the store refuses fails ' +
+           'every wait for it, so nothing sealed under it is written',
+           JSON.stringify([first, second, stored(id)]));
+      note(keystore.failing(), 'J2. and its row waits for a retry');
+      // A REAL WRITER: the audit log keeps its events, and writes them once
+      // the key is stored.
+      const auditStore = require(ROOT + '/persistence/audit_store');
+      require(ROOT + '/persistence/persistence_minted').enabled =
+        function () { return true; };
+      const inserted = [];
+      auditStore.setDriver({ auditInsert: function (rows) {
+        rows.forEach(function (row) { inserted.push(row); });
+        return Promise.resolve(rows.length);
+      } });
+      auditStore.append('default', { origin: 'j', seq: 1, at: Date.now(),
+                                     action: 'j.event' });
+      const none = await auditStore.flush();
+      const before = inserted.length;
+      store.refuse = null;
+      const wrote = await auditStore.flush();
+      note(none === 0 && before === 0 && wrote === 1 &&
+           inserted.length === 1 &&
+           (Object.values(store.all()).join('') || '')
+             .indexOf(idOf(inserted[0].body)) >= 0 &&
+           keystore.open(inserted[0].body, auditStore.LABEL).indexOf(
+             'j.event') > 0,
+           'J2b. the audit log holds an event back while its key is not ' +
+           'stored, and writes it once the key is',
+           JSON.stringify([none, before, wrote, inserted.length]));
+      auditStore.setDriver(null);
+      const third = await settled();
+      note(third === '' && stored(id),
+           'J3. the next wait writes the key\'s row first, and passes',
+           JSON.stringify([third, stored(id)]));
+      // A reservation under the key, which is stored now.
+      store.setFailing(true);
+      let made = 0;
+      while (made < 200 && seal('j-r-' + made) !== null) {
+        made += 1;
+      }
+      const reserving = await settled();
+      note(made < 200 && reserving === '',
+           'J4. a reservation the store refuses, under a key it holds, ' +
+           'fails no wait', JSON.stringify([made, reserving]));
+      store.setFailing(false);
+      await keystore.settleDeks();
+      fs.writeFileSync(DIR + '/value', value);
+      return;
+    }
+
+    if (MODE === 'open-stored') {
+      note(keystore.open(fs.readFileSync(DIR + '/value', 'utf8'),
+                         'minted-rows') === 'j-0',
+           'J5. a process started afterwards opens the value');
+      return;
+    }
 
     if (MODE === 'create') {
       fs.writeFileSync(DIR + '/first', idOf(seal('created')));
@@ -590,6 +676,14 @@ async function run(t) {
             'H2. and those encryptions are not in the stored total: the ' +
             'uncounted loss of one crash is the advance, no more',
             before + ' then ' + storeOf().reserved);
+
+    // J: a new key the store refuses, then takes; and a process after it.
+    const unstored = fs.mkdtempSync(path.join(dir, 'unstored-'));
+    fs.copyFileSync(dir + '/kek', unstored + '/kek');
+    const outJ = path.join(unstored, 'j.json');
+    report(t, outJ, child(unstored, 'unstored', outJ, true), 'J');
+    const outJ2 = path.join(unstored, 'j2.json');
+    report(t, outJ2, child(unstored, 'open-stored', outJ2, true), 'J open');
   } finally {
     try {
       fs.rmSync(dir, { recursive: true, force: true });
