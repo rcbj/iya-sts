@@ -208,6 +208,9 @@ using IyaSts.Api.Common;
     #{`name`:"Wallet"},
     #{`name`:"Devices"},
     #{`name`:"Sign-in requests"},
+    #{`name`:"Approval tasks"},
+    #{`name`:"Notifications"},
+    #{`name`:"Agent hosts"},
     #{`name`:"Access requests"},
     #{`name`:"Request access"},
     #{`name`:"Sign in a device"},
@@ -427,6 +430,11 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `ciba`?: boolean;
         `accessRequests`?: boolean;
         `accessRequest`?: boolean;
+        `agentApprovals`?: boolean;
+        `agentNotifications`?: boolean;
+        `agentHosts`?: boolean;
+        `agentDelegations`?: boolean;
+        `agentSponsorships`?: boolean;
         `device`?: boolean;
         `claimSources`?: boolean;
         `connectedAccounts`?: boolean

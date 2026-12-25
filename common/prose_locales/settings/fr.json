@@ -8340,8 +8340,8 @@
     "text": "Revendications demandées"
   },
   "oid4vp.claims|description": {
-    "en": "4591b11de4d5e5c7",
-    "text": "La requête DE DÉPART du vérificateur et — c’est la partie à retenir — la cible à laquelle son Reset revient. Ce n’est pas la liste active : /admin/vc-verifier-config en est propriétaire, et copie celle-ci au démarrage. La modifier ici change donc ce que produira le prochain Reset, et ne change la requête transmise qu’une fois ce Reset effectué (ou POST /admin-api/verifier-request/reset appelé). C’est délibérément une cible de réinitialisation plutôt qu’une valeur active : un déploiement qui a configuré ce paramètre doit retrouver SA liste avec Reset et non les valeurs par défaut du catalogue. Une revendication que cet émetteur ne produit pas est une demande légitime, et c’est ainsi qu’on atteint le cas « non satisfait »."
+    "en": "244ecf8e468eab1e",
+    "text": "La requête DE DÉPART du vérificateur et — c’est la partie à retenir — la cible à laquelle son Reset revient. Ce n’est pas la liste active : /admin/vc-verifier-config en est propriétaire, et copie celle-ci au démarrage. La modifier ici change donc ce que produira le prochain Reset, et ne change la requête transmise qu’une fois ce Reset effectué (ou POST /admin-api/verifier-request/defaults appelé). C’est délibérément une cible de réinitialisation plutôt qu’une valeur active : un déploiement qui a configuré ce paramètre doit retrouver SA liste avec Reset et non les valeurs par défaut du catalogue. Une revendication que cet émetteur ne produit pas est une demande légitime, et c’est ainsi qu’on atteint le cas « non satisfait »."
   },
   "oid4vp.presentationRequestTtlS|label": {
     "en": "1686a3d4983e6c6b",
@@ -8566,6 +8566,14 @@
   "oid4vci.didHolderBinding|description": {
     "en": "89f8d541b4738289",
     "text": "Les configurations de credential dont les credentials sont liés au DID de la personne plutôt qu'à une clé. Pour chacune d'elles, la preuve du wallet doit désigner sa clé par un kid qui est une URL did:jwk ou did:key que la personne a prouvée sur sa page Self-issued IDs (une entrée d'administrateur ne suffit pas), et le credential porte ce DID : cnf.kid dans un dc+sd-jwt, credentialSubject.id, sub et cnf.kid dans un jwt_vc_json, credentialSubject.id dans un ldp_vc. Les métadonnées indiquent did:jwk et did:key pour elle. Chaque copie d'un lot porte le même DID, elles sont donc corrélables — c'est le compromis accepté. Vide, toutes les configurations sont liées à une clé, comme avant. did:web n'est pas proposé."
+  },
+  "oid4vci.agentCredentials|label": {
+    "en": "97e34f47b9cee2ea",
+    "text": "Justificatifs d’agent"
+  },
+  "oid4vci.agentCredentials|description": {
+    "en": "2ce4264d08c4d9f3",
+    "text": "Indique si cet émetteur propose deux configurations dc+sd-jwt de plus : AgentCredential, sur un agent du registre des agents, et DelegationCredential, sur une délégation accordée à un agent. DÉSACTIVÉ par défaut. Chacune n’est émise qu’à cet agent, à son propriétaire ou à un administrateur, d’après le jeton d’accès vérifié, dans tous les modes ; la Credential Request désigne laquelle (agent_id, delegation_id). Elle n’accorde rien : ici, un vérificateur relit le registre, et la liste d’état indique suspendu ou invalide dès que le registre l’indique. Les types sont propres à ce service."
   },
   "did.personPublishing|label": {
     "en": "e68b6af2230600ec",
@@ -9286,6 +9294,22 @@
   "scim.protectAdministrators|description": {
     "en": "4eb32f124b42b255",
     "text": "ACTIVÉ par défaut : /scim/v2 refuse, de tout appelant — un Security Administrator compris — toute écriture d'un groupe qui confère l'un des rôles propres de ce service dans ce domaine (les groupes de la console admin.readGroup, admin.writeGroup et admin.securityGroup, les groupes nommés par roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup et roles.pivKeyRecoveryGroup, et les groupes que listent les rôles SSF et de rapports : une création, une création ou un renommage qui en nomme un, un PUT, un PATCH, une suppression, y compris dans un Bulk) et toute modification ou suppression du User d'une personne qui détient ici un rôle de console ou qui est l'administrateur d'amorçage du domaine, avec un 403 et une Error SCIM. Les lectures sont inchangées. Ainsi un client SCIM, quelle que soit sa portée, ne peut faire de personne un administrateur de ce domaine ni en modifier un. DÉSACTIVÉ, ces écritures sont permises comme avant 1.2.0, et le groupe du Security Administrator et ses détenteurs exigent toujours un appelant détenant SECURITY_ADMIN."
+  },
+  "scim.agents|label": {
+    "en": "f53f66dfface21fd",
+    "text": "Ressource Agent"
+  },
+  "scim.agents|description": {
+    "en": "4dab52abf0a8ae94",
+    "text": "Indique si /scim/v2/Agents répond, et si /ResourceTypes et /Schemas énumèrent la ressource Agent. DÉSACTIVÉ par défaut. Une écriture passe par les actes de /admin-api/agents : outre scim:write, l’appelant détient ADMIN_WRITE, ou possède ou exploite l’agent ; un agent est refusé, et chaque acte est audité. Une lecture exige ADMIN_READ ou ADMIN_WRITE outre scim:read, ou cette qualité de propriétaire ou d’opérateur pour un seul agent. Les noms sont ceux d’un Internet-Draft individuel expiré (draft-wzdk-scim-agent-resource-00), non d’une norme, et peuvent changer."
+  },
+  "scim.agentGovernance|label": {
+    "en": "fb2ec0a4ced19643",
+    "text": "Extension de gouvernance de la ressource Agent"
+  },
+  "scim.agentGovernance|description": {
+    "en": "e9f30238c0ee1a0f",
+    "text": "Indique si un Agent transmis par SCIM porte l’extension de draft-kushwaha-scim-agent-governance-00 : l’état du cycle de vie avec son motif, le niveau d’autonomie et la période de validité de l’agent. DÉSACTIVÉ par défaut, et sans effet sans scim.agents. Écrire un état effectue le même acte que /admin-api/agents, avec les mêmes contrôles. Un agent auquel il a été mis fin se lit alors comme archived, et un agent supprimé par SCIM reste introuvable. Les noms sont ceux d’un Internet-Draft individuel et peuvent changer."
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
@@ -11442,6 +11466,14 @@
   "audit.maxEvents|description": {
     "en": "b782ff490e6009af",
     "text": "Nombre d'événements d'audit que /admin/audit conserve avant de supprimer les plus anciens. Ce qui a été supprimé est COMPTÉ et affiché, de sorte qu'un journal tronqué dit qu'il a été tronqué au lieu de laisser croire que la limite est tout ce qu'il y a jamais eu. Une baisse prend effet au prochain événement pour ce que la page affiche. Lorsque le journal est stocké dans une base de données, la rétention supprime l'excédent, mais le stockage conserve au moins les 1000 événements les plus récents et tous les événements des trente derniers jours dans chaque domaine."
+  },
+  "audit.retentionDays|label": {
+    "en": "ce5aec6c888f939f",
+    "text": "Conserver chaque événement pendant (jours)"
+  },
+  "audit.retentionDays|description": {
+    "en": "4d95da35dcc4f0da",
+    "text": "Chaque événement d’audit du domaine est conservé au moins aussi longtemps dans la base de données, quoi que dise audit.maxEvents ; 184 couvre n’importe quelle période de six mois. 0, la valeur par défaut, s’en remet à ce nombre. Chaque domaine règle le sien. La page affiche toujours les audit.maxEvents événements les plus récents. Lorsque le journal n’est pas stocké dans une base de données, c’est ce nombre qui décide, et les événements qu’il supprime avant leur terme sont comptés et affichés."
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",
@@ -14471,6 +14503,46 @@
     "en": "807b209cdd2761ef",
     "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "Afficher Approbations d’agent"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "Afficher Notifications d’agent"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "Afficher Hôtes d’agent"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.agentDelegations|label": {
+    "en": "983e6f630e20f848",
+    "text": "Afficher Délégations d’agents"
+  },
+  "portalPages.agentDelegations|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.agentSponsorships|label": {
+    "en": "31251329542b46f6",
+    "text": "Afficher Parrainage d’agents"
+  },
+  "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "Afficher Connecter un appareil"
@@ -14830,6 +14902,126 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "Exiger un condensé attestWorkload non expiré"
+  },
+  "agents.requireAttestation|description": {
+    "en": "3874fdf60de84996",
+    "text": "Activé, un agent ne reçoit rien et ses justificatifs SPIFFE ne sont pas résolus, sauf si l’un d’eux porte un condensé attestWorkload non expiré. Désactivé, la valeur par défaut, aucun condensé n’est demandé à un agent qui n’en a pas ; un agent qui en a un doit toujours en avoir un à jour. Une lecture qui échoue entraîne un refus. Seul un administrateur de la sécurité peut modifier ce paramètre."
+  },
+  "agents.unassessedRisk|label": {
+    "en": "94c8c8d61a129567",
+    "text": "Risque d’un agent que personne n’a évalué"
+  },
+  "agents.unassessedRisk|description": {
+    "en": "b20017674d1a1a94",
+    "text": "Ce qui est indiqué à la politique d’autorisation des agents pour un agent sans évaluation de risque : LOW, MEDIUM ou HIGH, que la politique traite comme tout autre niveau, ou refuse, qui ne lui délivre rien et n’accepte aucun de ses jetons tant qu’il n’a pas été évalué. La valeur propre à un agent remplace celle-ci. Des enregistrements illisibles entraînent un refus quoi qu’il en soit. Seul un administrateur de la sécurité peut modifier ce paramètre."
+  },
+  "agents.operationClasses|label": {
+    "en": "f0837e89b7f3a71f",
+    "text": "Classes d’opérations"
+  },
+  "agents.operationClasses|description": {
+    "en": "91c63f56b45136e4",
+    "text": "Ce que fait une opération, sous la forme opération=classe : read, reversible ou consequential. La politique de contrôle d’accès sur les agents d’IA (agent-authorization) dit quelles classes un agent exécute seul : read et reversible, sauf si elle est modifiée. Une opération de toute autre classe exige qu’une personne approuve cette action précise, et il en va de même d’une opération qui n’est pas énumérée ici. Vide, la valeur par défaut, toutes l’exigent. Un agent ou une délégation ne peut que rendre une opération plus stricte. Seul un administrateur de la sécurité peut modifier ce paramètre."
+  },
+  "agents.neverOperations|label": {
+    "en": "bf7ed8478cf1df35",
+    "text": "Opérations qu’aucun agent ne peut effectuer"
+  },
+  "agents.neverOperations|description": {
+    "en": "2e7bb8197d2f04c4",
+    "text": "Refusées à tout agent du domaine, quoi que sa délégation permette et quelle que soit la personne qui approuve. La comparaison ne tient pas compte de la casse. Une portée du même nom est refusée aussi. Seul un administrateur de la sécurité peut modifier ce paramètre."
+  },
+  "agents.neverResources|label": {
+    "en": "49c7d60ebfb2a099",
+    "text": "Ressources qu’aucun agent ne peut utiliser"
+  },
+  "agents.neverResources|description": {
+    "en": "680821cb2b79fa1b",
+    "text": "Refusées à tout agent du domaine, quoi que sa délégation permette et quelle que soit la personne qui approuve : un destinataire ou une ressource qui est l’une de ces valeurs, ou qui commence par l’une d’elles. Une valeur contenant une virgule ne peut pas être écrite ici ; indiquez-la sur l’agent. Seul un administrateur de la sécurité peut modifier ce paramètre."
+  },
+  "agents.reviewIntervalDays|label": {
+    "en": "9b92092b4b98934d",
+    "text": "Réviser les agents tous les (jours)"
+  },
+  "agents.reviewIntervalDays|description": {
+    "en": "464369c8d6a26bed",
+    "text": "À quelle fréquence un agent et ses délégations sont révisés : confirmés, restreints ou terminés par un administrateur qui n’en est ni le propriétaire, ni le suppléant, ni un opérateur. Les personnes de l’agent et les administrateurs reçoivent un rappel deux semaines avant, et sont prévenus en cas de retard. 0, la valeur par défaut, signifie aucune révision, sauf si l’agent a son propre intervalle. Une modification s’applique à partir de la prochaine révision de chaque agent."
+  },
+  "agents.accountablePerson|label": {
+    "en": "85ed77ed86313169",
+    "text": "Personne qui répond des agents"
+  },
+  "agents.accountablePerson|description": {
+    "en": "1ed6103448f69e4f",
+    "text": "Le nom d’utilisateur de la seule personne qui lit et signe le registre de responsabilité des agents du domaine dans le portail utilisateur. Vide, la valeur par défaut, personne ne le signe. Cela ne donne aucun droit sur un agent. Seul un administrateur de la sécurité peut modifier ce paramètre."
+  },
+  "agents.auditTrailExport|label": {
+    "en": "02ba8c3ba15e90a6",
+    "text": "Exporter la piste d’audit d’un agent (draft-sharif-agent-audit-trail-12)"
+  },
+  "agents.auditTrailExport|description": {
+    "en": "4ab9c2b1ad7bce67",
+    "text": "Activé, un administrateur peut exporter ce que le domaine détient sur un agent ou une session sous forme de chaîne d’enregistrements signés qu’un tiers peut vérifier, à /admin-api/agent-audit-trail. Le format est celui de draft-sharif-agent-audit-trail-12, un Internet-Draft individuel qui peut changer. C’est le service qui écrit les enregistrements, jamais l’agent. Désactivé, la valeur par défaut, rien n’est exporté."
+  },
+  "agents.decisionRetentionDays|label": {
+    "en": "7825e1c0336d81d0",
+    "text": "Conserver les décisions sur les agents (jours)"
+  },
+  "agents.decisionRetentionDays|description": {
+    "en": "6370930f1f7960d2",
+    "text": "Combien de temps est conservée la trace de la raison pour laquelle un agent a été autorisé ou refusé. 184 couvre n’importe quelle période de six mois. Un enregistrement garde la durée en vigueur au moment de son écriture. agents.decisionsKept en limite le nombre ; ce que cette limite supprime plus tôt est compté, audité et affiché avec les décisions."
+  },
+  "agents.decisionsKept|label": {
+    "en": "ced5d6cb1461c54f",
+    "text": "Nombre maximal de décisions sur les agents conservées"
+  },
+  "agents.decisionsKept|description": {
+    "en": "41b8fadcb59753b4",
+    "text": "Combien de ces enregistrements le domaine détient. Chaque processus les garde en mémoire, environ un kilo-octet chacun. Au-delà, le dixième le plus ancien est supprimé, 1 000 au plus à la fois."
+  },
+  "agents.personDelegationDepth|label": {
+    "en": "bd1fad6ab08dff8d",
+    "text": "Nombre maximal d’agents à la suite qu’une personne peut autoriser"
+  },
+  "agents.personDelegationDepth|description": {
+    "en": "2e544e33c9f207d9",
+    "text": "Profondeur maximale d’une délégation qu’une personne peut accorder dans le portail utilisateur : combien d’agents peuvent agir l’un après l’autre sur sa base, y compris le premier et une passerelle qui échange des jetons. Un agent qui sollicite un autre agent par une telle passerelle a besoin de 3. La politique de contrôle d’accès refuse une délégation plus profonde, qu’un administrateur peut toujours accorder. Une modification ne change pas une délégation accordée auparavant."
+  },
+  "agents.approvalLifetimeS|label": {
+    "en": "5f5a14fcd0b8e216",
+    "text": "Durée de vie d’une demande d’approbation (secondes)"
+  },
+  "agents.approvalLifetimeS|description": {
+    "en": "7a2f50382c7145dc",
+    "text": "Combien de temps attend une transaction qu’un agent demande à une personne d’approuver. À la moitié de cette durée, une demande à laquelle le premier approbateur n’a pas répondu est transmise au groupe suppléant, s’il y en a un."
+  },
+  "agents.approvalAuthenticationAgeS|label": {
+    "en": "eb98035273343069",
+    "text": "Ancienneté maximale de la connexion pour approuver (secondes)"
+  },
+  "agents.approvalAuthenticationAgeS|description": {
+    "en": "6c18310f51ec2617",
+    "text": "Une personne dont la connexion est plus ancienne se connecte de nouveau avant d’approuver la transaction d’un agent."
+  },
+  "agents.approvedTokenLifetimeS|label": {
+    "en": "1e8906bd767c0710",
+    "text": "Durée de vie du jeton d’une transaction approuvée (secondes)"
+  },
+  "agents.approvedTokenLifetimeS|description": {
+    "en": "c9990b957c40f5a4",
+    "text": "Durée de vie maximale d’un jeton d’accès émis pour une transaction approuvée. Aucun jeton de rafraîchissement ne l’accompagne."
+  },
+  "agents.transactionTokenLifetimeS|label": {
+    "en": "fc69f5b66e37f490",
+    "text": "Durée de vie d’un Transaction Token (secondes)"
+  },
+  "agents.transactionTokenLifetimeS|description": {
+    "en": "c6e29c626c871aa5",
+    "text": "Durée de vie maximale d’un Transaction Token. Un remplacement ne survit jamais au jeton qu’il remplace."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

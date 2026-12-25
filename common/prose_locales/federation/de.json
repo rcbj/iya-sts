@@ -68,8 +68,8 @@
     "text": "Nur Shared Signals"
   },
   "fed.protocols.ssf.what": {
-    "en": "01c3df2380a01fdd",
-    "text": "Ein Transmitter, der hier niemanden anmeldet — ein Geräteverwalter, ein Endpunktagent, ein HR-System — und CAEP- sowie RISC-Ereignisse über Personen und Geräte sendet, die dieser Vertrauensbereich kennt. Wohin seine Ereignisse führen, ist die Entscheidung der Signalantwort-Richtlinie, und standardmäßig wird das aufgezeichnet und nichts weiter, außer der Konformität eines Geräts."
+    "en": "bcab24d6fb26c90c",
+    "text": "Ein Transmitter, der hier niemanden anmeldet — ein Geräteverwalter, ein Endpunktagent, ein HR-System — und CAEP- sowie RISC-Ereignisse über Personen und Geräte sendet, die dieser Vertrauensbereich kennt. Wohin seine Ereignisse führen, ist die Entscheidung der Signalantwort-Richtlinie, und standardmäßig wird das aufgezeichnet und nichts weiter, außer der Konformität eines Geräts und einem als kompromittiert gemeldeten KI-Agenten."
   },
   "fed.mechanisms.password.label": {
     "en": "e3db92128adfe5d4",

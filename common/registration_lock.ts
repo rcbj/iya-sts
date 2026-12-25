@@ -28,6 +28,10 @@
 //   given back when that commit fails, so a failed write does not hold the
 //   person for the claim's whole lifetime.
 //
+// ANOTHER SCOPE MAY BE NAMED (#3028): `agents.ts` binds a credential
+// reference to one agent under this lock, with a scope of its own. An act
+// that must not decide on what this process last heard reads `caughtUp`.
+//
 // The modules are required when an act asks: `cluster_claims` and
 // `persistence` are leaves for this purpose, and this file is required by
 // the jobs, the management API and the portal, which must not pull them in
@@ -93,11 +97,13 @@ class RegistrationLock {
   /**
    * Takes the lock for one person in the ambient realm, then catches up.
    *
-   * @param name - the person's username
-   * @returns `{ ok: true, handle }`, or `{ ok: false, reason }` where the
+   * @param name - the person's username, or what another scope holds
+   * @param scope - the kind of thing `name` is; a person unless given
+   * @returns `{ ok: true, handle, caughtUp }`, `caughtUp` false where the
+   *   store's changes were not read, or `{ ok: false, reason }` where the
    *   reason is `busy` or `store`
    */
-  static async acquire(name: string): Promise<Json> {
+  static async acquire(name: string, scope: string = SCOPE): Promise<Json> {
     log.debug('Entering RegistrationLock.acquire().');
     const who = String(name == null ? '' : name).trim().toLowerCase();
     const claims = RegistrationLock.claims();
@@ -108,7 +114,7 @@ class RegistrationLock {
     let taken: Json = null;
     try {
       taken = await claims.claim({
-        scope: SCOPE,
+        scope: scope,
         value: who,
         ttlMs: CommonProperties.REGISTRATION_LOCK_TTL_MS,
         realm: String(realms.currentId() || '')
@@ -126,19 +132,24 @@ class RegistrationLock {
       return { ok: false, reason: busy ? 'busy' : 'store' };
     }
     const store = RegistrationLock.persistence();
+    let caughtUp = true;
     try {
       if (store && typeof store.clusterStore === 'function' &&
           store.clusterStore() && typeof store.syncNow === 'function') {
-        await store.syncNow();
+        const state = await store.syncNow();
+        // A process that coordinates with nobody has nothing to hear.
+        caughtUp = !state || state.caughtUp !== false ||
+          state.coordinating === false;
       }
     } catch (e) {
+      caughtUp = false;
       // A catch-up that failed reads the person as replicated so far. The
       // claim still keeps the acts on this person one at a time.
       log.debug('Caught in RegistrationLock.acquire(): ' +
         ((e && e.message) || e));
     }
     log.debug('Leaving RegistrationLock.acquire().');
-    return { ok: true, handle: taken.handle };
+    return { ok: true, handle: taken.handle, caughtUp: caughtUp };
   }
 
   /**
@@ -182,20 +193,23 @@ class RegistrationLock {
    * Runs one act under the person's lock, giving it back however it ends.
    *
    * @param name - the person's username
-   * @param fn - the act; it re-reads the person before it writes
+   * @param fn - the act; it re-reads the person before it writes. It is
+   *   handed the lock
+   * @param scope - `acquire()`'s
    * @returns fn's answer, or `{ ok: false, locked: reason }` when the lock
    *   could not be taken
    */
   static async withLock(name: string,
-                        fn: () => Promise<Json> | Json): Promise<Json> {
+                        fn: (lock: Json) => Promise<Json> | Json,
+                        scope: string = SCOPE): Promise<Json> {
     log.debug('Entering RegistrationLock.withLock().');
-    const lock = await RegistrationLock.acquire(name);
+    const lock = await RegistrationLock.acquire(name, scope);
     if (!lock.ok) {
       log.debug('Leaving RegistrationLock.withLock(). Not taken.');
       return { ok: false, locked: lock.reason };
     }
     try {
-      const out = await fn();
+      const out = await fn(lock);
       log.debug('Leaving RegistrationLock.withLock().');
       return out;
     } finally {

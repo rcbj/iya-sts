@@ -295,6 +295,7 @@
   "federation.what.relationshipNotUsable": "Hindi magagamit ang relationship na iyon",
   "federation.what.requestObjectNotSigned": "Hindi mapirmahan ang Request Object",
   "federation.what.signsNobodyIn": "Walang isina-sign in ang partner na iyon",
+  "gnap.agentUndelegated": "Sariling application ito ng isang ahente. Makakakilos lang ito para sa iyo pagkatapos mong magdelega sa ahenteng iyon.",
   "gnap.alreadyAnswered": "May naitala nang sagot sa request na ito — sa pahinang ito sa ibang tab, o sa ikalawang pagpapadala nito. Isang beses lang ito sinasagot.",
   "gnap.answerNotCompleted": "Hindi makumpleto ang sagot.",
   "gnap.changedSinceShown": "Nagbago ang kahilingang ito matapos itong ipakita sa iyo, kaya hindi naitala ang iyong sagot. Basahin kung ano ang hinihingi nito ngayon, at sumagot muli.",

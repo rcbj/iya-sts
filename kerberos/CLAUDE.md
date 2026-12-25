@@ -491,6 +491,11 @@ policy. rcbj's decisions on #186, each load-bearing:
   `delegationInfo`); the PAC codec only encodes what it is given,
   and was not changed. An evidence ticket from before #489 keeps its bare
   entries, and the new one is appended after them.
+  **An AI agent (#3028) is written by its OAuth client's application**
+  (`agents.clientOf()`), as every other party of an exchange is, in the token
+  exchange and in WS-Trust alike: a back end can look that name up, and not a
+  `urn:uuid:`. An agent with no OAuth client keeps its id, having no other
+  name.
 * **ENTRIES ONLY.** `krb5_principals.js` keeps no delegation field on a
   principal. The fixture definitions' rules are SEEDS (`delegationSeeds()`),
   written onto the services' entries by `krb5_delegation.ts` the first time a

@@ -130,6 +130,7 @@
   "scheduleHow": "Ein aktivierter Zeitplan wird etwa einmal pro Minute geprüft; das jüngste noch nicht übernommene Vorkommen wird als Auftrag eingereiht, das erste innerhalb einer Minute nach dem Speichern. Jeder Lauf ist ein Auftrag auf der Seite Aufträge, und Sie sind der Eigentümer.",
   "downloadFailed": "Das Ergebnis konnte nicht heruntergeladen werden (HTTP {status}).",
   "saved": "Gespeichert.",
+  "savedNotShared": "Die Definition wurde gespeichert, aber die Gruppen, für die sie freigegeben ist, wurden nicht geändert. Prüfen Sie die Gruppen und speichern Sie noch einmal.",
   "deleted": "Die Definition wurde gelöscht.",
   "queuedAs": "Eingereiht als Auftrag {id}.",
   "dismiss": "Ausblenden",

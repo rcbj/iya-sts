@@ -164,6 +164,46 @@
       "subject": "Un inicio de sesión en su cuenta de {{service}} se detuvo en el segundo paso",
       "text": "A las {{when}} el primer paso de inicio de sesión de la cuenta {{username}} se completó y luego el segundo paso ({{method}}) fue rechazado.\n\nSi fue usted, no tiene que hacer nada. Si no, {{advice}}, y revise sus métodos de inicio de sesión y sus inicios de sesión recientes:\n\n{{link}}\n",
       "html": "<p>A las {{when}} el primer paso de inicio de sesión de la cuenta <strong>{{username}}</strong> se completó y luego el segundo paso ({{method}}) fue rechazado.</p><p>Si fue usted, no tiene que hacer nada. Si no, {{advice}}, y <a href=\"{{link}}\">revise sus métodos de inicio de sesión y sus inicios de sesión recientes</a>.</p>"
+    },
+    "agent-evidence-link": {
+      "subject": "Envíe su evidencia de carga de trabajo para {{service}}",
+      "text": "{{username}}, como {{role}} del agente {{agent}}, envíe su propio texto de evidencia. Abra este enlace en {{expiresMinutes}} minutos:\n\n{{link}}\n\nFunciona una sola vez. No inicia su sesión. Si no esperaba este mensaje, ignórelo.\n",
+      "html": "<p><strong>{{username}}</strong>, como {{role}} del agente <strong>{{agent}}</strong>, envíe su propio texto de evidencia. <a href=\"{{link}}\">Abra este enlace</a> en {{expiresMinutes}} minutos. Funciona una sola vez. No inicia su sesión.</p><p>Si no esperaba este mensaje, ignórelo.</p>"
+    },
+    "agent-hold-placed": {
+      "subject": "Se impuso una retención de restricción en {{service}}",
+      "text": "{{actor}} impuso una retención de restricción para {{user}} en el anfitrión de agente {{host}}.\n\nLas aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.\n",
+      "html": "<p><strong>{{actor}}</strong> impuso una retención de restricción para <strong>{{user}}</strong> en el anfitrión de agente <strong>{{host}}</strong>.</p><p>Las aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.</p>"
+    },
+    "agent-hold-restored": {
+      "subject": "Se levantó una retención de restricción en {{service}}",
+      "text": "{{actor}} levantó la retención de restricción para {{user}} en el anfitrión de agente {{host}}.\n\nLas aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.\n",
+      "html": "<p><strong>{{actor}}</strong> levantó la retención de restricción para <strong>{{user}}</strong> en el anfitrión de agente <strong>{{host}}</strong>.</p><p>Las aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.</p>"
+    },
+    "agent-approval-waiting": {
+      "subject": "La solicitud de un agente espera su aprobación en {{service}}",
+      "text": "Hola, {{user}}:\n\nUn agente quiere hacer algo que necesita aprobación, y usted es una de las personas que pueden responder. Inicie sesión en el portal de usuario y abra Aprobaciones de agentes para ver la operación, el recurso y los detalles, y aprobarla o denegarla.\n\nLa solicitud pasó por estos agentes, en este orden: {{agents}}\n\nNo ocurre nada si nadie la aprueba.\n",
+      "html": "<p>Hola, <strong>{{user}}</strong>:</p><p>Un agente quiere hacer algo que necesita aprobación, y usted es una de las personas que pueden responder. Inicie sesión en el portal de usuario y abra Aprobaciones de agentes para ver la operación, el recurso y los detalles, y aprobarla o denegarla.</p><p>La solicitud pasó por estos agentes, en este orden: <strong>{{agents}}</strong></p><p>No ocurre nada si nadie la aprueba.</p>"
+    },
+    "agent-state": {
+      "subject": "Un agente cambió de estado en {{service}}",
+      "text": "El agente {{agent}} está ahora en el estado {{state}}. Motivo: {{reason}}.\n",
+      "html": "<p>El agente <strong>{{agent}}</strong> está ahora en el estado <strong>{{state}}</strong>. Motivo: {{reason}}.</p>"
+    },
+    "agent-sponsor-asked": {
+      "subject": "Se le pide que patrocine un agente en {{service}}",
+      "text": "El patrocinador del agente {{agent}} se ha ido y se le pide a usted que asuma esa función. Inicie sesión en el portal de usuario y abra Patrocinio de agentes para aceptar o rechazar. Nada cambia si no acepta.\n",
+      "html": "<p>El patrocinador del agente <strong>{{agent}}</strong> se ha ido y se le pide a usted que asuma esa función. Inicie sesión en el portal de usuario y abra Patrocinio de agentes para aceptar o rechazar. Nada cambia si no acepta.</p>"
+    },
+    "agent-sponsor-missing": {
+      "subject": "Un agente no tiene patrocinador en {{service}}",
+      "text": "El patrocinador del agente {{agent}} se ha ido y no se ha pedido a nadie que asuma esa función. Nombre a otra persona en la página del agente.\n",
+      "html": "<p>El patrocinador del agente <strong>{{agent}}</strong> se ha ido y no se ha pedido a nadie que asuma esa función. Nombre a otra persona en la página del agente.</p>"
+    },
+    "agent-review-due": {
+      "subject": "Un agente debe revisarse en {{service}}",
+      "text": "El agente {{agent}} y sus delegaciones deben revisarse. Fecha límite de la revisión: {{due}}.\n",
+      "html": "<p>El agente <strong>{{agent}}</strong> y sus delegaciones deben revisarse. Fecha límite de la revisión: {{due}}.</p>"
     }
   },
   "layout": {

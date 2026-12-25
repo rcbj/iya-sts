@@ -555,6 +555,18 @@
     "en": "37ee5778f968cdd3",
     "text": "بلا انتهاء صلاحية: يُستبدل لحظة تغيّر سجله (تُقارَن بايتات السجل في كل استخدام)، ويُسقَط مع السجل؛ ولا يُستدام أبدًا."
   },
+  "caches.store.ldap.agent-index.title": {
+    "en": "88675234d8dc7f16",
+    "text": "فهرس بيانات اعتماد الوكلاء في الدليل"
+  },
+  "caches.store.ldap.agent-index.description": {
+    "en": "9d3d2a00b919d54c",
+    "text": "كل مرجع بيانات اعتماد يسجّله وكيل، إلى إدخاله تحت ou=agents، فلا يتطلب العثور على وكيل عميل OAuth عند نقطة الرمز قراءة السجل (#3028)."
+  },
+  "caches.store.ldap.agent-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "يُقرأ الإدخال من جديد عند أول بحث بعد كتابته، في كل عملية. فهرس واحد لكل نطاق ثقة."
+  },
   "caches.store.ldap.credential-tallies.title": {
     "en": "41d340493639d53a",
     "text": "الأشخاص وحاملو بيانات الاعتماد، معدودون"
@@ -570,6 +582,18 @@
   "caches.store.ldap.credential-tallies.lifetime": {
     "en": "e89a24bb9d11f866",
     "text": "إلى أن يُكتب أي شيء تحت ou=users الخاص بنطاق الثقة، وفي عملية تحتفظ بالدليل بوصفه نافذة على المخزن لعشر ثوانٍ على الأكثر."
+  },
+  "caches.store.ldap.delegation-index.title": {
+    "en": "f2b1bba782b45424",
+    "text": "فهرس التفويضات في الدليل"
+  },
+  "caches.store.ldap.delegation-index.description": {
+    "en": "c870c70e9942855e",
+    "text": "علاقات التفويض مرتبة بحسب من تسمّيه كل منها، فيعثر طلب الرمز على إحداها دون قراءة كل إدخال تحت ou=delegations (#3028)."
+  },
+  "caches.store.ldap.delegation-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "يُقرأ الإدخال من جديد عند أول بحث بعد كتابته، في كل عملية. فهرس واحد لكل نطاق ثقة."
   },
   "caches.store.ldap.device-index.title": {
     "en": "cb268f1d4224510b",
@@ -668,8 +692,8 @@
     "text": "مُطبَّق: 64 قائمة حاويات لكل نطاق ثقة، تُسقَط الأقدم وتُمشى مرة أخرى عند الطلب التالي."
   },
   "caches.store.ldap.subtree-listings.lifetime": {
-    "en": "57e3e963207e4be2",
-    "text": "إلى أن يُضاف مدخل تحت الحاوية أو يُزال أو يُكتب دون تسمية الموضع؛ مدخل واحد لكل حاوية مسرودة."
+    "en": "03bcef903fcff157",
+    "text": "إلى أن يُكتب شيء دون تسمية الموضع. أما الإدخال المكتوب تحت الحاوية فيُقرأ من جديد وحده."
   },
   "caches.store.ldap.username-index.title": {
     "en": "f619a8c6ea91bc8f",

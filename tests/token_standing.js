@@ -324,6 +324,78 @@ function childMain() {
     note(TokenStanding.refusal({ jti: 'x' }, 'no-such-realm-' + stamp) ===
          'unreadable', '4. a realm that is gone is not one that says yes');
 
+    // AN AGENT WORKS IN ONE REALM (#3028): its token stands at home and at
+    // no other realm, by whatever name the token gives it. Who is an agent
+    // is the register's answer, given here for it.
+    const agentsModule = require(ROOT_DIR + '/common/agents');
+    const realIsAgent = agentsModule.actorIsAgent;
+    const known = person('agentless');
+    const knownToken = await mint('', known);
+    const seenIn = [];
+    let answer = function () { return false; };
+    agentsModule.actorIsAgent = function (actor) {
+      seenIn.push(realms.currentId());
+      return answer(actor);
+    };
+    const knownReport = await inDefault(function () {
+      return oauth2.accessTokenAsync(base, { audience: base + '/report-api',
+        scope: 'report:admin', client_id: 'sts-report', username: known,
+        sub: helpers.subjectForName(known), jkt: DPOP.jkt });
+    });
+    BOUND[knownReport] = true;
+    const atBoth = async function () {
+      const out = [];
+      for (const [token, path] of [[knownToken, '/admin-api/groups?per=1'],
+        [knownReport, '/report-api/catalog']]) {
+        out.push([await call(port, 'GET', path, token),
+          await call(port, 'GET', '/realm/' + OTHER + path, token)]);
+      }
+      return out;
+    };
+    const notAgent = await atBoth();
+    note(notAgent.every(function (pair) {
+      return pair[1].status !== HttpStatus.UNAUTHORIZED;
+    }) && notAgent[0][1].status === HttpStatus.OK,
+         '4. who is no agent reaches another realm as before',
+         notAgent.map(said).join(' / '));
+    note(seenIn.length > 0 && seenIn.every(function (id) {
+      return id === realms.DEFAULT_ID;
+    }), '4. and it is asked of the realm that issued the token',
+         JSON.stringify(seenIn));
+    answer = function (actor) { return actor.name === known; };
+    const isAgent = await atBoth();
+    note(isAgent[0][0].status === HttpStatus.OK && isAgent.every(
+      function (pair) {
+        return pair[0].status === notAgent[isAgent.indexOf(pair)][0].status &&
+          pair[1].status === HttpStatus.UNAUTHORIZED &&
+          pair[1].json.error === 'invalid_token';
+      }), '4. an agent\'s token stands in its realm and is refused in ' +
+          'another, by the management API and the report API',
+         isAgent.map(said).join(' / '));
+    answer = function () { throw new Error('a test: it cannot be read'); };
+    const unsure = await atBoth();
+    note(unsure[0][0].status === HttpStatus.OK && unsure.every(
+      function (pair) {
+        return pair[1].status === HttpStatus.SERVICE_UNAVAILABLE;
+      }), '4. and a register that cannot be read refuses 503 there',
+         unsure.map(said).join(' / '));
+    // By every name a token gives: its subject, its client, its actors.
+    const asks = [];
+    answer = function (actor) {
+      asks.push(actor);
+      return false;
+    };
+    TokenStanding.refusal({ jti: 'y-' + stamp, sub: 'urn:x', username: 'u',
+      client_id: 'c', act: { sub: 'urn:sts:client:a',
+        act: { sub: 'urn:sts:client:b' } } }, realms.DEFAULT_ID, OTHER);
+    note(asks.length === 1 && asks[0].sub === 'urn:x' &&
+         asks[0].clientId === 'c' &&
+         ['urn:sts:client:a', 'urn:sts:client:b'].every(function (one) {
+           return asks[0].parties.indexOf(one) >= 0;
+         }), '4. asked of the subject, the client and every actor',
+         JSON.stringify(asks));
+    agentsModule.actorIsAgent = realIsAgent;
+
     // The report API, for a token that ends.
     const reports = function () {
       return Promise.all(['', '/realm/' + OTHER].map(function (prefix) {
@@ -403,6 +475,71 @@ function childMain() {
          mineUnread.json.error === 'temporarily_unavailable',
          '4. the account API refuses 503 what it cannot judge',
          said([mineBefore, mineUnread]));
+
+    // What an agent's token rests on, asked at the one place all three APIs
+    // ask (#3028).
+    const renewal = require(ROOT_DIR + '/oauth-oidc/agent_renewal');
+    const worker = person('worker');
+    const agentTokens = [['management', await mint('', worker),
+                          [HERE, THERE]]];
+    for (const [what, client, scope, at] of [
+      ['report', 'sts-report', 'report:use', '/report-api/catalog'],
+      ['account', 'sts-user-portal', 'account:manage', '/account-api/me']]) {
+      const token = await inDefault(function () {
+        return oauth2.accessTokenAsync(base, {
+          audience: base + at.replace(/[/][^/]+$/, ''), scope: scope,
+          client_id: client, username: worker,
+          sub: helpers.subjectForName(worker), jkt: DPOP.jkt });
+      });
+      BOUND[token] = true;
+      agentTokens.push([what, token, [at]]);
+    }
+    const realEnded = renewal.ended;
+    const over = new Set(agentTokens.map(function (one) {
+      return jtiOf(one[1]);
+    }));
+    for (const [what, token, paths] of agentTokens) {
+      const answers = [];
+      for (const path of paths) {
+        renewal.ended = realEnded;
+        const stood = await call(port, 'GET', path, token);
+        renewal.ended = function (claims) {
+          return over.has(claims.jti) ? 'STS-AGENT-0395'
+            : realEnded.apply(renewal, arguments);
+        };
+        answers.push([stood, await call(port, 'GET', path, token)]);
+      }
+      renewal.ended = realEnded;
+      note(answers.every(function (pair) {
+        return pair[0].status !== HttpStatus.UNAUTHORIZED &&
+          pair[1].status === HttpStatus.UNAUTHORIZED &&
+          pair[1].json.error === 'invalid_token';
+      }), '4. the ' + what + ' API refuses a token whose delegation has ' +
+         'ended', answers.map(said).join(' / '));
+    }
+
+    // And the account API asks for the registration status (#1395).
+    const statusRows = function () {
+      return inDefault(function () {
+        return audit.list().filter(function (event) {
+          return event.action === 'authentication.refused' &&
+            event.errorCode === 'STS-SREG-0014' &&
+            JSON.stringify(event).indexOf('account-api') >= 0;
+        }).length;
+      });
+    };
+    const statusBefore = statusRows();
+    inDefault(function () {
+      ldap.setRegistrationFacts(mine, { status: 'pending-verification' });
+    });
+    const mineWaiting = await call(port, 'GET', '/account-api/me', mineToken);
+    await settle();
+    note(mineWaiting.status === HttpStatus.UNAUTHORIZED &&
+         mineWaiting.json.error === 'invalid_token' &&
+         statusRows() === statusBefore + 1,
+         '4. an account API token whose account\'s registration status ' +
+         'blocks it is refused, and recorded under STS-SREG-0014',
+         said([mineWaiting]) + ' ' + statusRows());
 
     // --- 5. a token is revoked in the realm that issued it ----------------
     const actions = require(ROOT_DIR + '/admin-core/admin_actions');

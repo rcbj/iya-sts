@@ -94,6 +94,7 @@ import fedBlocks = require('../federation/federation_blocks');
 // The shapes of what this realm sends to and receives from a partner
 // (#1579): a leaf.
 import SsfModel = require('./ssf_model');
+import ssfEvents = require('./ssf_events');
 import HttpStatus = require('../common/http_status');
 import writeScope = require('../persistence/write_scope');
 import clusterClaims = require('../cluster/cluster_claims');
@@ -108,6 +109,7 @@ type Res = import('express').Response;
  * The scheduler job that polls every relationship with a poll stream,
  * `ssf.foreign-poll`.
  */
+const AGENT_COMPROMISED = ssfEvents.AGENT_RUNTIME_COMPROMISED;
 const POLL_JOB = 'ssf.foreign-poll';
 const PUSH = 'urn:ietf:rfc:8935';
 const POLL = 'urn:ietf:rfc:8936';
@@ -258,6 +260,8 @@ interface TransmittersDeps {
   authn: () => Json;
   accountState: () => Json;
   devices: () => Json;
+  agents: () => Json;
+  agentFacts: () => Json;
   ownStreams: () => Json;
   applications: () => Json;
 }
@@ -336,6 +340,12 @@ class SsfTransmitters {
       },
       accountState: function (): Json {
         return require('../common/account_state');
+      },
+      agents: function (): Json {
+        return require('../common/agents');
+      },
+      agentFacts: function (): Json {
+        return require('../risk/agent_facts');
       },
       devices: function (): Json {
         return require('../common/devices');
@@ -1245,7 +1255,8 @@ class SsfTransmitters {
                         'and with it the credential to ask the partner with' };
     }
     const out = row.kind === CREATE_INTENT
-      ? await this.undoCreate(record, row.id, data, String(state.streamId || ''))
+      ? await this.undoCreate(record, row.id, data,
+                              String(state.streamId || ''))
       : state.streamId !== data.streamId
         ? { done: 'stream ' + data.streamId + ' is no longer held here' }
         : row.kind === DELETE_INTENT
@@ -2635,6 +2646,10 @@ class SsfTransmitters {
       : uri.indexOf(SSF_PREFIX) === 0 ? 'ssf' : '';
     const short = uri.replace(/^.*\//, '');
     const out: Json[] = [];
+    if (uri === AGENT_COMPROMISED) {
+      log.debug("Leaving SsfTransmitters.actOn(). An agent.");
+      return this.agentCompromised(record, uri, subject, owing);
+    }
     const row = owing.row;
     if (family === 'ssf') {
       const state = this.stateOf(record.fedId);
@@ -2740,6 +2755,12 @@ class SsfTransmitters {
       }
       log.debug("Leaving SsfTransmitters.actOn(). A device.");
       return [this.deviceCompliance(record, body, subject)];
+    }
+    // AN AI AGENT'S LEVEL OF RISK (#3028) is no person's either.
+    if (family === 'caep' && short === 'risk-level-change' && subject &&
+        subject.format === 'complex' && subject.agent) {
+      log.debug("Leaving SsfTransmitters.actOn(). An agent's risk.");
+      return this.agentRisk(record, uri, subject, body, owing);
     }
     if (!mapped.username) {
       log.debug("Leaving SsfTransmitters.actOn(). Nobody.");
@@ -2854,6 +2875,142 @@ class SsfTransmitters {
         ' was not recorded: ' + ((e && e.message) || e));
     }
     log.debug("Leaving SsfTransmitters.actOn(). " + out.length);
+    return out;
+  }
+
+  // WHAT A PARTNER SAYS OF AN AI AGENT OF THIS REALM (#3028). The caller has
+  // verified the SET and that this relationship is one whose signals are
+  // taken; what follows is the signal-response policy's, and a development
+  // realm only observes it, as with every other reaction. One that could not
+  // be decided, or not be done for something that could not be read, stays
+  // owed (`actOn()`).
+  private async aboutAgent(record: Json, uri: string, subject: Json,
+    owing: Json, said: { event: string;
+    family: string; level: string; reaction: string; code: string;
+    act(id: string, from: string): Json }): Promise<Json[]> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering SsfTransmitters.aboutAgent(). " + said.event);
+    const federation = this.deps.federation();
+    const event = said.event;
+    const reaction = said.reaction;
+    const from = 'federation:' + record.fedId;
+    const row = owing.row;
+    const owe = function (why: string): Json[] {
+      log.debug("Entering owe().");
+      owing.pending[uri] = [reaction];
+      owing.why = owing.why || why;
+      log.debug("Leaving owe().");
+      return row ? [] : [{ event: event, reaction: '', done: false,
+                           why: NOT_YET }];
+    };
+    const question = uri + '|' + said.level;
+    const decided: Json = (row && owing.asked.get(question)) ||
+      this.deps.signalPep().decide({ event: event,
+        family: said.family, surface: from, level: said.level,
+        kind: federation.signsIn(record) ? 'sign-in' : 'signals-only' },
+      !!row);
+    if (row) {
+      owing.asked.set(question, decided);
+    }
+    if ((decided.undecided || []).indexOf(reaction) >= 0) {
+      log.debug("Leaving SsfTransmitters.aboutAgent(). Undecided.");
+      return owe(decided.why);
+    }
+    if ((decided.reactions || []).indexOf(reaction) < 0) {
+      log.debug("Leaving SsfTransmitters.aboutAgent(). Not permitted.");
+      return [{ event: event, reaction: '', done: false,
+                why: 'the signal-response policy permits no reaction' }];
+    }
+    if (this.deps.mode.observesSignalsOnly()) {
+      log.debug("Leaving SsfTransmitters.aboutAgent(). Observed.");
+      return [{ event: event, reaction: reaction, observed: true,
+                done: false }];
+    }
+    const claimed = await this.claimLate(row, uri, reaction);
+    if (!claimed.mine) {
+      log.debug("Leaving SsfTransmitters.aboutAgent(). Not claimed.");
+      return claimed.why ? owe(claimed.why) : [];
+    }
+    let result: Json;
+    let unread = false;
+    try {
+      result = said.act(SsfTransmitters.agentNamed(subject), from);
+    } catch (e) {
+      log.debug("Caught in SsfTransmitters.aboutAgent(): " +
+                ((e && e.message) || e));
+      result = { ok: false, errors: [String((e && e.message) || e)] };
+      unread = true;
+    }
+    if (!result || result.ok !== true) {
+      const why = ((result && result.errors) || []).join(' ');
+      if (!row || !unread) {
+        log.warn(errorCodes.tag(said.code) + 'ssf: ' + from + ' sent ' +
+                 event + ' about an agent and it was not acted on: ' + why);
+      }
+      if (unread) {
+        // Doing it again undoes nothing of what was done.
+        if (claimed.handle) {
+          await owedSignals.giveBack(claimed);
+        }
+        log.debug("Leaving SsfTransmitters.aboutAgent(). Owed.");
+        return owe(why);
+      }
+      log.debug("Leaving SsfTransmitters.aboutAgent(). Not done.");
+      return [{ event: event, reaction: reaction, done: false, why: why }];
+    }
+    log.debug("Leaving SsfTransmitters.aboutAgent(). " + result.done);
+    return [Object.assign({ event: event, reaction: reaction,
+                            done: result.done === true },
+      result.done === true ? {} : { why: result.why })];
+  }
+
+  // The URN a subject names an AI agent by, or ''.
+  private static agentNamed(subject: Json): string {
+    helpers.log.debug("Entering SsfTransmitters.agentNamed().");
+    const named = subject && subject.format === 'complex' ? subject.agent
+                                                          : subject;
+    helpers.log.debug("Leaving SsfTransmitters.agentNamed().");
+    return named && named.format === 'uri' ? String(named.uri || '') : '';
+  }
+
+  // Its runtime is compromised: this service's own event type.
+  private async agentCompromised(record: Json, uri: string, subject: Json,
+                                 owing: Json): Promise<Json[]> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.agentCompromised().");
+    const out = await this.aboutAgent(record, uri, subject, owing, {
+      event: AGENT_COMPROMISED.slice(ssfEvents.STS_PREFIX.length),
+      family: 'sts', level: '', code: 'STS-AGENT-0564',
+      reaction: this.deps.signalPep().RESPONSE.SUSPEND_AGENT,
+      act: (id, from) => {
+        const result = this.deps.agents().compromised(id, { actor: from });
+        return Object.assign({}, result, { done: result.suspended,
+          why: 'the agent was stopped already' });
+      } });
+    log.debug("Leaving SsfTransmitters.agentCompromised(). " + out.length);
+    return out;
+  }
+
+  // Its level of risk changed there: CAEP risk-level-change.
+  private async agentRisk(record: Json, uri: string, subject: Json,
+                          body: Json, owing: Json): Promise<Json[]> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.agentRisk().");
+    const level = String(body.current_level || '');
+    const out = await this.aboutAgent(record, uri, subject, owing, {
+      event: 'risk-level-change', family: 'caep', level: level,
+      code: 'STS-AGENT-0534',
+      reaction: this.deps.signalPep().RESPONSE.SCORE_AGENT,
+      act: (id, from) => {
+        const held = this.deps.agents().one(id.replace(/^urn:uuid:/i, ''));
+        const result = !held ? { ok: false, errors: ['No such agent.'] }
+          : this.deps.agentFacts().reported({ subject: held.identifier,
+            level: level, source: from,
+            reason: String(body.risk_reason || '') });
+        return Object.assign({}, result, { done: result.changed,
+          why: 'it does not raise what this partner said before' });
+      } });
+    log.debug("Leaving SsfTransmitters.agentRisk(). " + out.length);
     return out;
   }
 

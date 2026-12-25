@@ -1545,6 +1545,10 @@ class ScimAuth {
       clientId: String(claims.client_id || ''),
       sub: String(claims.sub || ''),
       jti: String(claims.jti || ''),
+      // Who else the token speaks for (#3028): `Agents.partiesOf()` reads
+      // these three and nothing else.
+      claims: { iss: claims.iss, act: claims.act,
+                sts_agent: claims.sts_agent },
       note: 'access token' + (row === 'dpop' ? ', DPoP-bound' : '') +
             (presented.jkt ?
               ' (jkt ' + presented.jkt.slice(0, 12) + '...)' : '')

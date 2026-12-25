@@ -1,0 +1,13 @@
+{
+  "lead": "Was eine Person einen Agenten ohne Rückfrage erneut tun lässt. Nur die eigene Genehmigung dieser Person begründet eine solche. Die Richtlinie <code>agent-approval</code> entscheidet, was sich wiederholen darf, wie lange und wie oft.",
+  "page": "Dauerhafte Genehmigungen",
+  "head": "{name, select, agent {Agent} activity {Aktivität} limits {Grenzen} by {Genehmigt von} taken {Ausführungen} until {Bis} status {Status} other {Ändern}}",
+  "limit": "{limit, select, exact {nur {value}} any {beliebig} other {bis zu {value}}}",
+  "state": "{state, select, active {aktiv} revoked {widerrufen} error {beendet: eine neue Fehlerart} risk {beendet: Risiko} runs {beendet: keine Ausführungen übrig} date {beendet: Datum überschritten} other {beendet}}",
+  "days": "Tage",
+  "runs": "Ausführungen",
+  "shorten": "Verkürzen",
+  "revoke": "Widerrufen",
+  "restore": "Nach einer Überprüfung wiederherstellen",
+  "empty": "In diesem Bereich darf kein Agent etwas wiederholen."
+}

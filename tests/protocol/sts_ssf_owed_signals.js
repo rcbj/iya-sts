@@ -91,7 +91,7 @@ function transmitter(req, res) {
       .exec(url.pathname);
     if (found) {
       json(200, { issuer: issuerOf(found[1]), jwks_uri: ROOT + "/jwks",
-        configuration_endpoint: ROOT + "/stream",
+        configuration_endpoint: ROOT + "/stream/" + found[1],
         delivery_methods_supported: ["urn:ietf:rfc:8935",
                                      "urn:ietf:rfc:8936"] });
       return;
@@ -105,14 +105,16 @@ function transmitter(req, res) {
                   expires_in: 300 });
       return;
     }
-    if (url.pathname === "/stream" && req.method === "POST") {
+    const stream = /^\/stream\/(\w+)$/.exec(url.pathname);
+    if (stream && req.method === "POST") {
       const asked = JSON.parse(body).delivery || {};
       const push = asked.method === "urn:ietf:rfc:8935";
       if (push) {
         tx.pushAt = asked;
       }
       tx.streams += 1;
-      json(201, { stream_id: "s-" + tx.streams, aud: "realm-receiver",
+      json(201, { stream_id: "s-" + tx.streams, iss: issuerOf(stream[1]),
+        aud: "realm-receiver",
         delivery: push ? { method: asked.method,
                            endpoint_url: asked.endpoint_url }
           : { method: "urn:ietf:rfc:8936", endpoint_url: ROOT + "/poll" } });

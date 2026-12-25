@@ -1154,6 +1154,31 @@ authorization request and the sign-out's address are the bytes they were.
 * **THE LIST IS FETCHED ONLY WHERE THE SHELL SAYS SO** (`data-sts-accounts`,
   `common/CLAUDE.md` 3cl `web_accounts.ts`).
 
+## An act a sign-in interrupted is said to be unsent (2026-12-24, #3028)
+
+An act answered `stepUp` sends the page's own window to sign in, and nothing
+sends the act again. The page came back in silence, so an approval looked
+given while it still waited; CIBA and GNAP approvals always did this. Every
+act that leaves goes through `leaveInAct()` now, and the page says ONCE that
+nothing was sent (`browser.notSentAct`, `#not-sent`). The mechanism is the
+console's, `common/web_page_state.ts`; the portal adds no second one.
+
+* **Only an act under way counts** (`pressedAct`, set by `submit()`). A
+  step-up a link asked for, and a GET that met the end of the session after
+  the act was done, lost nothing and say nothing.
+* **The record belongs to the sign-in the page left for**: `beginSignIn()`
+  drops it unless told `kept`, so a sign-in given up is not mentioned by the
+  next one. Another person, realm or page is told nothing.
+* **The button is named only while the page shows those words.**
+* **A choice is put back only on the request it was made on, on both ways
+  out** (a `stepUp`, and permission asked for with no window). The forms of
+  requests that wait differ in their hidden ids alone, so `WebPageState`
+  compares the form and not its place (`common/CLAUDE.md`); one that cannot be
+  told to be the same stays as drawn, and the sentence says to check the page.
+
+`tests/portal_not_sent.js`; in a browser, `sts_agent_e2e_approval.js`, and
+`sts_agent_e2e_recurring.js` with `window.open` taken away.
+
 ## A Refresh button beside Sign out (2026-10-09, #538)
 
 Every signed-in page draws **Refresh** to the left of Sign out
@@ -2852,3 +2877,54 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## `portal_agent_sponsorships.ts` and `portal_agent_accountability.ts` (#3028, section 23, 2026-12-23)
+
+The first lists who asked the person to sponsor an agent, takes the answer,
+and lists the agents they are the deputy of. **Somebody else's request is
+answered as one that does not exist.** Accepting resumes nothing
+(`common/agent_handover.ts`). The second is the realm's accountability record,
+for the one person `agents.accountablePerson` names: the page has no line in
+the column, and the first one links to it for that person only. **What is
+signed is the digest the page drew**, sent back with the form, so a record that
+changed in between is a 409. An old or a weak sign-in answers 403 with
+`stepUp`, as an approval does.
+
+## `portal_agent_delegations.ts`: a person's own delegations (#3028, 2026-12-23)
+
+**None of the three agent pages decides who may.** `portal_agent_door.ts`
+describes the token's person and asks the access-control policy; a page gives
+it the relation and the state and answers what it is told. Somebody else's
+object is answered as one that does not exist, by the policy's reason.
+
+**The delegator and the sponsor are the token's person, never a field.**
+Somebody else's delegation is answered as one that does not exist, to read and
+to change. **A person resumes only what they suspended here**
+(`AgentDelegations.suspendedThrough()`): a suspension by an administrator, or
+by the agent's or the sponsor's own change, is not theirs to undo, and an
+administrator who suspends a delegation the person already suspended takes it
+over. The history a person reads says which changes were theirs and does not
+name the administrator who made another. `DELEGATIONS_MAX` bounds what the
+grant form reads on each request; `/admin-api` has no such bound.
+
+## `portal_agent_evidence.ts`: the page a mailed link opens (#3028, 2026-12-23)
+
+`/portal/agent-evidence` is where a person answers a workload-evidence link
+(`common/agent_evidence_mail.ts` gathers the facts and asks).
+
+* **It is a `person` page with a link's token**, the only one. The link says
+  which request this is and the access token says who is answering, and
+  whether they may is the access-control policy's (`agent-evidence`, `read`
+  and `submit`, asked with the relation `addressee`). So the operation and the page each carry `linkToken: true`,
+  and the runtime sends the fragment's token as `X-Link-Token` to such a page
+  and to no other: an undeclared header is refused.
+* **It is not in the column**, so it has no `portalPages` setting.
+* **The GET spends nothing.** A refusal carries a `view`, which the page
+  draws.
+* **A token is never handed back by an API.** There was a `reveal` on
+  `/admin-api` that minted a second one, which let whoever could call it skip
+  the mailbox; it is gone, and so is a submit there.
+
+`tests/agent_evidence_mail.js`, `tests/agent_evidence_routes.js`,
+`tests/spa_write_scope_step.js` (10) and, with a real message,
+`tests/protocol/sts_agent_workload.js`.

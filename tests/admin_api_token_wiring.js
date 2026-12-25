@@ -58,6 +58,8 @@ const path = require('path');
 const log = require('bunyan').createLogger({ name: 'admin_api_token_wiring',
   level: process.env.LOG_LEVEL || 'info' });
 
+const tokens = require('./tools/admin-api-token.js');
+
 const ROOT = path.join(__dirname, '..');
 
 function read(rel) {
@@ -73,7 +75,45 @@ function read(rel) {
 // ./local-run-tests.sh was the second until it was removed (2026-09-16, #50).
 const MINTING_LAUNCHERS = ['run-tests.sh'];
 
-function run(t) {
+// The secret under each of the names a process of a run is given it by, asked
+// of an address where nothing answers, so that reading it back cannot help.
+async function secretByEitherName(t) {
+  log.debug("Entering secretByEitherName().");
+  const NAMES = ['STS_ADMIN_API_CLIENT_SECRET', 'ADMIN_API_CLIENT_SECRET'];
+  const before = NAMES.map(function (name) {
+    return process.env[name];
+  });
+  try {
+    for (const name of NAMES) {
+      NAMES.forEach(function (one) {
+        delete process.env[one];
+      });
+      process.env[name] = 'given-as-' + name;
+      let got = '';
+      try {
+        got = await tokens.secretFor('https://127.0.0.1:1');
+      } catch (e) {
+        log.debug("Caught in secretByEitherName(): " +
+                  ((e && e.message) || e));
+        got = String((e && e.message) || e);
+      }
+      t.check(got === 'given-as-' + name, 'the secret is taken from ' + name,
+              'the runner\'s container has only the second name, and a ' +
+              'realm of a job that passed is removed with a token the ' +
+              'runner mints itself: ' + got);
+    }
+  } finally {
+    NAMES.forEach(function (name, i) {
+      delete process.env[name];
+      if (before[i] !== undefined) {
+        process.env[name] = before[i];
+      }
+    });
+  }
+  log.debug("Leaving secretByEitherName().");
+}
+
+async function run(t) {
   log.debug("Entering run().");
   t.log.info('=== the docker launcher mints one itself ===');
   MINTING_LAUNCHERS.forEach(function (name) {
@@ -151,6 +191,9 @@ function run(t) {
           'and every job is given the preload that presents it',
           'the token is carried into twenty-three jobs by that preload ' +
           'rather than by each of them growing an HTTP client of its own');
+
+  t.log.info('=== the secret, under either of its names ===');
+  await secretByEitherName(t);
   log.debug("Leaving run().");
 }
 

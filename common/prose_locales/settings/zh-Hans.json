@@ -8340,8 +8340,8 @@
     "text": "请求的声明"
   },
   "oid4vp.claims|description": {
-    "en": "4591b11de4d5e5c7",
-    "text": "验证方的初始请求，以及——这是值得了解的部分——其“重置”所恢复到的目标。它不是实时列表：/admin/vc-verifier-config 拥有实时列表，并在启动时复制此项。因此在此更改它会改变下一次“重置”产生的结果，而线路上的请求只有在按下该“重置”（或调用 POST /admin-api/verifier-request/reset）之后才会改变。它被有意设计为重置目标而不是实时值：配置了此项的部署在“重置”时应恢复其自己的列表，而不是目录的默认值。请求此颁发者不签发的声明是合理的，这正是触达“未满足”路径的方式。"
+    "en": "244ecf8e468eab1e",
+    "text": "验证方的初始请求，以及——这是值得了解的部分——其“重置”所恢复到的目标。它不是实时列表：/admin/vc-verifier-config 拥有实时列表，并在启动时复制此项。因此在此更改它会改变下一次“重置”产生的结果，而线路上的请求只有在按下该“重置”（或调用 POST /admin-api/verifier-request/defaults）之后才会改变。它被有意设计为重置目标而不是实时值：配置了此项的部署在“重置”时应恢复其自己的列表，而不是目录的默认值。请求此颁发者不签发的声明是合理的，这正是触达“未满足”路径的方式。"
   },
   "oid4vp.presentationRequestTtlS|label": {
     "en": "1686a3d4983e6c6b",
@@ -8566,6 +8566,14 @@
   "oid4vci.didHolderBinding|description": {
     "en": "89f8d541b4738289",
     "text": "其凭证绑定到本人的 DID 而不是密钥的凭证配置。对列出的每一个配置，钱包的证明必须用 kid 指明其密钥，且该 kid 是本人在其 Self-issued IDs 页面上证明过的 did:jwk 或 did:key URL（管理员录入的条目不够），凭证会携带该 DID：dc+sd-jwt 中为 cnf.kid，jwt_vc_json 中为 credentialSubject.id、sub 和 cnf.kid，ldp_vc 中为 credentialSubject.id。元数据会为其声明 did:jwk 和 did:key。同一批次的每个副本都携带同一个 DID，因此它们可以相互关联——这就是所做的取舍。为空时，每个配置都像以前一样绑定到密钥。不提供 did:web。"
+  },
+  "oid4vci.agentCredentials|label": {
+    "en": "97e34f47b9cee2ea",
+    "text": "代理凭证"
+  },
+  "oid4vci.agentCredentials|description": {
+    "en": "2ce4264d08c4d9f3",
+    "text": "此颁发者是否另外提供两种 dc+sd-jwt 配置：AgentCredential（关于代理登记册中的某个代理）和 DelegationCredential（关于授予代理的某项委托）。默认关闭。在每种模式下，都依据经过验证的访问令牌，仅向该代理、其所有者或管理员签发；Credential Request 指明是哪一项（agent_id、delegation_id）。它不授予任何权限：此处的验证方会重新读取登记册，并且登记册一旦变为暂停或无效，状态列表就会随之显示。这些类型是本服务自有的。"
   },
   "did.personPublishing|label": {
     "en": "e68b6af2230600ec",
@@ -9286,6 +9294,22 @@
   "scim.protectAdministrators|description": {
     "en": "4eb32f124b42b255",
     "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup 和 roles.pivKeyRecoveryGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.2.0 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
+  },
+  "scim.agents|label": {
+    "en": "f53f66dfface21fd",
+    "text": "Agent 资源"
+  },
+  "scim.agents|description": {
+    "en": "4dab52abf0a8ae94",
+    "text": "/scim/v2/Agents 是否应答，以及 /ResourceTypes 和 /Schemas 是否列出 Agent 资源。默认关闭。写入通过 /admin-api/agents 的操作进行：除 scim:write 之外，调用方还须持有 ADMIN_WRITE，或者是该代理的所有者或运营者；代理会被拒绝，并且每项操作都会被审计。读取除 scim:read 之外还需要 ADMIN_READ 或 ADMIN_WRITE，或者对单个代理具有上述所有者或运营者身份。这些名称来自一份已过期的个人 Internet-Draft（draft-wzdk-scim-agent-resource-00），而非标准，可能会改变。"
+  },
+  "scim.agentGovernance|label": {
+    "en": "fb2ec0a4ced19643",
+    "text": "Agent 资源的治理扩展"
+  },
+  "scim.agentGovernance|description": {
+    "en": "e9f30238c0ee1a0f",
+    "text": "通过 SCIM 提供的 Agent 是否携带 draft-kushwaha-scim-agent-governance-00 的扩展：生命周期状态及其原因、自主级别以及代理的有效时间。默认关闭；没有 scim.agents 时不起作用。写入状态会执行与 /admin-api/agents 相同的操作，并进行相同的检查。此时，已终止的代理读取为 archived，而通过 SCIM 删除的代理仍显示为未找到。这些名称来自一份个人 Internet-Draft，可能会改变。"
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
@@ -11442,6 +11466,14 @@
   "audit.maxEvents|description": {
     "en": "b782ff490e6009af",
     "text": "/admin/audit 在丢弃最旧事件之前保留多少条审计事件。被丢弃的会被计数并显示，因此被截断的日志会说明已被截断，而不会让人以为上限就是全部。调低后，从下一个事件起影响页面显示的内容。若日志存储在数据库中，保留机制会删除多出的部分，但存储在每个领域中至少保留最新的 1000 条事件以及最近三十天内的所有事件。"
+  },
+  "audit.retentionDays|label": {
+    "en": "ce5aec6c888f939f",
+    "text": "每个事件的保留时间（天）"
+  },
+  "audit.retentionDays|description": {
+    "en": "4d95da35dcc4f0da",
+    "text": "无论 audit.maxEvents 如何设置，该领域的每个审计事件都至少在数据库中保留这么久；184 可涵盖任意六个月。0（默认）则由该数量决定。每个领域各自设置。页面仍显示最新的 audit.maxEvents 个事件。如果日志未存储在数据库中，则由该数量决定，因此而提前丢弃的事件会被计数并显示。"
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",
@@ -14471,6 +14503,46 @@
     "en": "807b209cdd2761ef",
     "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "显示代理审批"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "显示代理通知"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "显示代理主机"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.agentDelegations|label": {
+    "en": "983e6f630e20f848",
+    "text": "显示代理委托"
+  },
+  "portalPages.agentDelegations|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.agentSponsorships|label": {
+    "en": "31251329542b46f6",
+    "text": "显示代理发起人"
+  },
+  "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "显示为设备登录"
@@ -14830,6 +14902,126 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "要求当前有效的 attestWorkload 摘要"
+  },
+  "agents.requireAttestation|description": {
+    "en": "3874fdf60de84996",
+    "text": "开启时，除非代理的某个 SPIFFE 凭证持有未过期的 attestWorkload 摘要，否则不会向该代理签发任何内容，其 SPIFFE 凭证也不会解析。关闭（默认）时，不会要求没有摘要的代理提供摘要；有摘要的代理仍须有一个当前有效的摘要。读取失败即拒绝。只有安全管理员可以更改。"
+  },
+  "agents.unassessedRisk|label": {
+    "en": "94c8c8d61a129567",
+    "text": "尚无人评估的代理的风险"
+  },
+  "agents.unassessedRisk|description": {
+    "en": "b20017674d1a1a94",
+    "text": "对于没有风险评估的代理，告知代理授权策略的内容：LOW、MEDIUM 或 HIGH，策略会像对待其他任何级别一样处理；或者 refuse，即在评估之前不向其签发任何内容，也不接受其任何令牌。单个代理自己的值会取代此值。无论此处如何设置，无法读取记录时一律拒绝。只有安全管理员可以更改。"
+  },
+  "agents.operationClasses|label": {
+    "en": "f0837e89b7f3a71f",
+    "text": "操作类别"
+  },
+  "agents.operationClasses|description": {
+    "en": "91c63f56b45136e4",
+    "text": "操作的作用，格式为 操作=类别：read、reversible 或 consequential。关于 AI 代理的访问控制策略（agent-authorization）规定代理可以自行执行哪些类别；除非更改，否则为 read 和 reversible。任何其他类别的操作都需要由人员批准该次具体操作，未在此列出的操作也是如此。留空（默认）时，所有操作都需要批准。代理或委托只能使某项操作更加严格。只有安全管理员可以更改。"
+  },
+  "agents.neverOperations|label": {
+    "en": "bf7ed8478cf1df35",
+    "text": "任何代理都不可执行的操作"
+  },
+  "agents.neverOperations|description": {
+    "en": "2e7bb8197d2f04c4",
+    "text": "对该领域的每个代理都予以拒绝，无论其委托允许什么，也无论由谁批准。比较时不区分大小写。同名的范围也会被拒绝。只有安全管理员可以更改。"
+  },
+  "agents.neverResources|label": {
+    "en": "49c7d60ebfb2a099",
+    "text": "任何代理都不可使用的资源"
+  },
+  "agents.neverResources|description": {
+    "en": "680821cb2b79fa1b",
+    "text": "对该领域的每个代理都予以拒绝，无论其委托允许什么，也无论由谁批准：即等于其中某一项或以其中某一项开头的受众或资源。含有逗号的值无法在此填写，请将其设置在代理上。只有安全管理员可以更改。"
+  },
+  "agents.reviewIntervalDays|label": {
+    "en": "9b92092b4b98934d",
+    "text": "代理审查间隔（天）"
+  },
+  "agents.reviewIntervalDays|description": {
+    "en": "464369c8d6a26bed",
+    "text": "代理及其委托多久审查一次：由并非其所有者、副手或运营者的管理员予以确认、收窄或终止。提前两周提醒相关人员和管理员，逾期时也会通知。0（默认）表示不审查，除非代理自己设有间隔。更改自每个代理的下一次审查起生效。"
+  },
+  "agents.accountablePerson|label": {
+    "en": "85ed77ed86313169",
+    "text": "对代理负责的人"
+  },
+  "agents.accountablePerson|description": {
+    "en": "1ed6103448f69e4f",
+    "text": "在用户门户中阅读并签署该领域代理问责记录的唯一人员的用户名。留空（默认）则无人签署。它不赋予对代理的任何权利。只有安全管理员可以更改。"
+  },
+  "agents.auditTrailExport|label": {
+    "en": "02ba8c3ba15e90a6",
+    "text": "导出代理的审计记录（draft-sharif-agent-audit-trail-12）"
+  },
+  "agents.auditTrailExport|description": {
+    "en": "4ab9c2b1ad7bce67",
+    "text": "开启时，管理员可以在 /admin-api/agent-audit-trail 将该领域所保存的关于某个代理或某个会话的内容导出为一串已签名的记录，供另一方核验。其格式采用 draft-sharif-agent-audit-trail-12，这是一份可能改变的个人 Internet-Draft。记录由本服务写入，绝不由代理写入。关闭（默认）时，不导出任何内容。"
+  },
+  "agents.decisionRetentionDays|label": {
+    "en": "7825e1c0336d81d0",
+    "text": "有关代理的决定的保留时间（天）"
+  },
+  "agents.decisionRetentionDays|description": {
+    "en": "6370930f1f7960d2",
+    "text": "代理获准或被拒绝的原因记录保留多久。184 可涵盖任意六个月。每条记录沿用其写入时所设置的期限。agents.decisionsKept 限制记录的数量，因此而提前移除的记录会被计数、审计，并与决定一起显示。"
+  },
+  "agents.decisionsKept|label": {
+    "en": "ced5d6cb1461c54f",
+    "text": "有关代理的决定的最大保留数量"
+  },
+  "agents.decisionsKept|description": {
+    "en": "41b8fadcb59753b4",
+    "text": "该领域保存多少条此类记录。每个进程都将其保存在内存中，每条约 1 KB。超过后会移除最旧的十分之一，每次最多 1,000 条。"
+  },
+  "agents.personDelegationDepth|label": {
+    "en": "bd1fad6ab08dff8d",
+    "text": "人员最多可允许的连续代理数"
+  },
+  "agents.personDelegationDepth|description": {
+    "en": "2e544e33c9f207d9",
+    "text": "人员在用户门户中可以授予的委托的深度：可有多少个代理依次依据它行事，包括第一个代理以及交换令牌的网关。代理若要通过这样的网关请求另一个代理，则需要 3。访问控制策略会拒绝更深的委托，但管理员仍可授予。更改不影响在此之前授予的委托。"
+  },
+  "agents.approvalLifetimeS|label": {
+    "en": "5f5a14fcd0b8e216",
+    "text": "审批请求有效期（秒）"
+  },
+  "agents.approvalLifetimeS|description": {
+    "en": "7a2f50382c7145dc",
+    "text": "代理请求人员批准的交易等待多久。经过一半时间后，首位批准人未答复的请求会转给其后备组（如果有）。"
+  },
+  "agents.approvalAuthenticationAgeS|label": {
+    "en": "eb98035273343069",
+    "text": "可用于批准的登录的最长时限（秒）"
+  },
+  "agents.approvalAuthenticationAgeS|description": {
+    "en": "6c18310f51ec2617",
+    "text": "登录时间早于此时限的人员须重新登录，才能批准代理的交易。"
+  },
+  "agents.approvedTokenLifetimeS|label": {
+    "en": "1e8906bd767c0710",
+    "text": "已批准交易的令牌有效期（秒）"
+  },
+  "agents.approvedTokenLifetimeS|description": {
+    "en": "c9990b957c40f5a4",
+    "text": "依据已批准交易签发的访问令牌的最长有效期。不会随之签发刷新令牌。"
+  },
+  "agents.transactionTokenLifetimeS|label": {
+    "en": "fc69f5b66e37f490",
+    "text": "Transaction Token 有效期（秒）"
+  },
+  "agents.transactionTokenLifetimeS|description": {
+    "en": "c6e29c626c871aa5",
+    "text": "Transaction Token 的最长有效期。替换令牌的有效期绝不会超过它所替换的令牌。"
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

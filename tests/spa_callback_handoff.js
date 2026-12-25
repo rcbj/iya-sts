@@ -175,6 +175,9 @@ function record(state, returnTo) {
                           returnTo: returnTo, prefix: '' });
 }
 
+// Every wait page a run draws, stopped at its end.
+const flows = [];
+
 /**
  * A wallet wait page.
  *
@@ -188,16 +191,43 @@ function waiting(env, query) {
     env: env,
     ensureIndex: async function () { return false; },
     refused: function () {},
+    // A return tab asks at once and is refused here; without this the refusal
+    // is a rejection nobody waits for.
+    refusal: function (_key, _params, english) { return english; },
     showView: function () {},
     send: async function () { return { status: HttpStatus.OK, json: {} }; }
   });
+  flows.push(flow);
   flow.arm({ state: 'wallet-tx', qr: '' }, query || {});
   log.debug('Leaving waiting().');
   return flow;
 }
 
+/**
+ * Runs the checks, then stops every wait page and lets the event loop turn
+ * once: node reports a rejection nobody took only then, and a turn that comes
+ * two tests later ends the process in the name of that test.
+ *
+ * @param t - the runner's assertions
+ * @returns nothing
+ */
 async function run(t) {
   log.debug('Entering run().');
+  try {
+    await handoffs(t);
+  } finally {
+    flows.splice(0).forEach(function (flow) {
+      flow.stop();
+    });
+    await new Promise(function (resolve) {
+      setImmediate(resolve);
+    });
+  }
+  log.debug('Leaving run().');
+}
+
+async function handoffs(t) {
+  log.debug('Entering handoffs().');
   t.equal(WalletFlow.CALLBACK_CHANNEL, SpaClient.CALLBACK_CHANNEL,
           'the wait page listens on the channel the callback offers');
   t.equal(WalletFlow.SIGNIN_KEYS.join(' '), SpaClient.SIGNIN_KEYS.join(' '),
@@ -315,7 +345,7 @@ async function run(t) {
           '/admin/callback?code=' + CODE + '&state=' + STATE,
           'the waiting tab is sent the console callback');
 
-  log.debug('Leaving run().');
+  log.debug('Leaving handoffs().');
 }
 
 module.exports = {

@@ -68,8 +68,8 @@
     "text": "Endast Shared Signals"
   },
   "fed.protocols.ssf.what": {
-    "en": "01c3df2380a01fdd",
-    "text": "En sändare som inte loggar in någon här — en enhetshanterare, en slutpunktsagent, ett HR-system — och som skickar CAEP- och RISC-händelser om personer och enheter som den här sfären känner till. Vad dess händelser leder till avgörs av signalsvarspolicyn, och som standard registreras de och inget mer, utom en enhets efterlevnad."
+    "en": "bcab24d6fb26c90c",
+    "text": "En sändare som inte loggar in någon här — en enhetshanterare, en slutpunktsagent, ett HR-system — och som skickar CAEP- och RISC-händelser om personer och enheter som den här sfären känner till. Vad dess händelser leder till avgörs av signalsvarspolicyn, och som standard registreras de och inget mer, utom en enhets efterlevnad och en AI-agent som rapporteras som komprometterad."
   },
   "fed.mechanisms.password.label": {
     "en": "e3db92128adfe5d4",

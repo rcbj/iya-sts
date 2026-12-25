@@ -18,8 +18,8 @@
 //   C. A PARTNER'S SIGNAL (`ssf_transmitters.ts`): accepted and owed, by
 //      push and by poll; answered on what was there when it arrived; the
 //      reactions decided on arrival not taken again; sessions that cannot
-//      be read; one that could not be written down not accepted; gone with
-//      its relationship.
+//      be read; one that could not be written down not accepted; what is
+//      said of an AI agent (C9); gone with its relationship.
 //   D. THE SURFACES (`ssf_receivers.ts`): the same through their own poll,
 //      and a full register leaves the event at the transmitter.
 //
@@ -213,6 +213,16 @@ function childMain() {
         { key: pair.privateKey, dsaEncoding: 'ieee-p1363' })
         .toString('base64url');
     };
+    const agentSignal = function (level) {
+      const body = signal('session-revoked');
+      body.sub_id = { format: 'complex', agent: { format: 'uri',
+                                                  uri: 'urn:uuid:agent-1' } };
+      body.events = {};
+      body.events[level ? events.CAEP_PREFIX + 'risk-level-change'
+        : 'urn:iya:sts:secevent:event-type:agent-runtime-compromised'] =
+        level ? { principal: 'AGENT', current_level: level } : {};
+      return body;
+    };
     const signal = function (name, sid) {
       const user = { format: 'iss_sub', iss: ISS, sub: 'ext-alice' };
       const body = { iss: ISS, aud: 'realm-receiver',
@@ -232,6 +242,8 @@ function childMain() {
     const grants = [];
     const polls = [];
     const asked = [];
+    const agentActs = [];
+    let agentsUnread = false;
     const deps = Object.assign(
       transmitters.SsfTransmitters.defaultDeps(), {
         jwks: function () {
@@ -260,6 +272,23 @@ function childMain() {
             return ended.indexOf(one.id) >= 0;
           }, sessionsForRelationship: function () {
             return unreadable ? null : sessions;
+          } };
+        },
+        agents: function () {
+          return { compromised: function (id) {
+            if (agentsUnread) {
+              throw new Error('no directory');
+            }
+            agentActs.push('stop ' + id);
+            return { ok: true, suspended: true };
+          }, one: function (id) {
+            return { identifier: id };
+          } };
+        },
+        agentFacts: function () {
+          return { reported: function (one) {
+            agentActs.push(one.level + ' ' + one.subject);
+            return { ok: true, changed: true };
           } };
         },
         logout: function () {
@@ -392,6 +421,29 @@ function childMain() {
          'C6. while the sessions cannot be read the block stands and their ' +
          'ending stays owed; a block lifted since is not made again', S([stood, stillThere, ended]));
     await push(signal('account-enabled'));
+
+    // What is said of an AI agent (#3028) is owed by the same rules.
+    cannotSay();
+    const stopped = agentSignal();
+    const scored = agentSignal('HIGH');
+    await push(stopped);
+    await push(scored);
+    const undecided = [agentActs.length, waits(stopped), waits(scored),
+                       rowOf(stopped).reactions[0].why];
+    builtIn();
+    agentsUnread = true;
+    await rx.answerOwed('partner');
+    const unreadAgent = [agentActs.length, waits(stopped)];
+    agentsUnread = false;
+    await Promise.all([rx.answerOwed('partner'), rx.answerOwed('partner')]);
+    note(S(undecided) === S([0, true, true, 'not decided yet']) &&
+         S(unreadAgent) === S([0, true]) &&
+         S(agentActs) === S(['stop urn:uuid:agent-1', 'HIGH agent-1']) &&
+         !waits(stopped) && !waits(scored) &&
+         rowOf(stopped).reactions[0].done === true,
+         'C9. an agent a partner calls compromised is stopped, and its risk ' +
+         'raised, once each, when the policy and the register can be read',
+         S([undecided, unreadAgent, agentActs, rowOf(stopped)]));
 
     cannotSay();
     const outside = writeScope.outside;

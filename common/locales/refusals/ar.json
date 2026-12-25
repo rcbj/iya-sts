@@ -295,6 +295,7 @@
   "federation.what.relationshipNotUsable": "تلك العلاقة غير قابلة للاستخدام",
   "federation.what.requestObjectNotSigned": "تعذّر توقيع كائن الطلب (Request Object)",
   "federation.what.signsNobodyIn": "ذلك الشريك لا يسجّل دخول أحد",
+  "gnap.agentUndelegated": "هذا التطبيق خاص بوكيل. لا يجوز له أن يتصرف نيابة عنك إلا بعد أن تمنح ذلك الوكيل تفويضًا.",
   "gnap.alreadyAnswered": "سُجّلت إجابة عن هذا الطلب بالفعل — في هذه الصفحة في علامة تبويب أخرى، أو بإرسال ثانٍ لها. يُجاب عنه مرة واحدة.",
   "gnap.answerNotCompleted": "تعذّر إكمال الإجابة.",
   "gnap.changedSinceShown": "تغيّر هذا الطلب بعد عرضه عليك، لذلك لم تُسجَّل إجابتك. اقرأ ما يطلبه الآن، ثم أجب مرة أخرى.",
