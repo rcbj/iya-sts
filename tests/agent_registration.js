@@ -106,7 +106,7 @@ function childMain() {
       // Every agent that registered itself, whatever its state.
       const made = function () {
         const rules = w.load('common/agent_governance');
-        return agents.holders('owner', rules.keyOf(rules.dnOf(alice)))
+        return agents.holders('steward', rules.keyOf(rules.dnOf(alice)))
           .filter((held) => String(held.createdBy)
             .indexOf('urn:sts:agent-registration:') === 0);
       };
