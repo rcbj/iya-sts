@@ -34,6 +34,13 @@
 // authorization is the one exception (#564, P4)**: its evaluations are
 // decided against ITS OWN policy, through `xacml/fga_pep.ts`'s
 // `decideAccess()`, with the same result rules — `evaluateOne()` argues it.
+// **An AI agent is decided TWICE (#3028).** `agent_decision.ts` first: its
+// delegation, its execution session, its holds and the realm's agent
+// authorization policy. A denial there is the answer. A permit there grants
+// nothing by itself: the evaluation is then decided as anybody's is, and
+// both must permit. Each decision about an agent is kept with its reasons
+// (`xacml/agent_explanations.ts`), and `context.sts_agent` of the answer
+// names it. The same holds for every candidate of a search, less the record.
 //
 // **A DENIAL IS A 200, AN ERROR IS NOT.** Section 5.5: `decision: false` is
 // an answer. A request that could not be evaluated is 400 (its shape or a
@@ -65,6 +72,8 @@ import search = require('./authzen_search');
 import exchange = require('./authzen_exchange');
 import accessRequests = require('./authzen_access_request');
 import authzenModel = require('./authzen_model');
+import agentDecision = require('./agent_decision');
+import agentExplanations = require('../xacml/agent_explanations');
 import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
@@ -113,6 +122,11 @@ const REQUEST_ID = /^[\x21-\x7e]{1,128}$/;
 const UNUSABLE_MESSAGE = 'The application\'s fine-grained authorization ' +
   'policy cannot be used, so the request could not be evaluated.';
 
+// What a PEP is told when a permit for an AI agent could not be recorded
+// (#3028, STS-AGENT-0447).
+const UNRECORDED_MESSAGE = 'The decision could not be recorded, so the ' +
+  'request was not permitted.';
+
 // One evaluation's result: a decision, or an error, with what was recorded.
 interface ItemResult {
   status: number;
@@ -120,6 +134,14 @@ interface ItemResult {
   context?: any;
   error?: { status: number; message: string };
   code?: string;
+}
+
+// A decision about an AI agent on its way through an evaluation: its id,
+// what decided and what was known, and the denial when it is one.
+interface AgentGate {
+  id: string;
+  answer: { verdict: any; facts: any };
+  denied: ItemResult | null;
 }
 
 interface SurfaceDeps {
@@ -434,6 +456,230 @@ class AuthzenSurface {
   }
 
   /**
+   * The decision about an AI agent, or null when the subject is not one
+   * (`agent_decision.ts`).
+   *
+   * @param evaluation - the evaluation `authzen_map.ts` read
+   * @param caller - the admitted caller
+   * @returns `{ verdict, facts }`, or null
+   */
+  private decideAgent(evaluation: any, caller: any): any {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.decideAgent().");
+    log.debug("Leaving AuthzenSurface.decideAgent().");
+    return agentDecision.decide(evaluation, caller);
+  }
+
+  /**
+   * Which records a decision about an agent is found by, for the audit row
+   * and for the answer. A name that was never learned is left out.
+   *
+   * @param gate - the decision, or null
+   * @returns `context.sts_agent`, or null
+   */
+  static agentContext(gate: AgentGate | null): any {
+    log.debug("Entering AuthzenSurface.agentContext().");
+    if (!gate) {
+      log.debug("Leaving AuthzenSurface.agentContext(). Not an agent.");
+      return null;
+    }
+    const { verdict, facts } = gate.answer;
+    // For how many seconds an enforcement point may use this answer again:
+    // none, so a Permit is never held past a revocation.
+    const out: any = { decision_id: gate.id, max_age: 0 };
+    if (verdict.policy.id) {
+      out.policy = verdict.policy.id;
+    }
+    if (verdict.policy.revision) {
+      out.policy_revision = verdict.policy.revision;
+    }
+    if (facts.relationshipId) {
+      out.delegation = facts.relationshipId;
+    }
+    if (facts.sessionId) {
+      out.session = facts.sessionId;
+    }
+    log.debug("Leaving AuthzenSurface.agentContext().");
+    return out;
+  }
+
+  /**
+   * What a decision's audit row names of the agent it was about, each under
+   * a name of its own: a sentence is cut at the summary's length, and an
+   * auditor who follows one execution session looks it up by `sessionId`.
+   *
+   * @param gate - the decision, or null
+   * @returns the row's detail, or undefined when it was about no agent
+   */
+  static agentDetail(gate: AgentGate | null): any {
+    log.debug("Entering AuthzenSurface.agentDetail().");
+    const context = AuthzenSurface.agentContext(gate);
+    log.debug("Leaving AuthzenSurface.agentDetail().");
+    return !gate || !context ? undefined : {
+      sessionId: context.session || '',
+      agentId: String(gate.answer.facts.agentId || ''),
+      decisionId: context.decision_id, delegationId: context.delegation,
+      policy: context.policy, policyRevision: context.policy_revision,
+      riskAssessment: gate.answer.facts.assessmentId || undefined };
+  }
+
+  /**
+   * Keeps one decision about an agent, under the id the answer names.
+   *
+   * @param gate - the decision, or null
+   * @param outcome - what the caller is told in the end
+   * @param batchId - the request id, or ''
+   * @returns false when it could not be kept
+   */
+  private keepAgent(gate: AgentGate | null,
+                    outcome: 'permit' | 'deny' | 'error',
+                    batchId: string): boolean {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AuthzenSurface.keepAgent().");
+    let kept = true;
+    if (gate) {
+      try {
+        agentExplanations.record(gate.id, gate.answer.facts,
+                                 gate.answer.verdict, outcome, batchId);
+      } catch (e) {
+        log.debug("Caught in AuthzenSurface.keepAgent(): " +
+                  ((e && e.message) || e));
+        log.error(errorCodes.tag('STS-AGENT-0447') + 'authzen: a decision ' +
+                  'about an agent could not be kept: ' +
+                  ((e && e.message) || e));
+        kept = false;
+      }
+    }
+    log.debug("Leaving AuthzenSurface.keepAgent(). " + kept);
+    return kept;
+  }
+
+  /**
+   * The obligation to have a person approve what an agent was denied, for a
+   * caller that said it can carry one out (the Obligations Profile, whose
+   * `false` may have obligations beside it). It is handed only where the
+   * approval would be enough: the realm's own policy, which is asked after
+   * the agent's, has to permit the same question.
+   *
+   * @param answer - the decision about the agent
+   * @param evaluation - the evaluation
+   * @param callerName - the admitted caller
+   * @param application - the application asked about
+   * @returns the obligations to hand, none for any other denial
+   */
+  private approvalAsked(answer: any, evaluation: any, callerName: string,
+                        application: string): any[] {
+    const { log, config } = this.deps;
+    log.debug("Entering AuthzenSurface.approvalAsked().");
+    const supported = evaluation.supportedObligations;
+    if (!answer.approval || !Array.isArray(supported) ||
+        config.value('authzen.obligationsProfile') === false) {
+      log.debug("Leaving AuthzenSurface.approvalAsked(). Not said.");
+      return [];
+    }
+    const handed = map.obligationsOf({ obligations: [answer.approval] })
+      .handed.filter(function (one: any): boolean {
+        return supported.indexOf(one.type) >= 0;
+      });
+    const after = handed.length ? this.decideEvaluation(evaluation,
+      callerName, application, null, false) : null;
+    const enough = !!after && !after.unusable &&
+      after.outcome.decision === true;
+    log.debug("Leaving AuthzenSurface.approvalAsked(). " + enough);
+    return enough ? handed : [];
+  }
+
+  /**
+   * AN AI AGENT IS DECIDED BEFORE THE REALM'S OWN POLICY (#3028). A denial
+   * is recorded here and is the answer; a permit still has to be permitted
+   * by what follows, which then records both.
+   *
+   * @param evaluation - the evaluation read and scoped
+   * @param caller - the admitted caller
+   * @param application - the application asked about
+   * @param batchId - the request id, or ''
+   * @param where - the endpoint, for the audit row
+   * @param approvable - whether the answer may say that a person can
+   *   approve this. Not for a token-exchange tuple, which has no such member:
+   *   that exchange starts the approval itself
+   * @returns the decision, `denied` set when it is the answer; null when
+   *   the subject is not an agent
+   */
+  private agentGate(evaluation: any, caller: any, application: string,
+                    batchId: string, where: string,
+                    approvable: boolean): AgentGate | null {
+    const self = this;
+    const { log, audit } = this.deps;
+    log.debug("Entering AuthzenSurface.agentGate().");
+    const answer = self.decideAgent(evaluation, caller);
+    if (!answer) {
+      log.debug("Leaving AuthzenSurface.agentGate(). Not an agent.");
+      return null;
+    }
+    const gate: AgentGate = { id: agentExplanations.newId(), answer: answer,
+                              denied: null };
+    require('../common/agent_metrics').record(
+      answer.verdict.permit === true ? 'permits' : 'denies',
+      evaluation.subject.id);
+    if (answer.verdict.permit !== true) {
+      self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
+      self.keepAgent(gate, 'deny', batchId);
+      const obligations = approvable ? self.approvalAsked(answer,
+        evaluation, caller.name, application) : [];
+      audit.audit({
+        action: 'authzen.decision',
+        actor: caller.name,
+        protocol: 'AuthZEN',
+        errorCode: answer.verdict.code,
+        summary: where + ' decided false (an agent denial) for a ' +
+          evaluation.subject.type + ' to ' + evaluation.action.name +
+          ' a ' + evaluation.resource.type + ', application "' +
+          application + '"' + (batchId ? ', request ' + batchId : '') +
+          (obligations.length ? '; the caller was told that a person can ' +
+            'approve it' : '') + '.',
+        detail: AuthzenSurface.agentDetail(gate)
+      });
+      gate.denied = { status: HttpStatus.OK, decision: false,
+        context: Object.assign({ sts_agent: AuthzenSurface.agentContext(
+          gate) }, obligations.length ? { obligations: obligations } : {}) };
+    }
+    log.debug("Leaving AuthzenSurface.agentGate(). " + !gate.denied);
+    return gate;
+  }
+
+  /**
+   * Runs an evaluation, after the policy repository has numbered a change
+   * still waiting for its revision when the question may be about an agent:
+   * what is recorded then names the revision that decided. Every other
+   * question runs at once.
+   *
+   * @param bodies - the evaluations asked
+   * @param run - evaluates and answers them
+   * @returns what `run` returned, or a promise of it
+   */
+  private numbered(bodies: unknown[], run: () => unknown): unknown {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.numbered().");
+    const store = require('../xacml/xacml_store');
+    const waits = store.revisionState().pending &&
+      bodies.some(function (one: any): boolean {
+        return agentDecision.names(one && one.subject);
+      });
+    if (!waits) {
+      log.debug("Leaving AuthzenSurface.numbered(). At once.");
+      return run();
+    }
+    log.debug("Leaving AuthzenSurface.numbered(). Waiting.");
+    return store.settleForAnswer().then(run, function (e: any): unknown {
+      // Not numbered in time: the record then carries the document's digest
+      // and no revision.
+      log.debug("Caught in AuthzenSurface.numbered(): " +
+                ((e && e.message) || e));
+      return run();
+    });
+  }
+
+  /**
    * Evaluates one access evaluation request for an admitted caller, and
    * records it: the audit row and the monitor's count.
    *
@@ -493,6 +739,12 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.evaluateOne(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
     }
+    const agent = self.agentGate(evaluation, caller, scoped.application,
+                                 batchId, where, true);
+    if (agent && agent.denied) {
+      log.debug("Leaving AuthzenSurface.evaluateOne(). An agent denial.");
+      return agent.denied;
+    }
     // A PRESENTED APPROVAL (#1180) IS VERIFIED BEFORE ANYTHING IS DECIDED,
     // and reaches the request only as trusted facts once it is: an
     // approval never turns a denial into a Permit by itself — the root
@@ -514,6 +766,7 @@ class AuthzenSurface {
       // throw or an unreadable registry (0015). Not counted on the monitor:
       // no engine decided anything, and no access request can be built from
       // a decision nobody made (#1180).
+      self.keepAgent(agent, 'error', batchId);
       self.recordUnusable(caller, evaluation, scoped.application, batchId,
                           where, decided.unusable.code,
                           decided.unusable.policy);
@@ -524,6 +777,12 @@ class AuthzenSurface {
     const outcome = decided.outcome;
     const faultCode = decided.faultCode;
     const decidedBy = decided.decidedBy;
+    if (!self.keepAgent(agent, outcome.fault ? 'error'
+      : (outcome.decision ? 'permit' : 'deny'), batchId) &&
+        outcome.decision) {
+      log.debug("Leaving AuthzenSurface.evaluateOne(). Not recorded.");
+      return failed(500, 'STS-AGENT-0447', UNRECORDED_MESSAGE);
+    }
     const approvalCodes: any = { approval_unverifiable: 'STS-AUTHZEN-0084',
                                  approval_expired: 'STS-AUTHZEN-0085',
                                  out_of_scope: 'STS-AUTHZEN-0086' };
@@ -552,7 +811,8 @@ class AuthzenSurface {
       actor: caller.name,
       protocol: 'AuthZEN',
       errorCode: recorded || undefined,
-      detail: where + ' decided ' + (outcome.fault ? 'nothing (a fault)'
+      detail: AuthzenSurface.agentDetail(agent),
+      summary: where + ' decided ' + (outcome.fault ? 'nothing (a fault)'
         : String(outcome.decision) + ' (XACML ' + outcome.xacmlDecision +
           ')') + ' for a ' + evaluation.subject.type + ' to ' +
         evaluation.action.name + ' a ' + evaluation.resource.type +
@@ -592,6 +852,10 @@ class AuthzenSurface {
     if (outcome.obligations.length) {
       out.context = Object.assign(out.context || {},
                                   { obligations: outcome.obligations });
+    }
+    if (agent) {
+      out.context = Object.assign(out.context || {},
+        { sts_agent: AuthzenSurface.agentContext(agent) });
     }
     // The context as it stands before a requestable denial's members, kept
     // for a deferred denial whose token cannot be signed (#1955 P8
@@ -763,9 +1027,21 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
     }
+    const agent = self.agentGate(evaluation, caller, scoped.application,
+                                 batchId, where, false);
+    if (agent && agent.denied) {
+      log.debug("Leaving AuthzenSurface.evaluateBinding(). " +
+                "An agent denial.");
+      return agent.denied;
+    }
     const answer = self.deps.exchange.answer(plan, entry, body,
       context.fixed, evaluation,
       { caller: caller.name, application: scoped.application });
+    if (!self.keepAgent(agent, answer.fault ? 'error'
+      : (answer.decision ? 'permit' : 'deny'), batchId) && answer.decision) {
+      log.debug("Leaving AuthzenSurface.evaluateBinding(). Not recorded.");
+      return failed(500, 'STS-AGENT-0447', UNRECORDED_MESSAGE);
+    }
     // THE ROW: the evaluation's own, and what the exchange question
     // answered — the kind of tuple, the token type, the semantics and who
     // decided — never a claim, a property value or a credential.
@@ -776,7 +1052,8 @@ class AuthzenSurface {
       // A detail-cell fault records the STS-FGA code. The HTTP result
       // below is STS-AUTHZEN-0046, the same split as an unusable policy.
       errorCode: answer.code || undefined,
-      detail: where + ' decided ' + (answer.fault ? 'nothing (a fault)'
+      detail: AuthzenSurface.agentDetail(agent),
+      summary: where + ' decided ' + (answer.fault ? 'nothing (a fault)'
         : String(answer.decision)) + ' for a ' +
         evaluation.subject.type + ' to ' + evaluation.action.name + ' a ' +
         evaluation.resource.type + ', application "' + scoped.application +
@@ -799,6 +1076,10 @@ class AuthzenSurface {
     // `authzen.returnReasons` says; the reasons are sent only when asked.
     if (answer.issuance) {
       out.context = { issuance: answer.issuance };
+    }
+    if (agent) {
+      out.context = Object.assign(out.context || {},
+        { sts_agent: AuthzenSurface.agentContext(agent) });
     }
     if (config.value('authzen.returnReasons') === true) {
       out.context = Object.assign(out.context || {}, {
@@ -837,13 +1118,16 @@ class AuthzenSurface {
    * @param callerName - the trusted caller
    * @param application - the trusted application
    * @param approval - a verified approval's trusted facts (#1180), or null
+   * @param counted - whether the monitor counts it; not a question asked
+   *   only to know what another answer may say
    * @returns `{ outcome, faultCode, decidedBy, unusable }`: `unusable` is
    *   `{ code, policy }` (nothing else set) when the application enforces
    *   and its policy cannot be used; `decidedBy` is `decideAccess()`'s
    *   answer when the application's policy decided, else null
    */
   decideEvaluation(evaluation: any, callerName: string,
-                   application: string, approval?: any): any {
+                   application: string, approval?: any,
+                   counted: boolean = true): any {
     const self = this;
     const { log, config, errorCodes, realms } = this.deps;
     log.debug("Entering AuthzenSurface.decideEvaluation().");
@@ -918,7 +1202,10 @@ class AuthzenSurface {
     // ENFORCES at issuance, and counting this there would claim an
     // enforcement nobody here made — and counting it on both, one decision
     // twice. The audit row says which policy decided.
-    self.deps.loadMonitor().record('authzen', { decision: answer.decision });
+    if (counted) {
+      self.deps.loadMonitor().record('authzen',
+                                     { decision: answer.decision });
+    }
     log.debug("Leaving AuthzenSurface.decideEvaluation().");
     return { outcome: outcome, faultCode: faultCode, decidedBy: decidedBy,
              unusable: null };
@@ -1075,6 +1362,10 @@ class AuthzenSurface {
         one.resource.id = candidate;
       } else {
         one.action.name = candidate;
+      }
+      const agent = self.decideAgent(one, caller);
+      if (agent && agent.verdict.permit !== true) {
+        return;
       }
       const decided = self.decideEvaluation(one, caller.name, application);
       if (decided.unusable) {
@@ -1546,21 +1837,21 @@ class AuthzenSurface {
     // answer it (section 7.1: "backwards-compatible").
     if (!items.length) {
       const single = AuthzenSurface.merged(body, {});
-      let one: any = null;
-      const deferredOne = self.deferringDenials(function (): void {
-        one = self.evaluateOne(single, caller, rows, id, where,
-                               self.planOf([single], req), 0, req);
-      });
-      if (deferredOne) {
-        log.debug("Leaving AuthzenSurface.batch(). One, its token signed " +
-                  "off the event loop.");
-        return self.settleDenials(deferredOne).then(function (): void {
-          self.sendBatchOne(res, one);
-        });
-      }
-      self.sendBatchOne(res, one);
       log.debug("Leaving AuthzenSurface.batch(). One.");
-      return;
+      return self.numbered([single], function (): unknown {
+        let one: any = null;
+        const deferredOne = self.deferringDenials(function (): void {
+          one = self.evaluateOne(single, caller, rows, id, where,
+                                 self.planOf([single], req), 0, req);
+        });
+        if (deferredOne) {
+          // Its token is signed off the event loop.
+          return self.settleDenials(deferredOne).then(function (): void {
+            self.sendBatchOne(res, one);
+          });
+        }
+        return self.sendBatchOne(res, one);
+      });
     }
     // THE BATCH ID ON EVERY ROW: the caller's, or one made here, so the rows
     // of one batch are found together (decision 9).
@@ -1575,52 +1866,58 @@ class AuthzenSurface {
     const requests = items.map(function (item: unknown) {
       return AuthzenSurface.merged(body, item);
     });
-    const plan = self.planOf(requests, req);
-    const deferred = self.deferringDenials(function (): void {
-      for (let i = 0; i < items.length; i += 1) {
-        const request = requests[i];
-        const one = request === null
-          ? AuthzenSurface.itemRefused(items[i])
-          : self.evaluateOne(request, caller, rows,
-                             batchId + '#' + i, where, plan, i, req);
-        results.push(one);
-        const denied = !!one.error || one.decision === false;
-        if ((semantic === 'deny_on_first_deny' && denied) ||
-            (semantic === 'permit_on_first_permit' && !one.error &&
-             one.decision === true)) {
-          break;
-        }
-      }
-    });
-    const finish = function (): void {
-      log.debug("Entering finish().");
-      results.forEach(function (one: any) {
-        // AN ITEM'S FAILURE IS ITS OWN, said in its own context.error and
-        // never hidden by the batch's 200 (section 7.2). It is still
-        // false, which is the fail-closed reading of an item nobody could
-        // decide.
-        if (one.error) {
-          out.push({ decision: false, context: { error: one.error } });
-        } else {
-          out.push(one.context ? { decision: one.decision,
-                                   context: one.context }
-                               : { decision: one.decision });
+    const evaluate = function (): unknown {
+      log.debug("Entering evaluate().");
+      const plan = self.planOf(requests, req);
+      const deferred = self.deferringDenials(function (): void {
+        for (let i = 0; i < items.length; i += 1) {
+          const request = requests[i];
+          const one = request === null
+            ? AuthzenSurface.itemRefused(items[i])
+            : self.evaluateOne(request, caller, rows,
+                               batchId + '#' + i, where, plan, i, req);
+          results.push(one);
+          const denied = !!one.error || one.decision === false;
+          if ((semantic === 'deny_on_first_deny' && denied) ||
+              (semantic === 'permit_on_first_permit' && !one.error &&
+               one.decision === true)) {
+            break;
+          }
         }
       });
-      res.status(HttpStatus.OK).type('application/json')
-         .set('Cache-Control', 'no-store')
-         .send(JSON.stringify(authzenModel.held('evaluations-response',
-           { evaluations: out }, EVALUATIONS_PATH)));
-      log.debug("Leaving finish().");
+      const finish = function (): void {
+        log.debug("Entering finish().");
+        results.forEach(function (one: any) {
+          // AN ITEM'S FAILURE IS ITS OWN, said in its own context.error and
+          // never hidden by the batch's 200 (section 7.2). It is still
+          // false, which is the fail-closed reading of an item nobody could
+          // decide.
+          if (one.error) {
+            out.push({ decision: false, context: { error: one.error } });
+          } else {
+            out.push(one.context ? { decision: one.decision,
+                                     context: one.context }
+                                 : { decision: one.decision });
+          }
+        });
+        res.status(HttpStatus.OK).type('application/json')
+           .set('Cache-Control', 'no-store')
+           .send(JSON.stringify(authzenModel.held('evaluations-response',
+             { evaluations: out }, EVALUATIONS_PATH)));
+        log.debug("Leaving finish().");
+      };
+      if (deferred) {
+        log.debug("Leaving evaluate(). Its tokens are signed off the " +
+                  "event loop.");
+        return self.settleDenials(deferred).then(finish);
+      }
+      finish();
+      log.debug("Leaving evaluate(). " + out.length + " of " + items.length +
+                " answered.");
+      return undefined;
     };
-    if (deferred) {
-      log.debug("Leaving AuthzenSurface.batch(). Its tokens are signed off " +
-                "the event loop.");
-      return self.settleDenials(deferred).then(finish);
-    }
-    finish();
-    log.debug("Leaving AuthzenSurface.batch(). " + out.length + " of " +
-              items.length + " answered.");
+    log.debug("Leaving AuthzenSurface.batch().");
+    return self.numbered(requests, evaluate);
   }
 
   // The answer to a batch of no items: one evaluation's.
@@ -1672,39 +1969,45 @@ class AuthzenSurface {
         return;
       }
       const body = AuthzenSurface.bodyOf(req);
-      let result: any = null;
-      const deferred = self.deferringDenials(function (): void {
-        result = self.evaluateOne(body === undefined ? null : body,
-                                  caller, self.rows(), id,
-                                  'POST ' + EVALUATION_PATH, undefined,
-                                  undefined, req);
-      });
-      const send = function (): void {
-        log.debug("Entering send().");
-        if (result.error) {
-          errorCodes.mark(res, result.code);
-          callers.send(res, result.status, result.error.message);
-          log.debug('Leaving send(). ' + result.code);
-          return;
+      const evaluate = function (): unknown {
+        log.debug("Entering evaluate().");
+        let result: any = null;
+        const deferred = self.deferringDenials(function (): void {
+          result = self.evaluateOne(body === undefined ? null : body,
+                                    caller, self.rows(), id,
+                                    'POST ' + EVALUATION_PATH, undefined,
+                                    undefined, req);
+        });
+        const send = function (): void {
+          log.debug("Entering send().");
+          if (result.error) {
+            errorCodes.mark(res, result.code);
+            callers.send(res, result.status, result.error.message);
+            log.debug('Leaving send(). ' + result.code);
+            return;
+          }
+          const answer: any = { decision: result.decision };
+          if (result.context) {
+            answer.context = result.context;
+          }
+          res.status(HttpStatus.OK).type('application/json')
+             .set('Cache-Control', 'no-store')
+             .send(JSON.stringify(authzenModel.held('evaluation-response',
+                                                    answer, EVALUATION_PATH)));
+          log.debug('Leaving send(). ' + result.decision);
+        };
+        // A requestable denial's token signed off the event loop first, where
+        // the realm's keys are in the HSM (#1955 P8 follow-up).
+        if (deferred) {
+          log.debug('Leaving evaluate(). Signing.');
+          return self.settleDenials(deferred).then(send);
         }
-        const answer: any = { decision: result.decision };
-        if (result.context) {
-          answer.context = result.context;
-        }
-        res.status(HttpStatus.OK).type('application/json')
-           .set('Cache-Control', 'no-store')
-           .send(JSON.stringify(authzenModel.held('evaluation-response',
-                                                  answer, EVALUATION_PATH)));
-        log.debug('Leaving send(). ' + result.decision);
+        send();
+        log.debug("Leaving evaluate().");
+        return undefined;
       };
-      // A requestable denial's token signed off the event loop first, where
-      // the realm's keys are in the HSM (#1955 P8 follow-up).
-      if (deferred) {
-        log.debug('Leaving POST ' + EVALUATION_PATH + '. Signing.');
-        return self.settleDenials(deferred).then(send);
-      }
-      send();
       log.debug('Leaving POST ' + EVALUATION_PATH + '.');
+      return self.numbered([body], evaluate);
     });
 
     // -----------------------------------------------------------------------

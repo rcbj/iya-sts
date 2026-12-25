@@ -96,6 +96,8 @@ const errorCodes = require('./error_codes');
 const stsCrypto = require('./crypto');
 // Which attributes a claim may carry out (#94). A leaf.
 const SourcedAttributes = require('./sourced_attributes');
+// The agents' counters (#3028), which `snapshot()` answers with its own.
+const agentMetrics = require('./agent_metrics');
 // Where a revocation is SAID, so a refresh grant waits for it (the review of
 // #879). A leaf over `helpers.js`, which this file already requires.
 const RevokingWrites = require('./revoking_writes');
@@ -661,14 +663,13 @@ function kindOfTyp(typ) {
 // deliberately not kept.
 //
 // `context` is the third parameter signJwt() offers and is what ties a token to
-// the browser session it was issued under. It cannot be read off the payload,
-// and that is the whole reason it exists: no token this service issues carries
-// a session identifier — OIDC's `sid` claim is for front-channel logout and
-// inventing one here would change what every client receives to make a console
-// page easier to write. So the issuer states it out of band instead. A caller
-// that says nothing (the credential issuer, WS-Trust's JWT) leaves both fields
-// empty, which the users page reports as "not through a browser session" rather
-// than as unknown.
+// the browser session it was issued under. That sign-on id is not read off
+// the payload. OIDC's `sid` is front-channel logout, and treating it as this
+// session would file the token under a session the issuer did not state.
+// An agent execution session is a different claim, `sessionId` (#3028). It
+// is kept as `agentSessionId` and does not become the sign-on session.
+// A caller that says nothing leaves both sign-on fields empty, which the
+// users page reports as "not through a browser session" rather than unknown.
 // A claim as text for a register row, or ''. These rows hold what an UNVERIFIED
 // token said in development mode (token exchange, the Credential Endpoint), so
 // a `sub` of any JSON type reached them and made the tokens page or a person's
@@ -1145,12 +1146,30 @@ function recordJwt(payload, signed, context) {
     // sessionsFromArtifacts().
     length: String(signed || '').length
   };
+  // THE AGENT EXECUTION SESSION (#3028). `sessionId` above is the
+  // browser sign-on session from the issuance context. A token
+  // exchange often has none. The claim is the agent execution
+  // session, a different value, and it is not `sid`. A non-empty
+  // string is kept exactly, whitespace included and not trimmed.
+  // Anything else sets no key, so a token without the claim stays
+  // the shape it always was. The Management API view does not name
+  // the member, so it stays on the register record only.
+  if (typeof payload.sessionId === 'string' && payload.sessionId) {
+    record.agentSessionId = payload.sessionId;
+    require('./agent_correlation').append(payload.sessionId, 'issuance',
+                                          record.jti);
+  }
   // WHERE A REFRESH CAME FROM (#1072): the grant the refreshed chain
   // descends from, its refresh token's `grant_type`, stated by the issuer.
   // Only on a refresh, so every other row is the shape it always was;
   // `grantOfJti()` answers it in place of `refresh_token`.
   if (issuedUnder.originGrant) {
     record.originGrant = String(issuedUnder.originGrant);
+  }
+  // WHOM ANOTHER ISSUER SAID IT IS ABOUT (#3028), stated by the issuer when
+  // it redeemed that assertion. Only then, as above. No claim carries it.
+  if (issuedUnder.assertedBy) {
+    record.assertedBy = issuedUnder.assertedBy;
   }
   // On demand (#820 part 3) the bound is the cache's: every record stays in
   // the store until its own expiry, and `revokeWhere()` must still find it.
@@ -2529,8 +2548,9 @@ const PROSE_ROUTES = ['/admin-api/scim', '/admin-api/scim/monitor'];
 /**
  * The SCIM resource types the monitor counts.
  */
-const SCIM_RESOURCE_TYPES = ['User', 'Group', 'Bulk', 'ServiceProviderConfig',
-                             'ResourceType', 'Schema', 'Self', 'None'];
+const SCIM_RESOURCE_TYPES = ['User', 'Group', 'Agent', 'Bulk',
+                             'ServiceProviderConfig', 'ResourceType', 'Schema',
+                             'Self', 'None'];
 
 // ---------------------------------------------------------------------------
 // THE COUNTERS ARE PER TRUST REALM, AND THEY WERE NOT UNTIL 2026-09-06.
@@ -4803,6 +4823,39 @@ const RESERVED_JWT_CLAIMS = [
   'status'
 ];
 
+// WHAT ONLY THIS SERVICE SAYS OF AN AGENT'S TOKEN (#3028): which agent, the
+// delegation it acts on with those above it, its execution session, what it
+// may do, and who the work began with at another issuer. A token that carries
+// one of the first three is decided again as an agent's at every use, so one
+// from a claim set would refuse a person's token or describe it as something
+// it is not. A name an operator configured before there were agents is left
+// off a token when it is minted (`withoutAgentClaims()`) and refused when the
+// set is next saved. UserInfo is no token and keeps it. `subject` and `actor`
+// are not here: nothing decides on them, and this service's own win.
+const AGENT_TOKEN_CLAIMS = [
+  'sts_agent', 'relationshipId', 'relationshipAncestors', 'sessionId',
+  'situation', 'operations', 'sts_origin'
+];
+
+// Several times a token, so no Entering/Leaving pair: the hot-path exception.
+// Its callers bracket it.
+/**
+ * Takes the names only this service states about an agent off configured
+ * claims, before the protocol's own are put over them.
+ *
+ * @param claims - the configured claims; changed in place
+ * @returns the same object
+ */
+function withoutAgentClaims(claims) {
+  AGENT_TOKEN_CLAIMS.forEach(function (name) {
+    if (Object.prototype.hasOwnProperty.call(claims, name)) {
+      log.debug("withoutAgentClaims(): " + name + " is not configurable.");
+      delete claims[name];
+    }
+  });
+  return claims;
+}
+
 // Names a GNAP access-token JWT sets itself, beside the JWT list (#1250).
 // RFC 9635 section 3.2.1 leaves the token opaque to the client; the payload
 // a resource server verifies already carries these, and a configured row of
@@ -5544,10 +5597,10 @@ function recordClaimSetChange(id, set, added, removed, count, ok, errors,
  */
 function reservedNames(set) {
   log.debug("Entering reservedNames().");
-  const names = (set.kind === 'jwt' || set.kind === 'userinfo')
-    ? RESERVED_JWT_CLAIMS
-    : (set.kind === 'gnap'
-      ? RESERVED_JWT_CLAIMS.concat(GNAP_RESERVED_CLAIMS) : []);
+  const names = set.kind === 'userinfo' ? RESERVED_JWT_CLAIMS
+    : (set.kind === 'jwt' ? RESERVED_JWT_CLAIMS.concat(AGENT_TOKEN_CLAIMS)
+      : (set.kind === 'gnap' ? RESERVED_JWT_CLAIMS.concat(AGENT_TOKEN_CLAIMS,
+        GNAP_RESERVED_CLAIMS) : []));
   log.debug("Leaving reservedNames().");
   return names;
 }
@@ -6103,7 +6156,7 @@ function configuredClaimObject(id, context) {
  */
 function configuredJwtClaims(id, context) {
   log.debug("Entering configuredJwtClaims(). id=" + id);
-  const out = configuredClaimObject(id, context);
+  const out = withoutAgentClaims(configuredClaimObject(id, context));
   applyClaimRelease(out, context, 'custom claim(s)');
   const names = Object.keys(out);
   if (names.length) {
@@ -6170,6 +6223,9 @@ function jwtClaims(id, context) {
   // The configured rows over the three layers above, so a name somebody
   // typed still wins (configuredClaimObject(), #1250's extraction).
   Object.assign(out, configuredClaimObject(id, context));
+  if (id !== 'userinfo') {
+    withoutAgentClaims(out);
+  }
   // ---------------------------------------------------------------------
   // AND THE FOURTH LAYER, WHICH ONLY EVER REMOVES: the federation release
   // policy for this audience, if there is one.
@@ -8666,23 +8722,6 @@ function sessionAuthenticatedOfJti(jti) {
   return !record || record.sessionAuthenticated !== false;
 }
 
-/**
- * What a token rests on, for the token issued from it: both answers above,
- * read once. A register that could not be read throws, rather than answering
- * that the token rests on nothing.
- *
- * @param jti - the token's jti
- * @returns `sessionId`, '' for no sign-on session, and
- *   `sessionAuthenticated`, as `sessionAuthenticatedOfJti()` says it
- */
-function restsOnOrThrow(jti) {
-  log.debug("Entering restsOnOrThrow().");
-  const record = (jti && tokens.getOrThrow(String(jti))) || {};
-  log.debug("Leaving restsOnOrThrow().");
-  return { sessionId: String(record.sessionId || ''),
-    sessionAuthenticated: record.sessionAuthenticated !== false };
-}
-
 // AND WHICH GRANT IT DESCENDS FROM, by the same jti (#1072): UserInfo reads
 // a session's chosen dynamic roles only for a token of a grant with a
 // browser in it, and a refresh is the grant it came from — a device or
@@ -9034,13 +9073,36 @@ function revokeHeldBy(name, kinds, via, how, predicate) {
   return count;
 }
 
+/**
+ * Whether a token record is one a revocation by predicate would revoke: not
+ * revoked, revocable, picked, and still one a verifier would accept.
+ *
+ * @param record - the record, or nothing
+ * @param predicate - chooses the token records
+ * @param nowMs - the instant it is judged at
+ * @returns true when it is
+ */
+function outstanding(record, predicate, nowMs) {
+  log.debug("Entering outstanding().");
+  if (!record || !record.revocable || record.revoked || !predicate(record)) {
+    log.debug("Leaving outstanding(). No.");
+    return false;
+  }
+  const state = tokenStateOf(record, nowMs);
+  log.debug("Leaving outstanding(). " + state);
+  return state === 'valid' || state === 'no expiry stated' ||
+    state === 'not yet valid';
+}
+
 // The same for the records filed under index keys a caller names — the
 // `cr:` and `cs:` rows of the authorization a client's tokens carry, for a
 // permission or a role taken from a client — asked
 // of the index whether or not the register is on demand (`revokeWhere()`
 // walks what this process holds when it is not), so the cost is the rows
 // filed under those keys and nothing else. Every record is still tested by
-// the predicate, so a key may be wider than what is revoked.
+// the predicate, so a key may be wider than what is revoked. A store that
+// cannot be asked throws (#3028): "revoked none" is what lets a client become
+// an agent's, and what ends a job that was to revoke.
 /**
  * Revokes the outstanding tokens filed under index keys that a predicate
  * picks.
@@ -9058,16 +9120,8 @@ function revokeFiledUnder(indexKeys, predicate, via, how) {
   const under = recordsUnder(Array.isArray(indexKeys) ? indexKeys : []);
   let count = 0;
   under.records.forEach(function (record) {
-    if (!record || !record.revocable || record.revoked ||
-        !predicate(record)) {
-      return;
-    }
-    const state = tokenStateOf(record, nowMs);
-    if (state !== 'valid' && state !== 'no expiry stated' &&
-        state !== 'not yet valid') {
-      return;
-    }
-    if (revoke(record.jti, via, how, record.exp)) {
+    if (outstanding(record, predicate, nowMs) &&
+        revoke(record.jti, via, how, record.exp)) {
       count++;
     }
   });
@@ -9077,6 +9131,50 @@ function revokeFiledUnder(indexKeys, predicate, via, how) {
   }
   log.debug("Leaving revokeFiledUnder(). Revoked " + count + " token(s).");
   return count;
+}
+
+// WHAT `revokeFiledUnder()` WOULD REVOKE, COUNTED AND NOT REVOKED (#3028):
+// the same index keys, the same predicate and the same `outstanding()`, for a
+// console that says so before the act. It is asked off the event loop, and
+// at most `limit` rows of each key are read, so `more` says the numbers are
+// what was found and not all there is. A store that cannot be asked REJECTS:
+// `lookup()` reads as no rows then, which here would say "no tokens".
+/**
+ * Counts the outstanding tokens filed under index keys that a predicate
+ * picks, and the people they are for.
+ *
+ * @param indexKeys - the register's index keys
+ * @param predicate - chooses the token records
+ * @param limit - the most rows read for one key
+ * @returns a promise of `{ tokens, people, more }`
+ */
+async function countFiledUnder(indexKeys, predicate, limit) {
+  log.debug("Entering countFiledUnder().");
+  const nowMs = Date.now();
+  const rows = new Map();
+  let more = false;
+  for (const indexKey of new Set(indexKeys)) {
+    const found = await tokens.lookupEntriesAsync(String(indexKey),
+                                                  limit + 1);
+    more = more || found.length > limit;
+    found.slice(0, limit).forEach(function (row) {
+      rows.set(row.key, row.value);
+    });
+  }
+  let count = 0;
+  const people = new Set();
+  rows.forEach(function (record) {
+    if (!outstanding(record, predicate, nowMs)) {
+      return;
+    }
+    count++;
+    const who = String(record.username || record.sub || '');
+    if (who && !applicationOfToken(record)) {
+      people.add(who);
+    }
+  });
+  log.debug("Leaving countFiledUnder(). " + count + " token(s).");
+  return { tokens: count, people: people.size, more: more };
 }
 
 // ---------------------------------------------------------------------------
@@ -9099,6 +9197,26 @@ function tokenRecordOf(jti) {
   const record = jti ? tokens.get(String(jti)) : null;
   log.debug("Leaving tokenRecordOf(). " + (record ? 'Held.' : 'None.'));
   return record || null;
+}
+
+/**
+ * What a token rests on, for the token issued from it (#3028): read once, for
+ * a door that issues by it. A register that could not be read throws, rather
+ * than answering that the token rests on nothing.
+ *
+ * @param jti - the token's jti
+ * @returns `sessionId`, '' for no sign-on session; `sessionAuthenticated`,
+ *   as `sessionAuthenticatedOfJti()` says it; and `assertedBy`, the issuer
+ *   whose assertion was redeemed for it with that issuer's own subject, or
+ *   null
+ */
+function restsOnOrThrow(jti) {
+  log.debug("Entering restsOnOrThrow().");
+  const record = (jti && tokens.getOrThrow(String(jti))) || {};
+  log.debug("Leaving restsOnOrThrow().");
+  return { sessionId: String(record.sessionId || ''),
+    sessionAuthenticated: record.sessionAuthenticated !== false,
+    assertedBy: record.assertedBy || null };
 }
 
 /**
@@ -9484,6 +9602,7 @@ function snapshot(opts) {
                return n + r.authentications;
              }, 0) },
     sessions: sessionsFromArtifacts(),
+    agents: agentMetrics.report(),
     claims: CLAIM_SET_IDS.map(function (id) {
       return { id: id, label: CLAIM_SETS[id].label,
                count: CLAIM_SETS[id].claims.length,
@@ -9546,6 +9665,8 @@ module.exports = {
   reservedNames: reservedNames,
   CLAIM_SETS: CLAIM_SETS,
   RESERVED_JWT_CLAIMS: RESERVED_JWT_CLAIMS,
+  AGENT_TOKEN_CLAIMS: AGENT_TOKEN_CLAIMS,
+  withoutAgentClaims: withoutAgentClaims,
   GNAP_RESERVED_CLAIMS: GNAP_RESERVED_CLAIMS,
   PLACEHOLDERS: PLACEHOLDERS,
   DEFAULT_SAML11_NAMESPACE: DEFAULT_SAML11_NAMESPACE,
@@ -9608,7 +9729,6 @@ module.exports = {
   sessionIdOfJti: sessionIdOfJti,
   sessionIdOfJtiOrThrow: sessionIdOfJtiOrThrow,
   sessionAuthenticatedOfJti: sessionAuthenticatedOfJti,
-  restsOnOrThrow: restsOnOrThrow,
   grantOfJti: grantOfJti,
   recordAssertion: recordAssertion,
   recordTicket: recordTicket,
@@ -9643,9 +9763,11 @@ module.exports = {
   revokeSignedBy: revokeSignedBy,
   revokeHeldBy: revokeHeldBy,
   revokeFiledUnder: revokeFiledUnder,
+  countFiledUnder: countFiledUnder,
   carriedKey: carriedKey,
   governedKey: governedKey,
   tokenRecordOf: tokenRecordOf,
+  restsOnOrThrow: restsOnOrThrow,
   viewOfTokenRecord: viewOfTokenRecord,
   tokenViewAllowed: tokenViewAllowed,
   TOKEN_VIEW_FALLBACK: TOKEN_VIEW_FALLBACK,

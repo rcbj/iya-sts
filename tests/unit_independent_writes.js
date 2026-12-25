@@ -82,6 +82,8 @@ const INDEPENDENT_STORES = {
   'passkey_report.changes': 'attempt count',
   'federation.unmapped': 'record of what was asked',
   'admin_stats.accountCounts': 'attempt count',
+  'admin_stats.agentCounts': 'attempt count',
+  'admin_stats.agentHostCounts': 'attempt count',
   'admin_stats.artifacts': 'record of what was made',
   'vc_issuer.lastCredentialRequest': 'record of what was asked',
   'gnap_monitor.counters': 'attempt count',

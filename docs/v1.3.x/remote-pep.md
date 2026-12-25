@@ -1006,7 +1006,8 @@ on every answer.
 ## What the caller asserts about itself
 
 Every query parameter other than `subject`, `resource` and `action` becomes a
-**subject attribute the caller asserted**, under both the bare name and the
+**subject attribute the caller asserted** (some also say
+[whether an AI agent acts](#at-protected-and-in-the-reverse-proxy)), under both the bare name and the
 `urn:sts:xacml:attribute:` form the service's own PIP answers to.
 
 ```bash
@@ -1847,6 +1848,95 @@ origin the HTTPS request arrived at: its `Host` header, or over HTTP/2 the
 `authzen.pdpIdentifier` are the values in force, the service's when it set
 them.
 
+### Questions about an agent, forwarded
+
+What an [AI agent](agents.md) may do depends on its delegation, its session and
+its state, and on the realm's `agent-authorization` policy. The container holds
+none of these, so **it never decides an agent itself**. It forwards the question
+to the service exactly as in
+[the section above](#applications-that-enforce-fine-grained-authorization-forwarded),
+with the same errors: when the service cannot be reached, or does not admit the
+PEP, the caller gets a `403` and never a permit.
+
+* **Which questions.** The catalogue says whether the realm has an agent
+  (`agentSubjects.held`). While it does, the container forwards every question
+  except one about a person's plain id: a `subject.type` of `user`, `person` or
+  `identity`, with an id that is neither a `urn:uuid:` nor a distinguished name.
+  So an agent is recognized by its id, its `urn:uuid:` or its OAuth client id,
+  whatever type the caller gives it, and a question about a device or a service
+  is forwarded too.
+* **In a batch**, each such item is forwarded by itself. A search is refused
+  here, whatever it asks about.
+* **What you owe.** The PEP's own entry must hold `AUTHZEN_PEPS` and have in its
+  scope each application its callers ask about. Without them these questions are
+  a `403`.
+* **A realm's first agent.** The service nudges the realm's PEPs when it is
+  registered. A PEP with no notify URL, or one the nudge does not reach, learns
+  of it from its next catalogue pull. Until then the container treats the
+  agent's id as any other. A token that says it is an agent's is not affected:
+  it is always asked about.
+* **Holds on a host.** The service sees the PEP as the caller. A hold on the
+  host of the agent's own OAuth client is applied. A caller may name another
+  client in `context.sts_agent.client`, and a hold on that client's host then
+  refuses too. A client named there is never taken as the agent's own host, so
+  naming one can only refuse more.
+
+#### At `/protected` and in the reverse proxy
+
+`GET /protected` and the [reverse proxy](#in-front-of-an-application-the-reverse-proxy-1760)
+never let an agent through by themselves either. The pulled policy decides
+first. When it refuses, that is the answer and nobody is asked. When it permits
+and an agent acts, the container asks the service, and **both must permit**.
+
+The container recognizes an agent from the credential it verified:
+
+* a token with `sts_agent`, a delegation or an agent's situation. This one is
+  asked about whatever the catalogue says, and is refused if the service does
+  not know the agent;
+* while the realm has an agent, every actor in the token's `act`, and the
+  subject and the client of a token that is not a person's;
+* while the realm has an agent, the certificate of the connection, and the
+  SPIFFE ID in it.
+
+A person's own request is not asked about, unless it arrives with a client
+certificate or an actor, or by a SAML assertion that names no username beside
+its NameID. A service or a device in a realm that has an agent
+costs a round trip. If the service answers that it is not an agent, the pulled
+policy's decision stands.
+
+| The service | The container |
+|---|---|
+| permits | the request goes on |
+| refuses the agent | `403` (`STS-XPEP-0148`) |
+| knows no such agent, or the request names more than eight parties | `403` (`STS-XPEP-0149`) |
+| cannot be reached, is too slow, or does not admit the PEP | `403` (`STS-XPEP-0055` to `0058`) |
+
+One `PEP_AUTHZEN_FORWARD_TIMEOUT_MS` bounds the wait, however many parties a
+request names.
+
+What you owe, for a route an agent may use:
+
+* The PEP's entry holds `AUTHZEN_PEPS`, with the route's application in its
+  scope.
+* The realm's policy for that application permits the question at the service
+  too.
+* **The delegation lists the resource and the action as the route sends them.**
+  A simple route sends the proxy's base URL and its path, and a delegation of a
+  URL covers what is under it. An existing-policy route sends the request's
+  path, unless you give the route an **XACML resource**: give it the address of
+  the API that the delegations name. The action is the one of the route's action
+  model: `read` or `write`, a CRUD word, or the HTTP method.
+
+`/protected` believes its caller, and so does this. Besides `subject`, the
+caller may say who acts:
+
+| Query parameter | Meaning |
+|---|---|
+| `subjectKind=user` | the subject is a person. Without it, and while the realm has an agent, the container asks the service |
+| `sts_agent`, `act`, `client_id` | the agent, the actor or the client that acts |
+| `relationshipId`, `sessionId` | the delegation and the session |
+| `application` | the application asked about |
+
 ### What it cannot do that the service can
 
 | The service | The edge PDP |
@@ -1888,8 +1978,9 @@ heartbeat carries:
 | a reverse proxy request its route decided | `xacml.remote.proxy` | the route, the HTTP status the proxy answered, whether it was forwarded, the method, the path **without its query string**, the person the request was established as (by username, never a token or a cookie), the route's policy and its decision, and for a refusal its reason and the error page's incident ID |
 
 **An AuthZEN evaluation the edge forwards to the service** (an application that
-enforces fine-grained authorization) is not sent: the service decided it and
-already wrote its own `authzen.decision` row under the same request id.
+enforces fine-grained authorization, or a question about an agent) is not sent:
+the service decided it and already wrote its own `authzen.decision` row under
+the same request id.
 
 **A reverse proxy request is recorded once it reached its route's
 authorization**: forwarded, or refused because the route's application is not
@@ -2516,7 +2607,7 @@ it. Every tab, the open ones included, is a link: an XACML tab opens
 `/admin/xacml` at that tab, and a PEP tab or sub-tab opens the PEP's page
 at that tab, so **Configured Routes** leads back to the list. Just below
 the tab rows is **← Back to routes**, then the heading **Route detail:
-<id>** with the route's path, and below it a fourth row, the route's own
+(the route's id)** with the route's path, and below it a fourth row, the route's own
 tabs: **Metadata** (its effective state and the listeners that serve it),
 **Settings**, **Authentication**, **Authorization**, **Identity sent to
 backend** and **Remove the route**; a reader sees Metadata alone. With no
@@ -2960,7 +3051,7 @@ environment's, then the default.
 | `PEP_AUTHZEN_CLIENT_CA` | — | the CA bundle an AuthZEN caller's certificate must chain to. Unset, nobody is admitted |
 | `PEP_AUTHZEN_CALLERS` | — | optional: a JSON array of `{ "name", "sha256", "applications" }`. Set, it narrows the callers pulled from the service to the certificates it names, and decides alone until the first caller pull; unset, the pulled list alone decides |
 | `PEP_AUTHZEN_PDP_IDENTIFIER` | — | the PDP identifier the metadata names, an `https` origin with no path. Unset, the origin the request arrived at — *managed*: `authzenPdpIdentifier` |
-| `PEP_AUTHZEN_FORWARD_TIMEOUT_MS` | `5000` | how long an evaluation forwarded to the service (an application that enforces fine-grained authorization) may take before the caller is refused `403` — *managed*: `authzenForwardTimeoutMs` |
+| `PEP_AUTHZEN_FORWARD_TIMEOUT_MS` | `5000` | how long an evaluation forwarded to the service (an application that enforces fine-grained authorization, or an AI agent) may take before the caller is refused `403` — *managed*: `authzenForwardTimeoutMs` |
 | `PEP_AUDIT` | `true` | send each decision made here to the service's audit log. `false` queues nothing new — *managed*: `auditEnabled` |
 | `PEP_AUDIT_INTERVAL_MS` | `5000` | how often the queued records are sent — *managed*: `auditIntervalMs` |
 | `PEP_AUDIT_BATCH` | `200` | the most records in one request, 1 to 500 — *managed*: `auditBatch` |
@@ -3017,14 +3108,16 @@ change anything here:
   only parts that make HTTP requests, to a mock service on a loopback port.
 - **`tests/authzen_evaluation.js`** holds the service's side of the two
   AuthZEN pulls in process: the catalogue (K, with `fgaApplications` through
-  a switch of enforcement) and the callers (P), whose names it checks
+  a switch of enforcement, and `agentSubjects` through a realm's first agent)
+  and the callers (P), whose names it checks
   against what the certificate door names over a real handshake.
   **`tests/protocol/sts_fga.js`** holds `fgaApplications` against a running
-  service. No job drives the container's edge PDP itself over the network.
+  service.
 - **`tests/protocol/sts_xacml_remote_pep.js`** holds the *deployment*: this
   container on the service's own docker network, registering, pulling, converging,
   being nudged, reporting its counters, and going on deciding after the PDP is
-  taken away — and being issued its listener certificate,
+  taken away — and forwarding an agent's question from its edge PDP — and
+  being issued its listener certificate,
   picking it up without a restart, and answering a client that trusts only the
   service Root.
 - **`tests/pep_listener_certificate.js`** holds the listener certificate's

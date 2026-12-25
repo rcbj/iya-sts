@@ -115,6 +115,10 @@
     "en": "0042ecdb060ae12e",
     "text": "Löschen."
   },
+  "scim.endpoints.agents": {
+    "en": "43b42849d53f5848",
+    "text": "Agenten (scim.agents, standardmäßig aus): das Agentenregister, über die Handlungen von /admin-api/agents und für alle, die sie ausführen dürfen."
+  },
   "scim.endpoints.groups": {
     "en": "228c8cdc3717f718",
     "text": "Gruppen, deren Mitglieder gleichermaßen aus member, uniqueMember und memberUid aufgelöst werden."

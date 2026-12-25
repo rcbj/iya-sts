@@ -854,7 +854,9 @@ class ResponseModels {
       return { operation: opName, status: status,
                where: 'a media type the status does not declare: ' + media };
     }
-    if (!/json/.test(media)) {
+    // `application/jsonl` is one JSON value a line, so its body as a whole is
+    // text: parsed as one value, an answer of two lines was a 500 (#3028).
+    if (!/json/.test(media) || media === 'application/jsonl') {
       log.debug("Leaving ResponseModels.problemOf(). Not JSON.");
       return null;
     }

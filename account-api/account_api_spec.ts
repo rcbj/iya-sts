@@ -137,8 +137,9 @@ class AccountApiSpec {
     });
     // THE SPENT-LINK SECRET OF A LINK PAGE'S GET (#1454) arrives in this
     // header and never in a URL, so the operation has to declare it (#1483's
-    // refusal of a custom header no operation takes).
-    if (op.access === 'link' && op.method === 'GET') {
+    // refusal of a custom header no operation takes). A signed-in page an
+    // emailed link opens says so itself (`linkToken`, #3028).
+    if ((op.access === 'link' || op.linkToken) && op.method === 'GET') {
       out.push({ name: 'X-Link-Token', in: 'header', required: false,
                  schema: { type: 'string' },
                  description: 'The single-use secret the link carried in ' +

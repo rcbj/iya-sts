@@ -28,14 +28,24 @@
 //     and `admin.securityGroup` (pointing the setting at another group is a
 //     grant). Without it, Admin Write could make itself a Security
 //     Administrator in one request and the separation would be cosmetic.
+//   * `attestation` — `agents.requireAttestation` (#3028): whether an
+//     agent's use needs current workload evidence. Turning it off lets an
+//     agent whose workload nobody has checked go on.
+//   * `platform` — any write of an agent platform registration (#3028): it
+//     says whose signature this realm believes about agents.
 //   * `holder` — acting on the account of a person who HOLDS the role: a
 //     password reset, a disable, a deletion, a cleared factor, a certificate
 //     issued in their name. Without it, Admin Write could reset a Security
 //     Administrator's password and sign in as them.
 //
-// XACML, ALFA, fine-grained authorization, AuthZEN, delegation policy and the
-// `xacml.*` switches are NOT here, by rcbj's decision: they stay Admin
-// Write's.
+//   * `standing` — an entry of `ou=policies` that decides standing
+//     approvals (#3028): made, changed, enabled, disabled, renamed or
+//     deleted. `xacml/standing_policy.ts` says which entries those are, and
+//     it is asked about the entry before the act and after it.
+//
+// ALL OTHER XACML, ALFA, fine-grained authorization, AuthZEN, delegation
+// policy and the `xacml.*` switches are NOT here, by rcbj's decision: they
+// stay Admin Write's.
 //
 // **A REFERENCE IS A CHANGE ONLY WHEN IT CHANGES.** The console's field grids
 // post every field they draw, the policy reference among them, on every Save
@@ -71,11 +81,29 @@ const NO_POLICY = 'default';
 // The setting that names the Security Administrator's group.
 const SECURITY_GROUP_SETTING = 'admin.securityGroup';
 
+// The setting that makes an agent's use need a current attestation (#3028).
+const ATTESTATION_SETTING = 'agents.requireAttestation';
+
+// The setting that says what an agent nobody assessed counts as (#3028).
+const UNASSESSED_SETTING = 'agents.unassessedRisk';
+
+// The settings that say what no agent does, and what one does alone (#3028).
+const OPERATION_SETTINGS = ['agents.operationClasses',
+  'agents.neverOperations', 'agents.neverResources'];
+
+// The setting that names who signs for the realm's agents (#3028).
+const ACCOUNTABLE_SETTING = 'agents.accountablePerson';
+
 // The console pages a security change can be a write of — every `case` of
 // `classify()`. A caller may skip reading a body for any other page.
+// The gate knows an act only by an `:action` route, so an operation that is one
+// of these is declared with `ApiRows.actions()` and never by a path of its own.
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
+  '/admin/realms',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',
-  '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens']);
+  '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens',
+  '/admin/agents', '/admin/agent-platforms', '/admin/agent-risk',
+  '/admin/xacml']);
 
 // The role's names at the doors that spell it: the roster's id and the
 // register's entry.
@@ -114,6 +142,9 @@ interface SecurityHooks {
   // An application write's covered attributes, read the way its handler
   // reads them (`admin_actions.fieldsCoveredBy()`); optional.
   fieldsCoveredBy?(body: Record<string, any>): string[];
+  // Whether an XACML act would change a policy that decides standing
+  // approvals.
+  changesStanding(body: Record<string, any>): boolean;
   // Whether a `reset-all` here would clear this setting; absent is yes.
   resetAllClears?(setting: string): boolean;
 }
@@ -122,7 +153,9 @@ interface SecurityHooks {
  * The kind of security change a request is, and the words for a refusal.
  */
 interface SecurityChange {
-  kind: 'policy' | 'reference' | 'role' | 'holder';
+  kind: 'policy' | 'reference' | 'role' | 'holder' |
+    'attestation' | 'agent-operations' | 'standing' | 'platform' |
+    'risk';
   detail: string;
 }
 
@@ -131,9 +164,56 @@ interface SecurityChange {
  */
 class SecurityOperations {
   static readonly SECURITY_GROUP_SETTING = SECURITY_GROUP_SETTING;
+  /**
+   * The act by which an agent names its approval policy.
+   */
+  static readonly AGENT_POLICY_ACT = 'setApprovalPolicy';
+  /**
+   * The act that says what one agent nobody assessed counts as.
+   */
+  static readonly AGENT_RISK_ACT = 'setUnassessedRisk';
+
+  /**
+   * The one that takes a compromise mark off an agent.
+   */
+  static readonly AGENT_CLEAR_ACT = 'clearCompromise';
+  static readonly ATTESTATION_SETTING = ATTESTATION_SETTING;
+  static readonly UNASSESSED_SETTING = UNASSESSED_SETTING;
+  /**
+   * The settings of agents that only a Security Administrator changes.
+   */
+  static readonly AGENT_SETTINGS = Object.freeze([ATTESTATION_SETTING,
+                                                  UNASSESSED_SETTING]);
+  /**
+   * The attributes of an agent's entry that only a Security Administrator
+   * changes, lower-cased: its approval policy, what it counts as while
+   * nobody has assessed its risk, and that it is compromised.
+   */
+  static readonly AGENT_ATTRIBUTES = Object.freeze(
+    ['stsagentapprovalpolicy', 'stsagentunassessedrisk',
+     'stsagentcompromised']);
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
   static readonly REGISTER_ROLE = REGISTER_ROLE;
+
+  /**
+   * Which of the attributes a write names are `AGENT_ATTRIBUTES`.
+   *
+   * @param types - the attribute types, any case, with or without options
+   * @returns those that are, lower-cased, each once
+   */
+  static agentAttributesIn(types: string[]): string[] {
+    log.debug("Entering SecurityOperations.agentAttributesIn().");
+    const out = (types || []).map(function (type) {
+      return String(type || '').split(';')[0].trim().toLowerCase();
+    }).filter(function (type, n, all) {
+      return SecurityOperations.AGENT_ATTRIBUTES.indexOf(type) >= 0 &&
+        all.indexOf(type) === n;
+    });
+    log.debug("Leaving SecurityOperations.agentAttributesIn(). " +
+              out.length + ".");
+    return out;
+  }
 
   // ---------------------------------------------------------------------------
   // THE REFERENCE ATTRIBUTES, per holder. Read each time: a kind's module
@@ -142,7 +222,7 @@ class SecurityOperations {
   /**
    * Lists the attributes by which a holder names a policy of some kind.
    *
-   * @param holder - `application`, `group` or `person`
+   * @param holder - `application`, `group`, `person` or `agent`
    * @returns the attribute names, lower-cased
    */
   static referenceAttributes(holder: string): string[] {
@@ -345,7 +425,10 @@ class SecurityOperations {
       case '/admin/policies':
         answer = SecurityOperations.policyChange(action);
         break;
+      // A REALM'S OWN SETTINGS are written by `/admin/realms` too: `set` and
+      // `unset` name a `key`, and `create` carries `overrides`.
       case '/admin/config':
+      case '/admin/realms':
         answer = SecurityOperations.settingChange(action, body, hooks);
         break;
       case '/admin/rbac':
@@ -353,6 +436,28 @@ class SecurityOperations {
         break;
       case '/admin/roles':
         answer = SecurityOperations.registerChange(body);
+        break;
+      // The one act by which an agent names a policy (#3028). `update` does
+      // not take the name.
+      case '/admin/agents':
+        answer = action === SecurityOperations.AGENT_POLICY_ACT
+          ? { kind: 'reference', detail: 'it names an agent\'s approval ' +
+              'policy' }
+          : (action === SecurityOperations.AGENT_RISK_ACT
+            ? { kind: 'risk', detail: 'it says what an agent nobody ' +
+                'assessed counts as' } : null);
+        break;
+      // A compromise mark refuses the agent whatever a policy says, so
+      // taking it off is not Admin Write's (#3028). Putting one on is.
+      case '/admin/agent-risk':
+        answer = action === SecurityOperations.AGENT_CLEAR_ACT
+          ? { kind: 'risk', detail: 'it lets a compromised agent be used ' +
+              'again' } : null;
+        break;
+      case '/admin/xacml':
+        answer = hooks.changesStanding(Object.assign({}, body,
+          { action: action })) ? { kind: 'standing',
+            detail: require('../xacml/standing_policy').WHY } : null;
         break;
       case '/admin/groups':
         answer = SecurityOperations.groupChange(action, body, hooks);
@@ -387,6 +492,12 @@ class SecurityOperations {
           ? SecurityOperations.holderChange(String(body.identifier || ''),
                                             hooks)
           : null;
+        break;
+      // EVERY WRITE OF A PLATFORM REGISTRATION (#3028): it decides whose
+      // signature makes an agent of this realm.
+      case '/admin/agent-platforms':
+        answer = { kind: 'platform',
+          detail: 'it decides which platform\'s agents this realm believes' };
         break;
       default:
         answer = null;
@@ -425,20 +536,45 @@ class SecurityOperations {
     return names.filter(Boolean);
   }
 
-  // The setting that names the role's group, by any name a write gives it,
-  // or by a `reset-all` that would clear it.
+  // The two settings, by any name a write gives them (`settingsNamedIn()`), in
+  // the `overrides` of a realm's `create`, or by a `reset-all` that would
+  // clear one.
   private static settingChange(action: string, body: Record<string, any>,
                                hooks: SecurityHooks): SecurityChange | null {
     log.debug("Entering SecurityOperations.settingChange().");
+    const overrides = body.overrides && typeof body.overrides === 'object'
+      ? body.overrides : {};
     const named = SecurityOperations.settingsNamedIn(body)
-      .indexOf(SECURITY_GROUP_SETTING) >= 0 ||
-      (action === 'reset-all' &&
-       (typeof hooks.resetAllClears !== 'function' ||
-        hooks.resetAllClears(SECURITY_GROUP_SETTING) !== false));
-    log.debug("Leaving SecurityOperations.settingChange(). " + named);
-    return named ? { kind: 'role', detail: SECURITY_GROUP_SETTING + ' names ' +
-                     'the Security Administrator\'s group, so changing it ' +
-                     'grants the role' } : null;
+      .concat(Object.keys(overrides));
+    const names = function (setting: string): boolean {
+      return named.indexOf(setting) >= 0 ||
+        (action === 'reset-all' &&
+         (typeof hooks.resetAllClears !== 'function' ||
+          hooks.resetAllClears(setting) !== false));
+    };
+    let answer: SecurityChange | null = null;
+    if (names(SECURITY_GROUP_SETTING)) {
+      answer = { kind: 'role', detail: SECURITY_GROUP_SETTING + ' names ' +
+                 'the Security Administrator\'s group, so changing it ' +
+                 'grants the role' };
+    } else if (names(ATTESTATION_SETTING)) {
+      answer = { kind: 'attestation', detail: ATTESTATION_SETTING +
+                 ' decides whether an agent needs current workload ' +
+                 'evidence' };
+    } else if (names(UNASSESSED_SETTING)) {
+      answer = { kind: 'risk', detail: UNASSESSED_SETTING + ' says what an ' +
+                 'agent nobody assessed counts as' };
+    } else if (OPERATION_SETTINGS.some(names)) {
+      answer = { kind: 'agent-operations', detail:
+                 OPERATION_SETTINGS.filter(names)[0] + ' decides what an ' +
+                 'agent may do, and what it may do with nobody asked' };
+    } else if (names(ACCOUNTABLE_SETTING)) {
+      answer = { kind: 'agent-operations', detail: ACCOUNTABLE_SETTING +
+                 ' names who signs for the realm\'s agents' };
+    }
+    log.debug("Leaving SecurityOperations.settingChange(). " +
+              (answer ? answer.kind : 'neither'));
+    return answer;
   }
 
   private static rosterChange(action: string, body: Record<string, any>):

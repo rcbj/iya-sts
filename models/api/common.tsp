@@ -2658,3 +2658,108 @@ model XacmlPepListenerTuningFields {
   `status`: "current" | "will-expire" | "out-of-date" | "may-expire"
 }
 
+// The accountability record of a realm's agents (#3028): what an
+// administrator reads and what the accountable person signs.
+model AgentAccountabilityReach {
+  `id`: string;
+  @js(#{`description`:"Who passed the authority on: a person's distinguished name, or another agent."})
+  `from`: string;
+  `sponsor`: string;
+  `scopes`: string[];
+  `audiences`: string[];
+  `resources`: string[];
+  @js(#{`description`:"Each operation with its classes, as `operation=class`."})
+  `operations`: string[];
+  `approval`: string;
+  @js(#{`description`:"Who is asked: a person's username, then a group's distinguished name."})
+  `approvers`: string[];
+  `depth`: integer;
+  `delegates`: string[];
+  `expiresAt`: string;
+}
+
+model AgentAccountabilityDrill {
+  `at`: string;
+  `by`: string;
+  `state`: string;
+  @js(#{`description`:"Milliseconds until the last door refused; null when one never did."})
+  `longestMs`: integer | null;
+}
+
+model AgentAccountabilityReview {
+  `at`: string;
+  `by`: string;
+  `answer`: string;
+}
+
+model AgentAccountabilityRow {
+  `id`: string;
+  `name`: string;
+  `purpose`: string;
+  `state`: string;
+  `owner`: string;
+  `deputy`: string;
+  `sponsor`: string;
+  `operators`: string[];
+  @js(#{`description`:"A statement of the owner's. No decision reads it."})
+  `autonomyLevel`: string;
+  `validFrom`: string;
+  `expiresAt`: string;
+  @js(#{`description`:"The credentials it can use, each as its kind and reference."})
+  `runsAs`: string[];
+  @js(#{`description`:"Its live delegations, narrowed to what the person at the beginning still holds."})
+  `reach`: AgentAccountabilityReach[];
+  `never`: string[];
+  `pauseConditions`: string[];
+  `pauseRules`: string[];
+  `lastDrill`: AgentAccountabilityDrill | null;
+  `lastReview`: AgentAccountabilityReview | null;
+  @js(#{`description`:"Whether the row is still what was signed."})
+  `signed`: boolean;
+}
+
+model AgentAccountabilitySigned {
+  `id`: string;
+  @js(#{`description`:"Whether a key of the realm still proves the statement."})
+  `valid`: boolean;
+  `digest`: string;
+  @js(#{`description`:"The signed statement, a JWS of type `agent-accountability+jwt`. It is no credential."})
+  `statement`: string;
+  `signer`: string;
+  `signedAt`: string;
+  `agents`: integer;
+}
+
+model AgentAccountabilityCheck {
+  @js(#{`description`:"The digest of the record as it is now. Sign with this one."})
+  `digest`: string;
+  `agents`: integer;
+  `state`: "none" | "signed" | "changed" | "unverifiable";
+  `changed`: integer;
+  `added`: integer;
+  `removed`: integer;
+}
+
+model AgentAccountabilityNever {
+  `operations`: string[];
+  `resources`: string[];
+}
+
+model AgentAccountabilityRules {
+  `never`: AgentAccountabilityNever;
+  `classes`: string[];
+  `policy`: {
+    `name`: string;
+    `digest`: string;
+  };
+}
+
+model AgentAccountabilityBody {
+  @js(#{`description`:"The person `agents.accountablePerson` names, or null."})
+  `accountable`: string | null;
+  `record`: AgentAccountabilitySigned | null;
+  @js(#{`description`:"What the realm says of every agent, which is signed too."})
+  `rules`: AgentAccountabilityRules;
+  `check`: AgentAccountabilityCheck | null;
+  `rows`: AgentAccountabilityRow[];
+}

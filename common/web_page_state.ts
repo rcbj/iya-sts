@@ -27,17 +27,26 @@
 //   * `take()` reads them once, removes them, and puts them back only for
 //     the same realm, page and person within `MAX_AGE_MS`, saying which.
 //
-// **A CHOICE GOES BACK ONLY INTO THE FORM IT WAS MADE IN (2026-12-24).**
-// Two forms of one page may have the same address and the same boxes, and
-// differ in a hidden id. A form was found by its place, so once the list had
-// changed a choice could appear in another form.
+// **A CHOICE GOES BACK ONLY INTO THE FORM IT WAS MADE IN (#3028,
+// 2026-12-24).** Two forms of one page may have the same address and the same
+// boxes, and differ in a hidden id. A form was found by its place, so once the
+// list had changed a choice could appear in another form.
 // `identityOf()` is a salted SHA-256 over all a form was drawn with, its
 // hidden fields among them, and a choice is put back where exactly one form
 // has the one kept. The values themselves are not kept. Otherwise it stays
-// as the page drew it, and `take()` counts it.
+// as the page drew it, and the page says to check. Only what the person
+// CHANGED is kept, so the page's language list is not a choice put back.
 //
 // Nothing that was waiting is sent: the page says so, and the person makes
 // the change again.
+//
+// **WHAT WAS PRESSED IS SAID TOO (#3028, 2026-12-24)**, where the page left
+// in the middle of an act: `save()` with `notSent` keeps that, and the words
+// on the button. An approval holds no choice to put back, so the page came
+// back in silence and looked as if it had been approved. `take()` answers
+// `notSent`, naming the button only while the page shows those words
+// (the request may have gone, or the language changed), and `keyOf()` is the
+// one sentence for every state, of every surface.
 //
 // A `web_` MODULE: it requires nothing and logs nothing. It runs in a
 // browser; a test drives it with stand-ins.
@@ -55,6 +64,11 @@ class WebPageState {
   static readonly MAX_AGE_MS = 30 * 60 * 1000;
 
   /**
+   * The longest button label a page repeats; a longer one is not named.
+   */
+  static readonly LABEL_MAX = 60;
+
+  /**
    * A control named so may hold a secret.
    */
   static readonly SECRET = /secret|passw|private|credential|token|otp/i;
@@ -63,6 +77,34 @@ class WebPageState {
    * The types of a button.
    */
   static readonly BUTTONS = ['submit', 'button', 'reset', 'image'];
+
+  /**
+   * The words on a button, as the page shows them.
+   *
+   * @param el - the button, or null
+   * @returns the words, or '' for none or too many
+   */
+  static labelOf(el: Json): string {
+    const words = String((el && el.textContent) || '').replace(/\s+/g, ' ')
+      .trim();
+    return words.length > WebPageState.LABEL_MAX ? '' : words;
+  }
+
+  /**
+   * The `browser` catalog's sentence for what `take()` answered.
+   *
+   * @param done - `take()`'s answer
+   * @returns the key, or '' where nothing is to be said
+   */
+  static keyOf(done: Json): string {
+    const state = String((done && done.state) || 'none');
+    if (state === 'notSent') {
+      return done.act ? 'browser.notSentAct' : 'browser.notSent';
+    }
+    return ({ other: 'browser.stateOtherPerson',
+              restored: 'browser.stateRestored',
+              unplaced: 'browser.stateNotRestored' } as Json)[state] || '';
+  }
 
   /**
    * Whether a form control's value may be kept across a sign-in: never a
@@ -250,7 +292,10 @@ class WebPageState {
    *   `crypto`, and `now` where a test gives one
    * @param key - the storage key
    * @param facts - `{ prefix, path, subject }`: the realm, the page and the
-   *   person
+   *   person; with `notSent`, an act was pressed and not sent, `act` the
+   *   words on its button, `form` the form it is of, and `part` the
+   *   surface's own name for the part of it that was not sent, where the
+   *   rest was done
    * @returns whether anything was kept
    */
   static async save(env: Json, key: string, facts: Json): Promise<boolean> {
@@ -262,9 +307,6 @@ class WebPageState {
       ? WebPageState.hex(env.crypto.getRandomValues(new Uint8Array(16))) : '';
     const forms = Array.from(doc.querySelectorAll('form'));
     const rows = forms.map(WebPageState.choicesOf);
-    const offers = forms.some(function (form: Json): boolean {
-      return WebPageState.controlsOf(form).some(WebPageState.keepsField);
-    });
     const kept: Json[] = [];
     if (rows.some(function (fields: Json[]): boolean {
       return fields.length > 0;
@@ -282,11 +324,18 @@ class WebPageState {
         }
       });
     }
+    const record: Json = {
+      prefix: facts.prefix, path: facts.path, subject: facts.subject,
+      at: env.now ? env.now() : Date.now(), salt: salt, forms: kept };
+    if (facts.notSent) {
+      record.notSent = true;
+      record.act = String(facts.act || '');
+      record.part = String(facts.part || '');
+      record.pressed = facts.form
+        ? await WebPageState.identityOf(env, salt, facts.form) : '';
+    }
     try {
-      env.sessionStorage.setItem(key, JSON.stringify({
-        prefix: facts.prefix, path: facts.path, subject: facts.subject,
-        at: env.now ? env.now() : Date.now(), salt: salt, offers: offers,
-        forms: kept }));
+      env.sessionStorage.setItem(key, JSON.stringify(record));
     } catch {
       // NO ROOM, or storage refused: the page comes back without what it
       // held, as it did before.
@@ -304,9 +353,12 @@ class WebPageState {
    * @param key - the storage key
    * @param facts - `{ prefix, path, subject }` of the page now drawn
    * @returns `{ state, restored, unplaced }`: `state` is `none` (nothing
-   *   for this page, or a page that offered no choice), `other` (another
-   *   person signed in), `restored`, or `unplaced` (some choice was not put
-   *   back)
+   *   for this page), `other` (another person signed in), `restored`
+   *   (every choice was put back), `unplaced` (some was not), or `notSent`
+   *   (an act was not sent, and not every choice, or none, was put back),
+   *   which has `act`, the words of a button the page shows, or ''. Where
+   *   an act was not sent, `form` is the one form it was pressed on, or
+   *   null, and `part` the part of it that was not sent, where one was kept
    */
   static async take(env: Json, key: string, facts: Json): Promise<Json> {
     const none = { state: 'none', restored: 0, unplaced: 0 };
@@ -324,12 +376,48 @@ class WebPageState {
         now - Number(saved.at || 0) > WebPageState.MAX_AGE_MS) {
       return none;
     }
+    const kept: Json[] = saved.forms || [];
     if (!saved.subject || saved.subject !== facts.subject) {
-      return { state: 'other', restored: 0, unplaced: 0 };
+      // Another person is not told what the one before pressed, and without
+      // choices there is nothing to say.
+      return kept.length ? { state: 'other', restored: 0, unplaced: 0 }
+                         : none;
     }
-    const done = await WebPageState.putBack(env, saved);
+    const doc = env.document;
+    const done: Json = await WebPageState.putBack(env, saved);
+    if (saved.notSent) {
+      done.form = await WebPageState.formOf(env, saved);
+    }
+    if (saved.part) {
+      done.part = String(saved.part);
+    }
+    if (saved.notSent && (done.unplaced || !done.restored)) {
+      const buttons = doc && doc.querySelectorAll
+        ? doc.querySelectorAll('button') : [];
+      let shown = '';
+      for (let i = 0; i < buttons.length && !shown; i++) {
+        const words = WebPageState.labelOf(buttons[i]);
+        shown = words === saved.act ? words : '';
+      }
+      return Object.assign({ state: 'notSent', act: shown }, done);
+    }
     return Object.assign({ state: done.unplaced ? 'unplaced'
-      : (saved.offers ? 'restored' : 'none') }, done);
+      : (done.restored ? 'restored' : 'none') }, done);
+  }
+
+  // The one form drawn that is the form an act was pressed on, or null.
+  private static async formOf(env: Json, saved: Json): Promise<Json> {
+    const doc = env.document;
+    const forms = saved.pressed && doc && doc.querySelectorAll
+      ? doc.querySelectorAll('form') : [];
+    const found: Json[] = [];
+    for (let i = 0; i < forms.length; i++) {
+      if (await WebPageState.identityOf(env, saved.salt, forms[i]) ===
+          saved.pressed) {
+        found.push(forms[i]);
+      }
+    }
+    return found.length === 1 ? found[0] : null;
   }
 
   // Puts each kept form's choices back where one form drawn is that form.

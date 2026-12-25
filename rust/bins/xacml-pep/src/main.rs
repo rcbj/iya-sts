@@ -15,6 +15,7 @@
 //! `PEP_HTTPS_PORT`, not verifying the certificate: it is the process's
 //! own loopback, and liveness is the question, not who answers.
 
+mod agent_edge;
 mod audit;
 mod authzen;
 mod authzen_binding;

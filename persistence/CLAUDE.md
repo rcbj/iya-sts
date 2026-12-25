@@ -1936,7 +1936,8 @@ two of one client's requests both write.
 **THE REST OF THE SHARED ROWS, THE SAME DAY**, found by recording which keys
 two units of one test both wrote, over every protocol family's tests:
 
-* **declared `independent`**: `admin_stats.nums`, `.accountCounts` and
+* **declared `independent`**: `admin_stats.nums`, `.accountCounts`,
+  `.agentCounts`, `.agentHostCounts` and
   `.artifacts`, `audit.nums`, `delegation.acts`, `passkey_report.changes`,
   `federation.unmapped` and `vc_issuer.lastCredentialRequest`. Each is a
   count, or a record of what was done whatever became of the request;

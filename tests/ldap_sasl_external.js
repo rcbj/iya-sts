@@ -42,6 +42,8 @@
 //         alice's (50, 0189); a renewed certificate with the same subject is
 //         refused until stored (49, 0192), and one stored on two entries is
 //         refused (49, 0193);
+//      A2c a certificate that is an agent's credential binds nobody (49,
+//         STS-AGENT-0693), and bound its person until it was one (#3028);
 //      A3 the bind as a request worker runs it: the operation's shape
 //         carries the certificate, `performOperation()` binds, and the
 //         outcome names the DN `applyOperationResult()` hands node-ldapjs.
@@ -370,6 +372,7 @@ async function childBody() {
   await issueFor('carol', { username: 'lsecarol' });
   await issueFor('dave', { username: 'lsedave' });
   await issueFor('erin', { username: 'lseerin' });
+  await issueFor('agent', { username: 'lsebob' });
   await issueFor('svc', { kind: 'application', application: 'lsesvc' });
   await realms.run(realms.get(otherId), async function () {
     ldap.createUser('lsealice', { invent: false });
@@ -584,6 +587,27 @@ async function childBody() {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.rmSync(dir2, { recursive: true, force: true });
     }
+    // AN AGENT'S CERTIFICATE BINDS NOBODY (#3028), whoever it was issued to.
+    got = await bindOnce(port, issued.agent, 'EXTERNAL');
+    got.conn.end();
+    t.check(got.answer.status === 0, 'A2c. a certificate of no agent binds ' +
+            'its person', brief(got.answer));
+    const agents = require('../common/agents');
+    const made = agents.act('create', { owner: aliceDn, sponsor: bobDn,
+      purpose: 'binds' }, 'the-admin');
+    const der = Buffer.from(issued.agent.cert.split('-----')[2]
+      .replace(/\s/g, ''), 'base64');
+    const held = agents.act('issueCredential', { id: made.agent &&
+      made.agent.id, kind: 'certificate', ref: 'certificate-sha256:' +
+      require('../common/crypto').sha256Hex(der) }, 'the-admin');
+    t.check(held.ok, 'precondition: the certificate is an agent\'s',
+            JSON.stringify([made.errors, held.errors]));
+    await refused('A2c. and once it is an agent\'s', issued.agent, 49,
+                  'STS-AGENT-0693');
+    got = await bindOnce(port, issued.alice, 'EXTERNAL');
+    got.conn.end();
+    t.check(got.answer.status === 0, 'A2c. and another person\'s goes on ' +
+            'binding', brief(got.answer));
     await refused('A2. another realm\'s certificate held to this realm\'s ' +
                   'DN', issued.other, 49, 'STS-LDAP-0184',
                   { authzId: 'dn:' + aliceDn });

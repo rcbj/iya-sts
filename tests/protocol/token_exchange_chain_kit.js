@@ -675,9 +675,10 @@ async function authorizationCode(base, opts) {
     String(await first.text()).slice(0, 300));
   // THE SCREEN OVER `/authn-api` (#571), through the one helper, at the
   // base the screen was served under (a realm's own), with this walk's
-  // User-Agent on every request.
+  // User-Agent on every request. An administrator offered a second factor
+  // presses Ignore.
   const screenUrl = new URL(absolute(screenAt));
-  const signedIn = await authnSignin.submit(screenUrl.origin +
+  const signedIn = await authnSignin.signIn(screenUrl.origin +
     screenUrl.pathname.replace(/\/authn\/login$/, ""), screenUrl.toString(),
     { action: "login", username: opts.username, password: opts.password },
     { headers: agent });

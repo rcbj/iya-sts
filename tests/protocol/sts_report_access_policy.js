@@ -36,8 +36,9 @@
 //      theirs, and deleting the override puts the built-in rule back;
 //   F. a realm's own Admin Write sees every definition, Admin Read its own,
 //      and the realm's token is believed in no other realm (401);
-//   G. an AuthZEN search source, run as a job, answers with the rights of
-//      the person who owns it and is refused for an application.
+//   G. an AuthZEN search source, read at once and run as a job, answers with
+//      the rights of the person who owns it, and is refused for an
+//      application.
 //
 // NOT carried, and why: STS-REPORT-0044, the policy refusing the API to a
 // caller who holds a report role — the built-in document permits every
@@ -811,9 +812,9 @@ async function test() {
     assert.strictEqual(crHere.json.total, 0, brief(crHere));
   });
 
-  log.info("=== G. an AuthZEN search, as the job's owner ===");
-  // The rule names the owner and the application's identifier; only a person
-  // is asked about.
+  log.info("=== G. an AuthZEN search, as whoever asked for it ===");
+  // The policy lets the owner and somebody NAMED AS THE APPLICATION IS do
+  // it, so a search asked as that name would answer rows.
   await ok(RB + "/admin-api/xacml/import-alfa", { name: "rap-search",
     alfa: [
       'namespace rapsearch {',
@@ -839,15 +840,35 @@ async function test() {
       '        }',
       '    }',
       '}'].join("\n") }, "imported the search's policy");
-  const searched = async function (session) {
-    const made = await at(session, "POST", "/queries", {
-      source: "authzenResources", select: ["resourceId"], limit: 100,
-      format: "json", mode: "async",
+  const searchOf = function (session, mode) {
+    return at(session, "POST", "/queries", { source: "authzenResources",
+      select: ["resourceId"], limit: 100, format: "json", mode: mode,
       where: { op: "and", args: [
         { op: "eq", field: "subjectType", value: "user" },
         { op: "eq", field: "subjectId", value: OWNER },
         { op: "eq", field: "action", value: "stocktake" },
         { op: "eq", field: "resourceType", value: "application" }] } });
+  };
+  const asOwner = await searchOf(tOwner, "sync");
+  const asShared = await searchOf(tShared, "sync");
+  const asApp = await searchOf(tApp, "sync");
+  check("G1. a person's search answers now, with what the policy permits " +
+        "that person", function () {
+    assert.strictEqual(asOwner.status, HttpStatus.OK, brief(asOwner));
+    assert.ok(asOwner.json.rows.some(function (row) {
+      return row.resourceId === APP;
+    }), brief(asOwner));
+    assert.strictEqual(asShared.status, HttpStatus.OK, brief(asShared));
+    assert.deepStrictEqual(asShared.json.rows, []);
+  });
+  check("G2. an application's is refused, though the policy permits a " +
+        "person of its name", function () {
+    assert.strictEqual(asApp.status, HttpStatus.BAD_REQUEST, brief(asApp));
+    assert.strictEqual(asApp.json.error, "forbidden", brief(asApp));
+    assert.ok(!asApp.json.rows, brief(asApp));
+  });
+  const searched = async function (session) {
+    const made = await searchOf(session, "async");
     assert.strictEqual(made.status, HttpStatus.ACCEPTED, brief(made));
     const path = "/jobs/" + made.json.job.id;
     let job = null;
@@ -860,30 +881,29 @@ async function test() {
     }
     return { job: job, result: await at(session, "GET", path + "/result") };
   };
-  const asOwner = await searched(tOwner);
-  const asShared = await searched(tShared);
-  const asApp = await searched(tApp);
-  check("G1. a person's search answers what the policy permits that " +
-        "person", function () {
-    assert.strictEqual(asOwner.job.status, "completed",
-                       JSON.stringify(asOwner.job));
-    assert.strictEqual(asOwner.result.status, HttpStatus.OK,
-                       brief(asOwner.result));
-    assert.ok(asOwner.result.json.rows.some(function (row) {
+  const jobOwner = await searched(tOwner);
+  const jobShared = await searched(tShared);
+  const jobApp = await searched(tApp);
+  check("G3. a person's job answers what the policy permits that person",
+        function () {
+    assert.strictEqual(jobOwner.job.status, "completed",
+                       JSON.stringify(jobOwner.job));
+    assert.strictEqual(jobOwner.result.status, HttpStatus.OK,
+                       brief(jobOwner.result));
+    assert.ok(jobOwner.result.json.rows.some(function (row) {
       return row.resourceId === APP;
-    }), brief(asOwner.result));
-    assert.strictEqual(asShared.job.status, "completed",
-                       JSON.stringify(asShared.job));
-    assert.deepStrictEqual(asShared.result.json.rows, []);
+    }), brief(jobOwner.result));
+    assert.strictEqual(jobShared.job.status, "completed",
+                       JSON.stringify(jobShared.job));
+    assert.deepStrictEqual(jobShared.result.json.rows, []);
   });
-  check("G2. an application's is refused", function () {
-    assert.strictEqual(asApp.job.status, "failed",
-                       JSON.stringify(asApp.job));
-    assert.strictEqual(asApp.job.error, "forbidden",
-                       JSON.stringify(asApp.job));
-    assert.ok(asApp.result.status >= HttpStatus.BAD_REQUEST &&
-              !(asApp.result.json || {}).rows,
-              brief(asApp.result));
+  check("G4. an application's is refused", function () {
+    assert.strictEqual(jobApp.job.status, "failed",
+                       JSON.stringify(jobApp.job));
+    assert.strictEqual(jobApp.job.error, "forbidden",
+                       JSON.stringify(jobApp.job));
+    assert.ok(jobApp.result.status >= HttpStatus.BAD_REQUEST &&
+      !(jobApp.result.json || {}).rows, brief(jobApp.result));
   });
 
   log.info("=== the codes, off the audit log ===");

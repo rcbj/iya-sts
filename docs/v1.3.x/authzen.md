@@ -43,7 +43,9 @@ catalogue it pulls from the realm — so a PEP in its network can ask a PDP
 nearby, and gets the answer the service would give. An evaluation about an
 application that enforces fine-grained authorization, whose policy the edge
 PDP is never sent, it forwards to this service (see
-[Applications with their own policy](#applications-with-their-own-policy)).
+[Applications with their own policy](#applications-with-their-own-policy)). It
+also forwards every question
+[about an agent](remote-pep.md#questions-about-an-agent-forwarded).
 **It admits the callers
 this realm admits**, pulled from the service: who holds `AUTHZEN_PEPS` as the
 access-control policy decides it, by their certificates, with their
@@ -126,7 +128,9 @@ Refused:
 * anything in `urn:sts:xacml:` (roles, the realm, the protocol, the caller,
   the application, and every other trusted fact);
 * `subject-id`, `resource-id`, `action-id`, and the current date and time;
-* `context.application` and `context.supported_obligations`;
+* `context.application`, `context.supported_obligations` and
+  `context.sts_agent`, which says which work of an AI agent a question is
+  about ([Agents](agents.md#what-an-agent-may-do));
 * in a subject category, a bare directory attribute name such as
   `employeeType`. Use an identifier of your own, such as
   `urn:example:department`.
@@ -284,6 +288,10 @@ A PEP that sends `"context": { "supported_obligations": ["step-up"] }` gets:
     { "id": "obligation-1", "type": "step-up",
       "properties": { "acr_value": "phr" } } ] } }
 ```
+
+A `false` has an obligation beside it in one case: an AI agent was denied
+something that a person can approve. The access stays denied. See
+[Why it was decided](agents.md#why-it-was-decided).
 
 The metadata lists the types as `supported_obligations`.
 `authzen.obligationsProfile` turns the profile off.

@@ -6103,6 +6103,20 @@ class AccessRequests {
       return refused('STS-AUTHZEN-0090', 'The decision is approve, deny or ' +
                      'revoke.');
     }
+    // AN AGENT ANSWERS NO ACCESS REQUEST (#3028), whichever door it uses:
+    // an approval is what the realm's policy reads next.
+    const held = require('../common/protected_fields')
+      .limitRefusal({ write: 'policy' });
+    if (held) {
+      audit.audit({ action: 'authzen.access-request.approver-refused',
+                    actor: approver.username, protocol: 'AuthZEN',
+                    errorCode: errorCodes.codeOf(held),
+                    detail: 'An agent was refused the ' + decision +
+                            ' of an access request (via ' + approver.door +
+                            ').' });
+      log.debug("Leaving AccessRequests.decide(). An agent's.");
+      return held;
+    }
     const task = self.task(String(id || '').slice(0, MAX_ID));
     const wanted = decision === 'revoke' ? 'approved' : 'pending';
     if (!task || task.status !== wanted ||

@@ -68,8 +68,8 @@
     "text": "Shared Signals lang"
   },
   "fed.protocols.ssf.what": {
-    "en": "01c3df2380a01fdd",
-    "text": "Isang transmitter na walang sina-sign in dito — isang device manager, isang endpoint agent, isang HR system — na nagpapadala ng mga CAEP at RISC event tungkol sa mga tao at device na kilala ng realm na ito. Ang kahihinatnan ng mga event nito ay desisyon ng signal-response policy, at bilang default ay itinatala lang iyon at wala nang iba, maliban sa compliance ng isang device."
+    "en": "bcab24d6fb26c90c",
+    "text": "Isang transmitter na walang sina-sign in dito — isang device manager, isang endpoint agent, isang HR system — na nagpapadala ng mga CAEP at RISC event tungkol sa mga tao at device na kilala ng realm na ito. Ang kahihinatnan ng mga event nito ay desisyon ng signal-response policy, at bilang default ay itinatala lang iyon at wala nang iba, maliban sa compliance ng isang device at sa isang AI na ahenteng iniulat na nakompromiso."
   },
   "fed.mechanisms.password.label": {
     "en": "e3db92128adfe5d4",

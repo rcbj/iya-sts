@@ -43,6 +43,10 @@
 //       factor offer is passed, and the console is waited for. The runtime
 //       puts the page back with a note that NOTHING WAS SENT, so the answer
 //       says `leftToSignIn` and the caller presses again — as a person does.
+//       A PASSKEY STEP after the password has a button of its own, which is
+//       pressed. A virtual authenticator also answers the username field's
+//       autofill unasked: where that reaches the service before the
+//       password there is no second step, and on a busy machine there is.
 //   (b) A POPUP — a window that was not there before the press. It is
 //       switched to, a sign-in in it is completed, it is waited for until it
 //       closes itself, and the job is switched back to its own window.
@@ -119,16 +123,23 @@ function isStepChallenge(status, headers) {
 // or a popup. One look and at most one act per call, so that the loop that
 // calls it sees a window close or a page change between acts.
 //
-// Answers 'typed' (a form was filled and submitted), 'ignored' (a second
-// factor offer was passed), 'screen' (a sign-in page with nothing to do
+// Answers 'typed' (a form was filled and submitted), 'passkey' (the passkey
+// step's button was pressed), 'ignored' (a second factor offer was passed),
+// 'screen' (a sign-in page with nothing to do
 // yet), 'off' (not a sign-in page) or 'gone' (the window closed).
 const LOOK = `
   if (document.readyState !== 'complete') { return { at: 'loading' }; }
   const path = location.pathname.replace(/^\\/realm\\/[^/]+/, '');
   const onSignIn = /^\\/authn\\//.test(path);
   const ignore = document.getElementById('mfa-setup-ignore');
-  const user = document.querySelector("input[name='username']");
-  const secret = document.querySelector("input[name='password']");
+  // THE NEXT STEP'S ADDRESS COMES BEFORE ITS PAGE: until that is drawn, the
+  // password form just submitted is still there, and it is not the step's.
+  const step = /[?&#]mfa=/.test(location.search + location.hash);
+  const user = step ? null
+    : document.querySelector("input[name='username']");
+  const secret = step ? null
+    : document.querySelector("input[name='password']");
+  const passkey = document.getElementById('wa-go');
   const visible = function (e) {
     return !!e && e.checkVisibility() && !e.disabled;
   };
@@ -136,6 +147,7 @@ const LOOK = `
            href: location.href,
            text: document.body ? document.body.innerText.slice(0, 300) : '',
            ignore: !!ignore && visible(ignore),
+           passkey: visible(passkey),
            user: visible(user), userLocked: !!user && user.readOnly,
            userValue: user ? user.value : '',
            secret: visible(secret) };
@@ -145,7 +157,10 @@ const LOOK = `
 const WINDOW_GONE =
   /no such window|target window already closed|web view not found/i;
 
-async function signInStep(driver, credentials, done, where) {
+// What WebDriver says of a field that is no longer in the page.
+const REDRAWN = /^(StaleElementReference|NoSuchElement)Error$/;
+
+async function signInStep(driver, credentials, done, where, passkey) {
   log.debug("Entering signInStep().");
   const seen = await driver.executeScript(LOOK).catch(function (e) {
     // A window that closed under the look, or a document torn down.
@@ -173,6 +188,30 @@ async function signInStep(driver, credentials, done, where) {
     log.debug("Leaving signInStep(). Ignored a second factor offer.");
     return "ignored";
   }
+  if (seen.passkey && !done[seen.href]) {
+    // THE PASSKEY STEP AFTER A PASSWORD waits for its button. Whether it is
+    // met depends on which the realm had first: the password, or the
+    // passkey a virtual authenticator answers the username field's autofill
+    // with, which ends the sign-in in one step.
+    done[seen.href] = true;
+    try {
+      if (passkey) {
+        await passkey();
+      }
+      await driver.findElement(By.id("wa-go")).click();
+    } catch (e) {
+      if (!REDRAWN.test(String((e && e.name) || ""))) {
+        throw e;
+      }
+      delete done[seen.href];
+      log.debug("Caught pressing the passkey button: " + e.message);
+      log.debug("Leaving signInStep(). Drawn again.");
+      return "screen";
+    }
+    log.info("[steps] used the passkey at " + seen.path + ".");
+    log.debug("Leaving signInStep(). The passkey's button.");
+    return "passkey";
+  }
   if (!seen.user && !seen.secret) {
     log.debug("Leaving signInStep(). A sign-in page with nothing to type.");
     return "screen";
@@ -183,29 +222,40 @@ async function signInStep(driver, credentials, done, where) {
     return "screen";
   }
   const who = credentials();
-  if (seen.user && !seen.userLocked && seen.userValue !== who.username) {
-    const field = await driver.findElement(By.css("input[name='username']"));
-    await field.clear();
-    await field.sendKeys(who.username);
+  try {
+    if (seen.user && !seen.userLocked && seen.userValue !== who.username) {
+      const field = await driver.findElement(By.css("input[name='username']"));
+      await field.clear();
+      await field.sendKeys(who.username);
+    }
+    let form = null;
+    if (seen.secret) {
+      const secret = await driver.findElement(By.css("input[name='password']"));
+      await secret.clear();
+      await secret.sendKeys(who.password);
+      form = secret;
+    } else {
+      form = await driver.findElement(By.css("input[name='username']"));
+    }
+    // THE SIGN-IN FORM'S OWN BUTTON, not the page's first: the screen carries
+    // a language chooser, a form of its own with a submit button (#539). And
+    // never Cancel.
+    const button = await form.findElement(By.xpath(
+      "ancestor::form//button[@id='kc-login'] | " +
+      "ancestor::form//button[@type='submit' and not(@value='cancel')] | " +
+      "ancestor::form//input[@type='submit']"));
+    done[seen.href] = true;
+    await button.click();
+  } catch (e) {
+    if (!REDRAWN.test(String((e && e.name) || ""))) {
+      throw e;
+    }
+    // The screen was drawn again under the typing. The next look sees it.
+    delete done[seen.href];
+    log.debug("Caught typing in signInStep(): " + e.message);
+    log.debug("Leaving signInStep(). Drawn again.");
+    return "screen";
   }
-  let form = null;
-  if (seen.secret) {
-    const secret = await driver.findElement(By.css("input[name='password']"));
-    await secret.clear();
-    await secret.sendKeys(who.password);
-    form = secret;
-  } else {
-    form = await driver.findElement(By.css("input[name='username']"));
-  }
-  // THE SIGN-IN FORM'S OWN BUTTON, not the page's first: the screen carries
-  // a language chooser, a form of its own with a submit button (#539). And
-  // never Cancel.
-  const button = await form.findElement(By.xpath(
-    "ancestor::form//button[@id='kc-login'] | " +
-    "ancestor::form//button[@type='submit' and not(@value='cancel')] | " +
-    "ancestor::form//input[@type='submit']"));
-  done[seen.href] = true;
-  await button.click();
   log.info("[steps] signed in again as " + who.username + " at " +
            seen.path + ".");
   log.debug("Leaving signInStep(). Typed.");
@@ -241,7 +291,10 @@ const STEP_ENDED = /not given|could not be had|another account/i;
 // job is signed in as, `{ username, password }` — asked each time, because a
 // job may switch who it is. `options.home()`, when given, answers the
 // handle of the window the job works in; otherwise it is the one current
-// when `before()` is called.
+// when `before()` is called. `options.passkey()`, when given, is called in the
+// window that is about to ask for a passkey, before its button is pressed, and
+// in the job's own window after another one asked: a virtual authenticator
+// answers in the one window it was made in.
 function forDriver(driver, options) {
   log.debug("Entering forDriver().");
   const opts = options || {};
@@ -267,6 +320,7 @@ function forDriver(driver, options) {
     log.debug("Entering throughThePopup().");
     const done = {};
     const where = { href: "", text: "" };
+    let used = false;
     let typed = false;
     let typedAt = 0;
     await driver.switchTo().window(handle).catch(function (e) {
@@ -278,12 +332,14 @@ function forDriver(driver, options) {
       if (open.indexOf(handle) < 0) {
         break;
       }
-      const did = await signInStep(driver, credentials, done, where)
+      const did = await signInStep(driver, credentials, done, where,
+                                   opts.passkey)
         .catch(function (e) {
           log.debug("Caught in the popup: " + ((e && e.message) || e));
           return "gone";
         });
-      if (did === "typed") {
+      used = used || did === "passkey";
+      if (did === "typed" || did === "passkey") {
         typed = true;
         typedAt = Date.now();
       }
@@ -302,6 +358,9 @@ function forDriver(driver, options) {
       await pause(POLL_MS);
     }
     await driver.switchTo().window(home);
+    if (used && opts.passkey) {
+      await opts.passkey();
+    }
     const stillOpen = (await driver.getAllWindowHandles()).indexOf(handle) >= 0;
     if (stillOpen) {
       log.warn("[steps] a window the console opened never closed; it is " +
@@ -388,6 +447,8 @@ function forDriver(driver, options) {
         const did = await signInStep(driver, credentials, done);
         if (did === "typed") {
           out.signIns += 1;
+        }
+        if (did === "typed" || did === "passkey") {
           out.leftToSignIn = true;
         }
         await pause(POLL_MS);

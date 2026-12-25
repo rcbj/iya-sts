@@ -46,8 +46,12 @@ held — either one is enough (`stepUpAny()`). A `report:use`/`report:admin`
 token is answered as it always was. **A browser with no window or no
 BroadcastChannel** leaves for that authorization (`leaveForStepUp()`), and
 since #2220 the page's choices go first and come back after the callback
-(`common/web_page_state.ts`), with "nothing was sent" said in a bubble; the
-write that asked is still not sent. And at `start()`, beside WebCrypto, a
+(`common/web_page_state.ts`), with "nothing was sent" said in a bubble, also
+where there was no choice to put back and where the session ended under a
+write (#3028); the write that asked is still not sent. **Saving a definition
+is two writes**, the definition and then its groups: where the second one is
+interrupted or refused, the page says that the definition was saved and its
+sharing was not (`report.savedNotShared`; `part` in `WebPageState.save()`). And at `start()`, beside WebCrypto, a
 browser that refuses session storage is told so (`browser.noStorage.*`).
 In product that `resource` is a registered target because `/report-api`
 is one of this service's own resource servers
@@ -94,7 +98,7 @@ and `docs/v1.3.x/configuration.md`.
 | `report_app.ts` | The shell, the script and the stylesheet. A non-GET is 404 with `STS-REPORT-0033`. |
 | `report_api.ts` | `/report-api`. Every route, including the catalog and the OpenAPI document, takes the token below. A definition, a share and a run's parameters are held to the model's `DefinitionWrite`, `ShareWrite` and `ParameterBag` here, at the door (#1579). A saved parameter's name (1 to 64 characters) is the model's `ParameterBag` `propertyNames` since the document became OpenAPI 3.1.0 (rcbj, #1579, 2026-11-11), and the hand check in `jobs.ts` is gone; the door finds the issue and `jobs.save()` refuses it where that check stood, so a request wrong in its definition id, schedule or document as well is still answered for those first. **A run's parameters are the same `ParameterBag`, and a filter's `param` is a name of 1 to 64 characters (`FilterParam`) — rcbj's decision on #1579, 2026-11-11, a deliberate change**: until then a run's body was `RunParameters`, unbounded in name, and a filter could name a 65-character parameter, so a run naming one was accepted. Now a run's bad name is refused at the run's door with the refusal its bag always had (400 `invalid_query` "Parameters are names and values.", `STS-REPORT-0004`), and a filter naming one is refused when saved for its query ("A parameter name is a string.", `STS-REPORT-0030`). **A definition stored before then with a long `param` is not migrated**: every answer is held to the model, so its document would make the whole definitions list a 500; `reportDefinitionView()` answers such a row without its document and parameters (noted once per row, `STS-REPORT-0060`), so the owner can replace or delete it, and a run of it is refused 400 for its query, a schedule skips it with a note. `tests/report_parameter_names.js` holds all of it. |
 | `web_report.ts`, `web_report_pages.ts` | The browser runtime and the four pages (catalog, query, definitions, jobs). |
-| `catalog.ts` | The seventeen sources and their fields, which operators the store indexes (`indexed`, #985), and a source's predefined queries (`presets`, #1110). Credential attribute ids are absent, so they cannot be named. |
+| `catalog.ts` | The nineteen sources and their fields, which operators the store indexes (`indexed`, #985), and a source's predefined queries (`presets`, #1110). Credential attribute ids are absent, so they cannot be named. |
 | `passkey_ceremonies.ts` | The `passkeyCeremonies` source's projection of the ceremony audit rows (#1107). A library; reaches `authn/webauthn_ceremonies` lazily. |
 | `openapi.ts` | `GET /report-api/openapi.json`. Every released route, built from the catalog that is loaded. |
 | `query.ts` | Validates one JSON document and decides sync or async. It sends no HTTP response. The document's SHAPE is `models/api/report.tsp`'s `QueryDocument` and `Filter*` forms, checked through `ModelZod` (#1579); the catalog, the field types, parameters, the filter's depth and the size caps are checked here, and every refusal keeps its code and sentence. |
@@ -1333,6 +1337,27 @@ draws a flat `and` of comparisons, so a preset is written that way, and
 `whereLeaves()` now takes a boolean value (a saved or preset filter on a
 boolean field drew no rows before).
 
+## The agents as sources, as far as the owner may read them (#3028)
+
+`agents` and `agentDelegations` are read by `agent_rows.ts` through
+`common/agent_inventory.ts`, from the registers as they are now.
+
+* **A report role shows no agent.** Each row is a `read` of that agent asked of
+  the access-control policy with the report's owner as the caller, as
+  `/admin-api` asks it. Somebody with Admin Read is not asked per agent and
+  reads them all; anybody else reads the ones `Agents.stewardedBy()` names, so
+  a report costs what its reader's agents cost.
+* **A finished result is asked about again** (`AgentRows.resultRefusal()`,
+  `STS-AGENT-0733`): a definition may be shared, and its rows are what the
+  person who ran it may read. It goes to that person or to somebody with Admin
+  Read.
+* **What cannot be read fails the report** (`STS-AGENT-0734`). A row without
+  its delegations would say the agent reaches nothing.
+* The board summary and the answers to who is accountable, what an agent does
+  alone and how it is stopped are PRESETS over `agents`, not sources.
+* Tests: `tests/agent_inventory.js`, and part 13 of
+  `tests/protocol/sts_agent_governance.js`.
+
 ## The AuthZEN searches as sources, run as the owner (#1176, 2026-10-30)
 
 `authzenSubjects`, `authzenResources` and `authzenActions` are AuthZEN 1.0's
@@ -1360,8 +1385,8 @@ RUN TIME, never with what they held when they saved the definition.
   (`unavailable`). **So is an owner that is not recorded as a person** (#3203),
   an application or a row with no `ownerKind`: `reportSubmit()` and
   `reportSave()` record '' for a kind nobody gave, and nothing on the way
-  reads that as `user`. A SYNCHRONOUS read passes no owner, so it is refused
-  for everybody.
+  reads that as `user`. A SYNCHRONOUS read passes the caller, and their kind,
+  as its owner (#3028); without that it is refused for everybody.
 * A search's own refusal (an unknown action, an undeclared property) fails
   the job under the search's `STS-AUTHZEN-*` code.
 * Tests: `tests/authzen_evaluation.js` R1–R10, against that file's realm and
@@ -1386,11 +1411,12 @@ writes reaching it, and the definitions published and filling the form.
 
 ## The sources
 
-The seventeen sources are `users`, `groups`, `applications`, `federation`,
+The nineteen sources are `users`, `groups`, `applications`, `federation`,
 `authMechanisms`, `auditEvents`, `authActivity`, `serviceMetrics`,
 `reportJobs`, `attributeSources`, `credentialHolders`,
 `postLoginProgress`, `passkeyHistory`, `passkeyCeremonies` (above,
-#1107) and the three AuthZEN searches (below, #1176). `authMechanisms` is the realm policy
+#1107), `agents` and `agentDelegations` (below, #3028) and the three AuthZEN
+searches (below, #1176). `authMechanisms` is the realm policy
 (application `realm`) plus one row per value listed by the named
 authentication policy an application names (`appAuthnPolicy`, #1148; its
 own `appAuthnMechanism` and `appMfaMechanism` until then). An application

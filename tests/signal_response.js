@@ -86,13 +86,15 @@ function childMain() {
     note(slugs === 'end-sessions,end-sessions-on-risk,' +
                    'partner-end-sessions,partner-block,partner-unblock,' +
                    'partner-revoke-grants,' +
-                   'signals-only-enable,device-compliance',
+                   'signals-only-enable,device-compliance,suspend-agent,' +
+                   'score-agent',
          'A1. the built-in policy ends sessions on the listed events and on ' +
          'a risk-level-change to HIGH; a sign-in partner\'s (#373) end the ' +
          'sessions it started, block and unblock its sign-ins and revoke ' +
          'the person\'s grants and tokens (#432); a ' +
          'signals-only partner\'s (#374) only lift its own lock; and a ' +
-         'device\'s compliance is set — the global sign-out and the ' +
+         'device\'s compliance is set, a compromised AI agent suspended and ' +
+         'an agent\'s risk scored (#3028) — the global sign-out and the ' +
          'account lock are permitted by no rule', slugs);
     let roundTrips = '';
     try {
@@ -565,6 +567,32 @@ function childMain() {
          'H4. a txn the account\'s row does not name is not the person\'s ' +
          'own: the event acts',
          JSON.stringify([!!forgedTxn, h4 && h4.entry && h4.entry.reactions]));
+
+    // --- J. a policy saved before the agent rules (#3028) ------------------
+    const listing = function (policy, name) {
+      xacmlStore.write(name, xacmlXml.writePolicy(policy), { enabled: true });
+      const row = require(ROOT + '/xacml/xacml_admin').policiesJson()
+        .policies.filter(function (one) {
+          return one.name === name;
+        })[0];
+      xacmlStore.remove(name);
+      return row.problems;
+    };
+    const older = Object.assign({}, plain.policy, { rules:
+      plain.policy.rules.filter(function (rule) {
+        return !/(suspend|score)-agent$/.test(String(rule.id));
+      }) });
+    const lacks = listing(older, 'signal-response');
+    note(older.rules.length === plain.policy.rules.length - 2 &&
+         lacks.length === 2 && /signal-suspend-agent/.test(lacks[0]) &&
+         /signal-score-agent/.test(lacks[1]) &&
+         /signal-response template/.test(lacks[1]),
+         'J1. the policies page says which agent rules a saved policy lacks',
+         JSON.stringify(lacks));
+    note(listing(plain.policy, 'signal-response').length === 0,
+         'J2. and nothing of one that has them');
+    note(listing(older, 'signal-response-spare').length === 0,
+         'J3. nor of a policy this realm does not ask');
 
     // --- D. a disabled policy ----------------------------------------------
     const written = xacmlStore.write('signal-response',

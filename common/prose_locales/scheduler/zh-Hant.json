@@ -23,6 +23,54 @@
     "en": "09aece75f51ba3f5",
     "text": "將每項為第二位管理員而暫緩、且已過截止時間的管理員操作（#2166）改為已過期並寫入其稽核列，將執行期間其節點停止的操作以失敗結束，並在已完成的操作完成一週後將其刪除。讀取本身會套用截止時間，因此已過期的操作在兩次執行之間絕不會被執行。"
   },
+  "sched.jobs.agents.approvals.title": {
+    "en": "8426877414387e93",
+    "text": "代理程式核准要求"
+  },
+  "sched.jobs.agents.approvals.describe": {
+    "en": "55c0a4bb4a750a17",
+    "text": "將首位核准人未答覆的交易轉給其後備群組，記錄已過期的要求，並刪除超過保留期的要求（#3028）。"
+  },
+  "sched.jobs.agents.decisions-retention.title": {
+    "en": "019658998147deeb",
+    "text": "代理程式決定的保留"
+  },
+  "sched.jobs.agents.decisions-retention.describe": {
+    "en": "1a89dfab544fb15e",
+    "text": "刪除超過保留期的有關代理程式的已記錄決定（#3028）。"
+  },
+  "sched.jobs.agents.host-counters.title": {
+    "en": "ba09446bc9434693",
+    "text": "代理程式主機計數器的保留"
+  },
+  "sched.jobs.agents.host-counters.describe": {
+    "en": "31c0d7ed8e53b52e",
+    "text": "在每個處理程序中，針對每個領域：移除本處理程序自己的計數器列，即已刪除的代理程式主機以及不再保留的主機工作階段的計數器列（#3028）。"
+  },
+  "sched.jobs.agents.pause.title": {
+    "en": "f1481bbfe47132b1",
+    "text": "代理程式暫停規則"
+  },
+  "sched.jobs.agents.pause.describe": {
+    "en": "c25b841b3267abe3",
+    "text": "暫停或隔離每個已符合其某項暫停規則的代理程式（#3028）。"
+  },
+  "sched.jobs.agents.records-retention.title": {
+    "en": "4a557bafe03e271b",
+    "text": "代理程式工作階段的保留"
+  },
+  "sched.jobs.agents.records-retention.describe": {
+    "en": "6e987717a0736280",
+    "text": "記錄隨其委派、代理程式或時限而結束的代理程式執行工作階段，並刪除超過保留期的已結束工作階段、交換繫結、關聯列、通知和已被取代的風險評估（#3028）。"
+  },
+  "sched.jobs.agents.reviews.title": {
+    "en": "5f2e1d38f83ccf33",
+    "text": "代理程式審查"
+  },
+  "sched.jobs.agents.reviews.describe": {
+    "en": "5d2a6fa6da169458",
+    "text": "在代理程式的審查到期前兩週提醒與其相關的人員，並回報逾期的審查（#3028）。"
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "屬性來源：排程重新整理"

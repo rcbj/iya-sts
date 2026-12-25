@@ -795,6 +795,12 @@ class ShellDocument {
    */
   static compressDocument(req: Json, res: Json): void {
     log.debug("Entering ShellDocument.compressDocument().");
+    // A response a test builds by hand has no `vary()`, and nothing to
+    // compress: it is read as the JSON it is given.
+    if (typeof res.vary !== 'function') {
+      log.debug("Leaving ShellDocument.compressDocument(). Not a response.");
+      return;
+    }
     res.vary('Accept-Encoding');
     const encoding = ShellDocument.acceptedEncoding(
       req.headers && req.headers['accept-encoding']);

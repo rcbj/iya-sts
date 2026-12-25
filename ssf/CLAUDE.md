@@ -3063,6 +3063,17 @@ of this directory needs:
   and forgets everything minted for it; accounts a partner disabled stay
   disabled.
 
+* **ONE EVENT OF THIS SERVICE'S OWN IS ACTED ON (#3028).**
+  `agent-runtime-compromised` names an agent and no person, so `actOn()`
+  answers it before a person is looked for: the policy's
+  `signal-suspend-agent`, from either kind of relationship, then
+  `agents.compromised()`, the one door for a compromise from anywhere: it
+  makes the mark (`risk/agent_facts.ts`), suspends, and tells the streams.
+  **CAEP `risk-level-change` whose subject has an `agent` goes the same way**
+  (`aboutAgent()`), by `signal-score-agent`, to `agent_facts.reported()`: one
+  more score, which raises a level and never lowers one.
+  *WHAT HAPPENS TO AN AI AGENT* has the sending half.
+
 * **One SET, one act** (`receive()`'s header). A `jti` counts as seen once a
   SET that VERIFIED was acted on, never because the inbox holds a row: a
   forged or refused SET names whatever `jti` its sender wrote, and has a row
@@ -3533,6 +3544,27 @@ the log, how its pushes fare). The two are written by different people, so:
 database double, and `tests/protocol/sts_ssf_cluster_streams.js` over real
 nodes in the `cluster` mode.
 
+## WHAT HAPPENS TO AN AI AGENT (#3028, 2026-12-23)
+
+`agent_signals.ts` turns what an agent register stored into an event and
+hands it to THIS transmitter; `docs/v1.3.x/agents.md` lists the events. It
+replaced an inbox of its own that nothing read: 128 events a realm, no
+stream, and its own idea of who was refused. Four things to keep:
+
+* **It keeps nothing and decides nothing.** The registers refuse the next use;
+  a failure here is logged (`STS-AGENT-0560`, `0562`) and never fails the act.
+* **`emitOwnEvent()` is `emitProtocolEvent()` for a type CAEP has no name
+  for**: the same stream filter and the same `transmit()`.
+* **An agent has no session on an application**, so
+  `application_sessions.ts` asks `covers()` who is concerned. The `sts` types
+  do not go to every stream, unlike the subject-less ones. One that cannot be
+  decided is withheld (`STS-AGENT-0563`).
+* **A revoked delegation or credential still counts for the two minutes a
+  just-ended session does**, or the application would not hear of the end.
+
+`tests/agent_signals.js` holds the mapping and the scope,
+`tests/protocol/sts_agent_signals.js` the doors, the volume and the partner.
+
 ## properties.ts: the fixed bounds (2026-12-13)
 
 The numeric bounds this directory spells in source live on
@@ -3584,10 +3616,17 @@ needs beyond it:
   `revokeGrantsOf()`'s `before`). A surface's tokens were already narrowed by
   the event's own time.
 * **A partner's events about one person are answered in the order they
-  came**, so an `account-enabled` waits behind the `account-disabled` before
-  it. The surfaces' reactions only end things, so their rows name no subject
-  and wait for nobody.
+  happened**, so an `account-enabled` waits behind the `account-disabled`
+  before it (#3263). Two pushed at once arrive in any order at any worker, so
+  the tokens are asked: each row has one time of its own, the event's where it
+  states one, else its `iat`, then arrival (`owed_signals.ts`, `timeOf()`). It
+  was decided per group until the review of #3340, and a third event that
+  stated no time could turn two others round between runs. A worker's count
+  orders only what that worker kept. The surfaces' reactions only end things,
+  so their rows name no subject and wait for nobody.
 * **The page's row** says `not decided yet` until the answer replaces it.
+* **An AI agent's stop and its raised risk are owed too** (#3028,
+  `aboutAgent()`), also while the agent register cannot be read.
 * The job is `ssf.owed-signals`, every minute; STS-SSF-0173 says once per
   receiver and reason that something is still owed, and STS-SSF-0175 that one
   was given up after 29 days, one day less than a claim is kept.
