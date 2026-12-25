@@ -1657,8 +1657,7 @@ class Krb5PersonKeys {
     const { log, audit, errorCodes } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.personDisabled(). name=' + name);
-    // EVERY NAME IS ASKED ABOUT, one the KDC would not key included
-    // (#3349): what may not have keys is another question.
+    // EVERY NAME IS ASKED ABOUT (#3349).
     if (!directory || !name) {
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Nothing to ask.');
       return false;

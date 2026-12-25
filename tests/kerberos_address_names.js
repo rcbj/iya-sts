@@ -23,7 +23,10 @@
 //   E. WHAT THE KDC ASKS ABOUT A PERSON is asked about these too: a disabled
 //      account, a second factor, a directory that cannot be read.
 //   F. WHAT A REFUSAL SAYS: never who else has the name, and never that
-//      somebody who is in the directory is not.
+//      somebody who is in the directory is not; and its log line is once a
+//      minute.
+//   G. S4U2SELF ACROSS REALMS, decided by the user's realm from its own
+//      directory: a trust realm of this service, paired with this one.
 //
 // IN A CHILD PROCESS FOR EACH MODE, because the principal database is built
 // in the mode the process starts in; in process at all because the UPN is
@@ -487,6 +490,67 @@ async function childBody() {
           'space: told so, the same whether or not somebody has it',
           some.eText + ' | ' + none.eText);
   }
+  check(require('../common/log_interval').due('STS-KRB-0282') === null,
+        'F4. the refusals above had their log line within the minute, so ' +
+        'another is counted and not logged');
+
+  // --- G. across realms ----------------------------------------------------
+  const FAR = 'FAR-' + RUN.toUpperCase() + '.TEST';
+  const farId = 'far-' + RUN;
+  const farMade = c.realms.create({ id: farId, name: farId,
+    description: 'Created by ' + __filename,
+    overrides: { 'krb5.realm': FAR, 'krb5.enabled': 'true',
+                 'krb5.domainSid': 'S-1-5-21-3349-3350-3351' } });
+  const paired = trusts.pair(farId, { attributes: ['quarantined'] });
+  check(farMade.ok && paired.ok, 'precondition: another realm of this ' +
+        'service, and a trust each way',
+        JSON.stringify([farMade.errors, paired.errors]));
+  const inFar = function (fn) {
+    log.debug("Entering inFar().");
+    log.debug("Leaving inFar().");
+    return c.realms.run(c.realms.get(farId), fn);
+  };
+  const across = async function (name, enterprise) {
+    log.debug("Entering across(). " + name);
+    const ask = function (tgt, realm) {
+      log.debug("Entering ask(). " + realm);
+      log.debug("Leaving ask().");
+      return wire.tgsExchange(T, tgt, front.client, realm, {
+        padata: async function () {
+          return [await wire.paForUser(tgt, name, FAR,
+                                       enterprise ? ENTERPRISE : undefined)];
+        } });
+    };
+    const referral = await ask(front, REALM);
+    const got = referral.ok ? await ask(referral, FAR) : referral;
+    log.debug("Leaving across().");
+    return got.ok ? { to: got.sname.name.join('/') }
+      : { code: got.error && got.error.code,
+          eText: got.error && got.error.eText };
+  };
+  const NEAR = 'zoe-' + RUN;
+  const LONG = NEAR + '@' + FAR.toLowerCase();
+  await inFar(function () {
+    return person(LONG);
+  });
+  r = await across(LONG);
+  check(r.to === 'krbtgt/' + REALM, 'G1. the user\'s realm answers for a ' +
+        'user name that is an address', says(r));
+  await person(NEAR);
+  r = await across(LONG);
+  check(r.to === 'krbtgt/' + REALM, 'G2. a person of the asking realm is ' +
+        'no conflict', says(r));
+  await inFar(function () {
+    return person(NEAR);
+  });
+  r = await across(LONG);
+  check(notUnique(r), 'G3. one of the user\'s realm is: refused there',
+        says(r));
+  r = await across(LONG, true);
+  check(r.code === 8, 'G4. and as an enterprise name', says(r));
+  r = await across(NEAR);
+  check(r.to === 'krbtgt/' + REALM, 'G5. the person without "@" is ' +
+        'answered for', says(r));
   log.debug("Leaving childBody().");
   return rows;
 }

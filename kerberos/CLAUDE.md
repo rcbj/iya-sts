@@ -3440,12 +3440,13 @@ place that issues for a named person asks it as well. A name without an `@`
 costs nothing; one with costs a read of the trust register and at most three
 indexed lookups. A lookup that fails is `STS-KRB-0275`, never "unique".
 
-**`personNameProblem()` says only what may have KEYS.** What is asked ABOUT a
-person — disabled, a second factor — is asked for every name, one the KDC
-will not key included; do not put the check back in front of those. A refusal
-for the characters (`STS-KRB-0283`) is decided before anybody is looked up,
-so it may say why; the refusal for nobody (`STS-KRB-0103`) says "spelled
-exactly so", which is true of a name that differs only in case as well.
+**`personNameProblem()` says only what may have KEYS.** Whether a person is
+disabled and whether they need a second factor are asked for every name. A
+refusal for the characters (`STS-KRB-0283`) is decided before anybody is
+looked up, so it may say why; the refusal for nobody (`STS-KRB-0103`) says
+"spelled exactly so", which is true of a name that differs only in case as
+well. The log line for either refusal of a name with an `@` is once a minute
+(`common/log_interval.ts`); each refusal still carries its code.
 
 `tests/kerberos_address_names.js` drives all of it in both modes.
 

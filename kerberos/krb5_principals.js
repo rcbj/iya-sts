@@ -99,6 +99,7 @@ const realms = require('../common/realms');
 // an audit ring exists to hold a row.
 const errorCodes = require('../common/error_codes');
 const cacheRegistry = require('../common/cache_registry');
+const logInterval = require('../common/log_interval');
 const DomainClasses = require('../common/domain_classes');
 
 // ---------------------------------------------------------------------------
@@ -3061,8 +3062,12 @@ function userNameRefusal(nameComponents, realm, upn) {
   }
   const notUnique = function (why) {
     log.debug('Entering notUnique().');
-    log.info(errorCodes.tag('STS-KRB-0282') + 'krb5: the user name ' + text +
-             ' is refused: ' + why + '.');
+    // Once a minute (`log_interval.ts`): anybody can ask for such a name.
+    const more = logInterval.due('STS-KRB-0282');
+    if (more !== null) {
+      log.info(errorCodes.tag('STS-KRB-0282') + 'krb5: the user name ' + text +
+               ' is refused: ' + why + '.' + more);
+    }
     log.debug('Leaving notUnique().');
     return { outcome: 'refused', code: 8, errorCode: 'STS-KRB-0282',
              eText: 'the name ' + text + ' is not unique, so it has no ' +
@@ -3093,9 +3098,12 @@ function userNameRefusal(nameComponents, realm, upn) {
     }
   } catch (e) {
     log.debug('Caught in userNameRefusal(): ' + ((e && e.message) || e));
-    log.error(errorCodes.tag('STS-KRB-0275') + 'krb5: the directory could ' +
-              'not be asked who ' + text + ' is (' + ((e && e.message) || e) +
-              ').');
+    const more = logInterval.due('STS-KRB-0275');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-KRB-0275') + 'krb5: the directory could ' +
+                'not be asked who ' + text + ' is (' +
+                ((e && e.message) || e) + ').' + more);
+    }
     log.debug('Leaving userNameRefusal(). Unreadable.');
     return { outcome: 'refused', code: 6, errorCode: 'STS-KRB-0275',
              eText: 'the directory could not be asked who ' + text + ' is' };
@@ -3260,9 +3268,12 @@ function resolveEnterpriseName(principal, realm) {
   } catch (e) {
     log.debug('Caught in resolveEnterpriseName(): ' +
               ((e && e.message) || e));
-    log.error(errorCodes.tag('STS-KRB-0275') + 'krb5: the directory could ' +
-              'not be asked who ' + text + ' is (' + ((e && e.message) || e) +
-              ').');
+    const more = logInterval.due('STS-KRB-0275');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-KRB-0275') + 'krb5: the directory could ' +
+                'not be asked who ' + text + ' is (' +
+                ((e && e.message) || e) + ').' + more);
+    }
     log.debug('Leaving resolveEnterpriseName(). Unreadable.');
     return refused(6, 'STS-KRB-0275', 'the directory could not be asked ' +
                    'who ' + text + ' is');

@@ -3598,7 +3598,7 @@ async function answerAsReq(request, fast) {
   if (!client && lookup.refusal) {
     log.debug("Leaving answerAsReq().");
     return errorReply(6, {
-      // error-code: none — the code is the refusal's own, STS-KRB-0101..0105, chosen in krb5_principals.js
+      // error-code: none — the code is the refusal's own, STS-KRB-0101..0105 or 0283, chosen in krb5_principals.js
       errorCode: lookup.refusal.errorCode,
       crealm: body.realm, cname: body.cname, sname: body.sname,
       eText: lookup.refusal.eText
