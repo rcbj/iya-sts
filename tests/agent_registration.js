@@ -417,13 +417,14 @@ function childMain() {
         '7. of the same instance at two nodes at once, one is registered ' +
           'and the other is refused', won.status + ' ' + ours.status + ' ' +
           ours.text.slice(0, 300));
-        const ends = made().filter((row) => row.id === idOf(won));
+        const theAgent = agents.one(idOf(won));
         note(made().length === agentsBefore + 1 &&
-          applications.count() === clientsBefore + 1 && ends.length === 1 &&
-          ends[0].lifecycle === 'pending' &&
+          applications.count() === clientsBefore + 1 && !!theAgent &&
+          theAgent.lifecycle === 'pending' &&
           !!applications.get(won.json.client_id),
         '7. and there is one agent and one client, the first one\'s',
-        made().length + ' ' + applications.count());
+        made().length + ' of ' + agentsBefore + ', ' + applications.count() +
+          ' of ' + clientsBefore + ', ' + JSON.stringify(theAgent));
         reg.make = was.make;
 
         // A node that cannot hear the others decides nothing.
