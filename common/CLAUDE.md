@@ -2973,7 +2973,9 @@ then `credentials.accountDisabled()` caught a throw from the directory's read
 and answered false, and `krb5_principals.personDisabled()` did the same with
 the KDC's `readPerson()`: while the read failed, every disabled person was
 let in at every door above. Both answer TRUE on a throw now, and log it
-(`STS-AUTHN-0642`, `STS-KRB-0272`); the door gives its own disabled refusal.
+(`STS-AUTHN-0642`, `STS-KRB-0272`); the door gives its own disabled refusal,
+and the KDC, which must not call a client revoked it cannot read about,
+KDC_ERR_SVC_UNAVAILABLE (29; `accountRefusal()`, #3419).
 **The cost is the point and is stated: while the directory cannot be read,
 everybody it is asked about is refused, until it answers.** "Could not tell"
 is kept apart for the callers to whom "disabled" is a reason to ACT rather
