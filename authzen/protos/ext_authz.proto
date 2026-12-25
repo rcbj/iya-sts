@@ -19,8 +19,18 @@ message CheckRequest {
   AttributeContext attributes = 1;
 }
 
+// envoy.config.core.v3's.
+message SocketAddress {
+  string address = 2;
+}
+
+message Address {
+  SocketAddress socket_address = 1;
+}
+
 message AttributeContext {
   message Peer {
+    Address address = 1;
     string principal = 4;
     // The peer's certificate, a URL-encoded PEM.
     string certificate = 5;

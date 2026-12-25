@@ -72,6 +72,9 @@ interface Verdict {
   permit: boolean;
   code: string;
   why: string;
+  // A refusal because it could not be decided: a register that could not be
+  // read, or a policy that answered neither Permit nor Deny.
+  undecided?: boolean;
   policy: ReturnType<typeof verdicts.ask>['policy'];
 }
 
@@ -486,6 +489,8 @@ class AgentDecision {
           // The question named a session, so that is what is not the agent's.
           code: verdict.refused.reason === 'not-delegate' && named.session &&
             !named.delegation ? 'STS-AGENT-0440' : verdict.refused.code,
+          undecided: verdict.refused.reason === 'unknown' ||
+            verdict.refused.code === 'STS-AGENT-0434',
           why: verdict.refused.why, policy: verdict.policy };
     const missing = verdict.ok ? null : verdict.refused.approval;
     const approval = missing && this.deps.verdicts.ask({
@@ -532,6 +537,7 @@ class AgentDecision {
   // A refusal made before a policy was asked.
   private static refused(code: string, why: string): Verdict {
     return { permit: false, code: code, why: why,
+             undecided: code === 'STS-AGENT-0442',
              policy: { name: '', id: '', revision: 0, digest: '' } };
   }
 

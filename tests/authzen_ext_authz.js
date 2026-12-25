@@ -230,6 +230,7 @@ async function childBody() {
       path: '/invoices/inv-1', host: 'files.extgate.example',
       scheme: 'https', protocol: 'HTTP/2', headers: {} }, o.http || {});
     const message = o.message || { attributes: { source: {
+      address: { socket_address: { address: '192.0.2.7' } },
       certificate: o.certificate || '' }, request: { http: http },
     context_extensions: o.extensions || {} } };
     return new Promise(function (resolve) {
@@ -582,7 +583,8 @@ async function childBody() {
     brief(r));
   // The first of them is made with a token that ends long before the approval.
   const short = await agentToken(w, { authorization_details: [transaction],
-    exp: Math.floor(Date.now() / 1000) + 30 });
+    // Nor does it name the session, and it is the same approval all the same.
+    sessionId: undefined, exp: Math.floor(Date.now() / 1000) + 30 });
   const good2 = inRealm(function () {
     return approvals.evidence({ agentId: w.agent.urn,
       relationshipId: w.relationship, sessionId: w.session,
@@ -602,6 +604,10 @@ async function childBody() {
       return one.until >= good2.goodUntil;
     }), 'H. the claim lasts as long as the approval, whichever token is ' +
     'sent', JSON.stringify([good2, kept[0]]));
+  t.check(new Set(kept.map(function (one) {
+    return one.value;
+  })).size === 1, 'H. and it is one claim for one approval, whatever each ' +
+    'token on it names', JSON.stringify([kept[0].value, kept[1].value]));
   t.check(many.filter(function (one) {
     return one.ok;
   }).length === 1 && many.every(function (one) {
@@ -643,10 +649,10 @@ async function childBody() {
   const asker = require(ROOT + '/authzen/authzen_caller').AuthzenCaller
     .prototype;
   const placement = require(ROOT + '/common/cell_placement');
-  const lines = function () {
+  const lines = function (code) {
     return inRealm(function () {
       return audit.list().filter(function (row) {
-        return row.errorCode === 'STS-AUTHZEN-0197';
+        return row.errorCode === (code || 'STS-AUTHZEN-0197');
       }).length;
     });
   };
@@ -663,6 +669,7 @@ async function childBody() {
     const [owner, method, token] = faults[name];
     const real = owner[method];
     const rows = lines();
+    const parser = lines('STS-HTTP-0014');
     owner[method] = function () {
       throw new Error('a fault of the test');
     };
@@ -673,6 +680,81 @@ async function childBody() {
     'L. a fault in ' + name + ': 503', brief(r));
     t.check(method === 'audit' || lines() === rows + 1,
       'L. a fault in ' + name + ' has its audit row', lines() - rows);
+    t.check(lines('STS-HTTP-0014') === parser, 'L. and no other');
+  }
+  // One that nothing can be written after has an end all the same.
+  const cut = Object.create(door);
+  let ended = 0;
+  cut.deps = { errorCodes: k.errorCodes, audit: audit };
+  cut.deny = cut.write = function () {
+    throw new Error('a fault of the test');
+  };
+  cut.fault({ headersSent: false, destroy: function () {
+    ended += 1;
+  } }, new Error('a fault of the test'), '');
+  t.check(ended === 1, 'L. a check that nothing can be written to is cut ' +
+    'off', ended);
+  // The door behind this one, for now not admitting anybody.
+  for (const status of [HttpStatus.TOO_MANY_REQUESTS,
+                        HttpStatus.SERVICE_UNAVAILABLE]) {
+    const real = asker.authenticate;
+    asker.authenticate = function (_req, res) {
+      res.status(status);
+      return null;
+    };
+    r = await call({ http: as(alice) });
+    asker.authenticate = real;
+    t.check(r.grpc === undefined && r.ok === false && r.status === status,
+            'L. a caller answered ' + status + ' there has a denial', brief(r));
+  }
+  // What decides about an agent, unable to.
+  const verdicts = require(ROOT + '/xacml/agent_verdicts').AgentVerdicts
+    .prototype;
+  const tools = require(ROOT + '/xacml/agent_tool_policy').AgentToolPolicy
+    .prototype;
+  const bounded = verdicts.bounded;
+  const read = tools.read;
+  const judgeWith = tools.judgeWith;
+  const pdps = {
+    'the boundary threw': function () {
+      throw new Error('a fault of the test');
+    },
+    'the boundary said neither': function () {
+      return { decision: 'NotApplicable', status: {} };
+    }
+  };
+  for (const name of Object.keys(pdps).concat('the policy said neither')) {
+    if (pdps[name]) {
+      verdicts.bounded = function (action) {
+        if (action !== 'act') {
+          return bounded.apply(this, arguments);
+        }
+        const self = Object.create(this);
+        self.deps = Object.assign({}, this.deps, { pdp: function () {
+          return { evaluate: pdps[name] };
+        } });
+        return bounded.apply(self, arguments);
+      };
+    } else {
+      tools.judgeWith = function (loaded, facts) {
+        if (facts.action === 'act') {
+          this.read = function () {
+            return read.call(this, { decision: 'Indeterminate' });
+          };
+        }
+        try {
+          return judgeWith.apply(this, arguments);
+        } finally {
+          delete this.read;
+        }
+      };
+    }
+    r = await call({ http: as(await agentToken(parties.free),
+                              tool('look')) });
+    verdicts.bounded = bounded;
+    tools.judgeWith = judgeWith;
+    t.check(r.ok === false && r.status === HttpStatus.SERVICE_UNAVAILABLE,
+            'L. ' + name + ' about an agent: 503', brief(r));
   }
   r = await call({ http: as(alice) });
   t.check(r.ok === true, 'L. and then it answers again', brief(r));
@@ -682,15 +764,16 @@ async function childBody() {
   const share = web.attemptAndShare;
   const misses = [];
   web.attemptAndShare = function (what, from) {
-    misses.push(String(from && from.url));
+    misses.push(from.url || from.socket.remoteAddress);
     return share.apply(this, arguments);
   };
   set('oauth2.accessTokenFormat', 'opaque');
   r = await call({ http: as('a-handle-nobody-was-given') });
   set('oauth2.accessTokenFormat', 'jwt');
   web.attemptAndShare = share;
-  t.check(r.status === HttpStatus.UNAUTHORIZED && misses.join() === CHECK,
-    'M. an unknown opaque token is refused, and counted for the gateway',
+  t.check(r.status === HttpStatus.UNAUTHORIZED && misses.join() ===
+    CHECK + ',192.0.2.7', 'M. an unknown opaque token is refused, and ' +
+    'counted for the gateway and for its client',
     brief(r) + misses.join());
 
   // -- I ------------------------------------------------------------------

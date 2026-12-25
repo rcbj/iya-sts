@@ -1486,7 +1486,8 @@ user's page.
 * **TWO KINDS OF NO.** A gateway may be set to let a request through when it
   could not ask. So whatever is about the checked REQUEST is a
   `denied_response`, 503 included, and only what is about the GATEWAY is a gRPC
-  error. Do not turn a problem with a request into one.
+  error. Do not turn a problem with a request into one. A caller that could not
+  be admitted for now (429, 503) is a denial as well.
 * **A REQUEST THAT CAN BE READ TWO WAYS IS REFUSED** (`ext_authz_request.ts`):
   the server behind the gateway reads the same bytes with another parser. A
   member twice, a batch, an escape, a case that is a more specific rule's. No
@@ -1506,7 +1507,8 @@ user's page.
   claim scope of its own (`ext-authz-proof`).
 * **AN APPROVAL COMES IN THE TOKEN AND IS GOOD FOR ONE CALL.** Over AuthZEN the
   gateway spends it by exchanging the token. This form exchanges nothing, so
-  after a Permit `once()` claims [agent, delegation, session, transaction id]
+  after a Permit `once()` claims the approval (its id, whatever the token on it
+  names), or [agent, delegation, session, transaction id] where there is none,
   in `cluster_claims`, until both the token and the approval have run out, and
   the arguments of a tool must be what was shown, both ways round. The claim is
   taken at the yes, not when the tool has run. **Only a `tools/call` rule has

@@ -433,6 +433,7 @@ reading and another for the calls that need an approval.
 | 403 | `access_denied` | the policy or the delegation refused it, or an approval was used or does not count here |
 | 403 | `approval_required` | a person has to approve it first |
 | 403 | `request_refused` | no rule is for it, or it could be read in two ways |
+| 429 | `too_many_requests` | the gateway was refused for asking too often; try again later |
 | 503 | `temporarily_unavailable` | it could not be established; try again |
 
 A yes adds nothing to the request and removes nothing from it. A gateway that

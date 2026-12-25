@@ -9693,10 +9693,15 @@ class AdminActions {
     // THE GATEWAY RULES OF AN MCP SERVER (#3257). One rule is added and
     // removed with `add` and `remove`, as any value of the entry.
     if (action === 'add-mcp-gateway-rules') {
+      const told = function (result: any): any {
+        log.debug("Leaving AdminActions.applicationsAction(). " + action +
+                  " " + (result.ok ? 'ok' : 'refused') + ".");
+        return result;
+      };
       const result = this.mcpGatewayRules(identifier, body);
-      log.debug("Leaving AdminActions.applicationsAction(). " + action + " " +
-                (result.ok ? 'ok' : 'refused') + ".");
-      return result;
+      // A promise once something was written.
+      return typeof result.then === 'function' ? result.then(told)
+        : told(result);
     }
 
     if (action === 'generate-did-key') {
