@@ -1947,8 +1947,15 @@ class PortalRuntime extends SpaClient {
     }
     this.flash = said;
     if (json.go) {
+      // What was typed was sent.
+      this.dirty = this.dirty && json.ok === false;
       await this.go(String(json.go));
       return;
+    }
+    // A refused form of the Agents tabs is drawn again with what it held.
+    if (json.ok === false && AgentTabs.of(this.view && this.view.page &&
+                                          this.view.page.path)) {
+      this.typed[this.drawnAt] = Typed.keep(this.env.document);
     }
     await this.route();
   }

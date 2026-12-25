@@ -510,6 +510,16 @@ function offering(t, ask, alice, bob) {
       expiresInDays: 1 });
     const row = made.status === HttpStatus.OK ?
       delegations.read(made.body.id).relationship : { audiences: [] };
+    const next = String((made.body || {}).go || '');
+    const words = { t: { html: (key, values) => key + ' ' +
+      Object.values(values || {}).join(' ') }, query: {} };
+    const listed = next === '/portal/agent-delegations' ? pages.render(
+      ask(alice, 'GET', LIST).body, words) : '';
+    t.check(made.body.view === undefined &&
+      listed.indexOf('data-id="' + made.body.id) > 0 &&
+      listed.indexOf('portalAgents.offer.unknown') < 0,
+    '7. a grant leads to the list, which has it and names no unknown agent',
+    next + ' ' + listed);
     t.equal(row.audiences.slice().sort().join(' '),
       [at('bridge'), at('payroll')].join(' '),
       '7. a grant that names no audience has the right ones');

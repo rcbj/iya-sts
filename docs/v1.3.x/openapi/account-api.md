@@ -2100,91 +2100,10 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `go` | string | yes | The portal page that lists it. |
 | `id` | string | yes | The new delegation's id. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
-| `view` | object |  |  |
-| `view.agents` | list | yes | The active agents you can pick by name: those you own, stand in for or operate, and those you delegated to. |
-| `view.agents[].id` | string | yes |  |
-| `view.agents[].name` | string | yes |  |
-| `view.agents[].purpose` | string | yes |  |
-| `view.depthLimit` | integer | yes | The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`). |
-| `view.kind` | one of `delegations` | yes |  |
-| `view.offer` | object, or null | yes | What a person can let one agent do. It decides nothing: a grant is checked again. |
-| `view.offer.agent` | string | yes |  |
-| `view.offer.agents` | list | yes | The agents it works through, from `appAllowedToDelegateTo` of its client. A grant names them in `delegates`. |
-| `view.offer.agents[].id` | string | yes |  |
-| `view.offer.agents[].name` | string | yes |  |
-| `view.offer.agents[].purpose` | string | yes |  |
-| `view.offer.backupGroup` | string | yes | The group your newest delegation that names one has asked in your place, by distinguished name, or empty. The form starts with it. |
-| `view.offer.groups` | list | yes | Groups you are in, which can be asked in your place. |
-| `view.offer.groups[].cn` | string | yes |  |
-| `view.offer.groups[].dn` | string | yes |  |
-| `view.offer.name` | string | yes |  |
-| `view.offer.operations` | list | yes | The realm's operations. `asks` is whether its rules have you approve each use, or null when that could not be learned. |
-| `view.offer.operations[].asks` | boolean, or null | yes |  |
-| `view.offer.operations[].class` | one of `read`, `reversible`, `consequential` | yes |  |
-| `view.offer.operations[].name` | string | yes |  |
-| `view.offer.permissions` | list | yes | The permissions its client may ask for, one for each name. `scopes` is what a grant names, one at each application of `at`; `held` is whether you may do it yourself. |
-| `view.offer.permissions[].at` | list | yes |  |
-| `view.offer.permissions[].at[]` | string |  |  |
-| `view.offer.permissions[].description` | string | yes |  |
-| `view.offer.permissions[].descriptions` | list | yes | The description in other languages. |
-| `view.offer.permissions[].descriptions[].tag` | string | yes |  |
-| `view.offer.permissions[].descriptions[].text` | string | yes |  |
-| `view.offer.permissions[].held` | boolean | yes |  |
-| `view.offer.permissions[].name` | string | yes |  |
-| `view.offer.permissions[].scopes` | list | yes |  |
-| `view.offer.permissions[].scopes[]` | string |  |  |
-| `view.offer.purpose` | string | yes |  |
-| `view.offer.sponsored` | boolean | yes | Whether you are the agent's sponsor, who alone may let it run with nobody present. |
-| `view.offer.through` | list | yes | The applications it passes through that define no permission. |
-| `view.offer.through[]` | string |  |  |
-| `view.paging` | object | yes | One page of a portal list. |
-| `view.paging.page` | integer |  |  |
-| `view.paging.pages` | integer |  |  |
-| `view.paging.per` | integer |  |  |
-| `view.paging.total` | integer |  |  |
-| `view.rows` | list | yes |  |
-| `view.rows[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
-| `view.rows[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
-| `view.rows[].agentName` | string | yes | The agent's registered name, or empty. |
-| `view.rows[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
-| `view.rows[].allows[]` | string |  |  |
-| `view.rows[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
-| `view.rows[].audiences` | list | yes |  |
-| `view.rows[].audiences[]` | string |  |  |
-| `view.rows[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
-| `view.rows[].by` | string |  | On one that was passed on, the agent that passed it on. |
-| `view.rows[].byName` | string |  | That agent's registered name, or empty. |
-| `view.rows[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
-| `view.rows[].delegateNames[]` | string |  |  |
-| `view.rows[].delegates` | list | yes | The agents it may be passed to. |
-| `view.rows[].delegates[]` | string |  |  |
-| `view.rows[].depth` | integer | yes | How many hops it covers, including itself. |
-| `view.rows[].expiresAt` | string | yes |  |
-| `view.rows[].history` | list | yes |  |
-| `view.rows[].history[]` | object |  | One change to a delegation. |
-| `view.rows[].history[].act` | string | yes |  |
-| `view.rows[].history[].at` | string | yes |  |
-| `view.rows[].history[].from` | string | yes |  |
-| `view.rows[].history[].to` | string | yes |  |
-| `view.rows[].history[].yours` | boolean | yes | Whether you made it on the portal. Who made one that is not yours is not said. |
-| `view.rows[].id` | string | yes |  |
-| `view.rows[].mayResume` | boolean | yes | Whether you may resume it: it is suspended, and you suspended it. |
-| `view.rows[].notBefore` | string | yes | When it may first be used, or empty. |
-| `view.rows[].operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
-| `view.rows[].operationClasses[]` | string |  |  |
-| `view.rows[].operations` | list | yes |  |
-| `view.rows[].operations[]` | string |  |  |
-| `view.rows[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
-| `view.rows[].places[]` | string |  |  |
-| `view.rows[].resources` | list | yes |  |
-| `view.rows[].resources[]` | string |  |  |
-| `view.rows[].scopes` | list | yes |  |
-| `view.rows[].scopes[]` | string |  |  |
-| `view.rows[].status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
-| `view.rows[].unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
