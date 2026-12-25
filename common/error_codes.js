@@ -18703,9 +18703,10 @@ const CODES = [
   { code: 'STS-LDAP-0159',
     summary: 'A batch of the bulk import failed in the database, or ' +
       'inserted fewer rows than its check found free (something else wrote ' +
-      'the directory meanwhile), and was rolled back; the import stopped. ' +
-      'Every batch before it is committed: run it again, with the --skip ' +
-      'the last progress line gave, to resume.',
+      'the directory meanwhile), and was not finished; the import stopped. ' +
+      'Every batch before it is committed, and people of this one may be: ' +
+      'run it again, with the --skip the error gives, to resume. That is ' +
+      'safe, because who is already there is counted as present.',
     spec: 'none — an operator tool' },
   { code: 'STS-LDAP-0160',
     summary: 'The bulk import did not import a record because one of its ' +
