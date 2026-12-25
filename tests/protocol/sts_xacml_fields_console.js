@@ -53,6 +53,9 @@ const GROUP = 'payers-' + STAMP.toLowerCase();
 const ONE = 'ledger-' + STAMP.toLowerCase();
 const TWO = 'pay roll ' + STAMP.toLowerCase();
 const ROLE_ID = 'urn:sts:xacml:role';
+// A form's own button, as somebody sees it. Its first one is for Enter, which
+// searches while the keyboard is in a search.
+const OWN = 'button[type=submit]:not([name]):not(.default-submit)';
 
 let checks = 0;
 const failed = [];
@@ -137,11 +140,15 @@ async function template(who, w) {
     'arguments[1];', '[id="fgc-' + token + '"] [name=p_adminRoles]', OUTSIDE);
   const seen = await choose(who, token, ROLE, ROLE);
   const held = await valueOf(who, token, 'p_adminRoles');
-  await who.press('the template', { form: formOf(token),
-                                    values: { name: POLICY } });
+  await who.press('the template', { form: formOf(token), button: OWN,
+    values: { name: POLICY, p_roleAttribute: ROLE_ID } });
   const problem = (await who.told()).error;
-  w.tree = async () => (await kit.call('GET', BASE +
-    '/admin-api/xacml/editor?policy=' + encodeURIComponent(POLICY))).json.tree;
+  w.tree = async () => {
+    const got = await kit.call('GET', BASE + '/admin-api/xacml/editor?policy=' +
+                               encodeURIComponent(POLICY));
+    assert.strictEqual(got.status, HttpStatus.OK, got.text + ' ' + problem);
+    return got.json.tree;
+  };
   const roles = (await w.tree()).filter((row) => row.kind === 'match' &&
     row.edit.node.reference.attributeId === ROLE_ID)
     .map((row) => row.edit.node.value.lexical);
@@ -150,7 +157,8 @@ async function template(who, w) {
   });
   check('1. and the policy names both', function () {
     assert.strictEqual(problem, '');
-    assert.deepStrictEqual(roles, [OUTSIDE, ROLE]);
+    // `staff` is the template's own, of its other list.
+    assert.deepStrictEqual(roles, [OUTSIDE, ROLE, 'staff']);
   });
   check('6. the search leaves its tab open and the keyboard in it',
     function () {
@@ -170,7 +178,7 @@ async function editor(who, w) {
   const seen = await choose(who, role, ROLE, ROLE);
   const before = (await w.tree()).find((row) => row.path === first.path)
     .edit.node.value.lexical;
-  await who.press('the match', { form: formOf(role) });
+  await who.press('the match', { form: formOf(role), button: OWN });
   const after = (await w.tree()).find((row) => row.path === first.path)
     .edit.node.value.lexical;
   check('2. a role is chosen for a rule, and written by Update alone',
@@ -184,7 +192,7 @@ async function editor(who, w) {
   const group = 'xMatch-group.' + first.path;
   await choose(who, group, GROUP, w.group);
   const name = await named(who, group);
-  await who.press('the match', { form: formOf(group) });
+  await who.press('the match', { form: formOf(group), button: OWN });
   const node = (await w.tree()).find((row) => row.path === first.path)
     .edit.node;
   check('2. and a group for a membership, with its name beside it',
@@ -204,7 +212,7 @@ async function scope(who, w) {
   await choose(who, 'xScope', ONE, ONE);
   await choose(who, 'xScope', TWO, TWO);
   const other = await valueOf(who, 'xCaller.callbacks', 'caller');
-  await who.press('the scope', { form: formOf('xScope') });
+  await who.press('the scope', { form: formOf('xScope'), button: OWN });
   const problem = (await who.told()).error;
   const looked = (await kit.call('GET', BASE + '/admin-api/xacml/authzen?' +
     'caller=' + encodeURIComponent(w.ann.username))).json.looked;
@@ -240,7 +248,7 @@ async function decision(who, w) {
   await choose(who, 'xSubject', w.ann.username, w.ann.username, 'people');
   await choose(who, 'xResource', ONE, ONE);
   const unasked = await who.script('return location.search;');
-  await who.press('the question', { form: formOf('xSubject'),
+  await who.press('the question', { form: formOf('xSubject'), button: OWN,
                                     values: { action: 'read' } });
   const asked = new URLSearchParams(await who.script(
     'return location.search;'));
@@ -268,8 +276,8 @@ async function refusal(who, w) {
   await who.open(PAGE + '#xacml-tab-peps');
   await choose(who, 'xPepName', w.ann.username, w.ann.username);
   await choose(who, 'xBound.credential', ONE, ONE);
-  await who.press('a request that is none', { form: formOf('xPepName'),
-    values: { csr: 'no request' } });
+  await who.press('a request that is none', {
+    form: formOf('xPepName'), button: OWN, values: { csr: 'no request' } });
   const said = await who.shows('.shell .flash .warn');
   const kept = [await valueOf(who, 'xPepName', 'name'),
                 await valueOf(who, 'xBound.credential', 'application'),
