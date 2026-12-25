@@ -4141,7 +4141,9 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
   called, `publish` seen and not called, `purge` neither. A gateway that
   forgets to ask, or asks one question for both, fails on one of them.
 * **WHO ASKS DEPENDS ON THE GATEWAY, AND THE JOB'S HEADER SAYS.**
-  agentgateway asks this service's AuthZEN endpoint itself. The other three
+  agentgateway asks this service's AuthZEN endpoint itself in this job, and by
+  Envoy external authorization in the scenarios (`agent_e2e_gateways.js`,
+  #3334), where its list of tools is not shortened. The other three
   have no client for one, so the tool server asks (`asks: true`), with the
   same enforcement point's certificate. Bifrost's open-source edition and
   Obot exchange no token either, so the person delegates to the gateway

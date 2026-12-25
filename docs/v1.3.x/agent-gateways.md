@@ -204,26 +204,34 @@ refused for the rest.
 
 ### agentgateway
 
-It does the whole flow itself. It can ask for the decision in two ways: by
-AuthZEN, as here, which also shortens the list of tools, or by
-[Envoy external authorization](external-authorization.md#with-token-exchange),
-which it has built in and which needs no conditions or rules in the gateway.
-In its `mcp` configuration:
+It does the whole flow itself. In its `mcp` configuration:
 
 - `jwtAuth` with `mode: strict`, the realm's issuer, the gateway's audience
-  and the realm's `jwks_uri`;
-- `extAuthz` with a condition for `tools/list`, which asks
-  `/access/v1/evaluations` about every tool at once, and one for `tools/call`,
-  which asks `/access/v1/evaluation`. `backendTLS` carries the client
-  certificate the realm knows the gateway by;
-- `mcpAuthorization` rules that let through what those answers permit. A tool
-  with no rule is refused;
+  and the realm's `jwks_uri`, and with `preserveToken: true`. agentgateway
+  otherwise takes the token off the request before it asks for the decision,
+  and the realm would not know who is calling;
+- `extAuthz` with the realm's address, `protocol: grpc` and
+  `failureMode: deny`, which is
+  [Envoy external authorization](external-authorization.md#agentgateway).
+  `backendTLS` carries the client certificate the realm knows the gateway by.
+  The rules that say which tool is which operation are on the gateway's API in
+  the realm, and there is nothing about them in the gateway;
 - `backendAuth.oauthTokenExchange` for each tool server, with that server's
   audience and scope, and `cache.maxEntries: 0`, so that no exchanged token
-  outlives its call;
+  outlives its call. External authorization answers yes or no and exchanges
+  nothing, so
+  [the exchange works beside it](external-authorization.md#with-token-exchange);
 - `failureMode: failClosed`;
 - an entry of `endpoints` for each tool server, so that each has a path of its
   own and an agent uses the token it holds for that one.
+
+**It can also ask by AuthZEN**, with the question written out in its
+configuration. Choose that when an agent must not see the tools it may not
+call: external authorization permits a list or refuses it, and does not
+shorten it. Then `extAuthz` has a condition for `tools/list`, which asks
+`/access/v1/evaluations` about every tool at once, and one for `tools/call`,
+which asks `/access/v1/evaluation`, and `mcpAuthorization` rules let through
+what those answers permit. A tool with no rule is refused.
 
 It refuses a whole JWK Set for one key of a type it does not know. In a realm
 it reads keys from, set
