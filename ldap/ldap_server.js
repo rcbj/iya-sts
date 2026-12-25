@@ -301,6 +301,7 @@ const audit = require('../common/audit');
 // Every refusal an LDAP handler answers, and every failure this module has on
 // its own, carries an STS-LDAP-* code — see common/error_codes.js. A leaf.
 const errorCodes = require('../common/error_codes');
+const logInterval = require('../common/log_interval');
 const cacheRegistry = require('../common/cache_registry');
 const AgentDelegationIndex = require('../common/agent_delegation_index');
 const AgentParty = require('../common/agent_party').AgentParty;
@@ -8396,6 +8397,87 @@ function existingUserEntry(name) {
   return found;
 }
 
+// What an administrator's door says of `principalNamesake()`'s refusal.
+function namesakeSentence(name, holder) {
+  log.debug('Entering namesakeSentence().');
+  log.debug('Leaving namesakeSentence().');
+  return '"' + name + '" cannot be a username here: as a Kerberos ' +
+    'principal it would be written like the username of ' + holder.dn +
+    ', and one name is one person\'s. Choose another username.';
+}
+
+// The user names an entry has of its own, as it spells them: the name it is
+// filed under where that is a `uid` or it carries none, then its other `uid`
+// values.
+function ownUserNamesOf(stored) {
+  log.debug('Entering ownUserNamesOf().');
+  const uids = (stored.attributes.uid || []).map(String);
+  const rdn = rdnPairs(splitRdns(stored.dn)[0] || '')[0];
+  const names = (!uids.length || (rdn && rdn.attribute === 'uid')
+    ? [usernameOfEntry(stored)] : []).concat(uids);
+  log.debug('Leaving ownUserNamesOf().');
+  return names.filter(function (one, i) {
+    return !!one && names.indexOf(one) === i;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// THE FIRST HOLDER OF A NAME KEEPS IT (#3349). Where the realm has a KDC,
+// `alice` and `alice@<this realm>` are written alike as Kerberos principals,
+// and the KDC gives a name two people could mean no ticket. So a NEW user
+// name is refused beside an existing person it would be written like, in
+// either direction (`krb5_principals.js`'s `namesWrittenAlike()` says which
+// names those are), with STS-LDAP-0312. Asked where a taken user name is
+// asked about: `createUser()`, the LDAP add, a modify or a rename that brings
+// a name, a SCIM update that changes one, self-registration, and a federated
+// sign-in that would create somebody.
+//
+// NOT ASKED: of a realm with no KDC, where nothing is written as a principal;
+// of the bootstrap administrator, whom a service must be able to make; of a
+// person development mode makes at a sign-in, which would refuse the
+// sign-in. Two people from before this, or from while the KDC was off, stay,
+// and `userNameRefusal()` decides for them.
+//
+// `ask` answers a name already asked of the store, or undefined.
+// ---------------------------------------------------------------------------
+/**
+ * The person a new user name would be written like as a Kerberos principal.
+ *
+ * @param name - the new user name
+ * @param selfDn - the entry that gets it, where there is one; a name it has
+ *   already is not new
+ * @param ask - what is already known of a name, or undefined
+ * @returns the other person's entry, or null
+ */
+function principalNamesake(name, selfDn, ask) {
+  log.debug('Entering principalNamesake().');
+  const self = selfDn ? normalizeDn(selfDn) : '';
+  const mine = self ? getEntry(selfDn) : null;
+  if (mine && ownUserNamesOf(mine).some(function (own) {
+    return own.trim().toLowerCase() === String(name).trim().toLowerCase();
+  })) {
+    log.debug('Leaving principalNamesake(). It is theirs already.');
+    return null;
+  }
+  let holder = null;
+  require('../kerberos/krb5_principals').namesWrittenAlike(name)
+    .forEach(function (one) {
+      if (holder) {
+        return;
+      }
+      const known = ask ? ask(one) : undefined;
+      const found = known === undefined ? existingUserEntry(one) : known;
+      if (found && normalizeDn(found.dn) !== self &&
+          ownUserNamesOf(found).some(function (own) {
+            return own.trim().toLowerCase() === one.toLowerCase();
+          })) {
+        holder = found;
+      }
+    });
+  log.debug('Leaving principalNamesake(). ' + (holder ? holder.dn : 'nobody'));
+  return holder;
+}
+
 // ---------------------------------------------------------------------------
 // `existingUserEntry()` FOR MANY NAMES, ASKED ASYNCHRONOUSLY (#621).
 //
@@ -9952,6 +10034,24 @@ function autoCreateUser(detail) {
     log.debug('Leaving autoCreateUser(). The directory is full.');
     return null;
   }
+  // A FEDERATED NEWCOMER WHOSE USERNAME IS WRITTEN LIKE ANOTHER PERSON'S
+  // PRINCIPAL (#3349): see principalNamesake(). Nobody is made, and the
+  // sign-in is refused as one the directory made nobody for.
+  const namesake = info.federation ? principalNamesake(name) : null;
+  if (namesake) {
+    // Once a minute; the code is on each refusal's audit row
+    // (`federation_sp.ts` reads `refusedWith`).
+    const more = logInterval.due('STS-LDAP-0312');
+    if (more !== null) {
+      log.warn(errorCodes.tag('STS-LDAP-0312') + 'ldap: not creating ' + dn +
+               ' for a federated sign-in through ' + info.federation.id +
+               ': as a Kerberos principal the name would be written like the ' +
+               'username of ' + namesake.dn + '.' + more);
+    }
+    info.federation.refusedWith = 'STS-LDAP-0312';
+    log.debug('Leaving autoCreateUser(). Written like another person\'s.');
+    return null;
+  }
   // `application` (#539): the client the sign-in was for, whose locale
   // policy gives the person a language.
   // `provisionedBy` (2026-10-20): a FEDERATED sign-in that creates the
@@ -10328,6 +10428,14 @@ function createUser(name, options) {
                       'authenticated them, and whichever attribute their ' +
                       'entry happens to be named by.'],
              existing: { dn: clash.dn, origin: clash.origin || '' } });
+  }
+  const namesake = opts.requiredExempt === 'bootstrap administrator' ? null
+    : principalNamesake(wanted);
+  if (namesake) {
+    log.debug('Leaving createUser(). Written like another person\'s name.');
+    return coded('STS-LDAP-0312', { ok: false,
+             errors: [namesakeSentence(wanted, namesake)],
+             existing: { dn: namesake.dn, origin: namesake.origin || '' } });
   }
   if (cappedEntries() >= maxEntries()) {
     log.debug('Leaving createUser(). The directory is full.');
@@ -20124,6 +20232,7 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
       const stored = located.stored;
       log.debug('Leaving readPerson(). ' + stored.dn);
       return { dn: stored.dn, username: usernameOfEntry(stored),
+               names: ownUserNamesOf(stored),
                keys: firstValue(stored, 'stskrb5keys'),
                info: firstValue(stored, 'stskrb5keyinfo'),
                passwordHash: firstValue(stored, 'userpassword'),
@@ -20131,6 +20240,7 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
                // `krb5_person_keys.ts` answers `disabled` and the KDC
                // KDC_ERR_CLIENT_REVOKED (18).
                disabled: !!firstValue(stored, 'pwdaccountlockedtime'),
+               created: firstValue(stored, 'createtimestamp'),
                // The entry's entryUUID and its aliases (2026-11-16): the
                // KDC binds a person's RID to the entry, so a namesake gets
                // a SID of its own (`krb5_principals.js`).
@@ -24754,6 +24864,27 @@ function refuseHeldName(req, operation, dn, holder) {
     new ldap.EntryAlreadyExistsError(holder.dn), dn);
 }
 
+// The same, for a username the write brings that would be written like
+// another person's as a Kerberos principal: see principalNamesake().
+function namesakeOfWrite(dn, after) {
+  log.debug('Entering namesakeOfWrite(). ' + dn);
+  let holder = null;
+  (after.uid || []).forEach(function (one) {
+    holder = holder || principalNamesake(one, dn);
+  });
+  log.debug('Leaving namesakeOfWrite(). ' + (holder ? holder.dn : 'nobody'));
+  return holder;
+}
+
+function refuseNamesake(req, operation, dn, holder) {
+  log.debug('Entering refuseNamesake().');
+  log.debug('Leaving refuseNamesake().');
+  return ldapRefusal(req, 'STS-LDAP-0312', 'a ' + operation + ' of ' + dn +
+    ' named a username that would be written like the one of ' + holder.dn +
+    ' as a Kerberos principal',
+    new ldap.EntryAlreadyExistsError(holder.dn), dn);
+}
+
 // The values an add or a modify writes, by lower-cased attribute type, for
 // `securityNeedOf()` (#645).
 function ldapValuesByType(rows) {
@@ -24892,6 +25023,17 @@ function ldapAddNow(req, res, next) {
       return next(ldapRefusal(req, 'STS-LDAP-0005', 'an add of ' + dn +
         ' named a username ' + clash.dn + ' already holds',
         new ldap.EntryAlreadyExistsError(clash.dn), dn));
+    }
+    let namesake = null;
+    proposed.forEach(function (candidate) {
+      namesake = namesake || principalNamesake(candidate, '',
+        function (one) {
+          return heldUserEntry(req, one);
+        });
+    });
+    if (namesake) {
+      log.debug('Leaving the LDAP add handler. Written like another\'s.');
+      return next(refuseNamesake(req, 'add', dn, namesake));
     }
   }
   const parent = parentDn(dn);
@@ -25401,9 +25543,13 @@ async function askBeforeTheAdd(req) {
   const dn = req.dn.toString();
   const realmId = realms.currentId();
   const person = normalizeDn(parentDn(dn)) === normalizeDn(usersDn());
-  const names = person ? proposedUsernames(req, dn).map(function (one) {
+  const proposed = person ? proposedUsernames(req, dn).map(function (one) {
     return String(one == null ? '' : one);
   }) : [];
+  const alike = require('../kerberos/krb5_principals').namesWrittenAlike;
+  const names = proposed.reduce(function (all, one) {
+    return all.concat(alike(one));
+  }, proposed.slice(0));
   // THE WATCH FIRST, before anything is asked: a write during the questions
   // must make their answers unusable, never the other way round. It stays
   // open until the add has run (`releaseHeldNames()`).
@@ -25781,6 +25927,12 @@ function ldapModifyNow(req, res, next) {
   if (modifyHolder) {
     log.debug('Leaving the LDAP modify handler. The name is taken.');
     return next(refuseHeldName(req, 'modify', dn, modifyHolder));
+  }
+  const modifyNamesake = isPersonEntry(stored)
+    ? namesakeOfWrite(stored.dn, working) : null;
+  if (modifyNamesake) {
+    log.debug('Leaving the LDAP modify handler. Written like another\'s.');
+    return next(refuseNamesake(req, 'modify', dn, modifyNamesake));
   }
   // A PIV CARD UUID THIS MODIFY WRITES (#1955 P2), normalised in the working
   // copy and held unique, before anything is committed: putEntry()'s check
@@ -26217,6 +26369,11 @@ server.modifyDN('', function (req, res, next) {
     if (renameHolder) {
       log.debug('Leaving the LDAP modifyDN handler. The name is taken.');
       return next(refuseHeldName(req, 'rename', dn, renameHolder));
+    }
+    const renameNamesake = namesakeOfWrite(dn, newNames);
+    if (renameNamesake) {
+      log.debug('Leaving the LDAP modifyDN handler. Written like another\'s.');
+      return next(refuseNamesake(req, 'rename', dn, renameNamesake));
     }
   }
   const before = attributeSnapshot(stored);
@@ -34915,6 +35072,21 @@ function createClaimSpec(what) {
            usernames: usernames.filter(Boolean) };
 }
 
+// AND `alice` FOR `alice@<this realm>` (#3349), so that a create of each
+// waits for the other and the second meets principalNamesake(). The shorter
+// name only: it is the one both have.
+function withNamesWrittenAlike(spec) {
+  log.debug("Entering withNamesWrittenAlike().");
+  const alike = require('../kerberos/krb5_principals').namesWrittenAlike;
+  log.debug("Leaving withNamesWrittenAlike().");
+  return Object.assign({}, spec, {
+    usernames: spec.usernames.reduce(function (all, one) {
+      return all.concat(alike(one).filter(function (other) {
+        return other.length < one.length;
+      }));
+    }, spec.usernames.slice(0)) });
+}
+
 // The same, claimed. Resolves to the answer `directory_create_claims.claim()`
 // gives.
 /**
@@ -34935,6 +35107,23 @@ function claimCreate(what) {
     // own sentence; there is nothing to claim for it.
     log.debug("Leaving claimCreate(). Nothing placeable.");
     return Promise.resolve({ ok: true, settle: function () {} });
+  }
+  try {
+    spec = withNamesWrittenAlike(spec);
+  } catch (e) {
+    log.debug("Caught in claimCreate(): " + ((e && e.message) || e));
+    // Which names it must wait for is not known, so nothing is claimed and
+    // nothing is created.
+    const what = String(spec.usernames[0] || '');
+    const more = logInterval.due('STS-LDAP-0093');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-LDAP-0093') + 'ldap: a create of ' + what +
+                ' was refused: which names are written like it could not be ' +
+                'read (' + ((e && e.message) || e) + ').' + more);
+    }
+    log.debug("Leaving claimCreate(). Refused.");
+    return Promise.resolve({ ok: false, reason: 'store',
+                             code: 'STS-LDAP-0093', what: what });
   }
   log.debug("Leaving claimCreate().");
   return createClaims.claim(spec);
@@ -37688,6 +37877,8 @@ module.exports = {
   // At most so many of them, as `{ names, more }` (AuthZEN's subject search).
   personNamesUpTo: personNamesUpTo,
   personFoldTaken: personFoldTaken,
+  principalNamesake: principalNamesake,
+  namesakeSentence: namesakeSentence,
   unactivatedRegistrationCount: unactivatedRegistrationCount,
   personDns: personDns,
   residentsPage: residentsPage,

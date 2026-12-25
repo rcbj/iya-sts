@@ -17266,8 +17266,8 @@ const CODES = [
              'off.',
     spec: 'KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
   { code: 'STS-KRB-0103',
-    summary: 'A product-mode AS-REQ named a person who is not in the default ' +
-      'trust realm\'s directory.',
+    summary: 'A product-mode Kerberos request named somebody nobody in the ' +
+      'trust realm\'s directory is called exactly. The letter case counts.',
     spec: 'KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
   { code: 'STS-KRB-0104',
     summary: 'A product-mode AS-REQ named a person who has no Kerberos keys, ' +
@@ -18131,9 +18131,9 @@ const CODES = [
     spec: 'RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082' },
   { code: 'STS-KRB-0272',
     summary: 'Whether a client principal\'s account is disabled could not ' +
-      'be read from the directory, so the KDC refused it as it refuses a ' +
-      'disabled account, until the directory answers (#2865).',
-    spec: 'RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18)' },
+      'be read from the directory, or whose name a ticket\'s client is, so ' +
+      'the KDC refused the request until the directory answers (#2865).',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_SVC_UNAVAILABLE (29)' },
   { code: 'STS-KRB-0273',
     summary: 'An NT-ENTERPRISE client name, in an AS-REQ or an S4U2Self, ' +
       'named nobody: not one component, an empty user or suffix, or a ' +
@@ -18148,10 +18148,11 @@ const CODES = [
     spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
       'KDC_ERR_PRINCIPAL_NOT_UNIQUE (8)' },
   { code: 'STS-KRB-0275',
-    summary: 'The directory could not be asked who an NT-ENTERPRISE client ' +
-      'name is, so the request was refused as naming nobody (#2705).',
+    summary: 'The directory could not be asked who a client name is, an ' +
+      'NT-ENTERPRISE name (#2705) or a user name holding an "@" (#3349), so ' +
+      'the request was refused.',
     spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
-      'KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
+      'KDC_ERR_SVC_UNAVAILABLE (29)' },
   { code: 'STS-KRB-0276',
     summary: 'An AS-REQ named an NT-ENTERPRISE client whose suffix a ' +
       'Kerberos trust routes, and was answered with a client referral to ' +
@@ -18178,6 +18179,17 @@ const CODES = [
     summary: 'An S4U2Proxy request was refused: the user its evidence ' +
       'ticket names signed out after that ticket was issued.',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20)' },
+  { code: 'STS-KRB-0282',
+    summary: 'A Kerberos request was refused because its client name, a ' +
+      'user name holding an "@", is not one person\'s: it is also another ' +
+      'person\'s principal or userPrincipalName, or ends in the name of a ' +
+      'trusted Kerberos realm (#3349). The log names the other.',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_PRINCIPAL_NOT_UNIQUE (8)' },
+  { code: 'STS-KRB-0283',
+    summary: 'A product-mode Kerberos request named a person by a name that ' +
+      'cannot be a Kerberos name here: it holds a space, "/", "\\", "=", ' +
+      '"," or a control character, or is longer than 255 characters (#3349).',
+    spec: 'KRB-ERROR KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -19225,6 +19237,14 @@ const CODES = [
       '— an anonymous connection included, in every mode. The changes were ' +
       'applied to none of the entry.',
     spec: 'RFC 4511 resultCode insufficientAccessRights (50)' },
+  { code: 'STS-LDAP-0312',
+    summary: 'A new username was refused because, as a Kerberos principal ' +
+      'of this realm, it would be written like an existing person\'s: ' +
+      '"alice" beside "alice@example.com" in the realm EXAMPLE.COM, or the ' +
+      'reverse (#3349). Asked only where the realm has a KDC. Choose ' +
+      'another username.',
+    spec: 'LDAP entryAlreadyExists (68); a console or API refusal, or SCIM ' +
+      '409 uniqueness, elsewhere' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
