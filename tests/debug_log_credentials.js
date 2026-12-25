@@ -25,6 +25,10 @@
 //   2. DEVELOPMENT is unchanged: all four values are written.
 //   3. The library: `loggedPath()` on a fragment, a mixed-case key, and a
 //      capability redacted in both modes.
+//   4. EVERY LINE THAT NAMES A REQUEST'S PATH (#3372): a preflight refused
+//      for an origin nobody registered, to a pending sign-in, writes no id of
+//      it in either mode, however the path is written; and no log line of the
+//      service is built from a request's own URL.
 // ===========================================================================
 
 const path = require('path');
@@ -78,6 +82,20 @@ function childMain() {
       req.on('error', reject);
       req.end();
     });
+    for (const at of ['/authn-api/pending/CAP3372', '/AUTHN-API/MFA/CAP3372']) {
+      await new Promise(function (resolve, reject) {
+        const req = http.request({ host: '127.0.0.1', port: port, agent: false,
+          method: 'OPTIONS', path: at,
+          headers: { Origin: 'https://stranger.example',
+                     'Access-Control-Request-Method': 'GET' } },
+        function (res) {
+          res.resume();
+          res.on('end', resolve);
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    }
     // The finish listener writes the response line after the body is out.
     await new Promise(function (r) {
       setTimeout(r, 200);
@@ -128,8 +146,35 @@ function inChild(modeName) {
   }
 }
 
+// The log lines of the two directories that carry a request between processes
+// and nodes that write a request's own URL and not through `audit.js`'s redaction.
+function rawUrlLines() {
+  log.debug("Entering rawUrlLines().");
+  const found = [];
+  ['common', 'cluster'].forEach(function (dir) {
+    fs.readdirSync(path.join(ROOT, dir)).filter(function (name) {
+      return /\.js$/.test(name);
+    }).forEach(function (name) {
+      const text = fs.readFileSync(path.join(ROOT, dir, name), 'utf8');
+      const calls = text.match(/\blog\.(?:info|warn|error|debug)\([^;]*;/g) ||
+        [];
+      calls.forEach(function (call) {
+        if (/\breq\.(?:originalUrl|url|path)\b/.test(call) &&
+            !/\b(?:logged|redacted)Path\(/.test(call)) {
+          found.push(dir + '/' + name + ': ' + call.slice(0, 160));
+        }
+      });
+    });
+  });
+  log.debug("Leaving rawUrlLines(). " + found.length);
+  return found;
+}
+
 async function run(t) {
   log.debug("Entering run().");
+  const raw = rawUrlLines();
+  t.equal(raw.join('\n'), '', '4: no log line is built from a request\'s ' +
+          'own URL');
   const product = inChild('product');
   t.equal(product.error, undefined, 'the product child ran');
   const plog = String(product.log || '');
@@ -144,6 +189,9 @@ async function run(t) {
           '1: the Location is written with its code replaced');
   t.equal(/access_token=\(redacted\)/.test(plog), true,
           '1: and its fragment\'s token');
+  t.equal(/pending\/\(redacted\) from https:\/\/stranger/.test(plog) &&
+          plog.indexOf('CAP3372') < 0, true,
+          '4: a refused preflight\'s line does not carry the id in its path');
   t.equal(/page=7/.test(plog) && /token_type=Bearer/.test(plog), true,
           '1: an ordinary parameter is kept');
   const lib = product.library || {};
@@ -168,6 +216,8 @@ async function run(t) {
     t.equal(dlog.indexOf(one) >= 0, true,
             '2: development still writes ' + one);
   });
+  t.equal(dlog.indexOf('CAP3372'), -1,
+          '4: nor does any line in development');
   const dlib = dev.library || {};
   t.equal(dlib.fragment, '/cb#id_token=ID2403&x=1',
           '3: development keeps a fragment\'s id_token');

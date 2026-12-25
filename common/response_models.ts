@@ -728,8 +728,8 @@ class ResponseModels {
     const { log, mark, tag } = this.deps;
     log.debug("Entering ResponseModels.reportException().");
     mark(res, 'STS-API-0140');
-    const line = req.method + ' ' + String(req.baseUrl || '') +
-      String(req.path || '') + ': ' + String((err && err.message) || err);
+    const line = req.method + ' ' + require('./audit').requestPath(req) +
+      ': ' + String((err && err.message) || err);
     if (!this.logged.has(line) && this.logged.size < MAX_LOGGED) {
       this.logged.add(line);
       log.error(tag('STS-API-0140') + 'A handler threw and nothing caught ' +
