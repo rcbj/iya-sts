@@ -284,7 +284,7 @@ async function test() {
     });
   } finally {
     await driver.quit();
-    await api("POST", "/admin-api/applications/delete",
+    await api("POST", "/admin-api/applications/forget",
               { application: APPLICATION });
     await api("POST", "/admin-api/users/delete", { user: USER });
   }
