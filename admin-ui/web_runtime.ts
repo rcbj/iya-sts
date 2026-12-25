@@ -1040,15 +1040,18 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async setLanguage(lang: string): Promise<void> {
-    const answer = await this.apiJson('POST', '/admin-api/console/language',
-                                      { lang: lang });
+    // THE CATALOGS AS FILES, as `ensureShell()` has them: an answer that
+    // carries them is several megabytes that cannot be compressed, and on a
+    // busy machine it was not read to its end. The page stayed as it was.
+    const answer = await this.apiJson('POST',
+      '/admin-api/console/language?catalogs=files', { lang: lang });
     if (!answer || answer.status !== 200 || !answer.json) {
       const why = answer && answer.json && answer.json.errors
         ? answer.json.errors.join(' ') : 'The language could not be set.';
       this.noteOnPage('<div class="err">' + kit.esc(why) + '</div>');
       return;
     }
-    this.shell.locale = answer.json.locale;
+    this.shell.locale = await this.withCatalogs(answer.json.locale);
     this.applyLocale(this.shell.locale);
     await this.route();
   }
@@ -2991,6 +2994,11 @@ class ConsoleRuntime extends SpaClient {
     delete query.format;
     const mapped = WebPages.operationQuery(row.path, query,
       this.declaredQueryOf(row.operation));
+    // What the page asks so as to be sent less (#3398) is not asked for a
+    // file: a saved answer is the whole one.
+    Object.keys(row.fixed || {}).forEach(function (name) {
+      delete mapped[name];
+    });
     if (format === 'svg') {
       mapped.format = 'svg';
     }
