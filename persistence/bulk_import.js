@@ -825,6 +825,55 @@ async function importFile(options) {
         : (found.mailed.has(i) ? 'mail' : (found.taken.has(i) ? 'name' : ''));
     });
   };
+  // WHO HOLDS A NAME WITHIN THE BATCH: the first record in the file's order
+  // that `hold()` was called for. `behind(one, store)` is every holder of
+  // `one`'s DN, email names and names, in the order of the store's questions
+  // (present, email name, username), asked only before the one the store has
+  // answered. HOT PATHS (once a record), so no Entering/Leaving pair in the
+  // two functions it answers, nor in `add` and `put`, their helpers.
+  const holders = function () {
+    log.debug("Entering holders().");
+    const byKey = new Map();
+    const byName = new Map();
+    const byMail = new Map();
+    const put = function (map, key, one) {
+      if (key && !map.has(key)) {
+        map.set(key, one);
+      }
+    };
+    log.debug("Leaving holders().");
+    return {
+      hold: function (one) {
+        put(byKey, one.c.dnKey, one);
+        one.c.names.forEach(function (n) {
+          put(byName, n, one);
+        });
+        (one.c.attributes.mail || []).forEach(function (value) {
+          put(byMail, String(value).trim().toLowerCase(), one);
+        });
+      },
+      behind: function (one, store) {
+        const out = [];
+        const add = function (kind, holder, name) {
+          if (holder) {
+            out.push({ kind: kind, holder: holder, name: name });
+          }
+        };
+        add('present', byKey.get(one.c.dnKey), '');
+        if (store !== 'mail') {
+          (one.c.mailAliases || []).forEach(function (n) {
+            add('mail', byMail.get(n), n);
+          });
+        }
+        if (!store) {
+          one.c.names.forEach(function (n) {
+            add('name', byName.get(n), n);
+          });
+        }
+        return out;
+      }
+    };
+  };
   // WITHIN THE BATCH, IN JAVASCRIPT, IN THE FILE'S ORDER, as if each record
   // were a batch of its own (#3434). A record the store holds nothing of is
   // ACCEPTED unless one accepted before it has its DN, an address it uses as
@@ -833,66 +882,76 @@ async function importFile(options) {
   // before the store was asked about it, and a person nobody conflicted with
   // was left out for one who was not imported either.
   //
-  // A record behind an accepted one WAITS for that one's end: it is refused
-  // once that one is committed, and looked at again if it was not (another
-  // import had its DN or name first). The order of the questions is the
-  // store's: present, email name, username. The store's own answer is final
-  // where no accepted record has an earlier one: an entry does not leave the
-  // directory during an import.
+  // THIS SUPPOSES THAT EVERY ACCEPTED RECORD WILL BE COMMITTED, which only
+  // another import can prevent: a long chain is then decided in one round.
+  // `settle()` below, under the lock, is where that is known. The store's
+  // own answer is final where no accepted record has an earlier one: an
+  // entry does not leave the directory during an import.
   const decide = function (list, answers) {
     log.debug("Entering decide(). " + list.length);
-    const byKey = new Map();
-    const byName = new Map();
-    const byMail = new Map();
+    const held = holders();
     const accepted = [];
-    const waiting = [];
     const final = [];
     list.forEach(function (one, i) {
-      const store = answers[i];
-      if (store === 'present') {
-        final.push({ one: one, kind: store });
+      one.store = answers[i];
+      if (one.store === 'present') {
+        final.push({ one: one, kind: one.store });
+      } else if (held.behind(one, one.store).length) {
         return;
+      } else if (one.store) {
+        final.push({ one: one, kind: one.store });
+      } else {
+        accepted.push(one);
+        held.hold(one);
       }
-      const behind = [];
-      const add = function (kind, holder, name) {
-        if (holder) {
-          behind.push({ kind: kind, holder: holder, name: name });
-        }
-      };
-      add('present', byKey.get(one.c.dnKey), '');
-      if (store !== 'mail') {
-        (one.c.mailAliases || []).forEach(function (n) {
-          add('mail', byMail.get(n), n);
-        });
-      }
-      if (!store) {
-        one.c.names.forEach(function (n) {
-          add('name', byName.get(n), n);
-        });
-      }
-      if (behind.length) {
-        waiting.push({ one: one, behind: behind });
-        return;
-      }
-      if (store) {
-        final.push({ one: one, kind: store });
-        return;
-      }
-      accepted.push(one);
-      byKey.set(one.c.dnKey, one);
-      one.c.names.forEach(function (n) {
-        byName.set(n, one);
-      });
-      (one.c.attributes.mail || []).forEach(function (value) {
-        const fold = String(value).trim().toLowerCase();
-        if (fold && !byMail.has(fold)) {
-          byMail.set(fold, one);
-        }
-      });
     });
-    log.debug("Leaving decide(). " + accepted.length + " accepted, " +
-              waiting.length + " waiting.");
-    return { accepted: accepted, waiting: waiting, final: final };
+    log.debug("Leaving decide(). " + accepted.length + " accepted.");
+    return { accepted: accepted, final: final };
+  };
+  // WHAT THE ROUND MAY COMMIT, KNOWING WHAT ANOTHER IMPORT TOOK: `list` is
+  // walked again, `free` the inserted records nobody else has a name of and
+  // `done` the ones already settled. A record whose holder is lost may be
+  // imported after all, but is not in the table: it is OPEN, and goes to the
+  // next round. A record behind an open one is open too, INSERTED OR NOT, so
+  // that nothing is committed that an earlier record of the file may still
+  // keep out; and so is one whose mail an open one uses as a name, since the
+  // store would then refuse the earlier. With nothing lost nothing is open.
+  const settle = function (list, free, done) {
+    log.debug("Entering settle(). " + list.length);
+    const held = holders();
+    const open = new Set();
+    const wanted = new Set();
+    const kept = [];
+    const refused = [];
+    list.forEach(function (one) {
+      if (done.has(one)) {
+        return;
+      }
+      const first = held.behind(one, one.store)[0];
+      if (first && !open.has(first.holder)) {
+        refused.push({ one: one, by: first });
+        return;
+      }
+      const mail = (one.c.attributes.mail || []).some(function (value) {
+        return wanted.has(String(value).trim().toLowerCase());
+      });
+      if (!first && !mail && free.has(one)) {
+        kept.push(one);
+      } else {
+        open.add(one);
+      }
+      // One the store refuses whatever becomes of the others holds nothing.
+      if (!one.store) {
+        held.hold(one);
+        if (open.has(one)) {
+          (one.c.mailAliases || []).forEach(function (n) {
+            wanted.add(n);
+          });
+        }
+      }
+    });
+    log.debug("Leaving settle(). " + open.size + " open.");
+    return { kept: kept, refused: refused, open: open };
   };
   // SEALED IN THE REALM, as the flush seals: `sealing()` follows the
   // ambient realm's mode. Each candidate gets `one.row`, its columns.
@@ -959,10 +1018,10 @@ async function importFile(options) {
     }
   };
   // ONE ROUND OF A BATCH: a look, a seal, an insert and a commit of `todo`,
-  // in the file's order. Answers `{ again, cut }`: the records whose holder
-  // did not get into the directory, to be looked at again, and whether the
-  // ceiling was reached. Every accepted record is settled, so a round leaves
-  // fewer records than it was given; without another import `again` is empty.
+  // in the file's order. Answers `{ again, cut }`: the records to be looked
+  // at again, and whether the ceiling was reached. ANOTHER ROUND IS NEEDED
+  // ONLY WHERE ANOTHER IMPORT TOOK an accepted record's DN or name between
+  // the look and the lock, and that record is settled, so the rounds end.
   //
   // AGAINST THE STORE, TWICE (#637). The FIRST LOOK, without the lock and
   // before anything is sealed, so that a re-run seals nothing; the seal,
@@ -986,6 +1045,10 @@ async function importFile(options) {
     await settleStored(client, sorted.final);
     await client.query('COMMIT');
     const looked = sorted.accepted;
+    // The records of this round that have their answer.
+    const done = new Set(sorted.final.map(function (end) {
+      return end.one;
+    }));
     if (looked.length) {
       // The encryptions the batch makes, reserved under the realm's
       // directory data key first (ASVS 5.0.0 11.3.4).
@@ -1030,6 +1093,7 @@ async function importFile(options) {
           return true;
         }
         report.present += 1;
+        done.add(one);
         return false;
       });
     }
@@ -1042,25 +1106,32 @@ async function importFile(options) {
         await refuseWhileRunning(client);
       }
       const answers = mine.length ? await checkElsewhere(mine) : [];
-      // IN THE FILE'S ORDER again, so that the ceiling cuts the same
-      // people whatever the batch size.
-      const free = mine.filter(function (one, i) {
-        return !answers[i];
-      }).sort(function (x, y) {
-        return x.r.ordinal - y.r.ordinal;
+      const free = new Set();
+      mine.forEach(function (one, i) {
+        (answers[i] ? done : free).add(one);
       });
+      const settled = settle(todo, free, done);
       // THE CEILING, read in the realm as an add reads it, against the
       // realm's counter rows, under the lock: every other import's batch
       // is either committed and in the count or not yet committed.
       const max = Number(o.maxEntries()) || 0;
       const countRow = await client.query(REALM_COUNT, [realmId]);
       const count = Number(((countRow.rows || [])[0] || {}).n) || 0;
-      if (max > 0 && count + free.length > max) {
-        free.length = Math.max(0, max - count);
-        cut = true;
+      // IN THE FILE'S ORDER, so that it cuts the same people whatever the
+      // batch size. An open record may still need a place before those after
+      // it, so where there may not be one for all, they wait for it.
+      const room = max > 0 ? Math.max(0, max - count) : Infinity;
+      let keep = settled.kept;
+      if (keep.length + settled.open.size > room) {
+        const first = settled.open.values().next().value;
+        keep = keep.filter(function (one) {
+          return !first || one.r.ordinal < first.r.ordinal;
+        });
+        cut = keep.length > room;
+        keep = keep.slice(0, room);
       }
-      const kept = new Set(free);
-      if (free.length < mine.length) {
+      const kept = new Set(keep);
+      if (keep.length < mine.length) {
         const drop = mine.filter(function (one) {
           return !kept.has(one);
         }).map(function (one) {
@@ -1075,21 +1146,23 @@ async function importFile(options) {
         }
       }
       await client.query('COMMIT');
-      report.imported += free.length;
-      // THOSE THAT WAITED, now that it is known who is in the directory.
-      // At the ceiling the rest is the next run's (`--skip`).
-      again = sorted.waiting.filter(function (w) {
-        const behind = w.behind.filter(function (x) {
-          return kept.has(x.holder);
-        })[0];
-        if (behind) {
-          settleOne(w.one, behind.kind, reasonFor(w.one, behind.kind,
-                                                  behind.name,
-                                                  behind.holder.c.dn));
+      report.imported += keep.length;
+      keep.forEach(function (one) {
+        done.add(one);
+      });
+      // THE REFUSED, now that who keeps them out is in the directory. What
+      // has no answer is looked at again; at the ceiling it is the next
+      // run's (`--skip`).
+      settled.refused.forEach(function (end) {
+        const by = end.by;
+        if (kept.has(by.holder)) {
+          settleOne(end.one, by.kind, reasonFor(end.one, by.kind, by.name,
+                                                by.holder.c.dn));
+          done.add(end.one);
         }
-        return !behind;
-      }).map(function (w) {
-        return w.one;
+      });
+      again = todo.filter(function (one) {
+        return !done.has(one);
       });
     } finally {
       report.lockSeconds += (Date.now() - held) / 1000;
@@ -1138,7 +1211,7 @@ async function importFile(options) {
                   ((r && r.message) || r));
       });
       throw errorCodes.codeOf(e) ? e : refusal('STS-LDAP-0159', 'the ' +
-        'batch ending at record ' + last + ' was rolled back: ' +
+        'batch ending at record ' + last + ' was not finished: ' +
         ((e && e.message) || e) + '. Run the ' +
         'import again (with --skip=' + report.committedThrough +
         ') to resume.');
