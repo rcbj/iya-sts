@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# TEMPORARY (#3028): one job through the real launcher, on throwaway branches.
+name: One job, the launcher (temporary)
+on:
+  push:
+    branches: ['ci-launch/3028-gap-**']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        run: ["memory sts_agent_e2e_hand_off,sts_agent_e2e_approval,sts_agent_e2e_read_only", "memory sts_agent_e2e_legacy,sts_agent_e2e_recurring,sts_agent_e2e_discovery", "memory sts_agent_e2e_workload,sts_agent_e2e_retrieval,sts_agent_e2e_withdrawn", "memory sts_agent_e2e_unattended,sts_agent_e2e_outside_agent", "memory sts_agent_gateway_agentgateway,sts_agent_gateway_contextforge,sts_agent_gateway_bifrost,sts_agent_gateway_obot", "single-node sts_agent_e2e_hand_off,sts_agent_e2e_approval,sts_agent_e2e_read_only", "single-node sts_agent_e2e_legacy,sts_agent_e2e_recurring,sts_agent_e2e_discovery", "single-node sts_agent_e2e_workload,sts_agent_e2e_retrieval,sts_agent_e2e_withdrawn", "single-node sts_agent_e2e_unattended,sts_agent_e2e_outside_agent", "single-node sts_agent_gateway_agentgateway,sts_agent_gateway_contextforge,sts_agent_gateway_bifrost,sts_agent_gateway_obot"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: .github/scripts/runner-host.sh free-disk
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Run it
+        env:
+          STS_TEST_CONFORMANCE_MODES: ""
+          STS_TEST_ATTACH_RUNNER_ONLY: "1"
+          STS_TEST_444: "on"
+          STS_TEST_AGENT_GATEWAYS_MODES: "memory,single-node"
+        run: |
+          read -r MODE ONLY <<< "${{ matrix.run }}"
+          [ -n "$MODE" ] && [ -n "$ONLY" ] || exit 2
+          ./run-tests.sh --modes="$MODE" --protocol=only --only="$ONLY"
+      - if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" tests/report || true
+      - name: Every named job ran, over every gateway
+        if: always()
+        run: |
+          read -r MODE ONLY <<< "${{ matrix.run }}"
+          node .github/scripts/gap-check.cjs "$ONLY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-${{ strategy.job-index }}
+          path: tests/report
+          retention-days: 3
