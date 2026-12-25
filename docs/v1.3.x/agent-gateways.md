@@ -252,6 +252,12 @@ and is refused when they call it.
   `mcp_oauth_private_allowlist` when they are inside your network.
 - Set each tool server's `oauthAudience` to the server's address. Bifrost asks
   for a token by that address (RFC 8707).
+- **Behind a proxy that ends TLS**, set `mcp_external_client_url` to the https
+  address people use, and register the callback at that address. Product mode
+  sends no answer to an `http` address. Bifrost sends the browser on from its
+  callback to an `http` address of the same host, whatever
+  `X-Forwarded-Proto` says, so let the proxy correct the `Location` header. In
+  nginx that is `proxy_redirect http://$http_host/ https://$http_host/;`.
 
 The person delegates to the gateway's agent directly, and signs in at the realm
 once for each tool server. The tool's token names the person and the gateway.
@@ -264,6 +270,12 @@ is not tested.
 - Register each tool server as a remote catalog entry that requires static
   OAuth, with the gateway's client as its credentials. Its callback is
   `/oauth/mcp/callback`.
+- Add `offline_access` to `oauthAllowedScope` of the gateway's application,
+  beside the scopes of the tools. Obot always asks for it, and product mode
+  refuses the sign-in with `invalid_scope` when it is not listed. Without the
+  `refresh_token` grant it still gets no refresh token.
+- **Behind a proxy that ends TLS**, set `OBOT_SERVER_HOSTNAME` to the https
+  address people use, and register the callback at that address.
 - Set each tool server's `oauthAudience` to the server's address.
 - Put the entries in a vMCP whose profile names the agent, and authorize each
   component. The person who signs in then is the person every call is made for.
