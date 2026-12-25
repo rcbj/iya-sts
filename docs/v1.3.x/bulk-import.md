@@ -39,7 +39,7 @@ configured exactly as the service is.
 |---|---|
 | `--file` | The LDIF file (RFC 2849). It is read as a stream, so its size does not matter. |
 | `--realm` | The trust realm whose `ou=users` the people go under. The default realm when omitted. |
-| `--batch` | Records per transaction, from 1 to 50,000. The default is 5,000. |
+| `--batch` | Records per batch, from 1 to 50,000. The default is 5,000. |
 | `--skip` | Records to pass over without asking the store. This is for resuming (see below). |
 | `--report` | Where the JSON report goes. Standard output when omitted. |
 
@@ -138,7 +138,12 @@ imported up to there are the same for every `--batch`; the counts in the
 report can differ, because a larger batch has read further into the file.
 Raise the setting before a large import.
 
-Every committed batch logs `committed through record R`. A run that stopped
+A batch is one transaction. Where another import takes one of its names at the
+same moment, it is committed in several. A run that failed inside a batch can
+therefore have imported some of its people already; they are counted as
+present when it is resumed.
+
+Every finished batch logs `committed through record R`. A run that stopped
 for any reason can be resumed with `--skip=R`. Running again without `--skip`
 is also correct, only slower, because every record is checked first.
 
