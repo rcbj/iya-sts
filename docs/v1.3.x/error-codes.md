@@ -5823,6 +5823,8 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0884` | Another Agent Supervisor's act on the same agent or delegation did not end in time. This one did nothing (#3271). | HTTP 409 |
 | `STS-AGENT-0885` | The agents, holds or delegations could not be read or changed for an Agent Supervisor, and the request was not carried out (#3271). | HTTP 503 |
 | `STS-AGENT-0886` | A person who is no Agent Supervisor of the realm, or whom the access-control policy does not let read agents, asked for the supervision page (#3271). | HTTP 403 |
+| `STS-AGENT-0920` | A call was sent again with the state of one that waits for a person, and no request of that agent, session and call waits (#3328). The state is wrong, belongs to another call or caller, or its request is gone. | the gateway answers its client 403 |
+| `STS-AGENT-0921` | Whether a call that waits for a person was approved could not be read, or what the other nodes wrote could not be, so the call was refused and nobody was asked (#3328). | the gateway answers its client 503 |
 
 ## STS-HWTOKEN
 

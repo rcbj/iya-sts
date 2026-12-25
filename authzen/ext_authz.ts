@@ -47,6 +47,17 @@
 // approval is claimed, once for the cluster, and a tool's arguments have to
 // be what the person was shown.
 //
+// A CALL CAN WAIT INSTEAD (#3328, `authzen.extAuthzHoldCalls`, off by default).
+// Where the policy's no is one that a person can turn into a yes, this door
+// asks them itself, and answers the agent with MCP's own "input required"
+// (2026-07-28, Multi Round-Trip Requests) and a state. The agent sends the
+// call again with it. The gateway passes that on as any denial's body, so it
+// holds nothing and needs to know nothing. `common/agent_held_calls.ts` finds
+// the request again and spends the approval once; the policies are then asked
+// once more, with it. An older client would take that answer for a result, so
+// it is given the ordinary refusal: the version is what the request says in
+// its header and in its body, both.
+//
 // WHAT A CLIENT IS TOLD is a word and a sentence. The code and the reason go
 // on the audit row.
 // ---------------------------------------------------------------------------
@@ -61,6 +72,7 @@ import AuthzenProperties = require('./properties');
 import ExtAuthzRules = require('./ext_authz_rules');
 import ExtAuthzRequest = require('./ext_authz_request');
 import ExtAuthzToken = require('./ext_authz_token');
+import accessRequests = require('./authzen_access_request');
 
 const { log } = helpers;
 
@@ -86,6 +98,11 @@ const PREFIX = 5;
 
 const APPROVAL = 'urn:sts:xacml:obligation:agent-approval';
 
+// The version of MCP that has "input required", and the word for it.
+const WAITS_IN = '2026-07-28';
+
+const WAITS = 'input_required';
+
 const REQUEST_ID = /^[\x21-\x7e]{1,128}$/;
 
 /** gRPC's own numbers. */
@@ -102,6 +119,9 @@ const SAID = Object.freeze({
   approval_required: 'A person has to approve this first. Ask for a token ' +
     'for it, with an agent_transaction in authorization_details, and send ' +
     'the request again with that token.',
+  not_approved: 'This call was not approved, or its approval was used, was ' +
+    'withdrawn or ran out.',
+  input_required: 'A person is asked to approve this call.',
   temporarily_unavailable: 'Whether this is permitted could not be ' +
     'established. Try again.'
 });
@@ -117,6 +137,8 @@ interface Denial {
   // Said to the client as well: it names no value.
   tell?: boolean;
   approval?: { action: string, resource: string };
+  // A call that waits: its id, and the state to send it again with.
+  waits?: { id: string | number, state: string };
 }
 
 /** What this door is built from. */
@@ -132,6 +154,10 @@ interface ExtAuthzDeps {
   identity(socket: Json): Json;
   relay(req: Json, res: Json, token: string): boolean;
   claim(options: Json): Promise<Json>;
+  held(): Json;
+  delegation(id: string): Json;
+  personOf(id: string): string;
+  decide(evaluation: Json, caller: Json): Json;
 }
 
 /**
@@ -190,6 +216,19 @@ class ExtAuthz {
       },
       claim: function (options: Json): Promise<Json> {
         return require('../cluster/cluster_claims').claim(options);
+      },
+      held: function (): Json {
+        return require('../common/agent_held_calls');
+      },
+      delegation: function (id: string): Json {
+        const read = require('../common/agent_delegations').read(id);
+        return read && read.ok === true ? read.relationship : null;
+      },
+      personOf: function (id: string): string {
+        return String(require('../oauth-oidc/agent_renewal').root(id) || '');
+      },
+      decide: function (evaluation: Json, caller: Json): Json {
+        return require('./agent_decision').decide(evaluation, caller);
       }
     };
   }
@@ -367,6 +406,18 @@ class ExtAuthz {
   private deny(res: Json, denial: Denial): void {
     log.debug("Entering ExtAuthz.deny(). " + denial.said);
     const said = denial.said;
+    if (denial.waits) {
+      // A result, and not an error: HTTP's status is that of one.
+      this.send(res, { status: { code: GRPC.PERMISSION_DENIED, message: said },
+        denied_response: { status: { code: HttpStatus.OK }, headers: [
+          { header: { key: 'content-type', value: 'application/json' } },
+          { header: { key: 'cache-control', value: 'no-store' } }],
+        body: JSON.stringify({ jsonrpc: '2.0', id: denial.waits.id,
+          result: { resultType: WAITS, requestState: denial.waits.state } }) }
+      });
+      log.debug("Leaving ExtAuthz.deny(). It waits.");
+      return;
+    }
     const status = said === 'token_required' || said === 'invalid_token'
       ? HttpStatus.UNAUTHORIZED
       : (said === 'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE
@@ -542,7 +593,7 @@ class ExtAuthz {
     }
     const out = await this.ask(named.rule.action, named.rule.type,
       String(named.id), asker, caller, application, id,
-      body.message && asked.tool ? body.message.args : null);
+      body.message && asked.tool ? body.message : null);
     log.debug("Leaving ExtAuthz.judge(). " + !out);
     return out;
   }
@@ -550,7 +601,7 @@ class ExtAuthz {
   // Asks AuthZEN, and reads its answer: null for a yes.
   private async ask(action: string, type: string, resource: string,
       asker: Json, caller: Json, application: string, id: string,
-      args: Json): Promise<Denial | null> {
+      message: Json): Promise<Denial | null> {
     log.debug("Entering ExtAuthz.ask().");
     const context: Json = { application: application,
                             supported_obligations: ['custom'] };
@@ -574,9 +625,17 @@ class ExtAuthz {
       });
     if (result.decision !== true) {
       log.debug("Leaving ExtAuthz.ask(). No.");
-      return handed.indexOf(APPROVAL) < 0 ? { said: 'access_denied' }
-        : { said: 'approval_required',
-            approval: { action: action, resource: resource } };
+      if (handed.indexOf(APPROVAL) < 0) {
+        return { said: 'access_denied' };
+      }
+      const held = this.canWait(asker, message)
+        ? await this.wait(action, type, resource, asker, caller, message)
+        : { denial: { said: 'approval_required' as Said,
+                      approval: { action: action, resource: resource } } };
+      // Approved, and spent on this call. The policies are asked again, and
+      // now they are told of it. A second no is a no.
+      return held.denial || this.ask(action, type, resource, held.asker,
+                                     caller, application, id, message);
     }
     // A yes with something to carry out, which no gateway is told by this
     // protocol: it is not one.
@@ -588,9 +647,82 @@ class ExtAuthz {
     const transaction = (asker.agent || {}).transaction;
     const about = !!transaction && [].concat(transaction.actions)
       .map(String).indexOf(action) >= 0 && transaction.identifier === resource;
-    const out = about ? await this.once(transaction, asker, args) : null;
+    const out = about ? await this.once(transaction, asker,
+                                        message && message.args) : null;
     log.debug("Leaving ExtAuthz.ask(). " + !out);
     return out;
+  }
+
+  // Whether a call can wait for a person here: the realm lets it, its client
+  // knows the answer, and it is an agent's that names no transaction itself.
+  private canWait(asker: Json, message: Json): boolean {
+    log.debug("Entering ExtAuthz.canWait().");
+    const agent = asker.agent || {};
+    const out = !!message && message.id !== null &&
+      message.version === WAITS_IN && !agent.transaction &&
+      !!agent.delegation && !!agent.session &&
+      this.deps.config.value('authzen.extAuthzHoldCalls') === true;
+    log.debug("Leaving ExtAuthz.canWait(). " + out);
+    return out;
+  }
+
+  // Asks a person about a call, or spends what they approved: who asks, with
+  // the transaction that was approved, or the denial.
+  private async wait(action: string, type: string, resource: string,
+      asker: Json, caller: Json, message: Json):
+      Promise<{ asker?: Json, denial?: Denial }> {
+    log.debug("Entering ExtAuthz.wait().");
+    const self = this;
+    const relationship = this.deps.delegation(asker.agent.delegation);
+    const named = Object.assign({}, asker.agent, {
+      scopes: String(asker.claims.scope || '').split(' ').filter(Boolean),
+      audiences: [].concat(asker.claims.aud || []).map(String) });
+    // What the agent's own rules say, with the transaction that is looked at.
+    const about = function (transaction?: Json): Json {
+      return self.deps.decide({ subject: asker.subject,
+        action: { name: action }, resource: { type: type, id: resource },
+        agent: transaction ? Object.assign({}, named,
+          { transaction: ExtAuthz.detailOf(transaction) }) : named }, caller);
+    };
+    const facts = (about() || {}).facts || {};
+    const asked: Json = { agentId: asker.subject.id,
+      relationshipId: named.delegation, sessionId: named.session,
+      scopes: named.scopes, audiences: named.audiences,
+      transaction: ExtAuthzRequest.transactionOf(action, resource,
+                                                 message.args),
+      approval: relationship && ['ciba', 'webauthn'].indexOf(
+        relationship.approval) >= 0 ? relationship.approval : 'ciba',
+      subject: this.deps.personOf(named.delegation),
+      risk: String(facts.risk || '') };
+    // Asked at the spend, which can be an hour after the first call. A no
+    // that lacks the approval alone is none here: what is spent supplies it,
+    // and the policies are asked once more with it.
+    asked.refusal = function (transaction: Json): Json {
+      const now = about(transaction);
+      return now && (now.verdict.permit === true || now.approval) ? null
+        : self.deps.errorCodes.mark({ ok: false, error: 'access_denied',
+          errors: [SAID.access_denied] }, String((now && now.verdict.code) ||
+                                                 'STS-AGENT-0921'));
+    };
+    const out = await this.deps.held().settle(asked,
+      accessRequests.canonical(message.args), message.state);
+    log.debug("Leaving ExtAuthz.wait(). " + out.ok);
+    if (out.ok === true) {
+      return { asker: Object.assign({}, asker, { agent: Object.assign(named,
+        { transaction: ExtAuthz.detailOf(out.transaction) }) }) };
+    }
+    return { denial: out.state
+      ? { said: WAITS, waits: { id: message.id, state: out.state } }
+      : { said: out.unknown ? 'temporarily_unavailable' : 'not_approved',
+          code: out.code, why: 'a call that a person has to approve was ' +
+            'not' } };
+  }
+
+  // A transaction as a token's authorization_details has it.
+  private static detailOf(transaction: Json): Json {
+    log.debug("Entering ExtAuthz.detailOf().");
+    log.debug("Leaving ExtAuthz.detailOf().");
+    return Object.assign({ type: 'agent_transaction' }, transaction);
   }
 
   // Holds an approved transaction to the call it was approved for, once.

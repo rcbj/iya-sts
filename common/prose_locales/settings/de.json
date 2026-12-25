@@ -9799,6 +9799,14 @@
     "en": "b64cf448640f6909",
     "text": "Wenn eingeschaltet, beantwortet der Haupt-Listener die gRPC-Methode envoy.service.auth.v3.Authorization/Check, die Envoy und andere Gateways für jede Anfrage aufrufen, die ihnen vorliegt. Jede Prüfung wird zu einer AuthZEN-Auswertung, die durch die Gateway-Regeln der Anwendung (appExtAuthzRule) benannt und von denselben Richtlinien entschieden wird. Das Gateway authentifiziert sich wie ein AuthZEN-Aufrufer. Ausgeschaltet antwortet die Methode mit UNIMPLEMENTED."
   },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "Einen Aufruf, der eine Genehmigung braucht, warten lassen"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "Wenn eingeschaltet, wird der Tool-Aufruf eines Agenten, nach dem ein Gateway fragt und den eine Person genehmigen muss, nicht abgelehnt: Die Person wird gefragt, und dem Agenten wird gesagt, dass er den Aufruf erneut senden soll (MCP 2026-07-28, „input required“). Die Genehmigung gilt nur für diesen Aufruf, und nur einmal. Ein Agent mit einer älteren MCP-Version wird abgelehnt wie bisher."
+  },
   "authzen.extAuthzMaxMessageBytes|label": {
     "en": "22e427dd61ab9cec",
     "text": "Größte externe Autorisierungsprüfung (Byte)"

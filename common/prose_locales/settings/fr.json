@@ -9799,6 +9799,14 @@
     "en": "b64cf448640f6909",
     "text": "Lorsque ce réglage est activé, l’écouteur principal répond à la méthode gRPC envoy.service.auth.v3.Authorization/Check, qu’Envoy et d’autres passerelles appellent pour chaque requête qu’elles détiennent. Chaque contrôle devient une évaluation AuthZEN, nommée par les règles de passerelle de l’application (appExtAuthzRule), et les mêmes politiques la décident. La passerelle s’authentifie comme un appelant AuthZEN. Désactivé, la méthode répond UNIMPLEMENTED."
   },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "Laisser attendre un appel qui nécessite une approbation"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "Si activé, l'appel d'outil d'un agent sur lequel une passerelle interroge et qu'une personne doit approuver n'est pas refusé : la personne est sollicitée, et l'agent est invité à renvoyer l'appel (MCP 2026-07-28, « input required »). L'approbation ne vaut que pour cet appel, une seule fois. Un agent qui parle une version plus ancienne de MCP est refusé comme avant."
+  },
   "authzen.extAuthzMaxMessageBytes|label": {
     "en": "22e427dd61ab9cec",
     "text": "Plus grand contrôle d’autorisation externe (octets)"

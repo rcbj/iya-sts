@@ -2449,6 +2449,8 @@
   "authzen.maxBodyBytes|description": "The largest body POST /access/v1/evaluations accepts. Over it the whole batch is refused 400 before it is read. The service's own body limit (5 MB) is the ceiling.",
   "authzen.extAuthz|label": "Answer a gateway's external authorization checks",
   "authzen.extAuthz|description": "When on, the main listener answers the gRPC method envoy.service.auth.v3.Authorization/Check, which Envoy and other gateways call for each request they hold. Each check becomes one AuthZEN evaluation, named by the application's gateway rules (appExtAuthzRule), and is decided by the same policies. The gateway authenticates as an AuthZEN caller does. Off, the method answers UNIMPLEMENTED.",
+  "authzen.extAuthzHoldCalls|label": "Let a call that needs an approval wait",
+  "authzen.extAuthzHoldCalls|description": "When on, an agent's tool call that a gateway asks about and that a person has to approve is not refused: the person is asked, and the agent is told to send the call again (MCP 2026-07-28, \"input required\"). The approval is good for that call alone, once. An agent that speaks an older version of MCP is refused as before.",
   "authzen.extAuthzMaxMessageBytes|label": "Largest external authorization check (bytes)",
   "authzen.extAuthzMaxMessageBytes|description": "The largest message a gateway's check may be. It holds the checked request's headers and, where the gateway sends it, its body. Over it the check is refused and not read, so set the gateway's own body limit below this.",
   "authzen.signedMetadata|label": "Sign the AuthZEN metadata",

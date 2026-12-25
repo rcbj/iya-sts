@@ -9799,6 +9799,14 @@
     "en": "b64cf448640f6909",
     "text": "開啟後，主接聽程式會回應 gRPC 方法 envoy.service.auth.v3.Authorization/Check，Envoy 和其他閘道會為其收到的每個要求呼叫該方法。每次檢查成為一次 AuthZEN 評估，由應用程式的閘道規則（appExtAuthzRule）命名，並由相同的原則決定。閘道的驗證方式與 AuthZEN 呼叫端相同。關閉時，該方法回應 UNIMPLEMENTED。"
   },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "讓需要核准的呼叫等待"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "開啟後，閘道詢問的、須由人員核准的代理工具呼叫不會被拒絕：系統會詢問該人員，並告知代理重新傳送該呼叫（MCP 2026-07-28，「input required」）。核准僅對該呼叫有效，且只能使用一次。使用較舊 MCP 版本的代理仍會像以前一樣被拒絕。"
+  },
   "authzen.extAuthzMaxMessageBytes|label": {
     "en": "22e427dd61ab9cec",
     "text": "最大的外部授權檢查（位元組）"
