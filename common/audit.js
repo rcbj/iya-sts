@@ -2926,12 +2926,14 @@ function sessionDetail(info) {
   return copy;
 }
 
-// THE REALM OF AN ACTOR WHO IS NOT OF THIS ONE (#539). A row is in the log of
-// the realm it is about, and says `actorRealm` in its detail where the actor
-// is of another. Read off the caller the gate verified, and only where the
+// THE REALM OF AN ACTOR WHO IS NOT OF THIS ONE (#539, #3390). A row is in
+// the log of the realm it is about. Where the actor is of another, its
+// `actor` carries that realm (`CallerIdentity.label()`), so whatever
+// searches, links or counts by the actor has it, and `detail.actorRealm` says
+// it by itself. Read off the caller the gate verified, and only where the
 // row's actor IS that caller.
-function actorRealmOf(info) {
-  log.debug("Entering actorRealmOf().");
+function callerOfAnotherRealm(info) {
+  log.debug("Entering callerOfAnotherRealm().");
   const req = ambientRequest();
   const res = req && req.res;
   const caller = (info && info.caller) ||
@@ -2940,18 +2942,18 @@ function actorRealmOf(info) {
   const other = !!realm && !!(info && info.actor) &&
     String(info.actor) === String(caller.name || '') &&
     realm !== realms.currentId();
-  log.debug("Leaving actorRealmOf(). " + other);
-  return other ? realm : '';
+  log.debug("Leaving callerOfAnotherRealm(). " + other);
+  return other ? caller : null;
 }
 
 // What `record()` stores. A string the caller passed, and that
 // `sessionDetail()` did not turn into an object, stays today's reading:
 // the summary, or `note` beside one.
-function storedDetail(info) {
+function storedDetail(info, elsewhere) {
   log.debug("Entering storedDetail().");
   const given = info ? info.detail : undefined;
   const attached = sessionDetail(info);
-  const realm = actorRealmOf(info);
+  const realm = elsewhere ? String(elsewhere.realm) : '';
   if (typeof given === 'string' && attached === given) {
     const out = info.summary ? detailOf({ note: given }) : {};
     if (realm) {
@@ -3038,6 +3040,7 @@ function recordRow(event) {
   }
   const outcome = OUTCOMES.indexOf(info.outcome) >= 0
     ? info.outcome : (errorCode ? 'refused' : 'success');
+  const elsewhere = callerOfAnotherRealm(info);
   nums.recorded++;
   const row = {
     // UNIQUE ACROSS EVERY PROCESS OF THE SERVICE (#465): a number from this
@@ -3064,7 +3067,10 @@ function recordRow(event) {
     // here and a row on /admin/users name the same person. Never computed in
     // this file — see the header: admin_stats.js owns that normalisation and
     // this module cannot require it back.
-    actor: trimmed(info.actor || '', MAX_DETAIL_LENGTH),
+    // One of another realm carries that realm, see callerOfAnotherRealm().
+    actor: trimmed(elsewhere
+      ? require('./caller_identity').label(elsewhere)
+      : info.actor || '', MAX_DETAIL_LENGTH),
     // The identity exactly as it was presented, when that differs — a bind DN,
     // a Kerberos principal, an X.509 subject. Both are shown, because the
     // collapse from one to the other is a thing an auditor has to be able to
@@ -3097,7 +3103,7 @@ function recordRow(event) {
                      (info.summary ||
                       (typeof info.detail === 'string' ? info.detail : '')),
                      MAX_SUMMARY_LENGTH),
-    detail: storedDetail(info)
+    detail: storedDetail(info, elsewhere)
   };
   // THE CHAIN (ASVS 5.0.0 16.4.2): the checksum of the row this process wrote
   // before it in this realm, covered by this row's own checksum. A row taken

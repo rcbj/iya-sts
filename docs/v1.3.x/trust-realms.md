@@ -246,8 +246,9 @@ operations the console refuses the realm's administrators.
 
 A default-realm administrator who works in another realm is a person of the
 default realm. A policy of the realm can name them by their own subject, the
-`urn:uuid:` value in their access token's `sub`. In that realm's audit log,
-`actorRealm` in a row's detail says which realm such an administrator is of.
+`urn:uuid:` value in their access token's `sub`. In that realm's audit log, the
+actor of such an administrator's rows carries their realm, as in
+`alice (realm default)`, and `actorRealm` in a row's detail gives it by itself.
 
 ### Separated — SPIFFE, by ADDRESS
 

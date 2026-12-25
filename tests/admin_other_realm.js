@@ -701,7 +701,8 @@ function childMain() {
     // --- A. the audit rows -------------------------------------------------
     const rowsBy = inRealm(R, function () {
       return audit.list().filter(function (one) {
-        return one.actor === TWIN && one.channel === 'http';
+        return String(one.actor).split(' ')[0] === TWIN &&
+          one.channel === 'http';
       });
     });
     const from = function (realmId) {
@@ -715,6 +716,32 @@ function childMain() {
          'who is not of this one, and only then',
          JSON.stringify({ all: rowsBy.length,
                           other: from(realms.DEFAULT_ID), own: from('') }));
+    // Whatever reads the log by the actor tells the two apart.
+    const LABEL = TWIN + ' (realm ' + realms.DEFAULT_ID + ')';
+    note(rowsBy.every(function (one) {
+      return one.actor === ((one.detail || {}).actorRealm ? LABEL : TWIN);
+    }), 'A2. and its actor carries that realm',
+         JSON.stringify(rowsBy.slice(0, 3).map(function (one) {
+           return [one.actor, one.detail];
+         })));
+    const views = require(ROOT_DIR + '/admin-core/admin_views');
+    const found = inRealm(R, function () {
+      return [LABEL, TWIN].map(function (actor) {
+        const view = views.auditView({ actor: actor });
+        return { rows: view.filtered.length,
+                 other: view.filtered.filter(function (one) {
+                   return one.actor !== TWIN;
+                 }).length,
+                 linked: Object.keys(view.json.knownActors || {}) };
+      });
+    });
+    note(found[0].rows > 0 && found[0].rows === found[0].other &&
+         found[1].rows > found[0].rows &&
+         found.every(function (one) {
+           return one.linked.indexOf(LABEL) < 0;
+         }), 'A3. the console\'s actor search finds the one by their realm, ' +
+         'and links them to nobody\'s page of this one',
+         JSON.stringify(found));
 
     realms.remove(R);
     server.close();
@@ -735,7 +762,11 @@ function childMain() {
 // until somebody has asked whose name it is.
 // ---------------------------------------------------------------------------
 const NAME = new RegExp('callerNameOf\\(|callerPersonOf\\(|' +
-  '\\bcaller\\s*(?:&&\\s*caller\\s*)?\\.name\\b|\\bverified\\.name\\b', 'g');
+  '\\b(?:caller|apiCaller|adminApiCaller)\\s*(?:&&\\s*caller\\s*)?' +
+  '\\.(?:name|username)\\b', 'g');
+// And whatever a file calls the caller: `const verified = req.adminApiCaller`.
+const ALIAS = new RegExp('\\b(?:const|let|var) (\\w+)(?:: [^=;]+)? = ' +
+  '[^;]{0,120}?(?:\\bapiCaller|adminApiCaller|callerPersonOf\\()[^;]*;', 'g');
 const FOR_A_ROW = new RegExp('(?:actor: |const actor = |requestedBy: )' +
   '(?:self\\.|this\\.|String\\(\\(?(?:caller && )?)?$');
 const KNOWN = [
@@ -768,8 +799,27 @@ const KNOWN = [
 // A lookup by the name an act was handed for its audit rows.
 const LOOKUP = new RegExp('\\b(?:locateEntry|locate|groupsOf|groupsOfUser|' +
   'identityOf|rolesOf|owns|ownsAnything|preferredLanguageOf|languageOf|' +
-  'pathFor|subjectForName)\\(\\s*(?:String\\(\\s*)?(?:ctx\\.|who\\.|opts\\.|' +
-  'context\\.|s\\.)?actor\\b', 'g');
+  'pathFor|subjectForName|entryOf|dnOf|personEntryOf)\\(\\s*' +
+  '(?:String\\(\\s*\\(?)?(?:\\w+ && )?(?:\\w+\\.)*actor\\b', 'g');
+
+// This service's own modules a source requires: what it can hand an actor to.
+function requiredBy(file) {
+  log.debug("Entering requiredBy(). " + file);
+  const out = [];
+  const text = codeOf(file);
+  const asked = new RegExp('require\\(\'(\\.\\.?/[^\']+)\'\\)', 'g');
+  let m = asked.exec(text);
+  while (m) {
+    const base = path.normalize(path.join(path.dirname(file), m[1]));
+    const found = [base + '.ts', base + '.js'].filter(function (one) {
+      return fs.existsSync(path.join(ROOT, one));
+    });
+    out.push.apply(out, found);
+    m = asked.exec(text);
+  }
+  log.debug("Leaving requiredBy(). " + out.length);
+  return out;
+}
 
 function codeOf(file) {
   log.debug("Entering codeOf(). " + file);
@@ -779,11 +829,31 @@ function codeOf(file) {
     .replace(/(^|[^:'"])\/\/.*$/gm, '$1').replace(/\s+/g, ' ');
 }
 
+// What the caller is called in this source: NAME, and the file's own aliases.
+function namesOfCaller(code) {
+  log.debug("Entering namesOfCaller().");
+  const aliases = [];
+  ALIAS.lastIndex = 0;
+  let m = ALIAS.exec(code);
+  while (m) {
+    if (aliases.indexOf(m[1]) < 0) {
+      aliases.push(m[1]);
+    }
+    // From just behind the name: one declaration may hold the next.
+    ALIAS.lastIndex = m.index + 6;
+    m = ALIAS.exec(code);
+  }
+  log.debug("Leaving namesOfCaller(). " + aliases.length);
+  return aliases.length ? new RegExp(NAME.source + '|\\b(?:' +
+    aliases.join('|') + ')\\.(?:name|username)\\b', 'g')
+    : new RegExp(NAME.source, 'g');
+}
+
 function bareNamesIn(code) {
   log.debug("Entering bareNamesIn().");
   const out = [];
-  NAME.lastIndex = 0;
-  let m = NAME.exec(code);
+  const names = namesOfCaller(code);
+  let m = names.exec(code);
   while (m) {
     const before = code.slice(Math.max(0, m.index - 120), m.index);
     if (!FOR_A_ROW.test(before) && !KNOWN.some(function (one) {
@@ -791,7 +861,7 @@ function bareNamesIn(code) {
     })) {
       out.push(before.slice(-60) + m[0]);
     }
-    m = NAME.exec(code);
+    m = names.exec(code);
   }
   log.debug("Leaving bareNamesIn(). " + out.length);
   return out;
@@ -819,20 +889,39 @@ function guard(t) {
           'but for an audit row (ask common/caller_identity.ts)',
           found.join(' | '));
   const looked = [];
+  const given = {};
   api.concat(sources('admin-core'), ['authzen/authzen_admin.ts',
-    'common/piv_enrolment.ts', 'common/service_accounts.ts'])
-    .forEach(function (file) {
-      (codeOf(file).match(LOOKUP) || []).forEach(function (one) {
-        looked.push(file + ': ' + one);
-      });
+    'common/piv_enrolment.ts', 'common/service_accounts.ts']).forEach(function (
+    file) {
+    given[file] = true;
+  });
+  api.forEach(function (file) {
+    requiredBy(file).forEach(function (one) {
+      given[one] = true;
     });
-  t.check(looked.length === 0, 'G2. no act looks anybody up by the name it ' +
+  });
+  Object.keys(given).forEach(function (file) {
+    (codeOf(file).match(LOOKUP) || []).forEach(function (one) {
+      looked.push(file + ': ' + one);
+    });
+  });
+  t.check(Object.keys(given).length > 100 && looked.length === 0,
+          'G2. no act looks anybody up by the name it ' +
           'was handed for its audit rows', looked.join(' | '));
   t.check(bareNamesIn('x = require("a").pathFor(String(caller.name));')
     .length === 1 && 'groupsOf(actor)'.match(LOOKUP) !== null &&
           bareNamesIn('{ via: 1, actor: self.callerNameOf(res) }')
             .length === 0,
           'G3. and the guard sees one when there is one');
+  t.check(['f(res.locals.apiCaller.name)', 'f(req.adminApiCaller.name)',
+           'f(me.caller.name)', 'const it = req.adminApiCaller; f(it.name);',
+           'const p = self.callerPersonOf(res); const n = 1; f(p.username);']
+    .every(function (one) {
+      return bareNamesIn(one).some(function (use) {
+        return /name$/.test(use);
+      });
+    }) && 'dnOf(spec.actor)'.match(LOOKUP) !== null,
+          'G4. whatever the caller is called there');
   log.debug("Leaving guard().");
 }
 

@@ -1422,8 +1422,8 @@ is who did it.
 * **THE NAME IS FOR THE ROW (#539).** Whatever needs the caller as a PERSON (a
   role, a group, an ownership, a registration, their entry) passes the caller
   itself and asks `common/caller_identity.ts`. `tests/admin_other_realm.js`'s
-  guard lists the uses that are neither. The row says the realm of an actor of
-  another one in `detail.actorRealm`, which `audit.js` adds.
+  guard lists the uses that are neither. `audit.js` writes the realm of an actor
+  of another one into the row, in `actor` and in `detail.actorRealm`.
 * **`common/audit.js`'s HTTP row reads `res.locals.apiCaller` first**, before
   the sign-on cookie's resolver: the credential that let the call in is the
   token.
