@@ -11174,16 +11174,10 @@ function knownScopes() {
 // needs both and a second lookup by id is a second chance to hand one
 // certificate the other's key.
 // ---------------------------------------------------------------------------
-/**
- * Lists what may sign the next certificate in a realm: the tiers, then
- * every stored CA object whose private key is here, with its signing
- * material.
- *
- * @param realmId - the realm
- * @returns the issuers
- */
-function issuers(realmId) {
-  log.debug('Entering issuers().');
+// Every authority a realm's certificates can chain to, the Root included,
+// whoever may sign with it: `issuers()` below is what is offered.
+function authoritiesIn(realmId) {
+  log.debug('Entering authoritiesIn().');
   const chain = rawChainFor(realmId);
   const out = [];
   if (chain) {
@@ -11209,8 +11203,78 @@ function issuers(realmId) {
                altKeyAlg: one.altKeyAlg || null,
                altPrivateKeyPem: one.altPrivateKeyPem || null });
   });
+  log.debug('Leaving authoritiesIn(). ' + out.length + ' of them.');
+  return out;
+}
+
+/**
+ * Whether an issuer named in a realm is the service Root's branch rather than
+ * the realm's: the Root itself, or a stored authority under it with no
+ * Intermediate between.
+ *
+ * THE ROOT IS THE SERVICE'S (#3269), so only the default realm signs with it,
+ * as only a service administrator builds, revokes or imports there.
+ *
+ * @param realmId - the realm
+ * @param issuerId - the issuer's id
+ * @returns true when only the default realm may sign with it
+ */
+function issuerIsTheRoots(realmId, issuerId) {
+  log.debug("Entering issuerIsTheRoots().");
+  let current = String(issuerId || '').trim();
+  const seen = {};
+  while (current && current !== 'tier:root' && !seen[current]) {
+    seen[current] = true;
+    current = String((objectFor(realmId, current) || {}).issuerId || '');
+  }
+  log.debug("Leaving issuerIsTheRoots().");
+  return current === 'tier:root';
+}
+
+// Whether a scope is the service's own, or the default realm's.
+function isServiceOrDefault(scopeId) {
+  log.debug("Entering isServiceOrDefault().");
+  log.debug("Leaving isServiceOrDefault().");
+  return scopeId === SERVICE_SCOPE ||
+         realmIdOf(scopeId) === realms.DEFAULT_ID;
+}
+
+/**
+ * Lists what may sign the next certificate in a realm: the tiers, then
+ * every stored CA object whose private key is here, with its signing
+ * material. The Root, and a stored authority directly under it, are in the
+ * default realm's list only.
+ *
+ * @param realmId - the realm
+ * @returns the issuers
+ */
+function issuers(realmId) {
+  log.debug('Entering issuers().');
+  const all = authoritiesIn(realmId);
+  const out = isServiceOrDefault(realmId) ? all : all.filter(function (one) {
+    return !issuerIsTheRoots(realmId, one.id);
+  });
   log.debug('Leaving issuers(). ' + out.length + ' of them.');
   return out;
+}
+
+/**
+ * Looks up one authority by id for the chain above a certificate: what it is
+ * and its certificate, with no key. The Root is answered in every realm.
+ *
+ * @param realmId - the realm
+ * @param issuerId - the authority's id
+ * @returns `{ id, tier, subject, certificatePem }`, or null
+ */
+function chainAuthorityFor(realmId, issuerId) {
+  log.debug("Entering chainAuthorityFor().");
+  const wanted = String(issuerId || '');
+  const found = authoritiesIn(realmId).filter(function (one) {
+    return one.id === wanted;
+  })[0];
+  log.debug("Leaving chainAuthorityFor().");
+  return found ? { id: found.id, tier: found.tier, subject: found.subject,
+                   certificatePem: found.certificatePem } : null;
 }
 
 /**
@@ -13595,6 +13659,15 @@ async function reissueUseCase(scopeId, useCaseId, opts) {
  */
 async function importCa(scopeId, useCaseId, material) {
   log.debug('Entering importCa(). scope=' + scopeId + ' use=' + useCaseId);
+  // The Root is every realm's anchor, so it is replaced for the service and
+  // not for a realm (#3269), whoever asks.
+  if (useCaseId === 'root' && !isServiceOrDefault(scopeId)) {
+    log.debug("Leaving importCa(). The Root, for a realm.");
+    return errorCodes.mark({ ok: false,
+             errors: ['The service Root is imported for the whole service: ' +
+                      'ask for it in the default realm, or with the scope ' +
+                      SERVICE_SCOPE + '.'] }, 'STS-PKI-0342');
+  }
   const certificatePem = tidyPem((material || {}).certificatePem);
   const privateKeyPem = tidyPem((material || {}).privateKeyPem);
   if (!certificatePem || !privateKeyPem) {
@@ -19947,6 +20020,9 @@ module.exports = {
   clearObjects: clearObjects,
   issuers: issuers,
   issuerFor: issuerFor,
+  issuerIsTheRoots: issuerIsTheRoots,
+  chainAuthorityFor: chainAuthorityFor,
+  isServiceOrDefault: isServiceOrDefault,
   // Whether an issuer holds a key, asked without unsealing it (#2361's
   // follow-up).
   issuerHoldsKey: issuerHoldsKey,
