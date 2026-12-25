@@ -26421,6 +26421,7 @@ class OAuth2Server {
     if (agentRefused) {
       errorCodes.mark(res, agentRefused.errorCode);
       log.debug("Leaving OAuth2Server.registerClient(). No agent.");
+      // error-code: none — marked above, with the refusal's own code.
       return self.oauthError(res, agentRefused.status, agentRefused.error,
                              agentRefused.description);
     }
@@ -26496,6 +26497,7 @@ class OAuth2Server {
     if (!made.ok) {
       errorCodes.mark(res, made.errorCode);
       log.debug("Leaving OAuth2Server.registerAgentClient(). Refused.");
+      // error-code: none — marked above, with the refusal's own code.
       return this.oauthError(res, made.status, made.error, made.description);
     }
     // The state is said once and not stored: it changes, and the

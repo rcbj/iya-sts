@@ -180,11 +180,24 @@ async function tokens() {
       grant_type: 'client_credentials', client_id: state.first.client_id,
       client_secret: state.first.client_secret }));
   };
+  const id = agentOf({ json: state.first }).replace('urn:uuid:', '');
   const before = await ask();
-  await kit.admin(BASE, '/agents/activate', {
-    id: agentOf({ json: state.first }).replace('urn:uuid:', '') });
+  await kit.admin(BASE, '/agents/activate', { id: id });
+  const between = await ask();
+  const row = await agentRow(agentOf({ json: state.first }));
+  await kit.admin(BASE, '/agents/activateCredential', { id: id,
+    credential: row.credentials.filter((one) =>
+      one.kind === 'oauth-client')[0].id });
   const after = await ask();
-  job.check('3. pending it gets no token, and activated it does', function () {
+  // A credential recorded for a pending agent starts inactive, whoever
+  // recorded it, and activating the agent does not turn it on.
+  job.check('3. an active agent\'s client still gets none until it is ' +
+    'activated too', function () {
+    assert.ok(between.status >= HttpStatus.BAD_REQUEST &&
+      !between.json.access_token, between.text.slice(0, 300));
+  });
+  job.check('3. pending it gets no token, and with both activated it does',
+    function () {
     assert.ok(before.status >= HttpStatus.BAD_REQUEST &&
       !before.json.access_token, before.text.slice(0, 300));
     assert.ok(before.text.indexOf('STS-') < 0, before.text.slice(0, 300));

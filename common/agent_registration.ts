@@ -321,8 +321,10 @@ class AgentRegistration {
     const { log } = this.deps;
     log.debug("Entering AgentRegistration.waiting().");
     const rules = this.deps.governance();
+    // The register files an agent under each person who answers for it. The
+    // owner stays one while a proposed sponsor may already have accepted.
     const out = this.deps.agents()
-      .holders('owner', rules.keyOf(rules.dnOf(sponsor)))
+      .holders('steward', rules.keyOf(rules.dnOf(sponsor)))
       .filter((held: Json) => held.lifecycle === 'pending' &&
         String(held.createdBy || '').indexOf(MADE_BY) === 0).length;
     log.debug("Leaving AgentRegistration.waiting(). " + out);

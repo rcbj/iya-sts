@@ -162,6 +162,11 @@ Any other refusal is RFC 7591's.
    They stay on the client's registration for whoever decides. Nothing in this
    service grants them by itself.
 4. The owner or an administrator activates the agent, or ends it.
+5. The agent's client starts inactive, because the agent was pending when it
+   was recorded. The owner or an administrator activates that credential once
+   the agent is active: on the agent's page in the console, or with
+   [`activateCredential`](agents.md#the-management-api). Until then the client
+   cannot sign in.
 
 ## What the registration access token does not do
 
