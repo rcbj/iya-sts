@@ -157,7 +157,7 @@ async function registered(s) {
     hidden: { action: 'register' }, values: { name: name,
       profile: 'id-jag', issuer: s.issuers[LOGIN].issuer,
       jwks: JSON.stringify(s.issuers[LOGIN].jwks), federation: LOGIN,
-      audiences: s.audience,
+      audiences: [s.audience],
       scopes: s.permissions(s.audience, ['orders.read', 'orders.approve'])
         .join(' ') } });
   const problem = (await security.told()).error;

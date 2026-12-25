@@ -53536,6 +53536,48 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
     `createFields`: (`CreateFormField`)[]
   }
 
+@hoisted model AgentOperationRow {
+  `operation`: string;
+  @js(#{`description`:"read, reversible or consequential. Empty for one that has no class."})
+  `class`: string;
+  @js(#{`description`:"Whether no agent of the realm may do it."})
+  `forbidden`: boolean
+}
+
+@hoisted model AgentOperationList {
+  `ok`: boolean;
+  `operations`: AgentOperationRow[];
+  `paging`: AgentPaging
+}
+
+@endpoint("/admin-api/agent-operations",
+  "get",
+  #{
+    `operationId`:"getAgentOperations",
+    `summary`:"The operations this realm has named for its agents",
+    `description`:"Each operation in `agents.operationClasses` or `agents.neverOperations`, by name. An operation that neither names can still be delegated: it has no class, so it needs a person's approval.\n\n**Mirrors** `GET /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"One page of them.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The realm's lists could not be read.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `parameters`:#[
+      #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"Only those with this text in their name, without case."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page to return, clamped."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agents"
+  })
+op `getAgentOperations`(
+  @js(#{`maxLength`:256}) `parameters/0/schema`: string,
+  @js(#{`minimum`:1}) `parameters/1/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/2/schema`: integer,
+  `responses/200/content/application~1json/schema`: AgentOperationList,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 @endpoint("/admin-api/agents/new",
   "get",
   #{
@@ -54265,6 +54307,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
 }
 
 @hoisted model AgentDelegationFilter {
+  `q`: string;
   `agent`: string;
   `person`: string;
   `state`: string
@@ -54338,7 +54381,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `filter`?: AgentDelegationFilter;
   @js(#{`description`:"The list: one page, newest first."})
   `relationships`?: AgentDelegationSummary[];
-  @js(#{`description`:"The list: older ones were not looked at. Without an agent or a person the newest 200 of the realm are, and with one its newest 10,000."})
+  @js(#{`description`:"The list: older ones were not looked at. Without an agent, a person or a search the newest 200 of the realm are, and with one its newest 10,000. For a search, also that more agents or people match than were looked under."})
   `more`?: boolean;
   `paging`?: AgentPaging;
   `relationship`?: AgentDelegationView;
@@ -54423,7 +54466,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   #{
     `operationId`:"getAgentDelegation",
     `summary`:"Delegation relationships, or one (#3028)",
-    `description`:"One page of the relationships of the `agent` and the `person` named, newest first. With neither, the newest of the realm. With `relationship`, that one, whatever its status, as it was granted, what it passes on now, the chain above it, what was passed on from it, its open sessions and its approvals. `authority` is false: the row is a constraint, not a grant of authority.\n\n**Mirrors** `GET /admin/agent-delegations` on the admin console.",
+    `description`:"One page of the relationships of the `agent` and the `person` named, or that `q` finds, newest first. With none of them, the newest of the realm. With `relationship`, that one, whatever its status, as it was granted, what it passes on now, the chain above it, what was passed on from it, its open sessions and its approvals. `authority` is false: the row is a constraint, not a grant of authority.\n\n**Mirrors** `GET /admin/agent-delegations` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -54449,6 +54492,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
     },
     `parameters`:#[
       #{`name`:"relationship",`in`:"query",`required`:false,`schema`:null,`description`:"One relationship, by the id this service assigned. Empty is the list."},
+      #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"Only relationships that name an agent with this text in its name or id, or a person with it in their username, on any side. Of the people the first ten are looked for, by three characters or more, and a whole username always. On its own, the id of one relationship finds that one."},
       #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"Only relationships that this agent delegates or receives: its id, its urn or its distinguished name."},
       #{`name`:"person",`in`:"query",`required`:false,`schema`:null,`description`:"Only relationships that this person delegated or sponsors, by username or distinguished name. The distinguished name of a group or an application does too."},
       #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"What a relationship is now: active, suspended, expired or revoked. expired is one whose time is over and that nobody revoked. An unknown value matches nothing."},
@@ -54460,11 +54504,12 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   })
 op `getAgentDelegation`(
   @js(#{`maxLength`:128}) `parameters/0/schema`: string,
-  @js(#{`maxLength`:1024}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:256}) `parameters/1/schema`: string,
   @js(#{`maxLength`:1024}) `parameters/2/schema`: string,
-  @js(#{`maxLength`:32}) `parameters/3/schema`: string,
-  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/4/schema`: integer,
-  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/5/schema`: integer,
+  @js(#{`maxLength`:1024}) `parameters/3/schema`: string,
+  @js(#{`maxLength`:32}) `parameters/4/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/5/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/6/schema`: integer,
   `responses/200/content/application~1json/schema`: AgentDelegationRead,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,
@@ -54632,7 +54677,9 @@ op `revokeAgentDelegation`(
 
 @hoisted model AgentPlatformList {
   `ok`: boolean;
-  `platforms`: AgentPlatformView[]
+  `platforms`: AgentPlatformView[];
+  @js(#{`description`:"Only when `q`, `page` or `per` was asked."})
+  `paging`?: AgentPaging
 }
 
 @hoisted model AgentPlatformOk {
@@ -54696,13 +54743,19 @@ op `revokeAgentDelegation`(
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `parameters`:#[
-      #{`name`:"platform",`in`:"query",`required`:false,`schema`:null,`description`:"One registration, by the id this service assigned. Omitted is all of them."}
+      #{`name`:"platform",`in`:"query",`required`:false,`schema`:null,`description`:"One registration, by the id this service assigned. Omitted is all of them."},
+      #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"Only those with this text in their name, issuer, tenant value or id, without case."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page to return, clamped. Without `q`, `page` and `per` the answer is all of them."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-platforms"
   })
 op `getAgentPlatforms`(
   @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:256}) `parameters/1/schema`: string,
+  @js(#{`minimum`:1}) `parameters/2/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/3/schema`: integer,
   `responses/200/content/application~1json/schema`: AgentPlatformList,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/503/content/application~1json/schema`: AgentActNo,
@@ -55644,6 +55697,8 @@ op `clearAgentCompromise`(
   `filter`: AgentHoldFilter;
   @js(#{`description`:"The hosts of the agent, the delegation, the platform or the host that was named, at most 50. Empty when none was."})
   `hosts`: AgentHoldHost[];
+  @js(#{`description`:"Whether there are more of them than `hosts` has."})
+  `hostsMore`: boolean;
   @js(#{`description`:"Who the delegation that was named begins with, when that is a person: a hold on them stops its agent. Empty otherwise."})
   `person`: string;
   `paging`: AgentPaging

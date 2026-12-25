@@ -599,10 +599,12 @@ async function theWidths(driver, name) {
   log.debug("Leaving theWidths().");
 }
 
-// Chosen on the page: a person's own language goes before the browser's.
+// Chosen on the page: a person's own language goes before the browser's. In
+// the realm the person is of, where their entry is that keeps it.
 async function inArabic(driver) {
   log.debug("Entering inArabic().");
-  await openInRealm(driver, "/admin/config");
+  await driver.get(base + "/admin/config?realm=default");
+  await waitForDrawn(driver);
   const chosen = await driver.executeScript(`
     const list = document.getElementById('console-language');
     list.value = 'ar-EG';

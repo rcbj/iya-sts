@@ -410,8 +410,14 @@ var responses = [];
 // The requests that have no response yet, by the browser's id of them.
 const waiting = new Map();
 
+// The inspector hands each event to every handler, whichever it was added
+// for, and null for one that is neither a request nor a response.
 function recordRequest(event) {
   log.debug("Entering recordRequest().");
+  if (!event || !event.request || event.response) {
+    log.debug("Leaving recordRequest(). Not a request.");
+    return;
+  }
   waiting.set(event.request.request,
               { method: String(event.request.method || "GET").toUpperCase(),
                 url: String(event.request.url), at: Date.now() });
@@ -433,6 +439,10 @@ function unanswered() {
 
 function recordResponse(event) {
   log.debug("Entering recordResponse().");
+  if (!event || !event.response) {
+    log.debug("Leaving recordResponse(). Not a response.");
+    return;
+  }
   waiting.delete(event.request.request);
   const headers = {};
   (event.response.headers || []).forEach(function (h) {

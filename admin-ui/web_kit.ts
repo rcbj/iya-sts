@@ -2285,7 +2285,8 @@ class WebKit {
    * @param redraw - the route the grid's round trips post to
    * @param t - optional; the translator (#539), the default when left out
    * @param opts - optional, for `principals`: `kinds`, what may be chosen
-   *   (`people`, `groups`, `applications`), and `many` for a list
+   *   (`people`, `groups`, `applications`), and `many` for a list; and for a
+   *   kind of `web_agent_finds.ts`: `word` and `noun`, its messages' cases
    * @returns the search as HTML
    */
   static fieldSearchOf(attribute, kind, found, redraw,
@@ -2297,14 +2298,15 @@ class WebKit {
     const accepted = kind === 'principals' ? (opts && opts.kinds) || ['people']
       : kind === 'parties' ? ['people', 'applications'] : [];
     const parties = accepted.length > 0;
-    const replaces = parties && !(opts && opts.many);
+    const own = opts && opts.word ? opts : null;
+    const replaces = (parties || !!own) && !(opts && opts.many);
     const which = found && accepted.indexOf(found.which) >= 0
       ? found.which : 'people';
-    const noun = kind === 'groups' || (parties && which === 'groups')
+    const noun = own ? own.noun : kind === 'groups' || (parties && which === 'groups')
       ? 'group' : parties && which === 'people' ? 'person' : 'application';
     // THE WORDS ARE MESSAGES (#539): the noun and the kind are `select`
     // parameters, so a translation says each case whole.
-    const searched = kind === 'principals'
+    const searched = own ? own.word : kind === 'principals'
       ? (accepted.length > 1 ? 'principals' : 'people')
       : kind === 'groups' ? 'groups' : parties ? 'parties' : 'applications';
     const action = WebKit.esc(redraw + '#fgc-' + attribute);
@@ -2316,7 +2318,8 @@ class WebKit {
         WebKit.esc(label) + '</button>';
     };
     const boxTip = t.text('consoleKit.find.boxTip',
-                          { kind: searched, n: WebKit.FIND_PER_PAGE });
+                          { kind: own ? 'people' : searched,
+                            n: WebKit.FIND_PER_PAGE });
     const placeholder = t.text('consoleKit.find.placeholder',
                                { kind: searched });
     const kindRadio = function (value, label, tipText) {
@@ -2351,7 +2354,8 @@ class WebKit {
                                                 attribute: attribute })) +
       '"' + WebKit.tip(boxTip) + '>' +
       button('fgsearch', attribute, t.text('consoleKit.find.find'),
-             t.text('consoleKit.find.find.tip', { kind: searched }),
+             t.text('consoleKit.find.find.tip',
+                    { kind: own ? 'people' : searched }),
              'fg-findbtn') +
       '</div>';
     if (!found) {
@@ -2388,8 +2392,10 @@ class WebKit {
               ? '<span class="fg-hit-kind">' + WebKit.esc(one.kind) +
                 '</span> ' + WebKit.esc(one.label) +
                 (one.value ? ' ' + WebKit.shortened(one.value, 60) : '')
-              : WebKit.shortened(one.value, 60) +
-                (one.label ? ' ' + WebKit.esc(one.label) : '')) +
+              // Found by its name, so the name is first.
+              : (one.named && one.label ? WebKit.esc(one.label) + ' ' : '') +
+                WebKit.shortened(one.value, 60) +
+                (one.label && !one.named ? ' ' + WebKit.esc(one.label) : '')) +
             '</span>' + pick(one) + '</div>';
         }).join('');
     const pager = found.failed || found.pages <= 1 ? ''

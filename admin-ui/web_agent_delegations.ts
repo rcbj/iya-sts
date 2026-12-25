@@ -26,6 +26,7 @@
 // nothing, and is bundled for a browser because `web_pages.ts` imports it.
 // ---------------------------------------------------------------------------
 import DocLinks = require('../common/web_doc_links');
+import AgentPeople = require('./web_agent_people');
 import WebKit = require('./web_kit');
 
 type Json = any;
@@ -166,7 +167,6 @@ class AgentDelegationsPage {
    * @returns the HTML
    */
   static list(t: Json, v: Json): string {
-    const esc = WebKit.esc;
     const word = AgentDelegationsPage.word;
     const filter = v.filter || {};
     const paging = Object.assign({ pages: 1, param: 'page', noun: '' },
@@ -179,19 +179,21 @@ class AgentDelegationsPage {
       }
     });
     const nav = WebKit.pageNavPair(PAGE, params, paging, t);
+    // What the filter held when a search was pressed, or else what was asked.
+    const state = v.state || {};
+    const now = AgentPeople.draftOf(state, '', 'agent') || filter;
     const field = function (name: string): string {
-      return '<label for="delegations-' + name + '">' +
-        word(t, 'filter.' + name) + '</label><input type="text" ' +
-        'id="delegations-' + name + '" name="' + name + '" size="36" ' +
-        'maxlength="1024" value="' + esc(filter[name] || '') + '">';
+      return AgentPeople.cell(t, name, word(t, 'filter.' + name), now[name],
+        PAGE, state.finds, '');
     };
     const options = [''].concat(STATES).map(function (one: string): string {
       return '<option value="' + one + '"' +
-        (one === String(filter.state || '') ? ' selected' : '') + '>' +
+        (one === String(now.state || '') ? ' selected' : '') + '>' +
         word(t, one ? 'state' : 'anyState', { state: one }) + '</option>';
     }).join('');
     const form = '<form method="get" action="' + PAGE + '">' +
-      '<div class="formrow">' + field('agent') + field('person') +
+      AgentPeople.defaultButton(word(t, 'apply')) + '<div class="fg">' +
+      field('agent') + field('person') + '</div><div class="formrow">' +
       '<label for="delegations-state">' + word(t, 'filter.state') +
       '</label><select id="delegations-state" name="state">' + options +
       '</select><button type="submit">' + word(t, 'apply') +

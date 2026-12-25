@@ -90,7 +90,8 @@ const CREATE_PAGES = ['/admin/groups/new', '/admin/roles/new',
 // A search is told apart from an act by `fgsearch` and `fgadd` alone, which no other form there carries.
 const AGENT_PAGES = ['/admin/agents', '/admin/agents/new',
                      '/admin/agent-hosts', '/admin/agent-hosts/new',
-                     '/admin/agent-platforms', '/admin/agent-holds'];
+                     '/admin/agent-platforms', '/admin/agent-holds',
+                     '/admin/agent-delegations'];
 
 // AN APPLICATION'S OWNERS TAB (#604), the same arrangement.
 const APPLICATION_OWNERS_PAGE = '/admin/applications/owners';

@@ -1427,6 +1427,10 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agent-operations.name": {
+    "en": "b108c651b01f6820",
+    "text": "Operaciones de agentes"
+  },
   "endpoints.route./admin-api/agents/new.name": {
     "en": "c3794e3cb2a81806",
     "text": "Formulario de agente nuevo"

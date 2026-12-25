@@ -2495,6 +2495,10 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). Det som Katalog → Agenter visar: de agenter den här sfären har registrerat, var och en en egen post under ou=agents, sidindelade och filtrerade på en delsträng, en livscykel och en ägare. En agent är inte en person, en klient, ett tjänstekonto eller en enhet. Ett id är en agent. Speglar GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "UTANFÖR SPECIFIKATION (#3028). De åtgärder som den här sfären har namngett för sina agenter, var och en med sin klass och om den är förbjuden. Speglar GET /admin/agents."
+  },
   "stsmetadata.endpoints./admin-api/agents/new.what": {
     "en": "e58ffd5c81572f2e",
     "text": "UTANFÖR SPECIFIKATION (#3256). Vad en agent kan registreras med, som JSON: varje fält i skapandet och om skapandet avvisas utan det — ägaren och sponsorn krävs, resten gör det inte. DEN REGISTRERAR INGENTING: skapandet är POST /admin-api/agents/create. Speglar GET /admin/agents/new."

@@ -599,5 +599,7 @@ module.exports = {
   name: 'agent_catalogs',
   describe: 'every string about agents is translated in the nine ' +
             'languages, and no agent page draws an English literal (#3028)',
+  // Each agent page's views, for `agent_console_fields.js`.
+  VIEWS: VIEWS,
   run: run
 };

@@ -17168,7 +17168,9 @@ function pageDelegationEntries(asked, offset, limit, now) {
     return identity ? delegationIdentities(identity)[0] || 'nobody' : '';
   };
   const page = delegationIndex().page(Object.assign({}, asked, {
-    party: one(asked.party), other: one(asked.other) }), offset, limit, now);
+    party: one(asked.party), other: one(asked.other),
+    among: asked.among ? asked.among.map(one) : undefined }),
+  offset, limit, now);
   log.debug('Leaving pageDelegationEntries(). ' + page.total + '.');
   return { entries: delegationEntriesAt(page.keys), total: page.total,
            more: page.more };
@@ -31714,12 +31716,16 @@ const DELEGATE_CANDIDATE_MIN = LdapProperties.DELEGATE_CANDIDATE_MIN;
  *
  * @param stored - the entry
  * @param selfKey - the asking person's normalised DN
+ * @param everybody - true to leave out only what is no person
  * @returns the reason, or ''
  */
-function delegateCandidateExclusion(stored, selfKey) {
+function delegateCandidateExclusion(stored, selfKey, everybody) {
   const attrs = (stored && stored.attributes) || {};
   if (!stored || !isPersonEntry(stored)) {
     return 'not a person';
+  }
+  if (everybody) {
+    return '';
   }
   if (selfKey && normalizeDn(stored.dn) === selfKey) {
     return 'themselves';
@@ -31765,14 +31771,16 @@ function delegateCandidateRow(stored) {
  * @param asked - how many it was asked for
  * @param cap - the most people shown
  * @param selfKey - the asking person's normalised DN
+ * @param everybody - `delegateCandidates()`'s
  * @returns `{ people, more }`, `people` not yet cut to the cap
  */
-function delegateCandidatesOfPage(rows, answered, asked, cap, selfKey) {
+function delegateCandidatesOfPage(rows, answered, asked, cap, selfKey,
+                                  everybody) {
   log.debug('Entering delegateCandidatesOfPage().');
   const people = [];
   (rows || []).forEach(function (row) {
     if (row && row.entry &&
-        !delegateCandidateExclusion(row.entry, selfKey)) {
+        !delegateCandidateExclusion(row.entry, selfKey, everybody)) {
       people.push(delegateCandidateRow(row.entry));
     }
   });
@@ -31788,7 +31796,8 @@ function delegateCandidatesOfPage(rows, answered, asked, cap, selfKey) {
  *
  * @param needle - the text the person typed; fewer than three characters
  *   finds nobody
- * @param options - `selfDn`, the asking person's DN; `cap`, at most ten
+ * @param options - `selfDn`, the asking person's DN; `cap`, at most ten;
+ *   `everybody`, for an administrator's search, which leaves nobody out
  * @returns a promise of `{ people: [{ uid, cn, dn }], more }`
  */
 async function delegateCandidates(needle, options) {
@@ -31813,7 +31822,7 @@ async function delegateCandidates(needle, options) {
     const page = await storeAsked(directoryWindow.uidContainsAsync(realmId,
       parent, wanted, asked));
     const read = delegateCandidatesOfPage(page.rows, page.asked, asked, cap,
-                                          selfKey);
+                                          selfKey, o.everybody === true);
     read.people.forEach(function (one) {
       kept.push(one);
     });
@@ -31824,7 +31833,8 @@ async function delegateCandidates(needle, options) {
         return;
       }
       const stored = storedPersonAt(row);
-      if (stored && !delegateCandidateExclusion(stored, selfKey)) {
+      if (stored && !delegateCandidateExclusion(stored, selfKey,
+                                                o.everybody === true)) {
         kept.push(delegateCandidateRow(stored));
       }
     });

@@ -112,6 +112,12 @@ function theIndex(t) {
   same(t, [0, 2, 4, 40].map((from) => asked({}, from, 2)).join('; '),
        'e d of 5; c b of 5; a of 5; a of 5',
        '1. pages, and one past the end is the last');
+  same(t, [asked({ among: [party(dn('bea')), party(dn('dan'))] }),
+           asked({ among: [party(dn('ann'))], state: 'suspended' }),
+           asked({ party: party(dn('bea')), among: [party(dn('dan'))] }),
+           asked({ among: [party(dn('nobody'))] })],
+       ['e c of 2', 'd of 1', ' of 0', ' of 0'],
+       '1. any of several parties, and nothing where they are on no row');
   put('b', '9', { status: 'suspended' });
   same(t, asked({ state: 'suspended' }), 'd b of 2',
        '1. a row that changed is found by its new state, in its old place');
@@ -257,6 +263,14 @@ async function theList(t, w) {
              await ids({ agent: 'a-client-id' }),
              await ids({ agent: w.clerk.id, state: 'strange' })],
          [[], [], []], '2. what names nobody matches nothing');
+    // `lists` below holds that a search reads no more than a filter does.
+    same(t, [await ids({ q: 'hELPer' }), await ids({ q: w.ann.name }),
+             await ids({ q: w.ann.name.slice(0, -1), agent: w.helper.id }),
+             await ids({ q: w.child }), await ids({ q: 'adl-nobody' }),
+             await ids({ q: 'Clerk', person: w.bob.name })],
+         [[w.child], [w.root, w.child].sort(), [w.child], [w.child], [],
+          [w.bobs]],
+         '2. by the name of an agent, a username or a part of one, or its id');
     delegations.suspend(w.bobs);
     same(t, [await ids({ agent: w.clerk.id, state: 'suspended' }),
              await ids({ agent: w.clerk.id, state: 'active' })],

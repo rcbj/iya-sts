@@ -137,20 +137,21 @@ async function proceeds(w, username) {
   return r.status === HttpStatus.OK && r.json.ok === true;
 }
 
-// Finds a person in a form's own search and takes that one.
-async function choose(who, form, field, username) {
+// Finds a person, or what has this `id`, in a form's own search and takes it.
+async function choose(who, form, field, username, id) {
   log.debug('Entering choose(). ' + field);
   const cell = '#fgc-' + field;
-  await who.press('the search for a person', { form: form,
+  await who.press('the search of ' + field, { form: form,
     values: { ['fgfind.' + field]: username },
     button: cell + ' [name=fgsearch]' });
   const got = await who.script('return Array.from(document' +
     '.querySelectorAll(arguments[0] + " [name=fgadd]")).map(function (b) {' +
     ' return b.value; });', cell);
-  const one = got.find((value) => value.toLowerCase().indexOf(
-    'uid=' + username.toLowerCase()) >= 0);
+  // A person is chosen by their entry, and anything else by its id.
+  const one = got.find((value) => id ? value === field + '|' + id
+    : value.toLowerCase().indexOf('uid=' + username.toLowerCase()) >= 0);
   assert.ok(one, username + ' was not found: ' + got.join(' '));
-  await who.press('choosing the person', { form: form, button: cell +
+  await who.press('choosing the ' + field, { form: form, button: cell +
     ' [name=fgadd][value="' + one + '"]' });
   const value = await who.script('return document.getElementById(' +
     'arguments[0]).value;', 'fgv-' + field);
@@ -251,7 +252,7 @@ async function searched(w, who) {
   await who.open(PAGE + '?agent=' + w.agent.id);
   const chosen = await choose(who, filter, 'person', w.bob.username);
   const kept = await who.script('return document.getElementById(' +
-    '"holds-agent").value;');
+    '"fgv-agent").value;');
   const before = await listed(who);
   await who.press('the filter', { form: filter });
   const after = await listed(who);
@@ -264,6 +265,21 @@ async function searched(w, who) {
       assert.deepStrictEqual([before, after], [[w.hold], []]);
       assert.ok(address.indexOf('fgfind') < 0, address);
     });
+  // By their names: nobody types an id.
+  const names = [['agent', 'Payments cl', w.agent.id],
+    ['host', w.host.displayName, w.host.id],
+    ['delegation', w.alice.username, w.delegation]];
+  const by = [];
+  for (const [field, name, id] of names) {
+    await who.open(PAGE);
+    by.push(await choose(who, filter, field, name, id));
+    await who.press('the filter', { form: filter });
+    by.push((await listed(who)).join(' '));
+  }
+  check('4. an agent, a host and a delegation are found by name', function () {
+    assert.deepStrictEqual(by, [w.agent.id, w.hold, w.host.id, w.hold,
+                                w.delegation, w.hold]);
+  });
   await who.open(PAGE + '?agent=' + w.agent.id);
   await tab(who, 'place');
   const post = POST + ':has([name=userId])';
@@ -283,6 +299,7 @@ async function searched(w, who) {
   await who.press('restore', { form: POST,
     hidden: { action: 'restore', holdId: rows[0] },
     values: { reason: 'Only a search' } });
+  w.lifted = rows[0];
   log.debug('Leaving searched().');
 }
 
@@ -292,7 +309,8 @@ async function roles(w) {
   const seen = await listed(w.auditor);
   const forms = await count(w.auditor, POST);
   check('5. a reader sees the hold and is offered no act', function () {
-    assert.deepStrictEqual(seen, [w.hold]);
+    // The one that searched() placed and lifted is listed too.
+    assert.deepStrictEqual(seen.slice().sort(), [w.hold, w.lifted].sort());
     assert.strictEqual(forms, 0);
   });
   const own = (await place(w.admin, w, w.held.username, 'A review'))[0];
@@ -406,7 +424,7 @@ async function main() {
   }
   assert.deepStrictEqual(failed, [], failed.length + ' of ' + checks +
     ' checks failed');
-  assert.ok(checks >= 17, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 18, 'only ' + checks + ' checks ran');
   log.info('sts_agent_holds_console: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

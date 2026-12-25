@@ -2495,6 +2495,10 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). Ce que dessine Annuaire → Agents : les agents que ce domaine a enregistrés, chacun une entrée à part sous ou=agents, paginés et filtrés par une sous-chaîne, un cycle de vie et un propriétaire. Un agent n'est pas une personne, un client, un compte de service ni un appareil. Un identifiant est un agent. Reflète GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "HORS SPÉCIFICATION (#3028). Les opérations que ce domaine a nommées pour ses agents, chacune avec sa classe et si elle est interdite. Reflète GET /admin/agents."
+  },
   "stsmetadata.endpoints./admin-api/agents/new.what": {
     "en": "e58ffd5c81572f2e",
     "text": "HORS SPÉCIFICATION (#3256). Ce avec quoi un agent peut être enregistré, en JSON : chaque champ de la création et si la création est refusée sans lui — le propriétaire et le parrain sont obligatoires, le reste ne l’est pas. ELLE N’ENREGISTRE RIEN : la création est POST /admin-api/agents/create. Reflète GET /admin/agents/new."

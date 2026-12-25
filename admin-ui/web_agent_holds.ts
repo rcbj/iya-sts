@@ -21,8 +21,10 @@
 // runtime. The acts post to `/admin/agent-holds` and so reach `POST
 // /admin-api/agent-holds/<action>`.
 //
-// THE PERSON IS SEARCHED FOR, in the filter and in the form that places a
-// hold (`web_agent_people.ts`). A search keeps what the form held.
+// EVERYTHING A HOLD IS FOUND BY IS SEARCHED FOR by its name, and so is the
+// person one is placed on (`web_agent_people.ts`). A search keeps what the
+// form held. The host one is placed at is chosen from those the page was
+// asked for, and searched for where they are more than an answer carries.
 //
 // A reason is somebody's own words, drawn as a quotation beside who gave it.
 //
@@ -138,6 +140,7 @@ class AgentHoldsPage {
     const esc = WebKit.esc;
     const word = AgentHoldsPage.word;
     const filter = v.filter || {};
+    const state = v.state || {};
     const paging = Object.assign({ pages: 1, param: 'page', noun: '' },
                                  v.paging || {});
     const params: Json = paging.perPage ? { per: String(paging.perPage) }
@@ -149,21 +152,13 @@ class AgentHoldsPage {
     });
     const nav = WebKit.pageNavPair(PAGE, params, paging, t);
     // What the filter held when a search was pressed, or else what was asked.
-    const state = v.state || {};
-    const now = (state.drafts || {})[''] || filter;
+    const now = AgentPeople.draftOf(state, '', 'agent') || filter;
     const form = '<form method="get" action="' + PAGE + '">' +
       AgentPeople.defaultButton(word(t, 'apply')) +
-      NAMES.map(function (name: string): string {
-        if (name === 'person') {
-          return '<div class="fg">' + AgentPeople.cell(t, name,
-            word(t, 'filter', { name: name }), now[name], PAGE, state.finds,
-            '') + '</div>';
-        }
-        return '<div class="formrow"><label for="holds-' + name + '">' +
-          word(t, 'filter', { name: name }) + '</label><input type="text" ' +
-          'id="holds-' + name + '" name="' + name + '" size="40" ' +
-          'maxlength="1024" value="' + esc(now[name] || '') + '"></div>';
-      }).join('') + '<div class="formrow"><label for="holds-state">' +
+      '<div class="fg">' + NAMES.map(function (name: string): string {
+        return AgentPeople.cell(t, name, word(t, 'filter', { name: name }),
+          now[name], PAGE, state.finds, '');
+      }).join('') + '</div><div class="formrow"><label for="holds-state">' +
       word(t, 'filter', { name: 'state' }) + '</label><select ' +
       'id="holds-state" name="state">' + ['', 'held', 'cleared'].map(
         function (one: string): string {
@@ -212,18 +207,21 @@ class AgentHoldsPage {
       return '';
     }
     const state = v.state || {};
-    const draft = (state.drafts || {}).place || {
+    const draft = AgentPeople.draftOf(state, 'place', 'userId') || {
       userId: v.person || (v.filter || {}).person };
+    const at = word(t, 'placeAt');
     return WebKit.frame('<form method="post" action="' + PAGE + '">' +
       AgentPeople.defaultButton(word(t, 'place')) +
       '<input type="hidden" name="action" value="place">' +
-      '<div class="formrow"><label for="hold-host">' + word(t, 'placeAt') +
+      (v.hostsMore ? '<div class="fg">' + AgentPeople.cell(t, 'hostId', at,
+        draft.hostId, PAGE, state.finds, '', ' required') + '</div>'
+        : '<div class="formrow"><label for="hold-host">' + at +
       '</label><select id="hold-host" name="hostId">' + hosts.map(
         function (one: Json): string {
           return '<option value="' + esc(one.id) + '"' +
             (one.id === draft.hostId ? ' selected' : '') + '>' +
             esc(one.displayName) + ' (' + esc(one.id) + ')</option>';
-        }).join('') + '</select></div>' +
+        }).join('') + '</select></div>') +
       '<div class="fg">' + AgentPeople.cell(t, 'userId', word(t, 'placeOn'),
         draft.userId, PAGE, state.finds, '', ' required') + '</div>' +
       '<div class="formrow"><label for="hold-reason">' + word(t, 'reason') +
