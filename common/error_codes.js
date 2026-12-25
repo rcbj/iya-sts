@@ -1821,8 +1821,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-STORE-0052',
     summary: 'A directory entry this process added was already in the store ' +
-      'as a DIFFERENT entry another node created first; the stored entry ' +
-      'was kept and this process\'s copy replaced by it.',
+      'as a DIFFERENT entry another node created first, or it changed an ' +
+      'entry another node had deleted and made again (STS-STORE-0216); the ' +
+      'stored entry was kept and this process\'s copy replaced by it.',
     spec: 'none — logged' },
   { code: 'STS-STORE-0053',
     summary: 'A change to a directory entry was not written because another ' +
@@ -2194,6 +2195,13 @@ const CODES = [
       'arriving row replaced the held copy, as it did before such rows ' +
       'were merged.',
     spec: 'none — logged' },
+  { code: 'STS-STORE-0216',
+    summary: 'A request changed a directory entry that another process had ' +
+      'deleted, or deleted and made again, before the change was stored. ' +
+      'The change is not stored, and it is answered 503 with Retry-After ' +
+      '(LDAP: unavailable, 52). ' +
+      'Sent again, it meets the entry that is there now (#3327).',
+    spec: 'none — a 503 with Retry-After' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

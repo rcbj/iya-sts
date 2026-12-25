@@ -210,23 +210,43 @@ function failuresOf(results) {
 // The commit a held answer waits for, as a promise of its failures' texts —
 // never a rejection. `now` is the position to commit through, or null for a
 // persistence module without positions (a test double).
-function commitFailures(store, now) {
+// `since` is the position when the work arrived: what it changed of an entry
+// another process had deleted is `replaced` on the array, and is not stored
+// (#3327).
+function commitFailures(store, now, since) {
   log.debug("Entering commitFailures().");
   const committing = now
-    ? Promise.resolve().then(function () { return store.commitThrough(now); })
+    ? Promise.resolve().then(function () {
+      return store.commitThrough(now, since);
+    })
     : Promise.all([
       Promise.resolve().then(function () { return store.flush(); }),
       Promise.resolve().then(function () { return store.flushMinted(); })
     ]);
   log.debug("Leaving commitFailures().");
   return committing.then(function (results) {
-    return failuresOf(results).map(function (one) {
-      return String(one.error);
+    const replaced = [];
+    (results || []).forEach(function (one) {
+      Array.prototype.push.apply(replaced, (one && one.replaced) || []);
     });
+    return Object.assign(failuresOf(results).map(function (one) {
+      return String(one.error);
+    }), { replaced: replaced });
   }, function (e) {
     log.debug("Caught in commitFailures(): " + ((e && e.message) || e));
-    return [String((e && e.message) || e)];
+    return Object.assign([String((e && e.message) || e)], { replaced: [] });
   });
+}
+
+// The log line of an answer refused because an entry it changed had been
+// deleted by another process (#3327).
+function logReplaced(what, replaced, answer) {
+  log.debug("Entering logReplaced().");
+  stats.commitFailures += 1;
+  log.warn(errorCodes.tag('STS-STORE-0216') + 'persistence: ' + what +
+           ' made ' + replaced.join('; ') + '; it is answered ' + answer +
+           ' instead of its result, and may be sent again.');
+  log.debug("Leaving logReplaced().");
 }
 
 /**
@@ -235,11 +255,12 @@ function commitFailures(store, now) {
  *
  * @param res - the response
  * @param end - the response's own `end()`
+ * @param code - the error code, STS-STORE-0066 by default
  * @returns the response
  */
-function refuseForCommit(res, end) {
+function refuseForCommit(res, end, code) {
   log.debug("Entering refuseForCommit().");
-  errorCodes.mark(res, 'STS-STORE-0066');
+  errorCodes.mark(res, code || 'STS-STORE-0066');
   stats.refusedForCommit += 1;
   if (res.headersSent) {
     log.debug("Leaving refuseForCommit(). Headers gone; destroyed.");
@@ -612,16 +633,25 @@ function holdUntilCommitted(res, arrival, req) {
     if (backlog) {
       stats.heldForBacklog += 1;
     }
-    commitFailures(store, now).then(function (failed) {
-      return runChecks(res, !failed.length).then(function (refusals) {
+    commitFailures(store, now, arrival).then(function (failed) {
+      return runChecks(res, !failed.length &&
+                            !failed.replaced.length).then(function (refusals) {
         return { failed: failed, refusals: refusals };
       });
     }).then(function (outcome) {
       const failed = outcome.failed;
       stats.totalHoldMs += Date.now() - began;
-      if (!failed.length && !outcome.refusals.length) {
+      if (!failed.length && !failed.replaced.length &&
+          !outcome.refusals.length) {
         reportPhases(res, handledAt);
         end.apply(res, args);
+        return;
+      }
+      if (!failed.length && failed.replaced.length) {
+        logReplaced(res.req ? res.req.method + ' ' +
+          String(res.req.originalUrl || res.req.url || '').split('?')[0]
+          : 'a response', failed.replaced, '503');
+        refuseForCommit(res, end, 'STS-STORE-0216');
         return;
       }
       if (!failed.length) {
@@ -739,13 +769,20 @@ function answerAfterCommit(operation, handler, refusal) {
       if (backlog) {
         stats.heldForBacklog += 1;
       }
-      commitFailures(store, now).then(function (failed) {
-        if (!failed.length) {
+      commitFailures(store, now, arrival).then(function (failed) {
+        if (!failed.length && !failed.replaced.length) {
           end.apply(res, args);
           next.apply(null, nextArgs || []);
           return;
         }
         stats.ldapRefusedForCommit += 1;
+        if (!failed.length) {
+          logReplaced('an LDAP ' + operation, failed.replaced,
+                      'unavailable (52)');
+          next(refusal('The change could not be committed to the store. ' +
+                       'Nothing was confirmed; try again.'));
+          return;
+        }
         stats.commitFailures += 1;
         log.error(errorCodes.tag('STS-STORE-0067') + 'persistence: an LDAP ' +
                   operation + ' changed the store and the commit of that ' +
@@ -899,8 +936,11 @@ function commitAnswered(arrival) {
   stats.heldForCommit += 1;
   const began = Date.now();
   log.debug("Leaving commitAnswered(). Held for the commit.");
-  return commitFailures(store, now).then(function (failed) {
+  return commitFailures(store, now, arrival).then(function (committed) {
     stats.totalHoldMs += Date.now() - began;
+    // What it changed of an entry deleted elsewhere is a failure like
+    // another: not stored, and it can be sent again (#3327).
+    const failed = committed.concat(committed.replaced);
     if (failed.length) {
       stats.commitFailures += 1;
     }

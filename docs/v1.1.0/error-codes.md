@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5843** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5844** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 111
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 55
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 114
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 115
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 34
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 88
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -394,7 +394,7 @@ Raised from: persistence/.
 | `STS-STORE-0049` | A change-log sequence number this process stepped past never became visible within the hole lifetime, and is no longer asked for; it was a transaction that rolled back. | — |
 | `STS-STORE-0050` | A conditional write of a signing-key or certificate-authority row found the row inserted and removed by other writers twice while it waited, and wrote nothing. | — |
 | `STS-STORE-0051` | A certificate authority another node wrote was adopted and the TLS listener could not be reconciled with it. | — |
-| `STS-STORE-0052` | A directory entry this process added was already in the store as a DIFFERENT entry another node created first; the stored entry was kept and this process's copy replaced by it. | none — logged |
+| `STS-STORE-0052` | A directory entry this process added was already in the store as a DIFFERENT entry another node created first, or it changed an entry another node had deleted and made again (STS-STORE-0216); the stored entry was kept and this process's copy replaced by it. | none — logged |
 | `STS-STORE-0053` | A change to a directory entry was not written because another node deleted the entry after this process last saw it; the entry was removed here too. | none — logged |
 | `STS-STORE-0054` | A minted row (a session, a code, a token) was not written back because another node had already ended it and the store holds its tombstone; this process's copy was dropped. | none — logged |
 | `STS-STORE-0055` | Expired tombstones of ended minted rows could not be swept from the store (in a service deployed as cells, this cell's own database: the global tier's sweep is STS-STORE-0165, #1313). | none — logged |
@@ -457,6 +457,7 @@ Raised from: persistence/.
 | `STS-STORE-0173` | A background build of an index the store was owed (#876, #882) — CREATE INDEX CONCURRENTLY on PostgreSQL, an in-place ALTER on MariaDB — failed. The service goes on without the index, by a slower plan; the next start tries again, or the owner runs the upgrade script. | none — the store opens without it |
 | `STS-STORE-0174` | A realm another process changed could not be applied in this one: the realm registry refused the replicated update. This process keeps the realm as it was until a later change applies, and does not write its copy back over the store. | none — logged; the request that wrote it was already answered |
 | `STS-STORE-0175` | A minted row another process wrote could not be merged into the copy this process holds (the store's merge threw), so the arriving row replaced the held copy, as it did before such rows were merged. | none — logged |
+| `STS-STORE-0216` | A request changed a directory entry that another process had deleted, or deleted and made again, before the change was stored. The change is not stored, and it is answered 503 with Retry-After (LDAP: unavailable, 52). Sent again, it meets the entry that is there now (#3327). | none — a 503 with Retry-After |
 
 ## STS-CLUSTER
 

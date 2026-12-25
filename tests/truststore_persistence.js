@@ -369,7 +369,7 @@ async function run(t) {
                                                'ldap_server.js'), 'utf8');
   const applyBody = ldapSource.slice(ldapSource.indexOf('applyEntry: ' +
                                                         'function (realmId, ' +
-                                                        'key, row) {'),
+                                                        'key, row'),
                                      ldapSource.indexOf('realmEntries: ' +
                                                         'function (realmId) ' +
                                                         '{'));
