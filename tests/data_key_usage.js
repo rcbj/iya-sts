@@ -42,6 +42,12 @@
 //      values each: every claim waits for the reservation and is recorded.
 //      With the store refusing, the claims past the advance are refused and
 //      nothing of them is recorded.
+//   J. THE KEY BEFORE WHAT IT SEALS (#3344): with the store refusing the row
+//      of a new key, `settleDeks()` rejects (STS-KEYS-0301), at every wait
+//      until the row lands; a failed RESERVATION under a stored key rejects
+//      nothing;
+//      once the store takes the row again the wait passes, and a process
+//      started afterwards opens the value.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -112,6 +118,8 @@ function childMain() {
     }
     return {
       setFailing: function (v) { failing = v; },
+      // A refusal of some rows only.
+      refuse: null,
       row: function (k) { return read()[k] || null; },
       loadKeys: function () {
         const o = read();
@@ -125,7 +133,7 @@ function childMain() {
           ? { realm: k, material: o[k] } : null);
       },
       saveKeys: function (k, t) {
-        if (failing) {
+        if (failing || (this.refuse && this.refuse(k))) {
           return Promise.reject(new Error('the store is down'));
         }
         under(function () {
@@ -144,8 +152,9 @@ function childMain() {
         return Promise.resolve();
       },
       mergeKeys: function (k, text, merge) {
+        const refused = this.refuse && this.refuse(k);
         return Promise.resolve().then(function () {
-          if (failing) {
+          if (failing || refused) {
             throw new Error('the store is down');
           }
           return under(function () {
@@ -156,7 +165,7 @@ function childMain() {
             if (next !== null && next !== undefined) {
               o[k] = next;
               write(o);
-            }
+                  }
             return { material: o[k], merged: cur !== null };
           });
         });
@@ -221,6 +230,57 @@ function childMain() {
     const store = fileStore(DIR + '/store.json');
     keystore.setStore(store);
     await keystore.start();
+
+    if (MODE === 'unstored') {
+      // ------------------------------------------------------------- J
+      const errorCodes = require(ROOT + '/common/error_codes');
+      const settled = function () {
+        return keystore.settleDeks().then(function () {
+          return '';
+        }, function (e) {
+          return errorCodes.codeOf(e) || e.message;
+        });
+      };
+      const stored = function (id) {
+        return (store.row('dek:service:default') || '').indexOf(id) >= 0;
+      };
+      store.refuse = function (k) { return k.indexOf('dek:') === 0; };
+      const value = seal('j-0');
+      const id = idOf(value);
+      const first = await settled();
+      const second = await settled();
+      note(first === 'STS-KEYS-0301' && second === 'STS-KEYS-0301' &&
+           !stored(id), 'J1. a new key whose row the store refuses fails ' +
+           'every wait for it, so nothing sealed under it is written',
+           JSON.stringify([first, second, stored(id)]));
+      note(keystore.failing(), 'J2. and its row waits for a retry');
+      store.refuse = null;
+      const third = await settled();
+      note(third === '' && stored(id),
+           'J3. the next wait writes the key\'s row first, and passes',
+           JSON.stringify([third, stored(id)]));
+      // A reservation under the key, which is stored now.
+      store.setFailing(true);
+      let made = 0;
+      while (made < 200 && seal('j-r-' + made) !== null) {
+        made += 1;
+      }
+      const reserving = await settled();
+      note(made < 200 && reserving === '',
+           'J4. a reservation the store refuses, under a key it holds, ' +
+           'fails no wait', JSON.stringify([made, reserving]));
+      store.setFailing(false);
+      await keystore.settleDeks();
+      fs.writeFileSync(DIR + '/value', value);
+      return;
+    }
+
+    if (MODE === 'open-stored') {
+      note(keystore.open(fs.readFileSync(DIR + '/value', 'utf8'),
+                         'minted-rows') === 'j-0',
+           'J5. a process started afterwards opens the value');
+      return;
+    }
 
     if (MODE === 'create-claims') {
       note(keystore.seal('i', 'used-assertion', undefined, { realm: '' }) !==
@@ -661,6 +721,14 @@ async function run(t) {
            'I create');
     const outI = path.join(claims, 'i.json');
     report(t, outI, child(claims, 'burst', outI, true), 'I burst');
+
+    // J: a new key the store refuses, then takes; and a process after it.
+    const unstored = fs.mkdtempSync(path.join(dir, 'unstored-'));
+    fs.copyFileSync(dir + '/kek', unstored + '/kek');
+    const outJ = path.join(unstored, 'j.json');
+    report(t, outJ, child(unstored, 'unstored', outJ, true), 'J');
+    const outJ2 = path.join(unstored, 'j2.json');
+    report(t, outJ2, child(unstored, 'open-stored', outJ2, true), 'J open');
   } finally {
     try {
       fs.rmSync(dir, { recursive: true, force: true });
