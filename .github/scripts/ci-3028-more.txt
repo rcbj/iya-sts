@@ -1,0 +1,2 @@
+sts_agent_registration.js
+sts_metadata.js
