@@ -1,0 +1,11 @@
+sts_dual_control_directory
+sts_last_security_administrator
+sts_ldaps
+sts_ldap_rules
+sts_directory_made_again
+sts_scim_conformance
+sts_scim_client
+sts_client_registration_rules
+sts_oidc_registration
+registration
+sts_admin_api_operations
