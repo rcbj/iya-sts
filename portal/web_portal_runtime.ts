@@ -2123,7 +2123,7 @@ class PortalRuntime extends SpaClient {
   attend(one: Json): void {
     const banner = this.announcements;
     const kind = String((one && one.kind) || '');
-    const path = kit.BASE + String((one && one.path) || '');
+    const path = this.prefix + kit.BASE + String((one && one.path) || '');
     if (!banner) {
       return;
     }

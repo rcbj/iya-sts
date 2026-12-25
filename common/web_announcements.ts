@@ -70,6 +70,9 @@ class WebAnnouncements {
   // The id of the container every banner is drawn into.
   static readonly CONTAINER_ID = 'sts-announcements';
 
+  /** The bars that ask for a sign-in: the console's, the portal's. */
+  static readonly BARS = ['reauth-bar', 'step-bar'];
+
   // How long a banner stays unless closed sooner (#1086: ten seconds).
   static readonly CLOSE_AFTER_MS = 10000;
 
@@ -211,7 +214,6 @@ class WebAnnouncements {
     box.setAttribute('aria-live', 'polite');
     const s = box.style;
     s.position = 'fixed';
-    s.top = '12px';
     s.left = '50%';
     s.transform = 'translateX(-50%)';
     s.zIndex = '10000';
@@ -220,6 +222,7 @@ class WebAnnouncements {
     s.flexDirection = 'column';
     s.gap = '8px';
     doc.body.appendChild(box);
+    WebAnnouncements.place(doc);
     return box;
   }
 
@@ -264,6 +267,7 @@ class WebAnnouncements {
     text.appendChild(body);
     if (more && more.href) {
       banner.setAttribute('data-attention', String(more.name || ''));
+      banner.setAttribute('data-page', String(more.href).split(/[?#]/)[0]);
       const link = doc.createElement('a');
       link.setAttribute('href', more.href);
       link.textContent = more.label;
@@ -314,7 +318,8 @@ class WebAnnouncements {
    * Draws a page and leaves the banners on the screen. A page is drawn by
    * replacing the body, and a tab says each thing once: a banner that came
    * before the first draw, or was open when the reader moved to another
-   * page, would be gone for good.
+   * page, would be gone for good. One that links to the page just drawn has
+   * done its work and goes.
    *
    * @param doc - the document
    * @param draw - puts the page into the body
@@ -323,9 +328,35 @@ class WebAnnouncements {
     const box = doc && doc.getElementById
       ? doc.getElementById(WebAnnouncements.CONTAINER_ID) : null;
     draw();
+    const at = String((doc && doc.location && doc.location.pathname) || '');
+    Array.from((box && box.children) || []).forEach(function (one: Json) {
+      if (at && one.getAttribute && one.getAttribute('data-page') === at) {
+        box.removeChild(one);
+      }
+    });
     if (box && box.children.length) {
       doc.body.appendChild(box);
+      WebAnnouncements.place(doc);
     }
+  }
+
+  /**
+   * Puts the banners below a bar that asks the reader to sign in again, so
+   * that its buttons can be pressed. Called when either is drawn or goes.
+   *
+   * @param doc - the document
+   */
+  static place(doc: Json): void {
+    const box = doc && doc.getElementById
+      ? doc.getElementById(WebAnnouncements.CONTAINER_ID) : null;
+    if (!box) {
+      return;
+    }
+    const height = WebAnnouncements.BARS.reduce(function (most, id) {
+      const bar = doc.getElementById(id);
+      return Math.max(most, Number(bar && bar.offsetHeight) || 0);
+    }, 0);
+    box.style.top = (height + 12) + 'px';
   }
 
   /**

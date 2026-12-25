@@ -433,12 +433,37 @@ function childMain() {
     note(body.children.length === 2 && body.children[1] === box &&
          box.children.length === 1,
          'F6. a page drawn afterwards leaves it on the screen');
+    const bar = fakeElement('div');
+    bar.id = 'step-bar';
+    bar.offsetHeight = 70;
+    body.appendChild(bar);
+    WebAnnouncements.place(doc);
+    const below = box.style.top;
+    body.removeChild(bar);
+    WebAnnouncements.place(doc);
+    note(below === '82px' && box.style.top === '12px',
+         'F8. it stands below a bar that asks for a sign-in, while that is up',
+         below + ' ' + box.style.top);
     box.children[0].children[0].children[2].listeners.click();
     note(box.children.length === 0, 'F5. and goes when it is followed');
     WebAnnouncements.across(doc, function () {
       body.children = [];
     });
     note(body.children.length === 0, 'F7. with none, a page is only drawn');
+    banner.show('Something waits.', { name: 'agent-approval',
+      href: '/realm/acme/portal/agent-approvals', heading: 'You',
+      label: 'Open it' });
+    doc.location = { pathname: '/portal/agent-approvals' };
+    WebAnnouncements.across(doc, function () {
+      body.children = [];
+    });
+    const elsewhere = body.children.length;
+    doc.location = { pathname: '/realm/acme/portal/agent-approvals' };
+    WebAnnouncements.across(doc, function () {
+      body.children = [];
+    });
+    note(elsewhere === 1 && body.children.length === 0,
+         'F9. it goes when the page it links to is drawn, in its own realm');
 
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

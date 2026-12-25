@@ -723,6 +723,7 @@ class ConsoleRuntime extends SpaClient {
             : 'Sign in on this page')) + '</button>' +
       (message ? ' <span class="reauth-note">' + kit.esc(message) +
                  '</span>' : ''));
+    WebAnnouncements.place(doc);
   }
 
   /**
@@ -736,6 +737,7 @@ class ConsoleRuntime extends SpaClient {
       ? doc.getElementById('reauth-bar') : null;
     if (bar && bar.parentNode) {
       bar.parentNode.removeChild(bar);
+      WebAnnouncements.place(doc);
     }
   }
 

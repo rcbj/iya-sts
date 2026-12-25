@@ -58,6 +58,7 @@
 import WebPage = require('./web_page');
 import WebAccounts = require('./web_accounts');
 import WebI18n = require('./web_i18n');
+import WebAnnouncements = require('./web_announcements');
 import WebMessages = require('./web_messages');
 import WebSafeDom = require('./web_safe_dom');
 import WebDocLinks = require('./web_doc_links');
@@ -1762,6 +1763,7 @@ class SpaClient extends WebPage {
                    esc(words.open) + '</button> ' : '') +
       (acts.cancel ? '<button type="button" data-step="cancel">' +
                      esc(words.cancel) + '</button>' : ''));
+    WebAnnouncements.place(doc);
     // THE CLICK OPENS THE WINDOW in its own task, as a browser asks.
     bar.onclick = function (event: Json) {
       const target = event && event.target;
@@ -1790,6 +1792,7 @@ class SpaClient extends WebPage {
       ? doc.getElementById('step-bar') : null;
     if (bar && bar.parentNode) {
       bar.parentNode.removeChild(bar);
+      WebAnnouncements.place(doc);
     }
     this.stepActions = null;
   }
