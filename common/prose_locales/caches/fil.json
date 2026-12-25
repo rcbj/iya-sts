@@ -1168,8 +1168,8 @@
     "text": "Pagbawi ng mga naka-pin na sertipiko"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "Ang huling nakuha tungkol sa isang naka-pin na sertipiko, para sa mga pintong sumasagot sa isang tick sa ilalim ng paranoid PKI mode. Naka-key sa fingerprint ng sertipiko."
+    "en": "044dbdae4fcf6128",
+    "text": "Ang huling nakuha tungkol sa isang naka-pin na sertipiko, para sa mga pintong sumasagot sa isang tick sa ilalim ng paranoid PKI mode. Naka-key sa realm, sa mga setting nito sa revocation at sa fingerprint ng sertipiko."
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",
