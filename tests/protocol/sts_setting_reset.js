@@ -17,7 +17,8 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
-const HttpStatus = require('../../common/http_status');
+// The values common/http_status names on a later line.
+const HttpStatus = { OK: 200, BAD_REQUEST: 400 };
 
 var appconfig;
 let appconfigProblem = null;
@@ -124,6 +125,10 @@ async function theReset(where, at) {
     // Later jobs assert that no override is in force.
     if (await text(at) !== before) {
       await must(at + "/admin-api/config/reset", { key: KEY });
+    }
+    // One that was in force before this job is put back.
+    if (await text(at) !== before) {
+      await must(at + "/admin-api/config/set", { key: KEY, value: before });
     }
   }
   log.info("  [ok] a Reset puts the setting back: " + where);
