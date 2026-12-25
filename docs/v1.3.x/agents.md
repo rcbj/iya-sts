@@ -854,8 +854,9 @@ name or distinguished name. `update` changes them, and the last owner cannot
 be removed. `delete` removes the host, its sessions and its holds. All
 three need `admin:write` and are audited. A host's owners and operators who
 are not administrators work in the user portal. An owner, or a member of a
-group that owns the host, changes its owners, operators and roles there. An
-operator sees the host and changes none of the three. A client id belongs to
+group that owns the host, changes its owners and operators there, and sees its
+roles. The owner changes the roles through `POST /account-api/agent-hosts/host`.
+An operator sees the host and changes none of the three. A client id belongs to
 one host: a second host that names it is refused, on any node, and so is one
 that names it at the same moment. The client can be named again once its host
 lets go of it or is deleted.

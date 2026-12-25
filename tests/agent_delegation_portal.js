@@ -480,12 +480,31 @@ function offering(t, ask, alice, bob) {
       '7. and the agent it works through, which is not a place');
     const html = pages.render(view, { t: { html: (key, values) => key + ' ' +
       Object.values(values || {}).join(' ') }, query: {} });
-    const form = html.slice(html.indexOf('id="agent-offer"'));
+    const exact = html.indexOf('id="agent-by-hand"');
+    const form = html.slice(html.indexOf('id="agent-offer"'), exact);
     t.check(form.indexOf('Read payroll entries') > 0 &&
       (form.match(/<input type="text"[^>]*>/g) || []).every((one) =>
         !/ name=/.test(one)) &&
       form.replace(/<[^>]*>/g, ' ').indexOf('https://') < 0,
     '7. nothing that is typed is sent, and the form shows no address', form);
+    const typed = html.slice(exact);
+    t.check(exact > 0 && /<details id="agent-by-hand">/.test(html) &&
+      typed.indexOf('type="hidden" name="agent" value="' + urn) > 0 &&
+      typed.indexOf('<option value="' + at('payroll') + 'pay">Pay ' +
+        'somebody<') > 0 &&
+      typed.indexOf('<option value="' + other + '">between ') > 0 &&
+      ['scopes', 'operations', 'delegates'].every((one) =>
+        typed.indexOf('<select data-adds="' + one + '"') > 0),
+    '7. exact values are folded, and what is known is added from lists',
+    typed);
+    const lost = pages.render(list, { t: { html: (key, values) => key + ' ' +
+      Object.values(values || {}).join(' ') },
+    query: { agent: 'nobody' } });
+    t.check(lost.indexOf('portalAgents.offer.unknown nobody') > 0 &&
+      lost.indexOf('<details id="agent-other" open>') > 0 &&
+      lost.indexOf('name="scopes"') < 0,
+    '7. an id nobody has is said to be unknown, and asked for again', lost);
+    adding(t);
     const made = ask(alice, 'POST', LIST, { agent: urn,
       scopes: [at('payroll') + 'read'], operations: ['read'],
       expiresInDays: 1 });
@@ -521,6 +540,35 @@ function offering(t, ask, alice, bob) {
     config.clearOverride('agents.operationClasses');
   }
   log.debug('Leaving offering().');
+}
+
+// A list that adds to a text field: what is chosen is written once.
+function adding(t) {
+  log.debug('Entering adding().');
+  const AddsField = require('../portal/web_adds_field');
+  let chosen = null;
+  const field = { value: 'typed', addEventListener: () => undefined };
+  const under = {};
+  const list = { value: '', form: { elements: { scopes: field } },
+    options: [{ value: '', textContent: 'Choose' },
+      { value: 'a b', textContent: 'Read' },
+      { value: 'c', textContent: 'Pay' }],
+    closest: () => ({ querySelector: () => under }),
+    getAttribute: () => 'scopes',
+    addEventListener: (name, fn) => { chosen = fn; } };
+  t.equal(AddsField.wire({ querySelectorAll: () => [list] }), 1,
+          '7. a list is wired');
+  ['a b', 'b', ''].forEach(function (one) {
+    list.value = one;
+    chosen();
+  });
+  t.equal(field.value + '/' + list.value, 'typed a b/',
+          '7. what is chosen is added once, beside what was typed');
+  t.equal(under.textContent, 'Read',
+          '7. and what the field holds is named under it');
+  t.equal(AddsField.list('scopes', [], {}), '',
+          '7. and no list is drawn with nothing to add');
+  log.debug('Leaving adding().');
 }
 
 function run(t) {

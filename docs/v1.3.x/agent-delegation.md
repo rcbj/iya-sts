@@ -125,7 +125,7 @@ So give every permission a description that a person without technical
 knowledge understands. `POST /account-api/agent-delegations` fills in the
 audiences in the same way when it names none.
 
-**Agents in a row** on the folded form is the `depth`. Left empty, it is 1, or 2 when
+**Agents in a row**, under *Technical details*, is the `depth`. Left empty, it is 1, or 2 when
 the person names agents the delegation may be passed on to.
 `agents.personDelegationDepth` is the most a realm lets a person allow, 2 unless
 it is changed. An agent that asks another agent, which then calls a tool through a

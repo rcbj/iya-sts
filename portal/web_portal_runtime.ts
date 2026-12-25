@@ -73,6 +73,7 @@ import PortalWebAuthn = require('./web_portal_webauthn');
 import DelegatePages = require('./web_delegate');
 import PeopleField = require('./web_people_field');
 import GroupField = require('./web_group_field');
+import AddsField = require('./web_adds_field');
 import PhotoPicker = require('./web_photo');
 import PemFile = require('./web_pem_file');
 import PivCertificateDialog = require('./web_piv_certificate');
@@ -985,6 +986,7 @@ class PortalRuntime extends SpaClient {
     }
     const t = this.t;
     const doc = this.env.document;
+    AddsField.names(doc);
     const main = doc && doc.querySelector ? doc.querySelector('.main') : null;
     if (main && t && t.has(key)) {
       WebSafeDom.insert(done.form || main,
@@ -1348,6 +1350,7 @@ class PortalRuntime extends SpaClient {
     const typed = this.typed[this.drawnAt];
     delete this.typed[this.drawnAt];
     this.dirty = Typed.put(this.env.document, typed);
+    AddsField.names(this.env.document);
   }
 
   /**
@@ -2347,6 +2350,7 @@ class PortalRuntime extends SpaClient {
     DelegatePages.wire(doc, this.env.window || {}, find, this.t);
     PeopleField.wire(doc, this.env.window || {}, find, this.t);
     GroupField.wire(doc, this.env.window || {}, find, this.t);
+    AddsField.wire(doc);
   }
 
   // A LIST WHOSE OPTIONS FOLLOW A CHOICE (2026-10-16, `/portal/wallet`'s
