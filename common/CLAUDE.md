@@ -8712,9 +8712,17 @@ KEYS* block; what a caller needs:
   a new DEK's row is queued at once, and every writer of sealed rows waits for
   `keystore.settleDeks()` first — this file's own key and PKI rows,
   `persistence.js`'s flush, `persistence_minted.js`'s flush, and
-  `cluster_secrets.ts`. **A new direct writer of sealed values owes the same
-  wait.** A value under a DEK not held is refused (`STS-KEYS-0092`) and the
-  rows are read again in the background.
+  `cluster_secrets.ts`, and the direct writers: `audit_store.js`,
+  `used_assertions.js`, `report/stores.ts` and `risk_store.ts` (#3344).
+  **A new direct writer of sealed values owes the same wait, AFTER it has
+  sealed**, since the seal is what makes the key. **The wait REJECTS while a
+  key made here is not in the store** (`STS-KEYS-0301`, #3344; it resolved
+  whatever the outcome, and a restart before the retry lost what had been
+  written under the key). It tries the key's row again first, so a caller
+  only has to fail its write and keep it, as with the store down. A failed
+  reservation under a key the store holds rejects nothing
+  (`awaitDekRows()`). A value under a DEK not held is refused
+  (`STS-KEYS-0092`) and the rows are read again in the background.
 * **WHERE NOTHING IS STORED A DEK IS DERIVED** from the KEK (`deriveDek()`),
   and its id (`d.` + the base64url context) names what it was derived for, so a
   sibling thread with the same ephemeral KEK derives it from the id alone.
