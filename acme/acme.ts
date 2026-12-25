@@ -169,7 +169,6 @@ const PROFILE_DESCRIPTIONS = {
                    'default.'
 };
 
-// Rows per page of an account's orders list (section 7.1.2.1).
 import AcmeProperties = require('./properties');
 
 // The lock of the key an account opens with or changes to
@@ -196,6 +195,7 @@ const NEW_KEY_LOCK = holderLock.create(undefined, {
     }
   }
 });
+// Rows per page of an account's orders list (section 7.1.2.1).
 const ORDERS_PER_PAGE = AcmeProperties.ORDERS_PER_PAGE;
 
 // A path segment this service minted: base64url, bounded. Anything else in an
