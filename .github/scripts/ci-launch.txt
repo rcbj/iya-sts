@@ -1,0 +1,1 @@
+memory,single-node sts_dual_control_directory
