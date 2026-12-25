@@ -37,7 +37,9 @@
 //      checks `htu` against the URL the request was made to;
 //   f. (tests/cluster_single_use_credentials.js) the TOTP code that
 //      confirmed an enrolment at A's portal is refused as a replay ("already
-//      been used") at B's sign-in.
+//      been used") at B's sign-in;
+//   g. the answer a person gave a public client on the consent screen,
+//      followed at A and B at once: one code, and one asks again.
 //
 // What stays in process (class (d)): the claim store answering on a later
 // tick so two calls REALLY interleave, a stale copy written back, and a
@@ -677,6 +679,46 @@ async function secondFactors() {
   log.debug("Leaving secondFactors().");
 }
 
+async function consentAnswer() {
+  log.debug("Entering consentAnswer().");
+  log.info("=== g. an answer on the consent screen ===");
+  await ok("POST", base + "/realm/" + PLAIN + "/admin-api/config/set",
+           { key: "oauth2.consentAlwaysForPublicClients", value: true },
+           "a public client is always asked");
+  const b = browser(NODE_A);
+  let r = await b.go("GET", "/realm/" + PLAIN + "/oauth2/authorize?" + form({
+    response_type: "code", client_id: PUBLIC, redirect_uri: REDIRECT,
+    scope: "openid", state: "g-" + STAMP, nonce: "g-" + STAMP,
+    code_challenge: pkce().challenge, code_challenge_method: "S256" }));
+  r = await authnSignin.signInWithJar(NODE_A + "/realm/" + PLAIN, r.location,
+    { action: "login", username: PERSON, password: PASSWORD }, b.jar);
+  for (let hops = 0; hops < 4 && !authnSignin.isConsent(r.location); hops++) {
+    r = await b.go("GET", r.location);
+  }
+  r = await authnSignin.consentWithJar(new URL(r.location, NODE_A)
+    .toString(), "allow", b.jar);
+  const next = new URL(r.location, NODE_A);
+  const answers = await Promise.all([NODE_A, NODE_B].map(function (node) {
+    const one = browser(node);
+    Object.assign(one.jar, b.jar);
+    return one.go("GET", next.pathname + next.search);
+  }));
+  check("g. one answer followed at A and B at once gives one code, and the " +
+        "other asks again", function () {
+    const said = JSON.stringify(answers.map(function (one) {
+      return one.status + " " + one.location;
+    }));
+    assert.strictEqual(answers.filter(function (one) {
+      return urls.isAt(one.location, REDIRECT) &&
+             new URL(one.location).searchParams.get("code");
+    }).length, 1, said);
+    assert.strictEqual(answers.filter(function (one) {
+      return authnSignin.isConsent(one.location);
+    }).length, 1, said);
+  });
+  log.debug("Leaving consentAnswer().");
+}
+
 async function test() {
   log.debug("Entering test().");
   await setUp();
@@ -685,6 +727,7 @@ async function test() {
   await pushed();
   await proofs();
   await secondFactors();
+  await consentAnswer();
   log.info("sts_cluster_single_use: " + checks + " checks passed.");
   log.debug("Leaving test().");
 }

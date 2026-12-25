@@ -83,6 +83,7 @@ import store = require('./acme_store');
 // `persistence.js` lazily; see the finalize handler.
 import claims = require('../cluster/cluster_claims');
 import writeScope = require('../persistence/write_scope');
+import holderLock = require('../common/holder_lock');
 import InstanceSlot = require('../common/instance_slot');
 // WHICH CELL ANSWERS (#98 D10): the cell map, the placement helpers and the
 // channel the fan-out lookup below goes over. Libraries; each is a no-op in a
@@ -170,6 +171,31 @@ const PROFILE_DESCRIPTIONS = {
 
 // Rows per page of an account's orders list (section 7.1.2.1).
 import AcmeProperties = require('./properties');
+
+// The lock of the key an account opens with or changes to
+// (`common/holder_lock.js`).
+const NEW_KEY_LOCK = holderLock.create(undefined, {
+  scope: 'acme.new-key',
+  ttlMs: AcmeProperties.NEW_KEY_LOCK_MS,
+  safetyMs: AcmeProperties.NEW_KEY_LOCK_SAFETY_MS,
+  waitMs: AcmeProperties.NEW_KEY_WAIT_MS,
+  mustCatchUp: true,
+  status: HttpStatus.CONFLICT,
+  codes: { busy: 'STS-ACME-0073', store: 'STS-ACME-0099',
+           commit: 'STS-ACME-0099' },
+  says: {
+    busy: function (): string {
+      log.debug("Entering NEW_KEY_LOCK.says.busy().");
+      log.debug("Leaving NEW_KEY_LOCK.says.busy().");
+      return 'The key is being given to another account.';
+    },
+    store: function (): string {
+      log.debug("Entering NEW_KEY_LOCK.says.store().");
+      log.debug("Leaving NEW_KEY_LOCK.says.store().");
+      return 'The server could not check the key just now. Retry.';
+    }
+  }
+});
 const ORDERS_PER_PAGE = AcmeProperties.ORDERS_PER_PAGE;
 
 // A path segment this service minted: base64url, bounded. Anything else in an
@@ -615,7 +641,9 @@ class Acme {
     log.debug("Entering Acme.contextOf().");
     log.debug("Leaving Acme.contextOf().");
     return { req: req, res: res, operation: operation, urls: this.urlsFor(req),
-             identity: '', principal: null, target: null };
+             identity: '', principal: null, target: null,
+             // Gives a key's lock back, once the handler has ended.
+             unlock: null as (() => void) | null };
   }
 
   // Turned off, over plain HTTP in product mode, or throttled. Answers true
@@ -688,6 +716,9 @@ class Acme {
           self.acmeProblem(ctx, 500, 'serverInternal', 'STS-ACME-0095', 'The ' +
                            'server could not complete the request.');
         }
+      }).then(function () {
+        // The lock of a key, whatever ended the request (`lockNewKey()`).
+        return ctx.unlock ? ctx.unlock() : null;
       });
     };
   }
@@ -718,6 +749,46 @@ class Acme {
                             'STS-ACME-0026',
                             'This ACME resource answers ' + row.allow +
                             ' (RFC 8555 section 6.3).');
+  }
+
+  // ONE ACCOUNT TAKES A KEY AT A TIME, ACROSS THE CLUSTER, whether it opens
+  // with the key or changes to it: who comes second waits, catches up with
+  // the store and finds the key's account. The lock is given back once the
+  // handler has ended AND its unit of work has committed or been rolled back.
+  // Either may come first: a client that hangs up ends the unit, and what the
+  // handler writes after that is written all the same. False when the refusal
+  // has been sent.
+  private async lockNewKey(ctx, thumbprint: string): Promise<boolean> {
+    const { log, writeScope } = this.deps;
+    log.debug("Entering Acme.lockNewKey().");
+    const lock = await NEW_KEY_LOCK.acquire({ kind: 'acme', purpose: 'key',
+      holderKind: 'thumbprint', holder: thumbprint });
+    if (!lock.ok) {
+      const code = lock.refusal.errorCode;
+      const busy = code === 'STS-ACME-0073';
+      this.acmeProblem(ctx, busy ? HttpStatus.CONFLICT
+        : HttpStatus.INTERNAL_SERVER_ERROR,
+                       busy ? 'malformed' : 'serverInternal', code,
+                       lock.refusal.errors[0]);
+      log.debug("Leaving Acme.lockNewKey(). Refused.");
+      return false;
+    }
+    let waitsFor = 1;
+    const unlock = function (): void {
+      log.debug("Entering unlock().");
+      waitsFor -= 1;
+      if (waitsFor === 0) {
+        NEW_KEY_LOCK.release(lock);
+      }
+      log.debug("Leaving unlock(). Waits for " + waitsFor + ".");
+    };
+    ctx.unlock = unlock;
+    if (writeScope.compensate(unlock)) {
+      writeScope.afterCommit(unlock);
+      waitsFor += 1;
+    }
+    log.debug("Leaving Acme.lockNewKey().");
+    return true;
   }
 
   // THE ACCOUNT AS IT IS HELD NOW, for a request that has waited since it read
@@ -1836,6 +1907,21 @@ class Acme {
         log.debug("Leaving the ACME new-account. The key opened one before.");
         return spent(keySpent);
       }
+      if (!await self.lockNewKey(ctx, thumbprint)) {
+        log.debug("Leaving the ACME new-account. The key's lock.");
+        return;
+      }
+      const answerOpened = function (opened) {
+        ctx.principal = 'account:' + opened.id;
+        self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
+        return self.sendJson(ctx, 200, self.accountJson(ctx, opened),
+                             ctx.urls.account(opened.id));
+      };
+      const taken = store.accountByThumbprint(thumbprint);
+      if (taken) {
+        log.debug("Leaving the ACME new-account. The key was taken.");
+        return answerOpened(taken);
+      }
       // ONCE ACROSS THE CLUSTER (2026-09-14, #46): the key id is claimed before
       // the binding is written, so two accounts at two nodes cannot both bind
       // it.
@@ -1852,11 +1938,8 @@ class Acme {
       // The same request, answered while this one waited.
       const opened = store.accountByThumbprint(thumbprint);
       if (opened) {
-        ctx.principal = 'account:' + opened.id;
-        self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
         log.debug("Leaving the ACME new-account. Opened meanwhile.");
-        return self.sendJson(ctx, 200, self.accountJson(ctx, opened),
-                             ctx.urls.account(opened.id));
+        return answerOpened(opened);
       }
       if (store.accountOfEab(eab.kid) || store.accountOpenedBy(thumbprint)) {
         log.debug("Leaving the ACME new-account. One was opened.");
@@ -2661,6 +2744,10 @@ class Acme {
         log.debug("Leaving the ACME key-change. Same key.");
         return self.acmeProblem(ctx, 400, 'malformed', 'STS-ACME-0074',
                                 'The new key is the account\'s current key.');
+      }
+      if (!await self.lockNewKey(ctx, newKey.thumbprint)) {
+        log.debug("Leaving the ACME key-change. The new key's lock.");
+        return;
       }
       const holder = store.accountByThumbprint(newKey.thumbprint);
       if (holder) {

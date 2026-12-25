@@ -769,6 +769,34 @@ async function test() {
     assert.strictEqual(newUse.status, HttpStatus.OK, newUse.text);
   });
 
+  // Two accounts, one key, at once, at two nodes where there are two
+  // (STS_TEST_NODE_URLS); who got it then goes back to its own.
+  const nodes = String(process.env.STS_TEST_NODE_URLS || base).split(",");
+  const clients = [nodes[0], nodes[1] || nodes[0]].map(function (node) {
+    return new C.AcmeClient(base + "/realm/" + REALM +
+                            "/enroll/acme/directory", function (url) {
+      return url.replace(base, node.trim().replace(/\/+$/, ""));
+    });
+  });
+  await Promise.all(clients.map(function (one) {
+    return one.directory();
+  }));
+  const wanted = C.generateAccountKey("ES256");
+  const owners = [{ key: newKey, kid: aliceKid }, { key: bobKey, kid: bobKid }];
+  const racing = await Promise.all(owners.map(function (who, i) {
+    return clients[i].keyChange(who.key, who.kid, wanted);
+  }));
+  const at = racing[0].status === HttpStatus.OK ? 0 : 1;
+  const back = await client.keyChange(wanted, owners[at].kid, owners[at].key);
+  check("of two accounts changing to one key at once, one has it and the " +
+        "other is told whose it is", function () {
+    assert.strictEqual(racing[at].status, HttpStatus.OK, racing[at].text);
+    assert.strictEqual(racing[1 - at].status, HttpStatus.CONFLICT,
+                       racing[1 - at].text);
+    assert.strictEqual(racing[1 - at].location, owners[at].kid);
+    assert.strictEqual(back.status, HttpStatus.OK, back.text);
+  });
+
   // -------------------------------------------------------------------------
   log.info("=== 9. the switch, the throttle and the expired key ===");
   await setting(REALM, "acme.enabled", false);
