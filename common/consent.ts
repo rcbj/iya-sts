@@ -259,6 +259,8 @@ interface ConsentDeps {
   stats: typeof stats;
   fapi: typeof fapi;
   grants: () => GrantBookkeeping;
+  // The job that revokes what could not be read, lazily for the same reason.
+  leftovers: () => { revocationLeft(notice: any): void };
   gate: typeof gate;
   scopeVerdicts: typeof scopeVerdicts;
   audit: typeof audit;
@@ -371,6 +373,11 @@ class Consent {
         log.debug("Entering grants().");
         log.debug("Leaving grants().");
         return require('../oauth-oidc/oauth2_bcp');
+      },
+      leftovers: function leftovers(): any {
+        log.debug("Entering leftovers().");
+        log.debug("Leaving leftovers().");
+        return require('../oauth-oidc/authorization_revocation');
       }
     };
   }
@@ -1390,7 +1397,8 @@ class Consent {
              message: '"' + key + '" no longer consents <code>' + leaf +
                '</code> for "' + who + '". The next authorization request ' +
                'from that application naming that scope draws the consent ' +
-               'screen again. ' + self.revokedSentence(outcome.revoked) };
+               'screen again. ' +
+               self.revokedSentence(outcome.revoked, outcome.unread) };
   }
 
   // FORGET everything one person agreed to. A separate action rather than a
@@ -1444,7 +1452,7 @@ class Consent {
                'Every application that asks them for a scope now draws the ' +
                'consent screen again — except for the scopes under GLOBAL ' +
                'consent, which were never on their entry to begin with. ' +
-               self.revokedSentence(outcome.revoked) };
+               self.revokedSentence(outcome.revoked, outcome.unread) };
   }
 
   // ---------------------------------------------------------------------------
@@ -1811,7 +1819,8 @@ class Consent {
    * @param asked - `username` (optional), `clientId`, `scopes` and `spare`
    * @param via - what caused it, for the revocation record
    * @param how - `initiatingEntity`, for the audit row
-   * @returns the number of tokens newly revoked
+   * @returns the number of tokens newly revoked; throws, with `revoked`,
+   *   where one could not be read
    */
   revokeIssuedUnder(asked: { username?: string; clientId: string;
                              scopes: string[];
@@ -1830,41 +1839,55 @@ class Consent {
     }
     const spared: Record<string, boolean> = {};
     const refreshes: string[] = [];
-    let count = stats.revokeWhere(function (record) {
-      if (GRANT_TOKEN_KINDS.indexOf(record.kind) < 0 ||
-          String(record.client_id || '') !== clientId) {
-        return false;
-      }
-      const holder = stats.holderKeyOf(record.username, record.sub);
-      if (!holder || (person && holder !== person)) {
-        return false;
-      }
-      const carried = String(record.scope || '').split(/\s+/)
-        .concat(record.kind === 'access_token'
-          ? String(record.audience || '').split(/\s+/) : []);
-      if (!wanted.some(function (one) {
-        return carried.indexOf(one) >= 0;
-      })) {
-        return false;
-      }
-      if (asked.spare) {
-        if (!(holder in spared)) {
-          spared[holder] = !!asked.spare(holder);
-        }
-        if (spared[holder]) {
+    // What could not be read is the caller's to say: thrown once everything
+    // that could be is revoked.
+    let unread: any = null;
+    let count = 0;
+    try {
+      count = stats.revokeWhere(function (record) {
+        if (GRANT_TOKEN_KINDS.indexOf(record.kind) < 0 ||
+            String(record.client_id || '') !== clientId) {
           return false;
         }
+        const holder = stats.holderKeyOf(record.username, record.sub);
+        if (!holder || (person && holder !== person)) {
+          return false;
+        }
+        const carried = String(record.scope || '').split(/\s+/)
+          .concat(record.kind === 'access_token'
+            ? String(record.audience || '').split(/\s+/) : []);
+        if (!wanted.some(function (one) {
+          return carried.indexOf(one) >= 0;
+        })) {
+          return false;
+        }
+        if (asked.spare) {
+          if (!(holder in spared)) {
+            spared[holder] = !!asked.spare(holder);
+          }
+          if (spared[holder]) {
+            return false;
+          }
+        }
+        if (record.kind === 'refresh_token') {
+          refreshes.push(String(record.jti));
+        }
+        return true;
+      }, via, how,
+      // Where one person's tokens are filed (#820 part 3); a withdrawal for
+      // every person of a client walks the register, which a client's index
+      // key — every token it was ever issued — would be no narrower than.
+      person ? ['u:' + String(asked.username), 'u:' + person, 's:' + person]
+             : undefined);
+    } catch (e: any) {
+      log.debug("Caught in Consent.revokeIssuedUnder(): " +
+                ((e && e.message) || e));
+      if (!e || e.unread !== true) {
+        throw e;
       }
-      if (record.kind === 'refresh_token') {
-        refreshes.push(String(record.jti));
-      }
-      return true;
-    }, via, how,
-    // Where one person's tokens are filed (#820 part 3); a withdrawal for
-    // every person of a client walks the register, which a client's index
-    // key — every token it was ever issued — would be no narrower than.
-    person ? ['u:' + String(asked.username), 'u:' + person, 's:' + person]
-           : undefined);
+      unread = e;
+      count = Number(e.revoked) || 0;
+    }
     if (refreshes.length) {
       let grants: GrantBookkeeping | null = null;
       try {
@@ -1907,6 +1930,10 @@ class Consent {
     log.info('consent: ' + count + ' token(s) of "' + clientId + '" issued ' +
              'under ' + wanted.join(', ') + (person ? ' for "' + person + '"'
                : '') + ' were revoked (' + via + ').');
+    if (unread) {
+      log.debug("Leaving Consent.revokeIssuedUnder(). Not all read; thrown.");
+      throw Object.assign(unread, { revoked: count });
+    }
     log.debug("Leaving Consent.revokeIssuedUnder(). " + count + ".");
     return count;
   }
@@ -1960,7 +1987,7 @@ class Consent {
                            withdrawnAt: outcome.at },
       { message: '"' + key + '" no longer consents anything for "' + who +
         '" (' + held.length + ' scope(s)). ' + self.revokedSentence(
-          outcome.revoked) });
+          outcome.revoked, outcome.unread) });
   }
 
   // THE COMMON TAIL OF revoke(), forget() and revokeApplication(): the
@@ -1976,7 +2003,7 @@ class Consent {
     log.debug("Entering Consent.withdrawHeld(). " + held.length + ".");
     if (!this.directory) {
       log.debug("Leaving Consent.withdrawHeld(). No directory.");
-      return { dn: '', revoked: 0, at: '' };
+      return { dn: '', revoked: 0, at: '', unread: false };
     }
     const noted = self.noteWithdrawn(key, held.map(function (one) {
       return { client: one.client, scope: one.scope };
@@ -1990,17 +2017,41 @@ class Consent {
       (byClient[one.client] = byClient[one.client] || []).push(one.scope);
     });
     let revoked = 0;
+    const units: any[] = [];
+    let unread = 0;
+    const via = 'consent withdrawn' +
+      (actor && actor !== key ? ' by ' + actor : ' by the person');
+    // CAEP's initiating_entity (#239): the person themselves, or
+    // somebody else — an administrator — acting on their entry.
+    const how = { initiatingEntity: actor && actor !== key ? 'admin'
+                                                           : 'user' };
     Object.keys(byClient).forEach(function (client) {
-      revoked += self.revokeIssuedUnder({ username: key, clientId: client,
-                                          scopes: byClient[client] },
-        'consent withdrawn' + (actor && actor !== key ? ' by ' + actor
-                                                       : ' by the person'),
-        // CAEP's initiating_entity (#239): the person themselves, or
-        // somebody else — an administrator — acting on their entry.
-        { initiatingEntity: actor && actor !== key ? 'admin' : 'user' });
+      try {
+        revoked += self.revokeIssuedUnder({ username: key, clientId: client,
+                                            scopes: byClient[client] },
+                                          via, how);
+      } catch (e: any) {
+        log.debug("Caught in Consent.withdrawHeld(): " +
+                  ((e && e.message) || e));
+        if (!e || e.unread !== true) {
+          throw e;
+        }
+        unread++;
+        revoked += Number(e.revoked) || 0;
+        units.push({ person: key, client: client,
+                     entity: how.initiatingEntity,
+                     carried: { scopes: byClient[client],
+                                audiences: byClient[client] } });
+      }
     });
+    if (units.length) {
+      this.deps.leftovers().revocationLeft({
+        change: 'consent-withdrawn', target: key, actor: String(actor || key),
+        why: via, units: units });
+    }
     log.debug("Leaving Consent.withdrawHeld(). " + revoked + " revoked.");
-    return { dn: removed.dn || '', revoked: revoked, at: noted.at || '' };
+    return { dn: removed.dn || '', revoked: revoked, at: noted.at || '',
+             unread: unread > 0 };
   }
 
   // What a withdrawal did to what was already issued, in one sentence.
@@ -2008,14 +2059,17 @@ class Consent {
    * Says in one sentence what a withdrawal did to what was already issued.
    *
    * @param count - the number of tokens revoked
+   * @param unread - true where not every token could be read
    * @returns the sentence
    */
-  revokedSentence(count: number): string {
+  revokedSentence(count: number, unread?: boolean): string {
     const { log } = this.deps;
     log.debug("Entering Consent.revokedSentence().");
     log.debug("Leaving Consent.revokedSentence().");
-    return (count ? count + ' token(s) issued under it were revoked, '
-                  : 'No live token had been issued under it; ') +
+    return (unread ? 'Not every token issued under it could be read, so ' +
+      'some are not revoked yet; '
+      : count ? count + ' token(s) issued under it were revoked, '
+              : 'No live token had been issued under it; ') +
       'and every refresh token granted before now is refused at the token ' +
       'endpoint even if consent is given again.';
   }

@@ -664,14 +664,121 @@ async function library(t) {
   lib.authorizationNarrowed({ change: 'role', target: 'viewer',
     people: [{ username: 'alice' }, { username: 'bob' },
              { username: 'carol' }], carried: ROLE });
-  t.check(f.calls.heldBy.length === 2 &&
-          f.calls.errors.some(function (x) {
-            return /STS-OAUTH-1022/.test(x);
-          }) && f.calls.audits[0] &&
+  t.check(f.calls.heldBy.length === 2 && !f.calls.errors.length &&
+          f.calls.audits[0] &&
           f.calls.audits[0].errorCode === 'STS-OAUTH-1022',
-          '2q. a subject that cannot be revoked is logged and recorded under ' +
-          'STS-OAUTH-1022, and the others are still revoked',
+          '2q. a subject that cannot be revoked is on the change\'s row ' +
+          'under STS-OAUTH-1022, and the others are still revoked',
           JSON.stringify(f.calls.errors));
+
+  // 2q-ii. a run: one line however many failed, and a store that refuses
+  // what is left of one change stops neither the next nor that one for good.
+  const stuck = { now: AT };
+  const trouble = { throwFor: 'bob', slice: 1, clock: stuck };
+  f = fakeDeps(trouble);
+  lib = new Cls(f.deps);
+  [['first', ['ann', 'bob', 'cat']], ['second', ['dan', 'eve']],
+   ['third', ['fay', 'bob']]]
+    .forEach(function (one) {
+      lib.authorizationNarrowed({ change: 'role', target: one[0],
+        people: one[1].map(function (name) {
+          return { username: name };
+        }), carried: ROLE });
+      stuck.now += 1;
+    });
+  const pendingChunks = f.deps.chunks.realmMap('r832');
+  const allowed = pendingChunks.set;
+  const refuse = function (all) {
+    pendingChunks.set = function (key, value) {
+      if (all || String(key).charAt(0) === '~') {
+        throw new Error('the store refuses');
+      }
+      return allowed.call(pendingChunks, key, value);
+    };
+  };
+  const reset = function () {
+    f.calls.errors.length = 0;
+    f.calls.audits.length = 0;
+    f.calls.heldBy.length = 0;
+  };
+  const codesOf = function (target) {
+    return f.calls.audits.filter(function (row) {
+      return row.target === target;
+    }).map(function (row) {
+      return row.errorCode || 'done';
+    }).join();
+  };
+  const askedOf = function (name) {
+    return f.calls.heldBy.filter(function (one) {
+      return one.name === name;
+    }).length;
+  };
+  refuse(false);
+  reset();
+  out = await lib.drain('r832');
+  t.check(out.finished === 1 && codesOf('second') === 'done' &&
+          codesOf('first') === 'STS-OAUTH-1025' &&
+          codesOf('third') === 'STS-OAUTH-1025' &&
+          lib.pendingIn('r832') === 2 && !askedOf('cat'),
+          '2q-ii. a slice whose rest the store refuses stays, once on its ' +
+          'change\'s row, and the change after it is done in the same run',
+          JSON.stringify([out, codesOf('first'), codesOf('second')]));
+  t.check(f.calls.errors.length === 2 &&
+          f.calls.errors.filter(function (x) {
+            return /STS-OAUTH-1022/.test(x);
+          }).length === 1,
+          '2q-iii. a run says once how many could not be done',
+          JSON.stringify(f.calls.errors));
+  out = await lib.drain('r832');
+  t.check(out.waiting === 2 && out.slices === 0,
+          '2q-iv. it waits before it is tried again', JSON.stringify(out));
+  // The store takes nothing at all: the slice is as it was.
+  refuse(true);
+  stuck.now += mod.RETRY_BASE_MS + 1;
+  f.claims.state.now += mod.RETRY_BASE_MS + 1;
+  reset();
+  out = await lib.drain('r832');
+  t.check(out.slices === 2 && out.finished === 0 &&
+          codesOf('first') === 'STS-OAUTH-1025' &&
+          lib.pendingIn('r832') === 2,
+          '2q-v. nor is it lost where the store takes no write',
+          JSON.stringify([out, codesOf('first')]));
+  // The store and the register answer again, and two nodes drain at once.
+  pendingChunks.set = allowed;
+  trouble.throwFor = '';
+  stuck.now += mod.SLICE_CLAIM_MS + 1;
+  f.claims.state.now += mod.SLICE_CLAIM_MS + 1;
+  reset();
+  const beside = new Cls(f.deps);
+  const pair = await Promise.all([lib.drain('r832'), beside.drain('r832')]);
+  t.check(pair[0].finished + pair[1].finished === 2 &&
+          askedOf('bob') === 2 && askedOf('cat') === 1 &&
+          codesOf('first') === 'done' && codesOf('third') === 'done' &&
+          lib.pendingIn('r832') === 0 && pendingChunks.size === 0,
+          '2q-vi. the next run does it, each slice once with two runs at ' +
+          'once, and then the rest of that change',
+          JSON.stringify([pair, f.calls.heldBy, codesOf('first')]));
+
+  // 2q-vii. nor does a realm-wide walk whose row cannot be written.
+  f = fakeDeps({ slice: 1 });
+  lib = new Cls(f.deps);
+  lib.scanStarted({ change: 'policy-changed', target: 'walk' });
+  lib.authorizationNarrowed({ change: 'role', target: 'beside',
+    people: people(2, 'b'), carried: ROLE });
+  const headers = f.deps.rows.realmMap('r832');
+  const takes = headers.set;
+  headers.set = function (key, value) {
+    if (value.scan) {
+      throw new Error('the store refuses');
+    }
+    return takes.call(headers, key, value);
+  };
+  out = await lib.drain('r832');
+  t.check(out.finished === 1 && out.failed === 1 &&
+          lib.pendingIn('r832') === 1 && f.calls.audits.some(function (row) {
+    return row.target === 'beside' && !row.errorCode;
+  }), '2q-vii. nor does a realm-wide walk whose row cannot be written stop ' +
+      'the changes beside it', JSON.stringify(out));
 
   // 2r. the job.
   f = fakeDeps();
