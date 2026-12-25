@@ -1530,54 +1530,18 @@ const SECTIONS = [
       // AGENTS (#3028): a resident container, ou=agents, beside the people
       // who own and sponsor the entries. An agent is not a person, a
       // client, a service account or a device, and nothing here issues a
-      // token for one. Drawn by `admin-ui/web_agents.ts`.
+      // token for one. ONE ENTRY for all of it (#3272): the delegations, the
+      // holds, the platforms, the standing approvals, the risk and the
+      // accountability record are tabs (`admin-ui/web_agent_tabs.ts`).
       { path: '/admin/agents', label: 'Agents',
         blurb: 'Every agent this realm has registered, each an entry of ' +
-               'its own under <code>ou=agents</code>. An agent is not a ' +
-               'person, a client, a service account or a device. It starts ' +
-               'pending. The owner and the sponsor are people, and the ' +
-               'same person may be both. Activate, suspend, resume, ' +
-               'restrict, expire, revoke or terminate it here. None of ' +
-               'that changes a token.' },
-      // AGENT DELEGATIONS (#3028, section 6): who lets which agent do
-      // what. Drawn by `admin-ui/web_agent_delegations.ts`.
-      { path: '/admin/agent-delegations', label: 'Agent delegations',
-        blurb: 'Who lets which agent do what, and until when. Find a ' +
-               'delegation by its agent, by the person who delegated or ' +
-               'sponsors it, and by its state. One delegation shows the ' +
-               'chain above it, its limits, its open sessions, its ' +
-               'approvals and its history. Suspend, resume or revoke it ' +
-               'here, with a reason.' },
-      // AGENT HOLDS (#3028, section 14): whose agents are stopped on which
-      // host. Drawn by `admin-ui/web_agent_holds.ts`.
-      { path: '/admin/agent-holds', label: 'Agent holds',
-        blurb: 'Whose agents are stopped on which agent host, by whom and ' +
-               'why. Find the holds that stop an agent, a delegation or a ' +
-               'platform, place one, and restore one after review.' },
-      // AGENT PLATFORMS (#3028): whose assertions about agents are
-      // redeemed. Drawn by `admin-ui/web_agent_platforms.ts`.
-      { path: '/admin/agent-platforms', label: 'Agent platforms',
-        blurb: 'The outside issuers whose assertions about their own ' +
-               'agents this realm redeems for an access token. With none, ' +
-               'no such assertion is accepted. A registration authorizes ' +
-               'nothing by itself, and only a Security Administrator ' +
-               'changes one.' },
-      // STANDING APPROVALS (#3028, section 13): what people let agents
-      // repeat. Drawn by `admin-ui/web_agent_standing.ts`.
-      { path: '/admin/agent-standing', label: 'Standing approvals',
-        blurb: 'The activities that people let agents repeat without ' +
-               'asking them each time: what is fixed, how many runs were ' +
-               'used and when it ends. Nobody gives one here. Revoke one, ' +
-               'shorten it where the policy <code>agent-approval</code> ' +
-               'allows that, or put back one that ended on an error or on ' +
-               'risk.' },
-      // AGENT RISK (#3028, section 15). Drawn by
-      // `admin-ui/web_agent_risk.ts`.
-      { path: '/admin/agent-risk', label: 'Agent risk',
-        blurb: 'The agents marked as compromised, and the risk level of ' +
-               'one agent with the assessments behind it. An administrator ' +
-               'scores an agent or marks it, which suspends it. Only a ' +
-               'Security Administrator takes a mark off.' },
+               'its own under <code>ou=agents</code>, and what goes with ' +
+               'them, a tab each: who lets which agent do what, the holds ' +
+               'that stop agents on a host, the outside platforms whose ' +
+               'agents this realm accepts, the activities people let an ' +
+               'agent repeat, their risk, and the record of who answers ' +
+               'for them. An agent is not a person, a client, a service ' +
+               'account or a device, and it starts pending.' },
       // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): the dormant and disabled
       // accounts of the realm, a page at a time, out of
       // `common/account_review.ts`'s index; a list to act on, so a
@@ -3865,7 +3829,10 @@ class AdminConsole {
       // window — CSS cannot subtract an offset it does not know, and the only
       // way to close that inch would be a script this console does not have.
       // It costs nothing: the list is scrollable in that state as well.
-      '.side{flex:0 0 13.5rem;position:sticky;top:1rem;max-height:calc(100vh ' +
+      // `min-width:0`, or a long realm name in the chooser is the column's
+      // least width, and a narrow window scrolls sideways.
+      '.side{flex:0 0 13.5rem;min-width:0;position:sticky;top:1rem;' +
+      'max-height:calc(100vh ' +
       '- 2rem);display:flex;flex-direction:column}' +
       // `min-width:0` on a flex child is what stops a wide table inside the
       // card from pushing the whole layout past the viewport: without it the
@@ -4239,6 +4206,26 @@ class AdminConsole {
       '.cfg-switch input:checked::after{left:1.25em}' +
       '.cfg-switch input:focus-visible{outline:2px solid #12107c;' +
       'outline-offset:2px}.cfg-ordered-none{color:#b00020;font-weight:600}' +
+      // A LIST DRAWN AS ROWS OR AS CHECK BOXES, AND THE BOX THAT FINDS A
+      // SETTING (#3256). Logical properties, so it reads from the right too;
+      // on a narrow screen the halves of an entry stack.
+      '.cfg-entries ol{list-style:none;margin:0 0 6px;padding:0}' +
+      '.cfg-entry{display:flex;flex-wrap:wrap;gap:6px 10px;' +
+      'align-items:end;padding:6px 0;border-bottom:1px solid #eee}' +
+      '.cfg-entry[hidden]{display:none}' +
+      '.cfg-half{display:flex;flex-direction:column;gap:2px;' +
+      'min-width:0}.cfg-half>:first-child{font-size:.85em}' +
+      '.cfg-half input{max-width:100%}' +
+      '.cfg-entry .note{flex-basis:100%;margin:0}' +
+      '.cfg-boxes,.cfg-flags{border:0;margin:0;padding:0;min-width:0}' +
+      '.cfg-box{display:block;padding:2px 0;overflow-wrap:anywhere}' +
+      '.cfg-idle{color:#8a4b00}.cfg-unsaved-note{color:#8a4b00;' +
+      'font-weight:600}.tabbar a.cfg-unsaved .cfg-unsaved-note{color:inherit;' +
+      'font-size:.85em}.cfg-find{margin:0 0 12px}' +
+      '.cfg-find ul{margin:4px 0;padding-inline-start:18px}' +
+      '.cfg-find input{box-sizing:border-box;max-width:100%;' +
+      'padding:6px 8px;border:1px solid #bbb;border-radius:5px;' +
+      'font-size:.85em;font-family:inherit}' +
       // `number` joined this list with /admin/token-lifetimes, whose four
       // inputs are the console's first. Without it they are the one control in
       // the card drawn in the browser's default chrome, beside a form that
@@ -4597,6 +4584,8 @@ class AdminConsole {
       '@media (max-width:56rem){.side{position:static;flex:1 1 100%;' +
       'max-height:none;display:block}nav{overflow-y:visible}' +
       '.side>nav{overflow-y:visible;direction:ltr}' +
+      '.pagehead .pagetools{flex-wrap:wrap;min-width:0}' +
+      '.langpick,.langpick select{max-width:100%}' +
       WebNavSections.narrowCss('#12107c', '11rem') + '}' +
       // ---------------------------------------------------------------------
       // /admin/applications/new's CONDITIONAL FIELDS, and the reason this is
@@ -4651,7 +4640,10 @@ class AdminConsole {
       // The off-screen default button of /admin/applications/new — see the
       // form there. Off-screen rather than `display:none`, which some
       // browsers skip when choosing the button Enter presses.
-      '.default-submit{position:absolute;left:-10000px;width:1px;height:1px;' +
+      // Off the START edge, where a page does not scroll: `left` made one read
+      // from right to left ten thousand pixels wide.
+      '.default-submit{position:absolute;inset-inline-start:-10000px;' +
+      'width:1px;height:1px;' +
       'overflow:hidden}' +
       // ---------------------------------------------------------------------
       // THE APPLICATION FIELD GRID (2026-09-30): cells that wrap to as many
@@ -4800,6 +4792,9 @@ class AdminConsole {
       'justify-content:space-between;margin:.2em 0}' +
       '.fg-hit-name{min-width:0;overflow-wrap:anywhere;font-size:.9em}' +
       '.fg-hint,.fg-none{display:block;font-size:.85em;margin:.2em 0}' +
+      // The name of what a box holds the id of, beside the box.
+      '.fg-named{font-weight:600;margin:0 .4em;overflow-wrap:anywhere}' +
+      '.fg-named.state-none{font-weight:400}' +
       // appMayAct's search (#461): the people / applications toggle, and
       // each result's kind before its name.
       '.fg-kinds{margin-bottom:.3em;font-size:.9em}' +
@@ -4808,7 +4803,7 @@ class AdminConsole {
       '.fg-pager{display:flex;gap:.4em;align-items:center;margin-top:.3em;' +
       'font-size:.85em}' +
       'button.fg-findbtn,button.fg-add,button.fg-prev,button.fg-next{' +
-      'padding:2px 8px;line-height:1.2;min-width:0}' +
+      'padding:2px 8px;line-height:1.2;min-width:0;flex:none}' +
       // A SERVICE ACCOUNT'S OWNER SEARCH (#600): the field search's pieces,
       // always shown — it is a section of its own, not a cell in a grid.
       '.sa-find{max-width:46rem;margin:.3em 0 .8em;padding:.4em .6em;' +

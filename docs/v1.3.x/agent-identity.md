@@ -4,10 +4,8 @@ title: "Agent identity"
 
 # Agent identity
 
-> **Draft for 1.3.0.** This section is written while the feature is being
-> built. A heading marked *(planned)* describes behavior that is not in the
-> service yet, and it can change. The table under [Status](#status) says
-> which parts are in place.
+> **Draft for 1.3.0**, which is not released yet, so details can still change.
+> The table under [Status](#status) says which parts are in place.
 
 An AI agent acts for somebody. It may act for a person, for the team that
 runs it, or for another agent. It may run once, or every Friday for three
@@ -19,6 +17,39 @@ One rule holds the section together: **identity is not authority.** Knowing
 which agent is asking says nothing about what it may do, whose authority it is
 using, or whether this run is still allowed. Each of those is a separate
 record, and each is read again when a token is issued.
+
+## How the parts work together
+
+One example shows the parts: Alice's assistant reads this week's payroll
+exceptions, and may do nothing else.
+
+[![An administrator registers the agent. Alice delegates reading payroll to it for one day and asks it for a summary. The agent calls the payroll tool through a gateway, which speaks MCP. Before anything is read, the gateway or the tool asks this service over AuthZEN whether it may, and the gateway gets a token for that tool only by OAuth 2.0 Token Exchange. Paying is refused, and so is every call after Alice takes the delegation back](agent-parts.svg)](agent-parts.svg)
+
+This works with each of the four [tested
+gateways](agent-gateways.md#tested-gateways), unmodified. They differ in two
+places. agentgateway asks for the decision itself, and with the others the tool
+asks. agentgateway and ContextForge exchange the assistant's token for the
+tool's. With Bifrost and Obot, Alice signs in once for the tool and delegates
+to the gateway's agent, and the tool's token does not name the assistant.
+
+Each arrow that crosses between parties is an open specification:
+
+| Step | Specification |
+|---|---|
+| Alice signs in to the application | OAuth 2.0 authorization code ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) with PKCE ([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)) |
+| The assistant and the gateway get their tokens | OAuth 2.0 Token Exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)). Its `act` claim names who acts for whom |
+| The tokens themselves | JWT access tokens ([RFC 9068](https://www.rfc-editor.org/rfc/rfc9068)), checked with the realm's JWK Set ([RFC 7517](https://www.rfc-editor.org/rfc/rfc7517)) |
+| The calls to the gateway and the tool | [Model Context Protocol](https://modelcontextprotocol.io/specification) over HTTP, with a bearer token ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)) |
+| "May it?" | [AuthZEN Authorization API 1.0](authzen.md), decided with [XACML 3.0](xacml.md) |
+
+No published standard covers registering an agent, or the delegation, the holds
+and the reviews that go with it. Those are this service's own records.
+
+Two of the boxes are easy to mix up. A **delegation** is given ahead of time
+and covers a kind of work until a date. An **[approval](agent-approvals.md)**
+is given at the moment and covers one action. None of the four gateways can
+have a call wait for an approval, so with them an action that needs one is
+refused.
 
 ## The pages
 
@@ -93,7 +124,7 @@ These checks are made in development mode and in product mode alike.
 | Part | State |
 |---|---|
 | The agent entry, its lifecycle and credentials | In place |
-| Delegations, made through the management API | In place |
+| Delegations, made through the management API and in the console | In place |
 | A delegator's roles checked at the grant and at each use | In place, for scopes, audiences and resources |
 | A person making a delegation in the user portal | In place |
 | Token exchange, GNAP and WS-Trust for an agent | In place |
@@ -103,10 +134,11 @@ These checks are made in development mode and in product mode alike.
 | Approval of one transaction | In place for token exchange and GNAP |
 | Standing approvals | In place for token exchange, with the approval policy that allows them. Off by default |
 | Authorization through AuthZEN and XACML | In place in this service |
-| Risk facts and security events for agents | Partly in place |
-| Agent-host metrics | Planned |
+| Risk facts and security events for agents | In place |
+| Agent and host-session metrics | In place |
 | Workload Authorization Grant and ID-JAG from an outside issuer | In place. Off until a Security Administrator registers a platform |
-| Transaction Tokens | Planned |
+| Transaction Tokens | In place |
+| Quarantine, start dates, reviews, shutdown drills and the accountability record | In place |
 
 ## What this service does not do
 

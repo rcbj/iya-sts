@@ -333,6 +333,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -342,6 +344,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -904,6 +923,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -913,6 +934,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -1143,6 +1181,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -1152,6 +1192,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -1669,10 +1726,11 @@ An empty object.
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
 | `(shape 2).approval.outcome.ok` | boolean |  |  |
+| `(shape 2).approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `(shape 2).approval.outcome.status` | integer |  |  |
 | `(shape 2).approval.reason` | string |  |  |
 | `(shape 2).approval.requester` | string | yes | Who asked for it. |
-| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `(shape 2).approval.what` | string |  | What it does, in a sentence. |
 | `(shape 2).message` | string |  |  |
 | `(shape 2).ok` | boolean | yes |  |
@@ -1801,6 +1859,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -1810,6 +1870,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -1930,10 +2007,11 @@ Scope: `admin:write`.
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
 | `(shape 2).approval.outcome.ok` | boolean |  |  |
+| `(shape 2).approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `(shape 2).approval.outcome.status` | integer |  |  |
 | `(shape 2).approval.reason` | string |  |  |
 | `(shape 2).approval.requester` | string | yes | Who asked for it. |
-| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `(shape 2).approval.what` | string |  | What it does, in a sentence. |
 | `(shape 2).message` | string |  |  |
 | `(shape 2).ok` | boolean | yes |  |
@@ -2211,10 +2289,11 @@ Scope: `admin:write`.
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
 | `(shape 2).approval.outcome.ok` | boolean |  |  |
+| `(shape 2).approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `(shape 2).approval.outcome.status` | integer |  |  |
 | `(shape 2).approval.reason` | string |  |  |
 | `(shape 2).approval.requester` | string | yes | Who asked for it. |
-| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `(shape 2).approval.what` | string |  | What it does, in a sentence. |
 | `(shape 2).message` | string |  |  |
 | `(shape 2).ok` | boolean | yes |  |
@@ -2419,6 +2498,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -2428,6 +2509,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -2651,6 +2749,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -2660,6 +2760,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -3432,6 +3549,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -3441,6 +3560,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -3581,6 +3717,7 @@ Scope: `admin:read`.
 | `scopes` | list |  |  |
 | `scopes[]` | string |  |  |
 | `security` | boolean |  |  |
+| `securityGroup` | string, or null |  |  |
 | `tokenRequired` | boolean |  | Whether this API requires an access token, in force. |
 | `write` | boolean |  |  |
 | `writeGroup` | string, or null |  |  |
@@ -4211,6 +4348,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -4220,6 +4359,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -4603,6 +4759,8 @@ Scope: `admin:read`.
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -4612,6 +4770,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string |  | Its environment variable. |
@@ -4764,10 +4939,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `command` | string |  |  |
 | `error` | string |  |  |

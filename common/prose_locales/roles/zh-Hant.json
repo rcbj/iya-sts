@@ -198,5 +198,9 @@
   "roles.builtIn.PIV_KEY_RECOVERY.what": {
     "en": "f2c6cc9cd65c5fc0",
     "text": "託管 PIV 金鑰管理金鑰的復原者：凡是 `roles.pivKeyRecoveryGroup` 所指定群組（預設「piv-key-recovery」）的成員即是。透過 /admin-api/hardware-tokens/recover-key 或主控台復原他人的託管 piv-key-management 金鑰時，除 Admin Write 之外還需要它，此外別無他用：該金鑰可以解密持有人的郵件。持有人無需此角色即可在入口網站上復原自己的金鑰。"
+  },
+  "roles.builtIn.AGENT_SUPERVISOR.what": {
+    "en": "37018cc9b9a31e56",
+    "text": "代理程式監督員：`roles.agentSupervisorGroup` 所指定群組中的人員；在管理員指定群組之前為空。在使用者入口網站中，監督員在存取控制政策允許的範圍內設定和解除扣留、暫停和恢復代理程式或委派、將代理程式隔離和解除隔離，並進行定期審查。它不授予對管理主控台的存取，也不授權任何權限。"
   }
 }

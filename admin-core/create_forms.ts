@@ -101,6 +101,28 @@ const FORMS: Record<string, CreateField[]> = {
     { name: 'keyKind', required: false },
     { name: 'key', required: false }
   ],
+  // `Agents.create()`: a missing owner is STS-AGENT-0001 and a missing
+  // sponsor STS-AGENT-0002. Everything else has nothing to say when absent.
+  agents: [
+    { name: 'owner', required: true },
+    { name: 'sponsor', required: true },
+    { name: 'displayName', required: false },
+    { name: 'purpose', required: false },
+    { name: 'description', required: false },
+    { name: 'operators', required: false },
+    { name: 'deputy', required: false },
+    { name: 'expiresAt', required: false }
+  ],
+  // `AgentHosts.create()`: a host with no name is STS-AGENT-0245 and one with
+  // no owner STS-AGENT-0249.
+  agentHosts: [
+    { name: 'displayName', required: true },
+    { name: 'owners', required: true },
+    { name: 'operators', required: false },
+    { name: 'clientId', required: false },
+    { name: 'spiffeIds', required: false },
+    { name: 'roles', required: false }
+  ],
   // `attributeSources.act()`'s `add-source` (`normalise()`, `problemOf()`,
   // STS-ATTR-0005 for each): the id, where the database is, who to sign in
   // as, the table, its key column and at least one `column=attribute` are

@@ -426,5 +426,7 @@
   "thObjectLabel": "Label ng object",
   "thSupersededAt": "Napalitan",
   "thCertifiedUntil": "Sertipikado hanggang",
-  "thDestroyAfter": "Sisirain mula"
+  "thDestroyAfter": "Sisirain mula",
+  "runQueued": "Naghihintay ng turno. Magsisimula ito sa loob ng ilang segundo, at magpapatuloy kahit umalis ka sa pahinang ito.",
+  "runRunning": "Tumatakbo. Maaaring abutin ng isang minuto o higit pa ang mabagal na signature algorithm; magpapatuloy ito kahit umalis ka sa pahinang ito."
 }

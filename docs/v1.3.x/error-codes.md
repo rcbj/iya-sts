@@ -695,7 +695,7 @@ Raised from: cluster/scheduler.ts, admin-ui/scheduler_admin.ts.
 | `STS-SCHED-0002` | A job's run took longer than its time limit; it is recorded as failed, its claim is given back, and anything it still does is fenced out. | — |
 | `STS-SCHED-0003` | A run's outcome was fenced out: another attempt took the run over after this one's claim lapsed, so this one's result is not written. | — |
 | `STS-SCHED-0004` | A manual run was refused: no job by that id is registered. | — |
-| `STS-SCHED-0005` | A manual run was refused: the job runs on its schedule only. | — |
+| `STS-SCHED-0005` | A manual run was refused: the job runs on its schedule only, or is asked for through its owner's own act, which the refusal names. | — |
 | `STS-SCHED-0006` | A manual run was refused: the job is off (its setting, scheduler.enabled, or a development-mode predicate), and says why. | — |
 | `STS-SCHED-0007` | A manual run was refused to a realm administrator: the job is service-scoped, or names another realm. | — |
 | `STS-SCHED-0008` | The claim store could not be asked whether a run was already taken; the run is not started until it can be, so it never runs twice. | — |
@@ -715,6 +715,7 @@ Raised from: cluster/scheduler.ts, admin-ui/scheduler_admin.ts.
 | `STS-SCHED-0022` | The clock of this node differs from the database clock. | — |
 | `STS-SCHED-0023` | The store could not say whether some runs of the current slot had already run (#883's review): those runs were held back for this tick, neither run nor taken as finished, and are asked about again at the next; every other run in the tick went on. | — |
 | `STS-SCHED-0024` | A run of a cluster job waited because another run of the same job in the same realm was still running, on this node or another (#1757): a manual run waits until that run ends, and a scheduled run until it ends or its slot does, after which the next slot is due. | — |
+| `STS-SCHED-0025` | A run asked for by hand was refused: as many runs of the job as it allows are already waiting in the realm (#1651). | /admin-api HTTP 503 with Retry-After and {ok:false, errors} |
 
 ## STS-KEYS
 
@@ -916,7 +917,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0201` | A PKCS#11 operation failed on the hardware security module: no session could be opened, or a wrap, unwrap, signature or search was refused, including after one reconnect (a connector restart or a lost device is met by the next operation, never by a timer). A data key that does not unwrap at start stops the start; a signature is refused (#1955). | — |
 | `STS-KEYS-0202` | The PKCS#11 module could not be used: keys.pkcs11Module is empty, the module would not load or initialize, or no single token matches the URI's token label, serial and slot (#1955). | — |
 | `STS-KEYS-0203` | The key a PKCS#11 URI names is not usable: it is not on the token (and keys.pkcs11GenerateKey is off, or this is a request worker), more than one object matches, it is extractable or does not say it is not (no CKA_EXTRACTABLE), its CKA_SENSITIVE reads false, or it is not AES-256 (#1955). | — |
-| `STS-KEYS-0204` | The PKCS#11 token offers no mechanism this service wraps a data key with for this key (CKM_AES_GCM, CKM_AES_KEY_WRAP_PAD, CKM_YUBICO_AES_CCM_WRAP), or not the one keys.pkcs11Mechanism names (#1955). | — |
+| `STS-KEYS-0204` | The PKCS#11 token offers no mechanism this service wraps a data key with for this key (CKM_AES_GCM, CKM_AES_KEY_WRAP_PAD, CKM_YUBICO_AES_CCM_WRAP), or not the one keys.pkcs11Mechanism names (#1955), or what it offers could not be read (#2794). | — |
 | `STS-KEYS-0205` | The PKCS#11 location or PIN is wrong: the location is not an RFC 7512 URI naming an object, it carries a PIN (pin-value, pin-source), the PIN secret could not be read or holds none for the token, or the token refused it (#1955). | — |
 | `STS-KEYS-0206` | A realm whose signing keys are in the HSM was asked for something only a key in this process can do — the private key itself, a decryption, or an algorithm the HSM does not sign — and refused it rather than making a software key (#1955). | — |
 | `STS-KEYS-0207` | A signing key could not be made in, or read back from, the hardware security module: the module offers no key-pair generation for that algorithm or curve, or answered no public key (#1955). | — |
@@ -925,7 +926,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0210` | A warning at start: the PKCS#11 calls this process can run at once with realm keys in the HSM (keys.pkcs11Sessions times its threads) reach libuv's thread pool size (UV_THREADPOOL_SIZE), which they share with password hashing, post-quantum signing and GNAP biscuit authorizations (which crypto.js caps per thread at (UV_THREADPOOL_SIZE - 1) / threads, #2413). Nothing blocks the event loop; a slow token could hold every pool thread. The line names the size that leaves room (#1955). | — |
 | `STS-KEYS-0211` | The thread that makes a PKCS#11 token's non-cryptographic calls off the event loop (opening and logging in a session, finding a key, reading its attributes, beginning an operation, the key wrap's session object, initialising the module again) failed or exited. The calls waiting on it are refused and the next one starts a new thread (#1955). | — |
 | `STS-KEYS-0212` | A blocking PKCS#11 call was refused because the module is being initialised again after the device was lost, or must be and asynchronous calls of this thread still hold sessions on it: the module is initialised again off the event loop once they drain, and the next call is made on it (#1955). | — |
-| `STS-KEYS-0213` | A thread held the process-wide lock on re-initialising a PKCS#11 module for longer than the bound (a worker stopped while it held it, or the module hung in C_Finalize or C_Initialize): the thread waiting for it takes it over and initialises the module again itself (#1955). | — |
+| `STS-KEYS-0213` | A thread held the process-wide lock on re-initialising a PKCS#11 module for longer than the bound (a worker stopped while it held it, or the module hung in C_Finalize or C_Initialize): the thread waiting for it takes it over and initialises the module again itself (#1955). Or a call of another thread stayed inside the module past its bound while one waited to initialise it again (a module that never answers): it is no longer waited for (#2794). | — |
 | `STS-KEYS-0214` | A call to the OpenBao or Vault secret store still failed after keys.storeAttempts attempts (no answer, a timeout, a 5xx or a 429 each time); the failure is the caller's (#2220). | — |
 | `STS-KEYS-0215` | An HSM operation was refused because keys.pkcs11QueueLimit operations were already waiting for a session of the token in this thread (#2220). | — |
 | `STS-KEYS-0216` | An HSM operation, or the wait for a session to run it on, took longer than keys.pkcs11TimeoutMs: it is refused, and a session whose operation outlived its caller is discarded when the module answers (#2220). | — |
@@ -1314,9 +1315,11 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0334` | The Certificate Workbench was asked to issue with a key algorithm its cryptographic approach does not offer — a classical key under Pure post-quantum or Composite, or a post-quantum one under Classical (#3091). Nothing was generated. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0335` | The Certificate Workbench was asked to sign a certificate with a signature algorithm its cryptographic approach does not allow — an RSA or ECDSA issuer under Pure post-quantum, for one (#3091). The sentence names the signatures the signing key can make under the approach, or says it can make none. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0336` | The truststores assigned to an outbound use case whose own CA replaces every other (the kubelet, the Kubernetes API server, the external AuthZEN PDP) hold no certificate, so the connection was refused rather than made over other anchors. | an internal reason; the attestation or the decision asked for is refused under its own code |
+| `STS-PKI-0337` | A scheduled run of a certificate authority build was stopped before the new branch was kept, because it had timed out or another node had taken it over (#1651); nothing was changed. | — |
 | `STS-PKI-0338` | Revocations of certificates the Root issued were found on the row of a realm, where an earlier release kept one asked for without the service scope. No published list carries them. Each is named; a service administrator revokes it again on the Root's list if it should be revoked (#3228). | none (logged at start) |
 | `STS-PKI-0339` | Revocations of certificates the Root issued, which an earlier release kept on the default realm's row or the process branch's, were put on the Root's list at start, each with its own date and reason and an audit row (#3228). Not a failure. | none (logged at start) |
 | `STS-PKI-0340` | Putting the revocations an earlier release kept off the Root's list on it did not finish: the claims table or the store did not answer, or the write was not committed. The message says whether the list was changed; a write that failed is retried, and the next start looks again (#3228). | none (logged at start) |
+| `STS-PKI-0343` | GET /admin-api/pki/run named a run this realm does not have: an unknown id, another realm's run or another job's, or one the run history has since removed (#1651). | /admin-api HTTP 404 with {ok:false, errors} |
 
 ## STS-ENROLL
 
@@ -3067,6 +3070,7 @@ Raised from: ws-trust/.
 | `STS-WSTRUST-0085` | A WS-Trust request did not match its application's wstrustSignRequestElements: an expression selected nothing, or selected an element the accepted signature does not reference. Nothing is issued (#1917). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
 | `STS-WSTRUST-0086` | A WS-Trust response could not be signed while response signing is on (wstrustSignResponse, or wstrust.signResponse): an expression of wstrustSignResponseElements matched nothing or selected the wsse:Security header itself, the realm's XML signing key has no certificate to reference, or the signature failed. The token is not sent (#1917, #1918). | SOAP Fault wst:RequestFailed (HTTP 500), WS-Trust 1.4 section 11 |
 | `STS-WSTRUST-0087` | A WS-Trust request's signing map (wstrustSignRequestElements) selected more than 256 elements of it. Nothing is issued: the map is held to a bound, because each selected element is a walk of the request (#1917). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
+| `STS-WSTRUST-0088` | A JWT presented as a WS-Trust requester's credential names a key (cnf) the request did not prove: the connection was not made with the client certificate it is bound to, or it is bound to a key a SOAP request cannot prove. | SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 section 11 |
 
 ## STS-WSFED
 
@@ -4131,7 +4135,7 @@ Raised from: scim/.
 | `STS-SCIM-0088` | The identity gate threw on a verified client certificate, so it was not taken as a SCIM credential (#1360). | the caller's 401: another scheme, or none |
 | `STS-SCIM-0089` | An HTTP Basic credential was refused without being checked: too many recent failures (#1448). | HTTP 401 |
 | `STS-SCIM-0090` | A SCIM create that was refused after its entry was written could not delete that entry again (ASVS 5.0.0 2.3.3). | — |
-| `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
+| `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS, PIV_KEY_RECOVERY and AGENT_SUPERVISOR, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
 | `STS-SCIM-0092` | A text the SCIM library parses as a filter expression (a filter, attributes or excludedAttributes, on the query string or in a SearchRequest body; a resource id; a PATCH path; the values of a PATCH remove; any of them inside a Bulk) held more than eight escape characters (backslashes and line feeds together), which the library's filter tokeniser is slow on. | SCIM invalidFilter (HTTP 400) |
 | `STS-SCIM-0093` | A SCIM write would change a protected field of an existing resource (#2971): a Group's members or displayName, a User's userName or name, which only a caller holding ADMIN_WRITE may update. A provisioning application holds it as a member of the realm's ADMIN_WRITE role; an unauthenticated caller never does. Nothing was written. | SCIM HTTP 403 |
 | `STS-SCIM-0094` | A SCIM filter was refused: its grouped conditions cannot be evaluated exactly (an unclosed group, "not" before a value filter, too many conditions once written without the groups, or a group in the value filter of a PATCH path). | 400 invalidFilter (RFC 7644 section 3.12) |
@@ -4785,6 +4789,7 @@ Raised from: ssf/.
 | `STS-SSF-0173` | Signals this service received are still to be decided on: the signal-response policy, what the person holds or the cluster's claim store could not be read. They are kept in the order they arrived, and the ssf.owed-signals job asks again every minute. | none (logged) |
 | `STS-SSF-0174` | A received signal nobody could decide on was not accepted, because as many as are kept for one receiver are waiting already. The transmitter is asked to send it again, or keeps it for the next poll. Put the signal-response policy right. | HTTP 503 with Retry-After; a poll neither acknowledges nor refuses it |
 | `STS-SSF-0175` | A received signal waited longer to be decided on than this service remembers the reactions it took, and was given up. Nothing more is done about it. | none (logged) |
+| `STS-SSF-0176` | A person could not be told in the user portal they have open that something waits for them, or was answered (#3322): building or sending the attention event failed. What waits is stored and is on its page. | none: logged |
 
 ## STS-RISK
 
@@ -4870,7 +4875,7 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 | `STS-MAIL-0007` | A mail secret was read and is empty. | — |
 | `STS-MAIL-0008` | The relay or provider refused the message permanently (an SMTP 5xx, a rejected sender or recipient, a failed Azure operation); it is a dead letter. | — |
 | `STS-MAIL-0009` | A message could not be handed over this time (a timeout, a lost connection, an SMTP 4xx, throttling or a 5xx); it is retried with backoff. | — |
-| `STS-MAIL-0010` | A message was not queued because its recipient reached a rate ceiling (mail.ratePerRecipient or mail.ratePerCategory in mail.rateWindowS). | — |
+| `STS-MAIL-0010` | A message was not queued because its recipient reached a rate ceiling (mail.ratePerRecipient or mail.ratePerCategory in mail.rateWindowS). It is recorded once in that window for a person and a ceiling, however many messages went over it. | — |
 | `STS-MAIL-0011` | A message was not queued because the recipient's entry has no mail address (or, for a self-service reset, no verified one). | — |
 | `STS-MAIL-0012` | A message was not queued because there is no entry for the recipient in the realm. | — |
 | `STS-MAIL-0013` | A message was not queued because the recipient declined its (optional) category. | — |
@@ -5795,11 +5800,21 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0795` | An operation of an agent was refused because the realm's agent authorization policy needs workload evidence for its class (evidenceClasses) and the run has none: the agent presented no JWT-SVID, it ran out, its credential was revoked, or the session it was presented in has ended (#3028). | — |
 | `STS-AGENT-0830` | The console asked how many tokens recording an OAuth client for an agent would revoke, and that client cannot be recorded by who asked: it is no application of the realm, it is not theirs, or an agent has it already. The answer does not say which (#3028). | HTTP 404 |
 | `STS-AGENT-0831` | How many tokens recording an OAuth client for an agent would revoke could not be read. Nothing was changed (#3028). | HTTP 503 |
+| `STS-AGENT-0832` | The operations a realm has named for its agents (agents.operationClasses, agents.neverOperations) could not be read for a list of them (#3028). | HTTP 503 |
 | `STS-AGENT-0850` | A credential reference was not bound to an agent because another request was binding the same reference at that moment. Nothing was changed, and a second try is told what came of it (#3028). | — |
 | `STS-AGENT-0851` | A credential reference was not bound to an agent because the store every process shares could not say whether it is bound already. Nothing was changed (#3028). | — |
 | `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
+| `STS-AGENT-0873` | A backchannel authentication request named an agent_transaction and cannot be a request for an approval: the client is no agent's own, or the detail did not come alone or is malformed. Nobody was asked (#3322). | RFC 9396 invalid_authorization_details |
+| `STS-AGENT-0874` | A person who owns no agent host and is no Agent Supervisor asked the portal's agent pages to find people (#3322). | HTTP 403 |
+| `STS-AGENT-0880` | An Agent Supervisor was refused an act that lifts a restriction, or a review, on an agent, a delegation or a hold that is their own: they own, operate, sponsor, delegated or are held by it (#3271). | HTTP 403 |
+| `STS-AGENT-0881` | The Agent Supervisors of a realm could not be read, so its administrators were told about an agent instead (#3271). | — |
+| `STS-AGENT-0882` | An Agent Supervisor acted on an agent, a delegation or a hold that somebody else had changed since the page was drawn. Nothing was done, and the answer says who changed it (#3271). | HTTP 409 |
+| `STS-AGENT-0883` | A request on the supervision page named an act that a supervisor does not have on that kind of object (#3271). | HTTP 400 |
+| `STS-AGENT-0884` | Another Agent Supervisor's act on the same agent or delegation did not end in time. This one did nothing (#3271). | HTTP 409 |
+| `STS-AGENT-0885` | The agents, holds or delegations could not be read or changed for an Agent Supervisor, and the request was not carried out (#3271). | HTTP 503 |
+| `STS-AGENT-0886` | A person who is no Agent Supervisor of the realm, or whom the access-control policy does not let read agents, asked for the supervision page (#3271). | HTTP 403 |
 | `STS-AGENT-0890` | The access-control policy does not let whoever sent a client registration register the agent it describes: by default only an agent described in a trusted software statement registers itself (#3309). | HTTP 403, access_denied |
 | `STS-AGENT-0891` | The agent_registration member of a client registration is not what version 1 of the extension defines. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
 | `STS-AGENT-0892` | A client registration named an owner or a sponsor for its agent outside a trusted software statement. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
@@ -6421,6 +6436,9 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0358` | The writes of a change to a realm's XACML policies did not commit. The lock was given back, and the next change reads what the store holds. | none — a log line; the request is answered by the write barrier |
 | `STS-XACML-0359` | The access policy refused a XACML request or a remote PEP request: the client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
 | `STS-XACML-0360` | The access policy refused a XACML request or a remote PEP request: this service issued the client certificate, and its holder has no entry in the realm or no longer lists the certificate. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
+| `STS-XACML-0363` | The issuance gate refused in product because a fact its decision rests on could not be read: the risk, the registered device, the application's protocols or the registration status. | the token is not issued |
+| `STS-XACML-0364` | The passkey profile that says whether an application requires a device-bound session could not be read. Product takes it as required, development as not required. | — |
+| `STS-XACML-0365` | Whether dynamic roles are on for an application could not be read. Product still asks for a required role and development does not; neither carries a stored choice into a token. | — |
 
 ## STS-XPEP
 
@@ -7224,6 +7242,9 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1136` | A revoke of the Security Administrator's role was refused: another removal from the same roster held the claim that keeps two removals of the last two apart across nodes, or the claim store could not be asked. Nothing was changed (#3072). | HTTP 400 { ok: false, errors } (API); SCIM 400 scimType mutability; LDAP constraintViolation (19) |
 | `STS-ADMIN-1137` | A token revoke or restore was given a JWT of another realm, or one this service did not issue: no key of this realm signed it and its jti is not recorded here. Nothing was changed. A token is revoked in the realm that issued it, which the answer names where the token's issuer does (#3219). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1138` | A change of a realm's two-person approval settings was sent in one request with a setting of the whole service. Different administrators decide the two, so nothing was changed; send them apart (#3174). | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1140` | An approved administrator act was not run: the administrator role, group or members it concerns changed after it was asked for, or it now needs a Security Administrator and was asked for without one. It is recorded as failed; ask for it again (#3279). | HTTP 409 { ok: false, errors } |
+| `STS-ADMIN-1141` | A settings save was refused before its check: an entry of a setting drawn as rows of pairs has an empty part, or holds the character that separates the entries or the parts, and would have been stored as something else (#3256). Nothing was saved. | none (a console refusal, drawn on the page) |
+| `STS-ADMIN-1142` | Two-person approval is on, and the group of an administrator role or of the Agent Supervisors was to be created with members in it. It is created with nobody in it, and each member is added by an act of its own, which a second administrator approves (#3279). | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

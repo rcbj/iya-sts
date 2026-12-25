@@ -1903,6 +1903,10 @@
     "en": "dc9effe7fa9246a8",
     "text": "show | create | delete | add | remove | assign | unassign——/admin/pki/trust 的「信任庫」和「使用情境」分頁上的控制項（#2118）。show 接受一個 `name`（及 `withPem`），不寫入任何內容；create 接受一個 `name` 和一個 `description`；只要有使用情境信任該信任庫，delete 就會被拒絕；add 接受 `certificates`，每個都經過准入規則，每次拒絕都會指明；remove 接受一個 `fingerprint`；assign 接受一個 `useCase` 及其有序的 `truststores`，unassign 將使用情境恢復為預設值。適用於整個服務的使用情境只能從預設領域指派。需要 admin:write。寫入 ou=truststores，因此變更在重新啟動後依然存在。"
   },
+  "stsmetadata.endpoints./admin-api/pki/run.what": {
+    "en": "db71b3b8693993a7",
+    "text": "非規範內容。帶 `async` 傳送的 `build`、`build-scope` 或 `recertify` 回應 201 與一個 `runId`；此處回應該次執行的狀態：queued、running、done 或 failed，結束後還會回應該動作的答案。僅限本領域的執行。"
+  },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",
     "text": "非規格端點。兩個主控台頁面背後的「十二個」動作——/admin/pki 上的 build、clear、issue、revoke，以及 憑證工作台上的 apply-profile、generate-keys、generate-alt-keys、issue-certificate、use-key、remove-object、clear-store、export——透過那些頁面所呼叫的同一個 pkiAction()。**它以解析而非直接傳回的方式回應**：簽發從頭到尾都是 Web Crypto，因此這是此 API 中兩個需要 await 的動作處理常式之一（另一個是 /admin-api/ssf）。`issue` 會「交出私密金鑰一次」，本服務不保留第二份複本；`export` 以 base64 傳回金鑰資料，與 /admin-api/keys/export 相同，理由也相同。**對應用程式而言，`revoke` 不撤銷任何東西**：它將金鑰組從應用程式上移除，使本服務不再「接受」該金鑰所簽署的內容，而憑證仍持續鏈結——回覆中就是這麼說的。`issue` 與 `revoke` 接收 `target`，值為 application（預設）或 person——個人在其 ou=users 項目上以 stsAssertion* 持有多組金鑰組，每組都只能針對本人進行斷言；帶 `handle` 的 `revoke` 會將其中一組列入其簽發機構的 CRL（#1290）。對應 POST /admin/pki、POST /admin/pki/certificate 與 POST /admin/pki/person。"
@@ -2056,8 +2060,8 @@
     "text": "在內嵌 LDAP 目錄的 ou=users 下建立項目，並設定或簽發所提供的認證資訊"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有兩個例外：沒有任何端點依群組做決策，唯一會這麼做的兩個是 admin.readGroup 與 admin.writeGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
+    "en": "31ffd41030640803",
+    "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有三個例外：沒有任何端點依群組做決策，唯一會這麼做的三個是 admin.readGroup、admin.writeGroup 與 admin.securityGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",
@@ -2491,6 +2495,14 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028)。目錄 → 代理程式 所顯示的內容：此領域已登記的代理程式，每一個都是 ou=agents 下的獨立項目，可分頁並依子字串、生命週期和擁有者篩選。代理程式不是人、用戶端、服務帳戶或裝置。一個 id 是一個代理程式。對應 GET /admin/agents。"
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "非規範（#3028）。此領域為其代理程式命名的操作，每項都附有其類別以及是否被禁止。對應 GET /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "非規範（#3256）。以 JSON 說明註冊代理程式可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——擁有者和發起人為必填，其餘不是。它不註冊任何內容：建立是 POST /admin-api/agents/create。對應 GET /admin/agents/new。"
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028)。為代理程式記錄一個 OAuth 用戶端會撤銷多少有效的存取權杖和重新整理權杖、涉及多少人，僅以數字表示。主控台在記錄之前會以該記錄動作所需的範圍進行查詢。它不變更任何內容。對應 POST /admin/agents。"
@@ -2624,36 +2636,40 @@
     "text": "為代理程式評分，或加上或移除遭入侵標記"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts.what": {
-    "en": "1faeaa42b3d7c5c3",
-    "text": "NON-SPEC (#3028)。該領域的代理程式所執行的主機及其工作階段計數器。?host= 為單一主機。對應 GET /admin/agent-hosts。"
+    "en": "6f69f3fa9335fec4",
+    "text": "NON-SPEC (#3028)。該領域的代理程式所執行的主機的一頁，用 ?q= 尋找，及其工作階段計數器。?host= 為單一主機，包括其作用中的工作階段和在其上執行的代理程式。對應 GET /admin/agent-hosts。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/new.what": {
+    "en": "df171627025103e5",
+    "text": "非規範（#3271）。以 JSON 說明建立代理程式主機可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——名稱和一個擁有者為必填，其餘不是。它不建立任何內容：建立是 POST /admin-api/agent-hosts/create。對應 GET /admin/agent-hosts/new。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
-    "en": "8066bb7f1a105cfb",
-    "text": "NON-SPEC (#3028)。管理員指名擁有者和操作者，每一個都是目錄中的人員或群組。對應 POST /admin/agent-hosts/create。"
+    "en": "3d1d2edd105ddd46",
+    "text": "NON-SPEC (#3028)。管理員指名擁有者和操作者，每一個都是目錄中的人員或群組。對應 POST /admin/agent-hosts 和 POST /admin/agent-hosts/new。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
     "en": "d6db5246da585097",
     "text": "建立一個代理程式主機"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
-    "en": "13bc00f3046cfdee",
-    "text": "NON-SPEC (#3028)。不能移除最後一個擁有者。對應 POST /admin/agent-hosts/update。"
+    "en": "b6984899871b6e8d",
+    "text": "NON-SPEC (#3028)。不能移除最後一個擁有者。對應 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
     "en": "6f9a7fd8bb8a7509",
     "text": "變更一個代理程式主機"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
-    "en": "4c77b508534f4349",
-    "text": "NON-SPEC (#3028)。其工作階段和限制保留會隨之刪除，其代理程式因沒有主機而被拒絕。對應 POST /admin/agent-hosts/delete。"
+    "en": "e141b0740ca60f1b",
+    "text": "NON-SPEC (#3028)。其工作階段和限制保留會隨之刪除，其代理程式因沒有主機而被拒絕。對應 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
     "en": "b1fafd289b2cc1a0",
     "text": "刪除一個代理程式主機"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "20ffb6ec9b42b0f9",
-    "text": "NON-SPEC (#3028)。已結束的工作階段仍計入唯一工作階段數。對應 POST /admin/agent-hosts/end-session。"
+    "en": "25a5ec9691b716ba",
+    "text": "NON-SPEC (#3028)。已結束的工作階段仍計入唯一工作階段數。對應 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",

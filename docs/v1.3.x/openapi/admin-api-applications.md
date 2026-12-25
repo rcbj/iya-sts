@@ -882,6 +882,8 @@ Scope: `admin:read`.
 | `page.config.fields[].declaration` | boolean |  |  |
 | `page.config.fields[].described` | object |  |  |
 | `page.config.fields[].described.appconfigPath` | string |  |  |
+| `page.config.fields[].described.csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `page.config.fields[].described.csvAliases[]` | string |  |  |
 | `page.config.fields[].described.csvValueNotes` | map |  | The sentence beside each of a list's values. |
 | `page.config.fields[].described.csvValueNotes.{key}` | string |  |  |
 | `page.config.fields[].described.csvValues` | list |  |  |
@@ -891,6 +893,21 @@ Scope: `admin:read`.
 | `page.config.fields[].described.description` | string |  |  |
 | `page.config.fields[].described.editRefusal` | string |  |  |
 | `page.config.fields[].described.editable` | boolean |  |  |
+| `page.config.fields[].described.entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `page.config.fields[].described.entries.key` | object |  |  |
+| `page.config.fields[].described.entries.key.kind` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.key.label` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.key.suggestions` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.repeated` | string |  |  |
+| `page.config.fields[].described.entries.separator` | string |  |  |
+| `page.config.fields[].described.entries.sign` | string |  |  |
+| `page.config.fields[].described.entries.value` | object |  |  |
+| `page.config.fields[].described.entries.value.above` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.kind` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.label` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.optional` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.unit` | object |  | Nested deeper than this page draws. |
+| `page.config.fields[].described.entries.value.values` | object |  | Nested deeper than this page draws. |
 | `page.config.fields[].described.enumValues` | list |  |  |
 | `page.config.fields[].described.enumValues[]` | string |  |  |
 | `page.config.fields[].described.env` | string, or null |  |  |
@@ -2164,6 +2181,8 @@ Scope: `admin:read`.
 | `settings.groups[].group` | string |  |  |
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  |  |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  | The sentence beside each of a list's values. |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  |  |
@@ -2173,6 +2192,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  |  |
 | `settings.groups[].settings[].editRefusal` | string |  |  |
 | `settings.groups[].settings[].editable` | boolean |  |  |
+| `settings.groups[].settings[].entries` | object |  |  |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  |  |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | string, or null |  |  |
@@ -5914,6 +5950,8 @@ Scope: `admin:read`.
 | `fields[].declaration` | boolean |  |  |
 | `fields[].described` | object |  |  |
 | `fields[].described.appconfigPath` | string |  |  |
+| `fields[].described.csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `fields[].described.csvAliases[]` | string |  |  |
 | `fields[].described.csvValueNotes` | map |  | The sentence beside each of a list's values. |
 | `fields[].described.csvValueNotes.{key}` | string |  |  |
 | `fields[].described.csvValues` | list |  |  |
@@ -5923,6 +5961,23 @@ Scope: `admin:read`.
 | `fields[].described.description` | string |  |  |
 | `fields[].described.editRefusal` | string |  |  |
 | `fields[].described.editable` | boolean |  |  |
+| `fields[].described.entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `fields[].described.entries.key` | object |  |  |
+| `fields[].described.entries.key.kind` | string |  |  |
+| `fields[].described.entries.key.label` | string |  |  |
+| `fields[].described.entries.key.suggestions` | list |  |  |
+| `fields[].described.entries.key.suggestions[]` | string |  |  |
+| `fields[].described.entries.repeated` | string |  |  |
+| `fields[].described.entries.separator` | string |  |  |
+| `fields[].described.entries.sign` | string |  |  |
+| `fields[].described.entries.value` | object |  |  |
+| `fields[].described.entries.value.above` | number |  |  |
+| `fields[].described.entries.value.kind` | string |  |  |
+| `fields[].described.entries.value.label` | string |  |  |
+| `fields[].described.entries.value.optional` | boolean |  |  |
+| `fields[].described.entries.value.unit` | string |  |  |
+| `fields[].described.entries.value.values` | list |  |  |
+| `fields[].described.entries.value.values[]` | string |  |  |
 | `fields[].described.enumValues` | list |  |  |
 | `fields[].described.enumValues[]` | string |  |  |
 | `fields[].described.env` | string, or null |  |  |

@@ -367,6 +367,8 @@ class ProtocolStack {
     require('./agent_hosts');
     require('./agent_holds');
     require('./agent_notices');
+    // What waits for a person, as their portal was told (#3322).
+    require('./attention');
     require('./agent_evidence_mail');
     // Why an agent was permitted or refused, for the same reason.
     require('../xacml/agent_explanations').registerJobs();
@@ -669,6 +671,12 @@ class ProtocolStack {
     this.build('portal/portal_agent_sponsorships',
                require('../portal/portal_agent_sponsorships'),
                'PortalAgentSponsorships');
+    this.build('portal/portal_agent_supervision',
+               require('../portal/portal_agent_supervision'),
+               'PortalAgentSupervision');
+    this.build('portal/portal_agent_people',
+               require('../portal/portal_agent_people'),
+               'PortalAgentPeople');
     this.build('portal/portal_agent_accountability',
                require('../portal/portal_agent_accountability'),
                'PortalAgentAccountability');

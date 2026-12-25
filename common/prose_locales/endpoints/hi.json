@@ -971,6 +971,10 @@
     "en": "22e0c653af6cd6b9",
     "text": "किसी नामित ट्रस्टस्टोर को या किसी उपयोग-मामले के भरोसे को बदलें"
   },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "पदानुक्रम की एक कार्रवाई जो अपने उत्तर के बाद चलती है"
+  },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
     "text": "एक पदानुक्रम बनाएँ, एक कुंजी युग्म जारी करें, एक प्रमाणपत्र की रचना करें"
@@ -1423,6 +1427,14 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agent-operations.name": {
+    "en": "b108c651b01f6820",
+    "text": "एजेंट के संचालन"
+  },
+  "endpoints.route./admin-api/agents/new.name": {
+    "en": "c3794e3cb2a81806",
+    "text": "नए एजेंट का फ़ॉर्म"
+  },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",
     "text": "टोकन जो क्लाइंट खो देगा"
@@ -1498,6 +1510,10 @@
   "endpoints.route./admin-api/agent-hosts.name": {
     "en": "cee7dfa862b82044",
     "text": "एजेंट होस्ट"
+  },
+  "endpoints.route./admin-api/agent-hosts/new.name": {
+    "en": "7a7c6efcf1f39103",
+    "text": "नए एजेंट होस्ट का फ़ॉर्म"
   },
   "endpoints.route./admin-api/agent-hosts/create.name": {
     "en": "46b2a532d9f7965b",

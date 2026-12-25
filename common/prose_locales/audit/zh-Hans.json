@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "代理及其委托已经过审查"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "代理监督员执行了操作"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "代理的审查已到期"
@@ -1446,6 +1450,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "对代理风险的写入被拒绝"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "有人搜索了要在代理页面上指定的人员"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "有人搜索了代替自己接受询问的组"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

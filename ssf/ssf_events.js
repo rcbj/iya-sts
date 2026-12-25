@@ -522,6 +522,16 @@ const GENERATORS = {
   [STS_PREFIX + 'agent-runtime-compromised']: agentEvent(function () {
     return {};
   }),
+  [STS_PREFIX + 'attention']: function (values) {
+    log.debug("Entering generate().");
+    const v = values || {};
+    const payload = { kind: String(v.kind || ''),
+                      state: String(v.state || ''),
+                      event_timestamp: Number(v.event_timestamp) ||
+                        Math.floor(Date.now() / 1000) };
+    log.debug("Leaving generate().");
+    return payload;
+  },
   [STS_PREFIX + 'announcement']: function (values) {
     log.debug("Entering generate().");
     const v = values || {};
@@ -1513,6 +1523,11 @@ module.exports = {
    * people signed in to its own three applications (#1086).
    */
   ANNOUNCEMENT: STS_PREFIX + 'announcement',
+  /**
+   * This service's event type for something that waits for one person, on the
+   * portal's stream alone.
+   */
+  ATTENTION: STS_PREFIX + 'attention',
   /**
    * This service's event type for a krbtgt key rotated with nothing kept, which
    * invalidates every ticket-granting ticket the realm issued.

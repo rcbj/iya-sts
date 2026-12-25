@@ -58,6 +58,7 @@ const CREATE_CODE = 'STS-AGENT-0246';
 
 const NOBODY = 'uid=nobody,ou=users,dc=example,dc=com';
 const forgotten = [];
+const running = { rows: [], platforms: [], broken: false, asked: null };
 const audited = [];
 
 function fresh() {
@@ -76,7 +77,8 @@ function tableFor(store) {
     log.debug('Leaving loadHosts().');
     return store;
   };
-  // Any DN here is somebody, except the one no directory holds.
+  // Any DN here is somebody, except the one no directory holds. RUNNING is
+  // what the agent register finds for a host.
   deps.loadAgents = function () {
     return {
       person: function (value) {
@@ -85,8 +87,28 @@ function tableFor(store) {
       principal: function (value) {
         return value === NOBODY ? { kind: 'none', dn: '' }
           : { kind: value === OPS ? 'group' : 'person', dn: value };
+      },
+      pageOf: require('../common/agents').pageOf,
+      clientRef: function (client) {
+        return 'client ' + client;
+      },
+      platformRef: function (issuer, tenant) {
+        return 'platform ' + issuer + ' ' + tenant;
+      },
+      running: function (refs, offset, limit) {
+        running.asked = { refs: refs, offset: offset, limit: limit };
+        if (running.broken) {
+          throw new Error('the agents could not be read');
+        }
+        return { rows: running.rows.slice(offset, offset + limit),
+                 total: running.rows.length };
       }
     };
+  };
+  deps.loadPlatforms = function () {
+    return { list: function () {
+      return running.platforms;
+    } };
   };
   deps.loadHolds = function () {
     return { forgetHost: function (id) {
@@ -266,6 +288,7 @@ function routes(t) {
   const exported = api.ROUTES;
   const wanted = [
     ['GET', LIST],
+    ['GET', LIST + '/new'],
     ['POST', CREATE],
     ['POST', UPDATE],
     ['POST', DELETE],
@@ -284,7 +307,8 @@ function routes(t) {
       same = false;
     }
   }
-  t.check(same, '1. the five routes are the table, and none of them opens a session',
+  t.check(same, '1. the six routes are the table, and none of them opens a ' +
+    'session',
     JSON.stringify(table.map(function (row) {
       return row.method + ' ' + row.path;
     })));
@@ -294,7 +318,7 @@ function routes(t) {
 async function created(t, store) {
   log.debug('Entering created().');
   const table = tableFor(store);
-  const before = store.reports().hosts.length;
+  const before = store.find('').length;
   const openApi = await call(handler(table, 'POST', CREATE), {
     caller: person(ADMIN, { name: 'admin' }),
     body: {
@@ -306,9 +330,9 @@ async function created(t, store) {
   refused(t, openApi, HttpStatus.BAD_REQUEST, CREATE_CODE,
     ADMIN_CREATE, '2a. no Authorization header is not an ' +
     'administrator, and it is not forbidden');
-  t.check(store.reports().hosts.length === before,
+  t.check(store.find('').length === before,
     '2b. the open API did not create a host',
-    String(store.reports().hosts.length));
+    String(store.find('').length));
   const denied = await call(handler(table, 'POST', CREATE), {
     caller: person(ADMIN, {
       name: 'admin',
@@ -334,9 +358,9 @@ async function created(t, store) {
   });
   refused(t, header, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
     '2d. an Authorization header without admin:write cannot create');
-  t.check(store.reports().hosts.length === before,
+  t.check(store.find('').length === before,
     '2e. neither refusal left a host',
-    String(store.reports().hosts.length));
+    String(store.find('').length));
   const made = await call(handler(table, 'POST', CREATE), {
     caller: adminCaller(),
     body: {
@@ -492,12 +516,103 @@ async function sessions(t, store, table, id) {
   log.debug('Leaving sessions().');
 }
 
+// The list and the parts of one host, a page at a time (#3271).
+async function pages(t) {
+  log.debug('Entering pages().');
+  const store = fresh();
+  const table = tableFor(store);
+  const ids = [];
+  for (let i = 0; i < 60; i += 1) {
+    ids.push(store.create({ administrator: true, name: 'admin' }, {
+      displayName: 'Paged ' + i, owners: [ALICE],
+      clientId: i ? '' : 'paged-client' }).host.id);
+  }
+  const get = async function (query) {
+    log.debug('Entering get().');
+    const got = await call(handler(table, 'GET', LIST),
+                           { method: 'GET', query: query });
+    log.debug('Leaving get().');
+    return got.body;
+  };
+  const first = await get({});
+  const second = await get({ page: '2' });
+  const few = await get({ per: '7', page: '99' });
+  const most = await get({ per: '100000' });
+  t.check(first.hosts.length === 50 && second.hosts.length === 10 &&
+    first.paging.total === 60 && first.paging.pages === 2 &&
+    first.paging.param === 'page' &&
+    new Set(first.hosts.concat(second.hosts).map((one) => one.id)).size ===
+      60,
+    '9a. a request that names no page is answered one of the usual size',
+    JSON.stringify([first.hosts.length, first.paging]));
+  t.check(few.hosts.length === 4 && few.paging.page === 9 &&
+    most.paging.perPage === 300 && most.hosts.length === 60,
+    '9b. the size asked for is used up to the largest, and a page past the ' +
+    'end is the last one', JSON.stringify([few.paging, most.paging]));
+  const read = [];
+  const reports = store.reports;
+  store.reports = function (some) {
+    read.push(some.length);
+    return reports.call(store, some);
+  };
+  const found = await get({ q: 'paged-client' });
+  const odd = await get({ q: ['a', 'b'] });
+  t.check(found.hosts.length === 1 && found.hosts[0].id === ids[0] &&
+    found.filter.q === 'paged-client' && read[0] === 1 && read[1] === 50 &&
+    odd.filter.q === '',
+    '9c. only the hosts of the page are read', JSON.stringify(read));
+  delete store.reports;
+  const secret = 'a-token-of-the-host';
+  for (let i = 0; i < 3; i += 1) {
+    store.openSession(ids[0], { authenticated: true, sessionId: 'open-' + i,
+                                accessToken: secret, refreshToken: secret });
+  }
+  running.rows = Array.from({ length: 5 }, function (none, i) {
+    return { id: 'a' + i, displayName: 'agent ' + i, lifecycle: 'active' };
+  });
+  running.platforms = [];
+  const one = await get({ host: ids[0], per: '2', agentsPage: '3',
+                          sessionsPage: '2' });
+  t.check(one.sessions.length === 1 && one.sessionsPaging.total === 3 &&
+    one.sessionsPaging.param === 'sessionsPage' && !one.hosts &&
+    one.agents.length === 1 && one.agentsPaging.total === 5 &&
+    one.agentsPaging.param === 'agentsPage' &&
+    running.asked.refs.join() === 'client paged-client',
+    '9d. one host has a page of its live sessions and one of its agents',
+    JSON.stringify(one));
+  t.check(Object.keys(one.sessions[0]).sort().join() ===
+    'how,id,openedAt,usedAt' &&
+    JSON.stringify(one).indexOf(secret) < 0,
+    '9e. a session is listed by an id, how and when, and nothing else',
+    JSON.stringify(one.sessions[0]));
+  const none = await get({ host: ids[1] });
+  running.broken = true;
+  const unread = await get({ host: ids[0] });
+  running.broken = false;
+  t.check(running.asked && Array.isArray(none.agents) &&
+    none.sessions.length === 0 && unread.ok === true &&
+    unread.agents === null && unread.agentsPaging === null &&
+    unread.sessions.length === 3,
+    '9f. agents that could not be read are null, and the host is answered',
+    JSON.stringify([none.agents, unread.agents]));
+  const form = await call(handler(table, 'GET', LIST + '/new'),
+                          { method: 'GET' });
+  t.check(form.body.createFields.filter((row) => row.required)
+    .map((row) => row.name).join() === 'displayName,owners' &&
+    store.find('').length === 60,
+    '9g. the create form names what is required, and creates nothing',
+    JSON.stringify(form.body));
+  log.debug('Leaving pages().');
+}
+
 // Another node has just taken a client: only the claim says so.
 async function claimed(t, store, table) {
   log.debug('Entering claimed().');
   const claims = require('../cluster/cluster_claims');
   const take = function (client) {
-    return claims.claim({ scope: 'agent-host-client', value: client,
+    // The default realm has no instant of its own.
+    return claims.claim({ scope: 'agent-host-client',
+                          value: JSON.stringify([client, 0]),
                           ttlMs: 60000 });
   };
   await take(CLIENT + '-away');
@@ -599,6 +714,7 @@ async function run(t) {
   refused(t, ended, HttpStatus.BAD_REQUEST, MISSING, 'No such session.',
     '8. ending a session the body names, and that was not opened, ' +
     'is the module\'s refusal');
+  await pages(t);
   await deleted(t, store, made.table, id);
   await claimed(t, store, made.table);
   log.debug('Leaving run().');

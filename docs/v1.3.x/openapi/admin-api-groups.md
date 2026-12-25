@@ -38,7 +38,7 @@ Without `group` it is the list. With it, one group: every attribute it holds, op
 
 Two answers are easy to mistake for failures and are neither. A process with no directory loaded answers 200 with `directory: false`. A group that is not there answers 200 with `found: false`, because a client can delete or rename one through the protocol between one call and the next, and that is the interesting case rather than a routing problem.
 
-A GROUP HERE GRANTS NOTHING, with two exceptions: no endpoint in this service decides anything on a group, and the only two that do are `admin.readGroup` and `admin.writeGroup`, which say who may use the console. A token CAN carry one — `groups.claim` is on by default and puts the subject's groups in every access token, ID Token and SAML assertion — and carrying a fact is not acting on one.
+A GROUP HERE GRANTS NOTHING, with three exceptions: no endpoint in this service decides anything on a group, and the only three that do are `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`, which say who may use the console. A token CAN carry one — `groups.claim` is on by default and puts the subject's groups in every access token, ID Token and SAML assertion — and carrying a fact is not acting on one.
 
 **Mirrors** `GET /admin/groups` on the admin console.
 
@@ -66,6 +66,7 @@ Scope: `admin:read`.
 | `(shape 1)` | object |  | Every group the embedded directory holds. |
 | `(shape 1).adminGroups` | object |  |  |
 | `(shape 1).adminGroups.read` | string, or null |  |  |
+| `(shape 1).adminGroups.security` | string, or null |  |  |
 | `(shape 1).adminGroups.write` | string, or null |  |  |
 | `(shape 1).baseDn` | string |  |  |
 | `(shape 1).canWrite` | boolean |  |  |
@@ -127,6 +128,8 @@ Scope: `admin:read`.
 | `(shape 1).settings.groups[].group` | string |  |  |
 | `(shape 1).settings.groups[].settings` | list |  |  |
 | `(shape 1).settings.groups[].settings[].appconfigPath` | string |  |  |
+| `(shape 1).settings.groups[].settings[].csvAliases` | list |  |  |
+| `(shape 1).settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `(shape 1).settings.groups[].settings[].csvValueNotes` | map |  |  |
 | `(shape 1).settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `(shape 1).settings.groups[].settings[].csvValues` | list |  |  |
@@ -136,6 +139,21 @@ Scope: `admin:read`.
 | `(shape 1).settings.groups[].settings[].description` | string |  |  |
 | `(shape 1).settings.groups[].settings[].editRefusal` | string |  |  |
 | `(shape 1).settings.groups[].settings[].editable` | boolean |  |  |
+| `(shape 1).settings.groups[].settings[].entries` | object |  |  |
+| `(shape 1).settings.groups[].settings[].entries.key` | object |  |  |
+| `(shape 1).settings.groups[].settings[].entries.key.kind` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.key.label` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.key.suggestions` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.repeated` | string |  |  |
+| `(shape 1).settings.groups[].settings[].entries.separator` | string |  |  |
+| `(shape 1).settings.groups[].settings[].entries.sign` | string |  |  |
+| `(shape 1).settings.groups[].settings[].entries.value` | object |  |  |
+| `(shape 1).settings.groups[].settings[].entries.value.above` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.kind` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.label` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.optional` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.unit` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.values` | object |  | Nested deeper than this page draws. |
 | `(shape 1).settings.groups[].settings[].enumValues` | list |  |  |
 | `(shape 1).settings.groups[].settings[].enumValues[]` | string, or number, or boolean, or null |  |  |
 | `(shape 1).settings.groups[].settings[].env` | list, or string |  |  |
@@ -178,6 +196,7 @@ Scope: `admin:read`.
 | `(shape 2)` | object |  | One group, with the same directory facts the list carries around it. |
 | `(shape 2).adminGroups` | object |  |  |
 | `(shape 2).adminGroups.read` | string, or null |  |  |
+| `(shape 2).adminGroups.security` | string, or null |  |  |
 | `(shape 2).adminGroups.write` | string, or null |  |  |
 | `(shape 2).baseDn` | string |  |  |
 | `(shape 2).canWrite` | boolean |  |  |
@@ -274,6 +293,7 @@ Scope: `admin:read`.
 | `(shape 4)` | object |  |  |
 | `(shape 4).adminGroups` | object |  |  |
 | `(shape 4).adminGroups.read` | string, or null |  |  |
+| `(shape 4).adminGroups.security` | string, or null |  |  |
 | `(shape 4).adminGroups.write` | string, or null |  |  |
 | `(shape 4).baseDn` | string |  |  |
 | `(shape 4).entryCount` | number |  |  |
@@ -444,10 +464,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -569,7 +590,7 @@ An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group 
 
 **An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.
 
-**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The two that do are `admin.readGroup` and `admin.writeGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those two ARE ordinary groups in this directory.
+**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The three that do are `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those three ARE ordinary groups in this directory.
 
 **Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.
 

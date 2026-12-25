@@ -1814,6 +1814,10 @@ class AdminApi {
     // AN ACT'S ANSWER CARRIES NO ERROR CODE (#1355), though it may hand back a
     // row the page's GET carries one on: only that page draws it.
     body = ResponseModelKit.actAnswer(res, body);
+    if (status === HttpStatus.OK && res.locals &&
+        COMPRESSED.has(res.locals.proseRoute)) {
+      ShellDocument.compressDocument(res.req, res);
+    }
     res.status(status).type('application/json').set('Cache-Control', 'no-store')
        .send(JSON.stringify(body, null, 2));
     log.debug("Leaving AdminApi.sendJson().");
@@ -2677,8 +2681,11 @@ class AdminApi {
              status: result.ok ? HttpStatus.OK : HttpStatus.CONFLICT,
              errorCode: result.ok ? '' : (result.recorded || 'STS-ADMIN-0980'),
              message: result.ok
-               ? 'Approved: ' + result.approval.what + ' ran as ' +
-                 result.approval.requester + '\'s act.'
+               ? 'Approved: ' + result.approval.what +
+                 (result.queued
+                   ? ' is queued as ' + result.approval.requester +
+                     '\'s act, run ' + result.queued + '. It has not run yet.'
+                   : ' ran as ' + result.approval.requester + '\'s act.')
                : (failed ? 'Approved, and the act failed when it ran; what ' +
                            'it changed was undone.'
                          : 'Approved, and the act was refused when it ran.'),
@@ -2700,7 +2707,7 @@ class AdminApi {
    * @returns `{ status, body }`
    */
   replayHeld(row, approver): Promise<any> {
-    const { log } = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.replayHeld(). " + row.operationId);
     const entry = (ROUTES || []).filter(function (one) {
@@ -2720,13 +2727,34 @@ class AdminApi {
       originalUrl: url, url: url, path: url,
       __adminApiRoute: row.route,
       __adminApiHandlerOwnsBody: !!entry.handlerOwnsBody,
-      __dualControlReplay: true
+      __dualControlReplay: true,
+      __dualControlId: row.id
     };
     const checked = self.checkRequestBody(req);
     if (!checked.ok) {
       log.debug("Leaving AdminApi.replayHeld(). The body no longer passes.");
       return Promise.resolve({ status: HttpStatus.BAD_REQUEST,
                                body: { ok: false, errors: checked.errors } });
+    }
+    // THE AUTHORITY IT NEEDS NOW (#3279): an act held as Admin Write's that
+    // has since become a Security Administrator's is not run on Admin Write.
+    let security: any = null;
+    try {
+      security = self.securityChangeOf(req);
+    } catch (e) {
+      log.debug("Caught in AdminApi.replayHeld(): " +
+                ((e && e.message) || e));
+      security = { kind: 'unknown' };
+    }
+    if (security && row.authority !== 'SECURITY_ADMIN') {
+      log.error(errorCodes.tag('STS-ADMIN-1140') + 'dual control: ' +
+                row.id + ' (' + row.operationId + ') now needs a Security ' +
+                'Administrator; it was not run.');
+      log.debug("Leaving AdminApi.replayHeld(). Another authority now.");
+      return Promise.resolve({ status: HttpStatus.CONFLICT, body: {
+        ok: false, errors: ['The act now needs a Security Administrator, ' +
+                            'and was asked for without one. Ask for it ' +
+                            'again.'] } });
     }
     const requester = row.requester || {};
     const caller = {
@@ -3823,11 +3851,6 @@ class AdminApi {
           // THE MANAGEMENT OPERATIONS ALONE (#454): the console's own are
           // described by `GET /admin-api/console/openapi.json`, so what an
           // integrator reads here is what they can rely on.
-          // COMPRESSED where the caller accepts it: about 7 MB as JSON, which
-          // the console fetches before it sends a form, and which Chrome
-          // sometimes stopped delivering part-way over HTTP/2 (run
-          // 44544256231). It carries no secret, so BREACH has nothing to read.
-          ShellDocument.compressDocument(req, res);
           self.sendJson(res, 200,
                         spec.buildSpec(self.routesOfKind('management'),
                                        self.specOptions(req)));
@@ -10123,6 +10146,44 @@ class AdminApi {
           { action: 'set-keys', operationId: 'setTruststoreKeys' }
         ] }),
 
+      // ONE ASYNCHRONOUS HIERARCHY ACT (#1651), as the 201 of `build`,
+      // `build-scope` or `recertify` named it. Never dispatched
+      // (`common/request_pool.js`): the run store is the front process's.
+      { method: 'GET', path: BASE + '/pki/run', tag: 'PKI',
+        operationId: 'getPkiRun',
+        // Not `GET /admin/pki` alone, which would make this that page's
+        // operation: its endpoints would be added to every poll, and the
+        // answer's model has no such member.
+        mirrors: 'GET /admin/pki while an act it queued runs',
+        parameters: [
+          { name: 'run', in: 'query', required: true,
+            schema: { type: 'string', minLength: 1, maxLength: 128 },
+            description: 'The run, as `runId` of the 201 named it.' }
+        ],
+        handler: function (req, res) {
+          log.debug("Entering the management API PKI run endpoint.");
+          pkiAdmin.hierarchyRun(String((req.query && req.query.run) || ''))
+            .then(function (result) {
+              if (!result.ok) {
+                errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                     'STS-PKI-0343');
+                self.sendJson(res, HttpStatus.NOT_FOUND,
+                              { ok: false, errors: result.errors });
+              } else {
+                self.sendJson(res, HttpStatus.OK, result);
+              }
+              log.debug("Leaving the management API PKI run endpoint.");
+            }).catch(function (e) {
+              errorCodes.mark(res, 'STS-API-0021');
+              log.error('the management API PKI run endpoint threw: ' +
+                        (e && e.stack ? e.stack : e));
+              self.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR,
+                { ok: false, errors: ['The run could not be read: ' +
+                                      ((e && e.message) || e)] });
+            });
+          log.debug("Leaving handler().");
+        } },
+
       ApiRows.actions({ method: 'POST',
         route: BASE + '/pki/:action', tag: 'PKI',
         // TWO CONSOLE PATHS, because the pane answers with a PAGE rather than a
@@ -10136,6 +10197,9 @@ class AdminApi {
         handler: function (req, res) {
           log.debug("Entering the management API PKI action endpoint.");
           const body = parseBody(req);
+          // Where a queued act's run is read, in the realm that was asked:
+          // another realm's address answers 404 for it.
+          const runAt = realms.href(BASE + '/pki/run');
           // **AWAITED, AND THE REJECTION IS TURNED INTO A REFUSAL.** Issuing a
           // certificate is Web Crypto all the way down, so this is the second
           // action handler in this API that resolves rather than returning
@@ -10143,8 +10207,26 @@ class AdminApi {
           // and then POSTs). Express 4 does not look at what a handler returns,
           // so an unhandled rejection here would be a request that never gets
           // an answer.
-          pkiAdmin.pkiAction(self.withAction(req, body))
+          pkiAdmin.pkiAction(self.withAction(req, body), {
+            requestedBy: self.callerNameOf(res), channel: 'http',
+            via: 'the management API at /admin-api/pki' +
+              (req.__dualControlId ? ', approval ' + req.__dualControlId
+                                   : '') })
             .then(function (result) {
+            // QUEUED (#1651): the act was asked for with `async` and is a
+            // run of the scheduler's now, followed at the address named. 201,
+            // for the run it made: the 202 of `build-scope` has said "held
+            // for a second administrator" since 1.2.0, and a caller that
+            // reads that must not take a queued act for a held one.
+            if (result.accepted && result.runId) {
+              const run = runAt + '?run=' + encodeURIComponent(result.runId);
+              res.set('Location', run);
+              self.sendJson(res, HttpStatus.CREATED,
+                            Object.assign({}, result, { run: run }));
+              log.debug("Leaving the management API PKI action endpoint. " +
+                        "Queued " + result.runId + ".");
+              return;
+            }
             if (!result.ok) {
               errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0055');
             }
@@ -10160,7 +10242,10 @@ class AdminApi {
             // not the request: 503 with Retry-After, which a client retries,
             // rather than a 400 it would take as its own fault (CI run #250,
             // `pki.isBusyRefusal()`).
-            const busy = pki.isBusyRefusal(result);
+            // So is a realm with as many of these acts waiting as it may
+            // have (#1651).
+            const busy = pki.isBusyRefusal(result) ||
+              (!result.ok && errorCodes.codeOf(result) === 'STS-SCHED-0025');
             if (busy) {
               res.setHeader('Retry-After', '5');
             }
@@ -12258,8 +12343,6 @@ class AdminApi {
         mirrors: 'GET /admin/sts-metadata',
         handler: function (req, res) {
           log.debug("Entering the console OpenAPI document endpoint.");
-          // Compressed, as the management document is, and for its reason.
-          ShellDocument.compressDocument(req, res);
           self.sendJson(res, 200,
                         spec.buildSpec(self.routesOfKind('console'),
                                        Object.assign(self.specOptions(req),
@@ -13221,7 +13304,11 @@ class AdminApi {
     // A CONSOLE OPERATION (#454) mirrors the page it draws as its
     // management twin does: `/admin-api/console/delegation/map` is
     // `/admin/delegation/map`, and the frame is `/admin`.
+    // THE PATH BELOW `/admin-api`, wherever it is asked (#3279): express
+    // takes the prefix off for the gate, which is mounted on it, and leaves
+    // it on for a route's own handler.
     const path = BASE + String(req.path || '')
+      .replace(/^\/admin-api(?=\/|$)/, '')
       .replace(/^\/console(?=\/|$)/, '');
     let action = '';
     let resource = path;
@@ -13450,6 +13537,7 @@ class AdminApi {
       username: me.caller ? String(me.caller.name || '') : '',
       authority: me.authority || null, identityRealm: me.realm || null,
       readGroup: me.readGroup, writeGroup: me.writeGroup,
+      securityGroup: me.securityGroup,
       read: !!me.read,
       write: !!me.write || holds.indexOf('ADMIN_WRITE') >= 0,
       security: !!me.security || holds.indexOf('SECURITY_ADMIN') >= 0,
@@ -13666,6 +13754,7 @@ class AdminApi {
       mode: mode.current(),
       readGroup: config.value('admin.readGroup'),
       writeGroup: config.value('admin.writeGroup'),
+      securityGroup: config.value('admin.securityGroup'),
       console: {
         available: rbac.available(),
         open: !!(roster && roster.open),
@@ -15464,6 +15553,33 @@ const VERSION = APP_VERSION.version;
  * The management API's base path.
  */
 const BASE = '/admin-api';
+
+// ---------------------------------------------------------------------------
+// THE ANSWERS SENT COMPRESSED, where the caller accepts it. Over HTTP/2,
+// Chrome sometimes stopped delivering a body of several megabytes to the page
+// part-way (run 44544256231), and the page then waited for ever: the console's
+// forms on the OpenAPI document, its *Account API* page on that API's (#3028).
+// Every GET here was asked for its size over a directory of 5000 people. Of
+// what a page loads, all that is over 1 MB is in the list, but for one.
+//
+// AN ANSWER IS HERE BECAUSE OF WHAT IS IN IT, never because of its size alone:
+// BREACH reads a secret that is compressed beside text a caller chose.
+//
+//   * the three API documents hold no secret, and `/account-api/openapi.json`
+//     gives the account API's to anybody;
+//   * the endpoint list describes this service's own routes;
+//   * the configuration has every sensitive value masked before it is an
+//     answer (`ConfigDump.maskGroups()`), and only an administrator writes
+//     what is beside it.
+//
+// LEFT OUT: `/delegation/user`, 1.3 MB there, which lists people. Their names
+// are theirs to choose and the rest of the list is not for them to read.
+// ---------------------------------------------------------------------------
+const COMPRESSED = new Set([BASE + '/openapi.json',
+                            BASE + '/console/openapi.json',
+                            BASE + '/account-api', BASE + '/config',
+                            BASE + '/sts-metadata']);
+
 // The device compliance feed's path below BASE (#164 phase 3): the one
 // operation whose token carries device:compliance rather than an admin scope.
 const DEVICE_COMPLIANCE_PATH = '/device-compliance';

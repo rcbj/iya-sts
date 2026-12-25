@@ -60,6 +60,8 @@ terminated: an act that would record a weaker end is refused, so a terminated
 agent is never shown as merely expired. The act that ended an agent can be
 repeated, which finishes one that answered 503.
 
+[Object lifecycles](object-lifecycles.md#agent) has the diagram.
+
 Resume returns the agent to **active**, or to **restricted** when it was
 suspended or quarantined while restricted, whoever or whatever stopped it: a
 person, a pause rule or a drill. `unrestrict` lifts the restriction, and only
@@ -285,6 +287,9 @@ answers:
 | `operatorProtectedAttributes` | `owner, deputy, sponsor, operators, owners, roles`, and what limits the agent: `forbiddenOperations, forbiddenResources, operationClasses, pauseRules, pauseConditions` | What an operator may not change |
 | `agentCredentialRelations` | `self, owner` | Who, besides an administrator, is issued a [credential about an agent](oid4vci.md#credentials-about-agents): the agent itself, its owner, or an `operator` |
 | `agentRegistrants` | `publisher` | Whose agents may [register themselves](agent-registration.md): `publisher`, `anyone` or `none` |
+| `supervisorAgentActions` | `read, suspend, resume, quarantine, releaseQuarantine, review` | What an [Agent Supervisor](agent-governance.md#the-agent-supervisor) may do to an agent. An act that is not one of these is never given |
+| `supervisorDelegationActions` | `read, suspend, resume` | What an Agent Supervisor may do to a delegation |
+| `supervisorHoldActions` | `read, place, restore` | What an Agent Supervisor may do about a hold |
 | `forbidLiftingOwnHold` | `yes` | Whether a person is refused who lifts the hold on themselves, an administrator included |
 
 An agent, and a token an agent acts with, administers nothing.
@@ -826,7 +831,7 @@ and the operations the new agent's delegation lists.
 request needs.
 
 Only a **Security Administrator** registers, changes, suspends, resumes or
-removes a platform: on **Directory → Agent platforms**, or with
+removes a platform: on **Directory → Agents → Platforms**, or with
 `/admin-api/agent-platforms` and the `admin:security` scope. The grant, the
 issuer and the tenant of a registration cannot be changed. A suspended
 registration matches no assertion. Registering, changing or resuming a `wag`
@@ -839,7 +844,9 @@ system. **An agent whose host is not known is refused.** The host is found
 from the OAuth client that asks for the token: exactly one host in the realm
 has to store that client id. A client on no host, or on two, is an agent
 with no host, and no token is issued about it. The same is asked of an
-AuthZEN evaluation whose subject is an agent.
+AuthZEN evaluation whose subject is an agent. In the console, the **Runs on**
+row of the agent's page names its host, or says that none is registered and
+leads to [the page that registers one](#registering-a-host--adminagent-hostsnew).
 
 `POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
 `owners`, and optionally `operators`, `roles`, `spiffeIds` and `clientId`.
@@ -848,14 +855,31 @@ name or distinguished name. `update` changes them, and the last owner cannot
 be removed. `delete` removes the host, its sessions and its holds. All
 three need `admin:write` and are audited. A host's owners and operators who
 are not administrators work in the user portal. An owner, or a member of a
-group that owns the host, changes its owners, operators and roles there. An
-operator sees the host and changes none of the three. A client id belongs to
+group that owns the host, changes its owners and operators there, and sees its
+roles. The owner changes the roles through `POST /account-api/agent-hosts/host`.
+An operator sees the host and changes none of the three. A client id belongs to
 one host: a second host that names it is refused, on any node, and so is one
 that names it at the same moment. The client can be named again once its host
 lets go of it or is deleted.
 
-`GET /admin-api/agent-hosts` lists the hosts with their session counters:
-`live` now, and `unique` over the host's life. `?host=<id>` is one host.
+`GET /admin-api/agent-hosts` answers a page of the hosts with their session
+counters: `live` now, and `unique` over the host's life. A page has 50 rows
+unless `per` asks for another number, 300 at most, and `page` is which one.
+`q` finds a host by the beginnings of words of its name or its client id, all
+of which have to match, or by its whole id. It does not find the middle of a
+word.
+
+`?host=<id>` is one host, with a page of its live `sessions` and one of the
+`agents` that run on it: those with an active or suspended credential of the
+host's client, or of an outside platform registered to run there.
+`sessionsPage` and `agentsPage` choose the page. `agents` is `null` when they
+could not be read, which is not the same as none. The `id` of a session is
+what `end-session` takes. It is no token and opens nothing.
+
+In the answer of `GET /admin-api/agents?agent=<id>`, `hosts` says where that
+agent runs: one row for each such credential, with the hosts registered for
+it. An empty list in a row means that no host is registered. `null` means that
+it could not be read.
 
 A realm holds at most 1000 hosts.
 
@@ -945,7 +969,7 @@ that is suspended stays suspended.
 An administrator scores an agent and marks one. **Only a Security Administrator
 takes a mark off.** The realm's `access-control` policy decides both, and each
 is audited. An owner or an operator cannot, and an agent never can.
-**Directory → Agent risk** (`/admin/agent-risk`) lists the agents that are
+**Directory → Agents → Risk** (`/admin/agent-risk`) lists the agents that are
 marked, and shows one agent's level with the acts.
 
 The mark is kept on the agent's entry (`stsAgentCompromised`), so it survives a
@@ -1015,14 +1039,16 @@ platform.** `agent`, `delegation` and `platform` answer the holds at the hosts
 these run on, and those hosts. The answer says which holds the caller may
 lift and where they may place one.
 
-**Directory → Agent holds** in the console is that list, and it places and
+**Directory → Agents → Holds** in the console is that list, and it places and
 lifts holds. The page of an agent, of a delegation and of a platform leads
 to it. A hold leaves alone what the same agents do for somebody else, or on
 another host. To stop more, suspend the
 [delegation](agent-delegation.md#in-the-console), suspend or quarantine the
 agent, or suspend the [platform](#agent-platforms).
 
-An administrator places and lifts holds. So does an owner or an operator
+An administrator places and lifts holds. So does an
+[Agent Supervisor](agent-governance.md#the-agent-supervisor) in the user
+portal. So does an owner or an operator
 of that host, with a token that carries `owner:write`, on that host alone; an
 administrator can take this away with the `ownerAgentHostActions` parameter
 of the access-control policy. An agent never does, whatever its token
@@ -1033,13 +1059,13 @@ A hold stops standing approvals from being used and removes none of them. The
 answer lists the ones the person has on that host, or `null` when they cannot
 be read.
 
-The person and every administrator of the realm are told when a hold is placed
-and when it is lifted, by mail and under **Agent notifications** on the
+The person and the realm's Agent Supervisors, or every administrator where it
+has none, are told when a hold is placed and when it is lifted, by mail and under **Agent notifications** on the
 portal. Placing a hold that is already in place, and a refused request to lift
 one, tell nobody. A message that cannot be sent is recorded in the audit log
 as `agent.notice.failed` and does not undo the hold. A notice is kept for 90
-days, and a person keeps their newest 200. At most 100 administrators are told
-of one hold.
+days, and a person keeps their newest 200. At most 100 supervisors or
+administrators are told of one hold.
 
 A realm holds at most 10000 holds. Lifted ones make room for new ones. When
 every one is still held, a new hold is refused until somebody lifts one: a
@@ -1162,16 +1188,72 @@ either of them added is kept. Resuming the agent afterwards works as usual.
 
 ## The console
 
-**Directory → Agents** draws the list and, with `?agent=<id>`, one agent.
-The filter is a GET. Register, update, each lifecycle act, and the
+**Directory → Agents** is one page with a tab for the agents, their hosts, their
+delegations, the holds, the platforms, the standing approvals, the risk and
+the accountability record. Each tab has an address of its own, such as
+`/admin/agent-holds`, so a link to one opens it.
+
+The first tab draws the list and, with `?agent=<id>`, one agent, with tabs for
+its overview, its people, its credentials, what it may do, stopping and
+reviewing it, and its sessions and audit trail.
+The filter is a GET. Update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its governance, its
 credentials, its attestation digests and its newest sessions, with a link to
 its [delegations](agent-delegation.md#in-the-console) and the forms for what
 binds it, a request for a new sponsor, the quarantine, a review and a shutdown
 drill. **The drill stops a live agent**, and the page says so before the button.
-**Agent accountability**, linked from the list, is the
+**Accountability** is the
 [accountability record](agent-governance.md#the-accountability-record). A reader who may not write sees the list
 and the agent, and no form.
+
+### Registering an agent — `/admin/agents/new`
+
+**New agent**, above the list, opens the page. The **owner** and the
+**sponsor** are required and are marked. The operators, the deputy, the
+display name, the purpose, the description and the expiry can wait. The agent
+starts [pending](#lifecycle), and the page opens it. `GET
+/admin-api/agents/new` answers the same fields, each with whether the create
+refuses without it, and the create is `POST /admin-api/agents/create`.
+
+### Agent hosts in the console
+
+**Directory → Agents → Hosts** (`/admin/agent-hosts`) lists the hosts, with a
+search, and says of each whether it reports: a session of its client is live,
+one was, or none has been opened yet. The page of one host has a tab for its
+settings, the agents that run on it, its live sessions, its owners and
+operators, and its removal.
+
+**End** ends one session and revokes the tokens issued in it. **Delete the
+host** ends all of them and removes the holds at the host, and its agents are
+issued nothing until another host has their client. The button waits for a box
+to be ticked. A reader who may not write sees the hosts and no form.
+
+### Registering a host — `/admin/agent-hosts/new`
+
+**New agent host**, above the list, opens the page. The **name** and one
+**owner** are required. The OAuth client, the operators, the SPIFFE IDs and the
+roles can wait, but the agents of a client run on no host until a host names
+it. The page of an agent whose host is not registered leads here with the
+client filled in. `GET /admin-api/agent-hosts/new` answers the same fields,
+each with whether the create refuses without it, and the create is `POST
+/admin-api/agent-hosts/create`.
+
+### Choosing the people
+
+Every field that names somebody has a search, on this page, on the agent's
+own, on an agent host's and on an outside platform's. Type part of a name and press **Find**. The results come five at a time,
+and **Use** or **Add** puts one in the field. Nothing is written until the
+form is saved.
+
+| Field | Who it can name |
+|---|---|
+| Owner | One person, one group or one application |
+| Sponsor, deputy | One person |
+| Operators | People and groups |
+| Owners of a host | People and groups |
+
+A name that is not in the directory any more is shown with a note, and stays
+until another is chosen.
 
 ## Approving one transaction
 

@@ -203,8 +203,8 @@ async function one(who, w) {
   for (const tab of ['chain', 'limits', 'use', 'history', 'facts']) {
     const open = await who.script('document.querySelector(' +
       '"a[href=\\"#delegation-tab-" + arguments[0] + "\\"]").click();' +
-      'return Array.from(document.querySelectorAll(".delegation-tabs ' +
-      '.tabpanel")).filter(function (one) { return one.offsetParent; })' +
+      'return Array.from(document.querySelectorAll(".subtabs ' +
+      '.subpanel")).filter(function (one) { return one.offsetParent; })' +
       '.map(function (one) { return one.id; });', tab);
     check('2. the tab ' + tab + ' shows its section', function () {
       assert.deepStrictEqual(open, ['delegation-tab-' + tab]);

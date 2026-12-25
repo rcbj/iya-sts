@@ -1430,10 +1430,10 @@ The console's settings page is drawn from that same answer.
 
 **In the console each group is on the page for the protocol it configures** —
 `/admin/kerberos`, `/admin/ldap`, `/admin/saml2`, `/admin/scim`, and so on.
-`/admin/config` holds the five settings that belong to no protocol — the bind
-address, the port, the scheme, the proxy header and the log level — and is
-otherwise the INDEX: every group, its size, what is overridden right now, and
-the page that draws it. Every one of those forms posts to the same endpoint,
+`/admin/config` holds the groups that belong to no protocol, each on a tab of
+its own, and is otherwise the INDEX: every group, its size, what is overridden
+right now, and the page that draws it. [Editing settings in the
+console](#editing-settings-in-the-console) describes the page. Every one of those forms posts to the same endpoint,
 so there is one store however many pages draw the door. The console shows each
 setting's effective value and **which level it came from** (or the trust
 realm's own value) — the question it exists to answer, since the levels are
@@ -1445,6 +1445,40 @@ response headers and bodies, status, elapsed time — and every assertion, JWT a
 SD-JWT VC both before and after signing or encryption, which is the point of
 development mode. The shipped appconfig files set `info`; `STS_LOG_LEVEL=debug` asks for the
 whole record.
+
+## Editing settings in the console
+
+**Server configuration → Configuration** has one tab for the index and one for
+each group it edits: Global, Key material, Web security, Signing algorithms,
+Reporting and Transactions. The address names the open tab.
+
+**Find a setting** above the tabs searches every setting of the service, on
+this page and on every other, by key, name and description. A result opens the
+page and the tab that hold the setting.
+
+A setting that is a list has controls of its own:
+
+| The setting is | It is drawn as | Example |
+|---|---|---|
+| a list of pairs | one line per entry, with **Add an entry** and **Remove** | `risk.signalFactors` |
+| a choice from a fixed list | a check box for each value | `gnap.tokenFormats` |
+| a choice from a fixed list, in order of preference | a check box and an order number for each value | `webauthn.algorithms` |
+
+What is stored has not changed: the setting is the same text the management API
+and the environment variable take.
+
+- **An entry the editor cannot read** is shown as it is stored, and a save
+  keeps it.
+- **An entry with the same key as another** is marked when it has no effect.
+  Which of the two counts depends on the setting, and the line says which.
+- **A part of an entry may not contain the character that separates the
+  entries.** The save is refused, names the entry, and changes nothing.
+
+**A save sends only the settings that were changed.** A setting left alone gets
+no override, and a value another administrator saved in the meantime stays.
+Changes not yet saved are marked *not saved*, on the setting and on its tab.
+They stay when another tab is opened or saved, and when a save is refused.
+Leaving the page or loading it again discards them.
 
 ## Changing one at runtime
 
@@ -2143,6 +2177,7 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.cibaMaxExpiryS` | `STS_OAUTH2_CIBA_MAX_EXPIRY_S` | `600` | yes | The longest a client's requested_expiry may make a request wait; a longer one is cut to this. |
 | `oauth2.cibaIntervalS` | `STS_OAUTH2_CIBA_INTERVAL_S` | `5` | yes | The interval a poll-mode or ping-mode client is told to wait between token requests. Polling sooner is answered slow_down, and the interval grows by five seconds. |
 | `oauth2.cibaMaxPendingPerPerson` | `STS_OAUTH2_CIBA_MAX_PENDING_PER_PERSON` | `5` | yes | How many backchannel authentication requests may wait for one person at once; more are refused access_denied, so no client can flood somebody's sign-in requests page. |
+| `oauth2.cibaMailPerson` | `STS_OAUTH2_CIBA_MAIL_PERSON` | `false` | yes | Whether a person is sent an email, with a link to their sign-in requests page, when a backchannel authentication request waits for them (#3322). It needs mail to be configured. Off by default. The user portal they have open says so either way, and an agent's request for an approval is mailed whatever this says. |
 | `oauth2.cibaNotifyTimeoutMs` | `STS_OAUTH2_CIBA_NOTIFY_TIMEOUT_MS` | `5000` | yes | How long one ping or push to a client's notification endpoint may take. |
 | `oauth2.cibaNotifyAttempts` | `STS_OAUTH2_CIBA_NOTIFY_ATTEMPTS` | `5` | yes | How many times a ping or push is tried before it is given up (dead-lettered). |
 | `oauth2.cibaNotifyBackoffMs` | `STS_OAUTH2_CIBA_NOTIFY_BACKOFF_MS` | `2000` | yes | The wait before a failed ping or push is tried again, doubling each time. |
@@ -2291,7 +2326,7 @@ turnstile proving somebody typed a name that holds a role.
 | `admin.securityGroup` | `ADMIN_SECURITY_GROUP` | `security-admin` | yes | The cn of the directory group whose members are Security Administrators: only they may change a policy on Directory → Policies, name a policy on an application, group or person, grant this role, or act on the account of a person who holds it. The role implies Admin Read and nothing else. |
 | `admin.dualControl` | `STS_ADMIN_DUAL_CONTROL` | `false` | yes | Two-person approval (#2166). On, a high-risk administrator act (removing a realm, granting an administrator role, re-keying or revoking a CA, replacing a trust anchor, signing-key and key-encryption-key rotation, and turning this off) waits on Pending approvals until a second, different administrator with the same authority approves or refuses it. When fewer than two people could decide, the act runs and is recorded as `STS-ADMIN-0976`. See [Two-person approval](admin-console.md#two-person-approval). |
 | `admin.dualControlLifetimeHours` | `STS_ADMIN_DUAL_CONTROL_LIFETIME_HOURS` | `24` | yes | How long a held act waits for a decision, 1 to 168 hours; after it the act has expired and never runs. |
-| `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | **Development mode only** — product never opens the console to anybody, whatever this says, and until the bootstrap administrator has claimed the console its roles are honoured only from a password sign-in. In development: ON, anybody who signs in holds both roles UNTIL the bootstrap administrator (`admin.bootstrapUsername`) first signs in to `/admin`, and the console says so in a banner on every page; OFF, only members of the two role groups from the start. A process that never seeded the bootstrap administrator keeps the older rule: open while NEITHER role group has a member. |
+| `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | **Development mode only** — product never opens the console to anybody, whatever this says, and until the bootstrap administrator has claimed the console its roles are honoured only from a password sign-in. In development: ON, anybody who signs in holds administrator roles UNTIL the bootstrap administrator (`admin.bootstrapUsername`) first signs in to `/admin`, and the console says so in a banner on every page; OFF, only members of the role groups from the start. A process that never seeded the bootstrap administrator keeps the older rule: open while NO role group has a member. |
 | `adminApi.writesPerSubject` | `ADMIN_API_WRITES_PER_SUBJECT` | *(0; 1200 in product)* | yes | How many changes one signed-in administrator may make through `/admin-api` (the admin console included) in an `adminApi.writeWindowS` window. Counted by the token's subject, not by address. Every POST that writes counts; reads do not. Past it a change is refused with 429 and `Retry-After` until the window passes, and reading goes on. A program's token is counted by `adminApi.programWritesPerSubject` instead. 0 means no limit, which is the development default. Product mode defaults to 1200. |
 | `adminApi.programWritesPerSubject` | `ADMIN_API_PROGRAM_WRITES_PER_SUBJECT` | `0` | yes | How many changes one program may make through `/admin-api` in an `adminApi.writeWindowS` window: a `client_credentials` token, counted by its client, or a service account's, counted by its subject. Past it a change is refused with 429 and `Retry-After` until the window passes. 0, the default in every mode, means no limit, because a provisioning run or a migration legitimately makes thousands of changes in minutes; set it to what your programs need. |
 | `adminApi.writeWindowS` | `ADMIN_API_WRITE_WINDOW_S` | `600` | yes | The window `adminApi.writesPerSubject` and `adminApi.programWritesPerSubject` are counted in, in seconds. A fixed window, as every rate limit here is. |
@@ -2689,10 +2724,13 @@ definition already lets them edit stays editable either way. See
 | `portalPages.ciba` | `STS_PORTAL_PAGES_CIBA` | `true` | yes | Whether the user portal shows Sign-in requests. |
 | `portalPages.accessRequests` | `STS_PORTAL_PAGES_ACCESS_REQUESTS` | `true` | yes | Whether the user portal shows Access requests. |
 | `portalPages.accessRequest` | `STS_PORTAL_PAGES_ACCESS_REQUEST` | `true` | yes | Whether the user portal shows Your access requests. |
-| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows Agent approvals. |
-| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows Agent notifications. |
-| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows Agent hosts. |
-| `portalPages.agentDelegations` | `STS_PORTAL_PAGES_AGENT_DELEGATIONS` | `true` | yes | Whether the user portal shows Agent delegations. |
+| `portalPages.agents` | `STS_PORTAL_PAGES_AGENTS` | `true` | yes | Whether the user portal shows Agents, with all its tabs. |
+| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows the Approvals tab of Agents. |
+| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows the Notifications tab of Agents. |
+| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows the Hosts tab of Agents. |
+| `portalPages.agentDelegations` | `STS_PORTAL_PAGES_AGENT_DELEGATIONS` | `true` | yes | Whether the user portal shows the Delegations tab of Agents. |
+| `portalPages.agentSponsorships` | `STS_PORTAL_PAGES_AGENT_SPONSORSHIPS` | `true` | yes | Whether the user portal shows the Sponsorships tab of Agents. |
+| `portalPages.agentSupervision` | `STS_PORTAL_PAGES_AGENT_SUPERVISION` | `true` | yes | Whether the user portal shows the Supervision tab of Agents, to an Agent Supervisor. |
 | `portalPages.device` | `STS_PORTAL_PAGES_DEVICE` | `true` | yes | Whether the user portal shows Sign in a device. |
 | `portalPages.claimSources` | `STS_PORTAL_PAGES_CLAIM_SOURCES` | `true` | yes | Whether the user portal shows Claim sources. |
 | `portalPages.connectedAccounts` | `STS_PORTAL_PAGES_CONNECTED_ACCOUNTS` | `true` | yes | Whether the user portal shows Connected accounts. |
@@ -2944,7 +2982,7 @@ credential is CHECKED; `mode.gatesScim()` is the one place the gate is decided.
 | `scim.bulkMaxPayloadSize` | `SCIM_BULK_MAX_PAYLOAD_SIZE` | `1048576` | yes | The largest BulkRequest body in bytes, published as bulk.maxPayloadSize and CHECKED against that number rather than against the express body parser's service-wide 5 MB. |
 | `scim.authDiscovery` | `SCIM_AUTH_DISCOVERY` | `false` | yes | Whether /ServiceProviderConfig, /ResourceTypes and /Schemas need a credential as well. Off, the default, conforms to RFC 7643 section 5 (authenticationSchemes SHOULD be readable without prior authentication); **on departs from that SHOULD**. |
 | `scim.inventOnCreate` | `SCIM_INVENT_ON_CREATE` | `true` | yes | Development mode only: whether a person a SCIM client creates is filled in with the invented persona and the /admin/vc attributes the client did not send. Off, a create writes exactly what was sent. Product invents nothing either way. |
-| `scim.protectAdministrators` | `SCIM_PROTECT_ADMINISTRATORS` | `true` | yes | **On by default** (#2733): `/scim/v2` refuses, from every caller, any write of a group that confers one of this service's own roles in the realm (the console's three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`, `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`, and the SSF and report roles' groups) and any change or delete of the User of a console administrator or the realm's bootstrap administrator, 403. Off restores the earlier behaviour; [SCIM](scim.md#administrators-are-not-written-over-scim). |
+| `scim.protectAdministrators` | `SCIM_PROTECT_ADMINISTRATORS` | `true` | yes | **On by default** (#2733): `/scim/v2` refuses, from every caller, any write of a group that confers one of this service's own roles in the realm (the console's three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`, `roles.authzenPepGroup`, `roles.pivKeyRecoveryGroup` and `roles.agentSupervisorGroup`, and the SSF and report roles' groups) and any change or delete of the User of a console administrator or the realm's bootstrap administrator, 403. Off restores the earlier behaviour; [SCIM](scim.md#administrators-are-not-written-over-scim). |
 | `scim.agents` | `SCIM_AGENTS` | `false` | yes | Whether `/scim/v2/Agents` answers, and `/ResourceTypes` and `/Schemas` list the Agent resource. **Off by default.** A write goes through the acts of `/admin-api/agents`: beside `scim:write` the caller holds ADMIN_WRITE, or owns or operates the agent; an agent is refused. The names are those of an expired individual Internet-Draft, not of a standard, and may change. [SCIM](scim.md#agents). |
 | `scim.agentGovernance` | `SCIM_AGENT_GOVERNANCE` | `false` | yes | Whether an Agent over SCIM carries the extension of `draft-kushwaha-scim-agent-governance-00`: the lifecycle state with its reason, the autonomy level, and when the agent is valid. **Off by default**, and nothing without `scim.agents`. The names are an individual Internet-Draft's and may change. [Governance over SCIM](scim.md#the-governance-of-an-agent). |
 | `scim.authRealm` | `SCIM_AUTH_REALM` | `SCIM` | yes | The protection space named in every WWW-Authenticate challenge, and — for HTTP Digest and HOBA — a value that is hashed or signed OVER, so changing it invalidates every credential computed against the old one. |
@@ -3011,6 +3049,7 @@ page rather than in a setting.
 | `roles.maxRoles` | `STS_ROLES_MAX` | `200` | yes | How many role entries `ou=roles` will hold, per trust realm. |
 | `roles.remotePepGroup` | `STS_ROLES_REMOTE_PEP_GROUP` | `remote-peps` | yes | The directory group whose members hold the built-in `REMOTE_PEPS` role, which is what `POST /xacml/pep/register`, `GET /xacml/pep/policies`, `POST /xacml/pep/heartbeat` and `POST /xacml/pip` require. A remote Policy Enforcement Point presenting a client certificate this service VERIFIED is somebody it can NAME; membership of this group is what makes them somebody it lets IN, and the two are kept apart on purpose — **the certificate says who and the group says whether**, so a perfectly valid certificate for the wrong common name is refused while being fully authenticated. Setting it to the empty string means nobody holds the role, which closes those four endpoints to every caller including a correctly configured PEP. |
 | `roles.pivKeyRecoveryGroup` | `STS_ROLES_PIV_KEY_RECOVERY_GROUP` | `piv-key-recovery` | yes | The directory group whose members hold the built-in PIV_KEY_RECOVERY role (#1955), which the access-control policy requires, beside Admin Write, to recover another person's escrowed piv-key-management key (piv.keyEscrow). That key decrypts the person's mail, so nobody holds the role until an administrator adds them to the group. Empty lets nobody recover another person's key; the holder recovers their own on the portal. |
+| `roles.agentSupervisorGroup` | `STS_ROLES_AGENT_SUPERVISOR_GROUP` | *(empty)* | yes | The directory group whose members are this realm's [Agent Supervisors](agent-governance.md#the-agent-supervisor), for example `agent-supervisors`. In the user portal they place and lift holds, suspend and resume an agent or a delegation, quarantine and release an agent, and do the periodic review, as the access-control policy allows. They have no access to the admin console, and are told of holds, of quarantine and of overdue reviews in place of the administrators. Empty is nobody: the administrators do this and are told. |
 | `roles.authzenPepGroup` | `STS_ROLES_AUTHZEN_PEP_GROUP` | `authzen-peps` | yes | The directory group whose members hold the built-in AUTHZEN_PEPS role, which is what the AuthZEN Authorization API under /access/v1 requires. |
 | `roles.xacmlUserGroup` | `STS_ROLES_XACML_USER_GROUP` | `xacml-users` | yes | The same arrangement for the built-in `XACML_USER` role, which is what the three XACML endpoints proper require — `GET /xacml`, `POST /xacml/pdp` and `GET /xacml/policies`. **It is a SECOND group and not the same one**, because `/xacml/pep/*` publishes the documents this service enforces its own access with and `POST /xacml/pip` publishes a named person's directory attributes; one group granting both would make admitting a caller to the XACML surface proper silently admit it to those. A person is granted the role by being put in this group — one line on `/admin/ldap/directory` or one `ldapmodify` — and it takes effect on the very next request, because membership is resolved at decision time. Setting it to the empty string closes those three endpoints to everybody, which is how to take the XACML surface away without turning `xacml.enabled` off and losing the embedded issuance and access PEPs with it. `xacml.enforceAccess` is the other way, and it opens both sets at once. |
 

@@ -23,6 +23,14 @@
 // expiry, the direction and the depth. WHOSE a delegation is, and who may
 // resume one, is the access-control policy's (`portal_agent_door.ts`).
 //
+// WHAT THE FORM OFFERS IS WHAT AN ADMINISTRATOR SET UP (#3028). A person
+// picks an agent by its name, and `offerFor()` says what may be passed to it,
+// in words: the permissions of the applications its client may ask tokens
+// for, as those applications describe them, and the realm's operations, each
+// with whether the policy has the person approve it every time. It decides
+// nothing. A grant that names no audience has the audiences that offer leads
+// to (`audiencesFor()`): nobody at the form knows an address.
+//
 // A PERSON RESUMES ONLY WHAT THEY SUSPENDED. A delegation an administrator
 // suspended, or that was suspended because its agent or its sponsor was, says
 // so in its history (`suspendedThrough()`), and an administrator resumes it.
@@ -56,7 +64,8 @@ const UNREADABLE_CODE = 'STS-AGENT-0330';
 const STORE_CODE = 'STS-AGENT-0181';
 const DEPTH_SETTING = 'agents.personDelegationDepth';
 
-const NEEDS = 'Name at least one scope and one audience.';
+const NEEDS = 'Choose at least one thing that the agent may do. A scope ' +
+  'that no application of this realm defines needs an audience as well.';
 const NOT_AGENT = 'Name the agent by the id its owner gave you.';
 const TOO_MANY = 'You have as many agent delegations as you may have at ' +
   'once. Revoke one first.';
@@ -74,6 +83,8 @@ interface DelegationDeps {
   delegations: () => Json;
   agents: () => Json;
   authority: () => Json;
+  applications: () => Json;
+  operations: () => Json;
   directory: () => Json;
   setting: (key: string) => Json;
   question: () => Json;
@@ -115,6 +126,8 @@ class PortalAgentDelegations {
       delegations: (): Json => require('../common/agent_delegations'),
       agents: (): Json => require('../common/agents'),
       authority: (): Json => require('../common/delegator_authority'),
+      applications: (): Json => require('../common/applications'),
+      operations: (): Json => require('../common/agent_operations'),
       directory: (): Json => require('../ldap/ldap_server'),
       setting: (key: string): Json => require('../common/config').value(key),
       question: (): Json => require('../common/agent_question'),
@@ -253,6 +266,33 @@ class PortalAgentDelegations {
   }
 
   /**
+   * What a delegation's scopes and audiences are to a person: what the
+   * applications of the realm say of them, or the value where none does.
+   *
+   * @param row - the relationship
+   * @returns `{ allows, places }`, each value once
+   */
+  private inWords(row: Json): { allows: string[], places: string[] } {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.inWords().");
+    const applications = this.deps.applications();
+    const once = (list: string[]): string[] =>
+      list.filter((one, at) => list.indexOf(one) === at);
+    const out = {
+      allows: once((row.scopes || []).map(function (scope: string): string {
+        const known = applications.forPermission(scope);
+        return known ? String(known.description || known.name) : scope;
+      })),
+      places: once((row.audiences || []).map(function (one: string) {
+        const known = applications.forAudience(one);
+        return known ? String(known.name || known.identifier) : one;
+      }))
+    };
+    log.debug("Leaving PortalAgentDelegations.inWords().");
+    return out;
+  }
+
+  /**
    * One row as the page draws it.
    *
    * @param row - the relationship
@@ -262,8 +302,11 @@ class PortalAgentDelegations {
     const { log } = this.deps;
     log.debug("Entering PortalAgentDelegations.shown().");
     const status = this.statusOf(row);
+    const said = this.inWords(row);
     const out = {
       id: row.id,
+      allows: said.allows,
+      places: said.places,
       agent: row.delegate,
       agentName: this.nameOf(row.delegate),
       status: status,
@@ -272,6 +315,8 @@ class PortalAgentDelegations {
       resources: row.resources,
       operations: row.operations,
       delegates: row.delegates,
+      delegateNames: (row.delegates || []).map((one: string): string =>
+        this.nameOf(one) || one),
       depth: row.depth,
       approval: row.approval,
       backupApproverGroup: row.backupApproverGroup || '',
@@ -291,10 +336,288 @@ class PortalAgentDelegations {
   }
 
   /**
-   * One page of the person's delegations.
+   * The agents a person can pick by name: the active ones they own, stand in
+   * for or operate, and those they delegated to.
    *
    * @param me - the person
-   * @param query - `page`
+   * @param rows - their delegations
+   * @returns `{ id, name, purpose }` of each, by name
+   */
+  private pickable(me: Me, rows: Json[]): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.pickable().");
+    const register = this.deps.agents();
+    const found = new Map<string, Json>();
+    register.stewardedBy([PortalAgentDelegations.keyOf(me.dn)])
+      .forEach(function (held: Json) {
+        found.set(held.identifier, held);
+      });
+    rows.map((row) => String(row.delegate).replace(/^urn:uuid:/, ''))
+      .filter((id, at, all) => UUID.test(id) && all.indexOf(id) === at &&
+        !found.has(id)).slice(0, PortalProperties.DELEGATIONS_MAX)
+      .forEach(function (id) {
+        const held = register.one(id);
+        if (held) {
+          found.set(id, held);
+        }
+      });
+    const out = Array.from(found.values()).filter((held) =>
+      held.lifecycle === 'active').map(PortalAgentDelegations.named)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    log.debug("Leaving PortalAgentDelegations.pickable(). " + out.length);
+    return out;
+  }
+
+  // An agent as a person is shown it.
+  private static named(held: Json): Json {
+    helpers.log.debug("Entering PortalAgentDelegations.named().");
+    helpers.log.debug("Leaving PortalAgentDelegations.named().");
+    return { id: 'urn:uuid:' + held.identifier,
+             name: String(held.displayName || held.purpose ||
+               held.identifier),
+             purpose: String(held.purpose || '') };
+  }
+
+  // A DN as the register compares it.
+  private static keyOf(dn: string): string {
+    helpers.log.debug("Entering PortalAgentDelegations.keyOf().");
+    helpers.log.debug("Leaving PortalAgentDelegations.keyOf().");
+    return require('../common/agent_governance').keyOf(dn);
+  }
+
+  /**
+   * The applications an agent's client may act towards, the agents among
+   * them, and what that client may ask for.
+   *
+   * @param agent - the agent's urn
+   * @returns the applications; the agents whose client one of the others is,
+   *   which act for this one in turn; and the scopes, none of them when the
+   *   client lists none, which limits nothing
+   */
+  private reachOf(agent: string): { targets: Json[], agents: Json[],
+                                    scopes: string[] } {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.reachOf().");
+    const applications = this.deps.applications();
+    const name = String(this.deps.agents().clientOf(agent) || '');
+    const client = name ? applications.forClientId(name) ||
+      applications.get(name) : null;
+    const fields = (client && client.fields) || {};
+    const list = (value: unknown): string[] =>
+      ([] as unknown[]).concat(value || []).map(String).filter(Boolean);
+    const targets: Json[] = [];
+    const between: Json[] = [];
+    const register = this.deps.agents();
+    list(fields.appAllowedToDelegateTo).forEach(function (one) {
+      const entry = applications.get(one) || applications.forClientId(one) ||
+        applications.forAudience(one);
+      if (entry && !targets.some((had) =>
+        had.identifier === entry.identifier)) {
+        const other = register.one(register.holderOfClient(String(
+          [].concat((entry.fields || {}).oauthClientId || [])[0] ||
+          entry.identifier)));
+        if (!other) {
+          targets.push(entry);
+        } else if (other.lifecycle === 'active' &&
+                   'urn:uuid:' + other.identifier !== agent) {
+          between.push(PortalAgentDelegations.named(other));
+        }
+      }
+    });
+    log.debug("Leaving PortalAgentDelegations.reachOf(). " + targets.length);
+    return { targets: targets, agents: between,
+             scopes: list(fields.oauthDelegatedPermission)
+               .concat(list(fields.oauthAllowedScope)) };
+  }
+
+  /**
+   * What the person can let one agent do, from what is configured.
+   *
+   * One permission that several applications define under one name is one
+   * choice: a request passes through each of them.
+   *
+   * @param me - the person
+   * @param agent - the agent's urn
+   * @param backup - the group they last named to be asked in their place
+   * @returns the offer, or null when no active agent has that id
+   */
+  private offerFor(me: Me, agent: string, backup: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.offerFor().");
+    const held = agent ? this.deps.agents()
+      .one(agent.replace(/^urn:uuid:/, '')) : null;
+    if (!held || held.lifecycle !== 'active') {
+      log.debug("Leaving PortalAgentDelegations.offerFor(). No agent.");
+      return null;
+    }
+    const applications = this.deps.applications();
+    const reach = this.reachOf(agent);
+    const asks = (id: string): boolean => !reach.scopes.length ||
+      reach.scopes.indexOf(id) >= 0;
+    const permissions = new Map<string, Json>();
+    const through: string[] = [];
+    reach.targets.forEach(function (entry: Json) {
+      const name = String(entry.name || entry.identifier);
+      const defined: Json[] = applications.permissionsOf(entry);
+      if (!defined.length) {
+        through.push(name);
+      }
+      defined.filter((one) => !!one.id && asks(one.id))
+        .forEach(function (one) {
+          const row = permissions.get(one.name) || { name: one.name,
+            description: '', scopes: [], at: [], descriptions: [] };
+          row.description = row.description || String(one.description || '');
+          row.scopes.push(one.id);
+          row.at.push(name);
+          if (!row.descriptions.length) {
+            row.descriptions = applications.scopeDescriptions('', one.id,
+              applications.forPermission(one.id));
+          }
+          permissions.set(one.name, row);
+        });
+    });
+    const rows = Array.from(permissions.values());
+    const party = this.deps.delegations().AgentDelegations.party(me.dn);
+    const may: string[] = this.deps.authority().holding(party,
+      [].concat(...rows.map((row) => row.scopes)), []).scopes;
+    rows.forEach(function (row) {
+      row.held = row.scopes.every((one: string) => may.indexOf(one) >= 0);
+    });
+    const out = {
+      agent: agent,
+      name: String(held.displayName || held.purpose || held.identifier),
+      purpose: String(held.purpose || ''),
+      sponsored: PortalAgentDelegations.keyOf(held.sponsor) ===
+        PortalAgentDelegations.keyOf(me.dn),
+      permissions: rows,
+      through: through,
+      agents: reach.agents,
+      operations: this.offeredOperations(me, agent, rows,
+        reach.targets),
+      groups: this.groupsOf(me),
+      backupGroup: backup
+    };
+    log.debug("Leaving PortalAgentDelegations.offerFor(). " + rows.length);
+    return out;
+  }
+
+  /**
+   * The realm's operations as the form offers them. What the realm forbids
+   * every agent is not among them.
+   *
+   * @param me - the person
+   * @param agent - the agent's urn
+   * @param permissions - the permissions offered
+   * @param targets - the applications they are at
+   * @returns `{ name, class, asks }` of each. `asks` is null where what the
+   *   policy says could not be learned
+   */
+  private offeredOperations(me: Me, agent: string, permissions: Json[],
+                            targets: Json[]): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.offeredOperations().");
+    const realm = this.deps.operations().ofRealm();
+    const never = realm.forbidden.operations.map((one: string) =>
+      one.toLowerCase());
+    const rows: Json[] = realm.classes.filter((one: Json) =>
+      never.indexOf(one.operation.toLowerCase()) < 0).map((one: Json) =>
+      ({ name: one.operation, class: one.of, asks: null }));
+    const audiences = PortalAgentDelegations.audiencesOf(targets);
+    if (rows.length && audiences.length) {
+      const names = rows.map((one) => one.name);
+      try {
+        const about = this.deps.question().gather({ agentId: agent,
+          door: 'portal', rows: [{ id: 'proposed', status: 'active',
+            delegator: me.dn, delegate: agent, sponsor: me.dn,
+            scopes: [].concat(...permissions.map((one) => one.scopes)),
+            audiences: audiences, resources: audiences, operations: names,
+            delegates: [], depth: 1, approval: 'none', operationClasses: [],
+            expiresAt: new Date(Date.now() + DAY_MS).toISOString() }] });
+        if (about.ok === true) {
+          const each = this.deps.verdicts().approvedEachTime(about,
+            names.map((one) => ({ operation: one, resource: audiences[0] })))
+            .map((one: Json) => String(one.operation));
+          rows.forEach(function (row) {
+            row.asks = each.indexOf(row.name) >= 0;
+          });
+        }
+      } catch (e) {
+        // The form then says that the person may be asked.
+        log.debug("Caught in PortalAgentDelegations.offeredOperations(): " +
+          ((e && (e as Error).message) || e));
+      }
+    }
+    log.debug("Leaving PortalAgentDelegations.offeredOperations(). " +
+      rows.length);
+    return rows;
+  }
+
+  // The groups a person is in, who could be asked in their place.
+  private groupsOf(me: Me): { cn: string, dn: string }[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.groupsOf().");
+    const found = this.deps.directory().groupsOfUser(me.username);
+    const out = ((found && found.groups) || []).map(function (one: Json) {
+      return { cn: String(one.cn || one.dn), dn: String(one.dn) };
+    }).filter((one: Json) => this.deps.delegations().AgentDelegations
+      .mayBackUp(one.dn)).slice(0, PER_PAGE);
+    log.debug("Leaving PortalAgentDelegations.groupsOf(). " + out.length);
+    return out;
+  }
+
+  // The group the newest delegation that names one has: what the form starts
+  // with, so that it is chosen once. It is a choice the person made before,
+  // and never one that is made for them.
+  private lastGroup(rows: Json[]): string {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.lastGroup().");
+    const named = rows.filter((row) => !!row.backupApproverGroup &&
+      this.deps.delegations().AgentDelegations
+        .mayBackUp(row.backupApproverGroup))
+      .sort((a, b) => String((b.history[0] || {}).at || '')
+        .localeCompare(String((a.history[0] || {}).at || '')));
+    log.debug("Leaving PortalAgentDelegations.lastGroup().");
+    return named.length ? String(named[0].backupApproverGroup) : '';
+  }
+
+  // The first address each application answers to in a token.
+  private static audiencesOf(entries: Json[]): string[] {
+    helpers.log.debug("Entering PortalAgentDelegations.audiencesOf().");
+    const out = entries.map((entry) => String([].concat(
+      (entry.fields || {}).oauthAudience || [])[0] || ''))
+      .filter((one, at, all) => !!one && all.indexOf(one) === at);
+    helpers.log.debug("Leaving PortalAgentDelegations.audiencesOf().");
+    return out;
+  }
+
+  /**
+   * Where a grant that names no audience may be used: at the applications
+   * that define its scopes, and at those the agent's client passes through,
+   * which define none.
+   *
+   * @param agent - the agent's urn
+   * @param scopes - the scopes granted
+   * @returns the audiences
+   */
+  private audiencesFor(agent: string, scopes: string[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.audiencesFor().");
+    const applications = this.deps.applications();
+    const entries = scopes.map((one) => applications.forPermission(one))
+      .filter(Boolean).map((one: Json) => one.application);
+    const out = entries.length ? PortalAgentDelegations.audiencesOf(
+      entries.concat(this.reachOf(agent).targets.filter((entry: Json) =>
+        !applications.permissionsOf(entry).length))) : [];
+    log.debug("Leaving PortalAgentDelegations.audiencesFor(). " +
+      out.length);
+    return out;
+  }
+
+  /**
+   * One page of the person's delegations, and what the form offers.
+   *
+   * @param me - the person
+   * @param query - `page`, and `agent`, the one picked
    * @returns `{ ok: true, view }`, or the register's refusal
    */
   private listFor(me: Me, query: Json): Json {
@@ -319,6 +642,9 @@ class PortalAgentDelegations {
       rows: rows.slice((at - 1) * PER_PAGE, at * PER_PAGE)
         .map((one) => this.shown(one.row)),
       depthLimit: Number(this.deps.setting(DEPTH_SETTING)),
+      agents: this.pickable(me, read.relationships),
+      offer: this.offerFor(me, this.agentUrn(query && query.agent),
+        this.lastGroup(read.relationships)),
       paging: { page: at, pages: pages, per: PER_PAGE, total: rows.length }
     };
     log.debug("Leaving PortalAgentDelegations.listFor(). " + rows.length);
@@ -458,7 +784,9 @@ class PortalAgentDelegations {
         NOT_AGENT);
     }
     const scopes = this.words(body.scopes);
-    const audiences = this.words(body.audiences);
+    const named = this.words(body.audiences);
+    const audiences = named.length ? named
+      : this.audiencesFor(agent, scopes);
     if (!scopes.length || !audiences.length) {
       log.debug("Leaving PortalAgentDelegations.grant(). Names nothing.");
       return ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AGENT-0412',
@@ -500,14 +828,15 @@ class PortalAgentDelegations {
       log.debug("Leaving PortalAgentDelegations.grant(). Refused.");
       return this.refused(ctx, res, result);
     }
-    const listed = this.listFor(me, {});
     log.debug("Leaving PortalAgentDelegations.grant().");
-    return ctx.json(res, 200, Object.assign({
+    // To the list, and away from the agent the form was for.
+    return ctx.json(res, 200, {
       ok: true as const,
       id: String(result.relationship.id),
       message: ctx.translatorFor(me.username)
-        .text('portalAgents.delegation.granted')
-    }, listed.ok === true ? { view: listed.view } : {}));
+        .text('portalAgents.delegation.granted'),
+      go: ctx.PORTAL + '/agent-delegations'
+    });
   }
 
   /**
@@ -669,6 +998,24 @@ class PortalAgentDelegations {
             function (me): unknown {
             return self.grant(ctx, res, me, input.body);
           }, { depth: self.depthOf(input.body) });
+        } },
+      { method: 'GET', path: ctx.BASE + '/agent-delegations/groups',
+        operationId: 'findAgentApproverGroups', tag: 'Agent delegations',
+        access: 'person',
+        mirrors: 'GET ' + ctx.PORTAL + '/agent-delegations/groups',
+        query: ModelZod.query('account', 'findAgentApproverGroups'),
+        handler: function (req, res, caller, input): unknown {
+          return self.asPerson(ctx, res, caller, 'list', '',
+            function (): unknown {
+            return require('./portal_delegate').lookUp(ctx, req, res, caller,
+              input.query, { action: 'agent.groups.search',
+                find: (typed: string): Json => Object.assign({ ok: true },
+                  require('../ldap/ldap_server').groupCandidates(typed,
+                    self.deps.delegations().AgentDelegations.mayBackUp)),
+                bucket: 'portal-agent-groups', looking: 'a group',
+                page: 'the portal\'s agent pages',
+                failed: 'portalAgents.groups.failed' });
+          });
         } },
       { method: 'GET', path: ctx.BASE + '/agent-delegations/delegation',
         operationId: 'getOwnAgentDelegation', tag: 'Agent delegations',

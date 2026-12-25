@@ -193,7 +193,13 @@ provider's sign-in created (their entry carries `stsProvisionedBy`), and
 never you, a disabled account, a service account, a group or an application.
 A person who was created here and later linked a partner account is still
 native. To name an application, type its DN in the box below the search. The
-operation is `GET /account-api/delegate/candidates?q=`.
+operation is `GET /account-api/delegate/candidates?q=`. The forms about agents
+that ask for a person use the same search at `GET /account-api/agent-people?q=`,
+which answers an owner of an agent host and an Agent Supervisor. The form that
+lets an agent act for you finds a group to ask in your place in the same way,
+at `GET /account-api/agent-delegations/groups?q=`. The groups of the console's
+Admin Read, Admin Write and Security Administrator roles are not found, and
+cannot be named there.
 
 ### Realm settings
 
@@ -206,7 +212,7 @@ settings on **Protocols → GNAP** and the two Kerberos settings on
 |---|---|---|---|
 | `delegation.enabled` | `STS_DELEGATION_ENABLED` | `true` | Whether the user portal offers Who may act for you (`/portal/delegate`). On by default. Not a switch for the audit of acts. |
 | `delegation.defaultSemantics` | `STS_DELEGATION_DEFAULT_SEMANTICS` | `delegation` | The last word on semantics. |
-| `delegation.protectedGroups` | `STS_DELEGATION_PROTECTED_GROUPS` | (none) | Groups whose members are never acted for: Active Directory's *Protected Users*. The console's Admin Read and Admin Write rosters are always protected as well. |
+| `delegation.protectedGroups` | `STS_DELEGATION_PROTECTED_GROUPS` | (none) | Groups whose members are never acted for: Active Directory's *Protected Users*. The console's Admin Read, Admin Write and Security Administrator rosters are always protected as well. |
 | `delegation.actorRole` | `STS_DELEGATION_ACTOR_ROLE` | `DELEGATION_ACTOR` | The role a **person** needs before they may act for anybody. An application needs no role. The role is not created for you: make it with `roles/create-role` and add members with `roles/add-member`. |
 | `delegation.maxRecords` | `DELEGATION_MAX_RECORDS` | `2000` | How many acts Monitoring → Delegation keeps. |
 | `oauth2.tokenExchangeAudience` | `STS_OAUTH2_TOKEN_EXCHANGE_AUDIENCE` | `authorization-server` | What an assertion presented to a token exchange may be addressed to ([below](#assertions-as-the-subject-or-the-actor)). |
@@ -1664,6 +1670,8 @@ refused before the policy is asked (`wst:InvalidRequest`, `STS-WSTRUST-0031`
   * an application is one box however it was named — its identifier, an
     audience it registered, its client_id, or the subject it acts under
     with a `client_credentials` token (`urn:sts:client:<id>` in product);
+  * an [AI agent](agents.md) is one box with the client it authenticates as,
+    marked as an agent;
   * drill-downs per chain, per application and per person.
 * **Who may act for whom** (the page's *policy* section) lists the configured
   relationships, actors with their semantics and subject groups, and

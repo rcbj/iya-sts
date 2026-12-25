@@ -88,6 +88,11 @@ const OPEN = caller('open', 'nobody', { dn: '', keys: [] });
 const REGISTRANT = caller('registrant', 'application',
   { door: 'registration', dn: '', keys: [] });
 const PERSON = caller('person', 'person', { door: 'portal' });
+// An Agent Supervisor (#3271), and one who asks where the role is not used.
+const WATCH = caller(['person', 'supervisor'], 'person', { door: 'portal' });
+const WATCH_API = caller(['none', 'supervisor'], 'person');
+const OWN = 'STS-AGENT-0880';
+const within = (who) => Object.assign({}, who, { within: 'review' });
 
 // An asker over a decision point that holds this policy, and the reasons it
 // gave.
@@ -393,6 +398,73 @@ const RULES = [
     addressee: ['owner'], state: ['quarantined'] }, WRITE, 'quarantine'],
   ['agent-evidence', 'submit', PERSON, { relations: ['addressee'],
     addressee: ['administrator'], state: ['quarantined'] }, 'Permit'],
+  // An Agent Supervisor, on what is nobody's of theirs.
+  ['agent', 'read', WATCH, {}, 'Permit'],
+  ['agent', 'suspend', WATCH, {}, 'Permit'],
+  ['agent', 'suspend', PERSON, {}, WRITE],
+  ['agent', 'suspend', WATCH_API, {}, WRITE],
+  ['agent', 'suspend', caller(['person', 'supervisor'], 'agent',
+    { door: 'portal' }), {}, 'STS-AGENT-0004'],
+  ['agent', 'suspend', caller(['person', 'supervisor'], 'delegated',
+    { door: 'portal' }), {}, 'STS-AGENT-0004'],
+  ['agent', 'suspend', caller(['person', 'supervisor'], 'person-elsewhere',
+    { door: 'portal' }), {}, WRITE],
+  ['agent', 'resume', WATCH, {}, 'Permit'],
+  ['agent', 'quarantine', WATCH, {}, 'Permit'],
+  ['agent', 'releaseQuarantine', WATCH, { state: ['quarantined'] },
+   'Permit'],
+  ['agent', 'suspend', WATCH, { state: ['quarantined'] }, 'Permit'],
+  ['agent', 'review', WATCH, {}, 'Permit'],
+  ['agent', 'restrict', WATCH, {}, WRITE],
+  ['agent', 'restrict', within(WATCH), {}, 'Permit'],
+  ['agent', 'revoke', WATCH, {}, WRITE],
+  ['agent', 'revoke', within(WATCH), {}, 'Permit'],
+  ['agent-delegation', 'revoke', WATCH, {}, 'STS-AGENT-0411'],
+  ['agent-delegation', 'revoke', within(WATCH), {}, 'Permit'],
+  ['agent-delegation', 'narrow', within(WATCH), {}, 'Permit'],
+  ['agent-delegation', 'narrow', within(PERSON), {}, 'STS-AGENT-0411'],
+  // Nothing else of an agent, and nothing over people.
+  ['agent', 'create', WATCH, {}, WRITE],
+  ['agent', 'update', WATCH, { attributes: ['owner'] }, WRITE],
+  ['agent', 'update', WATCH, { attributes: ['review'] }, WRITE],
+  ['agent', 'issueCredential', WATCH, {}, WRITE],
+  ['agent', 'setApprovalPolicy', WATCH, {}, WRITE],
+  ['agent', 'terminate', WATCH, {}, WRITE],
+  ['agent-host', 'update', WATCH, {}, 'STS-AGENT-0248'],
+  ['agent-risk', 'compromise', WATCH, {}, WRITE],
+  ['agent-standing', 'revoke', WATCH, {}, 'STS-AGENT-0206'],
+  ['agent-platform', 'suspend', WATCH, {}, WRITE],
+  // What is theirs they stop, and somebody else lets it go on.
+  ['agent', 'quarantine', WATCH, { relations: ['sponsor'] }, 'Permit'],
+  ['agent', 'resume', WATCH, { relations: ['sponsor'] }, OWN,
+   'own-supervision'],
+  ['agent', 'resume', WATCH, { relations: ['deputy'] }, OWN],
+  // As its owner they may, as every owner may.
+  ['agent', 'resume', WATCH, { relations: ['owner'] }, 'Permit'],
+  ['agent', 'resume', PERSON, { relations: ['owner'] }, 'Permit'],
+  ['agent', 'releaseQuarantine', WATCH, { relations: ['owner'],
+    state: ['quarantined'] }, OWN],
+  ['agent', 'releaseQuarantine', WATCH, { relations: ['operator'],
+    state: ['quarantined'] }, OWN],
+  ['agent', 'releaseQuarantine', WATCH, { relations: ['sponsor'],
+    state: ['quarantined'] }, OWN],
+  ['agent', 'review', WATCH, { relations: ['sponsor'] }, OWN],
+  ['agent', 'review', WATCH, { relations: ['owner'] }, OWN],
+  ['agent-hold', 'place', WATCH, {}, 'Permit'],
+  ['agent-hold', 'place', PERSON, {}, WRITE],
+  ['agent-hold', 'restore', WATCH, {}, 'Permit'],
+  ['agent-hold', 'place', WATCH, { relations: ['held-person'] }, 'Permit'],
+  ['agent-hold', 'restore', WATCH, { relations: ['held-person'] }, OWN],
+  ['agent-delegation', 'suspend', WATCH, {}, 'Permit'],
+  ['agent-delegation', 'resume', WATCH,
+   { state: ['suspended', 'sponsor-stands'] }, 'Permit'],
+  ['agent-delegation', 'resume', WATCH, { state: ['suspended'] },
+   'STS-AGENT-0413'],
+  // The person who made it paused it themselves.
+  ['agent-delegation', 'resume', WATCH, { state: ['suspended',
+    'suspended-in-portal', 'sponsor-stands'] }, 'STS-AGENT-0413'],
+  ['agent-delegation', 'resume', WATCH, { relations: ['delegator'],
+    state: ['suspended', 'sponsor-stands'] }, 'STS-AGENT-0413'],
   // An approval, and what repeats.
   ['agent-approval', 'approve', PERSON, { relations: ['approver'],
     state: ['pending'], approval: 'webauthn', signIn: FRESH }, 'Permit'],
@@ -465,6 +537,12 @@ function rules(t) {
   });
   t.check(new Set(given).size > 20 && missed.length === 0,
     '1. every reason the policy gives was reached', missed.join(', '));
+  // No list gives a supervisor what the role is not for.
+  t.check(['update', 'create', 'terminate', 'issueCredential',
+    'setApprovalPolicy'].every((act) => asker(build({
+    supervisorAgentActions: act + ', read' }), true)
+    .ask('agent', act, WATCH, {}) !== 'Permit'),
+  '1. a longer list does not let a supervisor administer an agent');
   log.debug('Leaving rules().');
 }
 
@@ -488,7 +566,13 @@ const CHANGES = [
   [{ agentRegistrants: 'none' }, 'agent', 'register', REGISTRANT,
    { state: ['described-by-publisher'] }],
   [{ agentCredentialRelations: 'owner' }, 'agent-credential', 'issue',
-   caller('none', 'agent'), { relations: ['self'] }]
+   caller('none', 'agent'), { relations: ['self'] }],
+  [{ supervisorAgentActions: 'read' }, 'agent', 'suspend', WATCH, {}],
+  [{ supervisorAgentActions: 'suspend' }, 'agent', 'restrict',
+   within(WATCH), {}],
+  [{ supervisorDelegationActions: 'none' }, 'agent-delegation', 'suspend',
+   WATCH, {}],
+  [{ supervisorHoldActions: 'place' }, 'agent-hold', 'restore', WATCH, {}]
 ];
 
 const LOOSER = [

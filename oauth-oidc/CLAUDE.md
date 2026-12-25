@@ -4969,7 +4969,8 @@ token subject's. A recogniser that throws records null (`STS-DEVICE-0029`).
 ## 3bc. OPENID CONNECT CIBA CORE 1.0 (2026-09-23, #131)
 
 rcbj's answers: the person approves on a PORTAL page (`/portal/ciba`) —
-nothing is mailed or pushed to a device, which waits for #164; ALL THREE
+nothing is pushed to a device, which waits for #164, and nothing is mailed
+unless the realm sets `oauth2.cibaMailPerson` (#3322); ALL THREE
 delivery modes; an approval as strong as `acr_values` asks and no stronger;
 and development relaxes NOTHING — an unknown hint is `unknown_user_id` in
 both modes, with an `/admin-api` test control that product closes.

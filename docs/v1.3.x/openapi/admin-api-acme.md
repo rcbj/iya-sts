@@ -233,6 +233,8 @@ Scope: `admin:read`.
 | `settings.groups[].group` | string |  |  |
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  |  |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  |  |
@@ -242,6 +244,21 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  |  |
 | `settings.groups[].settings[].editRefusal` | string |  |  |
 | `settings.groups[].settings[].editable` | boolean |  |  |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.key.label` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.key.suggestions` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.value.kind` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.value.label` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.value.optional` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.value.unit` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.value.values` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  |  |
 | `settings.groups[].settings[].enumValues[]` | string, or number, or boolean, or null |  |  |
 | `settings.groups[].settings[].env` | list, or string |  |  |

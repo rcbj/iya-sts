@@ -971,6 +971,10 @@
     "en": "22e0c653af6cd6b9",
     "text": "تغيير مخزن ثقة مسمّى أو ما تثق به حالة استخدام"
   },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "إجراء على التسلسل الهرمي يُنفَّذ بعد الرد عليه"
+  },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
     "text": "بناء تسلسل هرمي، وإصدار زوج مفاتيح، وتأليف شهادة"
@@ -1423,6 +1427,14 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agent-operations.name": {
+    "en": "b108c651b01f6820",
+    "text": "عمليات الوكلاء"
+  },
+  "endpoints.route./admin-api/agents/new.name": {
+    "en": "c3794e3cb2a81806",
+    "text": "نموذج وكيل جديد"
+  },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",
     "text": "الرموز التي سيفقدها عميل"
@@ -1498,6 +1510,10 @@
   "endpoints.route./admin-api/agent-hosts.name": {
     "en": "cee7dfa862b82044",
     "text": "مضيفو الوكلاء"
+  },
+  "endpoints.route./admin-api/agent-hosts/new.name": {
+    "en": "7a7c6efcf1f39103",
+    "text": "نموذج مضيف وكيل جديد"
   },
   "endpoints.route./admin-api/agent-hosts/create.name": {
     "en": "46b2a532d9f7965b",

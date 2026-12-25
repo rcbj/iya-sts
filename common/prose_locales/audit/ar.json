@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "رُوجع وكيل وتفويضاته"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "اتخذ مشرف وكلاء إجراءً"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "حان موعد مراجعة وكيل"
@@ -1446,6 +1450,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "رُفضت كتابة في مخاطر وكيل"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "بحث شخص عن شخص آخر ليسميه في صفحة وكيل"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "بحث شخص عن مجموعة تُسأل بدلاً منه"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

@@ -50,5 +50,20 @@
   "forms.fixed": "<strong>这 {all} 项设置中有 {fixed} 项在本服务运行期间无法更改。</strong>它们以禁用的输入框显示，并在旁边注明原因，而不是被隐藏：在本服务开始监听时它们已被使用——已绑定的套接字、证书的名称、Kerberos 主体数据库及其长期密钥、目录的基准 DN——接受对其中任何一项的更改都不会产生作用，却看起来像是成功了。",
   "forms.overridden": "其中 {n} 项有正在生效的运行时覆盖：",
   "forms.overriddenEnd": "。每行的 Reset 会将其恢复为其文件或环境变量给出的值。",
-  "forms.tail": "包含完整的表格——本服务的每项设置，无论由哪个页面编辑——以及不属于任何协议的行。相同设置的 JSON 形式位于 <code>{path}?format=json</code> 和 <code>GET /admin-api/config</code>；四个操作是 <code>POST /admin-api/config/set</code>、<code>/set-many</code>、<code>/reset</code> 和 <code>/reset-all</code>。"
+  "forms.tail": "包含完整的表格——本服务的每项设置，无论由哪个页面编辑——以及不属于任何协议的行。相同设置的 JSON 形式位于 <code>{path}?format=json</code> 和 <code>GET /admin-api/config</code>；四个操作是 <code>POST /admin-api/config/set</code>、<code>/set-many</code>、<code>/reset</code> 和 <code>/reset-all</code>。",
+  "entries.asStored": "按存储内容",
+  "entries.unread": "此编辑器无法读取该条目，因此按存储内容显示并原样保留。",
+  "entries.laterIdle": "该条目不起作用：以前面的同名条目为准。",
+  "entries.earlierIdle": "该条目不起作用：以后面的同名条目为准。",
+  "entries.entry": "条目 {n}",
+  "entries.remove": "移除",
+  "entries.removeEntry": "移除条目 {n}",
+  "entries.choose": "（请选择）",
+  "entries.optional": "（可选）",
+  "entries.none": "没有条目。",
+  "entries.add": "添加条目",
+  "boxes.legend": "勾选适用的项。",
+  "boxes.outside": "不是已知的值",
+  "unsaved": "未保存",
+  "nothingChanged": "没有更改任何设置，因此未保存任何内容。"
 }

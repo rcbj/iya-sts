@@ -198,5 +198,9 @@
   "roles.builtIn.PIV_KEY_RECOVERY.what": {
     "en": "f2c6cc9cd65c5fc0",
     "text": "Tagabawi ng mga naka-escrow na PIV key-management key: sinumang miyembro ng grupong pinangalanan ng `roles.pivKeyRecoveryGroup` (default \"piv-key-recovery\"). Ito ang hinihingi, bukod sa Admin Write, ng pagbawi ng naka-escrow na piv-key-management key ng ibang tao sa pamamagitan ng /admin-api/hardware-tokens/recover-key o ng console, at wala nang iba: dine-decrypt ng key na iyon ang mail ng may hawak. Binabawi ng may hawak ang sarili niya sa portal nang wala ito."
+  },
+  "roles.builtIn.AGENT_SUPERVISOR.what": {
+    "en": "37018cc9b9a31e56",
+    "text": "Isang superbisor ng ahente: isang tao sa grupong pinangalanan ng `roles.agentSupervisorGroup`, na walang laman hanggang may pangalanan ang isang administrator. Sa user portal, naglalagay at nag-aalis siya ng pagpigil, sinususpinde at ipinagpapatuloy ang isang ahente o delegasyon, inilalagay sa quarantine at pinalalaya ang isang ahente, at ginagawa ang regular na pagsusuri, ayon sa pinahihintulutan ng access-control policy. Hindi ito nagbibigay ng access sa admin console at walang pinahihintulutang permiso."
   }
 }

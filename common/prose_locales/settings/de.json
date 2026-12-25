@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "Wie viele Backchannel-Authentifizierungsanfragen gleichzeitig auf eine Person warten dürfen; weitere werden mit access_denied abgelehnt, damit kein Client die Seite der Anmeldeanfragen einer Person überfluten kann."
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA benachrichtigt die Person per E-Mail"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "Ob eine Person eine E-Mail mit einem Link zu ihrer Seite für Anmeldeanfragen erhält, wenn eine Backchannel-Authentifizierungsanfrage auf sie wartet (#3322). Dafür muss der E-Mail-Versand eingerichtet sein. Standardmäßig aus. Das geöffnete Benutzerportal sagt es in jedem Fall, und die Anfrage eines Agenten nach einer Genehmigung wird unabhängig von dieser Einstellung per E-Mail gemeldet."
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "Zeitüberschreitung der CIBA-Benachrichtigung (ms)"
@@ -6084,8 +6092,8 @@
     "text": "Offen, bis sich der Bootstrap-Administrator anmeldet"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "NUR IM ENTWICKLUNGSMODUS BEACHTET (2026-09-22, #103): der Produktmodus öffnet die Konsole niemals für irgendjemanden, was immer dies sagt — nur die Mitgliederliste entscheidet, und bis der Bootstrap-Administrator die Konsole beansprucht hat, werden ihre Rollen nur bei einer Anmeldung mit Passwort beachtet. In der Entwicklung, seit 2026-09-13, auf einem Dienst, der seinen Bootstrap-Administrator angelegt hat (admin.bootstrapUsername): EIN darf jede angemeldete Person die ganze Konsole verwenden, BIS sich dieses Konto erstmals bei /admin anmeldet; danach dürfen nur Mitglieder der beiden Rollengruppen. AUS dürfen von Anfang an nur Mitglieder. Wo kein Bootstrap-Administrator angelegt wurde (ein Prozess, der den Startschritt nie ausgeführt hat), gilt die ältere Regel unten. Die ältere Regel, was geschieht, solange KEINE der Rollengruppen ein einziges Mitglied hat: EIN hält jeder, der sich anmeldet, beide Rollen, und die Konsole sagt das in einem Banner auf jeder Seite; AUS kommt überhaupt niemand herein. In dem Moment, in dem die ERSTE Gewährung erfolgt, setzt die ältere Regel die Mitgliederliste durch. Ist der Bootstrap-Administrator angelegt, ist das Ausschalten sicher — dieses Konto ist Mitglied beider Rollen. Wenn Sie dennoch ausgesperrt sind, ist /admin-api der Weg zurück: POST /admin-api/rbac/grant mit einem Zugriffstoken, das admin:write trägt, oder — wenn auch niemand ein solches bekommen kann — adminApi.authRequired=false und danach derselbe Aufruf (nur Entwicklung: der Produktmodus schützt /admin-api dann durch die eigene Sitzung der Konsole und ihre Rollen)."
+    "en": "ff3299ae292f1d00",
+    "text": "NUR IM ENTWICKLUNGSMODUS BEACHTET (2026-09-22, #103): der Produktmodus öffnet die Konsole niemals für irgendjemanden, was immer dies sagt — nur die Mitgliederliste entscheidet, und bis der Bootstrap-Administrator die Konsole beansprucht hat, werden ihre Rollen nur bei einer Anmeldung mit Passwort beachtet. In der Entwicklung, seit 2026-09-13, auf einem Dienst, der seinen Bootstrap-Administrator angelegt hat (admin.bootstrapUsername): EIN darf jede angemeldete Person die ganze Konsole verwenden, BIS sich dieses Konto erstmals bei /admin anmeldet; danach dürfen nur Mitglieder der Rollengruppen. AUS dürfen von Anfang an nur Mitglieder. Wo kein Bootstrap-Administrator angelegt wurde (ein Prozess, der den Startschritt nie ausgeführt hat), gilt die ältere Regel unten. Die ältere Regel, was geschieht, solange KEINE der Rollengruppen ein einziges Mitglied hat: EIN hält jeder, der sich anmeldet, Administratorrollen, und die Konsole sagt das in einem Banner auf jeder Seite; AUS kommt überhaupt niemand herein. In dem Moment, in dem die ERSTE Gewährung erfolgt, setzt die ältere Regel die Mitgliederliste durch. Ist der Bootstrap-Administrator angelegt, ist das Ausschalten sicher — dieses Konto ist Mitglied der Rollengruppen. Wenn Sie dennoch ausgesperrt sind, ist /admin-api der Weg zurück: POST /admin-api/rbac/grant mit einem Zugriffstoken, das admin:write trägt, oder — wenn auch niemand ein solches bekommen kann — adminApi.authRequired=false und danach derselbe Aufruf (nur Entwicklung: der Produktmodus schützt /admin-api dann durch die eigene Sitzung der Konsole und ihre Rollen)."
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -9236,8 +9244,8 @@
     "text": "Mitglieder dürfen die Mitgliederliste ihrer Gruppe lesen"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "Im PRODUKTMODUS, ob eine über LDAP gebundene Person member, uniqueMember und memberUid an einer Gruppe lesen darf, deren Mitglied sie ist. Eine Person sieht eine Gruppe nur, wenn sie ihr angehört, und dann nur deren cn, description und objectClass; eingeschaltet kommt die Mitgliederliste hinzu. WARNUNG — bei den Rollengruppen der Konsole (admin.readGroup, admin.writeGroup) nennt diese Liste jeden Administrator, und bei jeder Gruppe nennt sie Personen, die ldap.directoryReadableAttributes sonst verbergen kann. Administratoren lesen jede Gruppe vollständig. Der Entwicklungsmodus autorisiert kein LDAP-Lesen."
+    "en": "f8b91737c1352542",
+    "text": "Im PRODUKTMODUS, ob eine über LDAP gebundene Person member, uniqueMember und memberUid an einer Gruppe lesen darf, deren Mitglied sie ist. Eine Person sieht eine Gruppe nur, wenn sie ihr angehört, und dann nur deren cn, description und objectClass; eingeschaltet kommt die Mitgliederliste hinzu. WARNUNG — bei den Rollengruppen der Konsole (admin.readGroup, admin.writeGroup, admin.securityGroup) nennt diese Liste jeden Administrator, und bei jeder Gruppe nennt sie Personen, die ldap.directoryReadableAttributes sonst verbergen kann. Administratoren lesen jede Gruppe vollständig. Der Entwicklungsmodus autorisiert kein LDAP-Lesen."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9292,8 +9300,8 @@
     "text": "SCIM-Schreibvorgänge an Administratoren ablehnen"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "Standardmäßig AN: /scim/v2 lehnt von jedem Aufrufer — auch von einem Security Administrator — jeden Schreibvorgang an einer Gruppe ab, die in diesem Realm eine der eigenen Rollen dieses Dienstes verleiht (die Konsolengruppen admin.readGroup, admin.writeGroup und admin.securityGroup, die von roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup und roles.pivKeyRecoveryGroup benannten Gruppen sowie die Gruppen, die die SSF- und Berichtsrollen auflisten: ein Anlegen, ein Anlegen oder Umbenennen, das eine von ihnen benennt, ein PUT, ein PATCH, ein Löschen, auch innerhalb eines Bulk), und jede Änderung oder Löschung des Users einer Person, die hier eine Konsolenrolle innehat oder der Bootstrap-Administrator des Realms ist, mit 403 und einem SCIM-Error. Lesezugriffe bleiben unverändert. So kann ein SCIM-Client, wie auch immer er eingegrenzt ist, niemanden zum Administrator dieses Realms machen oder einen ändern. AUS sind diese Schreibvorgänge wie vor 1.2.0 erlaubt, und die Gruppe des Security Administrators und ihre Inhaber erfordern weiterhin einen Aufrufer mit SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "Standardmäßig AN: /scim/v2 lehnt von jedem Aufrufer — auch von einem Security Administrator — jeden Schreibvorgang an einer Gruppe ab, die in diesem Realm eine der eigenen Rollen dieses Dienstes verleiht (die Konsolengruppen admin.readGroup, admin.writeGroup und admin.securityGroup, die von roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup, roles.pivKeyRecoveryGroup und roles.agentSupervisorGroup benannten Gruppen sowie die Gruppen, die die SSF- und Berichtsrollen auflisten: ein Anlegen, ein Anlegen oder Umbenennen, das eine von ihnen benennt, ein PUT, ein PATCH, ein Löschen, auch innerhalb eines Bulk), und jede Änderung oder Löschung des Users einer Person, die hier eine Konsolenrolle innehat oder der Bootstrap-Administrator des Realms ist, mit 403 und einem SCIM-Error. Lesezugriffe bleiben unverändert. So kann ein SCIM-Client, wie auch immer er eingegrenzt ist, niemanden zum Administrator dieses Realms machen oder einen ändern. AUS sind diese Schreibvorgänge wie vor 1.2.0 erlaubt, und die Gruppe des Security Administrators und ihre Inhaber erfordern weiterhin einen Aufrufer mit SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11427,6 +11435,14 @@
     "en": "801616eea12559a5",
     "text": "Die Verzeichnisgruppe, deren Mitglieder die eingebaute Rolle PIV_KEY_RECOVERY (#1955) innehaben, die die Zugriffskontrollrichtlinie neben Admin-Schreiben verlangt, um den hinterlegten piv-key-management-Schlüssel einer anderen Person wiederherzustellen (piv.keyEscrow). Dieser Schlüssel entschlüsselt die E-Mails der Person, daher hat niemand die Rolle, bis ein Administrator ihn der Gruppe hinzufügt. Leer erlaubt niemandem, den Schlüssel einer anderen Person wiederherzustellen; der Inhaber stellt seinen eigenen im Portal wieder her."
   },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "Gruppe der Agentenaufsicht"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "Die Verzeichnisgruppe, deren Mitglieder in diesem Realm die Agentenaufsicht führen (#3271), zum Beispiel agent-supervisors. Im Benutzerportal setzen sie Sperren und heben sie auf, setzen einen Agenten oder eine Delegation aus und fort, setzen einen Agenten in Quarantäne und geben ihn frei und führen die regelmäßige Überprüfung durch, soweit die Zugriffsrichtlinie es erlaubt. Sie haben keinen Zugang zur Administrationskonsole. Sie werden anstelle der Administratoren über Sperren, Quarantäne und fällige Überprüfungen benachrichtigt. Leer, die Vorgabe, ist niemand: die Administratoren tun dies und werden benachrichtigt."
+  },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
     "text": "Gruppe, die die Rolle AUTHZEN_PEPS vergibt"
@@ -11656,8 +11672,8 @@
     "text": "Gruppen, für die nie gehandelt wird"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Gruppen des Verzeichnisses, nach cn oder DN, deren Mitglieder in keinem Protokoll delegiert oder imitiert werden — die übliche Form der Protected Users von Active Directory. Die Listen Admin Read und Admin Write der Konsole sind darüber hinaus immer geschützt. Eine Person oder eine Anwendung kann außerdem an ihrem eigenen Eintrag geschützt werden (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Gruppen des Verzeichnisses, nach cn oder DN, deren Mitglieder in keinem Protokoll delegiert oder imitiert werden — die übliche Form der Protected Users von Active Directory. Die Listen Admin Read, Admin Write und Security Administrator der Konsole sind darüber hinaus immer geschützt. Eine Person oder eine Anwendung kann außerdem an ihrem eigenen Eintrag geschützt werden (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -14503,6 +14519,14 @@
     "en": "807b209cdd2761ef",
     "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
   },
+  "portalPages.agents|label": {
+    "en": "cf11093d1e95df31",
+    "text": "Agenten anzeigen"
+  },
+  "portalPages.agents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
+  },
   "portalPages.agentApprovals|label": {
     "en": "d45918efcd78f76d",
     "text": "Agentengenehmigungen anzeigen"
@@ -14540,6 +14564,14 @@
     "text": "Agenten-Sponsoring anzeigen"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "Agentenaufsicht anzeigen"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
   },

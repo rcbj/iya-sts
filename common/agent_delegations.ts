@@ -1975,8 +1975,26 @@ class AgentDelegations {
     }
     const dn = typeof raw === 'string' && raw.length <= 1024 ?
       require('./agent_governance').groupDnOf(raw) : '';
-    log.debug("Leaving AgentDelegations.approverGroupOf(). " + !!dn);
-    return dn ? { ok: true, value: dn } : this.refuse(GROUP_CODE, GROUP);
+    const out = dn && AgentDelegations.mayBackUp(dn) ?
+      { ok: true, value: dn } : this.refuse(GROUP_CODE, GROUP);
+    log.debug("Leaving AgentDelegations.approverGroupOf(). " + out.ok);
+    return out;
+  }
+
+  /**
+   * Whether a group can be asked in a person's place. The groups that hold
+   * the console's three roles cannot: approving what somebody's agent does
+   * is not an administrator's work, and nobody learns their names here. The
+   * refusal is the one of a group that does not exist.
+   *
+   * @param dn - the group's distinguished name
+   * @returns whether it may be named
+   */
+  static mayBackUp(dn: string): boolean {
+    helpers.log.debug("Entering AgentDelegations.mayBackUp().");
+    const held = require('../admin-ui/admin_rbac').rolesOfGroupNamed(dn);
+    helpers.log.debug("Leaving AgentDelegations.mayBackUp().");
+    return !held.length;
   }
 
   /**
@@ -2480,8 +2498,11 @@ class AgentDelegations {
     }
     // An administrator who suspends what the person had suspended takes it
     // over: the portal resumes only a suspension the portal made.
-    const takesOver = !!by && by.through === 'management' &&
-      this.suspendedThrough(row) !== 'management';
+    // So does an Agent Supervisor (#3271), and not from an administrator.
+    const already = this.suspendedThrough(row);
+    const takesOver = !!by && ((by.through === 'management' &&
+      already !== 'management') || (by.through === 'supervision' &&
+      already === 'portal'));
     if (row.status === 'suspended' && !takesOver) {
       const same = {
         ok: true,
@@ -3005,9 +3026,11 @@ class AgentDelegations {
     log.debug("Entering AgentDelegations.page().");
     const named = [asked.agent, asked.person].filter(Boolean);
     const parties = named.map((name) => AgentDelegations.party(name));
+    const among = asked.among ? asked.among.map((name: string) =>
+      AgentDelegations.party(name)).filter(Boolean) : null;
     let out: Json;
     try {
-      if (parties.some((party) => !party)) {
+      if (parties.some((party) => !party) || (among && !among.length)) {
         out = { ok: true, authority: false, relationships: [], total: 0,
                 more: false };
       } else {
@@ -3015,7 +3038,9 @@ class AgentDelegations {
           party: parties[0] ? (parties[0] as Party).identity : '',
           other: parties[1] ? (parties[1] as Party).identity : '',
           parent: String(asked.parent || ''),
-          state: String(asked.state || '') }, offset, limit);
+          state: String(asked.state || ''),
+          among: among ? among.map((one: Party) => one.identity)
+            : undefined }, offset, limit);
         out = { ok: true, authority: false,
                 relationships: page.rows.map((row) => this.view(row)),
                 total: page.total, more: page.more };

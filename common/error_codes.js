@@ -3406,7 +3406,8 @@ const CODES = [
     summary: 'A manual run was refused: no job by that id is registered.',
     spec: '' },
   { code: 'STS-SCHED-0005',
-    summary: 'A manual run was refused: the job runs on its schedule only.',
+    summary: 'A manual run was refused: the job runs on its schedule only, ' +
+      'or is asked for through its owner\'s own act, which the refusal names.',
     spec: '' },
   { code: 'STS-SCHED-0006',
     summary: 'A manual run was refused: the job is off (its setting, ' +
@@ -3497,6 +3498,10 @@ const CODES = [
       'scheduled run until it ends or its slot does, after which the next ' +
       'slot is due.',
     spec: '' },
+  { code: 'STS-SCHED-0025',
+    summary: 'A run asked for by hand was refused: as many runs of the job ' +
+      'as it allows are already waiting in the realm (#1651).',
+    spec: '/admin-api HTTP 503 with Retry-After and {ok:false, errors}' },
   { code: 'STS-KEYS-0001',
     summary: 'The artifact logger handed to an XML encryption threw and was ' +
       'ignored.',
@@ -4492,7 +4497,7 @@ const CODES = [
     summary: 'The PKCS#11 token offers no mechanism this service wraps a ' +
       'data key with for this key (CKM_AES_GCM, CKM_AES_KEY_WRAP_PAD, ' +
       'CKM_YUBICO_AES_CCM_WRAP), or not the one keys.pkcs11Mechanism ' +
-      'names (#1955).',
+      'names (#1955), or what it offers could not be read (#2794).',
     spec: '' },
   { code: 'STS-KEYS-0205',
     summary: 'The PKCS#11 location or PIN is wrong: the location is not an ' +
@@ -4557,7 +4562,9 @@ const CODES = [
       'PKCS#11 module for longer than the bound (a worker stopped while it ' +
       'held it, or the module hung in C_Finalize or C_Initialize): the ' +
       'thread waiting for it takes it over and initialises the module ' +
-      'again itself (#1955).',
+      'again itself (#1955). Or a call of another thread stayed inside the ' +
+      'module past its bound while one waited to initialise it again (a ' +
+      'module that never answers): it is no longer waited for (#2794).',
     spec: '' },
   { code: 'STS-KEYS-0214',
     summary: 'A call to the OpenBao or Vault secret store still failed after ' +
@@ -6771,6 +6778,11 @@ const CODES = [
       'was refused rather than made over other anchors.',
     spec: 'an internal reason; the attestation or the decision asked for ' +
       'is refused under its own code' },
+  { code: 'STS-PKI-0337',
+    summary: 'A scheduled run of a certificate authority build was stopped ' +
+      'before the new branch was kept, because it had timed out or another ' +
+      'node had taken it over (#1651); nothing was changed.',
+    spec: '' },
   { code: 'STS-PKI-0338',
     summary: 'Revocations of certificates the Root issued were found on the ' +
       'row of a realm, where an earlier release kept one asked for without ' +
@@ -6791,6 +6803,11 @@ const CODES = [
       'the list was changed; a write that failed is retried, and the next ' +
       'start looks again (#3228).',
     spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0343',
+    summary: 'GET /admin-api/pki/run named a run this realm does not have: ' +
+      'an unknown id, another realm\'s run or another job\'s, or one the ' +
+      'run history has since removed (#1651).',
+    spec: '/admin-api HTTP 404 with {ok:false, errors}' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -15044,6 +15061,13 @@ const CODES = [
       'the request (#1917).',
     spec: 'SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 ' +
       'section 12' },
+  { code: 'STS-WSTRUST-0088',
+    summary: 'A JWT presented as a WS-Trust requester\'s credential names a ' +
+      'key (cnf) the request did not prove: the connection was not made ' +
+      'with the client certificate it is bound to, or it is bound to a key ' +
+      'a SOAP request cannot prove.',
+    spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
+      'section 11' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -19821,8 +19845,8 @@ const CODES = [
     summary: 'A SCIM write of an administrator was refused, whoever asked: ' +
       'a create, PUT, PATCH or delete of a group that confers one of this ' +
       'service\'s own roles in the realm (the console\'s three, the ' +
-      'groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and ' +
-      'PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by ' +
+      'groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS, ' +
+      'PIV_KEY_RECOVERY and AGENT_SUPERVISOR, and the groups the SSF and report roles list; by ' +
       'cn or DN, or a displayName naming one), or a PUT, PATCH or delete ' +
       'of the User of a person who holds a console role in the realm or ' +
       'is its bootstrap administrator, while scim.protectAdministrators is ' +
@@ -23091,6 +23115,12 @@ const CODES = [
       'service remembers the reactions it took, and was given up. Nothing ' +
       'more is done about it.',
     spec: 'none (logged)' },
+  { code: 'STS-SSF-0176',
+    summary: 'A person could not be told in the user portal they have open ' +
+      'that something waits for them, or was answered (#3322): building or ' +
+      'sending the attention event failed. What waits is stored and is on ' +
+      'its page.',
+    spec: 'none: logged' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -23479,7 +23509,8 @@ const CODES = [
   { code: 'STS-MAIL-0010',
     summary: 'A message was not queued because its recipient reached a rate ' +
       'ceiling (mail.ratePerRecipient or mail.ratePerCategory in ' +
-      'mail.rateWindowS).',
+      'mail.rateWindowS). It is recorded once in that window for a person ' +
+      'and a ceiling, however many messages went over it.',
     spec: '' },
   { code: 'STS-MAIL-0011',
     summary: 'A message was not queued because the recipient\'s entry has ' +
@@ -27708,6 +27739,11 @@ const CODES = [
     summary: 'How many tokens recording an OAuth client for an agent would ' +
       'revoke could not be read. Nothing was changed (#3028).',
     spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0832',
+    summary: 'The operations a realm has named for its agents ' +
+      '(agents.operationClasses, agents.neverOperations) could not be read ' +
+      'for a list of them (#3028).',
+    spec: 'HTTP 503' },
   // One credential reference bound by two processes at once: 0850 to 0869.
   { code: 'STS-AGENT-0850',
     summary: 'A credential reference was not bound to an agent because ' +
@@ -27739,6 +27775,50 @@ const CODES = [
       'directory does not hold. Nothing was stored. In a service of several ' +
       'cells, name a person in the cell they are homed in (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0873',
+    summary: 'A backchannel authentication request named an ' +
+      'agent_transaction and cannot be a request for an approval: the ' +
+      'client is no agent\'s own, or the detail did not come alone or is ' +
+      'malformed. Nobody was asked (#3322).',
+    spec: 'RFC 9396 invalid_authorization_details' },
+  { code: 'STS-AGENT-0874',
+    summary: 'A person who owns no agent host and is no Agent Supervisor ' +
+      'asked the portal\'s agent pages to find people (#3322).',
+    spec: 'HTTP 403' },
+  // Agent Supervisors (#3271): 0880 to 0889.
+  { code: 'STS-AGENT-0880',
+    summary: 'An Agent Supervisor was refused an act that lifts a ' +
+      'restriction, or a review, on an agent, a delegation or a hold that ' +
+      'is their own: they own, operate, sponsor, delegated or are held by ' +
+      'it (#3271).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0881',
+    summary: 'The Agent Supervisors of a realm could not be read, so its ' +
+      'administrators were told about an agent instead (#3271).',
+    spec: '' },
+  { code: 'STS-AGENT-0882',
+    summary: 'An Agent Supervisor acted on an agent, a delegation or a hold ' +
+      'that somebody else had changed since the page was drawn. Nothing ' +
+      'was done, and the answer says who changed it (#3271).',
+    spec: 'HTTP 409' },
+  { code: 'STS-AGENT-0883',
+    summary: 'A request on the supervision page named an act that a ' +
+      'supervisor does not have on that kind of object (#3271).',
+    spec: 'HTTP 400' },
+  { code: 'STS-AGENT-0884',
+    summary: 'Another Agent Supervisor\'s act on the same agent or ' +
+      'delegation did not end in time. This one did nothing (#3271).',
+    spec: 'HTTP 409' },
+  { code: 'STS-AGENT-0885',
+    summary: 'The agents, holds or delegations could not be read or ' +
+      'changed for an Agent Supervisor, and the request was not carried ' +
+      'out (#3271).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0886',
+    summary: 'A person who is no Agent Supervisor of the realm, or whom the ' +
+      'access-control policy does not let read agents, asked for the ' +
+      'supervision page (#3271).',
+    spec: 'HTTP 403' },
   // Agents that register themselves (#3309): 0890 to 0899.
   { code: 'STS-AGENT-0890',
     summary: 'The access-control policy does not let whoever sent a client ' +
@@ -30555,6 +30635,21 @@ const CODES = [
       'request: this service issued the client certificate, and its holder ' +
       'has no entry in the realm or no longer lists the certificate.',
     spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0363',
+    summary: 'The issuance gate refused in product because a fact its ' +
+      'decision rests on could not be read: the risk, the registered ' +
+      'device, the application\'s protocols or the registration status.',
+    spec: 'the token is not issued' },
+  { code: 'STS-XACML-0364',
+    summary: 'The passkey profile that says whether an application requires ' +
+      'a device-bound session could not be read. Product takes it as ' +
+      'required, development as not required.',
+    spec: '' },
+  { code: 'STS-XACML-0365',
+    summary: 'Whether dynamic roles are on for an application could not be ' +
+      'read. Product still asks for a required role and development does ' +
+      'not; neither carries a stored choice into a token.',
+    spec: '' },
 
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
@@ -34560,6 +34655,24 @@ const CODES = [
       'in one request with a setting of the whole service. Different ' +
       'administrators decide the two, so nothing was changed; send them ' +
       'apart (#3174).',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1140',
+    summary: 'An approved administrator act was not run: the administrator ' +
+      'role, group or members it concerns changed after it was asked for, ' +
+      'or it now needs a Security Administrator and was asked for without ' +
+      'one. It is recorded as failed; ask for it again (#3279).',
+    spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1141',
+    summary: 'A settings save was refused before its check: an entry of a ' +
+      'setting drawn as rows of pairs has an empty part, or holds the ' +
+      'character that separates the entries or the parts, and would have ' +
+      'been stored as something else (#3256). Nothing was saved.',
+    spec: 'none (a console refusal, drawn on the page)' },
+  { code: 'STS-ADMIN-1142',
+    summary: 'Two-person approval is on, and the group of an administrator ' +
+      'role or of the Agent Supervisors was to be created with members in ' +
+      'it. It is created with nobody in it, and each member is added by an ' +
+      'act of its own, which a second administrator approves (#3279).',
     spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +

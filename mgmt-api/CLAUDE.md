@@ -1940,6 +1940,12 @@ that awaits — `/ssf/:action` is the first, and for a related reason. A rejecti
 is turned into a 500 with the message rather than being left as an unhandled
 one.
 
+**A QUEUED ACT ANSWERS 201, WHERE `keys/rotate` AND A SCHEDULER RUN ANSWER 202
+(#1651).** `build`, `build-scope` and `recertify` with `async` make a run with
+an address of its own, named in `Location` in the realm that was asked. The 202
+of `build-scope` has meant "held for a second administrator" since 1.2.0, so a
+queued act there cannot also be one, and the three answer alike.
+
 **NO PRIVATE KEY IS EVER IN THE REPLY.** `common/pki.js`'s `describe()` drops
 every one of them on the way out, so a handler here could not leak the Root's
 key by forgetting. The CERTIFICATES go out whole, because a certificate is the
@@ -3503,7 +3509,8 @@ write. **A GROUP's owners likewise** (rcbj, 2026-12-19): `member`,
 (`AdminApi.ownerMayChangeGroupMembers()`), the subject owning it and it
 open to its owners now — and never a console roster group (read, write,
 or the Security Administrator's, refused by DN beside
-`ownership.protectionOf()`, which names the three too). A role's or a group's name is not covered.
+`ownership.protectionOf()`, which names the three too). A role's or a group's
+name is not covered.
 `tests/protected_fields.js` D10–D17, and `tests/protocol/sts_portal_owner_edits.js`
 over HTTP. The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
 4xx answer made after such a refusal into a 403 (`STS-API-0152`), so the

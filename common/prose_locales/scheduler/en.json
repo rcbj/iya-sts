@@ -159,6 +159,8 @@
   "sched.jobs.persistence.username-fold-key-backfill.describe": "Gives every directory entry written before #1395 the usernamefold and registrationpending index keys, a page of the store at a time, so self-registration's lookalike refusal and its quota on unactivated registrations find such an entry in a process that does not hold it; marks the store complete once, and is off from then on.",
   "sched.jobs.pki.ca-renew.title": "CA certificate renewal",
   "sched.jobs.pki.ca-renew.describe": "Renews the Root, then each Intermediate, then each Issuing CA inside its lead (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) over the same key and subject, so everything it signed still verifies. A renewed Root is published beside the one it replaces until that expires. An imported CA is the operator's to renew.",
+  "sched.jobs.pki.hierarchy-now.title": "Certificate authority rebuild, by hand",
+  "sched.jobs.pki.hierarchy-now.describe": "Builds the realm's certificate authority or one branch, or renews the certificates under one Issuing CA, for a request that asked not to wait.",
   "sched.jobs.pki.hsm-key-destroy.title": "Superseded HSM CA key destruction",
   "sched.jobs.pki.hsm-key-destroy.describe": "Destroys a certificate authority key in the HSM that no CA holds any more (a reissued Issuing CA, a rebuilt branch, a replaced Root, a removed realm) once pki.hsmKeyDestroyGraceDays have passed and the last certificate over the key has expired, so the token does not fill. Each destruction is audited and irreversible.",
   "sched.jobs.pki.pins.audit.title": "Pinned certificate audit",

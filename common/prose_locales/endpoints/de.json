@@ -971,6 +971,10 @@
     "en": "22e0c653af6cd6b9",
     "text": "Einen benannten Truststore ändern oder das, wem ein Anwendungsfall vertraut"
   },
+  "endpoints.route./admin-api/pki/run.name": {
+    "en": "2e2676fa28075766",
+    "text": "Eine Hierarchieaktion, die nach ihrer Antwort läuft"
+  },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
     "text": "Eine Hierarchie aufbauen, ein Schlüsselpaar ausstellen, ein Zertifikat verfassen"
@@ -1423,6 +1427,14 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agent-operations.name": {
+    "en": "b108c651b01f6820",
+    "text": "Vorgänge der Agenten"
+  },
+  "endpoints.route./admin-api/agents/new.name": {
+    "en": "c3794e3cb2a81806",
+    "text": "Formular für einen neuen Agenten"
+  },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",
     "text": "Token, die ein Client verlieren würde"
@@ -1498,6 +1510,10 @@
   "endpoints.route./admin-api/agent-hosts.name": {
     "en": "cee7dfa862b82044",
     "text": "Agentenhosts"
+  },
+  "endpoints.route./admin-api/agent-hosts/new.name": {
+    "en": "7a7c6efcf1f39103",
+    "text": "Formular für einen neuen Agentenhost"
   },
   "endpoints.route./admin-api/agent-hosts/create.name": {
     "en": "46b2a532d9f7965b",

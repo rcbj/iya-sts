@@ -1335,6 +1335,10 @@ class MailUses {
   accessRequested(username: string, facts: Json): Json {
     const { log, mail, errorCodes, realms } = this.deps;
     log.debug("Entering MailUses.accessRequested(). " + username);
+    // In the portal they have open too, whether or not mail is configured.
+    if (username) {
+      require('./attention').ask([username], 'sign-in-request');
+    }
     const f = facts || {};
     let out: Json = { ok: false, skipped: 'no transport' };
     try {
@@ -1455,6 +1459,10 @@ class MailUses {
   umaApprovalRequested(username: string, facts: Json): Json {
     const { log, mail, errorCodes, realms } = this.deps;
     log.debug("Entering MailUses.umaApprovalRequested(). " + username);
+    // In the portal they have open too, whether or not mail is configured.
+    if (username) {
+      require('./attention').ask([username], 'shared-access');
+    }
     const f = facts || {};
     let out: Json = { ok: false, skipped: 'no transport' };
     try {

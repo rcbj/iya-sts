@@ -165,13 +165,13 @@ class PortalPagesPage {
     if (!rows || !rows.length) {
       return '';
     }
-    return '<table><tr><th>' +
+    return '<div class="wide"><table><tr><th>' +
       t.html('consoleSettings.section.setting') + '</th><th>' +
       t.html('consoleSettings.section.value') + '</th><th>' +
       t.html('consoleSettings.section.source') + '</th><th></th></tr>' +
       rows.map(function (setting: Json): string {
         return SettingsForms.row(setting, PAGE, context, t);
-      }).join('') + '</table>';
+      }).join('') + '</table></div>';
   }
 
   /**
@@ -297,7 +297,9 @@ class PortalPagesPage {
     return '<form method="post" action="/admin/config">' +
       '<input type="hidden" name="action" value="set-many">' +
       '<input type="hidden" name="from" value="' + kit.esc(PAGE) +
-      '">' + sections +
+      '">' + (anyEditable ? SettingsForms.defaultButton(
+        t.html('consoleSettings.section.save', { group: groupName })) : '') +
+      sections +
       PortalPagesPage.otherBlock(placed.other, context, t) + save +
       '</form>';
   }

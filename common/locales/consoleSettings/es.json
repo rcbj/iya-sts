@@ -50,5 +50,20 @@
   "forms.fixed": "<strong>{fixed} de estos {all} ajustes no se pueden cambiar mientras este servicio se ejecuta.</strong> Se muestran con los campos desactivados y el motivo junto a cada uno, en lugar de ocultarse: se consumieron cuando este servicio empezó a escuchar — un socket enlazado, los nombres de un certificado, la base de principales de Kerberos y sus claves a largo plazo, el DN base del directorio — y aceptar un cambio en uno no haría nada y parecería haber funcionado.",
   "forms.overridden": "{n} de estos ajustes tienen una anulación en tiempo de ejecución vigente: ",
   "forms.overriddenEnd": ". El botón Reset de cada fila lo devuelve al valor que le da su archivo o su variable de entorno.",
-  "forms.tail": " contiene la tabla completa — todos los ajustes de este servicio, sea cual sea la página que los edita — y las filas que no pertenecen a ningún protocolo. Los mismos ajustes en JSON están en <code>{path}?format=json</code> y <code>GET /admin-api/config</code>; las cuatro acciones son <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> y <code>/reset-all</code>."
+  "forms.tail": " contiene la tabla completa — todos los ajustes de este servicio, sea cual sea la página que los edita — y las filas que no pertenecen a ningún protocolo. Los mismos ajustes en JSON están en <code>{path}?format=json</code> y <code>GET /admin-api/config</code>; las cuatro acciones son <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> y <code>/reset-all</code>.",
+  "entries.asStored": "Tal como está guardada",
+  "entries.unread": "Este editor no puede leer la entrada, por lo que se muestra tal como está guardada y se conserva sin cambios.",
+  "entries.laterIdle": "Esta entrada no tiene efecto: cuenta una anterior con el mismo nombre.",
+  "entries.earlierIdle": "Esta entrada no tiene efecto: cuenta una posterior con el mismo nombre.",
+  "entries.entry": "Entrada {n}",
+  "entries.remove": "Quitar",
+  "entries.removeEntry": "Quitar la entrada {n}",
+  "entries.choose": "(elegir)",
+  "entries.optional": "(opcional)",
+  "entries.none": "No hay entradas.",
+  "entries.add": "Añadir una entrada",
+  "boxes.legend": "Marque lo que corresponda.",
+  "boxes.outside": "no es uno de los valores conocidos",
+  "unsaved": "sin guardar",
+  "nothingChanged": "No se cambió ningún ajuste, por lo que no se guardó nada."
 }

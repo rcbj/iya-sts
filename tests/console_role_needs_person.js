@@ -147,6 +147,19 @@ function childMain() {
          'membership is their own entry',
          JSON.stringify([made.dn, granted]));
 
+    // THE SEARCH OFFERS WHOM A GRANT WILL FIND. A name that was only seen (a
+    // client that got a token by its own credentials) was offered too.
+    const offered = inR(function () {
+      return rbac.candidates([GHOST, PERSON], R);
+    });
+    const names = offered.map(function (row) {
+      return row.username;
+    });
+    note(names.indexOf(PERSON) >= 0 && names.indexOf(GHOST) < 0 &&
+         offered[names.indexOf(PERSON)].seen === true,
+         '2b. the search offers a person who exists, marked as seen, and ' +
+         'not a name that was only seen', JSON.stringify(offered));
+
     // -------------------------------------------------------------------
     // 3. THE /admin-api DOOR. Development's open API (no token) is enough:
     // what is asserted is the grant's answer, not the gate in front of it.

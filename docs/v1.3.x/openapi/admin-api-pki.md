@@ -725,6 +725,8 @@ Scope: `admin:read`.
 | `settings.groups[].group` | string |  |  |
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  |  |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  |  |
@@ -734,6 +736,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  |  |
 | `settings.groups[].settings[].editRefusal` | string |  |  |
 | `settings.groups[].settings[].editable` | boolean |  |  |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  |  |
 | `settings.groups[].settings[].enumValues[]` | string, or number, or boolean, or null |  |  |
 | `settings.groups[].settings[].env` | list, or string |  |  |
@@ -1107,6 +1126,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `altKeyAlg` | one of `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f`, `slh-dsa-shake-128s`, `slh-dsa-shake-128f`, `slh-dsa-shake-192s`, `slh-dsa-shake-192f`, `slh-dsa-shake-256s`, `slh-dsa-shake-256f`, `none` |  | The post-quantum key every authority built here holds beside its classical one (ITU-T X.509 clause 9.8, #68): one of `alternativeKeyAlgorithms` on GET /admin-api/pki, or `none` for a classical-only authority. Defaults to `pki.alternativeKeyAlgorithm`. |
+| `async` | boolean |  | Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 201 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false. |
 | `cn_intermediate` | string |  | The Intermediate CA's common name. |
 | `cn_issuing` | string |  | The Issuing CA's common name. |
 | `cn_root` | string |  | The Root CA's common name. |
@@ -1288,6 +1308,17 @@ Scope: `admin:write`.
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
+
+**201**: With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `accepted` | boolean | yes | Always true: the act runs after this answer. |
+| `alreadyQueued` | boolean |  | The same act was already queued, and this is that run. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `run` | string | yes | The address to follow the run at. |
+| `runId` | string | yes | The run, for GET /admin-api/pki/run. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -1671,10 +1702,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -1869,6 +1901,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `altKeyAlg` | one of `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f`, `slh-dsa-shake-128s`, `slh-dsa-shake-128f`, `slh-dsa-shake-192s`, `slh-dsa-shake-192f`, `slh-dsa-shake-256s`, `slh-dsa-shake-256f`, `none` |  | The post-quantum key every authority built here holds beside its classical one (ITU-T X.509 clause 9.8, #68): one of `alternativeKeyAlgorithms` on GET /admin-api/pki, or `none` for a classical-only authority. Defaults to `pki.alternativeKeyAlgorithm`. |
+| `async` | boolean |  | Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 201 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false. |
 | `keyAlg` | one of `rsa-2048`, `rsa-3072`, `rsa-4096`, `ec-p256`, `ec-p384`, `ec-p521`, `ed25519`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f`, `slh-dsa-shake-128s`, `slh-dsa-shake-128f`, `slh-dsa-shake-192s`, `slh-dsa-shake-192f`, `slh-dsa-shake-256s`, `slh-dsa-shake-256f`, `mldsa44-rsa2048-pss-sha256`, `mldsa44-rsa2048-pkcs15-sha256`, `mldsa44-ed25519-sha512`, `mldsa44-ecdsa-p256-sha256`, `mldsa65-rsa3072-pss-sha512`, `mldsa65-rsa3072-pkcs15-sha512`, `mldsa65-rsa4096-pss-sha512`, `mldsa65-rsa4096-pkcs15-sha512`, `mldsa65-ecdsa-p256-sha512`, `mldsa65-ecdsa-p384-sha512`, `mldsa65-ecdsa-brainpoolp256r1-sha512`, `mldsa65-ed25519-sha512`, `mldsa87-ecdsa-p384-sha512`, `mldsa87-ecdsa-brainpoolp384r1-sha512`, `mldsa87-ed448-shake256`, `mldsa87-rsa3072-pss-sha512`, `mldsa87-rsa4096-pss-sha512`, `mldsa87-ecdsa-p521-sha512`, `ml-kem-512`, `ml-kem-768`, `ml-kem-1024`, `ml-kem-768-x25519`, `ml-kem-768-p256`, `ml-kem-1024-p384` |  | The key algorithm every CA in this branch is generated with. |
 | `replaceImported` | boolean |  | Replace an imported authority too. Default false. |
 | `scope` | string |  | A realm id, `*process`, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
@@ -2010,6 +2043,17 @@ Scope: `admin:write`.
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
 
+**201**: With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `accepted` | boolean | yes | Always true: the act runs after this answer. |
+| `alreadyQueued` | boolean |  | The same act was already queued, and this is that run. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `run` | string | yes | The address to follow the run at. |
+| `runId` | string | yes | The run, for GET /admin-api/pki/run. |
+
 **202**: Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.
 
 | Member | Type | Required | What it is |
@@ -2028,10 +2072,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -3266,10 +3311,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -4378,10 +4424,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -4551,6 +4598,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `async` | boolean |  | Do not wait (#1651): queue the act as a run of the scheduler's job `pki.hierarchy-now` and answer 201 with its `runId`; GET /admin-api/pki/run answers how it stands and, once it is over, what it answered. A realm runs one such act at a time, in the order they were asked. For a slow signature algorithm, where the act takes longer than a client or a proxy waits. Where that job is switched off the act runs in the request and answers 200, so take either. Default false. |
 | `scope` | string |  | A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `useCase` | one of `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` | yes | The use case to renew. |
 
@@ -4690,6 +4738,17 @@ Scope: `admin:write`.
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
+
+**201**: With `async`: the act is queued and nothing has changed yet. `runId` is the run, and `run`, also in `Location`, the address to follow it at.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `accepted` | boolean | yes | Always true: the act runs after this answer. |
+| `alreadyQueued` | boolean |  | The same act was already queued, and this is that run. |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `run` | string | yes | The address to follow the run at. |
+| `runId` | string | yes | The run, for GET /admin-api/pki/run. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -5011,10 +5070,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -5341,10 +5401,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -6622,10 +6683,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -6776,6 +6838,90 @@ Scope: `admin:write`.
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
+
+## GET /admin-api/pki/run
+
+`getPkiRun`
+
+**One hierarchy act that runs after its answer**
+
+A `build`, `build-scope` or `recertify` sent with `async` (#1651), by the `runId` its 201 named. `state` is `queued`, `running`, `done` or `failed`; once it is over, `answer` is what the same request without `async` would have answered. `answer.chain` is the hierarchy the run built, as it was then. A run of another trust realm is 404 here, as is one the run history no longer keeps (`scheduler.runHistoryCount`, `scheduler.runHistoryHours`).
+
+**Mirrors** `GET /admin/pki while an act it queued runs` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `run` | query | string | yes | The run, as `runId` of the 201 named it. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The run.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `action` | string | yes | The act: `build`, `build-scope` or `recertify`. |
+| `answer` | object |  | What the act answered, once it is `done` or `failed`. |
+| `answer.chain` | object |  |  |
+| `answer.chain.altKeyAlg` | string, or null |  |  |
+| `answer.chain.country` | string, or null |  |  |
+| `answer.chain.createdAt` | string, or number, or null |  |  |
+| `answer.chain.issuedCount` | integer |  |  |
+| `answer.chain.keyAlg` | string |  |  |
+| `answer.chain.organisation` | string, or null |  |  |
+| `answer.chain.persisted` | boolean |  |  |
+| `answer.chain.realm` | string, or null |  |  |
+| `answer.chain.signatureAlg` | string |  |  |
+| `answer.chain.tiers` | list |  |  |
+| `answer.chain.tiers[].altKeyAlg` | string, or null |  |  |
+| `answer.chain.tiers[].altSignatureAlg` | string, or null |  |  |
+| `answer.chain.tiers[].certificatePem` | string |  |  |
+| `answer.chain.tiers[].expired` | boolean |  |  |
+| `answer.chain.tiers[].imported` | boolean |  |  |
+| `answer.chain.tiers[].keyAlg` | string |  |  |
+| `answer.chain.tiers[].label` | string |  |  |
+| `answer.chain.tiers[].notAfter` | string |  |  |
+| `answer.chain.tiers[].notBefore` | string |  |  |
+| `answer.chain.tiers[].pqc` | object |  |  |
+| `answer.chain.tiers[].pqc.algorithm` | string |  |  |
+| `answer.chain.tiers[].pqc.family` | string |  |  |
+| `answer.chain.tiers[].pqc.kind` | string |  |  |
+| `answer.chain.tiers[].pqc.label` | string |  |  |
+| `answer.chain.tiers[].pqc.standard` | string |  |  |
+| `answer.chain.tiers[].scope` | string, or null |  |  |
+| `answer.chain.tiers[].serialHex` | string |  |  |
+| `answer.chain.tiers[].signatureAlg` | string |  |  |
+| `answer.chain.tiers[].subject` | string |  |  |
+| `answer.chain.tiers[].thumbprint` | string |  |  |
+| `answer.chain.tiers[].tier` | string |  |  |
+| `answer.chain.tiers[].useCase` | string, or null |  |  |
+| `answer.chain.tiers[].what` | string |  |  |
+| `answer.errors` | list |  |  |
+| `answer.errors[]` | string |  |  |
+| `answer.ok` | boolean | yes |  |
+| `answer.why` | string |  |  |
+| `endedAt` | string, or null |  |  |
+| `ok` | boolean | yes |  |
+| `queuedAt` | string, or null |  |  |
+| `runId` | string | yes |  |
+| `startedAt` | string, or null |  |  |
+| `state` | one of `queued`, `running`, `done`, `failed` | yes |  |
+
+**404**: This realm has no such run.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
 
 ## GET /admin-api/pki/trust
 
@@ -6952,10 +7098,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -7087,10 +7234,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
@@ -7335,10 +7483,11 @@ Scope: `admin:write`.
 | `approval.outcome.errors` | list |  |  |
 | `approval.outcome.errors[]` | string |  |  |
 | `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.run` | string |  | The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is. |
 | `approval.outcome.status` | integer |  |  |
 | `approval.reason` | string |  |  |
 | `approval.requester` | string | yes | Who asked for it. |
-| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
 | `approval.what` | string |  | What it does, in a sentence. |
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |

@@ -426,5 +426,7 @@
   "thObjectLabel": "物件標籤",
   "thSupersededAt": "被取代於",
   "thCertifiedUntil": "認證至",
-  "thDestroyAfter": "銷毀時間不早於"
+  "thDestroyAfter": "銷毀時間不早於",
+  "runQueued": "正在等候執行。幾秒鐘內開始；離開此頁面後仍會繼續。",
+  "runRunning": "正在執行。較慢的簽章演算法可能需要一分鐘或更久；離開此頁面後仍會繼續。"
 }

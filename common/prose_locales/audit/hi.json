@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "एक एजेंट और उसके प्रत्यायोजनों की समीक्षा हुई"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "एजेंट पर्यवेक्षक ने कार्रवाई की"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "एक एजेंट की समीक्षा का समय आ गया है"
@@ -1446,6 +1450,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "एजेंट के जोखिम में एक लेखन अस्वीकार किया गया"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "एक व्यक्ति ने एजेंट पृष्ठ पर नामित करने के लिए किसी को खोजा"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "एक व्यक्ति ने अपनी जगह पूछे जाने के लिए एक समूह खोजा"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

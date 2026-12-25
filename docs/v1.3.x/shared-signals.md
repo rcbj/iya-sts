@@ -700,6 +700,29 @@ is recorded on the application's Signals page and shown to nobody.
   example `ssf.internalReceivers` is off, or a stream was disabled at
   `/admin/ssf`).
 
+### Something waits for a person
+
+When something waits for one person, the user portal they have open says so.
+A banner names what it is and links to the page, and the page itself is drawn
+again if they are looking at it and have typed nothing. A tab that is opened
+within an hour still says what waits.
+
+| `kind` | What waits | Page |
+|---|---|---|
+| `agent-approval` | An [agent's request](agent-approvals.md) | `/portal/agent-approvals` |
+| `agent-notice` | A notice about one of the person's agents | `/portal/agent-notifications` |
+| `agent-sponsorship` | A request to take responsibility for an agent | `/portal/agent-sponsorships` |
+| `sign-in-request` | A CIBA or a GNAP request | `/portal/ciba` |
+| `shared-access` | A UMA request for something the person shares | `/portal/shared` |
+
+It travels as this service's own event,
+`urn:iya:sts:secevent:event-type:attention`, whose subject is the person and
+whose `state` is `waiting` or `settled`. It is sent on the user portal's own
+receiver stream and never to another receiver, even one that asks for the type.
+An open tab collects it with the announcements, every
+`ssf.announcementPollMs` milliseconds. With `ssf.internalReceivers` off nothing
+is said in the portal, and the emails still go out.
+
 ### Deliberate defects
 
 A transmitter that is always correct is hard to write error handling against,

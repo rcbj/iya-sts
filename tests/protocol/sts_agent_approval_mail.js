@@ -16,9 +16,13 @@
 // 1. Alice is mailed once, and nobody of the group is.
 // 2. When half the request's time has passed without an answer, Bob and Carl
 //    are mailed once each. Alice is not mailed again, and Dan never is.
-// 3. No message carries a link, a token, or anything that names the request
-//    or says what it is for. The request still waits after all of them.
+// 3. Every message links to the approvals page and to nothing else. None
+//    carries a token, the request's id or its details. The request still
+//    waits after all of them (#3322).
 // 4. Bob signs in and approves it, and the agent is issued its token.
+// 5. Alice is at the ceiling of such messages (`mail.ratePerCategory`). Two
+//    more requests are not mailed to her, are recorded once between them, and
+//    are on her page all the same, and her open portal is told of each.
 //
 // It waits half a minute, which is the shortest a request's half can be. It
 // skips itself where there is no mail catcher (`MAILPIT_API_URL`): the
@@ -109,14 +113,60 @@ function waits(r) {
     r.json.error === 'authorization_pending' && !r.json.access_token;
 }
 
-async function waiting(portal) {
+async function waiting(portal, id) {
   log.debug('Entering waiting().');
   const r = await portal.page('/portal/agent-approvals');
   assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug('Leaving waiting().');
   return r.json.rows.filter(function (row) {
-    return row.transactionId === TRANSACTION;
+    return row.transactionId === (id || TRANSACTION);
   })[0] || null;
+}
+
+// What her portal was told of requests that wait: the newest signal's id.
+async function signalled(portal) {
+  log.debug('Entering signalled().');
+  const r = await portal.api('GET', '/account-api/announcements');
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  const one = (r.json.attention || []).filter(function (row) {
+    return row.kind === 'agent-approval';
+  })[0];
+  log.debug('Leaving signalled().');
+  return one ? String(one.id) + one.state : '';
+}
+
+// Two requests more than Alice may be mailed about.
+async function overTheCeiling(alice, name, ask) {
+  log.debug('Entering overTheCeiling().');
+  await kit.admin(BASE, '/config/set', { key: 'mail.ratePerCategory',
+                                         value: '1' });
+  const seen = [];
+  for (const id of [TRANSACTION + '-b', TRANSACTION + '-c']) {
+    const before = await signalled(alice);
+    const r = await ask(id);
+    const until = Date.now() + WITHIN_MS;
+    let told = before;
+    while (told === before && Date.now() < until) {
+      await pause();
+      told = await signalled(alice);
+    }
+    seen.push({ waits: waits(r), told: told !== before &&
+      told.indexOf('waiting') > 0, listed: !!(await waiting(alice, id)) });
+  }
+  const mine = (rows) => rows.filter((row) => row.target === name &&
+    row.errorCode === 'STS-MAIL-0010');
+  const audit = await kit.auditRows(BASE, 'per=200&action=mail.refused',
+    (rows) => mine(rows).length > 0);
+  const rows = mine(audit.rows);
+  const held = await mailed(name);
+  job.check('5. over the ceiling nothing is mailed, it is recorded once, ' +
+    'and both requests are on the page and signalled', function () {
+    assert.deepStrictEqual(seen, [1, 2].map(() =>
+      ({ waits: true, told: true, listed: true })));
+    assert.strictEqual(held.length, 1);
+    assert.strictEqual(rows.length, 1, audit.text.slice(0, 600));
+  });
+  log.debug('Leaving overTheCeiling().');
 }
 
 // The people, the group, and the agent whose delegation names it.
@@ -146,8 +196,10 @@ async function cast() {
 function saysNothing(messages, secrets) {
   log.debug('Entering saysNothing(). ' + messages.length);
   messages.forEach(function (text) {
-    assert.ok(!/https?:|href|www\.|action=|<form/i.test(text),
-              'a link: ' + text.slice(0, 1500));
+    const links = text.match(/https?:[^\s"'<>)\]]+/gi) || [];
+    assert.ok(links.length > 0 && links.every(function (one) {
+      return one.replace(/=\r?\n/g, '') === BASE + '/portal/agent-approvals';
+    }) && !/action=|<form/i.test(text), 'its links: ' + links.join(' '));
     assert.ok(!/eyJ[A-Za-z0-9_-]{8,}/.test(text), text.slice(0, 1500));
     assert.ok(text.indexOf('STS-') < 0, text.slice(0, 1500));
     secrets.forEach(function (one) {
@@ -176,12 +228,13 @@ async function main() {
   const c = await cast();
   const w = c.w;
   const subject = await w.signIn();
-  const go = () => w.exchange(c.agent.client, subject, {
+  const go = (id) => w.exchange(c.agent.client, subject, {
     authorization_details: JSON.stringify([{ type: 'agent_transaction',
-      transaction_id: TRANSACTION, actions: ['pay'],
+      transaction_id: id || TRANSACTION, actions: ['pay'],
       identifier: w.audience + 'accounts/1', payee: PAYEE,
       amount: '125.00', currency: 'EUR' }]) });
-  const asked = await Promise.all(Array.from({ length: AT_ONCE }, go));
+  const asked = await Promise.all(Array.from({ length: AT_ONCE },
+    () => go()));
   job.check('1. eight at once wait', function () {
     assert.ok(asked.every(waits), asked.map((r) => r.text).join(' | ')
       .slice(0, 600));
@@ -211,7 +264,7 @@ async function main() {
     assert.deepStrictEqual(last.map((one) => one.length), [1, 1, 1, 0]);
   });
   const after = await go();
-  job.check('3. no message has a link, a token or what the request is for',
+  job.check('3. a message links to the page, and has no token and no details',
     function () {
       saysNothing(hers.concat(theirs[0], theirs[1]), [TRANSACTION, PAYEE,
         '125.00', w.audience, row.id, encodeURIComponent(row.id), subject]);
@@ -229,6 +282,7 @@ async function main() {
       assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
       assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));
     });
+  await overTheCeiling(alice, c.alice, go);
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

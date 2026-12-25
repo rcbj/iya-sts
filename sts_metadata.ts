@@ -6492,6 +6492,13 @@ const ENDPOINTS: EndpointEntry[] = [
           'its default. A service-wide use case is assigned from the default ' +
           'realm only. Needs admin:write. Written to ou=truststores, so a ' +
           'change survives a restart.' },
+  { path: '/admin-api/pki/run', group: 'Management API',
+    name: 'One hierarchy act that runs after its answer',
+    specs: ['openapi'],
+    what: 'NON-SPEC. A `build`, `build-scope` or `recertify` sent with ' +
+          '`async` answers 201 with a `runId`; this answers that run: ' +
+          'queued, running, done or failed, and once it is over what the ' +
+          'act answered. Only this realm\'s runs.' },
   { path: '/admin-api/pki/:action', group: 'Management API',
     name: 'Build a hierarchy, issue a key pair, author a certificate',
     specs: ['rfc5280'],
@@ -6822,9 +6829,10 @@ const ENDPOINTS: EndpointEntry[] = [
           'is the drill-down. A process with no directory answers 200 with ' +
           'directory:false and a group that is not there with found:false, ' +
           'because both are answers rather than errors. A GROUP HERE GRANTS ' +
-          'NOTHING, with two exceptions: no endpoint decides anything on a ' +
-          'group, and the only two that do are admin.readGroup and ' +
-          'admin.writeGroup, which say who may use the console. A token CAN ' +
+          'NOTHING, with three exceptions: no endpoint decides anything on a ' +
+          'group, and the only three that do are admin.readGroup, ' +
+          'admin.writeGroup and admin.securityGroup, which say who may use ' +
+          'the console. A token CAN ' +
           'carry one — groups.claim is on by default — and carrying a fact ' +
           'is not acting on one. Mirrors GET /admin/groups.' },
   { path: '/admin-api/groups/:action', group: 'Management API',
@@ -7871,6 +7879,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'an owner. An agent is not a person, a client, a service ' +
           'account or a device. One id is one agent. Mirrors GET ' +
           '/admin/agents.' },
+  { path: '/admin-api/agent-operations', group: 'Management API',
+    name: 'Agent operations', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). The operations this realm has named for its ' +
+          'agents, each with its class and whether it is forbidden. ' +
+          'Mirrors GET /admin/agents.' },
+  { path: '/admin-api/agents/new', group: 'Management API',
+    name: 'New agent form', specs: ['openapi'],
+    what: 'NON-SPEC (#3256). What an agent may be registered with, as JSON: ' +
+          'each field of the create and whether the create refuses without ' +
+          'it — the owner and the sponsor are required, the rest are not. ' +
+          'IT REGISTERS NOTHING: the create is POST ' +
+          '/admin-api/agents/create. Mirrors GET /admin/agents/new.' },
   { path: '/admin-api/agents/clientTokens', group: 'Management API',
     name: 'Tokens a client would lose', specs: ['openapi'],
     what: 'NON-SPEC (#3028). How many live access and refresh tokens ' +
@@ -8015,32 +8035,42 @@ const ENDPOINTS: EndpointEntry[] = [
           '/admin/agent-risk.' },
   { path: '/admin-api/agent-hosts', group: 'Management API',
     name: 'Agent hosts', specs: ['openapi'],
-    what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +
-          'and their session counters. ?host= is one host. Mirrors ' +
-          'GET /admin/agent-hosts.' },
+    what: 'NON-SPEC (#3028). A page of the hosts this realm\'s agents run ' +
+          'on, found by ?q=, and their session counters. ?host= is one ' +
+          'host, with its live sessions and the agents that run on it. ' +
+          'Mirrors GET /admin/agent-hosts.' },
+  { path: '/admin-api/agent-hosts/new', group: 'Management API',
+    name: 'New agent host form', specs: ['openapi'],
+    what: 'NON-SPEC (#3271). What an agent host may be created with, as ' +
+          'JSON: each field of the create and whether the create refuses ' +
+          'without it — the name and an owner are required, the rest are ' +
+          'not. IT CREATES NOTHING: the create is POST ' +
+          '/admin-api/agent-hosts/create. Mirrors GET ' +
+          '/admin/agent-hosts/new.' },
   { path: '/admin-api/agent-hosts/create', group: 'Management API',
     name: 'Create an agent host', specs: ['openapi'],
     effect: 'creates an agent host',
     what: 'NON-SPEC (#3028). An administrator names the owners and ' +
           'operators, each a person or a group in the directory. ' +
-          'Mirrors POST /admin/agent-hosts/create.' },
+          'Mirrors POST /admin/agent-hosts and POST ' +
+          '/admin/agent-hosts/new.' },
   { path: '/admin-api/agent-hosts/update', group: 'Management API',
     name: 'Change an agent host', specs: ['openapi'],
     effect: 'changes an agent host',
     what: 'NON-SPEC (#3028). The last owner cannot be removed. ' +
-          'Mirrors POST /admin/agent-hosts/update.' },
+          'Mirrors POST /admin/agent-hosts.' },
   { path: '/admin-api/agent-hosts/delete', group: 'Management API',
     name: 'Delete an agent host', specs: ['openapi'],
     effect: 'deletes an agent host',
     what: 'NON-SPEC (#3028). Its sessions and holds go with it, ' +
           'and its agents are refused for want of a host. Mirrors ' +
-          'POST /admin/agent-hosts/delete.' },
+          'POST /admin/agent-hosts.' },
   { path: '/admin-api/agent-hosts/end-session', group: 'Management API',
     name: 'End an agent-host session', specs: ['openapi'],
     effect: 'ends one agent-host session',
     what: 'NON-SPEC (#3028). The ended session still counts ' +
           'among the unique sessions. Mirrors POST ' +
-          '/admin/agent-hosts/end-session.' },
+          '/admin/agent-hosts.' },
   { path: '/admin-api/agent-holds', group: 'Management API',
     name: 'Agent holds', specs: ['openapi'],
     what: 'NON-SPEC (#3028). One page of the restriction holds ' +

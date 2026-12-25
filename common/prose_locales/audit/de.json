@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "Ein Agent und seine Delegierungen wurden überprüft"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "Eine Agentenaufsicht hat gehandelt"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "Die Überprüfung eines Agenten ist fällig"
@@ -1446,6 +1450,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "Ein Schreibvorgang am Risiko eines Agenten wurde abgelehnt"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "Eine Person suchte jemanden, um ihn auf einer Agentenseite zu benennen"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "Eine Person suchte eine Gruppe, die an ihrer Stelle gefragt wird"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

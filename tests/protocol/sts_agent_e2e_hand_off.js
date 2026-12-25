@@ -153,15 +153,15 @@ async function tooMany(s) {
   log.debug('Entering tooMany().');
   const code = 'STS-AGENT-0770';
   const before = await kit.coded(s.base, code);
-  await s.people.alice.open(PORTAL);
+  await s.people.alice.open(PORTAL + '?agent=' +
+    encodeURIComponent(s.agents.assistant.urn));
   // The form takes no more than the realm allows. Without that the answer is
   // the policy's.
   const most = await s.people.alice.script('const f = document.' +
     'querySelector("input[name=depth]"); const m = f.max; ' +
     'f.removeAttribute("max"); return m;');
   await s.people.alice.press('a grant for four agents in a row', {
-    form: 'form[data-integer~=expiresInDays]', values: {
-      agent: s.agents.assistant.urn,
+    form: '#agent-by-hand form', values: {
       scopes: s.permissions(s.audience, ['payroll.read']).join(' '),
       audiences: s.audience, operations: 'read', expiresInDays: '1',
       delegates: s.agents.specialist.urn, depth: '4' } });
@@ -262,7 +262,7 @@ async function scenario(s) {
            scopes: ['payroll.read', 'payroll.pay'], delegation: from.id,
            outcome: 'done' },
   page: { who: 'alice', delegation: from.id, shows: ['Active',
-    s.agents.specialist.urn] },
+    s.agents.specialist.displayName] },
   token: { none: 'A grant issues nothing.' },
   received: { none: 'Nothing was called yet.' },
   audit: { action: 'delegation.grant', q: from.id } });

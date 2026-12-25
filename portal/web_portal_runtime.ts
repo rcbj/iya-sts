@@ -66,9 +66,14 @@ import WebMessages = require('../common/web_messages');
 import WebSaid = require('../common/web_said');
 import kit = require('./web_portal_kit');
 import PortalShell = require('./web_portal_shell');
+import AgentTabs = require('./web_agent_tabs');
+import Typed = require('./web_typed');
 import PortalPages = require('./web_portal_pages');
 import PortalWebAuthn = require('./web_portal_webauthn');
 import DelegatePages = require('./web_delegate');
+import PeopleField = require('./web_people_field');
+import GroupField = require('./web_group_field');
+import AddsField = require('./web_adds_field');
 import PhotoPicker = require('./web_photo');
 import PemFile = require('./web_pem_file');
 import PivCertificateDialog = require('./web_piv_certificate');
@@ -181,6 +186,9 @@ class PortalRuntime extends SpaClient {
   // WHETHER A FORM ON THE PAGE DRAWN HAS BEEN TYPED IN (#561): a switch asks
   // first while one has.
   private dirty: boolean;
+  // What was typed in a tab of Agents that is not the one drawn, by the
+  // tab's address (`web_typed.ts`).
+  private typed: Record<string, Json> = {};
   // THE NAVIGATION SECTION THE READER HAS OPEN (#1229, the console's #750):
   // null until the first page is drawn, which opens the section holding
   // it; then the key they opened, or '' when they closed it. Held here and
@@ -978,6 +986,7 @@ class PortalRuntime extends SpaClient {
     }
     const t = this.t;
     const doc = this.env.document;
+    AddsField.names(doc);
     const main = doc && doc.querySelector ? doc.querySelector('.main') : null;
     if (main && t && t.has(key)) {
       WebSafeDom.insert(done.form || main,
@@ -1338,6 +1347,10 @@ class PortalRuntime extends SpaClient {
         cards: body, prefix: this.prefix, t: this.t,
         accounts: this.accounts, subject: this.subject,
         openSection: this.openSection }));
+    const typed = this.typed[this.drawnAt];
+    delete this.typed[this.drawnAt];
+    this.dirty = Typed.put(this.env.document, typed);
+    AddsField.names(this.env.document);
   }
 
   /**
@@ -1388,6 +1401,7 @@ class PortalRuntime extends SpaClient {
       await this.finishSignIn();
       return;
     }
+    this.keepTyped(path);
     const query = SpaClient.queryOf(this.env.location.search);
     const page = PortalPages.find(path);
     // Approval tasks, notifications and agent hosts are drawn by
@@ -1470,6 +1484,21 @@ class PortalRuntime extends SpaClient {
       if (identity !== this.identity) {
         return;
       }
+    }
+    // THE COLUMN'S AGENTS IS THE FIRST TAB THE PERSON HAS (#3272). The
+    // address becomes the tab's, so Back does not land here again.
+    if (path === AgentTabs.HOME) {
+      const first = PortalShell.pageHidden(path, this.me && this.me.offers)
+        ? '' : AgentTabs.first(this.me && this.me.offers);
+      if (!first) {
+        this.drawTurnedOff({ path: path });
+        return;
+      }
+      this.env.history.replaceState(null, '', this.prefix + first);
+      if (this.portalPath(this.env.location.pathname) === first) {
+        await this.route();
+      }
+      return;
     }
     if (!page) {
       this.view = null;
@@ -1574,6 +1603,24 @@ class PortalRuntime extends SpaClient {
     }
     this.view = { page: page, query: query, json: drawn };
     this.drawView();
+  }
+
+  /**
+   * Before another page is drawn: keeps what was typed in a tab of Agents
+   * where the next page is one of them too, and forgets all of it where the
+   * reader leaves them.
+   *
+   * @param next - the path of the page to draw
+   * @returns nothing
+   */
+  private keepTyped(next: string): void {
+    const from = this.view && this.view.page && this.view.page.path;
+    if (next !== AgentTabs.HOME && !AgentTabs.of(next)) {
+      this.typed = {};
+    } else if (this.dirty && AgentTabs.of(from) && this.drawnAt !==
+        this.env.location.pathname + this.env.location.search) {
+      this.typed[this.drawnAt] = Typed.keep(this.env.document);
+    }
   }
 
   /**
@@ -1900,8 +1947,15 @@ class PortalRuntime extends SpaClient {
     }
     this.flash = said;
     if (json.go) {
+      // What was typed was sent.
+      this.dirty = this.dirty && json.ok === false;
       await this.go(String(json.go));
       return;
+    }
+    // A refused form of the Agents tabs is drawn again with what it held.
+    if (json.ok === false && AgentTabs.of(this.view && this.view.page &&
+                                          this.view.page.path)) {
+      this.typed[this.drawnAt] = Typed.keep(this.env.document);
     }
     await this.route();
   }
@@ -2048,9 +2102,42 @@ class PortalRuntime extends SpaClient {
           });
       },
       heading: this.t.text('portal.announcement.heading'),
-      closeLabel: this.t.text('portal.announcement.close')
+      closeLabel: this.t.text('portal.announcement.close'),
+      attention: function (one: Json): void {
+        self.attend(one);
+      }
     });
     this.announcements.start();
+  }
+
+  /**
+   * Something waits for the person, or was answered (#3322). The page it is
+   * on is drawn again if they are looking at it and have typed nothing;
+   * anywhere else a banner says so and links to it.
+   *
+   * @param one - `{ kind, state, path }`
+   */
+  attend(one: Json): void {
+    const banner = this.announcements;
+    const kind = String((one && one.kind) || '');
+    const path = kit.BASE + String((one && one.path) || '');
+    if (!banner) {
+      return;
+    }
+    banner.clear(kind);
+    const here = String(this.drawnAt || '').split('?')[0];
+    if (here === path && !this.dirty) {
+      this.route().catch(function (): null {
+        // The page stays as it was; its own Refresh still works.
+        return null;
+      });
+      return;
+    }
+    if (one.state === 'waiting') {
+      banner.show(this.t.text('portal.attention.message', { value: kind }), {
+        name: kind, heading: this.t.text('portal.attention.heading'),
+        href: path, label: this.t.text('portal.attention.open') });
+    }
   }
 
   signOut(): void {
@@ -2121,6 +2208,7 @@ class PortalRuntime extends SpaClient {
     this.queryNames = null;
     this.transactionByCall = null;
     this.view = null;
+    this.typed = {};
     this.flash = null;
     this.ownerToken = '';
     this.ownerExpiresAt = 0;
@@ -2263,9 +2351,13 @@ class PortalRuntime extends SpaClient {
     SshCertificateDialog.wire(doc, this.t);
     // `/portal/delegate`'s search (2026-10-20): asked through this
     // runtime's own token, its answers drawn in place.
-    DelegatePages.wire(doc, this.env.window || {}, function (path: string) {
+    const find = function (path: string): Promise<Json> {
       return self.apiJson('GET', path);
-    }, this.t);
+    };
+    DelegatePages.wire(doc, this.env.window || {}, find, this.t);
+    PeopleField.wire(doc, this.env.window || {}, find, this.t);
+    GroupField.wire(doc, this.env.window || {}, find, this.t);
+    AddsField.wire(doc);
   }
 
   // A LIST WHOSE OPTIONS FOLLOW A CHOICE (2026-10-16, `/portal/wallet`'s

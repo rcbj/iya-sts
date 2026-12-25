@@ -249,6 +249,9 @@ class Unanswered extends Error {
 
 const HELD_CODE = 'STS-AGENT-0223';
 
+// A credential that works, or works again once somebody activates it.
+const STANDING = ['active', 'suspended'];
+
 /**
  * Reads what the registers say about one agent's request.
  */
@@ -571,18 +574,22 @@ class AgentQuestion {
     log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
   }
 
-  // The OAuth clients an agent authenticates as now.
-  private static clientsIn(credentials: Json[]): string[] {
+  // The OAuth clients an agent authenticates as now, or would again.
+  private static clientsIn(credentials: Json[],
+      states: string[] = ['active']): string[] {
     helpers.log.debug("Entering AgentQuestion.clientsIn().");
     const out = credentials.filter((one) => one.kind === 'oauth-client' &&
-      one.status === 'active').map((one) => String(one.ref));
+      states.indexOf(one.status) >= 0).map((one) => String(one.ref));
     helpers.log.debug("Leaving AgentQuestion.clientsIn(). " + out.length);
     return out;
   }
 
   /**
    * Every host a hold stops this agent at, whichever door it comes to: the
-   * same hosts `hosts()` asks about for a request that names none.
+   * hosts `hosts()` asks about for a request that names none, and those of a
+   * suspended credential, where the agent runs again once it is activated.
+   * For a page and a list. Nothing is decided by it: `hosts()` counts an
+   * active credential alone.
    *
    * @param agentId - the agent, by its id or its urn
    * @returns the ids of the hosts, or null when they could not be read
@@ -597,9 +604,9 @@ class AgentQuestion {
       const urn = /^urn:/i.test(agentId) ? agentId : 'urn:uuid:' + agentId;
       const facts: Partial<AgentFacts> = { agentId: urn, parties: [] };
       const credentials = this.agent(facts).credentials;
-      const at = this.platformHosts(credentials).concat(
-        ...AgentQuestion.clientsIn(credentials).map((one): string[] =>
-          this.deps.hosts().hostsOfClient(one)));
+      const at = this.platformHosts(credentials, STANDING).concat(
+        ...AgentQuestion.clientsIn(credentials, STANDING)
+          .map((one): string[] => this.deps.hosts().hostsOfClient(one)));
       out = Array.from(new Set(at.filter((one) => !!one)));
     } catch (e) {
       log.debug("Caught in AgentQuestion.hostsOf(): " +
@@ -609,12 +616,53 @@ class AgentQuestion {
     return out;
   }
 
+  /**
+   * Where an agent runs, credential by credential: each OAuth client and
+   * each outside platform it has a credential of, active or suspended, and
+   * the hosts registered for it. No host is an empty list, and not being
+   * able to read them is null. For a page: nothing is decided by it.
+   *
+   * @param agentId - the agent, by its id
+   * @returns the credentials and their hosts, or null
+   */
+  placesOf(agentId: string): Json[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.placesOf().");
+    let out: Json[] | null = null;
+    try {
+      const hosts = this.deps.hosts();
+      const facts: Partial<AgentFacts> = { agentId: 'urn:uuid:' + agentId,
+        parties: [] };
+      out = (this.agent(facts).credentials as Json[]).filter((one) =>
+        STANDING.indexOf(one.status) >= 0 &&
+        ['oauth-client', 'workload'].indexOf(one.kind) >= 0)
+        .map((one: Json): Json => {
+          const client = one.kind === 'oauth-client';
+          const ids: string[] = client ? hosts.hostsOfClient(one.ref)
+            : this.platformHosts([one], STANDING);
+          return { credential: String(one.id), kind: String(one.kind),
+            ref: String(client ? one.ref : one.issuer),
+            hosts: ids.map((id) => hosts.get(id, false))
+              .filter((got: Json) => got && got.ok === true)
+              .map((got: Json) => ({ id: String(got.host.id),
+                displayName: String(got.host.displayName || '') })) };
+        });
+    } catch (e) {
+      log.debug("Caught in AgentQuestion.placesOf(): " +
+        ((e && (e as Error).message) || e));
+      out = null;
+    }
+    log.debug("Leaving AgentQuestion.placesOf(). " + (out && out.length));
+    return out;
+  }
+
   // Where an outside platform runs the agent: the host its registration names.
-  private platformHosts(credentials: Json[]): string[] {
+  private platformHosts(credentials: Json[],
+      states: string[] = ['active']): string[] {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.platformHosts().");
     const known = credentials.filter((one) =>
-      one.kind === 'workload' && one.status === 'active');
+      one.kind === 'workload' && states.indexOf(one.status) >= 0);
     const out = known.length ? known.map((one) => String(
       require('./agent_platforms').hostFor(one.issuer, one.tenant))) : [];
     log.debug("Leaving AgentQuestion.platformHosts(). " + out.length);
@@ -807,7 +855,8 @@ const shared = new AgentQuestion(AgentQuestion.defaultDeps());
 const api = {
   AgentQuestion: AgentQuestion,
   gather: (asking: Asking): Gathered => shared.gather(asking),
-  hostsOf: (agentId: string): string[] | null => shared.hostsOf(agentId)
+  hostsOf: (agentId: string): string[] | null => shared.hostsOf(agentId),
+  placesOf: (agentId: string): Json[] | null => shared.placesOf(agentId)
 };
 
 export = api;

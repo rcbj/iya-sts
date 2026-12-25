@@ -1903,6 +1903,10 @@
     "en": "dc9effe7fa9246a8",
     "text": "show | create | delete | add | remove | assign | unassign — /admin/pki/trust के ट्रस्टस्टोर और उपयोग-मामले टैब के नियंत्रण (#2118)। show एक `name` (और `withPem`) लेता है और कुछ नहीं लिखता; create एक `name` और एक `description` लेता है; जब तक कोई उपयोग-मामला ट्रस्टस्टोर पर भरोसा करता है, delete अस्वीकार किया जाता है; add `certificates` लेता है, हर एक प्रवेश नियम से गुज़रता है और हर अस्वीकृति का नाम दिया जाता है; remove एक `fingerprint` लेता है; assign एक `useCase` और उसके क्रमबद्ध `truststores` लेता है, और unassign उपयोग-मामले को उसके डिफ़ॉल्ट पर लौटाता है। पूरी सेवा वाला उपयोग-मामला केवल डिफ़ॉल्ट रीयल्म से सौंपा जाता है। admin:write चाहिए। ou=truststores में लिखा जाता है, इसलिए बदलाव पुनरारंभ के बाद भी बना रहता है।"
   },
+  "stsmetadata.endpoints./admin-api/pki/run.what": {
+    "en": "db71b3b8693993a7",
+    "text": "विनिर्देश से बाहर। `async` के साथ भेजा गया `build`, `build-scope` या `recertify` 201 और एक `runId` से उत्तर देता है; यह उस रन की स्थिति बताता है: queued, running, done या failed, और समाप्त होने पर कार्रवाई का उत्तर। केवल इसी क्षेत्र के रन।"
+  },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",
     "text": "गैर-विनिर्देश। दो कंसोल पृष्ठों के पीछे बारह क्रियाएँ — /admin/pki पर build, clear, issue, revoke, और प्रमाणपत्र कार्यपीठ पर apply-profile, generate-keys, generate-alt-keys, issue-certificate, use-key, remove-object, clear-store, export — उसी pkiAction() के माध्यम से जिसे वे पृष्ठ कॉल करते हैं। **यह लौटाने के बजाय निराकरण करता है**: जारी करना नीचे तक Web Crypto है, इसलिए यह इस API के दो क्रिया हैंडलरों में से एक है जो await करते हैं (/admin-api/ssf दूसरा है)। `issue` निजी कुंजी एक बार सौंपता है और यह सेवा उसकी दूसरी प्रति नहीं रखती; `export` कुंजी सामग्री base64 में लौटाता है, /admin-api/keys/export की तरह और उसी कारण से। **किसी अनुप्रयोग के लिए `revoke` कुछ भी निरस्त नहीं करता**: यह कुंजी जोड़ी को अनुप्रयोग से हटाता है, ताकि यह सेवा उस कुंजी के हस्ताक्षर को स्वीकार करना बंद करे, और प्रमाणपत्र शृंखला में जुड़ता रहता है — उत्तर उन्हीं शब्दों में ऐसा कहता है। `issue` और `revoke` `target` के रूप में application (डिफ़ॉल्ट) या person लेते हैं — एक व्यक्ति अपनी ou=users प्रविष्टि पर कई कुंजी जोड़ियाँ stsAssertion* के रूप में रखता है, प्रत्येक केवल अपने बारे में दावा कर सकता है, और `handle` के साथ `revoke` उनमें से एक को उसके प्राधिकारी की CRL पर रखता है (#1290)। POST /admin/pki, POST /admin/pki/certificate और POST /admin/pki/person को प्रतिबिंबित करता है।"
@@ -2056,8 +2060,8 @@
     "text": "एम्बेडेड LDAP निर्देशिका में ou=users के अंतर्गत एक प्रविष्टि बनाता है, और दिया गया क्रेडेंशियल सेट या जारी करता है"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "गैर-विनिर्देश। एम्बेडेड LDAP निर्देशिका में हर समूह; ?group=<dn> विस्तार है। बिना निर्देशिका वाली प्रक्रिया directory:false के साथ 200 का उत्तर देती है और जो समूह वहाँ नहीं वह found:false के साथ, क्योंकि दोनों उत्तर हैं त्रुटियाँ नहीं। यहाँ एक समूह कुछ भी प्रदान नहीं करता, दो अपवादों के साथ: कोई एंडपॉइंट समूह पर कुछ तय नहीं करता, और जो दो करते हैं वे admin.readGroup और admin.writeGroup हैं, जो बताते हैं कंसोल का उपयोग कौन कर सकता है। एक टोकन एक को ले जा सकता है — groups.claim डिफ़ॉल्ट रूप से चालू है — और तथ्य ले जाना उस पर कार्य करना नहीं है। GET /admin/groups को प्रतिबिंबित करता है।"
+    "en": "31ffd41030640803",
+    "text": "गैर-विनिर्देश। एम्बेडेड LDAP निर्देशिका में हर समूह; ?group=<dn> विस्तार है। बिना निर्देशिका वाली प्रक्रिया directory:false के साथ 200 का उत्तर देती है और जो समूह वहाँ नहीं वह found:false के साथ, क्योंकि दोनों उत्तर हैं त्रुटियाँ नहीं। यहाँ एक समूह कुछ भी प्रदान नहीं करता, तीन अपवादों के साथ: कोई एंडपॉइंट समूह पर कुछ तय नहीं करता, और जो तीन करते हैं वे admin.readGroup, admin.writeGroup और admin.securityGroup हैं, जो बताते हैं कंसोल का उपयोग कौन कर सकता है। एक टोकन एक को ले जा सकता है — groups.claim डिफ़ॉल्ट रूप से चालू है — और तथ्य ले जाना उस पर कार्य करना नहीं है। GET /admin/groups को प्रतिबिंबित करता है।"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",
@@ -2491,6 +2495,14 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). डायरेक्टरी → एजेंट जो दिखाता है: इस रीयल्म के पंजीकृत एजेंट, प्रत्येक ou=agents के नीचे अपनी प्रविष्टि, एक उप-स्ट्रिंग, जीवन-चक्र और स्वामी से पृष्ठांकित और छने हुए। एजेंट व्यक्ति, क्लाइंट, सेवा खाता या उपकरण नहीं है। एक id एक एजेंट है। GET /admin/agents को दर्शाता है।"
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "विनिर्देश से बाहर (#3028)। इस विश्वास क्षेत्र ने अपने एजेंटों के लिए जिन संचालनों के नाम दिए हैं, हर एक अपने वर्ग के साथ और यह कि वह निषिद्ध है या नहीं। GET /admin/agents से मेल खाता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "विनिर्देश से बाहर (#3256)। किसी एजेंट को किसके साथ पंजीकृत किया जा सकता है, JSON के रूप में: निर्माण का हर फ़ील्ड और क्या उसके बिना निर्माण अस्वीकार होता है — स्वामी और प्रायोजक आवश्यक हैं, बाकी नहीं। यह कुछ पंजीकृत नहीं करता: निर्माण POST /admin-api/agents/create है। GET /admin/agents/new से मेल खाता है।"
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). किसी एजेंट के लिए OAuth क्लाइंट दर्ज करने से कितने मान्य एक्सेस और रीफ़्रेश टोकन निरस्त होंगे, और कितने लोगों के, केवल संख्याओं में। कंसोल इसे दर्ज करने से पहले पूछता है, उसी स्कोप के साथ जो दर्ज करने के लिए चाहिए। यह कुछ नहीं बदलता। POST /admin/agents को दर्शाता है।"
@@ -2624,36 +2636,40 @@
     "text": "एजेंट को स्कोर देता है, या सेंध लगने का निशान लगाता या हटाता है"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts.what": {
-    "en": "1faeaa42b3d7c5c3",
-    "text": "NON-SPEC (#3028). वे होस्ट जिन पर इस विश्वास क्षेत्र के एजेंट चलते हैं, और उनके सत्र काउंटर। ?host= एक होस्ट है। GET /admin/agent-hosts को दर्शाता है।"
+    "en": "6f69f3fa9335fec4",
+    "text": "NON-SPEC (#3028). उन होस्टों का एक पृष्ठ जिन पर इस विश्वास क्षेत्र के एजेंट चलते हैं, ?q= से खोजे गए, और उनके सत्र काउंटर। ?host= एक होस्ट है, उसके सक्रिय सत्रों और उस पर चलने वाले एजेंटों के साथ। GET /admin/agent-hosts को दर्शाता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/new.what": {
+    "en": "df171627025103e5",
+    "text": "विनिर्देश से बाहर (#3271)। एजेंट होस्ट किसके साथ बनाया जा सकता है, JSON के रूप में: निर्माण का हर फ़ील्ड और क्या उसके बिना निर्माण अस्वीकार होता है — नाम और एक स्वामी आवश्यक हैं, बाकी नहीं। यह कुछ नहीं बनाता: निर्माण POST /admin-api/agent-hosts/create है। GET /admin/agent-hosts/new से मेल खाता है।"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
-    "en": "8066bb7f1a105cfb",
-    "text": "NON-SPEC (#3028). व्यवस्थापक स्वामियों और संचालकों के नाम देता है, जिनमें से प्रत्येक निर्देशिका का कोई व्यक्ति या समूह है। POST /admin/agent-hosts/create को दर्शाता है।"
+    "en": "3d1d2edd105ddd46",
+    "text": "NON-SPEC (#3028). व्यवस्थापक स्वामियों और संचालकों के नाम देता है, जिनमें से प्रत्येक निर्देशिका का कोई व्यक्ति या समूह है। POST /admin/agent-hosts और POST /admin/agent-hosts/new को दर्शाता है।"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
     "en": "d6db5246da585097",
     "text": "एक एजेंट होस्ट बनाता है"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
-    "en": "13bc00f3046cfdee",
-    "text": "NON-SPEC (#3028). अंतिम स्वामी को हटाया नहीं जा सकता। POST /admin/agent-hosts/update को दर्शाता है।"
+    "en": "b6984899871b6e8d",
+    "text": "NON-SPEC (#3028). अंतिम स्वामी को हटाया नहीं जा सकता। POST /admin/agent-hosts को दर्शाता है।"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
     "en": "6f9a7fd8bb8a7509",
     "text": "एक एजेंट होस्ट बदलता है"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
-    "en": "4c77b508534f4349",
-    "text": "NON-SPEC (#3028). उसके सत्र और होल्ड उसके साथ हट जाते हैं, और होस्ट न होने के कारण उसके एजेंट अस्वीकार होते हैं। POST /admin/agent-hosts/delete को दर्शाता है।"
+    "en": "e141b0740ca60f1b",
+    "text": "NON-SPEC (#3028). उसके सत्र और होल्ड उसके साथ हट जाते हैं, और होस्ट न होने के कारण उसके एजेंट अस्वीकार होते हैं। POST /admin/agent-hosts को दर्शाता है।"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
     "en": "b1fafd289b2cc1a0",
     "text": "एक एजेंट होस्ट हटाता है"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "20ffb6ec9b42b0f9",
-    "text": "NON-SPEC (#3028). समाप्त सत्र अब भी अद्वितीय सत्रों में गिना जाता है। POST /admin/agent-hosts/end-session को दर्शाता है।"
+    "en": "25a5ec9691b716ba",
+    "text": "NON-SPEC (#3028). समाप्त सत्र अब भी अद्वितीय सत्रों में गिना जाता है। POST /admin/agent-hosts को दर्शाता है।"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",

@@ -69,6 +69,7 @@ more than one family needs it, not because it felt general.
 | `redirect_notice.ts` | **A PROTOCOL REDIRECT THAT LEAVES THIS SERVICE ASKS FIRST (ASVS 5.0.0 3.7.3, #2518).** `security.protocolLeavingNotice` (on in product, off in development) stops a browser document navigation to a registered relying party or a federation partner on a page that shows the address, with Continue and Cancel; the artifact is not delivered until Continue. Same-origin hops, and a client that sends no browser navigation headers, leave at once. **A Continue can be remembered (#2982)** while `security.leavingNoticeRemember` is on (default on in both modes): a box beside Continue, or a second button on a partner's form page, posts a ticket MACed under the CSRF key over the realm, the session and the address to `POST /authn/leaving` (registered by `authn.ts`, answered by `answerContinue()`), which keeps the ORIGIN on the sign-on session (`leavingRemembered`, at most 32, a union in `mergeSessionRows()`) and answers 303, or 307 so a partner's form reaches it unchanged; `holds()` then skips that origin for the session. Only a signed-in session is offered it; Cancel is never kept. The argument is the module's header. `tests/redirect_notice.js`. |
 | `web_leaving.ts`, `leaving_notice.ts` | **A LINK THAT LEAVES THIS SERVICE ASKS FIRST (ASVS 5.0.0 3.7.3, 2026-11-30).** `web_leaving.ts` puts one capture-phase click and auxclick listener on the document of the portal, the console, the reports application and the front page (`WebSurface`'s `leavingNotice` option; never wholly on the sign-in surfaces, whose wallet and partner links are a protocol's hand-off — there `WebSurface.start()` installs `installMarked()`, which holds only a link carrying `data-sts-leaving="ask"`: a client's `policy_uri` and `tos_uri` on the sign-in, step and consent screens (`authn/web_client_display.ts`) and the realm logo's `branding.logoLinkUrl` (`brandHeader()`), and asks for every outside site, the trusted hosts never read, so nothing is published there): a press on an http(s) link whose origin is not the page's, not in `data-sts-own-origins` and whose host is not in `data-sts-trusted-hosts` is held and a `<dialog>` shows the whole address as text, Cancel focused, Continue going where the link would (a new tab without an opener for `_blank`, a modified or middle click; a named target's window; an SVG link's `xlink:href` too). An Alt-click (save the link) and another scheme are left to the browser. No server route, so nothing on this origin redirects to a destination a request names. `leaving_notice.ts` draws the two attributes onto a shell whose spec says `leavingNotice: true` (the four surfaces above; never a sign-in screen, which would publish the trusted hosts to anonymous visitors for nothing), each only where it has a value: this service's other origins (`listener_map`, `global.publicBaseUrl`, `debugger.publicBaseUrl`), and THE OUTBOUND GATE'S LIST, `security.outboundAllowedHosts` (the one `federation_http.ts`'s `vetHost()` and `revocation_status.js`'s `hostAllowed()` hold), only while the realm's `security.leavingNoticeTrustsOutboundHosts` is on (off by default, so every outside site asks). **A Continue can be remembered (#2982)**: with `data-sts-leaving-remember="on"` (`security.leavingNoticeRemember`) the dialog has an unticked box that keeps the destination's ORIGIN in the tab's `sessionStorage`, one entry per realm, under the subject the runtime hands `install()` (anonymous where it knows nobody), at most 32, forgotten by the sign-out surface; a kept origin's link is left to the browser. Cancel is never kept, and only origins are stored. `tests/leaving_notice.js`. |
 | `sensitive_values.ts`, `web_mask.ts` | **SENSITIVE VALUES MASKED IN A USER INTERFACE UNTIL SOMEBODY ASKS (ASVS 5.0.0 14.2.6, 2026-11-30).** One mark, one carrier, one renderer, so no page masks by hand. **The mark** is on the data: `models/directory/names.tsp`'s `masked` list (beside `secret`; telephone numbers, `homePostalAddress`, the date and place of birth, `stsIdaVerification`), read through `ModelTables.names().masked`, plus a realm's custom attribute whose definition says `masked` (`attribute_policy.ts`, `stsAttributeMasked`). Names, usernames and addresses never. **The carrier** is `SensitiveValues.policy()`, answered as `masking` by `GET /admin-api/me` and `GET /account-api/me`; no page's answer changed and every API still carries the whole value. **The renderer** is `web_mask.ts`: `setPolicy()` once from `/me`, then `cell(name, values, drawn, { entry, t })` hides what the renderer drew behind a fixed-length mask (`•••• ••21`; a date or a short value wholly) and a Show button, and `install()` answers the button. The console's Show is asked first (`POST /admin-api/console/directory/reveal-value`, a form helper declared `writesNothing` and `readsOnly`, so reached with Admin Read and counted by the write budget in a bucket of its own, `SensitiveValues.reveal()`), which writes `directory.value-revealed` (who, entry, attribute, never the value) unless the entry is the caller's own; a refusal keeps it off the screen. **Masking keeps a value off the screen and does not withhold it from the browser**: the page, the APIs, the exports and the reports carry it, so the row records a Show pressed, not access to the data. The portal shows at once. `security.maskSensitiveValues` (per realm, on) turns it off. Exports are never masked. **A new renderer that draws a directory value by attribute name goes through `WebMask.cell()`** (or `WebKit.maskedValues()`, `fieldGridCell()`, `GroupsPage.attributeTable()`, which already do). `tests/sensitive_values.js`. |
+| `log_interval.ts` | **A FAULT THAT REPEATS WITH EVERY REQUEST IS LOGGED ONCE A MINUTE (#3301)**, with the count of the others, per error code: `LogInterval.due(code)` is null when this one is only counted. The refusal is still marked with its code, so every audit row names it. A leaf, no timer; `issuance_gate.js` (`STS-XACML-0363`) and the policy point ask it. |
 | `lingering_close.js` | **AN ANSWER SENT BEFORE AN UPLOAD HAS ALL ARRIVED, CLOSED WITHOUT A RESET (2026-09-26).** `arm(req, res)` in place of `res.set('Connection', 'close')`: after the answer is flushed the socket half-closes and discards what the client is still sending (until it closes, 5 s idle or 30 s), instead of node's immediate destroy — which, with unread data in the buffer, sends a TCP RESET that throws away the answer the peer had not read. The risk upload routes and `request_pool.js`'s early-answer path use it, and **since 2026-09-27 `request_worker.ts` arms it for every dispatched request**: the front asks each for `Connection: close` (#77), so any early answer — a refusal, a 404, a sign-out with no session — closed a socket the front was still writing, and the answer was lost to `write EPIPE` and a 502 (`STS-WORKER-0030`; 17 in 2000 races measured, none armed). A LEAF over `config`. |
 | `http2_express.ts` | **EXPRESS 4 ON AN HTTP/2 REQUEST, FOR THE TWO APPS THIS SERVICE BUILDS AND NO OTHER (#407, 2026-10-19).** `adapt(app)` gives one app an own `lazyrouter` — express 4's: the router, the query parser, then an `init` that is express's six lines with the request's and response's prototypes chosen by protocol (express's methods over `Http2ServerRequest`/`Http2ServerResponse` for HTTP/2; express's own for HTTP/1.1). `common/app.js` adapts the shared app and `debugger/debugger_server.ts` its own; **nothing on the express module changes**, which is why it replaced the `http2-express` package #703 first used: that replaced `express.application.lazyrouter` for every app in the process. The same `init` writes `host` from `:authority` and refuses 400, `STS-HTTP-0024`, a request whose two name different hosts (RFC 9113 section 8.3.1; default port and case are not a difference); `hostProblem()` is asked again by `request_pool.proxy()` and the debugger's API proxy. **And an HTTP/2 response's `write()` and `end()` hand a chunk over 64 KiB to the stream a slice at a time, each after `drain` (#1725)**: `res.send()` gave node's stream a 6.5 MB `/admin-api/openapi.json` whole, two of them passed the session's `maxSessionMemory` (10 MB), node refused every new stream on the connection ENHANCE_YOUR_CALM and then tore the session down, and a body whose headers had arrived never ended. `writableEnded` and `finished` read true from the `end()` call; a small body and HTTP/1.1 are node's and express's own. `tests/http2_large_body.js`. A static utility class over node, express and the error-code table, so the pool may require it. |
 | `http2_framing.ts` | **AN HTTP/2 BODY WITH NO `content-length` IS STILL A BODY (#407).** `markFramedBody()`, on each TLS HTTP listener's `request` event ahead of the app, adds `transfer-encoding: chunked` to an HTTP/2 request whose HEADERS did not end the stream and that sent no length, so body-parser's `hasBody()` reads it. **The header is SYNTHETIC and exists only on this service's side**: HTTP/2 forbids `transfer-encoding` (RFC 9113 section 8.2.2) and no client sent it — it is what the request pool forwards to a worker as the chunked body node's client sends there anyway, so it is real on that HTTP/1.1 hop and nowhere else. **It also appears in anything that captures `req.headers`** (the call log, the debugger's capture, a test echo) as though the client had sent it; read it there as "framed by HTTP/2", never as a client's request header. |
@@ -103,6 +104,7 @@ more than one family needs it, not because it felt general.
 | `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. `issueAlone()` is the one way a door issues on an agent's own credential: it picks the delegation and the policy refuses. A session says whether nobody was present, and the two kinds never join. |
+| `agent_supervisors.ts` | **WHO SUPERVISES A REALM'S AGENTS (#3271).** The role AGENT_SUPERVISOR, held through the group `roles.agentSupervisorGroup` names, and the list of who holds it, for the notices. **The setting is empty by default**, unlike the other four group-held roles: a default name would give the role, at an upgrade, to the members of a group a realm already had. What a holder may do is `xacml/agent_admin_rules.ts`'s; the page is `portal/portal_agent_supervision.ts`. |
 | `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
@@ -7864,8 +7866,10 @@ is duplicated.
   service principal that is not the identifier names the same choice.
 * **`roles.dynamicSelection`**, with `appDynamicRoleSelection` overriding it,
   turns the box, the offer, the requirement and the carrying off together
-  (`role_eligibility.ts`'s `selectionOn()`; `selectedFor()` asks it per
-  application).
+  (`role_eligibility.ts`'s `selectionOn()`; `selectedFor()` asks
+  `carriesFor()` per application). **A switch that cannot be read is answered
+  by who asks (#3301)**: in product a required role is still asked for, and in
+  neither mode is a stored choice carried.
 
 ## `setId` IS THE THIRD THING THE TOKEN REGISTRY IS TOLD OUT OF BAND (2026-09-05)
 
@@ -9178,6 +9182,42 @@ SLH-DSA has no mechanism here. `docs/v1.3.x/hsm.md` is the operator half.
   (`Atomics.wait`) and is refused `STS-KEYS-0212` past it.
   `tests/pkcs11_reconnect.js` holds it: two worker threads meeting one
   outage finalize once and both sign after it (fake module and SoftHSM2).
+  **And no call of another thread is inside the module meanwhile (#2794).**
+  The lock kept two re-initialisations apart and nothing else: a thread
+  drained its own operations and finalized under everybody else's, and two
+  threads at their start were both inside C_Initialize. SoftHSM2 does not
+  survive either (two raw threads: 46 of 60 and 44 of 60 processes died), and
+  a survivor met the module half made: CKR_SLOT_ID_INVALID at a mechanism
+  list, CKR_USER_PIN_NOT_INITIALIZED at a login. Now the table counts HOLDS
+  per module: every operation of every thread takes one before it touches the
+  module (`enterModule()`) and gives it back with its session (`unlend()`,
+  `leaveModule()`), waiting while the lock is held; the thread that
+  re-initialises takes the lock, then waits for the count to reach 0
+  (`moduleQuiet()`). A thread's first C_Initialize takes the same lock and
+  waits for the holds too (at most 2 s), and the control thread loads the
+  module without initialising it. **A new call into the module goes inside a
+  hold**: through `run()` or `runSync()`, or with `enterModule()` where there
+  is no session. **Never ask for a hold while holding one** on the
+  asynchronous road: the one waiting for quiet would wait for you; the
+  blocking door may, since it cannot give its own back. A hold not given back
+  in 15 s (a module that never answers, a worker terminated inside a call) is
+  counted out under `STS-KEYS-0213`, which accepts the overlap rather than an
+  outage with no end. **The count has an ERA in the upper half of the same
+  int**, and counting out starts the next one: a hold is given back only to
+  its own era, so a stuck call that returns late, or its thread's exit, takes
+  nothing off the count of a call that began since; and a session whose hold
+  was counted out is not handed to a waiting call. The generation would not
+  do: it is another int and moves later. The bound is on OTHER threads' calls:
+  a thread still waits for its own without one (`drained()`), as before.
+  An operation that waits for a recovery, its own thread's or another's, is
+  within `keys.pkcs11QueueLimit` and `keys.pkcs11TimeoutMs` like one that
+  waits for a session (`atDoor()`).
+  **Two things the retry learned with it**: the slot is found again whenever
+  the generation moved or the module says CKR_SLOT_ID_INVALID, the mechanism
+  list included (it was read outside the retry, and a failure was reported as
+  a mechanism not offered); and the second try of a key generation looks for
+  the pair first (`halvesOf()`), so a device lost after the token made it does
+  not leave two pairs under one id.
 * **A SIGNING KEY IN THE HSM TRAVELS WHERE A PEM TRAVELS.** Its "PEM" is a
   reference, `pkcs11-key:v1:<b64url {token, id, kty, crv, bits}>` — what
   `export()` answers and what `keystore.js` seals — and `privateKeyFrom()`
@@ -18404,7 +18444,7 @@ specification's endpoint is never converted**.
 | `web_embedded_surface.ts` (`WebEmbeddedSurface extends WebSurface`) | The runtime of a surface whose every page is the SHELL'S (#583): the view read off `data-sts-state` and never fetched, a link left to the browser, the page drawn again from the view in hand when a language is chosen, `drawInPlace(view)` for what an act answered, and every form refused unless the subclass's `submit()` says how. `match(pages, path)` reads a row's `/:id`. It is `federation/web_federation_surface.ts`'s runtime (#580) with the federation taken out; the TLS diagnostic pages and the SPNEGO demonstration pages stood on it until #597 and #595 took them out of the runtime, and the three older embedded runtimes (the sign-in screen's embedded pages, GNAP's refusals, the federation pages) may move onto it. |
 | `web_qr.ts` (`WebQr`) | A QR code drawn in the browser as inline SVG, ISO/IEC 18004 byte mode (#589) — the portal's Credential Offer, and since #572 the set-up step's authenticator app (`otpauth:`); moved here from `portal/` by #572. |
 | `web_card_css.ts` (`WebCardCss`) | `CARD_CSS` and `CHOOSER_CSS`, moved byte for byte from `authn/authn.ts` (which still exports `authn.CARD_CSS`); served as `/web/card.css`. `STEP_CSS` (#572, #573), appended to it, is what the sign-in surface's steps drew in their own stylesheets: a notice, a warning, a code's wide field, the ways round a factor, the technical fold, the QR code.`VC_DEMO_CSS` (#582), the OpenID4VC demonstration's, left with it on #594. `DIAG_CSS` (#583), last, is what the TLS diagnostic pages (and, until #595 moved them to the companion, the SPNEGO ones) drew in their own server-drawn shells: a verdict's band, the PEM box, a list's indent, scoped to `.diag`, and the TLS page's wider card to `.tls`. |
-| `shell_document.ts` (`ShellDocument`, server) | `document(spec)` — doctype, `<html lang dir data-sts-*>` (an empty attribute left out), viewport, title, stylesheets, the deferred script, and in the body the `<noscript>` notice and a loading line, or a refusal and no script; `policy(app, { connect, csp })` and `serve(app, req, res, html, { connect, csp, compress, prefix })` — `no-store`, the CSP through `app.contentSecurityPolicy()` only, compressed with the realm's links put on first where asked; `acceptedEncoding()`, `sendCompressed()` (`AdminConsole.sendConsoleFile()` until #570), `readFile(dir, name, placeholder)` and `sendFile(req, res, file, type)` for a surface's built bundle and its `.br`/`.gz`. **`compressDocument(req, res)` (run 44544256231) is the one API answer compressed**: the two `/admin-api` OpenAPI documents, about 7 MB of JSON the console fetches before it sends a form. Over HTTP/2, Chrome sometimes stopped handing that body to the page 4 to 5 MB in, after this service had written all of it and closed the stream, while every other request on the connection was answered — the form waited for ever, which is a person's press doing nothing. It wraps `end()`, so the answer's model check and the call log still read the JSON; it is the caller's choice and never a size rule, because a document with no secret in it is what keeps BREACH out (the header). `tests/http2_large_body.js` E. The console's and the portal's shells go through it, held to the bytes they drew by hand (`tests/web_foundation.js` A). **Since #2220** every shell also runs `/web/browser-check.js` (deferred, before its own script) and holds that check's notice HIDDEN after its opening markup (`#sts-browser-check`, `unsupportedNotice()`), and the `<noscript>` ends with `supportLink()`; all three in the request's language from the `browser` catalog, through `translator()` (`PageLocale.forPage()`) or the spec's `translator`, marked `lang`/`dir` where that is not the document's. A surface draws its `<noscript>` words with `said(t, key, english, params)`. `browserCheck: false` (the RFC 4559 exchange alone) draws none of it. `tests/browser_support.js` C, J. |
+| `shell_document.ts` (`ShellDocument`, server) | `document(spec)` — doctype, `<html lang dir data-sts-*>` (an empty attribute left out), viewport, title, stylesheets, the deferred script, and in the body the `<noscript>` notice and a loading line, or a refusal and no script; `policy(app, { connect, csp })` and `serve(app, req, res, html, { connect, csp, compress, prefix })` — `no-store`, the CSP through `app.contentSecurityPolicy()` only, compressed with the realm's links put on first where asked; `acceptedEncoding()`, `sendCompressed()` (`AdminConsole.sendConsoleFile()` until #570), `readFile(dir, name, placeholder)` and `sendFile(req, res, file, type)` for a surface's built bundle and its `.br`/`.gz`. **`compressDocument(req, res)` (run 44544256231) is how an API answer is compressed**, and `sendJson()` of `/admin-api` calls it for the operations in `admin_api.ts`'s `COMPRESSED` and no other: the OpenAPI documents, about 10 MB of JSON the console fetches before it sends a form, the account API's document for the console's page of it (4 MB, #3028), the configuration and the endpoint list. Over HTTP/2, Chrome sometimes stopped handing that body to the page 4 to 5 MB in, after this service had written all of it and closed the stream, while every other request on the connection was answered — the form waited for ever, which is a person's press doing nothing. It wraps `end()`, so the answer's model check and the call log still read the JSON; it is the caller's choice and never a size rule, because a document with no secret in it is what keeps BREACH out (the header). `tests/http2_large_body.js` E. The console's and the portal's shells go through it, held to the bytes they drew by hand (`tests/web_foundation.js` A). **Since #2220** every shell also runs `/web/browser-check.js` (deferred, before its own script) and holds that check's notice HIDDEN after its opening markup (`#sts-browser-check`, `unsupportedNotice()`), and the `<noscript>` ends with `supportLink()`; all three in the request's language from the `browser` catalog, through `translator()` (`PageLocale.forPage()`) or the spec's `translator`, marked `lang`/`dir` where that is not the document's. A surface draws its `<noscript>` words with `said(t, key, english, params)`. `browserCheck: false` (the RFC 4559 exchange alone) draws none of it. `tests/browser_support.js` C, J. |
 | `public_assets.ts` (`PublicAssets`, server) | `/web/card.css`, `/web/locales/catalogs.json` and `/web/locales/<ns>/<catalog>.json`, from what `i18n.ts` loaded — **nothing read from disk by a requested name**, an unknown name a 404 (`STS-I18N-0012`), a known pair with no file `{}`. `?v=<build>` equal to this build's version is `immutable` for a year, anything else `no-cache`. `/web` is `EVERYWHERE` in `hosted_applications.js` and `local` in `cell_placement.ts`. Registered at 6a-web. |
 
 `PageLocale.shellAttributes(req, application)` answers the three language
@@ -20352,8 +20392,27 @@ agent that acts for the person first, whether it has ended or not, and the row
 keeps it. The page, the mail, the audit rows and `/admin-api/agent-sessions`
 all name it. The page draws what the register and the delegation say apart from
 what the agent wrote (`agent-checked`, `agent-claimed`), and its heading says
-"asks to". The mail has the registered names and never the action, because a
-mailbox is not a sign-in.
+"asks to". The mail has the registered names, the operation and the registered
+name of the application (#3322). It has no word of the agent's own that a mail
+program could make a link of, and no detail: a mailbox is not a sign-in.
+
+**TOLD WHERE THEY ARE (#3322): `attention.ts`.** `ask(people, kind)` says that
+something waits, `settled()` that it no longer does; a kind is a row in
+`KINDS` with the page it is on. It says who and which page and never what, so
+an open portal learns nothing its person could not list. One row a person and
+kind, which is a hint: losing one loses a banner and no request. It goes out
+as a Shared Signals event on the portal's own stream (`ssf/CLAUDE.md`). Every
+caller mails as well, where the thing is one to mail. **One request, one
+message**: the ask, the hand-over to the group (`WIDEN_SCOPE`) and the answer
+are each claimed in the store before anybody is told.
+
+**CIBA IS A SECOND WAY TO ASK, NOT A SECOND APPROVAL (#3322).** A backchannel
+request that names an `agent_transaction` calls the same `settle()`
+(`agentApprovalGrant()` in `oauth2.ts`) and follows the row it made or found
+(`follow()`), and the answer to the row is what its client is told
+(`Ciba.approvalAnswered()`). The CIBA row holds no decision: it is on no
+sign-in requests page, and a poll asks `answerOf()`. The token carries no ID
+Token, because a backup approver may have answered.
 
 ## `agent_governance.ts` AND ITS NEIGHBOURS: WHO ANSWERS FOR AN AGENT (#3028, section 23, 2026-12-23)
 
@@ -20440,6 +20499,18 @@ sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
    (`AgentApprovals.ASK_SCOPE`), which is the one that writes it and tells the
    people.
 
+**A page of the hosts reads its own rows and no others (#3271).** `find()`
+answers ids from the register's index, where a host is filed under every
+beginning of every word of its name and its client id, and `reports()` reads
+the ids of the page. That is why a search finds the start of a word and not
+its middle. The agents of a host come from the directory's index
+(`agents.ts`, `running()`): `recordedSlots()` files an agent under each client
+and platform it has an active or suspended credential of, so a listing counts
+and reads a page. `agent_question.ts`'s `placesOf()` is the other direction,
+for an agent's page: `[]` hosts is *not registered*, and null is *could not be
+read*. `liveSessions()` lists a session by its id, a digest that only
+`endSession()` takes.
+
 **ONE HOST A CLIENT, ACROSS NODES.** The index of `agent_hosts.ts` cannot see
 a host another node is making at this moment, so a door calls
 `createClaimed()`, `updateClaimed()` and `deleteClaimed()`, never the plain
@@ -20447,7 +20518,11 @@ methods with a client id: the client id is a cluster claim until every process
 has the row. The claim is on the row (`clientClaim`), to be released with the
 client after the commit, which no act may wait for: a request that waited for
 its own commit would never end. Two edits of ONE host that set two clients leave the losing claim
-until it expires, an hour at most. `tests/agent_hosts_client_nodes.js`.
+until it expires, an hour at most. The claim names the realm's `createdAt`
+beside the client: it outlives the realm, and one made again under the same id
+is another realm. The other claims of the agents need no such thing, because
+each names a random id or a signed token's.
+`tests/agent_hosts_client_nodes.js`.
 
 ## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
 

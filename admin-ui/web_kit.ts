@@ -2284,22 +2284,31 @@ class WebKit {
    * @param found - the last search's results for this list, or nothing
    * @param redraw - the route the grid's round trips post to
    * @param t - optional; the translator (#539), the default when left out
+   * @param opts - optional, for `principals`: `kinds`, what may be chosen
+   *   (`people`, `groups`, `applications`), and `many` for a list; and for a
+   *   kind of `web_agent_finds.ts`: `word` and `noun`, its messages' cases
    * @returns the search as HTML
    */
   static fieldSearchOf(attribute, kind, found, redraw,
-                       t = webMessages.WebTranslator.fallback()) {
+                       t = webMessages.WebTranslator.fallback(), opts?) {
     // `parties` (#461) is `appMayAct`'s: ONE value, a person's or another
     // application's DN, searched as either kind (a toggle — each page of
     // five is then one list operation's page) and chosen to REPLACE it.
-    const parties = kind === 'parties';
-    const which = parties && found && found.which === 'applications'
-      ? 'applications' : 'people';
-    const noun = kind === 'groups' ? 'group'
-      : parties && which === 'people' ? 'person' : 'application';
+    // `principals` (#3256) is whichever of the three a field accepts.
+    const accepted = kind === 'principals' ? (opts && opts.kinds) || ['people']
+      : kind === 'parties' ? ['people', 'applications'] : [];
+    const parties = accepted.length > 0;
+    const own = opts && opts.word ? opts : null;
+    const replaces = (parties || !!own) && !(opts && opts.many);
+    const which = found && accepted.indexOf(found.which) >= 0
+      ? found.which : 'people';
+    const noun = own ? own.noun : kind === 'groups' || (parties && which === 'groups')
+      ? 'group' : parties && which === 'people' ? 'person' : 'application';
     // THE WORDS ARE MESSAGES (#539): the noun and the kind are `select`
     // parameters, so a translation says each case whole.
-    const searched = kind === 'groups' ? 'groups'
-      : parties ? 'parties' : 'applications';
+    const searched = own ? own.word : kind === 'principals'
+      ? (accepted.length > 1 ? 'principals' : 'people')
+      : kind === 'groups' ? 'groups' : parties ? 'parties' : 'applications';
     const action = WebKit.esc(redraw + '#fgc-' + attribute);
     const button = function (name, value, label, tipText, cls?, off?) {
       return '<button type="submit" class="secondary ' + (cls || '') +
@@ -2309,7 +2318,8 @@ class WebKit {
         WebKit.esc(label) + '</button>';
     };
     const boxTip = t.text('consoleKit.find.boxTip',
-                          { kind: searched, n: WebKit.FIND_PER_PAGE });
+                          { kind: own ? 'people' : searched,
+                            n: WebKit.FIND_PER_PAGE });
     const placeholder = t.text('consoleKit.find.placeholder',
                                { kind: searched });
     const kindRadio = function (value, label, tipText) {
@@ -2318,14 +2328,20 @@ class WebKit {
         '" value="' + value + '"' + (which === value ? ' checked' : '') +
         '>' + WebKit.esc(label) + '</label>';
     };
-    const kinds = parties
+    const kinds = accepted.length > 1
       ? '<div class="fg-bool fg-kinds" role="radiogroup" aria-label="' +
         WebKit.esc(t.text('consoleKit.find.what', { attribute: attribute })) +
         '">' +
-        kindRadio('people', t.text('consoleKit.find.people'),
-                  t.text('consoleKit.find.people.tip')) +
-        kindRadio('applications', t.text('consoleKit.find.applications'),
-                  t.text('consoleKit.find.applications.tip')) + '</div>'
+        accepted.map(function (one) {
+          return one === 'groups'
+            ? kindRadio(one, t.text('consoleKit.find.groups'),
+                        t.text('consoleKit.find.groups.tip'))
+            : one === 'applications'
+              ? kindRadio(one, t.text('consoleKit.find.applications'),
+                          t.text('consoleKit.find.applications.tip'))
+              : kindRadio('people', t.text('consoleKit.find.people'),
+                          t.text('consoleKit.find.people.tip'));
+        }).join('') + '</div>'
       : '';
     // The placeholder was drawn unescaped and still is, through esc(): it
     // holds no character esc() changes in English.
@@ -2338,7 +2354,8 @@ class WebKit {
                                                 attribute: attribute })) +
       '"' + WebKit.tip(boxTip) + '>' +
       button('fgsearch', attribute, t.text('consoleKit.find.find'),
-             t.text('consoleKit.find.find.tip', { kind: searched }),
+             t.text('consoleKit.find.find.tip',
+                    { kind: own ? 'people' : searched }),
              'fg-findbtn') +
       '</div>';
     if (!found) {
@@ -2351,7 +2368,7 @@ class WebKit {
           WebKit.tip(t.text('consoleKit.find.noEntry.tip')) + '>' +
           t.html('consoleKit.find.noEntry') + '</span>';
       }
-      return parties
+      return replaces
         ? button('fgadd', attribute + '|' + one.value,
                  t.text('consoleKit.find.use'),
                  t.text('consoleKit.find.use.tip',
@@ -2375,8 +2392,10 @@ class WebKit {
               ? '<span class="fg-hit-kind">' + WebKit.esc(one.kind) +
                 '</span> ' + WebKit.esc(one.label) +
                 (one.value ? ' ' + WebKit.shortened(one.value, 60) : '')
-              : WebKit.shortened(one.value, 60) +
-                (one.label ? ' ' + WebKit.esc(one.label) : '')) +
+              // Found by its name, so the name is first.
+              : (one.named && one.label ? WebKit.esc(one.label) + ' ' : '') +
+                WebKit.shortened(one.value, 60) +
+                (one.label && !one.named ? ' ' + WebKit.esc(one.label) : '')) +
             '</span>' + pick(one) + '</div>';
         }).join('');
     const pager = found.failed || found.pages <= 1 ? ''
@@ -2728,8 +2747,10 @@ class WebKit {
    *   `hint` (HTML, optional), `type` (`text`, `email`, `number`,
    *   `password`, `long` for a text area, `select`, `checkbox` for a
    *   yes/no pair, `checks` for a box per choice), `choices` for a select
-   *   or boxes (`value`, `label`), `checkedValue`, `uncheckedValue`,
-   *   `boxLabel` and `uncheckedLabel` for the pair,
+   *   or boxes (`value`, `label`), `draw` for the control of a `drawn`
+   *   field (with `search`, the name of the search it holds, `searching` while that is
+   *   open, and `many` when it is several boxes), `checkedValue`,
+   *   `uncheckedValue`, `boxLabel` and `uncheckedLabel` for the pair,
    *   `value` (what it starts with), `required`, `placeholder`, and `attrs`
    *   (more attributes of the control, by name: `maxlength`, `pattern`, …)
    * @param values - optional; what each field holds, by name (a refused
@@ -2811,6 +2832,10 @@ class WebKit {
                 WebKit.esc(one.label) + '</option>';
             }).join('') + '</select>';
           break;
+        case 'drawn':
+          // THE PAGE'S OWN CONTROL (#3256): `draw(id, value, attrs)`.
+          control = row.draw(id, raw, attrs);
+          break;
         case 'long':
           control = '<textarea id="' + WebKit.esc(id) + '" name="' +
             WebKit.esc(row.name) + '" rows="3"' + attrs + '>' +
@@ -2828,7 +2853,8 @@ class WebKit {
         }
       }
       // A box list's name heads the cell; a label names one control.
-      const grouped = row.type === 'checkbox' || row.type === 'checks';
+      const grouped = row.type === 'checkbox' || row.type === 'checks' ||
+        !!row.many;
       const when = row.type === 'checkbox' || row.type === 'checks'
         ? null : row.requiredWhen;
       const whenAttrs = when
@@ -2838,8 +2864,12 @@ class WebKit {
           WebKit.esc((when.values || []).join(' ')) + '"'
         : '';
       const labelText = WebKit.unescapeText(WebKit.plainTextOf(row.label));
-      return '<div id="fgc-' + WebKit.esc(id) + '" class="fg-cell' +
-        (active ? ' fg-required' : '') + '" data-label="' +
+      // A search answers at its own name (`fieldSearchOf()`).
+      return '<div id="fgc-' + WebKit.esc(row.search || id) +
+        '" class="fg-cell' + (active ? ' fg-required' : '') +
+        (row.search ? ' fg-search' : '') +
+        (row.searching ? ' fg-search-open' : '') + '"' +
+        (row.search ? ' tabindex="-1"' : '') + ' data-label="' +
         WebKit.esc(labelText) + '"' + whenAttrs + '>' +
         (grouped
           ? '<span class="fg-name" id="' + WebKit.esc(id) + '-name">' +

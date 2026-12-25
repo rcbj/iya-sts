@@ -4,8 +4,7 @@ title: "Agent delegation"
 
 # Agent delegation
 
-> **Draft for 1.3.0.** A heading marked *(planned)* is not in the service
-> yet. [Agent identity](agent-identity.md#status) lists what is in place.
+> **Draft for 1.3.0**, which is not released yet, so details can still change.
 
 A delegation records that one party passes part of what it holds to one
 agent, until a stated time. It is an entry in the realm's directory, under
@@ -74,6 +73,7 @@ The full list of members is in the
 |---|---|
 | `agent` | that this agent received or passed on. Its id |
 | `person` | that this person delegated or sponsors. A username or a distinguished name |
+| `q` | of the agents and people this text names: a part of an agent's name, a username, or at least three characters of one. Also the id of one delegation |
 | `state` | that are `active`, `suspended`, `expired` or `revoked` now |
 | `page`, `per` | of one page |
 
@@ -87,7 +87,7 @@ sessions, the requests that wait for approval and its standing approvals.
 
 ### In the console
 
-**Directory → Agent delegations** draws the same list, with the filter above
+**Directory → Agents → Delegations** draws the same list, with the filter above
 it, and the page of one delegation. The page of an agent links to its
 delegations and lists the agent's newest sessions, the ended ones included.
 
@@ -98,6 +98,10 @@ administrators of a trust realm see the delegations of that realm.
 
 Revoking is final, and revokes what was passed on.
 
+**Monitoring → Delegation → the picture** shows the delegations that were
+used: who an agent acted for, and what it reached
+([Admin console → The pictures](admin-console.md#the-pictures)).
+
 ### In the user portal
 
 A person makes, reads, suspends, resumes and revokes their own delegations at
@@ -105,7 +109,24 @@ A person makes, reads, suspends, resumes and revokes their own delegations at
 signed in is always the delegator and the sponsor. No form or request names
 somebody else. A person has at most 100 delegations active or suspended at once.
 
-**Agents in a row** on the form is the `depth`. Left empty, it is 1, or 2 when
+#### What the portal offers
+
+A person picks an agent and checks boxes. Everything on the form comes from
+what an administrator has configured:
+
+| On the form | Where it comes from |
+|---|---|
+| The agents, by name | The active [agents](agents.md) the person owns, is the deputy of or operates, and those they have delegated to before |
+| What it may do | The [permissions](admin-console.md#delegated-permissions) of the applications that the agent's client may act towards (`appAllowedToDelegateTo`), in the words of their descriptions and translations. Where the client has permissions or scopes of its own, only those. One that the person does not hold cannot be checked |
+| How it may act | The realm's `agents.operationClasses`, each with whether the realm's rules have the person approve it every time. An operation of `agents.neverOperations` is left out |
+| Who acts for it | Not asked. Where `appAllowedToDelegateTo` names the client of another agent, such as a gateway, the form says that the agent works through it, and lists it in `delegates` |
+| Where | Not asked. The audiences are those of the applications that define the permissions, and of the applications in between that define none |
+
+So give every permission a description that a person without technical
+knowledge understands. `POST /account-api/agent-delegations` fills in the
+audiences in the same way when it names none.
+
+**Agents in a row**, under *Technical details*, is the `depth`. Left empty, it is 1, or 2 when
 the person names agents the delegation may be passed on to.
 `agents.personDelegationDepth` is the most a realm lets a person allow, 2 unless
 it is changed. An agent that asks another agent, which then calls a tool through a
@@ -239,6 +260,9 @@ An agent that nobody ever gave such a delegation has a token of its own, which
 acts for nobody. See [What an agent may do](agents.md#what-an-agent-may-do).
 
 ## Withdrawing it
+
+The states of a delegation are in
+[Object lifecycles](object-lifecycles.md#agent-delegation).
 
 Revoking a delegation revokes every delegation made under it. The next token
 request below it is refused, on every process and node of the cell.

@@ -144,7 +144,7 @@ async function third(t, node, handed) {
   // What this process counted goes when it hears the host is gone.
   const hosts = require('../common/agent_hosts');
   const own = metrics.deps.sessions;
-  const id = hosts.reports().hosts[0].id;
+  const id = hosts.find('')[0];
   metrics.dropped(id, 2);
   metrics.record('tokensIssued', 'agent-1');
   const had = own.size;

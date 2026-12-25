@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "Nombre de requêtes d’authentification par canal de retour pouvant attendre une même personne simultanément ; les suivantes sont refusées par access_denied, afin qu’aucun client ne puisse inonder la page des demandes de connexion de quelqu’un."
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA prévient la personne par e-mail"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "Indique si une personne reçoit un e-mail, avec un lien vers sa page de demandes de connexion, lorsqu’une demande d’authentification par canal secondaire l’attend (#3322). La messagerie doit être configurée. Désactivé par défaut. Le portail utilisateur ouvert le signale dans tous les cas, et la demande d’approbation d’un agent est envoyée par e-mail quelle que soit cette valeur."
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "Délai d’expiration des notifications CIBA (ms)"
@@ -6084,8 +6092,8 @@
     "text": "Ouverte jusqu’à la connexion de l’administrateur d’amorçage"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "PRIS EN COMPTE UNIQUEMENT EN MODE DÉVELOPPEMENT (2026-09-22, #103) : le mode produit n’ouvre jamais la console à qui que ce soit, quoi qu’indique ce paramètre — seule la liste décide, et tant que l’administrateur d’amorçage n’a pas revendiqué la console, ses rôles ne sont pris en compte qu’à partir d’une connexion par mot de passe. En mode développement, depuis le 2026-09-13, sur un service qui a préinstallé son administrateur d’amorçage (admin.bootstrapUsername) : ACTIVÉ, chaque personne connectée peut utiliser toute la console JUSQU’À ce que ce compte se connecte pour la première fois à /admin, après quoi seuls les membres des deux groupes de rôle le peuvent ; DÉSACTIVÉ, seuls les membres le peuvent dès le départ. Lorsqu’aucun administrateur d’amorçage n’a été préinstallé (un processus qui n’a jamais exécuté l’étape de démarrage), l’ancienne règle ci-dessous s’applique. L’ancienne règle : ce qui se passe tant qu’AUCUN des deux groupes de rôle n’a le moindre membre : ACTIVÉ, quiconque se connecte détient les deux rôles et la console l’indique dans une bannière sur chaque page ; DÉSACTIVÉ, personne ne peut entrer. Dès que la PREMIÈRE attribution est faite, l’ancienne règle applique la liste. Avec l’administrateur d’amorçage préinstallé, désactiver ce paramètre est sans risque — ce compte est membre des deux rôles. Si vous êtes tout de même bloqué, /admin-api est le moyen de revenir : POST /admin-api/rbac/grant avec un jeton d’accès portant admin:write, ou — si personne ne peut en obtenir un non plus — adminApi.authRequired=false puis ce même appel (en mode développement seulement : le mode produit protège alors /admin-api par la session et les rôles propres à la console)."
+    "en": "ff3299ae292f1d00",
+    "text": "PRIS EN COMPTE UNIQUEMENT EN MODE DÉVELOPPEMENT (2026-09-22, #103) : le mode produit n’ouvre jamais la console à qui que ce soit, quoi qu’indique ce paramètre — seule la liste décide, et tant que l’administrateur d’amorçage n’a pas revendiqué la console, ses rôles ne sont pris en compte qu’à partir d’une connexion par mot de passe. En mode développement, depuis le 2026-09-13, sur un service qui a préinstallé son administrateur d’amorçage (admin.bootstrapUsername) : ACTIVÉ, chaque personne connectée peut utiliser toute la console JUSQU’À ce que ce compte se connecte pour la première fois à /admin, après quoi seuls les membres des groupes de rôle le peuvent ; DÉSACTIVÉ, seuls les membres le peuvent dès le départ. Lorsqu’aucun administrateur d’amorçage n’a été préinstallé (un processus qui n’a jamais exécuté l’étape de démarrage), l’ancienne règle ci-dessous s’applique. L’ancienne règle : ce qui se passe tant qu’AUCUN des groupes de rôle n’a le moindre membre : ACTIVÉ, quiconque se connecte détient des rôles d’administrateur et la console l’indique dans une bannière sur chaque page ; DÉSACTIVÉ, personne ne peut entrer. Dès que la PREMIÈRE attribution est faite, l’ancienne règle applique la liste. Avec l’administrateur d’amorçage préinstallé, désactiver ce paramètre est sans risque — ce compte est membre des groupes de rôle. Si vous êtes tout de même bloqué, /admin-api est le moyen de revenir : POST /admin-api/rbac/grant avec un jeton d’accès portant admin:write, ou — si personne ne peut en obtenir un non plus — adminApi.authRequired=false puis ce même appel (en mode développement seulement : le mode produit protège alors /admin-api par la session et les rôles propres à la console)."
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -9236,8 +9244,8 @@
     "text": "Les membres peuvent lire la liste des membres de leur groupe"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "En mode PRODUIT, indique si une personne liée par LDAP peut lire member, uniqueMember et memberUid sur un groupe dont elle est membre. Une personne ne voit un groupe que si elle en fait partie, et alors seulement son cn, sa description et son objectClass ; activé, la liste des membres est aussi visible. AVERTISSEMENT — sur les groupes de rôles de la console (admin.readGroup, admin.writeGroup), cette liste nomme chaque administrateur, et sur n’importe quel groupe elle nomme des personnes que ldap.directoryReadableAttributes pourrait autrement masquer. Les administrateurs lisent chaque groupe en entier. Le développement n’autorise aucune lecture LDAP."
+    "en": "f8b91737c1352542",
+    "text": "En mode PRODUIT, indique si une personne liée par LDAP peut lire member, uniqueMember et memberUid sur un groupe dont elle est membre. Une personne ne voit un groupe que si elle en fait partie, et alors seulement son cn, sa description et son objectClass ; activé, la liste des membres est aussi visible. AVERTISSEMENT — sur les groupes de rôles de la console (admin.readGroup, admin.writeGroup, admin.securityGroup), cette liste nomme chaque administrateur, et sur n’importe quel groupe elle nomme des personnes que ldap.directoryReadableAttributes pourrait autrement masquer. Les administrateurs lisent chaque groupe en entier. Le développement n’autorise aucune lecture LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9292,8 +9300,8 @@
     "text": "Refuser les écritures SCIM sur les administrateurs"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "ACTIVÉ par défaut : /scim/v2 refuse, de tout appelant — un Security Administrator compris — toute écriture d'un groupe qui confère l'un des rôles propres de ce service dans ce domaine (les groupes de la console admin.readGroup, admin.writeGroup et admin.securityGroup, les groupes nommés par roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup et roles.pivKeyRecoveryGroup, et les groupes que listent les rôles SSF et de rapports : une création, une création ou un renommage qui en nomme un, un PUT, un PATCH, une suppression, y compris dans un Bulk) et toute modification ou suppression du User d'une personne qui détient ici un rôle de console ou qui est l'administrateur d'amorçage du domaine, avec un 403 et une Error SCIM. Les lectures sont inchangées. Ainsi un client SCIM, quelle que soit sa portée, ne peut faire de personne un administrateur de ce domaine ni en modifier un. DÉSACTIVÉ, ces écritures sont permises comme avant 1.2.0, et le groupe du Security Administrator et ses détenteurs exigent toujours un appelant détenant SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "ACTIVÉ par défaut : /scim/v2 refuse, de tout appelant — un Security Administrator compris — toute écriture d'un groupe qui confère l'un des rôles propres de ce service dans ce domaine (les groupes de la console admin.readGroup, admin.writeGroup et admin.securityGroup, les groupes nommés par roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup, roles.pivKeyRecoveryGroup et roles.agentSupervisorGroup, et les groupes que listent les rôles SSF et de rapports : une création, une création ou un renommage qui en nomme un, un PUT, un PATCH, une suppression, y compris dans un Bulk) et toute modification ou suppression du User d'une personne qui détient ici un rôle de console ou qui est l'administrateur d'amorçage du domaine, avec un 403 et une Error SCIM. Les lectures sont inchangées. Ainsi un client SCIM, quelle que soit sa portée, ne peut faire de personne un administrateur de ce domaine ni en modifier un. DÉSACTIVÉ, ces écritures sont permises comme avant 1.2.0, et le groupe du Security Administrator et ses détenteurs exigent toujours un appelant détenant SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11427,6 +11435,14 @@
     "en": "801616eea12559a5",
     "text": "Le groupe de l’annuaire dont les membres détiennent le rôle intégré PIV_KEY_RECOVERY (#1955), que la politique de contrôle d’accès exige, en plus d’Admin Write, pour récupérer la clé piv-key-management séquestrée d’une autre personne (piv.keyEscrow). Cette clé déchiffre le courrier de la personne : personne ne détient donc le rôle tant qu’un administrateur ne l’a pas ajouté au groupe. Vide, ne permet à personne de récupérer la clé d’une autre personne ; le détenteur récupère la sienne sur le portail."
   },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "Groupe des superviseurs d’agents"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "Le groupe de l’annuaire dont les membres sont les superviseurs d’agents de ce realm (#3271), par exemple agent-supervisors. Dans le portail utilisateur, ils posent et lèvent des blocages, suspendent et reprennent un agent ou une délégation, mettent un agent en quarantaine et l’en libèrent, et font l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Ils n’ont pas accès à la console d’administration. Ils sont avertis des blocages, de la quarantaine et des examens à faire à la place des administrateurs. Vide, la valeur par défaut, signifie personne : les administrateurs font cela et sont avertis."
+  },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
     "text": "Groupe accordant le rôle AUTHZEN_PEPS"
@@ -11656,8 +11672,8 @@
     "text": "Groupes pour lesquels on n’agit jamais"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Des groupes de l’annuaire, par cn ou DN, dont les membres ne font jamais l’objet d’une délégation ni d’une usurpation d’identité, dans aucun protocole — la forme courante des Protected Users d’Active Directory. Les listes Admin Read et Admin Write de la console sont en outre toujours protégées. Une personne ou une application peut aussi être protégée sur sa propre entrée (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Des groupes de l’annuaire, par cn ou DN, dont les membres ne font jamais l’objet d’une délégation ni d’une usurpation d’identité, dans aucun protocole — la forme courante des Protected Users d’Active Directory. Les listes Admin Read, Admin Write et Security Administrator de la console sont en outre toujours protégées. Une personne ou une application peut aussi être protégée sur sa propre entrée (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -14503,6 +14519,14 @@
     "en": "807b209cdd2761ef",
     "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
   },
+  "portalPages.agents|label": {
+    "en": "cf11093d1e95df31",
+    "text": "Afficher Agents"
+  },
+  "portalPages.agents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
   "portalPages.agentApprovals|label": {
     "en": "d45918efcd78f76d",
     "text": "Afficher Approbations d’agent"
@@ -14540,6 +14564,14 @@
     "text": "Afficher Parrainage d’agents"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "Afficher Supervision des agents"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
   },
