@@ -1272,9 +1272,9 @@ class PortalRuntime extends SpaClient {
     // THE PAGE FOOTER the shell drew, below every page, framed or bare, in
     // the person's language (`common/web_footer.ts`).
     const footer = WebFooter.drawnIn(doc, this.t);
-    WebSafeDom.render(doc.body,
+    WebAnnouncements.across(doc, () => WebSafeDom.render(doc.body,
       PortalRuntime.realmLinks(
-      WebSurface.brandHeader(brand) + html, this.prefix) + footer);
+      WebSurface.brandHeader(brand) + html, this.prefix) + footer));
     // A page just drawn holds nothing typed (#561's unsaved-changes test).
     this.dirty = false;
     this.drawnAt = this.env.location.pathname + this.env.location.search;
