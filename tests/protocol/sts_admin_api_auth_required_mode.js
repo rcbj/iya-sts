@@ -39,6 +39,12 @@
 //      default realm's directory, is still that person under a realm's
 //      prefix (`/admin-api/me` answers them, not 403 STS-API-0125).
 //
+// ON A SERVICE IN PRODUCT the setting cannot be turned off at all, so 1 and 6,
+// which are what development does with it off, are left out THERE, and the
+// job says so in its log; in their place it holds that the default realm
+// refuses to store `false` and that a development realm's API still requires
+// a token. 2 to 5 and 7 run in both, 4 with the setting as it stands.
+//
 // D12 (#444): carries over tests/admin_api_auth_required_mode.js (1-6),
 // tests/admin_api_document_security.js's document with the gate off (1d),
 // tests/admin_api_actor.js (5, the control) and tests/admin_api_me.js (6
@@ -53,6 +59,7 @@
 const assert = require("assert");
 const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
+const facts = require("./service_facts.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -202,16 +209,16 @@ async function settingRow(realmBase, key) {
   return found;
 }
 
-async function sections(ctx) {
-  log.debug("Entering sections().");
+// 1. What development does with the setting off. It leaves it off.
+async function development(ctx) {
+  log.debug("Entering development().");
   const devBase = ctx.devBase;
-  const prodBase = ctx.prodBase;
 
   log.info("=== 1. the control: development with the setting off ===");
   await ok(base + "/admin-api/config/set",
            { key: "adminApi.authRequired", value: "false" },
            "turned the token requirement off");
-  ctx.turnedOff = true;
+  ctx.stored = true;
   const open = await call("GET", devBase + "/admin-api/config", null);
   const me = await call("GET", devBase + "/admin-api/me", null);
   check("1a. a caller with no credential is answered 200", function () {
@@ -273,8 +280,46 @@ async function sections(ctx) {
       return row.actor;
     })));
   });
+  log.debug("Leaving development().");
+}
 
-  log.info("=== 2-5. a product realm, `false` still stored ===");
+// ITS PLACE IN PRODUCT: the default realm refuses to store `false`, so no
+// realm's API is open, a development realm's included.
+async function neverOff(ctx) {
+  log.debug("Entering neverOff().");
+  log.info("=== 1 and 6 are LEFT OUT: this service is in product mode, " +
+           "where the token requirement cannot be turned off ===");
+  const off = await call("POST", base + "/admin-api/config/set", undefined,
+    { key: "adminApi.authRequired", value: "false" });
+  const anonymous = await call("GET", ctx.devBase + "/admin-api/config", null);
+  check("1p. PRODUCT: the default realm refuses to turn the token " +
+        "requirement off, in a sentence naming product mode", function () {
+    assert.strictEqual(off.status, HttpStatus.BAD_REQUEST, off.text.slice(0,
+      300));
+    assert.ok(/cannot be turned off here: this realm is in product mode/
+      .test(errorsOf(off)), errorsOf(off));
+  });
+  check("6p. PRODUCT: and a development realm's API requires a token",
+        function () {
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED,
+                       anonymous.text.slice(0, 300));
+  });
+  log.debug("Leaving neverOff().");
+}
+
+async function sections(ctx) {
+  log.debug("Entering sections().");
+  const devBase = ctx.devBase;
+  const prodBase = ctx.prodBase;
+  const group = "aq-" + STAMP.slice(0, 20);
+  if (ctx.product) {
+    await neverOff(ctx);
+  } else {
+    await development(ctx);
+  }
+
+  log.info("=== 2-5. a product realm" + (ctx.product
+    ? "" : ", `false` still stored") + " ===");
   const anonymous = await call("GET", prodBase + "/admin-api/config", null);
   const refused = await waitRows(prodBase, { code: "STS-API-0001" },
     function (row) {
@@ -321,9 +366,10 @@ async function sections(ctx) {
     .filter(function (one) {
       return one.id === "management-api";
     })[0];
-  check("4. the row says `false` is stored, and /admin-api/mode's " +
-        "management API requirement says product ignores it", function () {
-    assert.ok(row && row.value === false && row.default === true,
+  check("4. the row says `" + ctx.product + "` is stored, and " +
+        "/admin-api/mode's management API requirement says product ignores " +
+        "a stored `false`", function () {
+    assert.ok(row && row.value === ctx.product && row.default === true,
               JSON.stringify(row));
     assert.strictEqual(mode.status, HttpStatus.OK, mode.text.slice(0, 200));
     assert.strictEqual(mode.json.isProduct, true);
@@ -340,25 +386,28 @@ async function sections(ctx) {
     assert.ok(/cannot be turned off here: this realm is in product mode/
       .test(errorsOf(store)), errorsOf(store));
   });
+  ctx.stored = true;
   const dflt = await call("POST", base + "/admin-api/config/set", undefined,
     { key: "adminApi.authRequired", value: "true" });
   check("5b. the default may still be written", function () {
     assert.ok(dflt.status === HttpStatus.OK && dflt.json.ok === true,
               dflt.text.slice(0, 300));
   });
-  await ok(base + "/admin-api/config/set",
-           { key: "adminApi.authRequired", value: "false" },
-           "turned the token requirement off again");
+  if (!ctx.product) {
+    await ok(base + "/admin-api/config/set",
+             { key: "adminApi.authRequired", value: "false" },
+             "turned the token requirement off again");
 
-  log.info("=== 6. back in development ===");
-  const again = await call("GET", devBase + "/admin-api/config", null);
-  check("6. the stored `false` still opens a development realm's API",
-        function () {
-    assert.strictEqual(again.status, HttpStatus.OK, again.text.slice(0, 300));
-  });
+    log.info("=== 6. back in development ===");
+    const again = await call("GET", devBase + "/admin-api/config", null);
+    check("6. the stored `false` still opens a development realm's API",
+          function () {
+      assert.strictEqual(again.status, HttpStatus.OK, again.text.slice(0, 300));
+    });
+  }
   await call("POST", base + "/admin-api/config/reset", undefined,
              { key: "adminApi.authRequired" });
-  ctx.turnedOff = false;
+  ctx.stored = false;
   const closed = await call("GET", devBase + "/admin-api/config", null);
   assert.strictEqual(closed.status, HttpStatus.UNAUTHORIZED,
                      "after the reset the API should " +
@@ -377,10 +426,12 @@ async function serviceTokenInRealm(ctx) {
         "person by a urn:uuid subject", function () {
     assert.ok(/^urn:uuid:/.test(String(claims.sub)), JSON.stringify(claims));
   });
-  await ok(base + "/admin-api/config/set",
-           { key: "global.mode", value: "product" },
-           "switched the default realm to product");
-  ctx.productDefault = true;
+  if (!ctx.product) {
+    await ok(base + "/admin-api/config/set",
+             { key: "global.mode", value: "product" },
+             "switched the default realm to product");
+    ctx.switched = true;
+  }
   const there = await reader.api("GET", ctx.otherBase + "/admin-api/me");
   check("7b. under another realm's prefix it is still that person, the " +
         "service authority, reading", function () {
@@ -425,14 +476,16 @@ async function test() {
            [DEV, PROD, OTHER, SWITCHED].join(", ") + " ===");
   for (const id of [DEV, PROD, OTHER, SWITCHED]) {
     await ok(base + "/admin-api/realms/create", { id: id,
-      domain: id + ".example.net", name: "authRequired " + STAMP },
+      domain: id + ".example.net", name: "authRequired " + STAMP,
+      overrides: { "global.mode": "development" } },
       "created the realm " + id);
   }
   const ctx = { devBase: base + "/realm/" + DEV,
                 prodBase: base + "/realm/" + PROD,
                 otherBase: base + "/realm/" + OTHER,
                 switchBase: base + "/realm/" + SWITCHED,
-                turnedOff: false, productDefault: false };
+                stored: false, switched: false,
+                product: await facts.isProduct(base + "/admin-api") };
   await ok(ctx.prodBase + "/admin-api/config/set",
            { key: "global.mode", value: "product" },
            "switched " + PROD + " to product");
@@ -442,20 +495,21 @@ async function test() {
   } finally {
     // RESTORED WITH `reset`, never by writing the old value back
     // (tests/CLAUDE.md), whatever happened above.
-    if (ctx.productDefault) {
+    if (ctx.switched) {
       await call("POST", base + "/admin-api/config/reset", undefined,
                  { key: "global.mode" });
     }
-    if (ctx.turnedOff) {
+    if (ctx.stored) {
       await call("POST", base + "/admin-api/config/reset", undefined,
                  { key: "adminApi.authRequired" });
     }
   }
   const mode = await call("GET", base + "/admin-api/mode");
-  assert.ok(mode.status === HttpStatus.OK && mode.json.isProduct === false,
-            "the default realm should be back in development: " +
+  assert.ok(mode.status === HttpStatus.OK &&
+            mode.json.isProduct === ctx.product,
+            "the default realm should be back in the mode it had: " +
             mode.text.slice(0, 200));
-  assert.ok(checks >= 12, "only " + checks + " checks ran");
+  assert.ok(checks >= (ctx.product ? 9 : 12), "only " + checks + " checks ran");
   log.info(checks + " checks passed.");
   log.info("Test completed successfully.");
   log.debug("Leaving test().");

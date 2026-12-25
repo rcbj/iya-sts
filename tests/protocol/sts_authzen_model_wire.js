@@ -29,6 +29,9 @@
 //     recorded `<id>.example.com`;
 //   * the origin: `https://localhost:<port>` is the recorded
 //     `https://127.0.0.1:<port>`;
+//   * the request pool's routing cookie, which a service with several
+//     request workers sets and the recorded child process, with none, did
+//     not: taken off the answer, and no other cookie is;
 //   * taken off both sides (`placeless()`): the subject search's people
 //     other than the conversation's own `az*` (the realm's seeded ones), and
 //     the signed metadata's `x5u` — seen absent on a realm's first metadata
@@ -75,6 +78,9 @@ const wireRandom = require("./wire_random.js");
 const SNAPSHOT = process.env.AUTHZEN_WIRE_SNAPSHOT ||
   path.join(__dirname, "..", "authzen_model_wire.snapshot.json");
 const ADVICE = "urn:sts:xacml:advice:access-request";
+// The request pool's routing pins (`common/request_pool.js`), with or
+// without the prefix product gives them.
+const POOL_PIN = /^(__Host-|__Secure-)?sts_pool(_surfaces)?=/;
 const SKIPPED_HEADERS = ["date", "connection", "keep-alive",
                          "content-length", "etag", "transfer-encoding"];
 const added = [];
@@ -205,6 +211,15 @@ function request(method, urlPath, cred, body, headers) {
             kept[name] = res.headers[name];
           }
         });
+        // THE PIN AND NOTHING ELSE: any other cookie is still a difference.
+        const set = [].concat(kept["set-cookie"] || []).filter(function (one) {
+          return !POOL_PIN.test(one);
+        });
+        if (set.length) {
+          kept["set-cookie"] = set;
+        } else {
+          delete kept["set-cookie"];
+        }
         log.debug("Leaving request(). " + res.statusCode);
         resolve({ status: res.statusCode, headers: kept, body: parsedBody });
       });

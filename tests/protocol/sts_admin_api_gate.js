@@ -672,7 +672,8 @@ async function sectionE(ctx) {
 
   const person = ("go" + STAMP).slice(0, 30);
   await ok(ctx.aBase + "/admin-api/users/create", { username: person,
-    invent: false, attributes: { cn: "Only In A", sn: "A" } },
+    invent: false, attributes: { cn: "Only In A", sn: "A",
+      givenName: "Only", mail: person + "@gate.test" } },
     "created a person in realm A");
   const inA = await ctx.writer.api("GET", "/admin-api/users?user=" + person);
   const inB = await ctx.bWriter.api("GET", "/admin-api/users?user=" + person);
@@ -691,13 +692,15 @@ async function sectionE(ctx) {
   log.debug("Leaving sectionE().");
 }
 
-// The ids of the sign-on sessions a realm holds now.
+// The ids of the sign-on sessions a realm holds now, the newest first.
 async function sessionIds(realmBase) {
   log.debug("Entering sessionIds().");
   const r = await call("GET", realmBase + "/admin-api/sessions");
   assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
   log.debug("Leaving sessionIds().");
-  return (r.json.sessions || []).map(function (row) {
+  return (r.json.sessions || []).slice().sort(function (a, b) {
+    return b.startedAt - a.startedAt;
+  }).map(function (row) {
     return row.sid || row.id;
   });
 }
@@ -708,19 +711,23 @@ async function sectionF(ctx) {
   const fBase = ctx.fBase;
   const first = await consoleSignIn.signInToTheConsole(fBase, SESSIONS,
                                                        log, { grant: "write" });
-  const firstIds = await sessionIds(fBase);
+  // THE CONSOLE'S SESSION IS THE NEWEST. In product the person has an older
+  // one too, left when they chose their own password (`own_password.js`).
+  const ofFirst = await sessionIds(fBase);
   const second = await consoleSignIn.signInToTheConsole(fBase, SESSIONS,
                                                         log);
+  const ofBoth = await sessionIds(fBase);
   const live = await first.api("GET", "/admin-api/me");
-  check("F1. a token issued on a live session is accepted, and the realm " +
-        "held that one session before the second sign-in", function () {
+  check("F1. a token issued on a live session is accepted, and the second " +
+        "sign-in added a session of its own", function () {
     assert.strictEqual(live.status, HttpStatus.OK, live.text.slice(0, 300));
-    assert.strictEqual(firstIds.length, 1, JSON.stringify(firstIds));
+    assert.ok(ofFirst.length >= 1, JSON.stringify(ofFirst));
+    assert.deepStrictEqual(ofBoth.slice(1), ofFirst);
   });
   // /logout's selective sign-out of the FIRST session alone: a sign-out
   // with no selection ends every session the person holds and disowns
   // their tokens, which is a different refusal (STS-API-0122).
-  const out = await authnSignin.signOut(fBase, { select: firstIds },
+  const out = await authnSignin.signOut(fBase, { select: ofFirst.slice(0, 1) },
                                         { cookie: first.cookie });
   const left = await sessionIds(fBase);
   check("F2. the selective sign-out ends that session and only it",
@@ -730,8 +737,9 @@ async function sectionF(ctx) {
     assert.ok(out.json && out.json.ok === true &&
               out.json.scope === "selected",
               JSON.stringify(out.json || {}).slice(0, 300));
-    assert.strictEqual(left.length, 1, JSON.stringify(left));
-    assert.ok(left[0] !== firstIds[0], JSON.stringify(left));
+    assert.deepStrictEqual(left, ofBoth.filter(function (id) {
+      return id !== ofFirst[0];
+    }));
   });
   const dead = await first.api("GET", "/admin-api/me");
   const coded = await codeRows(fBase, "STS-API-0126");
@@ -801,7 +809,8 @@ async function test() {
   const ctx = { aBase: base + "/realm/" + A, bBase: base + "/realm/" + B,
                 fBase: base + "/realm/" + F };
   await ok(ctx.aBase + "/admin-api/users/create", { username: VICTIM,
-    invent: false, attributes: { cn: "Gate Victim", sn: "Victim" } },
+    invent: false, attributes: { cn: "Gate Victim", sn: "Victim",
+      givenName: "Gate", mail: VICTIM + "@gate.test" } },
     "created the person the acts name");
   ctx.writer = await consoleSignIn.signInToTheConsole(ctx.aBase, WRITER, log,
     { grant: ["write", "security"] });
