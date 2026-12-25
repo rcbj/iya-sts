@@ -151,6 +151,20 @@ class AgentParty {
         .replace(/\s*,\s*/g, ',') : '');
   }
 
+  /**
+   * Whether a stored value is a reference to an entry somebody had.
+   *
+   * @param value - what `bind()` answered
+   * @returns false for a name, and for a reference that names nobody
+   */
+  isEntry(value: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentParty.isEntry().");
+    const found = AgentParty.parse(value);
+    log.debug("Leaving AgentParty.isEntry().");
+    return !!found && found.uuid !== NOBODY;
+  }
+
   // Whether a value is a DN of something that can be renamed.
   private static movable(value: string): boolean {
     // Hot path, as `parse()`.

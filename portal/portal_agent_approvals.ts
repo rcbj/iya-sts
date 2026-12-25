@@ -443,8 +443,17 @@ class PortalAgentApprovals {
           if (refusal) {
             return self.refused(ctx, res, refusal);
           }
-          return ctx.json(res, 200,
-            self.page(caller, query));
+          let page: Json = null;
+          try {
+            page = self.page(caller, query);
+          } catch (e) {
+            self.deps.log.debug("Caught in getAgentApprovalTasks: " +
+              ((e && (e as Error).message) || e));
+            return ctx.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
+              'STS-AGENT-0746', ['What waits for you could not be read. ' +
+                'Try again.']);
+          }
+          return ctx.json(res, 200, page);
         } },
       { method: 'POST', path: ctx.BASE + '/agent-approvals',
         operationId: 'answerAgentApproval',

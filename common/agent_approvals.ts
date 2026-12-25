@@ -305,7 +305,7 @@ class AgentApprovals {
   static readonly CODE_OUTSIDE = 'STS-AGENT-0505';
 
   static readonly CODE_WEAKER = 'STS-AGENT-0745';
-  static readonly CODE_KIND_UNREAD = 'STS-AGENT-0746';
+  static readonly CODE_UNREAD = 'STS-AGENT-0746';
 
   static readonly CODE_NOT_ENDED_BY = 'STS-AGENT-0515';
 
@@ -1207,8 +1207,11 @@ class AgentApprovals {
     const { log, now } = this.deps;
     log.debug("Entering AgentApprovals.answerable().");
     const row = this.rowOf(id);
+    const relations = row ? this.relationsNow(row, username) : [];
     let refused: Json = null;
-    if (!row || !this.relationsTo(row, username).length) {
+    if (!relations) {
+      refused = this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED);
+    } else if (!row || !relations.length) {
       refused = this.refuse(AgentApprovals.CODE_NOT_YOURS, NOT_YOURS);
     } else if (row.state === 'expired' || row.expiresAt <= now()) {
       refused = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED);
@@ -1312,7 +1315,7 @@ class AgentApprovals {
       await claimStore.release(claimed.handle);
       log.debug("Leaving AgentApprovals.answer(). Another kind now.");
       return strong ? this.refuse(AgentApprovals.CODE_WEAKER, STRONGER)
-        : this.refuse(AgentApprovals.CODE_KIND_UNREAD, UNSAVED);
+        : this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED);
     }
     const state: State = approve ? 'approved'
       : (was === 'approved' ? 'cancelled' : 'denied');
@@ -1366,14 +1369,17 @@ class AgentApprovals {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.refusalOf(). " + act);
     const row = this.rowOf(id);
-    const relations = row ? this.relationsTo(row, caller.name) : [];
+    const known = row ? this.relationsNow(row, caller.name) : [];
+    const relations = known || [];
     // What has expired or was answered is nobody's to decide any more, and
     // only its approvers are told so.
     const needed = row ? this.needed(row.relationshipId, row.approval) : '';
-    const over = !relations.length ? null
+    const over = !known
+      ? this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED)
+      : !relations.length ? null
       : (this.answerable(id, caller.name).refused ||
          (act === 'approve' && !needed
-           ? this.refuse(AgentApprovals.CODE_KIND_UNREAD, UNSAVED) : null));
+           ? this.refuse(AgentApprovals.CODE_UNREAD, UNSAVED) : null));
     const out = over || this.deps.administration().decide({
       kind: 'agent-approval', id: row ? row.id : '',
       act: act === 'deny' && row && row.state === 'approved' ? 'withdraw'
@@ -1394,6 +1400,21 @@ class AgentApprovals {
     return key ? store.get(key) : null;
   }
 
+  // `relationsTo()`, or null where the directory cannot be read.
+  private relationsNow(row: ApprovalRow, username: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.relationsNow().");
+    let out: string[] | null = null;
+    try {
+      out = this.relationsTo(row, username);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.relationsNow(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentApprovals.relationsNow(). " + !!out);
+    return out;
+  }
+
   // `approver` for somebody the request was put to, whom the register and
   // the directory still name.
   private relationsTo(row: ApprovalRow, username: string): string[] {
@@ -1402,7 +1423,7 @@ class AgentApprovals {
     const who = String(username || '').toLowerCase();
     const yes = !!who && row.asked.some(function (one) {
       return one.toLowerCase() === who;
-    }) && approvers.available(username) && this.stillApprover(row, username);
+    }) && this.stillApprover(row, username) && approvers.available(username);
     log.debug("Leaving AgentApprovals.relationsTo(). " + yes);
     return yes ? ['approver'] : [];
   }
@@ -1521,7 +1542,7 @@ class AgentApprovals {
    * One whose delegation, agent or session has ended is not among them.
    *
    * @param username - the person
-   * @returns the requests
+   * @returns the requests; it throws where the directory cannot be read
    */
   waitingFor(username: string): Json[] {
     const { log, store } = this.deps;
@@ -1531,7 +1552,13 @@ class AgentApprovals {
     const rows = (who ? store.keys('asked:' + who) : [])
       .map(function (key) {
         const row = store.get(key);
-        return row ? self.answerable(row.id, username).row : null;
+        const found = row ? self.answerable(row.id, username) : null;
+        if (found && errorCodes.codeOf(found.refused) ===
+            AgentApprovals.CODE_UNREAD) {
+          // A page without it would say that nothing waits.
+          throw new Error('whom a request waits for could not be read');
+        }
+        return found ? found.row : null;
       }).filter(function (row): row is ApprovalRow {
         return !!row && !self.deps.ended(row);
       }).sort(function (a, b) {

@@ -224,6 +224,9 @@ function world(policy) {
           return Promise.resolve(w.result);
         },
         waitingFor: function () {
+          if (w.unread) {
+            throw new Error('the directory cannot be read');
+          }
           return [w.row];
         },
         offer: function () {
@@ -475,6 +478,13 @@ async function answers(t) {
     JSON.stringify(sent.body).indexOf('STS-') < 0,
   'B. and none is taken for a delegation nobody can read',
   JSON.stringify(sent));
+  w = world('ciba');
+  w.unread = true;
+  await w.page();
+  t.check(w.sent.code === 'STS-AGENT-0746' &&
+    w.sent.status === HttpStatus.SERVICE_UNAVAILABLE && !w.sent.body.rows,
+  'C. a list that cannot be read is not an empty one',
+  JSON.stringify(w.sent));
   w = world('ciba');
   w.result = errorCodes.mark({ ok: false, errors: ['Gone.'] },
     'STS-AGENT-0500');

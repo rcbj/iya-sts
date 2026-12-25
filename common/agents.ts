@@ -1396,7 +1396,8 @@ class Agents {
    * an agent distinguished name was already refused.
    *
    * @param value - a display name or a distinguished name
-   * @returns the group's distinguished name, or empty
+   * @returns the group's distinguished name, or empty; it throws where the
+   *   directory cannot be read
    */
   groupDn(value: string): string {
     const { log } = this.deps;
@@ -1418,10 +1419,10 @@ class Agents {
         ldap.readGroupEntry(ldap.groupDnFor(text));
       dn = entry && entry.dn ? String(entry.dn) : '';
     } catch (e) {
-      // A directory that cannot be asked does not invent a group.
+      // Nobody can say that it is no group.
       log.debug("Caught in Agents.groupDn(): " +
         ((e && (e as Error).message) || e));
-      dn = '';
+      throw e;
     }
     log.debug("Leaving Agents.groupDn(). " + (dn ? 'Found.' : 'None.'));
     return dn;

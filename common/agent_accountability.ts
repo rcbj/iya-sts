@@ -36,32 +36,52 @@
 // the record is written last: a node that stops before that leaves the
 // earlier record as it was.
 //
+// THE PERSON IS AN ENTRY AND NOT A NAME. The setting holds the name an
+// administrator wrote, and beside it a row here holds whose entry had that
+// name when it was set (`agent_party.ts`). Whoever has the name later is not
+// who was meant, and once the entry is gone the realm names nobody until the
+// setting is changed. A name out of a configuration file has no moment of
+// being set, so it is resolved once, the first time somebody asks. Emptying
+// the setting forgets the entry.
+//
 // A library. It registers no route.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
 import stsCrypto = require('./crypto');
 import errorCodes = require('./error_codes');
+import config = require('./config');
+import realms = require('./realms');
 import signaturePolicy = require('./signature_policy');
 import claims = require('../cluster/cluster_claims');
 import AgentStore = require('./agent_store');
 import inventory = require('./agent_inventory');
 import operations = require('./agent_operations');
+import agentParty = require('./agent_party');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
 /** The signed record, or some of the digests it was made of. */
 interface AccountRow {
-  /** `record`, or the record and the part, as `partKey()` gives it. */
+  /**
+   * `record`, `person`, or the record and the part, as `partKey()` gives it.
+   */
   id: string;
   recordId: string;
   statement: string;
   digest: string;
   /** The agents of this part, and the digest each had. */
   agents: Record<string, string>;
+  /** On `person` alone: the setting's value, and the entry it is. */
+  name?: string;
+  ref?: string;
 }
 
+const SETTING = 'agents.accountablePerson';
+
 const CURRENT = 'record';
+const PERSON = 'person';
 const SCOPE = 'agents.record';
 const CLAIM_MS = 120000;
 
@@ -77,8 +97,8 @@ const UNSTORED = 'The signed record could not be stored. Send it again.';
 
 const sharedRows = AgentStore.shared<AccountRow>({
   persist: 'agents.accountability',
-  indexBy: (row: AccountRow): string[] => row.id === CURRENT ? []
-    : ['parts']
+  indexBy: (row: AccountRow): string[] => row.id === CURRENT ||
+    row.id === PERSON ? [] : ['parts']
 });
 
 interface AccountDeps {
@@ -89,6 +109,10 @@ interface AccountDeps {
   /** What the realm says of every agent. */
   rules(): Json;
   person(): string;
+  /** What is stored for the entry at a DN. */
+  party: { bind(dn: string): string };
+  /** Whether a request that writes is being answered. */
+  writing(): boolean;
   governance(): Json;
   administration(): Json;
   register(): Json;
@@ -141,16 +165,18 @@ class AgentAccountability {
           policy: { name: policy.ref.name, digest: policy.ref.digest } };
       },
       person: function (): string {
-        return String(require('./config')
-          .value('agents.accountablePerson') || '').trim();
+        return String(config
+          .value(SETTING) || '').trim();
       },
+      party: agentParty,
+      writing: (): boolean => writeScope.active(),
       governance: (): Json => require('./agent_governance'),
       administration: (): Json => require('./agent_administration'),
       register: (): Json => require('./agents'),
       claims: claims,
       audit: (): Json => require('./audit'),
       issuer: function (): string {
-        return String(require('./realms').currentId());
+        return String(realms.currentId());
       },
       sign: function (payload: Json): Promise<string> {
         // certificate-header: none — a statement kept here and checked with
@@ -220,15 +246,54 @@ class AgentAccountability {
   /**
    * The person who answers for the realm's agents.
    *
-   * @returns their DN, or '' when the realm names nobody it has
+   * @returns their DN now, or '' when the realm names nobody, or somebody
+   *   whose entry is gone; it throws where the directory cannot be read
    */
   accountable(): string {
     const { log } = this.deps;
     log.debug("Entering AgentAccountability.accountable().");
     const name = this.deps.person();
-    const dn = name ? this.deps.governance().dnOf(name) : '';
+    const held = name ? this.deps.store.get(PERSON) : null;
+    const dn = !name ? '' : held && held.name === name
+      ? this.deps.governance().dnOf(held.ref) : this.settle(name);
     log.debug("Leaving AgentAccountability.accountable(). " + !!dn);
     return dn;
+  }
+
+  // Resolves a name and keeps whose entry it is. A name nobody has yet keeps
+  // nothing, and is asked about again.
+  private settle(name: string): string {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentAccountability.settle().");
+    const dn = String(this.deps.governance().dnOf(name) || '');
+    const ref = dn ? this.deps.party.bind(dn) : '';
+    if (agentParty.isEntry(ref)) {
+      store.put(PERSON, { id: PERSON, recordId: '', statement: '',
+                          digest: '', agents: {}, name: name, ref: ref });
+    } else if (store.get(PERSON)) {
+      store.remove(PERSON);
+    }
+    log.debug("Leaving AgentAccountability.settle(). " + !!dn);
+    return dn;
+  }
+
+  /**
+   * Follows a change of the setting in the ambient realm: another name is
+   * another entry, and an empty one forgets it. The settings a service
+   * starts with arrive here before its rows do, so without a row only the
+   * request that sets a name resolves it.
+   */
+  follow(): void {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentAccountability.follow().");
+    const name = this.deps.person();
+    const held = store.get(PERSON);
+    if (held && !name) {
+      store.remove(PERSON);
+    } else if (name && (held ? held.name !== name : this.deps.writing())) {
+      this.settle(name);
+    }
+    log.debug("Leaving AgentAccountability.follow().");
   }
 
   /**
@@ -395,7 +460,10 @@ class AgentAccountability {
     }
     let out: Json;
     try {
-      out = await this.write(caller, digest, signIn);
+      // Whom the realm names can change while the record is computed.
+      out = await this.write(caller, digest, signIn, () => this.refusal(
+        typeof caller.again === 'function' ? caller.again() : caller, 'sign',
+        { age: signIn.age, limit: signIn.limit, classes: signIn.classes }));
     } finally {
       await this.deps.claims.release(claimed.handle);
     }
@@ -403,8 +471,8 @@ class AgentAccountability {
     return out;
   }
 
-  private async write(caller: Json, digest: string, signIn: Json):
-      Promise<Json> {
+  private async write(caller: Json, digest: string, signIn: Json,
+      late?: () => Json): Promise<Json> {
     const { log, store } = this.deps;
     log.debug("Entering AgentAccountability.write().");
     const now = await this.compute();
@@ -418,6 +486,11 @@ class AgentAccountability {
       digestMethod: 'SHA-256 of RFC 8785 JSON', agents: now.count,
       signer: caller.dn, signedAt: new Date(this.deps.now()).toISOString(),
       signIn: { at: signIn.at || '', methods: signIn.methods || [] } });
+    const refused = late ? late() : null;
+    if (refused) {
+      log.debug("Leaving AgentAccountability.write(). No longer permitted.");
+      return refused;
+    }
     const old = store.keys('parts');
     const parts = new Map<string, Record<string, string>>();
     now.rows.forEach(function (one, agentId): void {
@@ -448,6 +521,29 @@ class AgentAccountability {
 }
 
 const shared = new AgentAccountability();
+
+// The setting can be a realm's own or the process's, which every realm
+// without one of its own takes.
+config.onOverridesChanged(function (keys: string[]): void {
+  if ((keys || []).indexOf(SETTING) >= 0) {
+    realms.list().forEach(function (realm: Json): void {
+      try {
+        realms.run(realm, () => shared.follow());
+      } catch (e) {
+        // That realm resolves the name when somebody asks for it.
+        helpers.log.debug("Caught in a change of " + SETTING + ": " +
+          ((e && (e as Error).message) || e));
+      }
+    });
+  }
+});
+realms.onChange(function (id: string, _what: string, info: Json): void {
+  const realm = ((info && info.fields) || []).indexOf(SETTING) >= 0
+    ? realms.get(id) : null;
+  if (realm) {
+    realms.run(realm, () => shared.follow());
+  }
+});
 
 /**
  * The signed accountability record of a realm's agents (#3028).

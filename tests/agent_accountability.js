@@ -18,6 +18,8 @@
 //   5. A digest that is no longer the record's signs nothing.
 //   6. Of several signings at once one is stored; a claim held elsewhere
 //      stops a signing.
+//   8. The person the realm names is an entry and not a username (#3404): they
+//      are followed through a rename, and nobody has their place after them.
 //   7. The statement is no token, and one changed in the store proves nothing.
 // ---------------------------------------------------------------------------
 
@@ -92,8 +94,9 @@ function caller(dn) {
   log.debug('Entering caller().');
   const out = Object.assign(administration.describe({ name: 'vera',
     kind: 'person', standing: ['person'], door: 'portal' }),
-  // No directory entry is behind them.
-  { kind: 'person', dn: dn, keys: [String(dn).toLowerCase()] });
+  // No directory entry is behind them, now or when they are asked about again.
+  { kind: 'person', dn: dn, keys: [String(dn).toLowerCase()],
+    again: undefined });
   log.debug('Leaving caller().');
   return out;
 }
@@ -204,7 +207,100 @@ async function run(t) {
   t.check((await forged.check()).state === 'unverifiable' &&
     !forged.holds(rowOf(4), forged.signed()),
   '7. a signature that does not verify leaves every row unsigned');
+  await named(t);
   log.debug('Leaving run().');
+}
+
+// The real directory and setting, in a trust realm of its own.
+async function named(t) {
+  log.debug('Entering named().');
+  const world = require('./tools/agent_authz_world');
+  const config = require('../common/config');
+  const writeScope = require('../persistence/write_scope');
+  const KEY = 'agents.accountablePerson';
+  const k = world.registers();
+  await world.inRealm(k, 'accountable', async function () {
+    const set = function (value) {
+      log.debug('Entering set().');
+      log.debug('Leaving set().');
+      return writeScope.unit('POST /admin-api/config', async function () {
+        world.must(config.setOverride(KEY, value), 'setting');
+      });
+    };
+    const admin = world.person(k, 'an-admin');
+    require('../admin-ui/admin_rbac').grant('an-admin', 'write',
+      { via: 'test', actor: 'test', realm: k.realms.currentId() });
+    const at = (dn) => String(dn).toLowerCase();
+    const mine = (name) => administration.fromPortal({ username: name });
+    const signs = (name) => errorCodes.codeOf(accountability.refusal(
+      mine(name), 'sign', FRESH) || {}) || '';
+    const first = world.person(k, 'vera');
+    await set('vera');
+    t.equal(at(accountability.accountable()), at(first.dn),
+      '8. the person who has the username when it is set');
+    t.equal(signs('vera'), '', '8. they may sign');
+    const moved = await k.ldap.performOperation('modifyDN', { dn: first.dn,
+      newRdn: 'uid=vera-moved', newSuperior: '', deleteOldRdn: true,
+      boundDn: admin.dn, channel: 'ldaps' });
+    const now = first.dn.replace(/^uid=vera/i, 'uid=vera-moved');
+    t.equal(at(accountability.accountable()), at(now),
+      '8. is that person under another one ' + JSON.stringify(moved));
+    const second = world.person(k, 'vera');
+    t.equal(at(accountability.accountable()), at(now),
+      '8. also when somebody else has the first');
+    t.equal(signs('vera'), 'STS-AGENT-0732', '8. who signs nothing');
+    await set('vera');
+    t.equal(at(accountability.accountable()), at(now),
+      '8. nor after the same name is written again');
+    k.ldap.deletePerson(now);
+    t.equal(accountability.accountable(), '',
+      '8. once the entry is gone the realm names nobody');
+    t.equal(signs('vera'), 'STS-AGENT-0732', '8. and nobody signs');
+    await set('');
+    await set('vera');
+    t.equal(at(accountability.accountable()), at(second.dn),
+      '8. emptied and written again, it names who has it now');
+
+    // Nobody asks between these two.
+    const third = world.person(k, 'wanda');
+    await set('wanda');
+    k.ldap.deletePerson(third.dn);
+    const fourth = world.person(k, 'wanda');
+    t.equal(accountability.accountable(), '',
+      '8. the entry is kept when the name is written, not when it is read');
+    await set('nobody-yet');
+    t.equal(accountability.accountable(), '', '8. a name nobody has is ' +
+      'nobody');
+    const late = world.person(k, 'nobody-yet');
+    t.equal(at(accountability.accountable()), at(late.dn),
+      '8. until somebody has it');
+    await set('wanda');
+    t.equal(at(accountability.accountable()), at(fourth.dn),
+      '8. and another name is another entry');
+
+    // A name that came with the configuration: no request wrote it.
+    await set('');
+    const fifth = world.person(k, 'given');
+    const record = new AgentAccountability({ person: () => 'given' });
+    t.equal(at(record.accountable()), at(fifth.dn),
+      '8. a name of a configuration file is resolved when it is needed');
+    k.ldap.deletePerson(fifth.dn);
+    world.person(k, 'given');
+    t.equal(record.accountable(), '', '8. once');
+    const away = new AgentAccountability({ person: () => 'given',
+      governance: () => ({ dnOf: function () {
+        throw new Error('the directory cannot be read');
+      } }) });
+    let thrown = '';
+    try {
+      away.accountable();
+    } catch (e) {
+      log.debug('Caught in named(): ' + e.message);
+      thrown = e.message;
+    }
+    t.check(!!thrown, '8. a directory that cannot be read is not nobody');
+  });
+  log.debug('Leaving named().');
 }
 
 module.exports = {

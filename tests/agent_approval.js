@@ -97,6 +97,9 @@ function world(over) {
     },
     approvers: {
       of: function () {
+        if (w.unread) {
+          throw new Error('the directory cannot be read');
+        }
         return w.who;
       },
       agents: function (id) {
@@ -524,6 +527,28 @@ async function strengths(t) {
   w.kind = 'ciba';
   t.equal((await w.settle()).ok, true,
     'K. and it was not used up by any of them');
+
+  w = world();
+  await w.settle();
+  const asked = w.id();
+  w.unread = true;
+  t.equal(code(w.book.refusalOf(asked, { name: 'alice' }, 'approve', {})),
+    'STS-AGENT-0746', 'K. whom a request waits for has to be read');
+  t.equal(code(await w.book.answer(asked, 'alice', true, {})),
+    'STS-AGENT-0746', 'K. when it is answered as well');
+  t.equal(code(await w.book.answer(asked, 'mallory', true, {})),
+    'STS-AGENT-0499', 'K. and somebody who was not asked is told nothing');
+  let listed = '';
+  try {
+    listed = JSON.stringify(w.book.waitingFor('alice'));
+  } catch (e) {
+    log.debug('Caught in strengths(): ' + e.message);
+    listed = 'refused';
+  }
+  t.equal(listed, 'refused', 'K. and the list is not an empty one');
+  w.unread = false;
+  t.equal((await w.book.answer(asked, 'alice', true, {})).state, 'approved',
+    'K. the request still waits');
   log.debug('Leaving strengths().');
 }
 

@@ -5795,7 +5795,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0743` | The restriction holds of an agent or a delegation were not listed: the credentials, the hosts or the chain that say where the agent runs could not be read (#3028). | — |
 | `STS-AGENT-0744` | A request to place a restriction hold named a hold as well as an agent host. The host is named alone, so nothing was placed (#3404). | — |
 | `STS-AGENT-0745` | An approval of an agent's transaction was not taken or not spent: it is of a weaker kind than the delegation asks for now (#3404). | — |
-| `STS-AGENT-0746` | An answer to an agent's transaction was refused because the delegation, which says what kind of approval it asks for, could not be read (#3404). | — |
+| `STS-AGENT-0746` | An answer to an agent's transaction was refused because the directory could not say who may approve it, or what kind of approval the delegation asks for (#3404). | — |
 | `STS-AGENT-0770` | A person was refused a delegation in the user portal because it would let more agents act one after another than agents.personDelegationDepth allows (#3028). | — |
 | `STS-AGENT-0790` | An agent asked to act with nobody present on a delegation that does not let it, or no longer does. The sponsor of the agent grants a delegation with the term unattended (#3028). | — |
 | `STS-AGENT-0791` | An agent that its sponsor once let run with nobody present asked for a token of its own, or used one. It acts on such a delegation or not at all (#3028). | — |

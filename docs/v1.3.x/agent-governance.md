@@ -229,6 +229,13 @@ review.
 passkey or a security key used within `agents.approvalAuthenticationAgeS`. The
 setting gives no right over any agent.
 
+The setting holds a username, and the realm keeps the directory entry that had
+it when it was set. The person stays the same when they are renamed, although
+the setting still shows the name that was written. When their entry is deleted
+nobody signs, and somebody who is given the username later does not either. To
+name a new person of the same username, empty the setting first. A name from a
+configuration file is matched to an entry the first time it is needed.
+
 The signature is made with a key of the realm, over a statement of who signed,
 when, and the digests of the rows. **A row that changes afterwards shows as
 not signed**, and so does an agent that was added. A drill or a review is a

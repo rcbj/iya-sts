@@ -62,7 +62,8 @@ class AgentApprovers {
    * The first approver and the group behind them.
    *
    * @param relationshipId - the relationship the agent acts on
-   * @returns the two names, each '' when there is none
+   * @returns the two names, each '' when there is none; it throws where the
+   *   directory cannot be read
    */
   static of(relationshipId: string): Approvers {
     log.debug("Entering AgentApprovers.of().");
@@ -155,7 +156,7 @@ class AgentApprovers {
   }
 
   // The username of a person the register names, or ''. The directory's own
-  // entry has to be the one named.
+  // entry has to be the one named. It throws where that cannot be read.
   private static personOf(name: Json): string {
     log.debug("Entering AgentApprovers.personOf().");
     const party = require('./agent_delegations').AgentDelegations.party;
@@ -163,7 +164,12 @@ class AgentApprovers {
     let out = '';
     if (named && named.kind === 'person') {
       const facts = require('./credentials').delegationFactsFor(named.text);
-      const found = facts && facts.found && facts.person === true
+      if (!facts) {
+        // Nobody can say that there is no such person.
+        log.debug("Leaving AgentApprovers.personOf(). Unreadable.");
+        throw new Error('the directory could not be read');
+      }
+      const found = facts.found && facts.person === true
         ? party(facts.dn) : null;
       out = found && found.identity === named.identity
         ? String(facts.username || '') : '';
