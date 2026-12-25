@@ -60,6 +60,8 @@ terminated: an act that would record a weaker end is refused, so a terminated
 agent is never shown as merely expired. The act that ended an agent can be
 repeated, which finishes one that answered 503.
 
+[Object lifecycles](object-lifecycles.md#agent) has the diagram.
+
 Resume returns the agent to **active**, or to **restricted** when it was
 suspended or quarantined while restricted, whoever or whatever stopped it: a
 person, a pause rule or a drill. `unrestrict` lifts the restriction, and only
