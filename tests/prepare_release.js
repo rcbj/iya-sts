@@ -817,9 +817,8 @@ function run(t) {
           'no LINE is refused with the usage', none.stderr);
 
   if (!hasGit()) {
-    t.log.warn('NO git HERE (the tests image has none): the sections ' +
-               'against a temporary repository are not run. Run this file ' +
-               'where git is installed.');
+    t.skip('every section against a temporary repository',
+           'no git here (the tests image has none)');
     log.debug("Leaving run(). No git.");
     return;
   }

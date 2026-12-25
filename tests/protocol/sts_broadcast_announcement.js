@@ -86,9 +86,9 @@ async function main() {
     assert.strictEqual(ids, "admin-console,report,user-portal");
   });
   if (!view.body.ready) {
-    log.info("sts_broadcast_announcement: nothing can be delivered here (" +
-             view.body.why + "); the send is not driven. " + checks +
-             " check(s) passed.");
+    log.info("  [skip] the send — nothing can be delivered here: " +
+             view.body.why);
+    log.info(checks + " check(s) passed.");
     log.debug("Leaving main(). Not ready.");
     return;
   }

@@ -127,7 +127,7 @@ async function againstPostgres(t) {
   log.debug("Entering againstPostgres().");
   const url = process.env.STS_TEST_POSTGRES_URL || '';
   if (!url) {
-    t.log.info('=== P. skipped: STS_TEST_POSTGRES_URL names no database ===');
+    t.skip('P', 'STS_TEST_POSTGRES_URL names no database');
     log.debug("Leaving againstPostgres(). Skipped.");
     return;
   }
@@ -271,7 +271,7 @@ async function againstMariadb(t) {
   log.debug("Entering againstMariadb().");
   const url = process.env.STS_TEST_MARIADB_URL || '';
   if (!url) {
-    t.log.info('=== M. skipped: STS_TEST_MARIADB_URL names no database ===');
+    t.skip('M', 'STS_TEST_MARIADB_URL names no database');
     log.debug("Leaving againstMariadb(). Skipped.");
     return;
   }

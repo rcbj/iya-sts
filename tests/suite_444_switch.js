@@ -200,6 +200,16 @@ function run(t) {
           'E1. a switched-off job is a skip carrying the reason');
   t.equal(runner.skippedLine(result), 'SKIPPED: ' + one + ' — ' + REASON,
           'E2. the summary\'s SKIPPED line carries it');
+  const second = runner.switchedOffResult({ suite: 'protocol',
+    name: 'sts_second', file: 'sts_second.js', optIn: '444' }, REASON);
+  const lines = runner.skippedLines([
+    Object.assign({}, result, { switchedOff: '444' }), second,
+    { name: 'sts_other', status: 'skipped', why: 'no peer' }]);
+  t.check(lines.length === 2 && lines[0] === 'SKIPPED: sts_other — no peer' &&
+          lines[1] === 'SKIPPED: 2 jobs — ' + REASON,
+          'E2b. the switch\'s jobs are ONE line of the summary, and a job ' +
+          'that skipped for another reason keeps its own (#3423)',
+          JSON.stringify(lines));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suite-444-'));
   try {
     runner.writeXml(dir, [result], { runId: 'x', wallMs: 0 });
@@ -261,7 +271,7 @@ function run(t) {
             .test(workflow),
           'F5. tests.yml has a with444 boolean input, false by default');
   t.check(/^ {2}STS_TEST_444: \$\{\{ inputs\.with444 && 'on' \|\| 'off' \}\}$/m
-            .test(workflow) && /-e STS_TEST_444 \\/.test(workflow),
+            .test(workflow) && /-e STS_TEST_444 /.test(workflow),
           'F6. tests.yml sets STS_TEST_444 for every job and the unit ' +
           'job\'s container takes it');
   log.debug('Leaving run().');

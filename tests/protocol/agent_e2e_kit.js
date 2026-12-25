@@ -787,7 +787,7 @@ async function play(scenario) {
     });
     adapters.all.forEach(function (one) {
       if (here.indexOf(one) < 0) {
-        log.warn('NOT RUN over ' + one.name + ': ' + (one.here()
+        log.warn('  [skip] over ' + one.name + ' — ' + (one.here()
           ? 'E2E_GATEWAYS leaves it out. ' : 'this run has none. ') +
           './run-tests.sh starts the products in the modes ' +
           'STS_TEST_AGENT_GATEWAYS_MODES names (none by default).');

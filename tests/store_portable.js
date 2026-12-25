@@ -591,7 +591,7 @@ async function againstPostgres(t) {
   log.debug("Entering againstPostgres().");
   const url = process.env.STS_TEST_POSTGRES_URL || '';
   if (!url) {
-    t.log.info('=== B. skipped: STS_TEST_POSTGRES_URL names no database ===');
+    t.skip('B', 'STS_TEST_POSTGRES_URL names no database');
     log.debug("Leaving againstPostgres(). Skipped.");
     return;
   }
@@ -622,7 +622,7 @@ async function againstMariadb(t) {
   log.debug("Entering againstMariadb().");
   const url = process.env.STS_TEST_MARIADB_URL || '';
   if (!url) {
-    t.log.info('=== C. skipped: STS_TEST_MARIADB_URL names no database ===');
+    t.skip('C', 'STS_TEST_MARIADB_URL names no database');
     log.debug("Leaving againstMariadb(). Skipped.");
     return;
   }
@@ -673,7 +673,7 @@ async function throughDriver(t) {
   log.debug("Entering throughDriver().");
   const url = process.env.STS_TEST_MARIADB_URL || '';
   if (!url) {
-    t.log.info('=== D. skipped: STS_TEST_MARIADB_URL names no database ===');
+    t.skip('D', 'STS_TEST_MARIADB_URL names no database');
     log.debug("Leaving throughDriver(). Skipped.");
     return;
   }

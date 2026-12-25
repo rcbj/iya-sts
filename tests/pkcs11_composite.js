@@ -716,8 +716,8 @@ function run(t) {
     }
   });
   if (cases.length === 2) {
-    t.check(true, 'SKIPPED, NOT PASSED: no SoftHSM2 here, so the refusal ' +
-                  'on a real module was not run');
+    t.skip('SoftHSM2', 'it is not installed here, so ' +
+           'the refusal on a real module was not run');
   }
   log.debug("Leaving run().");
 }

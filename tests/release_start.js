@@ -232,8 +232,7 @@ function run(t) {
   if (hasGit()) {
     cliSection(t);
   } else {
-    t.log.warn('no git here: the command line section is skipped (it runs ' +
-               'on a workstation or a runner with git)');
+    t.skip('the command line', 'no git here (the tests image has none)');
   }
   log.debug("Leaving run().");
 }

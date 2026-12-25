@@ -274,6 +274,7 @@ const SELF_SKIP_MARKER = '===== SELF-SKIP: ';
 const adminApiToken = require('./admin-api-token');
 const realmLedger = require('./realm-ledger');
 const clusterRestart = require('./cluster-restart');
+const expectedSkips = require('../protocol/EXPECTED_SKIPS');
 
 const { testFiles } = require('../run');
 
@@ -505,6 +506,9 @@ function vendoredJobs(options) {
                 agentGateway: String(entry.agentGateway || ''),
                 // Needs the test peer (#586); likewise.
                 testPeer: !!entry.testPeer,
+                // Needs the client lab (#2056); likewise. It was not handed
+                // on until #3423, so the skip in main() was never taken.
+                clientLab: !!entry.clientLab,
                 // A job may raise its own watchdog and may not lower it; see
                 // runJob(), where that rule is enforced rather than trusted.
                 timeoutMs: Number(entry.timeoutMs) || 0,
@@ -732,6 +736,8 @@ function runJob(job, opts) {
     // parse. Each job's own log file gets its bytes exactly as they came.
     let echoed = '';
     const assertions = [];
+    // The sections it said it left out; see sectionSkipOf().
+    const sectionsSkipped = [];
     // The reason a job gave for declining to run, off its SELF_SKIP_MARKER
     // line; see where the status is decided.
     let selfSkip = null;
@@ -756,6 +762,10 @@ function runJob(job, opts) {
         const a = assertionOf(line);
         if (a) {
           assertions.push(a);
+        }
+        const left = sectionSkipOf(line);
+        if (left) {
+          sectionsSkipped.push(left);
         }
         if (line.indexOf(SELF_SKIP_MARKER) === 0) {
           selfSkip = line.slice(SELF_SKIP_MARKER.length).trim();
@@ -825,6 +835,10 @@ function runJob(job, opts) {
         if (a) {
           assertions.push(a);
         }
+        const left = sectionSkipOf(buffered);
+        if (left) {
+          sectionsSkipped.push(left);
+        }
       }
       const ms = Date.now() - started;
       const failures = assertions.filter(function (a) { return !a.ok; })
@@ -859,7 +873,8 @@ function runJob(job, opts) {
           : (code === 0 && !timedOut && !failures.length) ? 'passed'
                                                           : 'failed',
         ms: ms, code: code, signal: signal || null,
-        assertions: assertions, failures: failures
+        assertions: assertions, failures: failures,
+        sectionsSkipped: sectionsSkipped
       }, declined ? { why: selfSkip } : {}));
     });
   });
@@ -909,6 +924,29 @@ function assertionOf(line) {
   }
   log.debug("Leaving assertionOf().");
   return { ok: m[1] === '✓', what: m[2], test: rec.name || '' };
+}
+
+// ---------------------------------------------------------------------------
+// A SECTION A JOB LEFT OUT (#3423): `  [skip] <what> — <why>`, the line
+// `harness.js`'s skip() writes for an in-process file and the protocol jobs
+// write for themselves. The job ran and passed on the rest, so it is counted
+// beside the assertions and never as one.
+// ---------------------------------------------------------------------------
+function sectionSkipOf(line) {
+  // No Entering/Leaving pair: called once per line of every job's output,
+  // and it would drown the log.
+  if (line.indexOf('[skip') < 0) {
+    return '';
+  }
+  try {
+    const m = /^\s*\[skip(?:ped)?\]\s+([\s\S]*)$/.exec(
+      String(JSON.parse(line.trim()).msg));
+    return m ? m[1] : '';
+  } catch (e) {
+    log.debug('Caught in sectionSkipOf(): ' + ((e && e.message) || e));
+    // Not a bunyan record, so not a job's own line.
+    return '';
+  }
 }
 
 function escapeHtml(s) {
@@ -1025,6 +1063,10 @@ function jobRow(j) {
     (j.describe ? '<div class="detail">' + escapeHtml(j.describe) + '</div>'
                 : '') +
     (j.why ? '<div class="detail">' + escapeHtml(j.why) + '</div>' : '') +
+    (j.sectionsSkipped || []).map(function (one) {
+      return '<div class="detail"><span class="skip">section skipped</span> ' +
+        escapeHtml(one) + '</div>';
+    }).join('') +
     '</td><td>' + status + '</td><td class="num">' + counts +
     '</td><td class="num">' + (j.status === 'skipped' ? '—' : j.ms + ' ms') +
     '</td><td>' + (j.logName
@@ -1193,7 +1235,14 @@ function writeXml(runDir, results, meta) {
           '</testcase>\n');
       });
     }
-    if (!cases.length || j.status !== 'passed') {
+    const left = j.sectionsSkipped || [];
+    left.forEach(function (one) {
+      cases.push('    <testcase classname="' +
+        escapeXml(j.suite + '.' + j.name) + '" name="' +
+        escapeXml('section: ' + one) + '"><skipped message="' +
+        escapeXml(one) + '"/></testcase>\n');
+    });
+    if (cases.length === left.length || j.status !== 'passed') {
       const body = j.status === 'skipped'
         ? '<skipped message="' + escapeXml(j.why || '') + '"/>'
         : (j.status === 'failed'
@@ -1209,7 +1258,8 @@ function writeXml(runDir, results, meta) {
       (j.status === 'failed' ? 1 : 0);
     xml += '  <testsuite name="' + escapeXml(j.suite + '.' + j.name) +
       '" tests="' + cases.length + '" failures="' + failures +
-      '" skipped="' + (j.status === 'skipped' ? 1 : 0) + '" time="' +
+      '" skipped="' + (left.length + (j.status === 'skipped' ? 1 : 0)) +
+      '" time="' +
       (j.ms / 1000).toFixed(3) + '">\n' + cases.join('') + '  </testsuite>\n';
   });
   xml += '</testsuites>\n';
@@ -1753,7 +1803,7 @@ function switchedOffResult(job, why) {
   log.debug('Leaving switchedOffResult().');
   return Object.assign({}, job, {
     status: 'skipped', ms: 0, code: null, assertions: [],
-    failures: [], why: why
+    failures: [], why: why, switchedOff: job.optIn
   });
 }
 
@@ -1763,6 +1813,42 @@ function skippedLine(j) {
   log.debug('Entering skippedLine().');
   log.debug('Leaving skippedLine().');
   return 'SKIPPED: ' + j.name + ' — ' + j.why;
+}
+
+// The summary's lines for every skipped job. THE JOBS OF ONE SWITCH ARE ONE
+// LINE (#3423): two hundred lines saying the same thing hid the few that said
+// something. The report and the JUnit still have a row for each.
+function skippedLines(skipped) {
+  log.debug('Entering skippedLines(). ' + skipped.length);
+  const lines = [];
+  const bySwitch = {};
+  skipped.forEach(function (j) {
+    if (j.switchedOff) {
+      bySwitch[j.switchedOff] = (bySwitch[j.switchedOff] || []).concat(j);
+    } else {
+      lines.push(skippedLine(j));
+    }
+  });
+  Object.keys(bySwitch).forEach(function (sw) {
+    const them = bySwitch[sw];
+    lines.push(them.length === 1 ? skippedLine(them[0])
+      : 'SKIPPED: ' + them.length + ' jobs — ' + them[0].why);
+  });
+  log.debug('Leaving skippedLines().');
+  return lines;
+}
+
+// A result that skipped where no list expects it, as the failure it is: the
+// reason it gave stays, and the way out is named.
+function unexpectedSkip(j, kind) {
+  log.debug('Entering unexpectedSkip(). ' + j.name);
+  log.debug('Leaving unexpectedSkip().');
+  return Object.assign({}, j, {
+    status: 'failed',
+    failures: ['skipped, and a ' + kind + ' run does not expect it to: ' +
+               (j.why || 'no reason given') + ' (tests/protocol/' +
+               'EXPECTED_SKIPS.js; what it needs should have been here)']
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -2120,6 +2206,14 @@ async function main() {
     });
     process.exit(2);
   }
+  const thisRun = expectedSkips.runFrom(process.env);
+  if (thisRun.problem) {
+    log.error(thisRun.problem + '. Nothing was run.');
+    await new Promise(function (resolve) {
+      process.stdout.write('', resolve);
+    });
+    process.exit(2);
+  }
   const switchedOff = jobs.filter(function (j) {
     return switchedOffWhy(j, switches) !== '';
   });
@@ -2410,8 +2504,9 @@ async function main() {
     // so a switched-off job is never reported for lacking what it would need.
     const offWhy = switchedOffWhy(job, switches);
     if (offWhy) {
-      log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name +
-               ' — ' + offWhy);
+      // One line for all of them is written before the first job starts.
+      log.debug('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name +
+                ' — ' + offWhy);
       log.debug('Leaving runOne(). Switched off.');
       return switchedOffResult(job, offWhy);
     }
@@ -2573,6 +2668,9 @@ async function main() {
       STACK_ENV.forEach(function (name) {
         delete job.env[name];
       });
+      // What this run says about ITSELF is not a run a unit file starts.
+      delete job.env.STS_TEST_RUN_KIND;
+      delete job.env.STS_TEST_RUN_LEFT_OUT;
       if (wantCoverage) {
         job.env.NODE_V8_COVERAGE = rawUnit;
       }
@@ -2953,6 +3051,13 @@ async function main() {
     }
   }
 
+  // ---- a skip nobody expects is a failure (#3423) ------------------------
+  // Before the reports, so that every one of them says the same.
+  const skips = expectedSkips.judge(results, manifest.JOBS, thisRun);
+  skips.unexpected.forEach(function (j) {
+    results[results.indexOf(j)] = unexpectedSkip(j, thisRun.kind);
+  });
+
   // ---- the reports ------------------------------------------------------
   const meta = {
     runId: RUN_ID,
@@ -2998,6 +3103,7 @@ async function main() {
                  return !a.ok;
                }).length,
                failures: j.failures, why: j.why || '', log: j.logName,
+               sectionsSkipped: j.sectionsSkipped || [],
                realmsRemoved: j.realmsRemoved || 0 };
     }) }, null, 2) + '\n');
   pointLatestAt(opts.reportDir, runDir);
@@ -3017,8 +3123,28 @@ async function main() {
   failed.forEach(function (j) {
     log.error('FAILED: ' + j.name + ' — ' + j.failures.join('; '));
   });
-  skipped.forEach(function (j) {
-    log.warn(skippedLine(j));
+  skippedLines(skipped).forEach(function (line) {
+    log.warn(line);
+  });
+  const partly = results.filter(function (j) {
+    return (j.sectionsSkipped || []).length > 0;
+  });
+  if (partly.length) {
+    log.warn(partly.reduce(function (s, j) {
+      return s + j.sectionsSkipped.length;
+    }, 0) + ' section(s) skipped by ' + partly.length + ' job(s) that ran:');
+    partly.forEach(function (j) {
+      log.warn('SECTION SKIPPED: ' + j.name + ' — ' +
+               j.sectionsSkipped.join('; '));
+    });
+  }
+  if (!skips.judged && skipped.length) {
+    log.warn('the skips above are not judged: ' + skips.why + '.');
+  }
+  skips.ran.forEach(function (one) {
+    log.warn('EXPECTED TO SKIP AND RAN: ' + one.name + ' — ' + one.why +
+             '. If that has changed for good, take it off a ' + thisRun.kind +
+             ' run\'s list in tests/protocol/EXPECTED_SKIPS.js.');
   });
   // A RESTART THAT DID NOT COME BACK FAILS THE RUN: every job after it ran
   // against a cluster that was not the one the mode describes.
@@ -3061,7 +3187,10 @@ module.exports = { vendoredJobs: vendoredJobs, assertionOf: assertionOf,
                    optInSwitches: optInSwitches, unitOptIn: unitOptIn,
                    switchedOffWhy: switchedOffWhy,
                    switchedOffResult: switchedOffResult,
-                   skippedLine: skippedLine, UNIT_OPT_IN: UNIT_OPT_IN,
+                   skippedLine: skippedLine, skippedLines: skippedLines,
+                   // EXPORTED FOR tests/expected_skips.js (#3423).
+                   unexpectedSkip: unexpectedSkip,
+                   sectionSkipOf: sectionSkipOf, UNIT_OPT_IN: UNIT_OPT_IN,
                    // EXPORTED FOR tests/cluster_restart_points.js
                    // (2026-11-18): where the cluster restarts fall.
                    runScheduled: runScheduled };

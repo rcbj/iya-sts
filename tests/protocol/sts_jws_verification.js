@@ -45,6 +45,7 @@ var pqc = paths.requireSharedModule(
 const { Command, Option } = require("commander");
 var appconfig = require(process.env.CONFIG_FILE);
 
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_jws_verification",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -589,8 +590,7 @@ async function undriveableAlgorithmsAreNamed() {
 async function test() {
   log.debug("Entering test().");
   if (!stsBase) {
-    log.info("No STS URL — skipping.");
-    log.info("Test completed successfully.");
+    declineToRun(log, "no STS URL (WSTRUST_STS_URL / OID4VCI_ISSUER_URL)");
     log.debug("Leaving test(). Skipped.");
     return;
   }

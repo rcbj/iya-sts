@@ -3768,7 +3768,7 @@ async function anAgentIsNeverDecidedAtTheEdge() {
   if (pep.proxyUrl && pep.upstreamUrl) {
     await anAgentIsNeverForwardedByTheEdge(realm, agent, secret);
   } else {
-    log.warn("[agent] the reverse proxy is SKIPPED: no application is " +
+    log.warn("  [skip] [agent] the reverse proxy — no application is " +
              "behind it.");
   }
 
@@ -4860,7 +4860,7 @@ async function itProxiesAnApplication() {
            "application (#1760) ===");
   const why = await findTheProxy();
   if (why) {
-    log.warn("[proxy] SKIPPED — " + why);
+    log.warn("  [skip] [proxy] — " + why);
     log.debug("Leaving itProxiesAnApplication(). Skipped.");
     return;
   }
@@ -4910,7 +4910,7 @@ async function itProxiesAnApplication() {
     if (pep.proxyHttpsUrl) {
       await theProxyHoldsASession();
     } else {
-      log.warn("[proxy] the SESSION sub-cases are SKIPPED: the proxy's " +
+      log.warn("  [skip] [proxy] the SESSION sub-cases — the proxy's " +
                "https listener is not available (section 1b wrote no " +
                "pair, or the launcher named no XACML_PEP_PROXY_HTTPS_URL), " +
                "and the relying party refuses a non-loopback http " +
@@ -5335,7 +5335,7 @@ async function theProxyTakesAnAccessToken() {
     { key: "oauth2.accessTokenFormat", value: "opaque" });
   if (switched.status !== HttpStatus.OK ||
       (switched.body && switched.body.ok === false)) {
-    log.warn("[proxy] the opaque-token case is SKIPPED: this realm would " +
+    log.warn("  [skip] [proxy] the opaque-token case — this realm would " +
              "not issue opaque access tokens (oauth2.accessTokenFormat " +
              "answered " + switched.status + " " +
              String(switched.text).slice(0, 200) + ").");

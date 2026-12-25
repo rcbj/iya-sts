@@ -241,7 +241,7 @@ async function againstPostgres(t) {
   log.debug("Entering againstPostgres().");
   const url = process.env.STS_TEST_POSTGRES_URL || '';
   if (!url) {
-    t.log.info('=== B. skipped: STS_TEST_POSTGRES_URL names no database ===');
+    t.skip('B', 'STS_TEST_POSTGRES_URL names no database');
     log.debug("Leaving againstPostgres(). Skipped.");
     return;
   }
