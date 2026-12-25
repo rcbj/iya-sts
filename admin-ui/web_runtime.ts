@@ -3747,6 +3747,12 @@ class ConsoleRuntime extends SpaClient {
   // moves the focus to it, and a search that folded away at that moment moved
   // the button up from under the pointer: the release landed below it, and
   // the first press of Save after a search did nothing.
+  //
+  // THE END OF A PRESS MAY NEVER COME: a context menu takes the release, or
+  // the window loses the focus. So a key, the menu and the blur end one too,
+  // and a press that begins settles the one before it. A touch moves the
+  // focus only after the pointer is up, with the mouse events the browser
+  // makes of it, so those begin and end a press as well.
   /**
    * The pointer went down: the search in use is held open.
    *
@@ -3754,6 +3760,7 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   pressStarts(target: Json): void {
+    this.pressSettles(this.press);
     const active = this.env.document.activeElement;
     const cell = active && active.closest ? active.closest('.fg-search')
                                           : null;
@@ -3766,7 +3773,7 @@ class ConsoleRuntime extends SpaClient {
   }
 
   /**
-   * The pointer came up: after the click it makes, the search folds away as
+   * The press is over: after the click it makes, the search folds away as
    * the focus says.
    *
    * @returns nothing
@@ -3775,17 +3782,70 @@ class ConsoleRuntime extends SpaClient {
     const press = this.press;
     const win = this.env.window;
     this.press = null;
-    if (!press || !win || !win.setTimeout) {
+    if (!press) {
       return;
     }
-    win.setTimeout(() => {
-      if (press.held) {
-        press.held.classList.remove('fg-search-open');
+    if (!win || !win.setTimeout) {
+      this.pressSettles(press);
+      return;
+    }
+    win.setTimeout(() => this.pressSettles(press), 0);
+  }
+
+  /**
+   * Lets go of the search a press held open.
+   *
+   * @param press - the press, or null
+   * @returns nothing
+   */
+  pressSettles(press: Json): void {
+    if (!press) {
+      return;
+    }
+    if (press.held) {
+      press.held.classList.remove('fg-search-open');
+    }
+    if (press.focused) {
+      this.closeOtherSearches(press.focused);
+    }
+  }
+
+  /**
+   * Listens for what begins a press and for all that may end one.
+   *
+   * @returns nothing
+   */
+  watchPresses(): void {
+    const self = this;
+    const doc = this.env.document;
+    // The first finger's press is the page's; another beside it is not.
+    doc.addEventListener('pointerdown', function (event) {
+      if (event && event.isPrimary !== false) {
+        self.pressStarts(event.target);
       }
-      if (press.focused) {
-        this.closeOtherSearches(press.focused);
+    }, true);
+    doc.addEventListener('mousedown', function (event) {
+      if (!self.press) {
+        self.pressStarts(event && event.target);
       }
-    }, 0);
+    }, true);
+    ['pointerup', 'pointercancel'].forEach(function (name) {
+      doc.addEventListener(name, function (event) {
+        if (event && event.isPrimary !== false) {
+          self.pressEnds();
+        }
+      }, true);
+    });
+    ['mouseup', 'contextmenu', 'keydown'].forEach(function (name) {
+      doc.addEventListener(name, function () {
+        self.pressEnds();
+      }, true);
+    });
+    if (this.env.window && this.env.window.addEventListener) {
+      this.env.window.addEventListener('blur', function () {
+        self.pressEnds();
+      });
+    }
   }
 
   // `saveBase64()` is `WebPage`'s (#570), inherited.
@@ -4990,14 +5050,7 @@ class ConsoleRuntime extends SpaClient {
       }
       self.closeOtherSearches(event && event.target);
     });
-    this.env.document.addEventListener('pointerdown', function (event) {
-      self.pressStarts(event && event.target);
-    }, true);
-    ['pointerup', 'pointercancel'].forEach(function (name) {
-      self.env.document.addEventListener(name, function () {
-        self.pressEnds();
-      }, true);
-    });
+    this.watchPresses();
     // A FORM TYPED IN (#561): a switch asks before it is lost.
     this.env.document.addEventListener('input', function (event) {
       if (event && event.target && event.target.form) {
