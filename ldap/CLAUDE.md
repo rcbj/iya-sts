@@ -1879,6 +1879,25 @@ is owed there too**, in `storedOf()` and `classify()`. Its normalizeDn is
 this file's rule, spelt again. `persistence/CLAUDE.md` (*THE BULK IMPORT*)
 has the rest.
 
+## A NEW USERNAME WRITTEN LIKE ANOTHER PERSON'S PRINCIPAL (#3349, 2026-12-24)
+
+**`principalNamesake()` is the one check, asked where a taken username is asked
+about.** In a realm with a KDC, `alice` and `alice@<this realm>` are written
+alike as Kerberos principals, and the first holder keeps the name: a new one is
+refused `STS-LDAP-0310` in either direction. Its header lists who asks it
+(`createUser()`, the LDAP add, modify and rename, SCIM's update,
+self-registration, a federated newcomer in `autoCreateUser()`) and who is not
+asked about. Which names are alike is `krb5_principals.js`'s
+`namesWrittenAlike()`, and it answers none where the realm has no KDC. It costs
+a create two or three indexed lookups. A registration waiting to be activated
+is a person here like any other.
+
+**Two creates at once share a claim**: `createClaimSpec()` claims `alice` for
+`alice@<this realm>` as well, so the second waits, catches up and is refused.
+A door that claims nothing for a taken username (a rename, a SCIM update, a
+sign-in that creates) claims nothing for this either. The offline bulk import
+does not ask; the KDC decides about such a pair at each request.
+
 ## A CREATE WAS A FUNCTION OF DIRECTORY SIZE, AND THE USERNAME INDEX IS WHY IT IS NOT (2026-09-07)
 
 `existingUserEntry()` is where the one-entry-per-person rule is ENFORCED: every

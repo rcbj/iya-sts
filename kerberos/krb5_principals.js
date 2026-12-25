@@ -3015,6 +3015,42 @@ function ownSuffix(suffix) {
   return !!wanted && own.indexOf(wanted) !== -1;
 }
 
+/**
+ * The user names whose principal is written like a user name's: `x` beside
+ * `x@<this realm>`, by the Kerberos realm's name and by the DNS domain. The
+ * directory asks it before a new user name is written, so that the first
+ * holder of a name keeps it.
+ *
+ * @param name - a user name
+ * @returns the other names; none where the ambient trust realm has no KDC,
+ *   or where the name cannot be a Kerberos name
+ */
+function namesWrittenAlike(name) {
+  log.debug('Entering namesWrittenAlike().');
+  const text = String(name == null ? '' : name).trim();
+  const id = realms.currentId();
+  if (!text || /[\s/=,\\\x00-\x1f]/.test(text) || !enabledIn(id)) {
+    log.debug('Leaving namesWrittenAlike(). No principal.');
+    return [];
+  }
+  const own = [id === realms.DEFAULT_ID ? config.value('krb5.realm')
+                                        : nameOf(id),
+               realms.domainOf(realms.current())].map(function (one) {
+    return String(one || '').toLowerCase();
+  }).filter(function (one, i, all) {
+    return !!one && all.indexOf(one) === i;
+  });
+  const out = own.map(function (suffix) {
+    return text + '@' + suffix;
+  });
+  const at = text.lastIndexOf('@');
+  if (at > 0 && own.indexOf(text.slice(at + 1).toLowerCase()) !== -1) {
+    out.push(text.slice(0, at));
+  }
+  log.debug('Leaving namesWrittenAlike(). ' + out.length);
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // A USER NAME WITH AN '@' THAT ALSO NAMES SOMEBODY ELSE (#3349). A user name
 // may be an address, and a principal of one component is that USER NAME and
@@ -3034,9 +3070,9 @@ function ownSuffix(suffix) {
 //     refused too; an ordinary name never asks for a UPN, so there it is no
 //     second reading. A mail never refuses anybody.
 //
-// ASKED AT EACH REQUEST, before anything else is read of the name, and never
-// settled when an entry is written: neither the order the entries came in
-// nor a trust added later matters, and taking the conflict away ends it. A
+// ASKED AT EACH REQUEST, before anything else is read of the name: a trust
+// added later, or two entries from before `namesWrittenAlike()` was asked of
+// new ones, are decided here, and taking the conflict away ends it. A
 // name without '@' costs nothing. "Could not be asked" is refused as that.
 // The client is told that the name is not unique, never who else holds it;
 // the log says who.
@@ -4945,6 +4981,7 @@ module.exports = {
   // RFC 6806's NT-ENTERPRISE names (#2705).
   resolveEnterpriseName: resolveEnterpriseName,
   userNameRefusal: userNameRefusal,
+  namesWrittenAlike: namesWrittenAlike,
   personSecondFactor: personSecondFactor,
   outdatedKeyRefusal: outdatedKeyRefusal,
   decideSignIn: decideSignIn,

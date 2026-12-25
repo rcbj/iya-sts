@@ -15,7 +15,8 @@
 //      and twelve people's requests at once.
 //   B. THE IMPLICIT UPN: `x@<this realm>` beside a person `x`, in both
 //      orders of creation, refused at every one of those doors
-//      (STS-KRB-0282), and no longer refused once a rename ends it.
+//      (STS-KRB-0282), and no longer refused once a rename ends it. Such a
+//      pair is one from while the KDC was off: see H.
 //   C. ANOTHER PERSON'S userPrincipalName: refused for an enterprise name
 //      only. A person's own UPN, and anybody's mail, refuse nothing.
 //   D. A TRUSTED REALM'S NAME as the suffix, in any case: refused while the
@@ -27,6 +28,12 @@
 //      minute.
 //   G. S4U2SELF ACROSS REALMS, decided by the user's realm from its own
 //      directory: a trust realm of this service, paired with this one.
+//
+//   H. THE FIRST HOLDER KEEPS THE NAME: a new user name written like another
+//      person's principal is refused in either direction, at every door that
+//      writes one (STS-LDAP-0310), and not where the realm has no KDC.
+//   I. THE KEYS ARE THE USER NAME'S, whatever was typed at the sign-in: a
+//      pseudonym and another letter case are no principals (product).
 //
 // IN A CHILD PROCESS FOR EACH MODE, because the principal database is built
 // in the mode the process starts in; in process at all because the UPN is
@@ -108,13 +115,32 @@ async function childBody() {
     log.debug("Leaving storedOf().");
     return entry && (entry.stored || entry);
   };
+  // What `fn` does while this realm has no KDC, which is how two people whose
+  // names are written alike come to be here.
+  const withoutKdc = async function (fn) {
+    log.debug("Entering withoutKdc().");
+    config.setOverride('krb5.enabled', 'false');
+    try {
+      return await fn();
+    } finally {
+      config.clearOverride('krb5.enabled');
+      log.debug("Leaving withoutKdc().");
+    }
+  };
   let made = 0;
+  const create = function (name, more) {
+    log.debug("Entering create(). " + name);
+    made += 1;
+    log.debug("Leaving create().");
+    return ldap.createUser(name, Object.assign({ invent: false, attributes: {
+      givenName: 'Addr', sn: 'Person', mail: (more && more.mail) ||
+        'box' + made + '@mail-' + RUN + '.test' } }, more && more.options));
+  };
   const person = async function (name, more) {
     log.debug("Entering person(). " + name);
-    made += 1;
-    const r = ldap.createUser(name, { invent: false, attributes: {
-      givenName: 'Addr', sn: 'Person',
-      mail: (more && more.mail) || 'box' + made + '@mail-' + RUN + '.test' } });
+    const r = more && more.beside ? await withoutKdc(function () {
+      return create(name, more);
+    }) : create(name, more);
     const stored = storedOf(name);
     if (more && more.upn) {
       stored.attributes.userprincipalname = [more.upn];
@@ -285,7 +311,7 @@ async function childBody() {
     r = await as(first === 'short' ? short : long);
     check(r.name === (first === 'short' ? short : long), label + 'a. the ' +
           'first of the two, alone, has a ticket', says(r));
-    await person(first === 'short' ? long : short);
+    await person(first === 'short' ? long : short, { beside: true });
     r = await as(long);
     check(notUnique(r), label + 'b. AS: the name with "@" is refused ' +
           'KDC_ERR_PRINCIPAL_NOT_UNIQUE', says(r));
@@ -319,12 +345,21 @@ async function childBody() {
   r = await as(leeLong);
   check(r.name === leeLong, 'B3. a rename that ends the conflict: the next ' +
         'request has its ticket', says(r));
-  await ldap.performOperation('modifyDN', {
-    dn: storedOf('lena-' + RUN).dn, newRdn: 'uid=lee-' + RUN,
-    boundDn: OPERATOR, channel: 'ldaps', newSuperior: '',
-    deleteOldRdn: true });
+  const renameBack = function () {
+    log.debug("Entering renameBack().");
+    log.debug("Leaving renameBack().");
+    return ldap.performOperation('modifyDN', {
+      dn: storedOf('lena-' + RUN).dn, newRdn: 'uid=lee-' + RUN,
+      boundDn: OPERATOR, channel: 'ldaps', newSuperior: '',
+      deleteOldRdn: true });
+  };
+  await renameBack();
+  check(!storedOf('lee-' + RUN) && !!storedOf('lena-' + RUN), 'B4. a rename ' +
+        'to a name written like another person\'s is refused');
+  await withoutKdc(renameBack);
   r = await as(leeLong);
-  check(notUnique(r), 'B4. a rename that makes one: refused again', says(r));
+  check(!!storedOf('lee-' + RUN) && notUnique(r), 'B5. and one made while ' +
+        'the realm had no KDC is decided at the request', says(r));
 
   // --- C. userPrincipalName and mail -------------------------------------
   const UPN_A = 'upna-' + RUN + '@' + PEOPLE;
@@ -478,9 +513,9 @@ async function childBody() {
     const upper = await as(PAT.toUpperCase());
     const nobody = await as(PAT.toUpperCase().replace('PAT', 'NOT'));
     check(upper.code === 6 && upper.eText === nobody.eText &&
-          /spelled exactly so/.test(upper.eText), 'F2. a user name in another ' +
-          'case, and a name nobody has: one true sentence for both',
-          upper.eText + ' | ' + nobody.eText);
+          /spelled exactly so/.test(upper.eText),
+          'F2. a user name in another case, and a name nobody has: one true ' +
+          'sentence for both', upper.eText + ' | ' + nobody.eText);
     const held = 'held ' + RUN;
     await person(held);
     const some = await as(held);
@@ -493,6 +528,124 @@ async function childBody() {
   check(require('../common/log_interval').due('STS-KRB-0282') === null,
         'F4. the refusals above had their log line within the minute, so ' +
         'another is counted and not logged');
+
+  // --- H. the first holder of a name keeps it ------------------------------
+  const errorCodes = require('../common/error_codes');
+  const refusedAlike = function (got) {
+    log.debug("Entering refusedAlike().");
+    log.debug("Leaving refusedAlike().");
+    return !got.ok && errorCodes.codeOf(got) === 'STS-LDAP-0310' &&
+      !/STS-/.test((got.errors || []).join(' '));
+  };
+  const FIRST = 'fay-' + RUN;
+  await person(FIRST);
+  for (const suffix of [DOMAIN, REALM]) {
+    r = create(FIRST + '@' + suffix);
+    check(refusedAlike(r) && !storedOf(FIRST + '@' + suffix), 'H1. "x@' +
+          suffix + '" beside a person "x" is refused', JSON.stringify(r));
+  }
+  const AFTER = 'gus-' + RUN;
+  await person(AFTER + '@' + DOMAIN);
+  r = create(AFTER);
+  check(refusedAlike(r) && !storedOf(AFTER), 'H2. and "x" beside a person ' +
+        '"x@' + DOMAIN + '"', JSON.stringify(r));
+  r = create(AFTER.toUpperCase());
+  check(refusedAlike(r), 'H3. in any letter case', JSON.stringify(r));
+  r = await as(AFTER + '@' + DOMAIN);
+  check(r.name === AFTER + '@' + DOMAIN, 'H4. the first holder keeps their ' +
+        'tickets', says(r));
+  r = create(FIRST + '@' + PEOPLE);
+  check(r.ok, 'H5. an address of another domain is nobody\'s principal but ' +
+        'its own', JSON.stringify(r));
+  const added2 = await ldap.performOperation('add', {
+    dn: 'uid=' + AFTER + ',' + ldap.usersDn(), boundDn: OPERATOR,
+    channel: 'ldaps', attributes: [
+      { type: 'objectClass', values: ['top', 'person', 'inetOrgPerson'] },
+      { type: 'uid', values: [AFTER] }, { type: 'cn', values: ['Gus'] },
+      { type: 'sn', values: ['Gus'] }, { type: 'givenName', values: ['Gus'] },
+      { type: 'mail', values: ['gus@mail-' + RUN + '.test'] }] });
+  check(!storedOf(AFTER) && added2.errorName === 'EntryAlreadyExistsError',
+        'H6. an LDAP add is refused as entryAlreadyExists',
+        JSON.stringify(added2));
+  const twice = await Promise.all(['@' + DOMAIN, ''].map(function (suffix) {
+    return Promise.resolve('ivy-' + RUN + suffix).then(function (name) {
+      return create(name);
+    });
+  }));
+  check(twice.filter(function (one) {
+    return one.ok;
+  }).length === 1, 'H7. two creations at once: one of the two is made',
+        JSON.stringify(twice));
+  const newcomer = function (name) {
+    log.debug("Entering newcomer(). " + name);
+    const detail = { key: name, protocol: 'SAML 2.0',
+                     federation: { id: 'partner-' + RUN, create: true,
+                       attributes: { givenName: 'New', sn: 'Comer',
+                         cn: 'New Comer', mail: 'new-' + made + '@mail-' +
+                           RUN + '.test' } } };
+    made += 1;
+    const entry = ldap.autoCreateUser(detail);
+    log.debug("Leaving newcomer().");
+    return { made: !!entry, code: detail.federation.refusedWith };
+  };
+  const federated = [newcomer(AFTER), newcomer('jo-' + RUN)];
+  check(!federated[0].made && federated[0].code === 'STS-LDAP-0310' &&
+        federated[1].made, 'H10. nor is a federated newcomer created with ' +
+        'such a name', JSON.stringify(federated));
+  await withoutKdc(function () {
+    r = create(AFTER);
+  });
+  check(r.ok && !!storedOf(AFTER), 'H8. in a realm without a KDC neither is ' +
+        'a principal, and nothing is refused', JSON.stringify(r));
+  const LONGER = AFTER + '@' + DOMAIN;
+  const edited = await ldap.performOperation('modify', {
+    dn: storedOf(LONGER).dn, boundDn: OPERATOR, channel: 'ldaps',
+    changes: [{ operation: 'replace', modification: {
+      type: 'displayName', values: ['Edited'] } }] });
+  check(String(storedOf(LONGER).attributes.displayname) === 'Edited', 'H9. ' +
+        'and the two of them can still be changed', JSON.stringify(edited));
+
+  // --- I. the keys are the user name's --------------------------------------
+  if (product) {
+    const SAM = 'sam-' + RUN;
+    const ALIAS = 'sam-' + RUN + '@alias-' + RUN + '.test';
+    await person(SAM);
+    const alias = await ldap.writePseudonyms(SAM, { op: 'add', value: ALIAS,
+                                                    source: 'admin' });
+    check(alias.ok && storedOf(ALIAS) === storedOf(SAM),
+          'precondition: a live pseudonym', JSON.stringify(alias));
+    for (const [label, typed] of [['I1', ALIAS], ['I2', SAM.toUpperCase()],
+                                  ['I3', SAM]]) {
+      const said = credentials.verify(typed, PW);
+      await personKeys.idle();
+      r = await as(SAM);
+      check(said.ok && r.name === SAM, label + 'a. after a sign-in as "' +
+            typed + '" the user name has its ticket', says(r));
+      r = await as(ALIAS);
+      check(r.code === 6, label + 'b. the pseudonym is no principal', says(r));
+      r = await as(SAM.toUpperCase());
+      check(r.code === 6, label + 'c. nor is another letter case', says(r));
+    }
+    const cert = await c.enrol(SAM);
+    for (const typed of [ALIAS, SAM.toUpperCase()]) {
+      r = await mint(typed);
+      check(!r.ok, 'I4. nothing is minted for "' + typed + '"', r.reason);
+      r = await c.asReq(typed, cert, { bare: true });
+      check(r.code === 6, 'I5. nor does PKINIT answer it', r.code + ' ' +
+            r.eText);
+    }
+    // Somebody with no keys yet, and with keys from an older password.
+    const UNA = 'una-' + RUN;
+    create(UNA);
+    r = await mint(UNA.toUpperCase());
+    check(!r.ok, 'I6. a person with no keys is not named in another case',
+          r.reason);
+    r = await personKeys.personKeytab(SAM.toUpperCase(), PW,
+                                      { actor: 'test', via: 'api' });
+    check(r.ok && r.principal === SAM + '@' + REALM, 'I7. a keytab asked for ' +
+          'in another case is the user name\'s',
+          JSON.stringify([r.principal, r.errors]));
+  }
 
   // --- G. across realms ----------------------------------------------------
   const FAR = 'FAR-' + RUN.toUpperCase() + '.TEST';
@@ -540,8 +693,11 @@ async function childBody() {
   r = await across(LONG);
   check(r.to === 'krbtgt/' + REALM, 'G2. a person of the asking realm is ' +
         'no conflict', says(r));
+  // The one name asked no question (`principalNamesake()`): the bootstrap
+  // administrator's.
   await inFar(function () {
-    return person(NEAR);
+    return person(NEAR, { options: {
+      requiredExempt: 'bootstrap administrator' } });
   });
   r = await across(LONG);
   check(notUnique(r), 'G3. one of the user\'s realm is: refused there',

@@ -872,6 +872,20 @@ async function anAddressAsUserName(tcp, spn) {
                 view.username === ADDRESS, JSON.stringify(view));
     });
   }
+  // THE FIRST HOLDER KEEPS THE NAME: USER has it, so nobody new is given the
+  // user name whose principal is written like theirs.
+  const refusal = await registry.adminPost(base, "/users/create", {
+    username: USER + "@" + K.realm.toLowerCase(), invent: false,
+    credential: "password", password: PERSON_PASSWORD,
+    attributes: { cn: "Second", sn: "Second", givenName: "Second",
+                  mail: "second-" + ADDRESS } });
+  check("a new user name written like another person's principal is refused",
+        function () {
+          const said = JSON.stringify(refusal);
+          assert.ok(refusal.ok === false &&
+                    /cannot be a username here/.test(said), said);
+          assert.ok(!/STS-[A-Z]+-\d/.test(said), said);
+        });
   log.debug("Leaving anAddressAsUserName().");
 }
 
@@ -932,7 +946,7 @@ async function test() {
 
   // A FLOOR, so a section that silently stopped being called fails the job
   // rather than passing it with fewer assertions.
-  const floor = K.spnegoOn ? 37 : 23;
+  const floor = K.spnegoOn ? 38 : 24;
   assert.ok(checks >= floor, "only " + checks + " checks ran (floor " +
             floor + "); a section has stopped being called.");
   log.info(checks + " check(s) passed.");

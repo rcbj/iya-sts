@@ -1702,7 +1702,10 @@ class Registration {
       this.namesAnApplication(username);
     let foldUnknown = false;
     try {
-      userHit = !!dir.existingUserEntry(username);
+      // A name written like another person's Kerberos principal is a taken
+      // name here, and the answer is the one a taken name gets (#3349).
+      userHit = !!dir.existingUserEntry(username) ||
+        !!dir.principalNamesake(username);
       if (!userHit) {
         const fold = this.lookalikeTaken(dir, username);
         foldUnknown = fold === null;
@@ -2713,7 +2716,8 @@ class Registration {
   }
 
   /**
-   * Maps createUser's refusal. STS-LDAP-0005 is the generic collision.
+   * Maps createUser's refusal. STS-LDAP-0005 and STS-LDAP-0310 are the
+   * generic collision.
    * STS-LDAP-0162 is HTTP 400 naming missing. Anything else is the
    * generic completion sentence.
    *
@@ -2727,7 +2731,7 @@ class Registration {
     const social = op === 'registerSocialFinish';
     log.debug("Entering Registration.mapCreate().");
     const code = errorCodes.codeOf(created);
-    if (code === 'STS-LDAP-0005') {
+    if (code === 'STS-LDAP-0005' || code === 'STS-LDAP-0310') {
       const mapped = social ? 'STS-SREG-0027' : 'STS-SREG-0002';
       this.note('registration.collision', mapped, 'refused', '',
         'Registration could not be completed.', { directory: code });

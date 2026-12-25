@@ -34,7 +34,9 @@
 //   I. scim.inventOnCreate: on, a development-mode create is filled in;
 //      off, it holds only what was sent;
 //   B. a startIndex past totalResults is an empty page with itemsPerPage
-//      0, for Users, Groups and .search (#354, RFC 7644 section 3.4.2.4).
+//      0, for Users, Groups and .search (#354, RFC 7644 section 3.4.2.4);
+//   K. a userName written like another person's as a Kerberos principal is
+//      409 uniqueness, on a create and on a change of userName (#3349).
 //
 // A CHILD PROCESS, as tests/stable_subject.js runs one: the protocol stack
 // and a listener are loaded once, fresh, and nothing leaks into the runner.
@@ -480,6 +482,45 @@ function childMain() {
            'R2. and left no entry behind: the same userName is created ' +
            'again rather than meeting a 409',
            r.status + ' ' + r.text.slice(0, 160));
+
+      // K. THE FIRST HOLDER OF A NAME KEEPS IT.
+      const suffix = '@' + require(ROOT + '/kerberos/krb5_principals')
+        .REALM.toLowerCase();
+      const alike = function (got) {
+        return got.status === HttpStatus.CONFLICT &&
+          got.json.scimType === 'uniqueness' &&
+          /cannot be a username here/.test(got.json.detail) &&
+          !/STS-/.test(got.text);
+      };
+      r = await scim('POST', '/Users', { schemas: [USER],
+                                         userName: 'sc-kerb' });
+      note(r.status === HttpStatus.CREATED, 'K0. the first holder',
+           r.status + ' ' + r.text.slice(0, 160));
+      r = await scim('POST', '/Users', { schemas: [USER],
+                                         userName: 'sc-kerb' + suffix });
+      note(alike(r) && !ldap.existingUserEntry('sc-kerb' + suffix),
+           'K1. a create of a userName written like theirs is 409',
+           r.status + ' ' + r.text.slice(0, 200));
+      r = await scim('POST', '/Users', { schemas: [USER],
+                                         userName: 'sc-other' });
+      const otherId = r.json.id;
+      r = await scim('PUT', '/Users/' + otherId, { schemas: [USER],
+        id: otherId, userName: 'sc-kerb' + suffix });
+      note(alike(r) && !ldap.existingUserEntry('sc-kerb' + suffix),
+           'K2. and so is a change of userName to it',
+           r.status + ' ' + r.text.slice(0, 200));
+      // Two people from while the realm had no KDC are still updated.
+      config.setOverride('krb5.enabled', 'false');
+      const beside = await scim('POST', '/Users', { schemas: [USER],
+                                         userName: 'sc-kerb' + suffix });
+      config.clearOverride('krb5.enabled');
+      r = await scim('PUT', '/Users/' + beside.json.id, { schemas: [USER],
+        id: beside.json.id, userName: 'sc-kerb' + suffix,
+        displayName: 'Beside' });
+      note(beside.status === HttpStatus.CREATED &&
+           r.status === HttpStatus.OK && r.json.displayName === 'Beside',
+           'K3. an update that leaves the userName as it was is not asked',
+           beside.status + ' ' + r.status + ' ' + r.text.slice(0, 200));
     });
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify({ findings: findings }));

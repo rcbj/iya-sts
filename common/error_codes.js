@@ -19237,6 +19237,14 @@ const CODES = [
       '— an anonymous connection included, in every mode. The changes were ' +
       'applied to none of the entry.',
     spec: 'RFC 4511 resultCode insufficientAccessRights (50)' },
+  { code: 'STS-LDAP-0310',
+    summary: 'A new username was refused because, as a Kerberos principal ' +
+      'of this realm, it would be written like an existing person\'s: ' +
+      '"alice" beside "alice@example.com" in the realm EXAMPLE.COM, or the ' +
+      'reverse (#3349). Asked only where the realm has a KDC. Choose ' +
+      'another username.',
+    spec: 'LDAP entryAlreadyExists (68); a console or API refusal, or SCIM ' +
+      '409 uniqueness, elsewhere' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +

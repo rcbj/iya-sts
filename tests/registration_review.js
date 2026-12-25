@@ -813,6 +813,23 @@ async function child() {
   ldap.personFoldTaken = realFold;
   out.d7 = { names: d7, listed: namesListed, folded: folded };
 
+  // K: a name written like another person's as a Kerberos principal (#3349).
+  const kerberos = require('../kerberos/krb5_principals');
+  const suffix = '@' + kerberos.REALM.toLowerCase();
+  const plain = { invent: false, attributes: { sn: 'K', cn: 'K' } };
+  const address = ldap.createUser('karla' + suffix, plain);
+  const free = await nat(body('karlb', {}));
+  ldap.setRegistrationFacts('karlb', { status: 'pending-approval' });
+  const alike = await nat(body('karla', {}));
+  const same = await nat(body('alice', {}));
+  const beside = ldap.createUser('karlb' + suffix, plain);
+  out.k = { made: address.ok, free: free.status, alike: alike.status,
+            alikeText: alike.text, sameText: same.text,
+            created: ldap.existingUserEntry('karla') !== null,
+            pending: !!ldap.existingUserEntry('karlb'),
+            beside: beside.ok, code:
+              require('../common/error_codes').codeOf(beside) };
+
   // D9: approve's compare-and-set, the status changed between its read
   // and its write by something that did not take the lock.
   ldap.createUser('casper', { invent: false,
@@ -2039,6 +2056,14 @@ async function run(t) {
   t.check(got.d7.listed === 0 && got.d7.folded >= 9,
           'D7. the fold is asked of the username index, never by listing ' +
           'the realm\'s names', say(got.d7));
+  t.check(got.k.made && got.k.alike === 409 && !got.k.created &&
+          got.k.alikeText === got.k.sameText,
+          'K1. a username written like another person\'s Kerberos principal ' +
+          'gets the answer of a taken username, word for word', say(got.k));
+  t.check(got.k.free === 201 && got.k.pending && got.k.beside === false &&
+          got.k.code === 'STS-LDAP-0310',
+          'K2. a registration that is not activated yet holds its name too',
+          say(got.k));
   t.check(got.r42.first === 201 && /^409 /.test(got.r42.full) &&
           !got.r42.fullCreated,
           'R4-2. past selfService.maxPendingRegistrations a registration ' +
