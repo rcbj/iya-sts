@@ -9,7 +9,7 @@ nav_order: 137
 {% raw %}
 [Management API](admin-api.html)
 
-Who holds a role, and what requires one. A role is a name a person, a GROUP or an APPLICATION can be mapped into, and holding one is what an ISSUANCE is decided on — which is the whole difference from Groups above, where a group grants nothing. The decision is made by the XACML PDP against a policy, never by an `if` in an issuance site, so a refusal is a document somebody can read. It is not Admin roles either: those are two directory groups that grant the /admin console and nothing else.
+Who holds a role, and what requires one. A role is a name a person, a GROUP or an APPLICATION can be mapped into, and holding one is what an ISSUANCE is decided on — which is the whole difference from Groups above, where a group grants nothing. The decision is made by the XACML PDP against a policy, never by an `if` in an issuance site, so a refusal is a document somebody can read. It is not Admin roles either: those are three directory groups that grant the /admin console and nothing else.
 
 Every answer is checked against the model shown here before it is sent, and no answer carries a member its model does not list. A member shown as *any JSON* is one whose shape belongs to somebody else, and says whose. `.{key}` is a key that is data, and `[]` an element of a list.
 
@@ -348,7 +348,7 @@ Scope: `admin:read`.
 
 **Let a client confer a role on everybody signing in through it**
 
-Adds one value to the role's `roleConferredBy` (#454): every PERSON who signs in through that client holds the role on the access token the client is issued, beside the roles they hold themselves, and on no other token. It is how the console's client, `sts-admin-console`, gives everybody who signs in to the console ADMIN_CONSOLE. The client must be registered in this realm. A role only applications may hold, and the two console roles, cannot be conferred.
+Adds one value to the role's `roleConferredBy` (#454): every PERSON who signs in through that client holds the role on the access token the client is issued, beside the roles they hold themselves, and on no other token. It is how the console's client, `sts-admin-console`, gives everybody who signs in to the console ADMIN_CONSOLE. The client must be registered in this realm. A role only applications may hold, and the console roles, cannot be conferred.
 
 **Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.
 
@@ -653,7 +653,7 @@ Scope: `admin:write`.
 | `description` | string |  | What it is for, for the next person. |
 | `displayName` | string |  | A name for people to read (#93). The role's name is still what a token carries; this is its label. Optional. |
 | `exclusiveGroup` | string |  | For a dynamic role (#1072): a name shared by roles of which a sign-in may choose at most one. Omitted, none. |
-| `memberTypes` | list |  | Who may hold it (#93): `user` (people, directly or through a group) and `application` (an application as itself). Empty is both. A member of an excluded kind is refused, already held or added later; the two console roles cannot be restricted. Omitted, both. |
+| `memberTypes` | list |  | Who may hold it (#93): `user` (people, directly or through a group) and `application` (an application as itself). Empty is both. A member of an excluded kind is refused, already held or added later; the console roles cannot be restricted. Omitted, both. |
 | `memberTypes[]` | one of `user`, `application` |  |  |
 | `membershipMode` | one of `static`, `dynamic-selectable` |  | How the role is held (#1072): `static`, the default, is membership as roles always had it; `dynamic-selectable` is a role with no members, offered at sign-in to each person its eligibility policy permits and held for that sign-in only if chosen. A console or native role cannot be dynamic. |
 | `role` | string | yes | The role's name. |
@@ -756,7 +756,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `description` | string |  | The new description. An empty string clears it. |
 | `displayName` | string |  | A name for people to read (#93). The role's name is still what a token carries; this is its label. Omitted, it is kept; an empty string clears it. |
-| `memberTypes` | list |  | Who may hold it (#93): `user` (people, directly or through a group) and `application` (an application as itself). Empty is both. A member of an excluded kind is refused, already held or added later; the two console roles cannot be restricted. Omitted, they are kept. |
+| `memberTypes` | list |  | Who may hold it (#93): `user` (people, directly or through a group) and `application` (an application as itself). Empty is both. A member of an excluded kind is refused, already held or added later; the console roles cannot be restricted. Omitted, they are kept. |
 | `memberTypes[]` | one of `user`, `application` |  |  |
 | `role` | string | yes | The role. |
 

@@ -1048,8 +1048,8 @@
     "text": "/admin-api kräver en åtkomsttoken och en roll"
   },
   "mode.requirements.management-api.development": {
-    "en": "a91239e28663677c",
-    "text": "En OAuth 2.0-åtkomsttoken som bär admin:read eller admin:write, så länge adminApi.authRequired är på (standard). Avstängd: öppen. Det är vad testerna kör mot och vägen tillbaka in när ingen har en roll — vilket också betyder att vem som helst som kan nå den här porten kan ge sig själv båda rollerna genom den."
+    "en": "1d87b7fd1e973188",
+    "text": "En OAuth 2.0-åtkomsttoken som bär admin:read eller admin:write, så länge adminApi.authRequired är på (standard). Avstängd: öppen. Det är vad testerna kör mot och vägen tillbaka in när ingen har en roll — vilket också betyder att vem som helst som kan nå den här porten kan ge sig själv konsolrollerna genom den."
   },
   "mode.requirements.management-api.product": {
     "en": "2b5a59d171c39596",
@@ -1072,8 +1072,8 @@
     "text": "Konsolen öppnas inte för alla innan dess bootstrap-administratör har anlänt"
   },
   "mode.requirements.console-bootstrap-window.development": {
-    "en": "3e57442382188f6c",
-    "text": "Tills en sfärs bootstrap-administratör första gången loggar in på /admin — eller, där ingen såddes in, så länge förteckningen är tom — har varje inloggad person båda konsolrollerna i den sfären, så länge admin.openWhenEmpty är på. Varje inloggning med det kontot stänger fönstret."
+    "en": "5ec7fc0e4e672e48",
+    "text": "Tills en sfärs bootstrap-administratör första gången loggar in på /admin — eller, där ingen såddes in, så länge förteckningen är tom — har varje inloggad person konsolrollerna i den sfären (alla tre i standardsfären, Admin Read och Admin Write i en förtroendesfär), så länge admin.openWhenEmpty är på. Varje inloggning med det kontot stänger fönstret."
   },
   "mode.requirements.console-bootstrap-window.product": {
     "en": "80feb38828e08d3d",
@@ -1304,8 +1304,8 @@
     "text": "Vilken anslutning som helst ser varje post och varje attribut utom en Kerberos-nyckel, och vilket DN som helst binder — en applikations inräknat — vilket är det som låter ett test köra mot den råa socketen utan förberedelser."
   },
   "mode.requirements.directory-read-authorization.product": {
-    "en": "4e4200c1388999dd",
-    "text": "Den som har Admin Read eller Admin Write — i standardsfärens förteckning, som når varje sfär, eller i en sfärs egen, som når den sfären — läser varje post inom räckvidden. Alla andra läser sin EGEN post i sin helhet; av en annan person endast de attribut som ldap.directoryReadableAttributes namnger (inga som standard, så en annan person finns inte där alls); en grupp endast om de är medlem i den, och då dess cn, description och objectClass (även dess medlemmar med ldap.groupMembersReadable); och behållarna, med namn. Applikationer, federationer, policyer, roller, förtroendeankare och SPIFFE-registreringar är osynliga för dem. En post som läsaren inte får se svarar noSuchObject (32) exakt som en saknad post, ett attribut som de inte får läsa saknas i resultatet OCH för ett sökfilter, och en jämförelse mot ett sådant vägras med 50. Ett bindnings-DN som inte namnger en person — en applikations, en federations — vägras med 49 innan dess lösenord läses. Rot-DSE:n och en basläsning av en CRL-post förblir öppna, och autentiseringsuppgifter förblir undanhållna för alla."
+    "en": "72534f3609d46cc1",
+    "text": "Den som har Admin Read, Admin Write eller Security Administrator — i standardsfärens förteckning, som når varje sfär, eller i en sfärs egen, som når den sfären — läser varje post inom räckvidden. Alla andra läser sin EGEN post i sin helhet; av en annan person endast de attribut som ldap.directoryReadableAttributes namnger (inga som standard, så en annan person finns inte där alls); en grupp endast om de är medlem i den, och då dess cn, description och objectClass (även dess medlemmar med ldap.groupMembersReadable); och behållarna, med namn. Applikationer, federationer, policyer, roller, förtroendeankare och SPIFFE-registreringar är osynliga för dem. En post som läsaren inte får se svarar noSuchObject (32) exakt som en saknad post, ett attribut som de inte får läsa saknas i resultatet OCH för ett sökfilter, och en jämförelse mot ett sådant vägras med 50. Ett bindnings-DN som inte namnger en person — en applikations, en federations — vägras med 49 innan dess lösenord läses. Rot-DSE:n och en basläsning av en CRL-post förblir öppna, och autentiseringsuppgifter förblir undanhållna för alla."
   },
   "mode.requirements.directory-binds.what": {
     "en": "3f010c21151814fb",

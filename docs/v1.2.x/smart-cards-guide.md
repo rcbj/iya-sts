@@ -231,9 +231,10 @@ the realm's smart-card rows apply to every application.
 
 ## Require a card for administrators
 
-The console's people hold Admin Read or Admin Write through the groups
-`admin.readGroup` and `admin.writeGroup` name (`admin-read` and
-`admin-write` by default). A named authentication policy that allows only
+The console's people hold Admin Read, Admin Write or Security Administrator
+through the groups `admin.readGroup`, `admin.writeGroup` and
+`admin.securityGroup` name (`admin-read`, `admin-write` and `security-admin`
+by default). A named authentication policy that allows only
 `attested-hardware`, named by those groups, holds them to an attested
 credential:
 

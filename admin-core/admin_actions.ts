@@ -4783,7 +4783,7 @@ class AdminActions {
     }
     // THE BOOTSTRAP ADMINISTRATOR is refused by `deletePerson()` below, for
     // every door, and that refusal is the one it meets here too: it holds
-    // both console roles, and would otherwise be told it is the last holder.
+    // console roles, and would otherwise be told it is the last holder.
     const seeded = ldap.isBootstrapAdministratorEntry(stored);
     // THEMSELVES: the token's person, in the realm the token was issued in.
     // A default-realm administrator acting in a trust realm is never the
@@ -7174,7 +7174,7 @@ class AdminActions {
               'one has no schema, so it is here because you asked for it') +
               '.' +
           ' IT GRANTS NOTHING. No endpoint in this service checks a group, ' +
-          'and the only two that decide anything are the console roles on ' +
+          'and the only ones that decide anything are the console roles on ' +
           '/admin/rbac. What it does change is what a directory client sees ' +
           'and what the groups claim in an issued token says.'
       });

@@ -5036,7 +5036,7 @@ const TEMPLATES: TemplateRow[] = [
     //
     //   1. does the subject satisfy the resource's ROLE requirement — holding
     //      one the resource names, or the resource naming none? The console's
-    //      two roles are the first half; the second is what lets a surface
+    //      roles are the first half; the second is what lets a surface
     //      nobody has narrowed behave as it did before there was a policy.
     //   2. does the subject satisfy the resource's OWNERSHIP requirement — the
     //      resource naming no owner, or **the subject BEING the owner**? That

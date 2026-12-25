@@ -32,8 +32,8 @@
     "text": "La ÚNICA aplicación a la que pertenece este rol (#310), por su identificador en ou=applications; si falta, el rol abarca todo el dominio. El rol de una aplicación se nombra `<role>@<application>` en el registro, así que dos aplicaciones pueden tener cada una un `reader`; un token o aserción para esa aplicación lo lleva como `<role>`, y el token de ninguna otra aplicación lo lleva en absoluto. El `appRequiredRole` de la aplicación puede nombrarlo por `<role>`."
   },
   "roles.schema.attributes.roleAllowedMemberType.what": {
-    "en": "d68c39dff61cf682",
-    "text": "QUIÉN PUEDE TENER este rol (#93): `user` (personas, directamente o a través de un grupo) y `application` (una aplicación como sí misma). Multivalor; si falta, ambos pueden — todo rol escrito antes de que existiera. Un miembro de un tipo que el rol no permite se rechaza al escribir el rol. Los dos roles de la consola no se pueden restringir: la lista concede sus personas y la siembra su aplicación."
+    "en": "2288bcae3cd46c01",
+    "text": "QUIÉN PUEDE TENER este rol (#93): `user` (personas, directamente o a través de un grupo) y `application` (una aplicación como sí misma). Multivalor; si falta, ambos pueden — todo rol escrito antes de que existiera. Un miembro de un tipo que el rol no permite se rechaza al escribir el rol. Los roles de la consola no se pueden restringir: la lista concede sus personas y la siembra su aplicación."
   },
   "roles.schema.attributes.displayName.what": {
     "en": "96a85a48288e9845",
@@ -140,8 +140,8 @@
     "text": "Escritura de Shared Signals. Autoriza el permiso ssf.manage. Una persona lo recibe solo mientras pertenece al grupo de este rol, sembrado como ssf-manage, y la aplicación en la que inicia sesión es miembro de este rol. Una aplicación lo recibe en su propio token solo mientras es miembro. No autoriza ssf.read."
   },
   "roles.native.REPORT_USE.what": {
-    "en": "7457776f7906d309",
-    "text": "Informes, como usuario. Autoriza el permiso report:use: la aplicación de informes y /report-api para las definiciones y los trabajos que el titular posee o que se le comparten, según decida la política de control de acceso. Una persona lo tiene a través del grupo de este rol, sembrado como report-users, como miembro directo, o en la lista de la consola (Admin Read o Admin Write); una aplicación lo tiene como miembro y lo recibe en su propio token, alcanzando solo las definiciones y los trabajos que ella definió. El cliente de arranque, sts-api-client, se siembra como miembro."
+    "en": "0b93f800b7f643e2",
+    "text": "Informes, como usuario. Autoriza el permiso report:use: la aplicación de informes y /report-api para las definiciones y los trabajos que el titular posee o que se le comparten, según decida la política de control de acceso. Una persona lo tiene a través del grupo de este rol, sembrado como report-users, como miembro directo, o en la lista de la consola (Admin Read, Admin Write o Security Administrator); una aplicación lo tiene como miembro y lo recibe en su propio token, alcanzando solo las definiciones y los trabajos que ella definió. El cliente de arranque, sts-api-client, se siembra como miembro."
   },
   "roles.native.REPORT_ADMIN.what": {
     "en": "d17c8f34f20ced92",

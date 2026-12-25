@@ -661,7 +661,8 @@ function reportAuthenticate(req: any, res: any): any {
       reportForbidden(res, 'STS-REPORT-0045', 'forbidden',
         'That access token was issued by the default realm. It reaches ' +
         'another realm\'s reports only for a service administrator: a ' +
-        'person holding Admin Read or Admin Write on the default realm\'s ' +
+        'person holding Admin Read, Admin Write or Security Administrator ' +
+        'on the default realm\'s ' +
         'console roster. Sign in to this realm\'s reports instead.');
       log.debug("Leaving reportAuthenticate(). Not a service " +
                 "administrator.");

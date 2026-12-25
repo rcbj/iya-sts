@@ -203,15 +203,16 @@ byte of every answer is what it was before realms existed.
 
 Every realm has two administrator rosters that matter to it:
 
-- **Its own.** The realm's `cn=admin-read` and `cn=admin-write`, in its own
-  `ou=groups`. A new realm is seeded with an `admin` account holding both, which
+- **Its own.** The realm's `cn=admin-read`, `cn=admin-write` and
+  `cn=security-admin`, in its own `ou=groups`. A new realm is seeded with an
+  `admin` account holding the first two, which
   must change its password at its first sign-in; in product mode creating the
   realm shows that password once. In development mode, until that account
   signs in to the realm's console, anybody who signs in through the realm holds
-  both of its roles. Product mode never opens it that way: until that account
+  those two roles. Product mode never opens it that way: until that account
   has signed in there with its password, nobody else may use the realm's
   console, and a sign-in as `admin` by any other method holds nothing.
-- **The service's.** The default realm's two groups. Their members administer
+- **The service's.** The default realm's three groups. Their members administer
   every realm, as they always did.
 
 A realm's own administrators are **confined to their realm**. Everything about
@@ -243,6 +244,11 @@ client `sts-api-client` everywhere. Under `/realm/<id>/admin-api` it also
 accepts a token that realm's own `sts-api-client` was issued, with
 the realm's issuer and audience, and refuses that token the same service-wide
 operations the console refuses the realm's administrators.
+
+A default-realm administrator who works in another realm is a person of the
+default realm. A policy of the realm can name them by their own subject, the
+`urn:uuid:` value in their access token's `sub`. In that realm's audit log,
+`actorRealm` in a row's detail says which realm such an administrator is of.
 
 ### Separated — SPIFFE, by ADDRESS
 

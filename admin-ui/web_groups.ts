@@ -21,7 +21,7 @@
 // with its view passed through JSON; the console's `groupLabel()`,
 // `groupRuleCell()` and `directoryListenerWarning()` delegate here.
 //
-// THE CAVEAT WAS A WIRE-TIME CONSTANT that read the two console groups out
+// THE CAVEAT WAS A WIRE-TIME CONSTANT that read console groups out
 // of the configuration when the console was built. A page drawn in a browser
 // has no configuration, so the answer carries the two names (`adminGroups`)
 // and the caveat is drawn from them.

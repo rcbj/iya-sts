@@ -129,7 +129,7 @@ import InstanceSlot = require('./instance_slot');
 // See tests/spire_api_access_policy.js.
 //
 // **EACH ONE ASKS AFTER ITS OWN CHECK AND NEVER INSTEAD OF IT.** The console's
-// two roles, SCIM's six RFC 7644 schemes and SPIRE's per-method table are
+// roles, SCIM's six RFC 7644 schemes and SPIRE's per-method table are
 // unchanged and still decide first; this is the layer above them, so a
 // deployment can narrow a surface by policy and an unedited one behaves
 // exactly as it did — the built-in document asks for a role only where
@@ -182,7 +182,7 @@ const RESOURCE = {
   // without touching either XACML surface (rcbj on #563, decision 2).
   AUTHZEN_API: 'authzen-api',
   // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13), and the third resource that
-  // is restricted from the start: `debugger/debugger_access.ts` puts the two
+  // is restricted from the start: `debugger/debugger_access.ts` puts the
   // console roles in the request, so only a console administrator is issued
   // the debugger permission or reaches the api it opens. Asked TWICE on
   // purpose — when the scope would be issued and on every call the api's

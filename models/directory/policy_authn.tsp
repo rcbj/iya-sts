@@ -90,7 +90,7 @@ model PolicyAuthn {
   // is shown the set-up step with an Ignore button, every sign-in.
   @attr(#{
     kind: "single",
-    what: "For anybody holding a console role (Admin Read or Admin Write) who holds no second factor. `offer`: they are shown the step that sets one up, with an Ignore button, at every sign-in. `always`: they must set one up before they are signed in — except the default realm's built-in administrator (admin.bootstrapUsername), who is only ever offered one, so a service is never left with nobody who can sign in. `if-held`: as everybody else, by the field above. WEAKER THAN `always`: an administrator on a password alone is an administrator anyone with the password is.",
+    what: "For anybody holding a console role (Admin Read, Admin Write or Security Administrator) who holds no second factor. `offer`: they are shown the step that sets one up, with an Ignore button, at every sign-in. `always`: they must set one up before they are signed in — except the default realm's built-in administrator (admin.bootstrapUsername), who is only ever offered one, so a service is never left with nobody who can sign in. `if-held`: as everybody else, by the field above. WEAKER THAN `always`: an administrator on a password alone is an administrator anyone with the password is.",
     field: #{key: "requireSecondFactorForAdministrators", type: "enum", values: #["if-held", "offer", "always"], dflt: "offer", label: "Second factor for administrators"}
   })
   stsAuthnRequireSecondFactorForAdministrators?: string;

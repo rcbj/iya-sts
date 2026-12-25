@@ -10,7 +10,8 @@
 //
 // Three routes under `/admin/api-explorer`: the page, the OpenAPI document it
 // reads, and the browser script that renders it. All three sit BELOW the
-// console's gate — a sign-on session and one of the two roles — because they
+// console's gate — a sign-on session and one of the console roles — because
+// they
 // are registered after `admin.js`'s in the route order (the `register()`
 // calls in `common/protocol_stack.ts` since #50's R1) and that gate is an
 // `app.use('/admin', ...)`.
@@ -27,7 +28,8 @@
 // 401, which is a console pointing at something a reader cannot have.
 //
 // The move is a STRONGER gate rather than a weaker one. Before: no credential
-// at all. Now: a sign-on session, plus Admin Read or Admin Write, plus — for
+// at all. Now: a sign-on session, plus Admin Read, Admin Write or Security
+// Administrator, plus — for
 // every call the page makes — an access token carrying only what those roles
 // grant.
 //

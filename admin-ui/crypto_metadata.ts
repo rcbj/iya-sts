@@ -131,7 +131,7 @@
 // The gate is admin.js's one `app.use('/admin', ...)`, registered at 18 (by
 // `common/protocol_stack.ts`'s `register()` call for `admin-ui/admin`) and
 // therefore above this route: express applies middleware only to routes added
-// after it, so this page is behind the console's sign-on and its two roles by
+// after it, so this page is behind the console's sign-on and its roles by
 // construction, exactly like `/admin/sts-metadata`. Nothing here repeats that
 // check — a second opinion about who may read this page is a second thing to
 // get wrong.

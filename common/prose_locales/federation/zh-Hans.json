@@ -416,8 +416,8 @@
     "text": "策略之上的规则：本地条目的 DN 必须整体匹配的正则表达式（会自动为您添加锚定），例如 uid=[^,]+,ou=users,.*——对于此次登录将要创建的条目，则为它将被创建时的 DN。最多 256 个字符，不允许反向引用，也不允许对本身已带量词的组再施加量词，并且最多对 1024 个字符进行测试，因此无法让模式回溯数分钟。留空：没有模式。"
   },
   "fed.schema.attributes.fedMayAssertAdministrators.what": {
-    "en": "74c845779242205c",
-    "text": "允许该伙伴登录控制台管理员。默认关闭，关闭意味着 Admin Read 或 Admin Write 名单中的人——或持有 REMOTE_PEPS 的人——无论其他条件如何都会被拒绝，包括有效的关联（STS-FED-0093）。开启它会使该伙伴的签名密钥成为所有与其关联的管理员进入控制台的钥匙。"
+    "en": "92508f603753f075",
+    "text": "允许该伙伴登录控制台管理员。默认关闭，关闭意味着 Admin Read、Admin Write 或 Security Administrator 名单中的人——或持有 REMOTE_PEPS 的人——无论其他条件如何都会被拒绝，包括有效的关联（STS-FED-0093）。开启它会使该伙伴的签名密钥成为所有与其关联的管理员进入控制台的钥匙。"
   },
   "fed.schema.attributes.fedSignalEmailMatch.what": {
     "en": "9a124c8b72f692ec",

@@ -1928,8 +1928,8 @@
     "text": "非規格端點。/admin/secrets 所繪製的一切，以 JSON 提供：`secrets`——每個機密一個成員，含提供者、位置、欄位、是否與另一個機密共用位置、`lastRead` 及其自己的探測——以及 `stores`，每個「存放區」一個成員而非每個機密一個，因為保存在同一處的兩個機密共享其狀態。**失敗的探測是一個成員，而不是不存在**，帶有 ok:false，並在 `status` 中附上存放區的 HTTP 狀態，而且這裡有一半的探測「本來就應該」失敗：本服務持有的身分只繫結到兩條讀取路徑，因此對其他任何路徑的 403 正表示唯讀原則正常運作。**回覆中沒有任何機密，其中也沒有任何內容來自讀取機密**——每個探測都是中繼資料讀取，而 common/secrets.js 會在提供者回應的任何內容離開該模組之前，刪除拒絕清單中的成員名稱。需要 admin:read，且刻意沒有對應的寫入操作。對應 GET /admin/secrets。"
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "788b6fd9eacdbe0c",
-    "text": "非規格端點。/admin/debugger 所繪製的一切，以 JSON 提供：`embedded` 以及決定它的設定與模式、接聽程式的 `port` 以及是否正在 `listening`、用戶端、資源伺服器、權限及其對象，以及 `api` 下的子程序——狀態、pid、通訊端、啟動次數、失敗次數、最後一次結束與最後一次錯誤，以及產品模式下允許的位址範圍。需要 admin:read 且唯讀：設定透過 config/set，而持有 Admin Read 或 Admin Write 者可以使用偵錯工具。由前端程序回應，因為只有它持有接聽程式。對應 GET /admin/debugger。"
+    "en": "ce1d51c59a710df9",
+    "text": "非規格端點。/admin/debugger 所繪製的一切，以 JSON 提供：`embedded` 以及決定它的設定與模式、接聽程式的 `port` 以及是否正在 `listening`、用戶端、資源伺服器、權限及其對象，以及 `api` 下的子程序——狀態、pid、通訊端、啟動次數、失敗次數、最後一次結束與最後一次錯誤，以及產品模式下允許的位址範圍。需要 admin:read 且唯讀：設定透過 config/set，而持有 Admin Read、Admin Write 或 Security Administrator 者可以使用偵錯工具。由前端程序回應，因為只有它持有接聽程式。對應 GET /admin/debugger。"
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2072,8 +2072,8 @@
     "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有三個例外：沒有任何端點依群組做決策，唯一會這麼做的三個是 admin.readGroup、admin.writeGroup 與 admin.securityGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "5e7c0af16b4ed7e2",
-    "text": "作用於內嵌目錄的非規格路徑，於 2026-09-06 新增——在此之前，此 API 能將「人」放入目錄，卻無法將其放入「群組」，因此此處通往群組的入口只有原始通訊端上的 ldapadd 與 POST /scim/v2/Groups。此模式背後有「兩個」URL。create 在 cn=<name>,ou=groups 放置一個 groupOfNames，因此依 /admin/groups 所套用的「兩種」規則都會被算作群組；名稱同時成為 cn「與」RDN，因此含有 RFC 4514 第 2.4 節在 DN 中保留之字元的名稱會被「拒絕」而非跳脫，與使用者名稱完全相同。可提供成員，每個成員可以是使用者名稱或任何 DN，因為群組可以包含另一個群組。add-member 在既有群組上寫入「一個」值，且具「冪等性」——已列出的人會回應 ok 並附 changed:false 而非錯誤——而且它不會順帶建立群組，否則名稱打錯就會變成一個新群組。未指向任何對象的成員會被拒絕：目錄在兩個方向都把群組成員限於存在的項目，因此刪除會把 DN 從每個群組移除，寫入也不能加入未指向任何對象的成員。「人」的 memberOf 會自行跟隨：它是目錄為列出此人的群組維護的反向連結（#1622），任何用戶端都不得寫入，它本身也不授予任何權限。「移除」成員不在這裡——那是 ldapmodify、SCIM PATCH，或針對授予主控台權限的兩個群組使用 POST /admin-api/rbac。對應 POST /admin/groups。"
+    "en": "d1177ec960033701",
+    "text": "作用於內嵌目錄的非規格路徑，於 2026-09-06 新增——在此之前，此 API 能將「人」放入目錄，卻無法將其放入「群組」，因此此處通往群組的入口只有原始通訊端上的 ldapadd 與 POST /scim/v2/Groups。此模式背後有「兩個」URL。create 在 cn=<name>,ou=groups 放置一個 groupOfNames，因此依 /admin/groups 所套用的「兩種」規則都會被算作群組；名稱同時成為 cn「與」RDN，因此含有 RFC 4514 第 2.4 節在 DN 中保留之字元的名稱會被「拒絕」而非跳脫，與使用者名稱完全相同。可提供成員，每個成員可以是使用者名稱或任何 DN，因為群組可以包含另一個群組。add-member 在既有群組上寫入「一個」值，且具「冪等性」——已列出的人會回應 ok 並附 changed:false 而非錯誤——而且它不會順帶建立群組，否則名稱打錯就會變成一個新群組。未指向任何對象的成員會被拒絕：目錄在兩個方向都把群組成員限於存在的項目，因此刪除會把 DN 從每個群組移除，寫入也不能加入未指向任何對象的成員。「人」的 memberOf 會自行跟隨：它是目錄為列出此人的群組維護的反向連結（#1622），任何用戶端都不得寫入，它本身也不授予任何權限。「移除」成員不在這裡——那是 ldapmodify、SCIM PATCH，或針對授予主控台權限的三個群組使用 POST /admin-api/rbac。對應 POST /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",
@@ -2128,12 +2128,12 @@
     "text": "清除驗證器註冊或移除安全金鑰"
   },
   "stsmetadata.endpoints./admin-api/rbac.what": {
-    "en": "5629ec1c29bbbbca",
-    "text": "非規格端點。兩個主控台角色及其每項授予、閘門背後的四項設定，以及「呼叫端」是誰。這兩個角色是兩個一般的目錄群組，因此此端點與 ldapsearch 回答的是相同的項目。對應 GET /admin/rbac。"
+    "en": "92f79b1e3d0a0a9a",
+    "text": "非規格端點。三個主控台角色及其每項授予、閘門背後的四項設定，以及「呼叫端」是誰。這三個角色是三個一般的目錄群組，因此此端點與 ldapsearch 回答的是相同的項目。對應 GET /admin/rbac。"
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.what": {
-    "en": "762545bfac400a73",
-    "text": "非規格端點。一個模式背後有兩個 URL：grant 與 revoke。它所需的認證資訊與它所授予的主控台不同——是攜帶 admin:write 的存取權杖，而不是主控台工作階段——這使它成為在沒有任何持有角色者能登入時重新進入的途徑，而在那種狀態下，任何瀏覽器都無法進入主控台。在 2026-09-09 之前它完全沒有閘門，其後果值得一提，現在已經封閉：任何能連上此連接埠的人都能授予自己兩個角色。授予某人已持有的角色，或撤銷他們沒有的角色，都會回應 200 並附 changed:false。角色只授予已存在的人員：目錄中沒有項目的名稱會被拒絕，且不寫入任何內容，如此日後以該名稱建立的人員不會繼承任何東西。對應 POST /admin/rbac。"
+    "en": "eb5aff09b48699b6",
+    "text": "非規格端點。一個模式背後有兩個 URL：grant 與 revoke。它所需的認證資訊與它所授予的主控台不同——是攜帶 admin:write 的存取權杖，而不是主控台工作階段——這使它成為在沒有任何持有角色者能登入時重新進入的途徑，而在那種狀態下，任何瀏覽器都無法進入主控台。在 2026-09-09 之前它完全沒有閘門，其後果值得一提，現在已經封閉：任何能連上此連接埠的人都能授予自己所有角色。授予某人已持有的角色，或撤銷他們沒有的角色，都會回應 200 並附 changed:false。角色只授予已存在的人員：目錄中沒有項目的名稱會被拒絕，且不寫入任何內容，如此日後以該名稱建立的人員不會繼承任何東西。對應 POST /admin/rbac。"
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.effect": {
     "en": "d4fe53d89f2efabd",
@@ -3072,8 +3072,8 @@
     "text": "非規範。雙向的每一個聯盟關係，以及每個關係在能夠運作之前仍需要的欄位——讀取自端點所套用的同一套各協定規則，因此呼叫端無需重新實作即可檢查自己的組態。對應 GET /admin/federation。fedClientSecret 永遠不會回傳；這不是安全界限，也不宣稱是，因為 ldapsearch 就能顯示它——這只是此 API 不成為從此程序中讀取屬於他人服務之認證的第二條途徑。"
   },
   "stsmetadata.endpoints./admin-api/federation/:action.what": {
-    "en": "c47aa863a82b63c5",
-    "text": "非規範。create、set、add-value、remove-value、enable、disable、rotate-key、delete，以及合作夥伴的 Shared Signals 動作（signals-discover、-create-stream、-read-stream、-update-stream、-delete-stream、-set-status、-add-subject、-remove-subject、-verify、-poll-now 與 -unblock，#373）——呼叫 federationAction()，也就是主控台張貼至的同一個函式。**這是測試完全不需瀏覽器即可設定聯盟合作夥伴的方式**，也是此功能唯一能自動化測試的方式。誠實的後果，在此明說而非隱藏：任何能連到此連接埠的人都能設定一張本服務隨後會相信的簽署憑證。這不是新的漏洞——同一個呼叫端早已能授予自己兩個管理角色，並為任何使用者名稱產生權杖——但這是它最尖銳的形式。"
+    "en": "1b8afa10b8db0053",
+    "text": "非規範。create、set、add-value、remove-value、enable、disable、rotate-key、delete，以及合作夥伴的 Shared Signals 動作（signals-discover、-create-stream、-read-stream、-update-stream、-delete-stream、-set-status、-add-subject、-remove-subject、-verify、-poll-now 與 -unblock，#373）——呼叫 federationAction()，也就是主控台張貼至的同一個函式。**這是測試完全不需瀏覽器即可設定聯盟合作夥伴的方式**，也是此功能唯一能自動化測試的方式。誠實的後果，在此明說而非隱藏：任何能連到此連接埠的人都能設定一張本服務隨後會相信的簽署憑證。這不是新的漏洞——同一個呼叫端早已能授予自己所有管理角色，並為任何使用者名稱產生權杖——但這是它最尖銳的形式。"
   },
   "stsmetadata.endpoints./admin-api/federation/:action.effect": {
     "en": "f81c3dedbace486a",
@@ -4632,8 +4632,8 @@
     "text": "授權伺服器與 OpenID 提供者：全部五種授權類型、PKCE、DPoP、內省、撤銷、動態註冊、UserInfo 與 RP 發起的登出，並可依要求提供任意數量的已命名授權伺服器。RFC 9700 模式會開啟該 BCP 的拒絕規則，而 OAuth 2.1 模式（draft-ietf-oauth-v2-1-16）會開啟那些規則並加上它自己的規則。"
   },
   "stsmetadata.protocols.User portal.what": {
-    "en": "835d40e9ff6eaabb",
-    "text": "「不是協定」，它之所以有一張卡片，是因為此頁面會回報沒有任何卡片認領的端點群組——這條規則讓新的系列無法悄悄出現，在這裡付出代價比讓規則附帶條件更值得。「本服務中第一個屬於正在看它的那個人的介面」：此處每個其他瀏覽器頁面都是為別人準備的——登入畫面是另一個協定流程中的一個步驟，同意畫面問一個問題就離開，/admin 是給營運者的，並以兩個角色管控。這裡是一個人查看此身分識別提供者對其所知、並變更其驗證方式的地方：其密碼、其安全金鑰，以及每把金鑰是主要認證還是第二要素。它是與管理主控台「分開的應用程式」，兩者除了本服務授權伺服器上的單一登入工作階段之外不共用任何東西：各自都是公開 OAuth 用戶端（此處為 sts-user-portal），在記憶體中持有自己的 DPoP 繫結權杖。/portal/activate 是其不需驗證的那一半，透過 /admin-api 或 SCIM 佈建的人在這裡使用一次性、有時效的啟用連結來設定認證——靜態時如密碼般雜湊保存、有速率限制、在設定完成時才用掉而非開啟連結時，且絕不讓任何人登入。「自 #568 起，它是建立在 /account-api 之上的靜態應用程式」，即下方的 Account API 群組：每個頁面與每個表單各一個作業，該人永遠是權杖的主體，並由其自己的 OpenAPI 文件描述。"
+    "en": "79ba8296456a1fbd",
+    "text": "「不是協定」，它之所以有一張卡片，是因為此頁面會回報沒有任何卡片認領的端點群組——這條規則讓新的系列無法悄悄出現，在這裡付出代價比讓規則附帶條件更值得。「本服務中第一個屬於正在看它的那個人的介面」：此處每個其他瀏覽器頁面都是為別人準備的——登入畫面是另一個協定流程中的一個步驟，同意畫面問一個問題就離開，/admin 是給營運者的，並以三個角色管控。這裡是一個人查看此身分識別提供者對其所知、並變更其驗證方式的地方：其密碼、其安全金鑰，以及每把金鑰是主要認證還是第二要素。它是與管理主控台「分開的應用程式」，兩者除了本服務授權伺服器上的單一登入工作階段之外不共用任何東西：各自都是公開 OAuth 用戶端（此處為 sts-user-portal），在記憶體中持有自己的 DPoP 繫結權杖。/portal/activate 是其不需驗證的那一半，透過 /admin-api 或 SCIM 佈建的人在這裡使用一次性、有時效的啟用連結來設定認證——靜態時如密碼般雜湊保存、有速率限制、在設定完成時才用掉而非開啟連結時，且絕不讓任何人登入。「自 #568 起，它是建立在 /account-api 之上的靜態應用程式」，即下方的 Account API 群組：每個頁面與每個表單各一個作業，該人永遠是權杖的主體，並由其自己的 OpenAPI 文件描述。"
   },
   "stsmetadata.protocols.OpenPGP.what": {
     "en": "f2e7f0580b98e867",

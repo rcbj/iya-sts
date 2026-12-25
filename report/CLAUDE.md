@@ -1171,7 +1171,8 @@ report:admin*. Three parts:
   realm (`reportAuthenticateToken()` inside `realms.run()`: issuer,
   audience — the default realm's `/report-api` —, revocation, session,
   sender constraint, declaration, held ∩ carried), and its subject must
-  then be a PERSON with Admin Read or Admin Write on the default roster
+  then be a PERSON with Admin Read, Admin Write or Security Administrator on the
+  default roster
   now (`rights.serviceAdministrator()`), or STS-REPORT-0045. The caller
   carries `realm`; the row-level decisions run in the realm on screen with
   the caller's default-realm roles, and `person` is left out of

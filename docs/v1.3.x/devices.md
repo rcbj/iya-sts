@@ -264,7 +264,8 @@ these is true:
 
 - the sign-in is for the **admin console**, the **user portal** or the
   **protocol debugger**;
-- the person holds a **console role** (Admin Read or Admin Write);
+- the person holds a **console role** (Admin Read, Admin Write or Security
+  Administrator);
 - the sign-in's **risk** is MEDIUM or higher;
 - the cookie was copied, belongs to someone else, is presented by a different
   browser, or names a compromised device;
