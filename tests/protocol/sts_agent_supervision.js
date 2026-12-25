@@ -46,6 +46,7 @@ const REALM = ('supv' + STAMP).toLowerCase().replace(/[^a-z0-9]/g, '')
   .slice(0, 30);
 const BASE = root + '/realm/' + REALM;
 const PAGE = '/portal/agent-supervision';
+const REPORTED = 'Somebody reported a problem.';
 const ONE = PAGE + '/agent';
 const GROUP = 'agent-supervisors';
 const CLIENT = 'supervised-' + STAMP.toLowerCase();
@@ -133,6 +134,22 @@ async function does(who, w, act, values, on) {
   return who.told();
 }
 
+// Chooses a reason from the list of one act, as a person does, and says what
+// the form would then send.
+function chooses(who, act, key) {
+  log.debug('Entering chooses(). ' + act);
+  log.debug('Leaving chooses().');
+  return who.script(`
+    const form = document.querySelector('form[data-act="' + arguments[0] +
+      '"]');
+    const list = form.querySelector('select[data-reason]');
+    const field = form.elements.reason;
+    const before = [list.value, field.value, field.hidden].join('|');
+    list.value = arguments[1];
+    list.dispatchEvent(new Event('change', { bubbles: true }));
+    return [before, field.value, field.hidden];`, act, key);
+}
+
 async function role(w) {
   log.debug('Entering role().');
   const before = await offered(w.sue);
@@ -199,14 +216,21 @@ async function quarantines(w) {
   await see(w.sue, w);
   // The second one has the page open before the first one acts.
   await see(w.sam, w);
-  const said = await does(w.sue, w, 'quarantine', { reason: 'Stopped' });
+  const opened = await chooses(w.sue, 'quarantine', 'other');
+  const chosen = await chooses(w.sue, 'quarantine', 'reported');
+  const said = await does(w.sue, w, 'quarantine');
   const late = await does(w.sam, w, 'suspend', { reason: 'Too late' });
   const after = await w.sam.shows();
+  check('3. the reason is chosen from a list, or typed under Other',
+    function () {
+      assert.deepStrictEqual(opened, ['||true', '', false]);
+      assert.deepStrictEqual(chosen, ['other||false', REPORTED, true]);
+    });
   check('4. the second of two is told, and changes nothing', function () {
     assert.strictEqual(said.error, '');
     assert.ok(/Somebody changed this/.test(late.error), JSON.stringify(late));
     assert.ok(after.indexOf(w.sue.username) >= 0 &&
-      after.indexOf('Stopped') >= 0, after.slice(0, 600));
+      after.indexOf(REPORTED) >= 0, after.slice(0, 600));
   });
   assert.strictEqual(await state(w), 'quarantined');
   await w.sam.open(PAGE);
@@ -218,7 +242,7 @@ async function quarantines(w) {
   check('3. what is in quarantine waits first, and another supervisor lifts ' +
     'it', function () {
     assert.ok(waits.length === 1 && waits[0].indexOf(w.sue.username) >= 0 &&
-      waits[0].indexOf('Stopped') >= 0, JSON.stringify(waits));
+      waits[0].indexOf(REPORTED) >= 0, JSON.stringify(waits));
     assert.strictEqual(lifted.error, '');
     assert.strictEqual(now, 'suspended');
   });
