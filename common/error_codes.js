@@ -1827,8 +1827,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-STORE-0052',
     summary: 'A directory entry this process added was already in the store ' +
-      'as a DIFFERENT entry another node created first; the stored entry ' +
-      'was kept and this process\'s copy replaced by it.',
+      'as a DIFFERENT entry another node created first, or it changed an ' +
+      'entry another node had deleted and made again (STS-STORE-0216); the ' +
+      'stored entry was kept and this process\'s copy replaced by it.',
     spec: 'none — logged' },
   { code: 'STS-STORE-0053',
     summary: 'A change to a directory entry was not written because another ' +
@@ -2200,6 +2201,13 @@ const CODES = [
       'arriving row replaced the held copy, as it did before such rows ' +
       'were merged.',
     spec: 'none — logged' },
+  { code: 'STS-STORE-0216',
+    summary: 'A request changed a directory entry that another process had ' +
+      'deleted, or deleted and made again, before the change was stored. ' +
+      'The change is not stored, and it is answered 503 with Retry-After ' +
+      '(LDAP: unavailable, 52). ' +
+      'Sent again, it meets the entry that is there now (#3327).',
+    spec: 'none — a 503 with Retry-After' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -2799,6 +2807,11 @@ const CODES = [
       'every cell (#727): it is answered 503 and its once-ever claim is ' +
       'released, so the provider\'s retry is accepted and fanned out again.',
     spec: 'HTTP 503 with Retry-After' },
+  { code: 'STS-CELL-0229',
+    summary: 'An operation another cell asked was not answered: this process ' +
+      'could not read in time what its own cell had stored. The other cell ' +
+      'refuses what depends on it, or asks again.',
+    spec: '' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +
@@ -3894,6 +3907,12 @@ const CODES = [
       'saml.acceptedDigestAlgorithms names it (#2584, #3037).',
     spec: 'none — the signature is accepted; the operator should remove ' +
       'the weak algorithm from the list' },
+  { code: 'STS-KEYS-0301',
+    summary: 'Something sealed under a new data key was not written, ' +
+      'because the key\'s own row could not be (STS-KEYS-0093 says why). ' +
+      'What was to be written is kept, and is tried again after the key ' +
+      'row, so nothing is stored that a restart could not open (#3344).',
+    spec: 'HTTP 503 where a response waited for the write' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -20567,8 +20586,8 @@ const CODES = [
   { code: 'STS-SSF-0173',
     summary: 'Signals this service received are still to be decided on: the ' +
       'signal-response policy, what the person holds or the cluster\'s ' +
-      'claim store could not be read. They are kept in the order they ' +
-      'arrived, and the ssf.owed-signals job asks again every minute.',
+      'claim store could not be read. They are answered in the order ' +
+      'they happened, and the ssf.owed-signals job asks again every minute.',
     spec: 'none (logged)' },
   { code: 'STS-SSF-0174',
     summary: 'A received signal nobody could decide on was not accepted, ' +
@@ -24646,6 +24665,16 @@ const CODES = [
       'request: this service issued the client certificate, and its holder ' +
       'has no entry in the realm or no longer lists the certificate.',
     spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0361',
+    summary: 'Whether a person or an application holds a console role, or ' +
+      'may be acted for, could not be read; they are treated as holding ' +
+      'one until it can be. Logged once, not for each question.',
+    spec: '' },
+  { code: 'STS-XACML-0362',
+    summary: 'The entry of a console role names a client that confers it ' +
+      '(roleConferredBy). It confers nothing; take the value off the entry. ' +
+      'Logged once for each entry.',
+    spec: '' },
   { code: 'STS-XACML-0363',
     summary: 'The issuance gate refused in product because a fact its ' +
       'decision rests on could not be read: the risk, the registered ' +

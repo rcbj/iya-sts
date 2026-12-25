@@ -10985,14 +10985,14 @@ FederationSp.registerRefreshJob();
 require('./../common/cell_channel').registerOp(LINK_HOME_OP,
   function (body: any) {
     return FederationSp.answerLinkHome(body);
-  });
+  }, { reads: 'unless-current' });
 // THE PEERS' HALF OF A PROVIDER'S NOTIFICATION (#727): see
 // applyNotification(). Registered once at load; it binds and dials nothing.
 require('./../common/cell_channel').registerOp(PEER_NOTIFICATION_OP,
   function (body: any, ctx: any) {
     return slot.get().notificationForPeer(body,
                                           String((ctx && ctx.peer) || ''));
-  });
+  }, { reads: true });
 
 /**
  * This service as a federation service provider: signing a person in through a

@@ -196,7 +196,7 @@ exchange, WS-Trust and the KDC do (`common/CLAUDE.md` rule 3az, `docs/v1.1.0/del
   asking the same question: `appDelegationSemantics` (impersonation must be in
   the CLIENT's set — empty is delegation only), `appAllowedToDelegateTo`,
   `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `stsNotDelegated` /
-  `appNotDelegated`, `delegation.protectedGroups`, the console roster.
+  `appNotDelegated`, `delegation.protectedGroups`, a console role.
   `gnapSkipInteraction` now means what its name says — the client may skip the
   PAGE — and no longer means it may act for anybody.
 * **The parties.** Impersonation: actor the client, subject the person the
@@ -1303,6 +1303,9 @@ its reference is written into grant requests that may reach any cell.
   by the SHA-256 of its value (`gnap-locate`). Appending a tag to the token
   value itself was rejected: RFC 9767's formats are verified by resource
   servers with their own code, and a suffix would break every one of them.
+  A cell that gives no answer is logged (`STS-CELL-0163`) and counted as not
+  holding it, because refusing would let one cell that is down fail every
+  request that names something unknown (#3312).
 * **User codes are asked, after the attempt is counted here** — the count is
   what keeps a guesser from making every cell answer every guess. A traveller
   typing the right code spends one attempt of two budgets.

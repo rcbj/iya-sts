@@ -182,7 +182,7 @@ class CellAttributes {
 require('./cell_channel').registerOp(FETCH_OP,
   function (body: any, ctx: any) {
     return CellAttributes.answer(body, String((ctx && ctx.peer) || ''));
-  });
+  }, { reads: true });
 
 /**
  * A person's credential-free attributes asked of their home cell (#98

@@ -1538,14 +1538,16 @@ SCIM id. `resourceIdOfDn()` is the other direction, for member and manager value
 **TWO PROCESSES THAT CREATE ONE PERSON AT ONCE KEEP BOTH VALUES** (the same day).
 A request worker knows only its own store until replication reaches it, so two first
 sign-ins by one person on two workers each assigned a random UUID, each issued tokens
-under it, and the store kept the last row. `applyEntry()` asks `mergeCreateRace()` about
-the row it is replacing: two creates within `CREATE_RACE_WINDOW_S` (60s) of each other
-keep the LOWER value as `entryUUID` and the other on `stsEntryUuidAlias`, and a
+under it, and the store kept one row. `applyEntry()` asks `mergeCreateRace()` about
+the row it is replacing: the COMMITTED value stays `entryUUID` (the lower of the two did
+until #3327) and the loser's goes on `stsEntryUuidAlias`, and a
 microtask writes that answer back as this process's own write — after the replication
-applier has recorded the row it applied, before any request can read the entry. Every
-process reaches the same answer in either order and writes it back once. A RE-CREATE —
-created long after the entry it replaced — is not merged, so a coalesced delete cannot
-alias a deleted person's subject onto a new one. The alias is carried by `putEntry()` and
+applier has recorded the row it applied, before any request can read the entry. Only the
+process that lost writes it, once. A RE-CREATE is not merged, so a coalesced delete cannot
+alias a deleted person's subject onto a new one: `applyEntry()` asks only when
+persistence says `racing`, that the store never held the copy being replaced
+(`persistence/CLAUDE.md`, #3327), and `CREATE_RACE_WINDOW_S` (60s) is a second bound.
+The alias is carried by `putEntry()` and
 a modify, indexed by `entryByUuid()`, operational and client-unwritable like `entryUUID`.
 Downstream, `authn.js`'s `sameIdentity()`, `person_assertions.subjectIsSelf()` and
 `oauth2.js`'s refresh (which KEEPS the aliased `sub` its relying party holds) resolve an

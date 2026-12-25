@@ -57,6 +57,7 @@
 
 const bunyan = require('bunyan');
 const tiers = require('./tiers');
+const directoryMerge = require('./directory_merge');
 const errorCodes = require('../common/error_codes');
 
 const log = bunyan.createLogger({ name: 'sts-persistence-tiered' });
@@ -314,6 +315,52 @@ function create(options) {
     });
     log.debug("Leaving splitReleases().");
     return out;
+  }
+
+  // A CELL HALF CARRIES NO entryUUID, so its driver cannot see that the
+  // group it belongs to was deleted, or deleted and made again (#3327): a
+  // member added to the old group became a member of the new one. The global
+  // half knows, and commits first; the cell half of such a group is not sent.
+  // Answers the groups whose new cell half has to be read. Two creations of
+  // one group (no base, or a base of an entry before both) keep each other's
+  // members, as the merge does.
+  function withoutReplacedGroups(split, outcomes) {
+    log.debug("Entering withoutReplacedGroups().");
+    const gone = new Map();
+    (outcomes || []).forEach(function (one) {
+      const id = idOf(one.realm, one.key);
+      const group = split.groups.get(id);
+      const base = group && group.row.base ? JSON.parse(group.row.base) : null;
+      if (base && (one.outcome === 'deleted' || (one.outcome === 'theirs' &&
+          directoryMerge.uuidOf(base) ===
+            directoryMerge.uuidOf(group.row.entry)))) {
+        gone.set(id, one);
+      }
+    });
+    if (gone.size) {
+      const kept = function (row) {
+        return !gone.has(idOf(row.realm, row.key));
+      };
+      split.toCell.upserts = split.toCell.upserts.filter(kept);
+      split.toCell.deletes = split.toCell.deletes.filter(kept);
+    }
+    log.debug("Leaving withoutReplacedGroups(). " + gone.size);
+    return Array.from(gone.values()).filter(function (one) {
+      return one.outcome === 'theirs';
+    });
+  }
+
+  // The cell half the store holds of each of those groups, as an outcome of
+  // the cell's save.
+  function cellHalvesOf(replaced) {
+    log.debug("Entering cellHalvesOf().");
+    log.debug("Leaving cellHalvesOf().");
+    return Promise.all(replaced.map(function (one) {
+      return cellDriver.readEntry(one.realm, one.key).then(function (row) {
+        return { realm: one.realm, key: one.key, outcome: 'theirs',
+                 entry: row ? row.entry : { attributes: {} } };
+      });
+    }));
   }
 
   // The outcomes of the two halves of a group, as one outcome about the
@@ -742,11 +789,16 @@ function create(options) {
     // failure there leaves the cell untouched for the retry. `how` is the
     // tally flag (#878); both halves use the pool the caller asked for.
     return globalDriver.saveDirectory(split.toGlobal, how).then(function (g) {
+      const replaced = withoutReplacedGroups(split, g && g.outcomes);
       return cellDriver.saveDirectory(split.toCell, how).then(function (c) {
-        return indexPeople(split.toCell).then(function () {
+        const saved = (c && c.outcomes) || [];
+        return cellHalvesOf(replaced).then(function (halves) {
+          Array.prototype.push.apply(saved, halves);
+          return indexPeople(split.toCell);
+        }).then(function () {
           tellCellHooks(split);
           return { outcomes: joinOutcomes(split, g && g.outcomes,
-                                          c && c.outcomes) };
+                                          saved) };
         });
       });
     });

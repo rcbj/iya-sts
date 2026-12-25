@@ -11312,6 +11312,16 @@ class AdminApi {
         log.debug("Leaving holdsSecurity().");
         return rbac.holdsSecurity(username, realm);
       },
+      applicationHoldsSecurity: function (identifier) {
+        log.debug("Entering applicationHoldsSecurity().");
+        // By its identifier, whichever name the body gives it.
+        const row = applications.get(identifier);
+        const names = row ? [row.identifier].concat((row.fields || {})
+          .oauthClientId || []) : [identifier];
+        log.debug("Leaving applicationHoldsSecurity().");
+        return require('../common/roles').holdsConsoleRole('application',
+          names.map(String), { role: SecurityOperations.REGISTER_ROLE });
+      },
       applicationValues: function (identifier, attribute) {
         log.debug("Entering applicationValues().");
         const row = applications.get(identifier);

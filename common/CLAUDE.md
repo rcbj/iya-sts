@@ -58,7 +58,7 @@ more than one family needs it, not because it felt general.
 | `http2_express.ts` | **EXPRESS 4 ON AN HTTP/2 REQUEST, FOR THE TWO APPS THIS SERVICE BUILDS AND NO OTHER (#407, 2026-10-19).** `adapt(app)` gives one app an own `lazyrouter` — express 4's: the router, the query parser, then an `init` that is express's six lines with the request's and response's prototypes chosen by protocol (express's methods over `Http2ServerRequest`/`Http2ServerResponse` for HTTP/2; express's own for HTTP/1.1). `common/app.js` adapts the shared app and `debugger/debugger_server.ts` its own; **nothing on the express module changes**, which is why it replaced the `http2-express` package #703 first used: that replaced `express.application.lazyrouter` for every app in the process. The same `init` writes `host` from `:authority` and refuses 400, `STS-HTTP-0024`, a request whose two name different hosts (RFC 9113 section 8.3.1; default port and case are not a difference); `hostProblem()` is asked again by `request_pool.proxy()` and the debugger's API proxy. **And an HTTP/2 response's `write()` and `end()` hand a chunk over 64 KiB to the stream a slice at a time, each after `drain` (#1725)**: `res.send()` gave node's stream a 6.5 MB `/admin-api/openapi.json` whole, two of them passed the session's `maxSessionMemory` (10 MB), node refused every new stream on the connection ENHANCE_YOUR_CALM and then tore the session down, and a body whose headers had arrived never ended. `writableEnded` and `finished` read true from the `end()` call; a small body and HTTP/1.1 are node's and express's own. `tests/http2_large_body.js`. A static utility class over node, express and the error-code table, so the pool may require it. |
 | `http2_framing.ts` | **AN HTTP/2 BODY WITH NO `content-length` IS STILL A BODY (#407).** `markFramedBody()`, on each TLS HTTP listener's `request` event ahead of the app, adds `transfer-encoding: chunked` to an HTTP/2 request whose HEADERS did not end the stream and that sent no length, so body-parser's `hasBody()` reads it. **The header is SYNTHETIC and exists only on this service's side**: HTTP/2 forbids `transfer-encoding` (RFC 9113 section 8.2.2) and no client sent it — it is what the request pool forwards to a worker as the chunked body node's client sends there anyway, so it is real on that HTTP/1.1 hop and nowhere else. **It also appears in anything that captures `req.headers`** (the call log, the debugger's capture, a test echo) as though the client had sent it; read it there as "framed by HTTP/2", never as a client's request header. |
 | `connect_refusal.ts` | **CONNECT IS ANSWERED 501 ON EVERY HTTP LISTENER (#1304, 2026-11-04).** This service is an origin server, never a proxy, so it implements no CONNECT (RFC 9110 sections 9.1 and 9.3.6), and node never hands one to the application — its target is an authority, not a path. With no `connect` listener node answered on its own, wrongly over both protocols: a bare 405 with no `Allow` over HTTP/2 (RFC 9110 section 15.5.6 says a 405 MUST carry one), and over HTTP/1.1 nothing at all — the connection was destroyed. `install(server, label)` answers 501 over either, `no-store`, with `frame-ancestors 'none'`, marked `STS-HTTP-0025`; `server.js` installs it on the main port (TLS and plain) and every custom listener, `debugger_server.ts` on its own. **Logged sparingly** — the first, then a count at most once a minute, with no timer — because a CONNECT is what a scanner sends. `tests/main_port_http2.js` 13. |
-| `security_operations.ts` | **WHICH WRITES ARE THE SECURITY ADMINISTRATOR'S (#645, 2026-11-02).** One answer for the management API's gate, the LDAP socket and SCIM: a Directory → Policies save, reset or act (read off `admin-core/policy_kinds.ts`, so a new kind is covered), a policy REFERENCE that changes (each kind's `REFERENCES` and `PolicySelection`'s declarations; a grid posting it unchanged is not a change, `''` and `default` are one value), a grant of the role by any door (the roster, `SECURITY_ADMIN`, `cn=security-admin`, `admin.securityGroup`), and an act on a holder's account. XACML, FGA, AuthZEN, delegation policy and the `xacml.*` switches stay Admin Write's (rcbj's decision). It reads nothing itself: the caller hands it `SecurityHooks` (`admin_rbac.ts`'s `holdsSecurity()`, `personValues()`, `groupValues()`, `applications.get()`). A static utility class, `policy_kinds` required lazily. `tests/security_admin.js`. |
+| `security_operations.ts` | **WHICH WRITES ARE THE SECURITY ADMINISTRATOR'S (#645, 2026-11-02).** One answer for the management API's gate, the LDAP socket and SCIM: a Directory → Policies save, reset or act (read off `admin-core/policy_kinds.ts`, so a new kind is covered), a policy REFERENCE that changes (each kind's `REFERENCES` and `PolicySelection`'s declarations; a grid posting it unchanged is not a change, `''` and `default` are one value), a grant of the role by any door (the roster, `SECURITY_ADMIN`, `cn=security-admin`, `admin.securityGroup`), and an act on a holder's account — or, for an application that holds the role, on what it authenticates with (#3283, `APPLICATION_CREDENTIALS`, `CREDENTIAL_ACTIONS`: a new credential attribute or action goes there). XACML, FGA, AuthZEN, delegation policy and the `xacml.*` switches stay Admin Write's (rcbj's decision). It reads nothing itself: the caller hands it `SecurityHooks` (`admin_rbac.ts`'s `holdsSecurity()`, `personValues()`, `groupValues()`, `applications.get()`). A static utility class, `policy_kinds` required lazily. `tests/security_admin.js`. |
 | `secret_destinations.ts` | **WHERE A SERVICE ACCOUNT'S ROTATED PASSWORD IS PUSHED (#221 P3, 2026-10-06) — rule 3ce.** The register of secret push destinations, which is the realm's application entries declared for `secret-destination` and not a store of its own; `list()`, `get()`, `push()`, `testPush()`, `isDestination()`, the console's and the API's `act()`. The write path itself is `secrets.js`'s `pushSecret()`. |
 | `revocation_status.js` | **REVOCATION, CONSULTED (2026-09-12)** — the one function that answers whether a PRESENTED certificate chain is revoked: from the register for one this service issued, from the OCSP responder and the CRL (delta and indirect included) it names for anybody else's. `pki_revocation.js` publishes; this checks. A LIBRARY (rule 3ad). |
 | `model_ir.ts` | **THE JSON THE MODEL'S IMPORTERS AND EMITTERS SHARE (#1390).** `stable()` sorts keys for the directory and persistence catalogues. An OpenAPI document is never passed through it. A library, no route. |
@@ -5918,6 +5918,27 @@ is delegation (actor and S the deriving resource server, R each downstream one
 — or itself, which the policy calls self). One question per R; `protocol` is
 `GNAP` and the register types are `gnap-impersonation` / `gnap-derivation`.
 
+**WHO HOLDS A CONSOLE ROLE IS NEVER ACTED FOR, AND THAT IS ONE QUESTION
+(#3283)**: `roles.holdsConsoleRole(kind, name, options)`, by membership, in the
+ambient realm — a person through the groups the settings name, an application
+through the lists of the three role entries, by its identifier or a client_id.
+`partyFacts()` reports it as `notDelegated`, so a stored or edited policy
+refuses it with no change; `ownFlag` is what the entry itself says, and what
+Kerberos reads for a service's own sign-in ticket (`kerberos/CLAUDE.md`). The
+actor and a self exchange are not asked about it. The second factor
+(`credentials.ts`), the remembered browser (`browser_devices.ts`) and the
+credentials of an application that holds SECURITY_ADMIN
+(`security_operations.ts`) ask the same question, so do not write a second
+reading of the roster beside it.
+**What cannot be read is a yes** (`STS-XACML-0361`, logged once a minute,
+`log_interval.ts`): each caller adds a rule for a holder. One that would need a
+no asks with `unread: 'throw'`. For an application it is three reads by name
+and a walk of the applications they list — no index, bounded by the size of one
+entry. **No client confers a console role** (`roles.conferredBy()`): `write()`
+refuses one, and a value the entry holds all the same is left out where the
+role is read and logged once (`STS-XACML-0362`).
+`tests/console_role_question.js` holds all of it.
+
 Parties are named by application identifier or username (`partyFacts()`,
 application first); a target is resolved to the application that registered
 it (`resolveTarget()`), and S's candidates are taken in order until one
@@ -7739,9 +7760,16 @@ KEYS* block; what a caller needs:
   a new DEK's row is queued at once, and every writer of sealed rows waits for
   `keystore.settleDeks()` first — this file's own key and PKI rows,
   `persistence.js`'s flush, `persistence_minted.js`'s flush, and
-  `cluster_secrets.ts`. **A new direct writer of sealed values owes the same
-  wait.** A value under a DEK not held is refused (`STS-KEYS-0092`) and the
-  rows are read again in the background.
+  `cluster_secrets.ts`, and the direct writers: `used_assertions.js`,
+  `report/stores.ts` and `risk_store.ts` (#3344).
+  **A new direct writer of sealed values owes the same wait, AFTER it has
+  sealed**, since the seal is what makes the key. **The wait REJECTS while a
+  key made here is not in the store** (`STS-KEYS-0301`, #3344; it resolved
+  whatever the outcome, and a restart before the retry lost what had been
+  written under the key). It tries the key's row again first, so a caller
+  only has to fail its write and keep it, as with the store down. A value
+  under a DEK not held is refused (`STS-KEYS-0092`) and the rows are read
+  again in the background.
 * **WHERE NOTHING IS STORED A DEK IS DERIVED** from the KEK (`deriveDek()`),
   and its id (`d.` + the base64url context) names what it was derived for, so a
   sibling thread with the same ephemeral KEK derives it from the id alone.
@@ -14011,12 +14039,41 @@ SCIM client across cells*):
 | Module | What it is |
 |---|---|
 | `cells.ts` | The map: this cell, its jurisdiction, the peers (`cells.peers`, JSON), where a new person is homed (`homeFor()`, D1), what a realm lists as permitted transfers, and the startup check (STS-CELL-0001). A leaf: config, error codes, a logger. |
-| `cell_channel.ts` | Mutual TLS 1.3 on `cells.port`, in the front process; both sides present a short-lived leaf from the process branch's `cell` Issuing CA (`pki.js`), and a peer is a cell only when its chain verifies to the Root AND its issuer is that CA AND its `urn:sts:cell:` name is a peer. JSON operations modules register (`registerOp()` / `call()`), and the relay of a whole request (`relay()`). A relayed request is served by the public app as the client's own: the client's address, TLS fingerprint and certificate travel in `x-sts-cell-*` headers the sender strips from the client and the receiver reads only from a peer, and the socket is shimmed as a request worker's is — the peer cell's leaf is never read as the caller's certificate. One hop. A cell that cannot be reached is answered 503 (D6, fail-closed). **The listener asks its own leaf on every handshake (SNICallback, 2026-11-14)**: a leaf from a branch this process no longer holds is minted again before the handshake answers, and while a replaced Root's process branch has not arrived the leaf held is kept, by the handshake and by `ensureLeaf()` alike, because minting goes through `issueUnder()`, which repairs a stale branch, and the `pki.build` claim is per cell. `tests/cell_channel_hierarchy.js`. |
+| `cell_channel.ts` | Mutual TLS 1.3 on `cells.port`, in the front process; both sides present a short-lived leaf from the process branch's `cell` Issuing CA (`pki.js`), and a peer is a cell only when its chain verifies to the Root AND its issuer is that CA AND its `urn:sts:cell:` name is a peer. JSON operations modules register (`registerOp()` / `call()`; **one whose answer rests on what this cell stored is registered with `{ reads: true }`**, because the listener is one process's and the row was often another's: it runs once `upToDate()` has read the change log, two seconds at most, and is answered 503, `STS-CELL-0229`, without it; `tests/cell_reads_first.js`), and the relay of a whole request (`relay()`). A relayed request is served by the public app as the client's own: the client's address, TLS fingerprint and certificate travel in `x-sts-cell-*` headers the sender strips from the client and the receiver reads only from a peer, and the socket is shimmed as a request worker's is — the peer cell's leaf is never read as the caller's certificate. One hop. A cell that cannot be reached is answered 503 (D6, fail-closed). **The listener asks its own leaf on every handshake (SNICallback, 2026-11-14)**: a leaf from a branch this process no longer holds is minted again before the handshake answers, and while a replaced Root's process branch has not arrived the leaf held is kept, by the handshake and by `ensureLeaf()` alike, because minting goes through `issueUnder()`, which repairs a stale branch, and the `pki.build` claim is per cell. `tests/cell_channel_hierarchy.js`. |
 | `cell_locator.ts` | Twelve base64url characters appended to an artifact — 72 bits of an HMAC of the minting cell under the service key — and read back by trying each cell's tag (D10). No separator, so no validation pattern changes; nothing readable names a cell. |
 | `cell_routing.ts` | Where a person is homed: resident here (and not a projection), or the global routing index by keyed digest. `claimName()` is the creation's first step. |
 | `cell_placement.ts` | The placement table `ROWS` — a row per route prefix, `local`, `affinity`, `selector`, `artifact`, `bearer` or `handler`, each with its reason — the `sts_cell` affinity cookie that pins a browser (per realm, keyed tags), the edge middleware `app.js` runs above the request pool before any body is read, and the helpers a handler calls with the parsed body (`relayIfElsewhere()`, `relayToHome()`). On a browser row the pin wins over an artifact's tag. `tests/cell_placement.js` holds every route to a row and every handler row to a module that asks. |
 | `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. |
 | `cell_attributes.ts` | `fetch-attributes` (#98 section 5): a cell serving a token ABOUT a person homed elsewhere — a WS-Trust OnBehalfOf / ActAs served at its requester's home — asks their home, which answers `cell_sessions.ts`'s credential-free projection only when `cell_transfer.ts`'s `releaseDecision()` (purpose `attributes`) permits; no decision available is a refusal. The projection is held in this process's directory for ONE synchronous call (`withPerson()`) and never stored. Home refusing (`STS-CELL-0124`) or unreachable (`STS-CELL-0125`) refuses the token (D6). |
+
+**WHICH OPERATIONS READ THE STORE FIRST (#3312).** An operation whose answer
+rests on what the cell stored is registered with `reads` (`cell_channel.ts`).
+The read is one page of the change log, on its index, and usually an empty
+one; `upToDate()` bounds it. `reads: 'unless-current'` is for the two a sign-in
+waits for, `ldap-bind` and `federation-link-home`: on a node that is alone in
+its cell they make no read unless a worker announced a write since the last
+one (`request_pool.writesHeard()`). **A node of a cluster cannot know that
+without asking**, so there each of them costs the read, which is what a bind
+or a request that arrives at that node itself pays (`cluster_barrier.js`).
+Without the read the operation is not run: the asking cell sees a failure, and
+a delivery (`cell_deliveries.ts`) is tried again. These need no read, and
+`tests/cell_reads_first.js` fails on an operation in neither list:
+
+| Operation | Why it needs none |
+|---|---|
+| `adopt-session`, `adopt-pushed-request`, `gnap-grant-moved` | they only record what they are sent |
+| `kdc-message` | the KDC catches up by itself, in a worker by the pool's barrier or here (`catchUpWithCluster()`) |
+| `cluster-summary` | it asks the store and the nodes |
+| `cell-ping` | it names the cell and the time |
+
+**`revoke-subject` answers when what it ended is stored**
+(`persistence.commitThrough()`), and fails while that is not so, or while
+anything that can be ended was not (`logout.terminate()`'s `failures`). The
+projection goes only after the rest is stored, in a commit of its own, so that
+home's next try finds the person in any process; one that a new session
+brought meanwhile stays. This line has no `durably()`: a write that failed
+stays queued in the process that made it, and the next try sends it again
+(`tests/cell_revocation_stored.js`).
 
 **D9, THE TRAVELLER'S SIGN-IN, IS `authn.ts`'s** (`restartAtHome()`): the
 login form asks the routing index for the typed name before anything is

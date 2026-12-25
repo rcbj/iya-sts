@@ -444,6 +444,52 @@ function childMain() {
     note(r.status !== 404,
          '2b. the management routes exist under a named authorization server',
          r.status + ' ' + r.text.slice(0, 120));
+    // THE CREDENTIALS ARE THE ATTRIBUTES' (#3283), whatever the stored
+    // document says of them.
+    r = await request(port, 'POST', '/oauth2/register',
+      { json: { redirect_uris: ['https://rp.or.example/cb'] } });
+    const stored = r.json || {};
+    const typed = { client_id: stored.client_id,
+                    registration_access_token: 'or-typed-token' };
+    // As an LDAP modify writes them: the document is on no form.
+    const write = function (attribute, value) {
+      return require(ROOT + '/ldap/ldap_server').performOperation('modify', {
+        boundDn: '', channel: 'ldaps',
+        dn: applications.get(stored.client_id).dn,
+        changes: [{ operation: 'replace', modification: {
+          type: attribute, values: value ? [value] : [] } }] });
+    };
+    const text = JSON.stringify(Object.assign({}, stored, {
+      client_secret: 'or-typed-secret', client_secret_expires_at: 7,
+      registration_access_token: 'or-typed-token' }));
+    const wrote = write('appRegistrationJson', text);
+    const own = await manage('GET', stored);
+    note(own.status === 200 && own.json &&
+           own.json.client_secret === stored.client_secret &&
+           own.json.client_secret_expires_at ===
+             stored.client_secret_expires_at &&
+           own.json.registration_access_token ===
+             stored.registration_access_token &&
+           (await manage('GET', typed)).status === 401,
+         '2b. a registration is read with the credentials of the entry and ' +
+         'not those of the stored document',
+         JSON.stringify(wrote).slice(0, 200) + own.status + ' ' +
+         own.text.slice(0, 200));
+    write('appRegistrationAccessToken', '');
+    write('oauthClientSecret', '');
+    write('appRegistrationJson', text);
+    const without = applications.registrationOf(stored.client_id) || {};
+    const held = applications.get(stored.client_id).fields || {};
+    r = await manage('GET', typed);
+    note(r.status === 401 &&
+           /or-typed-token/.test(String(held.appRegistrationJson)) &&
+           without.client_id === stored.client_id &&
+           ['client_secret', 'client_secret_expires_at',
+            'registration_access_token'].every(function (member) {
+             return !(member in without);
+           }),
+         '2b. nor with those of the document once the entry has none',
+         r.status + ' ' + Object.keys(without).join());
     // A client removed by hand: its token is revoked and the answer is 401.
     r = await request(port, 'POST', '/oauth2/register',
       { json: { redirect_uris: ['https://rp.or.example/cb'] } });

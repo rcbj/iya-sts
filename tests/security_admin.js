@@ -51,6 +51,8 @@ const RUN = nodeCrypto.randomBytes(3).toString('hex');
 // THE STUB THE CLASSIFIER READS THROUGH: who holds the role, and what each
 // object holds now. Named so a reader can see every fixture in one place.
 const HOLDER = 'sa-holder';
+// An application that is a member of the role (#3283).
+const HOLDER_APP = 'sa-holder-app';
 const ORDINARY = 'sa-ordinary';
 const APP = 'sa-app';
 const GROUP = 'sa-group';
@@ -68,6 +70,9 @@ function hooks() {
     },
     holdsSecurity: function (name) {
       return name === HOLDER;
+    },
+    applicationHoldsSecurity: function (identifier) {
+      return identifier === HOLDER_APP;
     },
     applicationValues: function (identifier, attribute) {
       return identifier === APP && /^apppasswordpolicy$/i.test(attribute)
@@ -290,7 +295,44 @@ function classifier(t) {
           'B30. a certificate issued in a holder\'s name');
   t.equal(kindOf('POST', '/admin/pki', 'issue',
                  { target: 'application', identifier: HOLDER }), null,
-          'B31. an application\'s is not');
+          'B31. nor is it an application\'s of the same name');
+  // AN APPLICATION THAT HOLDS THE ROLE (#3283): what it authenticates with.
+  const onApp = function (action, body, app) {
+    return kindOf('POST', '/admin/applications', action,
+                  Object.assign({ application: app || HOLDER_APP }, body));
+  };
+  t.equal(kindOf('POST', '/admin/pki', 'issue',
+                 { target: 'application', identifier: HOLDER_APP }), 'holder',
+          'B36. a certificate for an application that holds the role');
+  ['regenerate-secret', 'rotate-secret', 'add-secret', 'remove-secret',
+   'reveal-secret', 'issue-tls-client-certificate', 'add-certificate',
+   'issue-signing-certificate', 'generate-did-key', 'forget', 'create']
+    .forEach(function (action) {
+      t.check(onApp(action, {}) === 'holder' &&
+              onApp(action, {}, 'sa-other-app') === null,
+              'B37. ' + action + ' of its is, and of another\'s is not');
+    });
+  t.check(onApp('set', { attribute: 'oauthJwksUri', value: 'x' }) ===
+            'holder' &&
+          onApp('set', { attribute: 'oauthJwksUri', value: 'x' },
+                'sa-other-app') === null &&
+          onApp('set', { attribute: 'appDescription', value: 'x' }) === null,
+          'B38. setting where its keys are is, and its description is not');
+  t.check(onApp('update-fields', { 'field.oauthJwksUri': '',
+                                   'field.appDescription': 'x' }) === null &&
+          onApp('update-fields', { 'field.oauthJwksUri': 'x' }) === 'holder' &&
+          onApp('update-fields', { fields: { oauthJwks: '{}' } }) === 'holder',
+          'B39. a grid Save that leaves its credentials as they are is not, ' +
+          'and one that changes one is');
+  t.check(onApp('set', { attribute: 'oauthClientId', value: HOLDER_APP },
+                'sa-other-app') === 'holder' &&
+          kindOf('POST', '/admin/applications', 'import-ldif',
+                 { ldif: 'dn: cn=a,ou=applications\ncn: a\n' +
+                         'appIdentifier: ' + HOLDER_APP + '\n' }) ===
+            'holder' &&
+          kindOf('POST', '/admin/applications', 'import-ldif',
+                 { ldif: 'dn: cn=a,ou=applications\ncn: a\n' }) === null,
+          'B40. giving another application its name is, by a Set or a file');
   t.equal(kindOf('POST', '/admin/xacml', 'save-policy', {}), null,
           'B32. an XACML policy stays Admin Write\'s (rcbj\'s decision)');
   log.debug("Leaving classifier().");

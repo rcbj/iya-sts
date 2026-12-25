@@ -1005,6 +1005,33 @@ class RiskStore {
   }
 
   /**
+   * The row to write, once the data key its address was sealed under is in
+   * the store (#3344). Where that key could not be stored the row goes
+   * WITHOUT the sealed address, which nothing could open after a restart:
+   * the record and its score are worth more than the address.
+   *
+   * @param row - a failure or an assessment
+   * @returns a promise of the row to write
+   */
+  private addressKept(row: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering RiskStore.addressKept().");
+    const keystore = require('../common/keystore');
+    if (!row.addressSealed || typeof keystore.settleDeks !== 'function') {
+      log.debug("Leaving RiskStore.addressKept(). Nothing sealed.");
+      return Promise.resolve(row);
+    }
+    log.debug("Leaving RiskStore.addressKept().");
+    return keystore.settleDeks().then(function () {
+      return row;
+    }, function (e: any) {
+      log.debug("Caught in RiskStore.addressKept(): " +
+                ((e && e.message) || e));
+      return Object.assign({}, row, { addressSealed: '' });
+    });
+  }
+
+  /**
    * Records one refused password.
    *
    * @param row - the failure row
@@ -1016,7 +1043,9 @@ class RiskStore {
     log.debug("Entering RiskStore.recordFailure(). door=" + row.door);
     if (this.failuresInDatabase(sealing)) {
       log.debug("Leaving RiskStore.recordFailure(). Database.");
-      return Promise.resolve(this.driver.riskRecordFailure(row));
+      return this.addressKept(row).then((kept: Json) => {
+        return this.driver.riskRecordFailure(kept);
+      });
     }
     const realm = String(row.realm || '');
     const held = this.failures.get(realm) || [];
@@ -1261,7 +1290,9 @@ class RiskStore {
     log.debug("Entering RiskStore.recordAssessment().");
     if (this.failuresInDatabase(sealing)) {
       log.debug("Leaving RiskStore.recordAssessment(). Database.");
-      return Promise.resolve(this.driver.riskRecordAssessment(a));
+      return this.addressKept(a).then((row: Json) => {
+        return this.driver.riskRecordAssessment(row);
+      });
     }
     const realm = String(a.realm || '');
     const held = this.assessments.get(realm) || [];
