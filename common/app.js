@@ -1616,6 +1616,10 @@ app.use(function (err, req, res, next) {
   // The request's unit of work is rolled back when its answer goes (ASVS
   // 5.0.0 2.3.3, #1590 P1), whatever status this handler answers with.
   clusterBarrier.noteFailure(res, err);
+  // A gateway's check has a reader and a fault answer of its own (#3257).
+  if (req.method === 'POST' && req.path === EXT_AUTHZ_PATH) {
+    return next(err);
+  }
   // Plug-ins registered for `parser` run first. The function below is the
   // built-in: the same audit row, the same mark, and the same JSON answer
   // on a 4xx of a published API. Anything it declines is still next(err).

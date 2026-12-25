@@ -1182,6 +1182,17 @@ interface AdminActionsDeps {
   krb5Trusts: () => any;
 }
 
+// THE GATEWAY RULES OF ONE APPLICATION ARE WRITTEN IN TURN IN THIS PROCESS
+// (#3257). The act writes, waits for the store's verdict, and writes again
+// where another node was first. A second act on the same entry that wrote in
+// that wait stands on the first one's write, and the first one's second write
+// then on the second's: a cycle, which the store ends by rolling one back
+// (STS-STORE-0195, a 503). So nothing is written while another one's verdict
+// is out. By realm and application, so no application waits for another; an
+// entry goes with the last in its line. A turn is held and waited for no
+// longer than `MCP_RULES_TURN_MS`.
+const mcpRulesInTurn: Map<string, Promise<void>> = new Map();
+
 /**
  * What the admin console and the management API both do: every write behind a
  * control on `/admin` and an operation on `/admin-api` (rule 7).
@@ -8672,10 +8683,102 @@ class AdminActions {
   // under the store's guard, as `writeDidKeyPair()` does it. Overtaken, this
   // reads what is there now and adds to that, so that two sets both stay, and
   // one that would not stand beside the other is refused.
-  private mcpGatewayRules(identifier: string, body: any,
-                          attempt = 1): any {
-    const { log, applications } = this.deps;
+  private mcpGatewayRules(identifier: string, body: any): any {
+    const { log, realms } = this.deps;
     log.debug("Entering AdminActions.mcpGatewayRules().");
+    const key = realms.currentId() + '\n' + identifier;
+    const ahead = mcpRulesInTurn.get(key);
+    let giveBack: () => void = function (): void {
+      // Replaced below, before anything can call it.
+    };
+    const mine = new Promise<void>(function (resolve): void {
+      giveBack = resolve;
+    });
+    const write = (): any => {
+      log.debug("Entering write().");
+      // Held for so long only, whatever became of the store's verdict.
+      const timer = setTimeout(giveBack, AdminCoreProperties.MCP_RULES_TURN_MS);
+      timer.unref();
+      const over = function (): void {
+        log.debug("Entering over().");
+        clearTimeout(timer);
+        giveBack();
+        log.debug("Leaving over().");
+      };
+      let said: any = null;
+      try {
+        said = this.writeMcpGatewayRules(identifier, body);
+      } finally {
+        if (!said || typeof said.then !== 'function') {
+          over();
+        } else {
+          said.then(over, over);
+        }
+      }
+      log.debug("Leaving write().");
+      return said;
+    };
+    let said: any;
+    if (ahead) {
+      said = this.turnAfter(ahead).then((come: boolean): any => {
+        if (!come) {
+          giveBack();
+        }
+        return come ? write() : this.mcpRulesOvertaken(identifier);
+      });
+    } else {
+      said = write();
+      if (typeof said.then !== 'function') {
+        log.debug("Leaving AdminActions.mcpGatewayRules(). At once.");
+        return said;
+      }
+    }
+    // The next one waits for this turn and for those before it, so one that
+    // gave up waiting does not let anybody past.
+    const line = (ahead || Promise.resolve()).then(() => mine);
+    mcpRulesInTurn.set(key, line);
+    line.then(function (): void {
+      log.debug("Entering the end of a turn.");
+      if (mcpRulesInTurn.get(key) === line) {
+        mcpRulesInTurn.delete(key);
+      }
+      log.debug("Leaving the end of a turn.");
+    });
+    log.debug("Leaving AdminActions.mcpGatewayRules(). " + !!ahead);
+    return said;
+  }
+
+  // Whether the turn came, within the bound.
+  private turnAfter(ahead: Promise<void>): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.turnAfter().");
+    let timer: NodeJS.Timeout;
+    const late = new Promise<boolean>(function (resolve): void {
+      timer = setTimeout(() => resolve(false),
+                         AdminCoreProperties.MCP_RULES_TURN_MS);
+    });
+    log.debug("Leaving AdminActions.turnAfter().");
+    return Promise.race([ahead.then(() => true), late]).then((come) => {
+      clearTimeout(timer);
+      return come;
+    });
+  }
+
+  // The refusal of an act that others kept from writing. It wrote nothing.
+  private mcpRulesOvertaken(identifier: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.mcpRulesOvertaken().");
+    log.debug("Leaving AdminActions.mcpRulesOvertaken().");
+    return this.refused('STS-AUTHZEN-0199', { ok: false, errors: ['The ' +
+      'gateway rules of "' + identifier + '" were changed by other ' +
+      'requests at the same time, so nothing was added. Try again.'] });
+  }
+
+  // One turn of the act: read, judge, write, and ask the store.
+  private writeMcpGatewayRules(identifier: string, body: any,
+                               attempt = 1): any {
+    const { log, applications } = this.deps;
+    log.debug("Entering AdminActions.writeMcpGatewayRules().");
     const rules = require('../authzen/ext_authz_rules');
     const entry = applications.get(identifier);
     const path = String(body.path === undefined ? '/mcp' : body.path).trim();
@@ -8687,7 +8790,7 @@ class AdminActions {
       });
     const read = rules.listOf(held.concat(wanted));
     if (!entry || read.problems.length) {
-      log.debug("Leaving AdminActions.mcpGatewayRules(). Refused.");
+      log.debug("Leaving AdminActions.writeMcpGatewayRules(). Refused.");
       return this.refused('STS-AUTHZEN-0180', { ok: false, errors: [entry
         ? read.problems[0] : 'There is no application called "' +
           identifier + '".'] });
@@ -8704,7 +8807,7 @@ class AdminActions {
         wanted.slice(0, i).forEach(function (one: string): void {
           change('remove', one);
         });
-        log.debug("Leaving AdminActions.mcpGatewayRules(). Not written.");
+        log.debug("Leaving AdminActions.writeMcpGatewayRules(). Not written.");
         return added;
       }
     }
@@ -8716,23 +8819,23 @@ class AdminActions {
         'the XACML page, with this application and the tools that may be ' +
         'called, and make it the root policy or refer to it from there.' };
     if (!wanted.length) {
-      log.debug("Leaving AdminActions.mcpGatewayRules(). There already.");
+      log.debug("Leaving AdminActions.writeMcpGatewayRules(). There " +
+                "already.");
       return done;
     }
     const self = this;
     // In the same turn as the writes.
     const decided = applications.guardApplicationWrite(identifier,
                                                        ['appExtAuthzRule']);
-    log.debug("Leaving AdminActions.mcpGatewayRules(). " + wanted.length);
+    log.debug("Leaving AdminActions.writeMcpGatewayRules(). " +
+              wanted.length);
     return decided.then(function (verdict: any): any {
       log.debug("Entering AdminActions.mcpGatewayRules()'s verdict.");
       const held = !!verdict && verdict.held === true;
       log.debug("Leaving AdminActions.mcpGatewayRules()'s verdict. " + held);
       return held ? done : (attempt < AdminCoreProperties.MCP_RULES_ATTEMPTS
-        ? self.mcpGatewayRules(identifier, body, attempt + 1)
-        : self.refused('STS-AUTHZEN-0199', { ok: false, errors: ['The ' +
-          'gateway rules of "' + identifier + '" were changed by other ' +
-          'requests at the same time, so nothing was added. Try again.'] }));
+        ? self.writeMcpGatewayRules(identifier, body, attempt + 1)
+        : self.mcpRulesOvertaken(identifier));
     });
   }
 
@@ -9694,10 +9797,17 @@ class AdminActions {
     // THE GATEWAY RULES OF AN MCP SERVER (#3257). One rule is added and
     // removed with `add` and `remove`, as any value of the entry.
     if (action === 'add-mcp-gateway-rules') {
+      const told = function (result: any): any {
+        log.debug("Entering told().");
+        log.debug("Leaving told(). " + action + " " +
+                  (result.ok ? 'ok' : 'refused') + ".");
+        return result;
+      };
       const result = this.mcpGatewayRules(identifier, body);
-      log.debug("Leaving AdminActions.applicationsAction(). " + action + " " +
-                (result.ok ? 'ok' : 'refused') + ".");
-      return result;
+      log.debug("Leaving AdminActions.applicationsAction(). " + action);
+      // A promise once something was written.
+      return typeof result.then === 'function' ? result.then(told)
+        : told(result);
     }
 
     if (action === 'generate-did-key') {

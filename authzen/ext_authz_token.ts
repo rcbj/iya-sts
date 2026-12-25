@@ -179,7 +179,7 @@ class ExtAuthzToken {
 
   // The claims of a token of this realm, or null.
   // An unknown handle is counted for the gateway's address, as at every door.
-  private claimsOf(token: string, req: Json):
+  private claimsOf(token: string, req: Json, address: string):
       { claims: Json, opaque: boolean } {
     log.debug("Entering ExtAuthzToken.claimsOf().");
     let claims: Json = null;
@@ -187,6 +187,13 @@ class ExtAuthzToken {
     if (token.indexOf('.') < 0) {
       const found = this.deps.oauth().opaque.resolve(token, req);
       claims = found && found.kind === 'active' ? found.claims : null;
+      // Everybody behind a gateway has its address, so a miss is counted for
+      // the address it says its client has as well, up to the gateway's own
+      // limit. Nothing is refused for that but another miss, so a gateway
+      // that says a wrong one locks nobody out.
+      if (found && found.kind === 'unknown') {
+        this.deps.oauth().opaque.noteMissFrom(address);
+      }
       opaque = true;
     } else {
       try {
@@ -209,10 +216,11 @@ class ExtAuthzToken {
    * @param certificate - the certificate the gateway's client showed, a PEM,
    *   or ''
    * @param application - the application's entry
+   * @param address - the address the gateway says its client has, or ''
    * @returns who asks, or why that is refused
    */
   async read(req: Json, http: Json, read: Json, certificate: string,
-             application: Json): Promise<Asker> {
+             application: Json, address: string): Promise<Asker> {
     log.debug("Entering ExtAuthzToken.read().");
     const refuse = ExtAuthzToken.refuse;
     const { token, scheme } = ExtAuthzToken.presented(read.headers);
@@ -221,7 +229,7 @@ class ExtAuthzToken {
       return refuse(read.headers.authorization === undefined ? 'none'
         : 'token', ExtAuthzToken.CODE_NONE, 'no bearer or DPoP token');
     }
-    const { claims, opaque } = this.claimsOf(token, req);
+    const { claims, opaque } = this.claimsOf(token, req, address);
     const jwt = this.deps.oauth().jwt;
     const now = Math.floor(Date.now() / 1000);
     let why = '';

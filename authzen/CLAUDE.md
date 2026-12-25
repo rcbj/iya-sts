@@ -1486,7 +1486,9 @@ user's page.
 * **TWO KINDS OF NO.** A gateway may be set to let a request through when it
   could not ask. So whatever is about the checked REQUEST is a
   `denied_response`, 503 included, and only what is about the GATEWAY is a gRPC
-  error. Do not turn a problem with a request into one.
+  error. Do not turn a problem with a request into one. A caller that could not
+  be admitted for now (429, 503) is a denial as well, with the door's
+  `Retry-After`.
 * **A REQUEST THAT CAN BE READ TWO WAYS IS REFUSED** (`ext_authz_request.ts`):
   the server behind the gateway reads the same bytes with another parser. A
   member twice, a batch, an escape, a case that is a more specific rule's. No
@@ -1520,7 +1522,8 @@ user's page.
   claim scope of its own (`ext-authz-proof`).
 * **AN APPROVAL COMES IN THE TOKEN AND IS GOOD FOR ONE CALL.** Over AuthZEN the
   gateway spends it by exchanging the token. This form exchanges nothing, so
-  after a Permit `once()` claims [agent, delegation, session, transaction id]
+  after a Permit `once()` claims the approval (its id, whatever the token on it
+  names), or [agent, delegation, session, transaction id] where there is none,
   in `cluster_claims`, until both the token and the approval have run out, and
   the arguments of a tool must be what was shown, both ways round. The claim is
   taken at the yes, not when the tool has run. **Only a `tools/call` rule has
@@ -1531,8 +1534,17 @@ user's page.
   the route. An Indeterminate and an unreadable register are `undecided` on
   the item's result, which is 503 too; the AuthZEN API does not send it.
 * **`add-mcp-gateway-rules` writes under the store's guard**
-  (`guardApplicationWrite()`), so that two at once both stay. A single `add`
-  of one rule is unguarded, as every value of an entry.
+  (`guardApplicationWrite()`), because the rules are read and judged together
+  (no clash, a limit) before they are written. That two at once both stay is
+  not the guard's: the store merges a list value by value. **The acts on one
+  application take turns in a process** (`mcpRulesInTurn`): one that is
+  overtaken writes twice, and another that wrote between closed a cycle with
+  it, which the store ended by rolling one back (STS-STORE-0195, 503). A turn
+  is given back however the act ended, and after `MCP_RULES_TURN_MS` if it has
+  not; who waited that long is refused, 0199, with nothing written. A
+  DIFFERENT act on the same entry, in that moment, still can: a single `add`
+  of one rule is unguarded and in no line, as every value of an entry. The one
+  rolled back wrote nothing and may be sent again.
 * **A YES WITH AN OBLIGATION IS A NO** (0195): the protocol cannot hand one on.
 
 `tests/ext_authz_reading.js` holds the reading and the rules,

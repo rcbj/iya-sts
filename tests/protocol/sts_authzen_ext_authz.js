@@ -201,7 +201,11 @@ async function approval(w, client) {
   log.debug('Leaving approval().');
 }
 
-// What is added at once stays, whichever process each act is served by.
+// SIX ACTS AT ONCE, two of them for one server, are each done, and nothing of
+// any is lost, whichever process each is served by. It does not prove the
+// guard of the act: the store merges the values of a list one by one, so they
+// stay without it. What the guard is for, rules that together clash or are
+// too many, is in tests/authzen_ext_authz.js, K.
 async function rules(w) {
   log.debug('Entering rules().');
   const at = Array.from({ length: 6 }, function (_one, i) {
@@ -220,10 +224,24 @@ async function rules(w) {
       said.forEach(function (one) {
         assert.strictEqual(one.status, HttpStatus.OK, one.text.slice(0, 300));
       });
-      at.forEach(function (one) {
-        const count = entry.text.split('\\"path\\":\\"' + one + '\\"')
-          .length - 1;
-        assert.ok(count >= 8 && count % 8 === 0, one + ': ' + count);
+      // The list as it is stored, wherever the answer has it.
+      const lists = [];
+      JSON.stringify(entry.json, function (_key, value) {
+        if (Array.isArray(value) && value.some(function (one) {
+          return typeof one === 'string' && one.indexOf('/at-once-') > 0;
+        })) {
+          lists.push(value);
+        }
+        return value;
+      });
+      assert.ok(lists.length > 0, entry.text.slice(0, 300));
+      lists.forEach(function (list) {
+        assert.strictEqual(new Set(list).size, list.length, 'a rule twice');
+        new Set(at).forEach(function (one) {
+          assert.strictEqual(list.filter(function (rule) {
+            return String(rule).indexOf('"' + one + '"') > 0;
+          }).length, 8, one);
+        });
       });
     });
   log.debug('Leaving rules().');

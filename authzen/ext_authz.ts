@@ -132,6 +132,7 @@ const SAID = Object.freeze({
   not_approved: 'This call was not approved, or its approval was used, was ' +
     'withdrawn or ran out.',
   input_required: 'A person is asked to approve this call.',
+  too_many_requests: 'Too many requests. Try again later.',
   temporarily_unavailable: 'Whether this is permitted could not be ' +
     'established. Try again.'
 });
@@ -149,6 +150,8 @@ interface Denial {
   approval?: { action: string, resource: string };
   // A call that waits: its id, and the state to send it again with.
   waits?: { id: string | number, state: string };
+  // Seconds, as the AuthZEN door said them.
+  retryAfter?: string;
 }
 
 /** What this door is built from. */
@@ -457,7 +460,14 @@ class ExtAuthz {
     } catch (again) {
       log.debug("Caught in ExtAuthz.fault(): " +
                 ((again && (again as Error).message) || again));
-      this.write(res, LAST);
+      try {
+        this.write(res, LAST);
+      } catch (last) {
+        // Nothing can be written. A call that is cut off has an end, too.
+        log.debug("Caught in ExtAuthz.fault(): " +
+                  ((last && (last as Error).message) || last));
+        res.destroy();
+      }
     }
     log.debug("Leaving ExtAuthz.fault().");
   }
@@ -481,12 +491,16 @@ class ExtAuthz {
     const status = said === 'token_required' || said === 'invalid_token'
       ? HttpStatus.UNAUTHORIZED
       : (said === 'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE
-        : HttpStatus.FORBIDDEN);
+        : (said === 'too_many_requests' ? HttpStatus.TOO_MANY_REQUESTS
+          : HttpStatus.FORBIDDEN));
     const headers = [['content-type', 'application/json'],
                      ['cache-control', 'no-store']];
     if (status === HttpStatus.UNAUTHORIZED) {
       headers.push(['www-authenticate', said === 'invalid_token'
         ? 'Bearer error="invalid_token"' : 'Bearer']);
+    }
+    if (denial.retryAfter) {
+      headers.push(['retry-after', denial.retryAfter]);
     }
     const body: Json = { error: said, message: SAID[said] +
       (said === 'request_refused'
@@ -498,7 +512,10 @@ class ExtAuthz {
     this.send(res, {
       status: { code: status === HttpStatus.SERVICE_UNAVAILABLE
         ? GRPC.UNAVAILABLE : (status === HttpStatus.UNAUTHORIZED
-          ? GRPC.UNAUTHENTICATED : GRPC.PERMISSION_DENIED), message: said },
+          ? GRPC.UNAUTHENTICATED
+          : (status === HttpStatus.TOO_MANY_REQUESTS
+            ? GRPC.RESOURCE_EXHAUSTED : GRPC.PERMISSION_DENIED)),
+      message: said },
       denied_response: { status: { code: status },
         headers: headers.map(function (one) {
           return { header: { key: one[0], value: one[1] } };
@@ -507,17 +524,26 @@ class ExtAuthz {
   }
 
   // The caller, authenticated and admitted at the AuthZEN door, or null when
-  // the gRPC error is written. That door writes its refusal on a response, so
-  // it is given one to write on.
+  // it was answered: a caller that may not ask with a gRPC error, and one that
+  // could not be admitted now with a denial, or a gateway that lets requests
+  // through when it cannot ask would let them through for as long. That door
+  // writes its refusal on a response, so it is given one to write on.
   private callerOf(req: Json, res: Json): Json {
     log.debug("Entering ExtAuthz.callerOf().");
     const { errorCodes } = this.deps;
     const written: Json = { statusCode: HttpStatus.OK, locals: {} };
-    ['set', 'setHeader', 'type', 'send'].forEach(function (name) {
+    let retryAfter = '';
+    ['type', 'send'].forEach(function (name) {
       written[name] = function (): Json {
         return written;
       };
     });
+    written.set = written.setHeader = function (name: unknown,
+        value: unknown): Json {
+      retryAfter = String(name).toLowerCase() === 'retry-after' &&
+        /^\d{1,9}$/.test(String(value)) ? String(value) : retryAfter;
+      return written;
+    };
     written.status = function (status: number): Json {
       written.statusCode = status;
       return written;
@@ -525,12 +551,20 @@ class ExtAuthz {
     const caller = this.deps.authzen().admit(req, written);
     if (!caller) {
       const status = written.statusCode;
-      // error-code: none — the AuthZEN door's own code, marked there.
-      this.fail(res, status === HttpStatus.UNAUTHORIZED
-        ? GRPC.UNAUTHENTICATED : (status === HttpStatus.FORBIDDEN
-          ? GRPC.PERMISSION_DENIED : GRPC.UNAVAILABLE),
-      String(errorCodes.codeOf(written) || 'STS-AUTHZEN-0024'),
-      'This caller may not ask for decisions in this realm.');
+      const code = String(errorCodes.codeOf(written) || 'STS-AUTHZEN-0024');
+      if (status === HttpStatus.UNAUTHORIZED ||
+          status === HttpStatus.FORBIDDEN) {
+        // error-code: none — the AuthZEN door's own code, marked there.
+        this.fail(res, status === HttpStatus.UNAUTHORIZED
+          ? GRPC.UNAUTHENTICATED : GRPC.PERMISSION_DENIED, code,
+        'This caller may not ask for decisions in this realm.');
+      } else {
+        // error-code: none — as above.
+        errorCodes.mark(res, code);
+        this.deny(res, { retryAfter: retryAfter,
+          said: status === HttpStatus.TOO_MANY_REQUESTS
+            ? 'too_many_requests' : 'temporarily_unavailable' });
+      }
     }
     log.debug("Leaving ExtAuthz.callerOf(). " + !!caller);
     return caller;
@@ -627,7 +661,9 @@ class ExtAuthz {
           : 'the application\'s entry could not be read' };
     }
     const asker = await this.deps.token.read(req, http, read,
-      ExtAuthz.certificateOf(attributes.source), entry);
+      ExtAuthz.certificateOf(attributes.source), entry, String(
+        (((attributes.source || {}).address || {}).socket_address || {})
+          .address || ''));
     if (asker.refused) {
       log.debug("Leaving ExtAuthz.judge(). The token.");
       return { said: asker.refused === 'none' ? 'token_required'
@@ -816,10 +852,13 @@ class ExtAuthz {
     const until = Math.max(Number(asker.claims.exp) * 1000,
                            asker.approval ? asker.approval.goodUntil : 0);
     const claimed = await this.deps.claim({ scope: ExtAuthz.CALL_SCOPE,
-      // The agent as well: a token may name no delegation and no session, and
-      // each agent chooses its own transaction ids.
-      value: JSON.stringify([asker.subject.id, asker.agent.delegation,
-        asker.agent.session, transaction.transaction_id]),
+      // One approval is one call, whatever each token on it says of the
+      // agent and its session. Without one there is only what the token says,
+      // the agent as well: it chooses its own transaction ids, and a token may
+      // name no delegation and no session.
+      value: JSON.stringify(asker.approval ? ['approval', asker.approval.id]
+        : [asker.subject.id, asker.agent.delegation, asker.agent.session,
+           transaction.transaction_id]),
       ttlMs: until - Date.now() +
         AuthzenProperties.EXT_AUTHZ_CLAIM_SLACK_S * 1000 });
     log.debug("Leaving ExtAuthz.once(). " + claimed.ok);

@@ -135,8 +135,8 @@ interface ItemResult {
   error?: { status: number; message: string };
   code?: string;
   // A `false` because it could not be decided: Indeterminate, or a register
-  // about an agent that could not be read. For a door inside this service:
-  // it is in no answer of the AuthZEN API.
+  // or a policy about an agent that could not be asked. For a door inside
+  // this service: it is in no answer of the AuthZEN API.
   undecided?: boolean;
 }
 
@@ -644,7 +644,7 @@ class AuthzenSurface {
         detail: AuthzenSurface.agentDetail(gate)
       });
       gate.denied = { status: HttpStatus.OK, decision: false,
-        undecided: answer.verdict.code === 'STS-AGENT-0442',
+        undecided: answer.verdict.undecided === true,
         context: Object.assign({ sts_agent: AuthzenSurface.agentContext(
           gate) }, obligations.length ? { obligations: obligations } : {}) };
     }

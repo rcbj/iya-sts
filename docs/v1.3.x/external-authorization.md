@@ -32,6 +32,10 @@ example names them `files-mcp` and `edge-gateway`, in the realm `acme`.
    {"application": "files-mcp", "path": "/mcp"}
    ```
 
+   All of the rules are added or none. When other requests change the same
+   application at that moment, the answer can be an error that says so, or a
+   503. Nothing was added then; send it again.
+
 3. **The policy.** Create one from the template *MCP server behind a gateway*
    and name the tools that may be called:
 
@@ -507,6 +511,7 @@ round is then another call for Iya-STS, and needs another approval.
 | 403 | `approval_required` | a person has to approve it first |
 | 403 | `not_approved` | a call that waited was denied, ran out, was used, or is not the one that was approved |
 | 403 | `request_refused` | no rule is for it, or it could be read in two ways |
+| 429 | `too_many_requests` | the gateway was refused for asking too often; `retry-after` says how many seconds to wait |
 | 503 | `temporarily_unavailable` | it could not be established; try again |
 
 A yes adds nothing to the request and removes nothing from it. A gateway that
