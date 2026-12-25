@@ -50,7 +50,7 @@ pub struct CertificateSignIn {
 }
 
 /// The entries of the ambient realm.
-struct Entries<'a>(&'a DirectoryPorts);
+pub(crate) struct Entries<'a>(pub(crate) &'a DirectoryPorts);
 
 impl HolderNames for Entries<'_> {
     fn name_of(&self, subject: &str) -> Option<String> {
