@@ -292,6 +292,7 @@ import issuanceGate = require('../common/issuance_gate');
 // `error_codes` that reaches `helpers` and `pki` lazily, so requiring it here
 // closes no cycle and moves no route.
 import signingHistory = require('../common/signing_history');
+import CallerIdentity = require('../common/caller_identity');
 const SAML2_SP_KIND = adminActions.SAML2_SP_KIND;
 const SAML11_RP_KIND = adminActions.SAML11_RP_KIND;
 const SAML_ASSERTION_KEYS = adminActions.SAML_ASSERTION_KEYS;
@@ -12052,7 +12053,8 @@ class AdminViews {
     const caller = (req && req.adminApiCaller) || null;
     const claimsState = this.applicationClaimsState(row,
       (req && req.query && String(req.query.claimsUser || '').trim()) ||
-      (caller && caller.kind === 'person' ? String(caller.name || '') : ''));
+      (caller && caller.kind === 'person' ? CallerIdentity.nameHere(caller)
+                                         : ''));
     const lifetimesState = this.applicationTokenLifetimesState(row);
     const attempts = this.applicationAuthenticationEvents(req, row);
     log.debug("Leaving AdminViews.applicationDetailJson().");

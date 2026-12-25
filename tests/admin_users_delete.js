@@ -481,7 +481,7 @@ function childMain() {
                    realm: realms.DEFAULT_ID } });
       note(answer.ok === true && !entryOf(WRITER),
            'D2. in a trust realm, the default realm\'s administrator ' +
-           'deletes that realm\'s namesake: it is not themselves',
+           'deletes a person of that realm',
            JSON.stringify(answer));
       answer = adminActions.usersAction({ action: 'delete', user: SECOND },
         { via: 'api', actor: SECOND,
@@ -490,6 +490,12 @@ function childMain() {
       note(answer.ok === false &&
            errorCodes.codeOf(answer) === 'STS-ADMIN-0943',
            'D3. while the realm\'s own administrator is themselves there',
+           JSON.stringify(answer));
+      answer = adminActions.usersAction({ action: 'delete', user: SECOND },
+        { via: 'api', actor: SECOND,
+          admin: { username: SECOND, sub: subjectOf(SECOND) } });
+      note(errorCodes.codeOf(answer) !== 'STS-ADMIN-0943',
+           'D4. and a caller that carries no realm is nobody there',
            JSON.stringify(answer));
     });
 

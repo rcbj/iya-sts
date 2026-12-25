@@ -897,7 +897,9 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
     return null;
   }
   // The audit row names who the token says this is (#1537).
-  res.locals.apiCaller = { name: person };
+  // The realm is the one these checks run in, which issued the token.
+  res.locals.apiCaller = { name: person,
+    realm: String(require('../common/realms').currentId()) };
   log.debug("Leaving reportAuthenticateToken().");
   return caller.who;
 }
