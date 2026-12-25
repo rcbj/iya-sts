@@ -4500,7 +4500,10 @@ function makeDek(scope, realm, cls, wk, activateAt) {
                 cls: cls, createdAt: now, activateAt: activateAt || now,
                 wrappedAt: now, status: 'active', wrapped: null,
                 key: key, alg: crypto.dekAlgOf(key), derived: false,
-                usedAt: now, evicted: false, reserved: 0, lease: 0 };
+                usedAt: now, evicted: false, reserved: 0, lease: 0,
+                // NOT IN THE STORE YET (#3344): cleared once a write of its
+                // row has landed, and what `settleDeks()` refuses over.
+                unlanded: true };
   // THE FIRST BLOCK OF ENCRYPTIONS IS THE CREATOR'S (ASVS 11.3.4): nobody
   // else seals under a key whose row it has not read, and the row this
   // write carries says it is reserved.
@@ -4859,6 +4862,14 @@ function writeAfterDeks(perform, rowKey, payload, sealedAs) {
       });
     }
     return outcome;
+  }, function (e) {
+    // THE KEY IT WOULD BE SEALED UNDER IS NOT STORED (#3344): this row is
+    // not written either, and is kept as any failed write of a row is.
+    if (errorCodes.codeOf(e) !== 'STS-KEYS-0301') {
+      throw e;
+    }
+    log.debug("Caught in writeAfterDeks(): " + e.message);
+    return { ok: false, error: e.message };
   });
 }
 
@@ -5212,7 +5223,8 @@ async function ensureDigestKey() {
     return;
   }
   makeDek('service', 'default', DIGEST_CLASS, wk, 0);
-  await settleDeks();
+  // Not refused here: every flush is, until the row has landed (#3344).
+  await awaitDekRows();
   log.debug("Leaving ensureDigestKey().");
 }
 
@@ -5247,6 +5259,19 @@ function pruneDigestKeys(material) {
     }
   });
   log.debug("Leaving pruneDigestKeys().");
+}
+
+// The keys a written row carried are in the store (#3344). One made while the
+// write was out is not among them: its own write is queued behind this one.
+function landedDeks(text) {
+  log.debug("Entering landedDeks().");
+  JSON.parse(text).deks.forEach(function (one) {
+    const rec = deks.get(String(one.id));
+    if (rec) {
+      rec.unlanded = false;
+    }
+  });
+  log.debug("Leaving landedDeks().");
 }
 
 // Writes a scope and realm's data-key row: a union under the row's lock where
@@ -5314,6 +5339,7 @@ function writeDekRow(rowKey, payload) {
     });
     grantAsks(asks);
     noteReservationRecovered();
+    landedDeks(text);
     if (!result || !result.material) {
       return { ok: true };
     }
@@ -5380,23 +5406,74 @@ function ensureDek(label, tier, options) {
   return !!rec;
 }
 
-/**
- * Waits for every queued data-key row to land, so a writer of sealed values
- * stores nothing before the keys it was sealed under. Every flusher of sealed
- * rows calls it first.
- *
- * @returns a promise, resolved when they have (whatever their outcome)
- */
-function settleDeks() {
-  log.debug("Entering settleDeks().");
+// Waits for every queued data-key row to be answered, whatever the answer: a
+// reservation's wait, which holds nothing back when it fails.
+function awaitDekRows() {
+  log.debug("Entering awaitDekRows().");
   const tails = [];
   writes.forEach(function (slot, rowKey) {
     if (rowKey.indexOf(DEK_ROW_PREFIX) === 0) {
       tails.push(slot.tail);
     }
   });
-  log.debug("Leaving settleDeks(). " + tails.length + " row(s).");
+  log.debug("Leaving awaitDekRows(). " + tails.length + " row(s).");
   return tails.length ? Promise.all(tails) : Promise.resolve([]);
+}
+
+/**
+ * Waits for every queued data-key row to land, so a writer of sealed values
+ * stores nothing before the keys it was sealed under. Every flusher of sealed
+ * rows calls it first.
+ *
+ * **IT REJECTS WHEN A KEY MADE HERE IS NOT IN THE STORE (#3344,
+ * STS-KEYS-0301).** It resolved whatever the outcome, so with the key's row
+ * refused the rows sealed under it were written all the same, and a restart
+ * before the retry left them sealed under a key nobody held. A caller's
+ * flush now fails whole, its rows stay journalled, and its retry comes
+ * through here again, which tries the key's row first. A row that failed
+ * and carries no new key (a reservation, a count) refuses nobody.
+ *
+ * @returns a promise, resolved once every key made here is stored
+ */
+function settleDeks() {
+  log.debug("Entering settleDeks().");
+  Array.from(failedWrites.keys()).forEach(function (rowKey) {
+    const failed = failedWrites.get(rowKey);
+    if (rowKey.indexOf(DEK_ROW_PREFIX) !== 0 || writes.has(rowKey)) {
+      return;
+    }
+    failedWrites.delete(rowKey);
+    queueWrite(rowKey, failed.payload, failed.perform);
+  });
+  // The keys not stored as of now: one made during the wait is asked about
+  // by whoever seals under it.
+  const asked = [];
+  deks.forEach(function (rec) {
+    if (rec.unlanded) {
+      asked.push(rec);
+    }
+  });
+  log.debug("Leaving settleDeks(). " + asked.length + " new key(s).");
+  return awaitDekRows().then(function (outcomes) {
+    const missing = [];
+    asked.forEach(function (rec) {
+      const rowKey = dekRowKey(rec.scope, rec.realm);
+      // A write abandoned because its realm was removed, or the store
+      // replaced, left nothing to seal for.
+      const last = lastOutcome.get(rowKey);
+      if (rec.unlanded && deks.get(rec.id) === rec &&
+          !(last && last.abandoned) && missing.indexOf(rowKey) < 0) {
+        missing.push(rowKey);
+      }
+    });
+    if (missing.length) {
+      throw errorCodes.mark(new Error(errorCodes.tag('STS-KEYS-0301') +
+        'the data key row(s) ' + missing.join(', ') + ' could not be ' +
+        'written, so nothing sealed under the new key(s) is; it is kept ' +
+        'and tried again'), 'STS-KEYS-0301');
+    }
+    return outcomes;
+  });
 }
 
 // Drops every DEK of a scope, or of a realm, from memory: the scope's key is
@@ -6149,7 +6226,7 @@ function reserveForSlots(slots) {
     }
   });
   log.debug("Leaving reserveForSlots().");
-  return settleDeks();
+  return awaitDekRows();
 }
 
 /**
@@ -6202,7 +6279,7 @@ function encryptionsArriving() {
     }
   });
   log.debug("Leaving encryptionsArriving(). " + asking);
-  return asking ? settleDeks() : null;
+  return asking ? awaitDekRows() : null;
 }
 
 /**
@@ -10715,6 +10792,7 @@ module.exports = {
   // ENVELOPE ENCRYPTION (#391): every writer of sealed rows waits for the
   // data-key rows first; the console reads what is held.
   settleDeks: settleDeks,
+  awaitDekRows: awaitDekRows,
   ensureDek: ensureDek,
   reloadDekRows: reloadDekRows,
   refreshDekRows: refreshDekRows,
