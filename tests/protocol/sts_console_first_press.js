@@ -17,7 +17,8 @@
 // `click()` from a script has no moment between down and up and never showed
 // the fault. The form's `submit` is caught before the console sees it, so
 // nothing is saved. Both ways a search is open are pressed: by the focus in
-// its cell, and holding a search's results.
+// its cell, and holding a search's results. Last, the page is on a fragment
+// above the field, as a tab's is, and a Find leaves the field where it stood.
 // ===========================================================================
 
 const assert = require("assert");
@@ -266,7 +267,10 @@ async function test() {
     const box = await found.cell.findElement(
       By.css(".fg-find input[type=text], .fg-find input[type=search], " +
              ".fg-find input:not([type])"));
-    await box.sendKeys("sts");
+    // Typed on the keyboard: sendKeys() to the element takes the focus from
+    // the field first, and the search folds away for that moment.
+    await box.click();
+    await driver.actions().sendKeys("sts").perform();
     await (await found.cell.findElement(By.css(".fg-find button"))).click();
     await driver.wait(async function () {
       return (await driver.findElements(By.css(".fg-search-open"))).length > 0;
@@ -282,13 +286,47 @@ async function test() {
       assert.strictEqual(second.moved, 0, JSON.stringify(second));
       assert.strictEqual(second.folded, true, JSON.stringify(second));
     });
+
+    log.info("=== c. a search leaves the reader where they are ===");
+    await driver.manage().window().setRect({ width: 1400, height: 900 });
+    // The page stands on the fragment of the tab the field is in.
+    const anchor = await driver.executeScript("const e = document" +
+      ".getElementById(arguments[0]).closest('.subpanel[id], " +
+      ".tabpanel[id]'); if (e) { history.replaceState(history.state, '', " +
+      "location.pathname + location.search + '#' + e.id); }" +
+      "return e ? e.id : '';", found.id);
+    assert.ok(anchor, "the field is in no tab");
+    log.info("standing on #" + anchor);
+    await (await driver.executeScript(FIND)).cell.findElement(
+      By.css("input:not([type=hidden]):not([type=checkbox])")).click();
+    const place = "const c = document.getElementById(arguments[0]);" +
+      "return Math.round(c.getBoundingClientRect().top);";
+    await driver.executeScript(
+      "document.getElementById(arguments[0]).scrollIntoView(" +
+      "{ block: 'center' });", found.id);
+    await driver.sleep(300);
+    const at = await driver.executeScript(place, found.id);
+    await driver.executeScript(
+      "document.getElementById(arguments[0]).__before = true;", found.id);
+    await driver.findElement(
+      By.css("#" + found.id + " .fg-find button")).click();
+    await driver.wait(async function () {
+      return driver.executeScript(
+        "const c = document.getElementById(arguments[0]);" +
+        "return !!c && !c.__before && !!c.closest('form');", found.id);
+    }, 20000, "the page was never drawn again");
+    await driver.sleep(500);
+    const after = await driver.executeScript(place, found.id);
+    check("the field stands where it stood before the search", function () {
+      assert.ok(Math.abs(after - at) <= 2, at + " became " + after);
+    });
   } finally {
     await driver.quit();
     await api("POST", "/admin-api/applications/forget",
               { application: APPLICATION });
     await api("POST", "/admin-api/users/delete", { user: USER });
   }
-  assert.ok(checks >= 5, "only " + checks + " checks ran; a section has " +
+  assert.ok(checks >= 6, "only " + checks + " checks ran; a section has " +
                                             "stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");
