@@ -375,7 +375,7 @@ class AgentAdministration {
    * Describes a caller: what they are, and who they are in this realm.
    *
    * @param who - `{ name, kind, sub, clientId, realm, parties, delegated,
-   *   standing, door }`; no `realm` is the ambient one
+   *   standing, door }`; one with no `realm` is of none, and is refused
    * @returns the caller, `unreadable` where a register did not answer
    */
   describe(who: Json): Caller {
@@ -384,7 +384,7 @@ class AgentAdministration {
     const name = String(who.name || '').trim().slice(0, 256);
     const out: Caller = { standing: [].concat(who.standing || []),
       kind: 'nobody', name: name,
-      realm: String(who.realm || this.deps.realms.currentId()),
+      realm: String(who.realm || ''),
       sub: String(who.sub || ''), dn: '', keys: [],
       door: String(who.door || 'admin-api') };
     try {
@@ -485,14 +485,17 @@ class AgentAdministration {
     const said = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(String(
       headers.authorization || headers.Authorization || ''));
     if (!said) {
+      // Nobody was asked who they are: whoever it is, they ask here.
       const open = this.describe({ standing: ['open'],
+        realm: this.deps.realms.currentId(),
         name: (gate && gate.name) || '', kind: (gate && gate.kind) || '' });
       log.debug("Leaving AgentAdministration.fromManagement(). Open.");
       return open;
     }
     const known = this.verified(said[2]);
     if (!known) {
-      const none = this.describe({ standing: ['none'] });
+      const none = this.describe({ standing: ['none'],
+        realm: this.deps.realms.currentId() });
       log.debug("Leaving AgentAdministration.fromManagement(). Unverified.");
       return none;
     }
@@ -567,6 +570,8 @@ class AgentAdministration {
     const out = this.describe({ name: row.username, kind: 'person',
       sub: row.sub || (row.claims && row.claims.sub),
       clientId: row.clientId,
+      // `/account-api` takes only a token of the realm it answers in.
+      realm: this.deps.realms.currentId(),
       parties: AgentAdministration.partiesOf(row.claims),
       // In the portal nobody acts for the person, agent or not.
       delegated: row.delegated === true || !!(row.claims && row.claims.act) ||

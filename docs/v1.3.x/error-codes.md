@@ -5812,7 +5812,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
-| `STS-AGENT-0875` | An act on an AI agent, or on what belongs to one, was refused because who was asking cannot be established in this realm: the realm that issued their token is not known here, or the directory has no entry for them where the act needs one (#539). | HTTP 403 |
+| `STS-AGENT-0875` | An act on an AI agent, or on what belongs to one, was refused because who was asking cannot be established in this realm: the realm that issued their token is not known here, the directory has no entry for them where the act needs one, or the register does not say which agent they are (#539). | HTTP 403 |
 
 ## STS-HWTOKEN
 

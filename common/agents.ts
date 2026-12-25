@@ -177,8 +177,9 @@ interface Actor {
   // calling, whoever the token's subject is. A pair is a party another
   // issuer named.
   parties?: (string | Pair)[];
-  // The realm that issued the credential. None is the ambient one.
-  realm?: string;
+  // The realm that verified the credential. A caller of none ('') has no name
+  // anywhere (`common/caller_identity.ts`).
+  realm: string;
 }
 
 // Who asks for an act, as `agent_administration.ts` describes them.
@@ -2259,18 +2260,23 @@ class Agents {
     return out;
   }
 
-  // Whether a name is a SPIFFE ID in the trust domain of exactly one realm.
-  private static oneRealms(party: string): boolean {
+  // Whether a name is a SPIFFE ID in the trust domain of exactly one realm,
+  // which is the caller's own or the ambient one: a third realm's workload is
+  // not what the caller's realm verified.
+  private static oneRealms(party: string, realm: string): boolean {
     helpers.log.debug("Entering Agents.oneRealms().");
     const parsed = /^spiffe:/i.test(party) ? spiffeId.parse(party) : null;
-    let holders = 0;
+    const realms = require('./realms');
+    let holders: string[] = [];
     if (parsed && parsed.ok) {
       const authority = require('../spiffe/spiffe_ca');
-      holders = require('./realms').list().filter((realm: Json): boolean =>
-        authority.trustDomain(realm.id) === parsed.trustDomain).length;
+      holders = realms.list().map((row: Json): string => String(row.id))
+        .filter((id: string): boolean =>
+          authority.trustDomain(id) === parsed.trustDomain);
     }
-    helpers.log.debug("Leaving Agents.oneRealms(). " + holders);
-    return holders === 1;
+    helpers.log.debug("Leaving Agents.oneRealms(). " + holders.length);
+    return holders.length === 1 &&
+      (holders[0] === realm || holders[0] === realms.currentId());
   }
 
   /**
@@ -2278,22 +2284,24 @@ class Agents {
    * the client ids and the distinguished names of another realm's caller are
    * that realm's (`common/caller_identity.ts`). What is left of them here is
    * `urn:uuid:`, the pair of an issuer and a subject, and a SPIFFE ID whose
-   * trust domain is one realm's alone. Realms may share a trust domain on
-   * purpose (`spiffe.trustDomain`), and an ID in a shared one names a
-   * workload in each of them, so another realm's caller is nobody by it.
+   * trust domain is their realm's or this one's, and no other's. Realms may
+   * share a trust domain on purpose (`spiffe.trustDomain`), and an ID in a
+   * shared one names a workload in each of them, so another realm's caller is
+   * nobody by it. A caller that carries no realm is of none, and is left the
+   * same.
    *
-   * @param actor - the caller, with the `realm` that issued its credential
+   * @param actor - the caller, with the `realm` that verified its credential
    * @returns the caller itself when it is of the ambient realm
    */
   static actorHere(actor: Actor): Actor {
     helpers.log.debug("Entering Agents.actorHere().");
-    if (!actor.realm || CallerIdentity.isHere(actor)) {
+    if (CallerIdentity.isHere(actor)) {
       helpers.log.debug("Leaving Agents.actorHere(). Of this realm.");
       return actor;
     }
     const anywhere = (party: string | Pair): boolean =>
       typeof party === 'object' || /^urn:uuid:/i.test(party) ||
-      Agents.oneRealms(party);
+      Agents.oneRealms(party, String(actor.realm || ''));
     const sub = String(actor.sub || '');
     helpers.log.debug("Leaving Agents.actorHere(). Of another realm.");
     return Object.assign({}, actor, { name: '', clientId: '',
@@ -2497,6 +2505,9 @@ class Agents {
    * passes the caller it built; anything else is a caller inside this
    * service, whose standing is what it states.
    *
+   * A caller no door described is this service's own act, made in the realm
+   * it runs in, and is of that realm.
+   *
    * @param actorIn - a caller, `{ name, kind, sub, clientId, administrator,
    *   steward, platform }`, or a name. `platform` is the registration that
    *   is making the agent, and no door sends it
@@ -2515,7 +2526,7 @@ class Agents {
       name: row.name == null ? '' : String(row.name),
       kind: String(row.kind || 'person'),
       sub: row.sub, clientId: row.clientId, parties: row.parties,
-      realm: row.realm,
+      realm: row.realm || require('./realms').currentId(),
       standing: row.administrator === true ? ['administrator'] :
         [row.steward === true ? 'owner' : 'internal'] });
     if (row.platform) {

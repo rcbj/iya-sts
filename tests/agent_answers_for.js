@@ -293,8 +293,10 @@ function childMain() {
       over('agents', { agentsOf: function () {
         return [];
       } })];
-      note(seen.join() === 'Permit' + ',STS-AGENT-0519'.repeat(5),
-        'D1. a register or a directory that cannot be read is a refusal',
+      note(seen.join() === 'Permit' + ',STS-AGENT-0519'.repeat(4) +
+        ',STS-AGENT-0875',
+        'D1. a register or a directory that cannot be read is a fault, and ' +
+        'an agent the register does not know which a refusal',
         seen.join());
       const party = function (parties, sub) {
         const answer = stewards.refusal({ actor: { name: 'aaf-spare',

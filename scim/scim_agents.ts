@@ -265,6 +265,8 @@ class ScimAgents {
     const caller = administration.describe({ name: name,
       kind: decision.isClient ? 'application' : 'person',
       sub: String(decision.sub || ''),
+      // SCIM verifies a credential in the realm it answers in.
+      realm: require('../common/realms').currentId(),
       // A credential other than a token names its client as the principal.
       clientId: String(decision.clientId || '') ||
         (decision.isClient ? name : ''),

@@ -943,6 +943,56 @@ function childMain() {
          'H9. a client is its owner\'s to bind, and not a namesake\'s of ' +
          'another realm', JSON.stringify(bindings));
 
+    // A caller that carries no realm is of none, whoever builds it.
+    const unplaced = inRealm(R, function () {
+      const here = agents.Agents.actorHere({ name: TWIN, kind: 'person',
+        sub: 'cn=x', clientId: CLIENT, realm: '', parties: ['x'] });
+      const caller = administration.describe({ name: TWIN, kind: 'person',
+        sub: subjectOf(R, TWIN), standing: ['administrator'] });
+      const refused = new AgentAdministration(
+        AgentAdministration.defaultDeps()).decide({ kind: 'agent',
+        id: near, act: 'update', caller: caller });
+      return [here.name, here.sub, here.clientId, here.parties.join(),
+        caller.kind, caller.dn, codes.codeOf(refused || {})].join('|');
+    });
+    note(unplaced === '||||unreadable||STS-AGENT-0875',
+         'H12. a caller that carries no realm has no name here, and is ' +
+         'refused', unplaced);
+    const placed = inRealm(R, function () {
+      return ['open', 'portal', 'itself'].map(function (which) {
+        const caller = which === 'open'
+          ? administration.fromManagement({}, {})
+          : which === 'portal'
+            ? administration.fromPortal({ username: TWIN })
+            : register.callerOf(TWIN);
+        return caller.realm + ' ' + caller.kind;
+      }).join('|');
+    });
+    note(placed === [R + ' nobody', R + ' person', R + ' person'].join('|'),
+         'H13. the open management API, the portal and an act of the ' +
+         'service\'s own are of the realm they answer in', placed);
+    // The portal's answer to a caller who cannot be decided.
+    const { PortalAgentSponsorships } = require(ROOT_DIR +
+      '/portal/portal_agent_sponsorships');
+    const statuses = [];
+    for (const code of ['STS-AGENT-0875', 'STS-AGENT-0519']) {
+      const page = new PortalAgentSponsorships(Object.assign(
+        PortalAgentSponsorships.defaultDeps(), { handover: function () {
+          return { answer: async function () {
+            return codes.mark({ ok: false, errors: ['x'] }, code);
+          } };
+        } }));
+      page.admitted = () => true;
+      await inRealm(R, function () {
+        return page.answer({ refuse: function (res, status) {
+          statuses.push(status);
+        } }, {}, { username: TWIN }, { action: 'accept', id: 'x' });
+      });
+    }
+    note(statuses.join() === '403,503', 'K1. a sponsorship answer of a ' +
+         'caller who cannot be decided is a 403, and a fault a 503',
+         statuses.join());
+
     // --- I. who the exported trail of an agent names ------------------------
     const { AgentAuditTrail } = require(ROOT_DIR +
                                         '/common/agent_audit_trail');
@@ -989,6 +1039,15 @@ function childMain() {
     const shares = realms.create({ id: S, name: S,
       overrides: { 'spiffe.trustDomain': domain } });
     const shared = [keptOf(workload, D), keptOf(workload, R)];
+    // A third realm with a trust domain of its own.
+    const T = R + '-t';
+    const third = realms.create({ id: T, name: T });
+    const thirdId = 'spiffe://' + authority.trustDomain(T) + '/w';
+    const thirds = [D, T, ''].map((id) => keptOf(thirdId, id));
+    note(third.ok && thirds.join() === 'false,true,false',
+         'J3. one in the trust domain of a third realm means nobody, for a ' +
+         'caller neither of that realm nor of this one', thirds.join());
+    realms.remove(T);
     note(shares.ok && authority.trustDomain(S) === domain &&
          single.join() === 'true,true,false',
          'J1. a SPIFFE ID in the trust domain of one realm means the same ' +
@@ -1102,7 +1161,8 @@ const BY_NAME = new RegExp(LOOKUP.source.replace(/actor\\b$/,
   '|\\{ name: (?:String\\()?caller\\.name\\b(?![^{}]*\\brealm\\b)', 'g');
 // What a file gives the caller's name to, to look it up afterwards.
 const HELD = new RegExp('\\b(?:const|let|var) (\\w+)(?:: string)? = ' +
-  '(?:String\\(\\s*)?\\(?(?:caller && )?caller\\.name\\b', 'g');
+  '(?:String\\(\\s*)?\\(?(?:caller (?:&&|\\?) )?caller\\.name\\b|' +
+  '\\b(?:const|let|var) \\{[^{}]*?\\bname: (\\w+)[^{}]*\\} = caller\\b', 'g');
 
 // Every lookup by a caller's name in the code of a file about agents.
 function lookedUpIn(code) {
@@ -1113,8 +1173,9 @@ function lookedUpIn(code) {
     // to where it is taken.
     const after = code.slice(held.index + held[0].length,
                              held.index + 2000);
+    const name = held[1] || held[2];
     const asked = new RegExp(LOOKUP.source.replace(/\(\?:ctx.*$/,
-      held[1] + '\\b') + '|\\brelationsTo\\([^;{}]*?\\b' + held[1] + '\\b');
+      name + '\\b') + '|\\brelationsTo\\([^;{}]*?\\b' + name + '\\b');
     const found = after.match(asked);
     if (found) {
       out.push(held[0] + ' … ' + found[0]);
@@ -1196,6 +1257,8 @@ function guard(t) {
           ['owns(caller.name, 1)', 'this.relationsTo(row, caller.name)',
             'const owner = caller.name; if (owns(owner, 1)) {',
             'const who = String(caller.name || ""); relationsTo(row, who)',
+            'const { name: owner } = caller; if (owns(owner, 1)) {',
+            'const who = caller ? caller.name : ""; relationsTo(row, who)',
             'const by = { name: caller.name, sub: caller.sub };']
             .every(function (one) {
               return lookedUpIn(one).length > 0;

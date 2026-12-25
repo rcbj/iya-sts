@@ -69,16 +69,18 @@ class AgentRows {
   private static caller(owner: Owner): Json {
     log.debug("Entering AgentRows.caller().");
     const application = owner.kind === 'application';
-    const realms = require('../common/realms');
+    // An owner with no realm recorded is of the realm the report runs in
+    // (`rights.ts`), and the register is told which one that is.
+    const realm = owner.realm || require('../common/realms').currentId();
     const held = require('../common/role_permissions').heldRoles(
       { kind: application ? 'application' : 'user', name: owner.name,
-        authenticated: true }, owner.realm || realms.currentId());
+        authenticated: true }, realm);
     const roles: string[] = (held.configured || []).map(String);
     const reads = roles.indexOf('ADMIN_READ') >= 0 ||
       roles.indexOf('ADMIN_WRITE') >= 0;
     const out = require('../common/agent_administration').describe({
       name: owner.name, kind: application ? 'application' : 'person',
-      clientId: application ? owner.name : '', realm: owner.realm,
+      clientId: application ? owner.name : '', realm: realm,
       standing: [application ? 'none' : 'person'].concat(
         reads ? 'administrator-read' : []), door: 'report' });
     log.debug("Leaving AgentRows.caller(). " + out.kind);

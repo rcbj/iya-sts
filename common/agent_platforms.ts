@@ -395,6 +395,7 @@ class AgentPlatforms {
     log.debug("Entering AgentPlatforms.callerOf().");
     const out = actor && Array.isArray(actor.standing) ? actor
       : this.deps.administration().describe({ name: String(actor || ''),
+        realm: require('./realms').currentId(),
         kind: 'person', standing: ['internal'] });
     log.debug("Leaving AgentPlatforms.callerOf().");
     return out;

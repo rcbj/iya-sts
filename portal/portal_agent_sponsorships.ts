@@ -37,7 +37,8 @@ const PER_PAGE = PortalProperties.PER_PAGE;
 const NOT_YOURS = 'There is no open request of yours with that id.';
 
 // Refusals about what was sent. Any other is this service's own trouble.
-const CALLERS = Object.freeze(['STS-AGENT-0518', 'STS-AGENT-0521']);
+const CALLERS = Object.freeze(['STS-AGENT-0518', 'STS-AGENT-0521',
+  'STS-AGENT-0875']);
 
 interface SponsorshipDeps {
   log: typeof helpers.log;

@@ -267,7 +267,8 @@ class VcAgent {
         (sub === client || sub === 'urn:sts:client:' + client);
       const agents = this.deps.agents();
       if (agents.actorIsAgent({ name: '', kind: 'person', sub: sub,
-        clientId: client, parties: agents.Agents.partiesOf(claims) })) {
+        clientId: client, realm: require('../common/realms').currentId(),
+        parties: agents.Agents.partiesOf(claims) })) {
         caller = this.agentOf(claims, ownToken ? '' : sub, client);
       } else if (ownToken) {
         caller = { kind: 'application', name: client };
@@ -363,6 +364,7 @@ class VcAgent {
       kind: caller.kind === 'application' ? 'application' : 'person',
       sub: caller.kind === 'agent' ? 'urn:uuid:' + caller.name : '',
       clientId: caller.kind === 'application' ? caller.name : '',
+      realm: require('../common/realms').currentId(),
       delegated: caller.kind === 'delegated',
       standing: standing.length ? standing : ['none'], door: 'oid4vci' });
     const held = administration.objectFacts(asker, 'agent', id);

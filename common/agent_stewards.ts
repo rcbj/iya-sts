@@ -396,6 +396,9 @@ class AgentStewards {
     log.debug("Entering AgentStewards.answerRefusal(). " + write.act);
     const agents = this.deps.agents();
     let kind = 'agent';
+    // Whether the register answered and the caller cannot be decided, which
+    // asking again does not change.
+    let unknown = false;
     let state: string[] = [];
     try {
       if (!agents.actorIsAgent(write.actor)) {
@@ -404,6 +407,7 @@ class AgentStewards {
       }
       const ids = agents.agentsOf(write.actor);
       if (!ids.length) {
+        unknown = true;
         throw new Error('which agent asks is not known');
       }
       state = this.statesOf(ids, write);
@@ -416,6 +420,7 @@ class AgentStewards {
     const refused = this.deps.administration().decide({ kind: write.kind,
       id: write.dn, act: write.act, door: write.door, state: state,
       caller: { standing: ['none'], kind: kind, dn: '', keys: [],
+        unknown: unknown,
         name: String(write.actor.name || write.actor.clientId || ''),
         realm: String(write.actor.realm || ''),
         sub: String(write.actor.sub || ''),

@@ -424,7 +424,8 @@ async function drills(t, k) {
 
   const cut = world.ready(k);
   const caller = require('../common/agent_administration').describe({
-    name: ADMIN.name, kind: 'person', standing: ['administrator'] });
+    name: ADMIN.name, realm: 'default', kind: 'person',
+    standing: ['administrator'] });
   const run = (w, wait) => new AgentDrills({ wait: wait }).run(
     k.agents.one(w.agent.id), { seconds: 1 }, caller);
   let problem = '';

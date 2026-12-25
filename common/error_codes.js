@@ -27822,8 +27822,9 @@ const CODES = [
   { code: 'STS-AGENT-0875',
     summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
       'because who was asking cannot be established in this realm: the ' +
-      'realm that issued their token is not known here, or the directory ' +
-      'has no entry for them where the act needs one (#539).',
+      'realm that issued their token is not known here, the directory has ' +
+      'no entry for them where the act needs one, or the register does ' +
+      'not say which agent they are (#539).',
     spec: 'HTTP 403' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',

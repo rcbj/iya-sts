@@ -581,7 +581,7 @@ function deputies(t) {
       return { identityOf: function () {
         return { dn: '', keys: [], groups: [], unreadable: true };
       } };
-    } })).describe({ name: 'x', kind: 'person',
+    } })).describe({ name: 'x', kind: 'person', realm: 'default',
     standing: ['administrator'] });
   t.equal(ask('agent', 'update', unread, {}), 'STS-AGENT-0519',
     '1. a caller whose groups cannot be read is refused');
