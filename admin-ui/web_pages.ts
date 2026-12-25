@@ -602,7 +602,7 @@ const PAGES: WebPage[] = [
       return ClaimsPage.claimsBody(ctx || WebKit.context(), view);
     } },
   { path: '/admin/config', title: 'Configuration',
-    operation: '/admin-api/config',
+    operation: '/admin-api/config', fixed: { rows: 'index' },
     render: function (view: Json, ctx?: Json): string {
       return ConfigPage.body(ctx || WebKit.context(), view);
     } },

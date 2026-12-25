@@ -7376,9 +7376,18 @@ class AdminApi {
       { method: 'GET', path: BASE + '/config', tag: 'Configuration',
         operationId: 'getConfig',
         mirrors: 'GET /admin/config',
+        parameters: [
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'index'] },
+            description: '`index` answers each setting in `groups` as its ' +
+                         '`key`, `editable` and `overridden` alone, which ' +
+                         'is what the console draws; the default is `all`, ' +
+                         'every setting described.' }
+        ],
         handler: function (req, res) {
           log.debug("Entering the management API configuration endpoint.");
-          self.sendJson(res, 200, admin.configJson());
+          self.sendJson(res, 200, admin.configJson(
+            (req.query || {}).rows === 'index'));
           log.debug("Leaving the management API configuration endpoint.");
         } },
 
