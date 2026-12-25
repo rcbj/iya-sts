@@ -284,8 +284,8 @@ function childMain() {
     r = await screen.answerConsent({ port: port, jar: alice, at: at,
       opened: opened, limits: { lim_t0r0_amount: '50.00',
                                 lim_t0r0_count: '5' } });
-    const allowed = details.consumeConsent('ca-alice', 'ca-client',
-                                           'ca-digest');
+    const allowed = await details.consumeConsent('ca-alice', 'ca-client',
+                                                 'ca-digest');
     note(r.apiStatus === 200 && r.next === 'redirect' &&
          r.location === RETURN && !consentScreen.pendingFor(opened.id) &&
          allowed && allowed.lowered &&

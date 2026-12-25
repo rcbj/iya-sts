@@ -1872,11 +1872,25 @@ class AdminActions {
         return this.refused('STS-ADMIN-0509', { ok: false, errors: ['Give a ' +
             'subject or a username.'] });
       }
-      const count = stats.revokeWhere(function (record) {
-        return record.sub === subject || record.username === subject;
-      }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
-      // Exactly where those are filed (#820 part 3).
-      ['s:' + subject, 'u:' + subject]);
+      let count = 0;
+      try {
+        count = stats.revokeWhere(function (record) {
+          return record.sub === subject || record.username === subject;
+        }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
+        // Exactly where those are filed (#820 part 3).
+        ['s:' + subject, 'u:' + subject]);
+      } catch (e) {
+        log.debug("Caught in AdminActions.tokenAction(): " +
+                  ((e && e.message) || e));
+        if (!e || e.unread !== true) {
+          throw e;
+        }
+        const done = Number(e.revoked) || 0;
+        log.debug("Leaving AdminActions.tokenAction(). Not all read.");
+        return this.refused('STS-ADMIN-1139', { ok: false, errors: ['Not ' +
+          'every token of ' + subject + ' could be read, so not all of them ' +
+          'are revoked; ' + done + ' are. Do it again.'] });
+      }
       log.debug("Leaving AdminActions.tokenAction(). Revoked " + count +
                 " for a subject.");
       return { ok: true, revoked: count,
@@ -11197,6 +11211,9 @@ class AdminActions {
     // value first: that is the shape the form is drawn in.
     const resetKey = body && body.reset !== undefined
       ? String(body.reset || '').trim() : '';
+    // The answer is the one of the action that was posted, whose model it is
+    // held to: `set-many` has no `key`.
+    const ofSection = !!resetKey && String(body.action || '') === 'set-many';
     if (resetKey) {
       body = { action: 'reset', key: resetKey, from: body.from };
     } else if (body) {
@@ -11316,6 +11333,8 @@ class AdminActions {
 
     if (action === 'reset') {
       const key = String(body.key || '').trim();
+      const before = ofSection && this.configKnows(key) ? config.text(key)
+        : '';
       const result = config.clearOverride(key);
       if (!result.ok) {
         log.debug("Leaving AdminActions.configAction(). reset refused.");
@@ -11323,11 +11342,13 @@ class AdminActions {
       }
       log.debug("Leaving AdminActions.configAction(). reset ok.");
       const shown = this.maskedSettingFor(key);
-      return { ok: true, key: key,
-               setting: shown,
-               message: key + ' is back to its ' + config.sourceOf(key) + ' ' +
-                   'value, "' +
-                        shown.text + '".' };
+      const message = key + ' is back to its ' + config.sourceOf(key) +
+        ' value, "' + shown.text + '".';
+      return ofSection
+        ? { ok: true, applied: [key],
+            changed: config.text(key) === before ? [] : [key],
+            settings: [shown], message: message }
+        : { ok: true, key: key, setting: shown, message: message };
     }
 
     if (action === 'reset-all') {

@@ -210,9 +210,12 @@ function externalAccountBinding(eab, accountJwk, url) {
 // THE CLIENT.
 // ---------------------------------------------------------------------------
 class AcmeClient {
-  constructor(directoryUrl) {
+  // `via` gives the address a signed POST for a URL is sent to, for a client
+  // that speaks to one node of several. The URL signed is the service's.
+  constructor(directoryUrl, via) {
     log.debug("Entering AcmeClient.constructor().");
     this.directoryUrl = directoryUrl;
+    this.via = via || String;
     this.dir = null;
     this.nonce = null;
     this.badNonceRetries = 0;
@@ -300,7 +303,7 @@ class AcmeClient {
       }
       body = JSON.stringify(jws);
     }
-    const r = await fetch(url, { method: "POST", body: body,
+    const r = await fetch(this.via(url), { method: "POST", body: body,
       headers: { "Content-Type": o.contentType || "application/jose+json" } });
     this.remember(r);
     const text = await r.text();

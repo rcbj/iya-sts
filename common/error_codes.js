@@ -1821,8 +1821,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-STORE-0052',
     summary: 'A directory entry this process added was already in the store ' +
-      'as a DIFFERENT entry another node created first; the stored entry ' +
-      'was kept and this process\'s copy replaced by it.',
+      'as a DIFFERENT entry another node created first, or it changed an ' +
+      'entry another node had deleted and made again (STS-STORE-0216); the ' +
+      'stored entry was kept and this process\'s copy replaced by it.',
     spec: 'none — logged' },
   { code: 'STS-STORE-0053',
     summary: 'A change to a directory entry was not written because another ' +
@@ -2194,6 +2195,13 @@ const CODES = [
       'arriving row replaced the held copy, as it did before such rows ' +
       'were merged.',
     spec: 'none — logged' },
+  { code: 'STS-STORE-0216',
+    summary: 'A request changed a directory entry that another process had ' +
+      'deleted, or deleted and made again, before the change was stored. ' +
+      'The change is not stored, and it is answered 503 with Retry-After ' +
+      '(LDAP: unavailable, 52). ' +
+      'Sent again, it meets the entry that is there now (#3327).',
+    spec: 'none — a 503 with Retry-After' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -2793,6 +2801,11 @@ const CODES = [
       'every cell (#727): it is answered 503 and its once-ever claim is ' +
       'released, so the provider\'s retry is accepted and fanned out again.',
     spec: 'HTTP 503 with Retry-After' },
+  { code: 'STS-CELL-0229',
+    summary: 'An operation another cell asked was not answered: this process ' +
+      'could not read in time what its own cell had stored. The other cell ' +
+      'refuses what depends on it, or asks again.',
+    spec: '' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +
@@ -5406,6 +5419,18 @@ const CODES = [
       'the list was changed; a write that failed is retried, and the next ' +
       'start looks again (#3228).',
     spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0341',
+    summary: 'A certificate asked for in a realm named the service Root, or ' +
+      'an authority directly under it, as its issuer. Those sign in the ' +
+      'default realm (#3269). Nothing was issued.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
+  { code: 'STS-PKI-0342',
+    summary: 'An imported service Root was asked for in the scope of a realm ' +
+      'or of the process branch. It is imported for the whole service ' +
+      '(#3269). Nothing was stored.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -5766,7 +5791,9 @@ const CODES = [
     summary: 'An ACME keyChange oldKey is not the account\'s current key.',
     spec: 'HTTP 400, ACME malformed problem' },
   { code: 'STS-ACME-0073',
-    summary: 'An ACME keyChange new key is already the key of another account.',
+    summary: 'An ACME keyChange new key is already the key of another ' +
+      'account, or a key is being given to another account by a request ' +
+      'that did not finish in time.',
     spec: 'HTTP 409 with Location, ACME malformed problem' },
   { code: 'STS-ACME-0074',
     summary: 'An ACME keyChange new key is the account\'s current key.',
@@ -5809,9 +5836,9 @@ const CODES = [
       'being finalized by another request, on this node or another.',
     spec: 'HTTP 403, ACME orderNotReady problem' },
   { code: 'STS-ACME-0099',
-    summary: 'An ACME Replay-Nonce or an order\'s finalize could not be ' +
-      'claimed because the cluster store could not be asked, so the request ' +
-      'was refused.',
+    summary: 'An ACME Replay-Nonce, an order\'s finalize or an account\'s ' +
+      'key could not be claimed because the cluster store could not be ' +
+      'asked, so the request was refused.',
     spec: 'HTTP 500, ACME serverInternal problem' },
   { code: 'STS-ACME-0100',
     summary: 'An ACME answer or problem document carried a member its model ' +
@@ -7604,8 +7631,9 @@ const CODES = [
     summary: 'A request carried an account selection ticket (sts_account) ' +
       'that is unknown, already spent, expired, issued to another ' +
       'browser\'s account set, for another address, or naming a session no ' +
-      'longer live. It was taken off the request and ignored: the request ' +
-      'resolves its account as if it carried none.',
+      'longer live, or one the store could not say was unspent. It was ' +
+      'taken off the request and ignored: the request resolves its account ' +
+      'as if it carried none, or acts as nobody.',
     spec: 'none — the parameter is removed before the protocol sees it' },
   { code: 'STS-AUTHN-0347',
     summary: 'The account picker was asked to forget an account that is ' +
@@ -12046,6 +12074,19 @@ const CODES = [
       'mode, `mode.refusesTokenForGoneSubject()`).',
     spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
       'section 3.1)' },
+  { code: 'STS-OAUTH-1034',
+    summary: 'A refresh was refused for now because the token register, ' +
+      'which says what the refresh token rests on, could not be read. ' +
+      'Nothing was spent or issued, and the same refresh token works once ' +
+      'the store answers.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1035',
+    summary: 'Not every token to be revoked could be read: at the ' +
+      'revocation endpoint, or when a consent was withdrawn. Those that ' +
+      'could be read are revoked. The consent is withdrawn all the same; ' +
+      'a client sends its revocation request again.',
+    spec: 'RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable at ' +
+      '/oauth2/revoke; elsewhere none (logged)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -13203,6 +13244,13 @@ const CODES = [
       'issued (#1668).',
     spec: 'SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 ' +
       'section 12' },
+  { code: 'STS-WSTRUST-0088',
+    summary: 'A JWT presented as a WS-Trust requester\'s credential names a ' +
+      'key (cnf) the request did not prove: the connection was not made ' +
+      'with the client certificate it is bound to, or it is bound to a key ' +
+      'a SOAP request cannot prove.',
+    spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
+      'section 11' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -17981,9 +18029,9 @@ const CODES = [
       'realm changed.',
     spec: '' },
   { code: 'STS-SPIFFE-0075',
-    summary: 'A join token at AttestAgent could not be proved unspent ' +
-      'because the cluster store could not be asked, so the attestation was ' +
-      'refused.',
+    summary: 'A join token at AttestAgent, or other evidence that is not ' +
+      're-attestable, could not be proved unspent because the cluster store ' +
+      'could not be asked, so the attestation was refused.',
     spec: 'gRPC UNAVAILABLE' },
   { code: 'STS-SPIFFE-0076',
     summary: 'A realm\'s SPIFFE JWT authority or self-signed X.509 authority ' +
@@ -20532,8 +20580,8 @@ const CODES = [
   { code: 'STS-SSF-0173',
     summary: 'Signals this service received are still to be decided on: the ' +
       'signal-response policy, what the person holds or the cluster\'s ' +
-      'claim store could not be read. They are kept in the order they ' +
-      'arrived, and the ssf.owed-signals job asks again every minute.',
+      'claim store could not be read. They are answered in the order ' +
+      'they happened, and the ssf.owed-signals job asks again every minute.',
     spec: 'none (logged)' },
   { code: 'STS-SSF-0174',
     summary: 'A received signal nobody could decide on was not accepted, ' +
@@ -24611,6 +24659,16 @@ const CODES = [
       'request: this service issued the client certificate, and its holder ' +
       'has no entry in the realm or no longer lists the certificate.',
     spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0363',
+    summary: 'The issuance gate refused in product because a fact its ' +
+      'decision rests on could not be read: the risk, the registered ' +
+      'device or the application\'s protocols.',
+    spec: 'the token is not issued' },
+  { code: 'STS-XACML-0364',
+    summary: 'The passkey profile that says whether an application requires ' +
+      'a device-bound session could not be read. Product takes it as ' +
+      'required, development as not required.',
+    spec: '' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
@@ -27932,6 +27990,11 @@ const CODES = [
       'in the realm that issued it, which the answer names where the ' +
       'token\'s issuer does (#3219).',
     spec: 'HTTP 400 (API) or a 303 with error=' },
+  { code: 'STS-ADMIN-1139',
+    summary: 'Revoking every token of a subject was not finished, because ' +
+      'not every token could be read. Those that could be are revoked, and ' +
+      'the answer says how many; do it again.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

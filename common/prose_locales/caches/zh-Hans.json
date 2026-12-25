@@ -1168,8 +1168,8 @@
     "text": "固定证书的吊销"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "针对固定证书最近获取的信息，供偏执 PKI 模式下在一个时钟周期内作答的入口使用。以证书指纹为键。"
+    "en": "044dbdae4fcf6128",
+    "text": "针对固定证书最近获取的信息，供偏执 PKI 模式下在一个时钟周期内作答的入口使用。以领域、其吊销设置和证书指纹为键。"
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",

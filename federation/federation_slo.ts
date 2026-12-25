@@ -2476,7 +2476,7 @@ slot.buildNowUnlessDeferred();
 require('../common/cell_channel').registerOp(PEER_SIGNOUT_OP,
   function (body: any, ctx: any) {
     return slot.get().endForPeer(body, String((ctx && ctx.peer) || ''));
-  });
+  }, { reads: true });
 
 /**
  * A federation partner's sign-out in both directions: the endpoints a partner's

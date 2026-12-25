@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5844** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5854** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -53,20 +53,20 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 111
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 55
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 114
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 115
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 34
-* [Cells and residency (`STS-CELL`)](#sts-cell) — 88
+* [Cells and residency (`STS-CELL`)](#sts-cell) — 89
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 193
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 280
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 282
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 439
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 761
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 763
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
-* [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 83
+* [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 84
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
 * [Federation (`STS-FED`)](#sts-fed) — 232
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
@@ -86,12 +86,12 @@ is an ordinary outcome.
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
 * [Device register (`STS-DEVICE`)](#sts-device) — 56
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 230
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 232
 * [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 141
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 100
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 76
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 304
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 305
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 24
@@ -394,7 +394,7 @@ Raised from: persistence/.
 | `STS-STORE-0049` | A change-log sequence number this process stepped past never became visible within the hole lifetime, and is no longer asked for; it was a transaction that rolled back. | — |
 | `STS-STORE-0050` | A conditional write of a signing-key or certificate-authority row found the row inserted and removed by other writers twice while it waited, and wrote nothing. | — |
 | `STS-STORE-0051` | A certificate authority another node wrote was adopted and the TLS listener could not be reconciled with it. | — |
-| `STS-STORE-0052` | A directory entry this process added was already in the store as a DIFFERENT entry another node created first; the stored entry was kept and this process's copy replaced by it. | none — logged |
+| `STS-STORE-0052` | A directory entry this process added was already in the store as a DIFFERENT entry another node created first, or it changed an entry another node had deleted and made again (STS-STORE-0216); the stored entry was kept and this process's copy replaced by it. | none — logged |
 | `STS-STORE-0053` | A change to a directory entry was not written because another node deleted the entry after this process last saw it; the entry was removed here too. | none — logged |
 | `STS-STORE-0054` | A minted row (a session, a code, a token) was not written back because another node had already ended it and the store holds its tombstone; this process's copy was dropped. | none — logged |
 | `STS-STORE-0055` | Expired tombstones of ended minted rows could not be swept from the store (in a service deployed as cells, this cell's own database: the global tier's sweep is STS-STORE-0165, #1313). | none — logged |
@@ -457,6 +457,7 @@ Raised from: persistence/.
 | `STS-STORE-0173` | A background build of an index the store was owed (#876, #882) — CREATE INDEX CONCURRENTLY on PostgreSQL, an in-place ALTER on MariaDB — failed. The service goes on without the index, by a slower plan; the next start tries again, or the owner runs the upgrade script. | none — the store opens without it |
 | `STS-STORE-0174` | A realm another process changed could not be applied in this one: the realm registry refused the replicated update. This process keeps the realm as it was until a later change applies, and does not write its copy back over the store. | none — logged; the request that wrote it was already answered |
 | `STS-STORE-0175` | A minted row another process wrote could not be merged into the copy this process holds (the store's merge threw), so the arriving row replaced the held copy, as it did before such rows were merged. | none — logged |
+| `STS-STORE-0216` | A request changed a directory entry that another process had deleted, or deleted and made again, before the change was stored. The change is not stored, and it is answered 503 with Retry-After (LDAP: unavailable, 52). Sent again, it meets the entry that is there now (#3327). | none — a 503 with Retry-After |
 
 ## STS-CLUSTER
 
@@ -597,6 +598,7 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0209` | A conversion finished with something worth a look: the sts_risk_* counts moved while it ran (something else was writing the cell database), or an already-converted cell database holds a global-tier directory row or a person indexed in another cell. Nothing is changed for it. | none — a warning in the log |
 | `STS-CELL-0210` | A cell conversion found a sealed directory entry it could not open, so it could not decide the entry's tier; nothing was converted (#391). | cell_convert — refused |
 | `STS-CELL-0211` | A provider's server-to-server notification could not reach every cell (#727): it is answered 503 and its once-ever claim is released, so the provider's retry is accepted and fanned out again. | HTTP 503 with Retry-After |
+| `STS-CELL-0229` | An operation another cell asked was not answered: this process could not read in time what its own cell had stored. The other cell refuses what depends on it, or asks again. | — |
 
 ## STS-SCHED
 
@@ -1121,6 +1123,8 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0338` | Revocations of certificates the Root issued were found on the row of a realm, where an earlier release kept one asked for without the service scope. No published list carries them. Each is named; a service administrator revokes it again on the Root's list if it should be revoked (#3228). | none (logged at start) |
 | `STS-PKI-0339` | Revocations of certificates the Root issued, which an earlier release kept on the default realm's row or the process branch's, were put on the Root's list at start, each with its own date and reason and an audit row (#3228). Not a failure. | none (logged at start) |
 | `STS-PKI-0340` | Putting the revocations an earlier release kept off the Root's list on it did not finish: the claims table or the store did not answer, or the write was not committed. The message says whether the list was changed; a write that failed is retried, and the next start looks again (#3228). | none (logged at start) |
+| `STS-PKI-0341` | A certificate asked for in a realm named the service Root, or an authority directly under it, as its issuer. Those sign in the default realm (#3269). Nothing was issued. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors}, or 403 to a realm's administrator (STS-ADMIN-0787) |
+| `STS-PKI-0342` | An imported service Root was asked for in the scope of a realm or of the process branch. It is imported for the whole service (#3269). Nothing was stored. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors}, or 403 to a realm's administrator (STS-ADMIN-0787) |
 
 ## STS-ENROLL
 
@@ -1253,7 +1257,7 @@ Raised from: acme/.
 | `STS-ACME-0070` | An ACME keyChange inner JWS is malformed, unverifiable or carries an unreadable payload. | HTTP 400, ACME malformed problem |
 | `STS-ACME-0071` | An ACME keyChange inner JWS breaks section 7.3.5: no jwk, a kid or nonce, a different url, or an account that is not the signer. | HTTP 400, ACME malformed problem |
 | `STS-ACME-0072` | An ACME keyChange oldKey is not the account's current key. | HTTP 400, ACME malformed problem |
-| `STS-ACME-0073` | An ACME keyChange new key is already the key of another account. | HTTP 409 with Location, ACME malformed problem |
+| `STS-ACME-0073` | An ACME keyChange new key is already the key of another account, or a key is being given to another account by a request that did not finish in time. | HTTP 409 with Location, ACME malformed problem |
 | `STS-ACME-0074` | An ACME keyChange new key is the account's current key. | HTTP 400, ACME malformed problem |
 | `STS-ACME-0080` | An ACME renewalInfo certificate identifier is malformed (RFC 9773 section 4.1). | HTTP 400, ACME malformed problem |
 | `STS-ACME-0081` | An ACME renewalInfo certificate identifier names no certificate issued over ACME in this realm. | HTTP 404, ACME malformed problem |
@@ -1267,7 +1271,7 @@ Raised from: acme/.
 | `STS-ACME-0096` | An ACME console or management API revoke-certificate named a certificate that is already revoked. | Console error notice; HTTP 400 {ok: false, errors} from /admin-api |
 | `STS-ACME-0097` *(retired)* | The query string of an ACME console page failed validation. | HTTP 400 text/plain |
 | `STS-ACME-0098` | An ACME finalize was refused because the order is already being finalized by another request, on this node or another. | HTTP 403, ACME orderNotReady problem |
-| `STS-ACME-0099` | An ACME Replay-Nonce or an order's finalize could not be claimed because the cluster store could not be asked, so the request was refused. | HTTP 500, ACME serverInternal problem |
+| `STS-ACME-0099` | An ACME Replay-Nonce, an order's finalize or an account's key could not be claimed because the cluster store could not be asked, so the request was refused. | HTTP 500, ACME serverInternal problem |
 | `STS-ACME-0100` | An ACME answer or problem document carried a member its model in models/enrollment/acme.tsp does not name, one of a type or a value the model does not allow, or lacked a required one (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the answer is unchanged) |
 | `STS-ACME-0101` | An ACME problem document carried an error type models/enrollment/acme.tsp does not declare (#1579). The problem is sent as it was built; the type is to be declared, with the document that defines it. | none (recorded only; the problem is unchanged) |
 | `STS-ACME-0103` | An ACME newAccount was refused because its External Account Binding key, or its account key, opened an account that has another key now or was deactivated. | HTTP 403, ACME unauthorized problem |
@@ -1681,7 +1685,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0343` | The account picker or one of its operations was reached in a realm where authn.multipleAccounts is off, or for a sign-in that is not waiting on an account choice. | HTTP 400, { ok: false, errors } |
 | `STS-AUTHN-0344` | Reading or writing a browser's account set threw. A failed READ is not absence: the request acts as no account (never the sign-on cookie's in its place), no set is made around the cookie, and the account picker answers 503 with Retry-After. A failed WRITE leaves the session as it is, outside the set. | HTTP 503 with Retry-After at the account picker; the code is not in the body |
 | `STS-AUTHN-0345` | The account picker was asked to continue as an account that is not live in this browser's account set: its session ended between the page being drawn and the click (an expiry, a sign-out elsewhere, an administrator), or the account was never in the set. Nothing was selected and the picker is drawn again. | HTTP 409, { ok: false, next: refused, errors } |
-| `STS-AUTHN-0346` | A request carried an account selection ticket (sts_account) that is unknown, already spent, expired, issued to another browser's account set, for another address, or naming a session no longer live. It was taken off the request and ignored: the request resolves its account as if it carried none. | none — the parameter is removed before the protocol sees it |
+| `STS-AUTHN-0346` | A request carried an account selection ticket (sts_account) that is unknown, already spent, expired, issued to another browser's account set, for another address, or naming a session no longer live, or one the store could not say was unspent. It was taken off the request and ignored: the request resolves its account as if it carried none, or acts as nobody. | none — the parameter is removed before the protocol sees it |
 | `STS-AUTHN-0347` | The account picker was asked to forget an account that is still signed in. Only a signed-out account can be forgotten; a signed-in one is signed out at /logout. | HTTP 409, { ok: false, next: refused, errors } |
 | `STS-AUTHN-0348` | An act at the account picker carried an account set cookie that opens no set: another tab's selection rotated the set's handle while this request was in flight. Refused rather than a second set made around the session cookie; the picker is drawn again (#561, batch 10). | HTTP 409, next: refused; the code is not in the body |
 | `STS-AUTHN-0350` | A passkey enrolment was refused: the lane it named is neither "classical" nor "pqc" (#643). | — |
@@ -2585,6 +2589,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1011` *(retired)* | An assertion's x5c leaf, issued by this realm, names its holder as a service account (urn:sts:sa:<name>, #1827), and in this realm that entry is not one. RETIRED before release (#1827, rcbj 2026-11-16): the assertion grant follows WS-Trust and authenticates the person whichever spelling names them. | — |
 | `STS-OAUTH-1012` | A token request through sts-remote-pep, the public client a remote PEP presents its RFC 7523 self-assertion through, carried no DPoP proof: every token issued to that client is DPoP-bound (RFC 9449) to the PEP's assertion key (#1827's follow-up). | invalid_dpop_proof (HTTP 400) |
 | `STS-OAUTH-1030` | UserInfo refused an access token whose subject names nobody now: the person it was issued for was deleted. Its username is not used instead, because a new person may hold that name (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge (RFC 6750 section 3.1) |
+| `STS-OAUTH-1034` | A refresh was refused for now because the token register, which says what the refresh token rests on, could not be read. Nothing was spent or issued, and the same refresh token works once the store answers. | HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1035` | Not every token to be revoked could be read: at the revocation endpoint, or when a consent was withdrawn. Those that could be read are revoked. The consent is withdrawn all the same; a client sends its revocation request again. | RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable at /oauth2/revoke; elsewhere none (logged) |
 
 ## STS-SAML
 
@@ -2807,6 +2813,7 @@ Raised from: ws-trust/.
 | `STS-WSTRUST-0081` | Response encryption is on and the certificate wstrustResponseRecipientXPath selects is neither the BinarySecurityToken the request's accepted WS-Security signature names nor inside a part that signature references, so it is a certificate a party on the path could have put there. An unsigned request has no such certificate. Nothing is issued. | SOAP Fault wst:InvalidRequest (HTTP 500), WS-Trust 1.4 section 11 |
 | `STS-WSTRUST-0082` | A WS-Trust request carried ciphertext encrypted to an application's own decryption key, and the request is not for that application: the AppliesTo the opened request names is another application, or none, or its ciphertexts were encrypted to the keys of more than one application. A key that opens a request does not choose whose it is. Nothing is issued (#1668). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
 | `STS-WSTRUST-0083` | A WS-Trust request for an application that holds its own decryption key pair carried ciphertext encrypted to the realm's XML Encryption key. While the application holds one, a request for it is encrypted to its certificate and to nothing else. Nothing is issued (#1668). | SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 section 12 |
+| `STS-WSTRUST-0088` | A JWT presented as a WS-Trust requester's credential names a key (cnf) the request did not prove: the connection was not made with the client certificate it is bound to, or it is bound to a key a SOAP request cannot prove. | SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 section 11 |
 
 ## STS-WSFED
 
@@ -3908,7 +3915,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0072` | A realm's SPIFFE issuing authority failed while its listeners were starting; every call there will be refused with the reason. | — |
 | `STS-SPIFFE-0073` | A realm's seed SPIFFE registration entries could not be created. | — |
 | `STS-SPIFFE-0074` | The SPIFFE listeners could not be reconciled after a trust realm changed. | — |
-| `STS-SPIFFE-0075` | A join token at AttestAgent could not be proved unspent because the cluster store could not be asked, so the attestation was refused. | gRPC UNAVAILABLE |
+| `STS-SPIFFE-0075` | A join token at AttestAgent, or other evidence that is not re-attestable, could not be proved unspent because the cluster store could not be asked, so the attestation was refused. | gRPC UNAVAILABLE |
 | `STS-SPIFFE-0076` | A realm's SPIFFE JWT authority or self-signed X.509 authority could not be established once for the cluster, so none was made. | the SPIFFE call fails as when no authority could be built |
 | `STS-SPIFFE-0077` | An agent asked for an SVID from a registration entry that is not beneath it (BatchNewX509SVID, NewJWTSVID). | gRPC PERMISSION_DENIED (per batch item for BatchNewX509SVID) |
 | `STS-SPIFFE-0078` | AttestAgent named a node attestor this realm does not accept: not in spiffe.nodeAttestors, or not one this server can verify. Nothing is taken on trust (#40). | gRPC FAILED_PRECONDITION |
@@ -4417,7 +4424,7 @@ Raised from: ssf/.
 | `STS-SSF-0170` | A verified Security Event Token from a federation partner was not acted on yet: another copy of it is being acted on, or the cluster's claim store could not be asked whether it was acted on before. The partner is asked to send it again. Also logged when a SET was acted on and the store could not remember it. | HTTP 503 with Retry-After; a poll neither acknowledges nor refuses it |
 | `STS-SSF-0171` | A verified Security Event Token from a federation partner was issued longer ago than this service remembers the ones it acted on, so it cannot be told from a replay. It is acknowledged and recorded, and nothing acts on it. | none (logged); HTTP 202, or acknowledged on the next poll |
 | `STS-SSF-0172` | An event was not sent on a stream whose owning client is told pairwise or ephemeral subjects, because the subject for that client could not be worked out (usually a pairwise client with no sector, OpenID Connect Core 8.1). It is not sent with the public subject. | none (recorded); the event is not delivered to that stream |
-| `STS-SSF-0173` | Signals this service received are still to be decided on: the signal-response policy, what the person holds or the cluster's claim store could not be read. They are kept in the order they arrived, and the ssf.owed-signals job asks again every minute. | none (logged) |
+| `STS-SSF-0173` | Signals this service received are still to be decided on: the signal-response policy, what the person holds or the cluster's claim store could not be read. They are answered in the order they happened, and the ssf.owed-signals job asks again every minute. | none (logged) |
 | `STS-SSF-0174` | A received signal nobody could decide on was not accepted, because as many as are kept for one receiver are waiting already. The transmitter is asked to send it again, or keeps it for the next poll. Put the signal-response policy right. | HTTP 503 with Retry-After; a poll neither acknowledges nor refuses it |
 | `STS-SSF-0175` | A received signal waited longer to be decided on than this service remembers the reactions it took, and was given up. Nothing more is done about it. | none (logged) |
 
@@ -5285,6 +5292,8 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0358` | The writes of a change to a realm's XACML policies did not commit. The lock was given back, and the next change reads what the store holds. | none — a log line; the request is answered by the write barrier |
 | `STS-XACML-0359` | The access policy refused a XACML request or a remote PEP request: the client certificate verified, and the account it belongs to is disabled or could not be read. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
 | `STS-XACML-0360` | The access policy refused a XACML request or a remote PEP request: this service issued the client certificate, and its holder has no entry in the realm or no longer lists the certificate. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
+| `STS-XACML-0363` | The issuance gate refused in product because a fact its decision rests on could not be read: the risk, the registered device or the application's protocols. | the token is not issued |
+| `STS-XACML-0364` | The passkey profile that says whether an application requires a device-bound session could not be read. Product takes it as required, development as not required. | — |
 
 ## STS-XPEP
 
@@ -5985,6 +5994,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1132` | A token, or a set holding one, was not restored: it was issued under an OAuth grant that was revoked, and every token of a revoked grant stays refused while the grant's revocation is kept (#1590). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1133` | A token revoke or restore was given a value that is not a jti this realm knows, nor a token it can read a jti out of (an opaque handle it did not issue, an encrypted token that will not open, a JWT with no jti). Nothing was changed, and the action neither kept nor logged the value (#2863). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1137` | A token revoke or restore was given a JWT of another realm, or one this service did not issue: no key of this realm signed it and its jti is not recorded here. Nothing was changed. A token is revoked in the realm that issued it, which the answer names where the token's issuer does (#3219). | HTTP 400 (API) or a 303 with error= |
+| `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
 
 ## STS-API
 

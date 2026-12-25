@@ -1744,6 +1744,8 @@ const JOBS = [
   { file: 'sts_mode_weak_settings.js',   browser: false },
   // The configuration dump shows every parameter and no secret.
   { file: 'sts_config_dump.js', browser: false, local: true },
+  // A setting's Reset on a console page, in the default realm and another.
+  { file: 'sts_setting_reset.js', browser: false, local: true },
   // ---------------------------------------------------------------------
   // #444's D12, PHASES 3 AND 4 (2026-11-15): what only the in-process
   // tests held, carried over the wire so it stays covered when Rust
@@ -1858,8 +1860,8 @@ const JOBS = [
     exclusive: true },
   // D12 (#444): single-use values spent once across nodes — a code, its
   // RFC 9700 replay, one refresh token at two nodes, a PAR request_uri, a
-  // DPoP proof, a TOTP code. STS_TEST_NODE_URLS names the nodes; unset, the
-  // base twice (the balancer in cluster mode).
+  // DPoP proof, a TOTP code, a consent answer. STS_TEST_NODE_URLS names the
+  // nodes; unset, the base twice (the balancer in cluster mode).
   { file: 'sts_cluster_single_use.js', browser: false, local: true,
     optIn: '444' },
   // D12 (#444): the directory's socket rules in a product and a
@@ -1869,6 +1871,9 @@ const JOBS = [
   // an LDAP add of an application registering it.
   { file: 'sts_ldap_rules.js', browser: false, local: true,
     optIn: '444' },
+  // A policy, a group and a person each deleted, made again under the name
+  // and changed at once (#3327): over several workers and nodes.
+  { file: 'sts_directory_made_again.js', browser: false, local: true },
   // D12 (#444): a group by hand and its members, SCIM Bulk deletes in one
   // batch, a product realm's seed and LDAPS policy, and a DN longer than
   // MariaDB's key refused at the door (only on a MariaDB store).

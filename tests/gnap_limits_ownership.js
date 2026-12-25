@@ -719,9 +719,10 @@ async function rar(t) {
           'member changed and a missing detail are named');
   const digest = catalogue.digestOf(limited);
   catalogue.noteConsented('lo-alice', 'lo-client', digest, lowered);
-  const spent = catalogue.consumeConsent('lo-alice', 'lo-client', digest);
+  const spent = await catalogue.consumeConsent('lo-alice', 'lo-client', digest);
   t.check(spent && JSON.stringify(spent.lowered) === JSON.stringify(lowered) &&
-          catalogue.consumeConsent('lo-alice', 'lo-client', digest) === null,
+          await catalogue.consumeConsent('lo-alice', 'lo-client',
+                                         digest) === null,
           'J3. an Allow carries the details as lowered, and is spent once',
           JSON.stringify(spent));
   const claimsOf = function (jwt) {
