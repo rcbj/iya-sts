@@ -12755,13 +12755,15 @@ class StsMetadata {
    * Builds `/admin/sts-metadata`'s answer.
    *
    * @param base - this service's base URL
+   * @param shown - whether `endpoints` is left out: `rows` lists the same
+   *   paths, and the page draws those (#3398)
    * @returns the metadata and what the page draws beside it
    */
-  pageJson(base) {
+  pageJson(base, shown = false) {
     const { log, config, authorizationServers } = this.deps;
     log.debug("Entering StsMetadata.pageJson().");
     const report = this.describeEndpoints();
-    const json = Object.assign({}, this.metadataJson(base, report), {
+    const json: any = Object.assign({}, this.metadataJson(base, report), {
       rows: report.rows,
       https: !!config.value('global.https'),
       rfc9700: !!config.value('oauth2.rfc9700'),
@@ -12771,6 +12773,9 @@ class StsMetadata {
       defaultServerId: authorizationServers.DEFAULT_ID,
       groupOrder: GROUP_ORDER
     });
+    if (shown) {
+      delete json.endpoints;
+    }
     log.debug("Leaving StsMetadata.pageJson(). " + report.rows.length +
               " endpoint(s).");
     return json;
