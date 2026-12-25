@@ -207,7 +207,7 @@ async function childBody() {
     ['adminKey', 'an administrator\'s pending enrolment for them']
   ];
 
-  const scenario = function (letter, name, remove) {
+  const scenario = async function (letter, name, remove) {
     log.debug("Entering scenario(). " + letter);
     ldap.createUser(name, { invent: false });
     const seeded = seed(name);
@@ -225,7 +225,7 @@ async function childBody() {
       t.check(!after[one[0]], letter + (i + 1) + '. made again, ' + name +
               ' inherits none of ' + one[1], JSON.stringify(after));
     });
-    t.check(!allowHeld(name), letter + (LABELS.length + 1) + '. nor a ' +
+    t.check(!await allowHeld(name), letter + (LABELS.length + 1) + '. nor a ' +
             'rich authorization Allow');
     const kept = risc.get(seeded.subject);
     t.check(!after.risc && subject !== seeded.subject && !!kept &&
@@ -246,7 +246,7 @@ async function childBody() {
   // -------------------------------------------------------------------------
   // A. THE MANAGEMENT API'S DOOR
   // -------------------------------------------------------------------------
-  scenario('A', 'dpin-alice', function (name) {
+  await scenario('A', 'dpin-alice', function (name) {
     log.debug("Entering remove() A.");
     log.debug("Leaving remove() A.");
     return adminActions.usersAction({ action: 'delete', user: name },
@@ -256,7 +256,7 @@ async function childBody() {
   // -------------------------------------------------------------------------
   // B. SCIM'S DOOR
   // -------------------------------------------------------------------------
-  scenario('B', 'dpin-bob', function (name) {
+  await scenario('B', 'dpin-bob', function (name) {
     log.debug("Entering remove() B.");
     const scimId = String(helpers.subjectForName(name) || '')
       .replace(/^urn:uuid:/, '') || dnOf(name);

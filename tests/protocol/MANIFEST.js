@@ -2126,8 +2126,8 @@ const JOBS = [
     exclusive: true },
   // D12 (#444): single-use values spent once across nodes — a code, its
   // RFC 9700 replay, one refresh token at two nodes, a PAR request_uri, a
-  // DPoP proof, a TOTP code. STS_TEST_NODE_URLS names the nodes; unset, the
-  // base twice (the balancer in cluster mode).
+  // DPoP proof, a TOTP code, a consent answer. STS_TEST_NODE_URLS names the
+  // nodes; unset, the base twice (the balancer in cluster mode).
   { file: 'sts_cluster_single_use.js', browser: false, local: true,
     optIn: '444' },
   // #1590: a Shared Signals stream paused, enabled, patched or deleted at

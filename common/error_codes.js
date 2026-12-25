@@ -7179,7 +7179,9 @@ const CODES = [
     summary: 'An ACME keyChange oldKey is not the account\'s current key.',
     spec: 'HTTP 400, ACME malformed problem' },
   { code: 'STS-ACME-0073',
-    summary: 'An ACME keyChange new key is already the key of another account.',
+    summary: 'An ACME keyChange new key is already the key of another ' +
+      'account, or a key is being given to another account by a request ' +
+      'that did not finish in time.',
     spec: 'HTTP 409 with Location, ACME malformed problem' },
   { code: 'STS-ACME-0074',
     summary: 'An ACME keyChange new key is the account\'s current key.',
@@ -7222,9 +7224,9 @@ const CODES = [
       'being finalized by another request, on this node or another.',
     spec: 'HTTP 403, ACME orderNotReady problem' },
   { code: 'STS-ACME-0099',
-    summary: 'An ACME Replay-Nonce or an order\'s finalize could not be ' +
-      'claimed because the cluster store could not be asked, so the request ' +
-      'was refused.',
+    summary: 'An ACME Replay-Nonce, an order\'s finalize or an account\'s ' +
+      'key could not be claimed because the cluster store could not be ' +
+      'asked, so the request was refused.',
     spec: 'HTTP 500, ACME serverInternal problem' },
   { code: 'STS-ACME-0100',
     summary: 'An ACME answer or problem document carried a member its model ' +
@@ -9034,8 +9036,9 @@ const CODES = [
     summary: 'A request carried an account selection ticket (sts_account) ' +
       'that is unknown, already spent, expired, issued to another ' +
       'browser\'s account set, for another address, or naming a session no ' +
-      'longer live. It was taken off the request and ignored: the request ' +
-      'resolves its account as if it carried none.',
+      'longer live, or one the store could not say was unspent. It was ' +
+      'taken off the request and ignored: the request resolves its account ' +
+      'as if it carried none, or acts as nobody.',
     spec: 'none — the parameter is removed before the protocol sees it' },
   { code: 'STS-AUTHN-0347',
     summary: 'The account picker was asked to forget an account that is ' +
@@ -20187,9 +20190,9 @@ const CODES = [
       'realm changed.',
     spec: '' },
   { code: 'STS-SPIFFE-0075',
-    summary: 'A join token at AttestAgent could not be proved unspent ' +
-      'because the cluster store could not be asked, so the attestation was ' +
-      'refused.',
+    summary: 'A join token at AttestAgent, or other evidence that is not ' +
+      're-attestable, could not be proved unspent because the cluster store ' +
+      'could not be asked, so the attestation was refused.',
     spec: 'gRPC UNAVAILABLE' },
   { code: 'STS-SPIFFE-0076',
     summary: 'A realm\'s SPIFFE JWT authority or self-signed X.509 authority ' +

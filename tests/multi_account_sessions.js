@@ -211,7 +211,7 @@ function signIn(b, username, extra) {
   return { session: session, res: req.res, req: req, detail: detail };
 }
 
-function withSettings(pairs, fn) {
+async function withSettings(pairs, fn) {
   log.debug("Entering withSettings().");
   const keys = Object.keys(pairs);
   try {
@@ -219,7 +219,7 @@ function withSettings(pairs, fn) {
       config.setOverride(key, String(pairs[key]));
     });
     log.debug("Leaving withSettings().");
-    return fn();
+    return await fn();
   } finally {
     keys.forEach(function (key) {
       config.clearOverride(key);
@@ -292,7 +292,7 @@ function partOff(t) {
   log.debug("Leaving partOff().");
 }
 
-function partOn(t) {
+async function partOn(t) {
   log.debug("Entering partOn().");
   // -------------------------------------------------------------------------
   t.log.info('=== 2. on: two people in one cookie jar both stay live ===');
@@ -356,7 +356,7 @@ function partOn(t) {
   const ticket = AccountSets.mintTicket(set.id, bob.id, '/oauth2/authorize',
                                         'pending-1');
   const spent = b.req('/oauth2/authorize?client_id=c&sts_account=' + ticket);
-  authn.spendAccountTicket(spent);
+  await authn.spendAccountTicket(spent);
   t.check(!/sts_account/.test(spent.url) && !/sts_account/
             .test(spent.originalUrl) && spent.query.sts_account === undefined,
           'the ticket is taken off the request before any route sees it',
@@ -365,20 +365,63 @@ function partOn(t) {
   t.equal((authn.sessionOf(spent) || {}).id, bob.id,
           'the request acts as the session the ticket names');
   const replay = b.req('/oauth2/authorize?sts_account=' + ticket);
-  authn.spendAccountTicket(replay);
+  await authn.spendAccountTicket(replay);
   t.equal(authn.sessionOf(replay), null, 'a spent ticket chooses nothing');
+  // AT TWO NODES the ticket is another node's as well: this one still holds
+  // the row the other has spent, which `held()` puts back.
+  const rows = realms.handleFor('authn.accountTickets');
+  const held = function (value) {
+    log.debug("Entering held().");
+    rows.restore(realms.DEFAULT_REALM.id, value,
+                 { setId: set.id, sid: bob.id, path: '/oauth2/authorize',
+                   pendingId: 'p', username: 'mas-bob',
+                   expires: Date.now() + 60000 });
+    log.debug("Leaving held().");
+  };
+  const presented = async function (value) {
+    log.debug("Entering presented().");
+    const asked = b.req('/oauth2/authorize?sts_account=' + value);
+    await authn.spendAccountTicket(asked);
+    log.debug("Leaving presented().");
+    return asked;
+  };
+  held(ticket);
+  t.equal(authn.sessionOf(await presented(ticket)), null, 'nor at a node ' +
+          'that has not heard that it was spent');
+  const node = require('./tools/other_node_first').install();
+  try {
+    held('mas-two');
+    const both = [];
+    both.push(presented('mas-two'));
+    held('mas-two');
+    both.push(presented('mas-two'));
+    t.equal((await Promise.all(both)).filter(function (one) {
+      return (authn.sessionOf(one) || {}).id === bob.id;
+    }).length, 1, 'of two nodes given one ticket at once, one resumes the ' +
+            'flow');
+    node.away(true);
+    held('mas-away');
+    const unproved = await presented('mas-away');
+    t.check(authn.sessionOf(unproved) === null &&
+            (authn.accountChoiceNeeded(unproved) || {}).reason ===
+              'hint-unmatched',
+            'a ticket the store cannot say is unspent chooses nobody, and ' +
+            'the flow goes to sign in');
+  } finally {
+    node.restore();
+  }
   const other = browser();
   signIn(other, 'mas-dave');
   const foreign = AccountSets.mintTicket(set.id, bob.id, '/oauth2/authorize',
                                          'pending-2');
   const crossed = other.req('/oauth2/authorize?sts_account=' + foreign);
-  authn.spendAccountTicket(crossed);
+  await authn.spendAccountTicket(crossed);
   t.check((authn.sessionOf(crossed) || {}).id !== bob.id,
           'a ticket for another browser\'s set never chooses its session');
   const wrongPath = AccountSets.mintTicket(set.id, alice.id, '/saml2/sso',
                                            'pending-3');
   const elsewhere = b.req('/oauth2/authorize?sts_account=' + wrongPath);
-  authn.spendAccountTicket(elsewhere);
+  await authn.spendAccountTicket(elsewhere);
   t.equal(authn.sessionOf(elsewhere), null,
           'a ticket minted for another address chooses nothing');
   // A client that keeps only its sign-on cookie (2026-10-22): no set at all,
@@ -392,7 +435,7 @@ function partOn(t) {
   const own = AccountSets.mintTicket(set.id, ownSid, '/oauth2/authorize',
                                      'pending-4');
   const keptOne = sessionOnly.req('/oauth2/authorize?sts_account=' + own);
-  authn.spendAccountTicket(keptOne);
+  await authn.spendAccountTicket(keptOne);
   t.equal((authn.sessionOf(keptOne) || {}).id, ownSid,
           'a browser presenting no set but the ticket\'s own session on its ' +
           'sign-on cookie acts as that session');
@@ -400,7 +443,7 @@ function partOn(t) {
                                         'pending-5');
   const keptOther = sessionOnly.req('/oauth2/authorize?sts_account=' +
                                     notOwn);
-  authn.spendAccountTicket(keptOther);
+  await authn.spendAccountTicket(keptOther);
   t.check((authn.sessionOf(keptOther) || {}).id !== otherSid,
           'and a ticket naming another of the set\'s sessions never chooses ' +
           'it');
@@ -492,7 +535,7 @@ function partOn(t) {
           'handle as well');
   t.equal(authn.pendingForAccounts(id), null, 'the pending record is spent');
   const resumed = b.req(answer.location);
-  authn.spendAccountTicket(resumed);
+  await authn.spendAccountTicket(resumed);
   t.equal((authn.sessionOf(resumed) || {}).id, bob.id,
           'the resumed request acts as bob');
   const ambiguousAgain = b.req('/oauth2/authorize');
@@ -600,7 +643,7 @@ function partOn(t) {
 
   // -------------------------------------------------------------------------
   t.log.info('=== 8. the full-set rule ===');
-  withSettings({ 'authn.maxBrowserAccounts': 2 }, function () {
+  await withSettings({ 'authn.maxBrowserAccounts': 2 }, function () {
     const full = browser();
     const a = signIn(full, 'mas-full-a').session;
     signIn(full, 'mas-full-b');
@@ -674,16 +717,17 @@ function accountsListAnswer(b) {
            text: String(req.res.body || '') };
 }
 
-function partAdopt(t) {
+async function partAdopt(t) {
   log.debug("Entering partAdopt().");
   t.log.info('=== 9. a session from before the setting gets a set (D12) ===');
   const b = browser();
   // OFF EXPLICITLY, since the default is on (#751).
-  const alice = withSettings({ 'authn.multipleAccounts': false }, function () {
+  const alice = await withSettings({ 'authn.multipleAccounts': false },
+                                   function () {
     return signIn(b, 'mas-early-alice').session;
   });
   t.check(!b.jar[AccountSets.cookieName()], 'signed in with the setting off');
-  withSettings({ 'authn.multipleAccounts': true }, function () {
+  await withSettings({ 'authn.multipleAccounts': true }, function () {
     const req = b.req('/oauth2/authorize');
     t.equal((authn.sessionOf(req) || {}).id, alice.id,
             'turned on, the browser is still signed in — nothing ended');
@@ -702,7 +746,7 @@ function partAdopt(t) {
 // Retry-After at the picker, not a sign-in, not a picker drawn from what
 // could be read, and not the cookie's account in place of the browser's
 // choice.
-function partUnread(t) {
+async function partUnread(t) {
   log.debug("Entering partUnread().");
   t.log.info('=== 11. a set that cannot be read: the picker is 503 ===');
   const errorCodes = require('../common/error_codes');
@@ -781,11 +825,12 @@ function partUnread(t) {
 // refuse for both, because sessionOf() answers nobody for a request that
 // names neither; the portal's link now carries `login_hint`.
 // ---------------------------------------------------------------------------
-function partEnrolHint(t) {
+async function partEnrolHint(t) {
   log.debug("Entering partEnrolHint().");
   const vcSignin = require('../oid4vc/vc_signin');
   const errorCodes = require('../common/error_codes');
-  withSettings({ 'oid4vp.signIn': true, 'oid4vp.signInSelfIssued': true },
+  await withSettings({ 'oid4vp.signIn': true,
+                       'oid4vp.signInSelfIssued': true },
                function () {
     const b = browser();
     signIn(b, 'mas-enrol-alice');
@@ -825,7 +870,7 @@ function partEnrolHint(t) {
 // request — and the picker's act, which reads the cookies outside a try,
 // threw. The other cookies are read; the bad one is left out.
 // ---------------------------------------------------------------------------
-function partBadCookie(t) {
+async function partBadCookie(t) {
   log.debug("Entering partBadCookie().");
   t.log.info('=== 13. a cookie that does not decode is skipped ===');
   const errorCodes = require('../common/error_codes');
@@ -915,12 +960,13 @@ function partBadCookie(t) {
 // one with a write between its read and its stamp — the set's own save —
 // and that save is where the session is ended here.
 // ---------------------------------------------------------------------------
-function partNoResurrection(t) {
+async function partNoResurrection(t) {
   log.debug("Entering partNoResurrection().");
   t.log.info('=== 14. the account set\'s stamp never brings a session ' +
              'back ===');
   const b = browser();
-  const alice = withSettings({ 'authn.multipleAccounts': false }, function () {
+  const alice = await withSettings({ 'authn.multipleAccounts': false },
+                                   function () {
     return signIn(b, 'mas-nr-alice').session;
   });
   t.check(!!alice && !!authn.sessions.get(alice.id),
@@ -938,7 +984,7 @@ function partNoResurrection(t) {
     return realSave.call(AccountSets, row);
   };
   try {
-    withSettings({ 'authn.multipleAccounts': true }, function () {
+    await withSettings({ 'authn.multipleAccounts': true }, function () {
       const req = b.req('/oauth2/authorize');
       authn.sessionOf(req);
     });
@@ -952,9 +998,9 @@ function partNoResurrection(t) {
   log.debug("Leaving partNoResurrection().");
 }
 
-function run(t) {
+async function run(t) {
   log.debug("Entering run().");
-  realms.run(realms.DEFAULT_REALM, function () {
+  await realms.run(realms.DEFAULT_REALM, async function () {
     // THE DEFAULT IS ON SINCE 2026-10-20 (rcbj on #751, "default it to
     // on"), in both modes: what the row says and what is read with no
     // override, so every part below that wants it off says so itself.
@@ -967,17 +1013,17 @@ function run(t) {
             'authn.multipleAccounts is on by default (#751)',
             String(config.value('authn.multipleAccounts')));
     // The parts that hold the OLD behaviour set it off explicitly.
-    withSettings({ 'authn.multipleAccounts': false }, function () {
+    await withSettings({ 'authn.multipleAccounts': false }, function () {
       partOff(t);
     });
-    partAdopt(t);
-    withSettings({ 'authn.multipleAccounts': true }, function () {
-      partOn(t);
-      partUnread(t);
-      partEnrolHint(t);
-      partBadCookie(t);
+    await partAdopt(t);
+    await withSettings({ 'authn.multipleAccounts': true }, async function () {
+      await partOn(t);
+      await partUnread(t);
+      await partEnrolHint(t);
+      await partBadCookie(t);
     });
-    partNoResurrection(t);
+    await partNoResurrection(t);
     made.forEach(function (sid) {
       if (authn.sessionById(sid)) {
         authn.endSessionById(sid, 'the end of multi_account_sessions.js');
