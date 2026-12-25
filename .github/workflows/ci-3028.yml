@@ -1,0 +1,185 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# TEMPORARY (#3028). It exists only on the throwaway ci/3028-* branches and is
+# never merged: one tests image, every unit file, and the agent protocol jobs
+# against one service in memory. The whole suite is tests.yml.
+name: Agent branches (temporary)
+on:
+  push:
+    branches: ['ci/3028-**']
+permissions:
+  contents: read
+concurrency:
+  group: ci-3028-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  IMAGE: iya-sts-npm-test:ci
+jobs:
+  image:
+    if: false # DEVELOPMENT
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: .github/scripts/runner-host.sh free-disk
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build the tests image
+        # The unit job reports a red test. Here only the image has to exist.
+        run: |
+          STS_NPM_TEST_IMAGE="${IMAGE}" ./docker-npm-test.sh --only=agent_catalogs ||
+            docker image inspect "${IMAGE}" > /dev/null
+      - name: Save it
+        run: docker save "${IMAGE}" | zstd -T0 -3 -o "${RUNNER_TEMP}/image.tar.zst"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  unit:
+    if: false # UNIT
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0]
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/scripts/runner-host.sh free-disk
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+          path: ${{ runner.temp }}
+      - run: zstd -dc "${RUNNER_TEMP}/image.tar.zst" | docker load
+      - name: Run a quarter of the unit files, each in a process of its own
+        run: |
+          mkdir -p tests/report
+          docker run --rm --shm-size=2g \
+            -e STS_TEST_SERVICE_URL= -e STS_LDAP_URL= \
+            -v "${PWD}/tests/report:/usr/src/sts/tests/report" "${IMAGE}" \
+            node tests/tools/run-report.js --no-protocol \
+              --only="$(paste -sd, .github/scripts/ci-3028-units.txt)" \
+              --unit-concurrency=4 --report-dir=tests/report/unit
+      - if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" tests/report || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-unit-${{ matrix.part }}
+          path: tests/report
+          retention-days: 7
+  jobs:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+          path: ${{ runner.temp }}
+      - run: zstd -dc "${RUNNER_TEMP}/image.tar.zst" | docker load
+      - name: Run the agent protocol jobs
+        run: bash .github/scripts/ci-3028-jobs.sh ${{ matrix.shard }} 1
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-jobs-${{ matrix.shard }}
+          path: job-logs
+          retention-days: 7
+  # THE PRODUCT HALF (CI_PRODUCT=1): the suite's own stack in its single-node
+  # mode, product over postgres, and the agent jobs shared out over machines.
+  stack:
+    if: true # PRODUCT
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_TAG: ci-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: .github/scripts/runner-host.sh free-disk
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - run: ./run-tests.sh --build-only
+      - run: docker builder prune -af
+      - run: .github/scripts/stack-images.sh save "${RUNNER_TEMP}/stack-images.tar.zst"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stack-images
+          path: ${{ runner.temp }}/stack-images.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  product:
+    needs: stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0]
+    env:
+      IMAGE_TAG: ci-${{ github.run_id }}
+      STS_TEST_ATTACH_RUNNER_ONLY: "1"
+      STS_TEST_444: "on"
+      STS_TEST_CONFORMANCE_MODES: ""
+      STS_TEST_SAML_PEERS_MODES: ""
+      STS_TEST_PEP_CLUSTER_MODES: ""
+      STS_TEST_AGENT_GATEWAYS_MODES: "memory,single-node"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: .github/scripts/runner-host.sh free-disk
+      - run: .github/scripts/runner-host.sh harden-memory
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - uses: actions/download-artifact@v8
+        with:
+          name: stack-images
+          path: ${{ runner.temp }}
+      - run: .github/scripts/stack-images.sh load "${RUNNER_TEMP}/stack-images.tar.zst"
+      - name: Run the agent protocol jobs in product mode
+        run: |
+          jobs=$(cd tests/protocol && cat ../../.github/scripts/ci-3028-more.txt |
+            sed 's/[.]js$//' | sort -u | awk 'NF && NR%1==${{ matrix.shard }}' | paste -sd,)
+          echo "jobs: $jobs"
+          set -o pipefail
+          ./run-tests.sh --no-build --modes=memory,single-node --protocol=only --only="$jobs" 2>&1 | tee run.log
+          skipped=$({ grep -aoE "SKIPPED: [A-Za-z0-9_]+" run.log || true; } | sed "s/SKIPPED: //" | sort -u | while read -r s; do sed "s/[.]js$//" .github/scripts/ci-3028-more.txt | grep -qx "$s" && echo "$s" || true; done)
+          [ -z "$skipped" ] || { echo "NOT TESTED, a job named by hand skipped itself:" $skipped; exit 1; }
+      - if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" tests/report || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-product-${{ matrix.shard }}
+          path: |
+            tests/report
+            !tests/report/pep-credential
+          retention-days: 7
