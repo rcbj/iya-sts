@@ -67,6 +67,7 @@
   "attestWorkload": "Attestierung aufzeichnen",
   "state": "{state, select, pending {ausstehend} active {aktiv} suspended {ausgesetzt} quarantined {in Quarantäne} restricted {eingeschränkt} expired {abgelaufen} revoked {widerrufen} terminated {beendet} other {{state}}}",
   "credentialState": "{state, select, active {aktiv} inactive {inaktiv} suspended {ausgesetzt} expired {abgelaufen} revoked {widerrufen} other {{state}}}",
+  "credentialsWaiting": "Der Agent ist in Betrieb, diese Berechtigungsnachweise aber nicht. Er erhält damit kein Token, bis Sie jeden einzelnen aktivieren.",
   "approvalPolicy": "Richtlinie für dauerhafte Genehmigungen",
   "approvalPolicyHelp": "Der Name eines aktivierten Eintrags auf der Richtlinienseite von XACML. Leer steht für <code>agent-approval</code>.",
   "setApprovalPolicy": "Diese Richtlinie verwenden",

@@ -469,18 +469,19 @@ reads the same numbers from `POST /admin-api/agents/clientTokens`, with the
 scope that recording takes. The management API, SCIM and LDAP record a client
 without asking.
 
-The credential starts **active** only when a reader sees the agent as
-active or restricted. Otherwise it starts **inactive**. It stays inactive
-until an administrator activates that credential, and only once the agent
-itself is active or restricted. An OAuth client whose credential is
-inactive, suspended or revoked, or whose agent is not active or restricted,
-does not authenticate: the token, authorization, pushed authorization,
-device authorization, backchannel authentication and introspection endpoints
-refuse it, and so do GNAP and WS-Trust. It may still revoke a token. Every
-client id of one application is the same credential. If the register cannot
-be read, the client is refused until it can. Suspending one credential does not
-suspend the others. Resuming the agent does not make a suspended
-credential active again.
+The credential starts **active** only when a reader sees the agent as active
+or restricted. Otherwise it starts **inactive**. It stays inactive until an
+administrator activates that credential, and only once the agent itself is
+active or restricted. The agent's page on the console says so above its tabs,
+with a button for each credential that is not active. An OAuth client whose
+credential is inactive, suspended or revoked, or whose agent is not active or
+restricted, does not authenticate: the token, authorization, pushed
+authorization, device authorization, backchannel authentication and
+introspection endpoints refuse it, and so do GNAP and WS-Trust. It may still
+revoke a token. Every client id of one application is the same credential. If
+the register cannot be read, the client is refused until it can. Suspending
+one credential does not suspend the others. Resuming the agent does not make a
+suspended credential active again.
 
 An answer says whether the credential is **usable**. Usable means the
 credential is active and a reader sees the agent as active or restricted.

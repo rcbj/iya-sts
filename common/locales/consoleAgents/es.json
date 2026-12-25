@@ -67,6 +67,7 @@
   "attestWorkload": "Anotar una atestación",
   "state": "{state, select, pending {pendiente} active {activo} suspended {suspendido} quarantined {en cuarentena} restricted {restringido} expired {caducado} revoked {revocado} terminated {terminado} other {{state}}}",
   "credentialState": "{state, select, active {activa} inactive {inactiva} suspended {suspendida} expired {caducada} revoked {revocada} other {{state}}}",
+  "credentialsWaiting": "El agente funciona, pero estas credenciales suyas no. No obtiene ningún token con ellas hasta que active cada una.",
   "approvalPolicy": "Política de aprobación permanente",
   "approvalPolicyHelp": "El nombre de una entrada habilitada en la página Políticas de XACML. Vacío equivale a <code>agent-approval</code>.",
   "setApprovalPolicy": "Usar esta política",

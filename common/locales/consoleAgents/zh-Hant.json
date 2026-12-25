@@ -67,6 +67,7 @@
   "attestWorkload": "記錄一項證明",
   "state": "{state, select, pending {待處理} active {使用中} suspended {已暫停} quarantined {隔離中} restricted {受限} expired {已過期} revoked {已撤銷} terminated {已終止} other {{state}}}",
   "credentialState": "{state, select, active {使用中} inactive {未啟用} suspended {已暫停} expired {已過期} revoked {已撤銷} other {{state}}}",
+  "credentialsWaiting": "此代理程式運作中，但它的這些憑證尚不可用。在您逐一啟用之前，它無法用這些憑證取得權杖。",
   "approvalPolicy": "長期核准原則",
   "approvalPolicyHelp": "XACML 的原則頁面上某個已啟用項目的名稱。留空即為 <code>agent-approval</code>。",
   "setApprovalPolicy": "使用此原則",

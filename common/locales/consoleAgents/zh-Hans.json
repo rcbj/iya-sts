@@ -67,6 +67,7 @@
   "attestWorkload": "记录一项证明",
   "state": "{state, select, pending {待处理} active {活动} suspended {已暂停} quarantined {隔离中} restricted {受限} expired {已过期} revoked {已撤销} terminated {已终止} other {{state}}}",
   "credentialState": "{state, select, active {活动} inactive {未激活} suspended {已暂停} expired {已过期} revoked {已撤销} other {{state}}}",
+  "credentialsWaiting": "该代理正在运行，但它的这些凭证尚不可用。在您逐一激活之前，它无法用这些凭证获得令牌。",
   "approvalPolicy": "长期批准策略",
   "approvalPolicyHelp": "XACML 的策略页面上某个已启用条目的名称。留空即为 <code>agent-approval</code>。",
   "setApprovalPolicy": "使用此策略",

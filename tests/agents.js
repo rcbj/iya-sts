@@ -2844,6 +2844,33 @@ function drawn(t) {
     description: null, createdBy: 'admin', createdAt: '20261219000000Z',
     lifecycleChange: null
   } }, ctx);
+  // 8b. An agent that works says which of its credentials do not, with the
+  // act beside each; a reader gets the sentence without the act.
+  const working = (more, writer) => AgentsPage.render({ found: true,
+    agent: Object.assign({ id: 'agent-1', displayName: 'N', purpose: 'P',
+      owner: 'uid=a', sponsor: 'uid=a', lifecycle: 'active',
+      effectiveLifecycle: 'active', credentials: [
+        { id: 'c-1', kind: 'oauth-client', ref: 'one<i>', status: 'inactive' },
+        { id: 'c-2', kind: 'oauth-client', ref: 'two', status: 'active' },
+        { id: 'c-3', kind: 'workload', subject: 'job', status: 'suspended' },
+        { id: 'c-4', kind: 'spiffe', ref: 'gone', status: 'revoked' }]
+    }, more) }, WebKit.context({}, writer));
+  const banner = (page) => (new RegExp('<div class="warn" ' +
+    'id="agent-credentials-waiting">[^]*?</ul></div>')
+    .exec(page) || [''])[0];
+  const said = banner(working({}, true));
+  t.check((said.match(/<li>/g) || []).length === 2 &&
+    said.indexOf('one&lt;i&gt;') > 0 && said.indexOf('job') > 0 &&
+    (said.match(/value="activateCredential"/g) || []).length === 2 &&
+    said.indexOf('value="c-1"') > 0 && said.indexOf('value="c-3"') > 0,
+  '8b. a working agent names the credentials that are not active', said);
+  const reader = banner(working({}, false));
+  t.check(reader.indexOf('one&lt;i&gt;') > 0 && reader.indexOf('<form') < 0,
+    '8b. a reader is told, and offered nothing', reader);
+  t.check(!banner(working({ effectiveLifecycle: 'pending' }, true)) &&
+    !banner(working({ credentials: [] }, true)) &&
+    !banner(working({ credentials: undefined }, true)),
+  '8b. a pending agent, and one with nothing waiting, say nothing of it');
   const missing = AgentsPage.render({ found: false, agent: null,
     errors: [NO_AGENT] }, ctx);
   const notFound = missing.indexOf(NO_AGENT) >= 0 ||
