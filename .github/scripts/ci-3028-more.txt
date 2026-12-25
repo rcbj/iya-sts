@@ -1,0 +1,2 @@
+sts_agent_e2e_read_only.js
+sts_agent_e2e_approval.js
