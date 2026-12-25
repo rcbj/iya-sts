@@ -285,8 +285,12 @@ async function named(w) {
   const roster = await kit.call('GET', BASE + '/admin-api/rbac');
   check('6. and neither administers the realm', function () {
     assert.strictEqual(roster.status, HttpStatus.OK, roster.text);
-    assert.ok(roster.text.indexOf(w.sue.username) < 0 &&
-      roster.text.indexOf(w.sam.username) < 0, roster.text.slice(0, 500));
+    // The answer also has the people who could be given a role.
+    const held = JSON.stringify([roster.json.grants, roster.json.roles]);
+    assert.strictEqual(roster.json.grants.length, roster.json.grantCount);
+    assert.ok(roster.json.grantCount > 0 &&
+      held.indexOf(w.sue.username) < 0 &&
+      held.indexOf(w.sam.username) < 0, held.slice(0, 900));
   });
   log.debug('Leaving named().');
 }
