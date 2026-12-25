@@ -610,6 +610,26 @@ async function theApp(t, state) {
                              commits: state.commits.length }));
     state.backlog = false;
     state.autoAnswer = null;
+
+    // 5. A WRITE OF AN ENTRY ANOTHER PROCESS HAD DELETED (#3327): not
+    // stored, and it can be sent again.
+    state.commits.length = 0;
+    const goneP = request(port, 'POST', '/test/aac/write');
+    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+      await sleep(10);
+    }
+    state.commits[0].resolve([{ written: true }, { written: true },
+                              { written: true,
+                                replaced: ['a change of an entry'] }]);
+    const gone = await goneP;
+    t.check(gone.status === 503 &&
+            gone.headers['retry-after'] === '5' &&
+            !gone.headers.location && !gone.headers['set-cookie'] &&
+            /temporarily_unavailable/.test(gone.text) &&
+            !/STS-/.test(gone.text),
+            'B: A CHANGE OF AN ENTRY THAT WAS DELETED ELSEWHERE IS ANSWERED ' +
+            '503 with Retry-After, not its success',
+            JSON.stringify({ status: gone.status, headers: gone.headers }));
   } finally {
     server.close();
   }
@@ -678,6 +698,18 @@ async function theDirectory(t, state) {
     t.check(!!made && made.ok === true,
             'C: and one whose commit lands is its ordinary success',
             JSON.stringify(made));
+
+    state.autoAnswer = [{ written: true },
+                        { written: true, replaced: ['a change'] }];
+    const goneShape = ldapServer.operationRequest('add',
+      socketRequest('uid=aac-gone,' + USERS, person('aac-gone')));
+    const gone = await Promise.resolve(ldapServer.performOperation('add',
+      JSON.parse(JSON.stringify(goneShape))));
+    t.check(!!gone && gone.ok === false &&
+            gone.errorName === 'UnavailableError',
+            'C: one that changed an entry deleted elsewhere is unavailable ' +
+            '(52) too, which a client may retry (#3327)',
+            JSON.stringify(gone));
 
     // THE SOCKET'S HALF: the registered handler with an ldapjs-shaped
     // response, whose end() must not be called with the success first.

@@ -405,6 +405,10 @@ rename. If the commit fails, the request does not get its success:
   response's headers (no `Location`, no `Set-Cookie`).
 * **LDAP:** result code `unavailable` (52).
 
+A change of an entry that another process has just deleted, or deleted and
+made again, is not stored either, and is answered the same way
+(`STS-STORE-0216`). Sent again, it meets the entry that is there now, or none.
+
 A success therefore means the change is in the database. It survives a crash,
 a killed container or a lost node.
 

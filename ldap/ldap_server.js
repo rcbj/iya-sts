@@ -4019,23 +4019,28 @@ function entryUuidOf(stored) {
 // create the same person inside one replication interval — two first sign-ins
 // by one person, a SCIM create racing an auto-create — each assign a value,
 // each issue tokens whose `sub` carries it, and each write the entry; the
-// store keeps the LAST row and the other value names nobody. Every token the
-// losing worker issued then fails at UserInfo, refuses to refresh
+// store keeps the first committed row and the other value names nobody. Every
+// token the losing worker issued then fails at UserInfo, refuses to refresh
 // (`STS-OAUTH-0511`) and has its console row filed under nobody.
 //
 // **THE LOSING VALUE IS KEPT AS AN ALIAS**, on `stsEntryUuidAlias`, and both
-// values resolve to the entry. Which is primary is decided by the values
-// alone — the lower one — so every process that sees both rows reaches the
-// same entry in whatever order they arrive, and writes it back once; when
-// the rows it then receives already carry that answer, nothing is written.
+// values resolve to the entry. **THE ROW IN THE STORE KEEPS ITS OWN
+// entryUUID** (#3327): the lower of the two was made primary until then, so
+// an entry's identity changed after it had been committed, and a change
+// another process made to it meanwhile met "a different entry" and was
+// dropped.
 //
-// **ONLY FOR TWO CREATES, NOT FOR A RE-CREATE.** A person deleted and created
-// again is a NEW subject, which is the whole point of `entryUUID` — and a
-// replication page that coalesced the delete away would look like this race.
-// The two are told apart by the creation instants: a race is two creations
-// within `CREATE_RACE_WINDOW_S` of each other, and a re-create is later than
-// the entry it replaced by at least however long that person existed.
-// `mergeCreateRace()` and `applyEntry()` below are the whole of it.
+// **ONLY FOR TWO CREATES, NOT FOR A RE-CREATE.** An entry deleted and created
+// again is a NEW one, which is the whole point of `entryUUID` — and a pull
+// that reads the delete and the creation together sees only the new row. The
+// two were told apart by the creation instants alone, sixty seconds, which
+// is no evidence (#3327). What is: **WHETHER THE STORE EVER HELD THIS
+// PROCESS'S COPY.** A copy it held was deleted there; a copy it never held
+// is a creation of this process's that lost. `persistence.js` knows which —
+// its shadow is what the store held — and says so as `racing`. Unsaid, the
+// row is the entry and nothing of the copy it replaces is carried to it.
+// The window stays as a second bound. `mergeCreateRace()` and `applyEntry()`
+// below are the whole of it.
 // ---------------------------------------------------------------------------
 const ENTRY_UUID_ALIAS = 'stsentryuuidalias';
 const CREATE_RACE_WINDOW_S = 60;
@@ -4098,14 +4103,16 @@ function generalizedTimeSeconds(text) {
            : NaN;
 }
 
-// What the entry should say after `incoming` replaced `local` at one key:
-// `{ uuid, aliases }`, or null when there is nothing to reconcile. Pure, so
-// the rule can be asked without a store.
+// What the entry should say after `incoming` replaced `local`, a creation of
+// this process's the store never held, at one key: `{ uuid, aliases }`, or
+// null when there is nothing to reconcile. Pure, so the rule can be asked
+// without a store.
 /**
- * Works out what an entry should say after another process's copy replaced this
- * one at the same key: the UUID to keep and the aliases to record. Pure.
+ * Works out what an entry should say after another process's creation won
+ * over this process's at the same key: the UUID, which is the winner's, and
+ * the aliases to record. Pure. Not for a copy the store has held.
  *
- * @param local - this process's entry
+ * @param local - this process's entry, never stored
  * @param incoming - the entry that replaced it
  * @returns `{ uuid, aliases }`, or null when there is nothing to reconcile
  */
@@ -4117,36 +4124,19 @@ function mergeCreateRace(local, incoming) {
     log.debug("Leaving mergeCreateRace(). A side has no UUID.");
     return null;
   }
-  const aliases = {};
-  entryUuidAliasesOf(local).concat(entryUuidAliasesOf(incoming))
-    .forEach(function (one) {
-      aliases[one] = true;
-    });
-  let uuid = theirs;
-  if (mine !== theirs && !aliases[mine] && !aliases[theirs]) {
-    const apart = Math.abs(generalizedTimeSeconds(local.createdAt) -
-                           generalizedTimeSeconds(incoming.createdAt));
-    if (!(apart <= CREATE_RACE_WINDOW_S)) {
-      log.debug("Leaving mergeCreateRace(). A re-create, not a race.");
-      return null;
-    }
-    uuid = mine < theirs ? mine : theirs;
-    aliases[mine] = true;
-    aliases[theirs] = true;
-  } else if (mine !== theirs) {
-    // One side already carries the other as an alias: the primary that is
-    // not an alias of anything wins.
-    uuid = aliases[theirs] ? mine : theirs;
-    aliases[mine] = true;
-    aliases[theirs] = true;
+  const held = entryUuidAliasesOf(incoming);
+  if (mine === theirs || held.indexOf(mine) >= 0) {
+    log.debug("Leaving mergeCreateRace(). Nothing to change.");
+    return null;
   }
-  delete aliases[uuid];
-  const list = Object.keys(aliases).sort();
-  const unchanged = uuid === theirs &&
-    list.join(',') === entryUuidAliasesOf(incoming).sort().join(',');
-  log.debug("Leaving mergeCreateRace(). " +
-            (unchanged ? 'Nothing to change.' : 'Reconciled.'));
-  return unchanged ? null : { uuid: uuid, aliases: list };
+  const apart = Math.abs(generalizedTimeSeconds(local.createdAt) -
+                         generalizedTimeSeconds(incoming.createdAt));
+  if (!(apart <= CREATE_RACE_WINDOW_S)) {
+    log.debug("Leaving mergeCreateRace(). Too far apart for a race.");
+    return null;
+  }
+  log.debug("Leaving mergeCreateRace(). Reconciled.");
+  return { uuid: theirs, aliases: held.concat(mine).sort() };
 }
 
 // ---------------------------------------------------------------------------
@@ -5822,7 +5812,10 @@ const directoryHooks = {
   // write it straight back — which would be an infinite exchange between two
   // processes, each one's write waking the other.
   // -------------------------------------------------------------------------
-  applyEntry: function (realmId, key, row) {
+  // `how.racing` says that the copy here is a creation the store never held:
+  // the only one whose entryUUID is kept, as an alias. See
+  // `mergeCreateRace()`.
+  applyEntry: function (realmId, key, row, how) {
     log.debug('Entering applyEntry(). realmId=' + realmId + ', key=' + key);
     const store = entries.realmMap(realmId);
     // A row written before `entryUUID` existed: every process computes the same
@@ -5835,7 +5828,8 @@ const directoryHooks = {
     // process's OWN write, in a microtask — after the caller has recorded the
     // row and before any request can read the entry in between.
     const local = store.get(key);
-    const reconcile = mergeCreateRace(local, stored);
+    const reconcile = how && how.racing
+      ? mergeCreateRace(local, stored) : null;
     if (reconcile) {
       queueMicrotask(function () {
         realms.run(realms.get(realmId) || realms.DEFAULT_REALM, function () {
