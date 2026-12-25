@@ -8512,10 +8512,10 @@ thread and its lifetime*, has the numbers either side of the fix).
   either way, so there is ONE assembly and the two doors cannot disagree about
   its shape (`crypto.selfSignedRsaCertificate()` takes `rsaPrivateKeyPem`).
   The secret and the certificate signature stay on the thread: tens of
-  milliseconds (the curve pairs did too until #3251). **The factory's order is untouched** — stored,
-  a sibling's, then generated — and a prepared set the factory does not use is
-  dropped. It never rejects: a failure is `STS-CORE-0092` and the read
-  generates on the thread as before.
+  milliseconds (the curve pairs did too until #3251). **The factory's order is
+  untouched** — stored, a sibling's, then generated — and a prepared set the
+  factory does not use is dropped. It never rejects: a failure is
+  `STS-CORE-0092` and the read generates on the thread as before.
 * **A reader waits for the next keys and not for their certificates** (#3251).
   Current and next are published together (#1392), so a JWKS waits for the
   mint. It waited for a certificate of each next key too, with no limit, which
