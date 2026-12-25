@@ -8,7 +8,7 @@
 //! is looked whether the name is somebody's.
 //!
 //! The turn at writing the directory is taken first and the claim after it,
-//! at every door ([`people::Alone`]).
+//! at every door ([`people::alone`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,12 +17,13 @@ use serde_json::{json, Value as Json};
 use sts_cluster::scheduler::Claims;
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
+use sts_core::unit::{Ended, Units};
 use sts_registers::port as rp;
 use sts_store::persistence::Persistence;
 use tokio::runtime::Handle;
 
 use crate::admin_api::{PersonWriter, LONGEST_NAME};
-use crate::family_federation::people::{self, Alone, Claiming, NotAlone};
+use crate::family_federation::people::{self, Claiming, NotAlone};
 
 /// What the claim on a person's name is filed under, whoever creates one.
 const USERNAME: &str = "directory.username";
@@ -46,17 +47,17 @@ pub(crate) fn undecided() -> Json {
 }
 
 /// The claim on a name, or the change's refusal. `None` for what is no name,
-/// which the rules refuse. For a thread that may wait.
+/// which the rules refuse. For a thread that may wait, inside [`stored`].
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn claimed(
     claims: &Arc<dyn Claims>,
     persistence: &Arc<Persistence>,
     refresh: &dyn Fn(),
     name: &str,
-) -> Result<Option<Alone>, Json> {
+) -> Result<(), Json> {
     let fold = name.trim().to_lowercase();
     if fold.is_empty() || fold.encode_utf16().count() > LONGEST_NAME {
-        return Ok(None);
+        return Ok(());
     }
     let with = Claiming {
         claims,
@@ -65,7 +66,7 @@ pub(crate) fn claimed(
         patience: PATIENCE,
     };
     match people::alone(&with, &Handle::current(), USERNAME, &fold) {
-        Ok(alone) => Ok(Some(alone)),
+        Ok(()) => Ok(()),
         Err(NotAlone::Held) => {
             let email = sts_mail::transports::address_problem(&fold).is_empty();
             Err(taken(email))
@@ -76,6 +77,28 @@ pub(crate) fn claimed(
                 tag(codes::STS_LDAP_0093)
             );
             Err(undecided())
+        }
+    }
+}
+
+/// A name claimed and written by `work`, stored before anybody is answered
+/// or not written at all. For a thread that may wait.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn stored(
+    units: &Arc<Units>,
+    work: impl FnOnce() -> Result<Json, Json>,
+) -> Json {
+    let rt = Handle::current();
+    let work = || work().unwrap_or_else(|no| no);
+    let kept = |said: &Json| said["ok"] == json!(true);
+    match units.run_stored_blocking(&rt, "a sign-in name", work, kept) {
+        Ended::Committed(said) | Ended::RolledBack(said) => said,
+        Ended::Refused(_, refusal) => {
+            tracing::warn!(
+                "{}ldap: a sign-in name was not stored: {refusal}",
+                tag(codes::STS_LDAP_0093)
+            );
+            undecided()
         }
     }
 }
@@ -98,6 +121,7 @@ pub(crate) struct ClaimingWriter {
     pub writer: Arc<PersonWriter>,
     pub claims: Arc<dyn Claims>,
     pub persistence: Arc<Persistence>,
+    pub units: Arc<Units>,
 }
 
 impl rp::PersonWriter for ClaimingWriter {
@@ -118,14 +142,10 @@ impl rp::PersonWriter for ClaimingWriter {
         // The router's handler is synchronous, on a thread of the runtime.
         tokio::task::block_in_place(|| {
             let refresh = || self.writer.dir.reload();
-            let claimed =
-                claimed(&self.claims, &self.persistence, &refresh, value);
-            // Given back once the name is stored.
-            let _alone = match claimed {
-                Ok(alone) => alone,
-                Err(no) => return no,
-            };
-            self.writer.write_pseudonyms(who, op, value, source)
+            stored(&self.units, || {
+                claimed(&self.claims, &self.persistence, &refresh, value)?;
+                Ok(self.writer.write_pseudonyms(who, op, value, source))
+            })
         })
     }
 

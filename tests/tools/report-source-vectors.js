@@ -228,6 +228,29 @@ function days() {
 }
 
 /**
+ * Attribute-source definitions: whole ones, and what a row makes of members
+ * of another kind or none.
+ *
+ * @returns {any[]} the definitions
+ */
+function attributeSources() {
+  log.debug("Entering attributeSources().");
+  const whole = { id: 'hr', dialect: 'postgres', host: 'db.example.net',
+    port: 5432, database: 'people', user: 'reader', passwordProvider: 'none',
+    table: 'hr.staff', keyColumn: 'login', keyAttribute: 'uid',
+    columns: { cost: 'costCenter' }, refresh: ['sign-in', 'schedule'],
+    onFailure: 'keep', enabled: true };
+  const out = [whole,
+    Object.assign({}, whole, { id: 'b2', dialect: 'mysql', refresh: [],
+      onFailure: 'refuse', enabled: false }),
+    { id: 7, refresh: 'once', enabled: 'true', table: null, database: 0 },
+    { refresh: ['once', null, 5], enabled: 1, keyAttribute: ['a', 'b'] },
+    {}];
+  log.debug("Leaving attributeSources().");
+  return out;
+}
+
+/**
  * What `GET /admin-api/passkey-report/evidence` sends for a key that has
  * evidence: the operation's own handler, over credentials made up here.
  *
@@ -422,6 +445,9 @@ async function build(root) {
     walletPrimary: 'false', kerberosPrimary: 'true', passkeyPrimary: 1 };
   out.mechanisms = { policy: policy,
     rows: sources.mechanismRows(policy, [], []) };
+  const held = attributeSources();
+  out.attributeSources = { definitions: held,
+                           rows: sources.attributeSourceRows(held) };
   out.passkeyReport = passkeyReport(
     real('common/passkey_report').PasskeyReport, entries, keys);
   out.evidenceFiles = evidenceFiles(

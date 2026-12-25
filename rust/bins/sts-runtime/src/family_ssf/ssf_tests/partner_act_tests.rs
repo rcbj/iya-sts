@@ -222,6 +222,10 @@ async fn a_second_change_at_once_is_not_sent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_a_stopped_process_left_is_undone_at_the_partner() {
     let on = Service::start(plain(false)).await;
+    // The job's own first run would undo what the test counts.
+    on.stack.scheduler.stop();
+    let a_minute = std::time::Duration::from_secs(60);
+    assert_eq!(on.stack.scheduler.ended(a_minute).await, 0);
     let tx = Partner::start().await;
     tx.lets_everything();
     on.partnered("p", &tx, "one");

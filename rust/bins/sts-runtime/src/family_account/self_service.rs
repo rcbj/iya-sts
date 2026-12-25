@@ -18,6 +18,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
+use sts_core::unit;
 use sts_credentials::webauthn::enrolment::key_credential_type;
 use sts_directory::model::DirectoryModel;
 use sts_directory::{Attributes, EntryExt, ProtectedFields};
@@ -492,37 +493,41 @@ impl Account {
         let not_stored = || self.own_not_stored(who, UNLINK);
         // Two requests that each take the other's way in: the second counts
         // what the first left, at whichever node it is.
-        let _turn = self.shared.door.turn();
-        let family = self.federation();
-        let _alone = match &family {
-            Some(one) => match one.ways_in_of(&Handle::current(), who) {
-                Ok(alone) => Some(alone),
-                Err(why) => {
-                    tracing::warn!("account-api: {who} keeps it: {why}");
-                    return Err(not_stored());
-                }
-            },
-            None => None,
+        let rt = Handle::current();
+        let kept = |why: String| {
+            tracing::warn!("account-api: {who} keeps it: {why}");
+            not_stored()
         };
-        let is_named = kind != "passkey" || !id.is_empty();
-        if kind != "totp" && !(is_named && self.keeps_way(who, kind, &id)) {
-            return Err(self.last_way(who));
-        }
-        let credentials = &self.shared.deps.credentials;
-        let held = credentials.keys_of(who).into_iter();
-        let mut held = held.filter(|key| key["credentialId"] == json!(id));
-        let going = held.next().unwrap_or(Json::Null);
-        let gone = match kind {
-            "password" => credentials.remove_password(who),
-            "passkey" => credentials.remove_key(who, &id, false),
-            _ => self.remove_totp(who),
+        let dropped = || {
+            let _turn = self.shared.door.turn();
+            if let Some(one) = self.federation() {
+                one.ways_in_of(&rt, who).map_err(kept)?;
+            }
+            let is_named = kind != "passkey" || !id.is_empty();
+            if kind != "totp" && !(is_named && self.keeps_way(who, kind, &id)) {
+                return Err(self.last_way(who));
+            }
+            let credentials = &self.shared.deps.credentials;
+            let held = credentials.keys_of(who).into_iter();
+            let mut held = held.filter(|key| key["credentialId"] == json!(id));
+            let going = held.next().unwrap_or(Json::Null);
+            let gone = match kind {
+                "password" => credentials.remove_password(who),
+                "passkey" => credentials.remove_key(who, &id, false),
+                _ => self.remove_totp(who),
+            };
+            if gone.code == Some(codes::STS_AUTHN_0070) {
+                return Err(self.last_way(who));
+            }
+            if !gone.ok() {
+                return Err(not_stored());
+            }
+            Ok(going)
         };
-        if gone.code == Some(codes::STS_AUTHN_0070) {
-            return Err(self.last_way(who));
-        }
-        if !gone.ok() {
-            return Err(not_stored());
-        }
+        // A refusal is recorded, and what records it is kept.
+        let what = "a mechanism removed";
+        let not = |refusal: unit::Refusal| kept(refusal.to_string());
+        let going = self.shared.stored(&rt, what, dropped, |_| true, not)?;
         self.mechanism_gone(who, kind, &going);
         Ok(self.own_done(who, "mechanismRemoved"))
     }

@@ -539,7 +539,7 @@ pub(crate) fn at<T: Served>(
             me.saml().deps().oauth.ensure_keys().await;
             // Every document here carries the certificate of its signer.
             me.saml().stack.certified().await;
-            let visit = me.saml().browser.visit(&request);
+            let visit = me.saml().browser.visit(&request).await;
             let segment = last_segment(&visit.path);
             let client = request
                 .extensions()

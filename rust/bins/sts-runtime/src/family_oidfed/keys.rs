@@ -176,10 +176,13 @@ impl Keys {
             }
         };
         let work = self.mint_first(family, id);
-        let done =
-            kept(deps.units.run("oidfed.key-mint", work, Result::is_ok).await);
+        // Nobody is answered with it before it is stored, and what the store
+        // refused is not held here either: another node makes one then.
+        let units = &deps.units;
+        let done = units.run_stored("oidfed.key-mint", work, Result::is_ok);
+        let done = kept(done.await);
         if done.is_err() {
-            // The next request makes it.
+            // Nothing of it is left, so the next request makes it.
             claims.release(&claim.handle).await;
         }
         done
