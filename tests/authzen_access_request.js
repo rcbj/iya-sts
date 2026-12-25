@@ -407,12 +407,13 @@ async function childBody() {
   };
   const pepCred = await mint('CN=azarqpep,O=Outside');
   const pep2Cred = await mint('CN=azarqpep2,O=Outside');
+  const pep3Cred = await mint('CN=azarqpep3,O=Outside');
   const appCred = await mint('CN=azarqapp,O=Outside');
-  const added = tls.addAnchors([pepCred, pep2Cred, appCred].map(
+  const added = tls.addAnchors([pepCred, pep2Cred, pep3Cred, appCred].map(
     function (one) {
       return one.anchorPem;
     }).join(''));
-  t.check(added && added.added === 3,
+  t.check(added && added.added === 4,
           'setup: the outside Root CAs are in the client truststore',
           JSON.stringify(added));
   const derOf = function (minted) {
@@ -1802,6 +1803,142 @@ async function childBody() {
           JSON.stringify({ backfilled: backfilled, remade: remade }));
 
   // -------------------------------------------------------------------------
+  // D4. A PERSON RENAMED BETWEEN THE REQUEST AND THE DECISION, AND THE ONE WHO
+  // TOOK THEIR OLD NAME (2026-12-24). Nobody approves their own request, and
+  // the person is their entry, not the name the request was made under.
+  // -------------------------------------------------------------------------
+  const renamed = function (from, to) {
+    log.debug("Entering renamed().");
+    const found = ldap.locateEntry(from).stored;
+    const done = ldap.performOperation('modifyDN', {
+      dn: found.dn, boundDn: ldap.locateEntry('azroot').stored.dn,
+      channel: 'ldaps', newRdn: 'uid=' + to, newSuperior: '',
+      deleteOldRdn: true });
+    log.debug("Leaving renamed().");
+    return { done: done, there: !!ldap.locateEntry(to).stored &&
+             !ldap.locateEntry(from).stored };
+  };
+  const approver = function (name) {
+    log.debug("Entering approver().");
+    ldap.createUser(name, { invent: false });
+    adminActions.groupsAction({ action: 'add-member', group: 'azapprovers',
+                                member: name });
+    log.debug("Leaving approver().");
+  };
+  const decideAs = function (id, name) {
+    log.debug("Entering decideAs().");
+    const said = inRealm(function () {
+      return requests.decide(id, 'approve',
+                             { username: name, door: 'portal' });
+    });
+    log.debug("Leaving decideAs().");
+    return { ok: said.ok, code: errorCodes.codeOf(said) || '',
+             errors: said.errors };
+  };
+  const askedBy = async function (name, cred) {
+    log.debug("Entering askedBy().");
+    const about = { subject: { type: 'user', id: name } };
+    const no = await request(port, 'POST', EVAL, cred, evaluation(about));
+    const made = await request(port, 'POST', SUBMIT, cred,
+                               submission(no.json, about));
+    log.debug("Leaving askedBy().");
+    return ((made.json || {}).task || {}).id || brief(made);
+  };
+  inRealm(function () {
+    // Who renames them: a person's name is a protected field (#2971),
+    // changed by a holder of Admin Write.
+    ldap.createUser('azroot', { invent: false });
+    const granted = require(ROOT + '/admin-ui/admin_rbac').grant('azroot',
+      'write', { via: 'test', realm: REALM });
+    if (!granted.ok) {
+      throw new Error('azroot may not write: ' + JSON.stringify(granted));
+    }
+    approver('azfred');
+  });
+  const ofFred = await askedBy('azfred', pepCred);
+  const asFred = decideAs(ofFred, 'azfred');
+  const moved = inRealm(function () {
+    return renamed('azfred', 'azfrank');
+  });
+  const asFrank = decideAs(ofFred, 'azfrank');
+  t.check(!asFred.ok && moved.there && !asFrank.ok &&
+          asFrank.code === 'STS-AUTHZEN-0088',
+          'D4. a person renamed since their request was made still does not ' +
+          'approve it',
+          JSON.stringify({ before: asFred, moved: moved, after: asFrank }));
+  const another = await askedBy('azcarol', pepCred);
+  const ofAnother = decideAs(another, 'azfrank');
+  t.check(ofAnother.ok, 'D5. and approves somebody else\'s, so the new name ' +
+          'is an approver\'s', JSON.stringify(ofAnother));
+  inRealm(function () {
+    approver('azfred');
+  });
+  const byTheNext = decideAs(ofFred, 'azfred');
+  t.check(byTheNext.ok, 'D6. another person who has the old name now ' +
+          'approves it: it is not theirs', JSON.stringify(byTheNext));
+  // The REQUESTER, where a person's certificate asked: named by their DN,
+  // which a rename changes.
+  const ofPep = await askedBy('azcarol', pep2Cred);
+  const byPep = inRealm(function () {
+    adminActions.groupsAction({ action: 'add-member', group: 'azapprovers',
+                                member: 'azpep2' });
+    return { moved: renamed('azpep2', 'azpep2b') };
+  });
+  byPep.said = decideAs(ofPep, 'azpep2b');
+  // It is still theirs to read and to cancel, and not of the person who has
+  // the old name, and with it the old DN, now.
+  inRealm(function () {
+    renamed('azpep2b', 'azpep2');
+  });
+  const underOld = await askedBy('azcarol', pep2Cred);
+  const taken = inRealm(function () {
+    const there = renamed('azpep2', 'azpep2b').there;
+    ldap.createUser('azpep2', { invent: false });
+    const stored = ldap.changeStoredCertificate('person', 'azpep2',
+                                                { add: derOf(pep3Cred) });
+    adminActions.groupsAction({ action: 'add-member', group: pepGroup,
+                                member: 'azpep2' });
+    ldap.locateEntry('azpep2').stored.attributes.stsauthzenapplication =
+      ['todo-app'];
+    return { there: there, stored: stored.ok };
+  });
+  const ofNext = await askedBy('azcarol', pep3Cred);
+  const nextOwn = await request(port, 'GET', SUBMIT + '/' + ofNext, pep3Cred);
+  const nextSees = await request(port, 'GET', SUBMIT + '/' + underOld,
+                                 pep3Cred);
+  const nextEnds = await request(port, 'DELETE',
+                                 SUBMIT + '/' + underOld + '/cancel', pep3Cred);
+  const ownSees = await request(port, 'GET', SUBMIT + '/' + underOld,
+                                pep2Cred);
+  const ownEnds = await request(port, 'DELETE',
+                                SUBMIT + '/' + underOld + '/cancel', pep2Cred);
+  t.check(taken.there && taken.stored && nextOwn.status === HttpStatus.OK &&
+          nextSees.status === HttpStatus.NOT_FOUND &&
+          nextEnds.status === HttpStatus.NOT_FOUND,
+          'D8. whoever has the old name now neither reads nor cancels it, ' +
+          'and does read their own',
+          JSON.stringify(taken) + ' ' + brief(nextOwn) + ' ' +
+          brief(nextSees) + ' ' + brief(nextEnds));
+  t.check(ownSees.status === HttpStatus.OK &&
+          ownEnds.status === HttpStatus.OK &&
+          ownEnds.json && ownEnds.json.task.status === 'cancelled',
+          'D9. who made it, renamed since, reads and cancels it',
+          brief(ownSees) + ' ' + brief(ownEnds));
+  inRealm(function () {
+    ldap.deletePerson(ldap.locateEntry('azpep2').stored.dn);
+  });
+  byPep.back = inRealm(function () {
+    const back = byPep.moved.there ? renamed('azpep2b', 'azpep2') : {};
+    adminActions.groupsAction({ action: 'remove-member',
+                                group: 'azapprovers', member: 'azpep2' });
+    return back;
+  });
+  t.check(byPep.moved.there && byPep.back.there && !byPep.said.ok &&
+          byPep.said.code === 'STS-AUTHZEN-0088',
+          'D7. nor does the person whose certificate made the request, ' +
+          'renamed since', JSON.stringify(byPep));
+
+  // -------------------------------------------------------------------------
   // Y. DISPLAY (#1204): off by default; on, the denial's hints are the
   // advice's own words or the service's in the asked language, and the
   // task's follow its status. A callback's handle carries none.
@@ -2020,6 +2157,81 @@ async function childBody() {
     log.debug("Leaving untilOf().");
     return formAs('azalice', { request: formTask.id }).view.task.approvedUntil;
   };
+  // The person's own list, and the ticket, go by their entry where the
+  // request recorded one (2026-12-24).
+  inRealm(function () {
+    ldap.createUser('azgina', { invent: false });
+  });
+  const ofGina = await askedBy('azgina', pepCred);
+  const idsOf = function (who) {
+    log.debug("Entering idsOf().");
+    log.debug("Leaving idsOf().");
+    return ((formAs(who, {}).view || {}).mine || []).map(function (one) {
+      return one.id;
+    });
+  };
+  const seenBy = function (who, asked) {
+    log.debug("Entering seenBy().");
+    const seen = formAs(who, asked);
+    log.debug("Leaving seenBy().");
+    return (seen.refusal || {}).code || (seen.view.task || {}).id ||
+           seen.view.mode;
+  };
+  const link = inRealm(function () {
+    return { evaluationId: requests.task(ofGina).evaluationId };
+  });
+  const ginaBefore = [idsOf('azgina').join(),
+                      seenBy('azgina', { request: ofGina }),
+                      seenBy('azgina', link)];
+  const ginaMoved = inRealm(function () {
+    const there = renamed('azgina', 'azgrace').there;
+    ldap.createUser('azgina', { invent: false });
+    return there;
+  });
+  const asGrace = [idsOf('azgrace').join(),
+                   seenBy('azgrace', { request: ofGina }),
+                   seenBy('azgrace', link)];
+  const asNext = [idsOf('azgina').join(),
+                  seenBy('azgina', { request: ofGina }),
+                  seenBy('azgina', link)];
+  t.check(ginaMoved && ginaBefore.join() === [ofGina, ofGina, ofGina].join() &&
+          asGrace.join() === ginaBefore.join(),
+          'W18. a person renamed since still finds their request: in their ' +
+          'list, by its id and by the denial\'s link',
+          JSON.stringify([ginaBefore, asGrace]));
+  t.check(asNext.join() === ['', 'STS-AUTHZEN-0147',
+                             'STS-AUTHZEN-0147'].join(),
+          'W19. and whoever has the old name now finds nothing of it',
+          JSON.stringify(asNext));
+  const directory = authzenAdmin.directoryHooks();
+  const locate = directory.locate;
+  let unread = [];
+  try {
+    directory.locate = function () {
+      throw new Error('the directory cannot be read');
+    };
+    unread = [idsOf('azgrace').join(), seenBy('azgrace', { request: ofGina }),
+              seenBy('azalice', { request: formTask.id })];
+  } finally {
+    directory.locate = locate;
+  }
+  t.check(unread.join() === ['', 'STS-AUTHZEN-0147',
+                             'STS-AUTHZEN-0147'].join() &&
+          seenBy('azgrace', { request: ofGina }) === ofGina,
+          'W20. a person whose entry cannot be read is shown none, and the ' +
+          'names are not compared instead', JSON.stringify(unread));
+  const unnamed = inRealm(function () {
+    const row = requests.task(ofGina);
+    const entry = row.subjectEntry;
+    row.subjectEntry = '';
+    const named = requests.formView('azgina', { request: ofGina });
+    const other = requests.formView('azgrace', { request: ofGina });
+    row.subjectEntry = entry;
+    return [!!entry, !named.refusal, !!other.refusal];
+  });
+  t.check(unnamed.every(Boolean),
+          'W21. a request that recorded no entry goes by the name, as ' +
+          'before', JSON.stringify(unnamed));
   const byBob = { username: 'azbob', door: 'portal' };
   const letIn = inRealm(function () {
     return requests.decide(formTask.id, 'approve', byBob);
