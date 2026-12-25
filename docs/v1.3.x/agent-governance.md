@@ -83,6 +83,10 @@ and suspended agents. A supervisor can
 - place and lift a [hold](agents.md#restriction-holds)
 - do the [periodic review](#periodic-review).
 
+The reason for an act is chosen from a list, and *Other* takes a text. A reason
+from the list is stored in English and shown in the reader's language. No
+reason is chosen beforehand.
+
 **Resuming an agent brings back neither its credentials nor its delegations.**
 Suspending it suspended them too, and until a credential is activated again
 the agent cannot sign in with it. The supervisor resumes each delegation that

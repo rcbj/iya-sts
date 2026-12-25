@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import ReasonField = require('../common/web_reason_field');
 import AgentDelegationPages = require('./web_agent_delegations');
 import PeopleField = require('./web_people_field');
 
@@ -72,8 +73,8 @@ class AgentSupervisionPages {
         return '<input type="hidden" name="' + name + '" value="' +
           kit.esc(hidden[name]) + '">';
       }).join('') + (extra || '') +
-      '<p><label>' + word(t, 'reason') + ' <input type="text" ' +
-      'name="reason" size="40" maxlength="1024" autocomplete="off">' +
+      '<p><label>' + word(t, 'reason') + ' ' + ReasonField.control(
+        hidden.act, t, { max: 1024 }) +
       '</label> <button type="submit"' + (danger ? ' class="danger"' : '') +
       '>' + word(t, 'act', { value: hidden.act }) + '</button></p></form>';
   }
@@ -88,7 +89,7 @@ class AgentSupervisionPages {
   static cells(row: Json, t: Json): string[] {
     return [kit.esc(String(row.by || '')) ||
       AgentSupervisionPages.word(t, 'service'),
-    kit.esc(String(row.at || '')), kit.esc(String(row.reason || ''))];
+    kit.esc(String(row.at || '')), kit.esc(ReasonField.said(row.reason, t))];
   }
 
   /**
