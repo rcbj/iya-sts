@@ -28590,7 +28590,8 @@ const CODES = [
   { code: 'STS-XACML-0361',
     summary: 'Whether a person or an application holds a console role, or ' +
       'may be acted for, could not be read; they are treated as holding ' +
-      'one until it can be. Logged once, not for each question.',
+      'one until it can be. Logged at most once a minute, not for each ' +
+      'question.',
     spec: '' },
   { code: 'STS-XACML-0362',
     summary: 'The entry of a console role names a client that confers it ' +
