@@ -147,8 +147,17 @@ class AuthzenApi {
             result = await loadAdmin().act(body, {
               via: 'api',
               actor: String(verified.name || ''),
+              // Whose realm decides who they are in this one.
+              caller: req.adminApiCaller || null,
               roles: Array.isArray(verified.roles) ? verified.roles : [] });
           } catch (e) {
+            if (errorCodes.codeOf(e) === 'STS-CORE-0195') {
+              errorCodes.mark(res, 'STS-CORE-0195');
+              self.sendJson(res, 403, { ok: false, errors: [e.message] });
+              log.debug("Leaving the management API AuthZEN action. Whose " +
+                        "caller is not known.");
+              return;
+            }
             log.error(errorCodes.tag('STS-AUTHZEN-0034') + 'authzen: an ' +
                       '/admin-api action failed: ' + ((e && e.message) || e));
             errorCodes.mark(res, 'STS-AUTHZEN-0034');

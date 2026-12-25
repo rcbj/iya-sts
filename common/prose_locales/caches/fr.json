@@ -1228,8 +1228,8 @@
     "text": "Révocation des certificats épinglés"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "Ce qui a été récupéré en dernier sur un certificat épinglé, pour les portes qui répondent en un seul tour sous le mode PKI paranoïaque. Indexé par l’empreinte du certificat."
+    "en": "044dbdae4fcf6128",
+    "text": "Ce qui a été récupéré en dernier sur un certificat épinglé, pour les portes qui répondent en un seul tour sous le mode PKI paranoïaque. Indexé par le domaine, ses paramètres de révocation et l’empreinte du certificat."
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",

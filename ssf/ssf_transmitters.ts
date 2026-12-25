@@ -2299,7 +2299,7 @@ class SsfTransmitters {
 
   /**
    * Decides again on the signals one relationship's partner sent that nobody
-   * could decide on, in the ambient realm: in the order they arrived for one
+   * could decide on, in the ambient realm: in the order they happened for one
    * subject, each reaction once, and only on what was there when the event
    * was received.
    *

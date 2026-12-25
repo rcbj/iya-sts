@@ -221,6 +221,10 @@ const JOBS = [
   // ordinary write. `local: true`: the role and the gate are ours. It grants
   // the role to a person of its own and takes it back.
   { file: 'sts_security_admin.js',       browser: false },
+  // The last Security Administrator of a realm does not close their own
+  // account on the portal (#3345), one after another and two at once. A
+  // realm of its own. `local: true`: the roster and the page are ours.
+  { file: 'sts_last_security_administrator.js', browser: false },
   // HOW MANY REALMS ONE CLUSTER MAY HOLD (#368): the create past
   // realms.maxCount is refused (through /admin-api and the console),
   // lowering the cap removes nothing, and a write of the cap from inside
@@ -2147,6 +2151,9 @@ const JOBS = [
   // #3279: with two-person approval on, LDAP and SCIM give nobody an
   // administrator role, in a development and a product realm.
   { file: 'sts_dual_control_directory.js', browser: false, local: true },
+  // A policy, a group and a person each deleted, made again under the name
+  // and changed at once (#3327): over several workers and nodes.
+  { file: 'sts_directory_made_again.js', browser: false, local: true },
   // D12 (#444): a group by hand and its members, SCIM Bulk deletes in one
   // batch, a product realm's seed and LDAPS policy, and a DN longer than
   // MariaDB's key refused at the door (only on a MariaDB store).
