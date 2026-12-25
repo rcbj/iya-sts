@@ -2147,6 +2147,9 @@ const JOBS = [
   // an LDAP add of an application registering it.
   { file: 'sts_ldap_rules.js', browser: false, local: true,
     optIn: '444' },
+  // #3279: with two-person approval on, LDAP and SCIM give nobody an
+  // administrator role, in a development and a product realm.
+  { file: 'sts_dual_control_directory.js', browser: false, local: true },
   // D12 (#444): a group by hand and its members, SCIM Bulk deletes in one
   // batch, a product realm's seed and LDAPS policy, and a DN longer than
   // MariaDB's key refused at the door (only on a MariaDB store).

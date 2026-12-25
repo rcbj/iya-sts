@@ -9228,8 +9228,8 @@
     "text": "Mababasa ng mga miyembro ang member list ng group nila"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "Sa PRODUCT mode, kung mababasa ng taong naka-bind sa LDAP ang member, uniqueMember at memberUid sa group na miyembro siya. Nakikita lang ng tao ang group kung kasali siya rito, at ang cn, description at objectClass lang nito; ino-on din ng on ang member list. BABALA — sa mga console role group (admin.readGroup, admin.writeGroup), pinapangalanan ng listahang iyon ang bawat administrator, at sa anumang group, pinapangalanan nito ang mga taong maaaring itago ng ldap.directoryReadableAttributes. Binabasa ng mga administrator ang bawat group nang buo. Walang ina-authorize na LDAP read ang development."
+    "en": "f8b91737c1352542",
+    "text": "Sa PRODUCT mode, kung mababasa ng taong naka-bind sa LDAP ang member, uniqueMember at memberUid sa group na miyembro siya. Nakikita lang ng tao ang group kung kasali siya rito, at ang cn, description at objectClass lang nito; ino-on din ng on ang member list. BABALA — sa mga console role group (admin.readGroup, admin.writeGroup, admin.securityGroup), pinapangalanan ng listahang iyon ang bawat administrator, at sa anumang group, pinapangalanan nito ang mga taong maaaring itago ng ldap.directoryReadableAttributes. Binabasa ng mga administrator ang bawat group nang buo. Walang ina-authorize na LDAP read ang development."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -11624,8 +11624,8 @@
     "text": "Mga group na hindi kailanman kinikilusan para sa"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Mga directory group, ayon sa cn o DN, na ang mga miyembro ay hindi kailanman dine-delegate o ini-impersonate, sa anumang protocol — ang karaniwang anyo ng Protected Users ng Active Directory. Laging protektado rin ang mga Admin Read at Admin Write roster ng console. Mapoprotektahan din ang isang tao o application sa sarili nitong entry (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Mga directory group, ayon sa cn o DN, na ang mga miyembro ay hindi kailanman dine-delegate o ini-impersonate, sa anumang protocol — ang karaniwang anyo ng Protected Users ng Active Directory. Laging protektado rin ang mga Admin Read, Admin Write at Security Administrator roster ng console. Mapoprotektahan din ang isang tao o application sa sarili nitong entry (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
