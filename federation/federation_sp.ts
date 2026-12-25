@@ -5226,7 +5226,10 @@ class FederationSp {
                (this.autocreateOn(record)
                  ? 'on but the directory declined to create one.'
                  : 'off on this relationship.'));
-      errorCodes.mark(res, 'STS-FED-0090');
+      // The directory's own reason where it gave one (#3279); the person is
+      // told only that they were not provisioned.
+      errorCodes.mark(res, fedSaid.refusedWith === 'STS-LDAP-0311'
+        ? 'STS-LDAP-0311' : 'STS-FED-0090');
       log.debug("Leaving FederationSp.startFederatedSession().");
       return this.refuse(res, record, HttpStatus.FORBIDDEN,
         Sentence.say('refusals.federation.what.notProvisioned'),
