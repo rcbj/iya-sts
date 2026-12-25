@@ -317,8 +317,8 @@ async function make(root, spec, gateway, state) {
       'security.outboundAllowedHosts': 'private,loopback,' +
         new URL(landing).hostname }, w.front.caFile
       ? { 'ssf.pushCaFile': w.front.caFile } : {}, { 'mail.transport': 'off',
-      'authzen.callerAuthentication': gateway.asksWithCertificate
-        ? 'mtls' : 'bearer' }, w.kerberosRealm ? {
+      'authzen.callerAuthentication': gateway.asksWithCertificate ||
+        gateway.asksByEnvoy ? 'mtls' : 'bearer' }, w.kerberosRealm ? {
       'krb5.realm': w.kerberosRealm, 'krb5.enabled': true,
       'oauth2.tokenExchangeKerberosOutput': true,
       'wstrust.issueKerberos': true } : {},
@@ -562,9 +562,59 @@ async function make(root, spec, gateway, state) {
     oauthAudience: [site], oauthGrantType: ['authorization_code'],
     oauthResponseType: ['code'], appAllowedToDelegateTo: receivers });
 
+  // A gateway that asks by external authorization. Its certificate is one the
+  // realm issued, which is also how the realm is chosen, and the rules on the
+  // gateway's API say which question each request is. A tool has an act of
+  // its own, and whatever only opens the connection or lists tools is `list`.
+  async function asksByEnvoy() {
+    log.debug('Entering asksByEnvoy().');
+    await application(pep, null, { oauthAllowedScope: [],
+      oauthDelegatedPermission: [], oauthGrantType: ['client_credentials'],
+      appAuthzenApplication: [w.gatewayApi] });
+    const entry = await kit.call('GET', base +
+      '/admin-api/applications?application=' + encodeURIComponent(pep));
+    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
+      member: entry.json.dn || (entry.json.application || {}).dn });
+    const password = crypto.randomBytes(18).toString('base64url');
+    const made = await kit.admin(base,
+      '/applications/issue-tls-client-certificate', { application: pep,
+        password: password, keyAlg: 'ec-p384', label: 'gateway' });
+    w.pep = { certPem: [made.certificate.certificatePem].concat(
+      made.certificate.chainPem || []).join('\n'),
+    keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
+      format: 'pem', passphrase: password }).export({ format: 'pem',
+                                                      type: 'pkcs8' })) };
+    w.gatewayRules = [].concat.apply([], (spec.services || []).map(
+      function (one) {
+        const at = w.services[one.name].audience;
+        const rule = function (rpc, action, id, tool) {
+          log.debug('Entering rule(). ' + rpc);
+          log.debug('Leaving rule().');
+          return JSON.stringify(Object.assign({
+            path: '/' + one.name + '/mcp', method: 'POST', rpc: rpc },
+          tool ? { tool: tool } : {}, { action: action,
+            type: tool ? 'tool' : 'mcp-server', id: id }));
+        };
+        return ['initialize', 'notifications/initialized', 'ping',
+                'tools/list'].map(function (rpc) {
+          return rule(rpc, SEEING, at);
+        }).concat(one.tools.map(function (tool) {
+          return rule('tools/call', tool.operation, w.resource(tool.name),
+                      tool.name);
+        }));
+      }));
+    for (const value of w.gatewayRules) {
+      await kit.admin(base, '/applications/add', { application: w.gatewayApi,
+        attribute: 'appExtAuthzRule', value: value });
+    }
+    log.debug('Leaving asksByEnvoy().');
+  }
+
   // Who asks AuthZEN: the product by certificate, this service's default, or
   // whoever in the companion does, by token.
-  if (gateway.asksWithCertificate) {
+  if (gateway.asksByEnvoy) {
+    await asksByEnvoy();
+  } else if (gateway.asksWithCertificate) {
     w.pep = await credentials.mint({
       subject: 'CN=' + pep + ',OU=agent scenarios,O=iya-sts tests' });
     const trusted = await credentials.trustRecorded(root, w.pep.anchorPem,

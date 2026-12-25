@@ -116,10 +116,10 @@ class AgentLabService extends PepAppIdentity {
   keyOf(client) {
     log.debug("Entering AgentLabService.keyOf(). " + client);
     if (!this.keys.has(client)) {
-      const pair = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+      const pair = crypto.generateKeyPairSync("ec", { namedCurve: "P-384" });
       this.keys.set(client, { privateKey: pair.privateKey,
         jwk: Object.assign(pair.publicKey.export({ format: "jwk" }),
-          { kid: crypto.randomUUID(), alg: "ES256", use: "sig" }) });
+          { kid: crypto.randomUUID(), alg: "ES384", use: "sig" }) });
     }
     log.debug("Leaving AgentLabService.keyOf().");
     return this.keys.get(client).jwk;
@@ -135,11 +135,11 @@ class AgentLabService extends PepAppIdentity {
     log.debug("Entering AgentLabService.assertion(). " + client);
     const held = this.keys.get(client);
     const now = Math.floor(Date.now() / 1000);
-    const signed = segment({ alg: "ES256", typ: "JWT", kid: held.jwk.kid }) +
+    const signed = segment({ alg: "ES384", typ: "JWT", kid: held.jwk.kid }) +
       "." + segment({ iss: client, sub: client, aud: this.issuer,
         jti: crypto.randomUUID(), iat: now,
         exp: now + CompanionProperties.ASSERTION_LIFE_S });
-    const signature = crypto.sign("sha256", Buffer.from(signed),
+    const signature = crypto.sign("sha384", Buffer.from(signed),
       { key: held.privateKey, dsaEncoding: "ieee-p1363" });
     log.debug("Leaving AgentLabService.assertion().");
     return signed + "." + signature.toString("base64url");

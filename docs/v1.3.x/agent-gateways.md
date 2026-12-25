@@ -227,7 +227,7 @@ In its `mcp` configuration:
 
 It refuses a whole JWK Set for one key of a type it does not know. In a realm
 it reads keys from, set
-[`keys.signingAlgorithms`](configuration.md) to `RS256,ES256`.
+[`keys.signingAlgorithms`](configuration.md) to `RS256,ES384`.
 
 ### ContextForge
 

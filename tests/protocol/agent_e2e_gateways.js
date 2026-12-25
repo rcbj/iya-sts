@@ -697,32 +697,6 @@ function agentgatewayConfiguration(w) {
   };
   const enforcement = { backendTLS: { root: '/gateway/ca.pem',
     cert: '/gateway/pep.crt', key: '/gateway/pep.key' } };
-  const tools = [].concat.apply([], services(w).map(function (service) {
-    return service.tools.map(function (tool) {
-      return { name: tool.name, operation: tool.operation,
-               resource: w.resource(tool.name) };
-    });
-  }));
-  const literal = JSON.stringify;
-  const post = { 'content-type': '"application/json"', ':method': '"POST"' };
-  const context = '"context": {"application": ' + literal(w.gatewayClient) +
-    ', "sts_agent": {"session": jwt.sessionId, ' +
-    '"delegation": jwt.relationshipId}}';
-  // A person's agent is the actor of its token. One that works for nobody
-  // but its sponsor is the subject.
-  const subject = '"subject": {"type": "agent", "id": ' +
-    'has(jwt.act) ? jwt.act.sub : jwt.sub}';
-  const map = function (member) {
-    log.debug('Entering map().');
-    log.debug('Leaving map().');
-    return '{' + tools.map(function (tool) {
-      return literal(tool.name) + ': ' + literal(tool[member]);
-    }).join(', ') + '}[mcp.tool.name]';
-  };
-  const seen = {};
-  tools.forEach(function (tool, i) {
-    seen['t' + i] = 'json(response.body).evaluations[' + i + '].decision';
-  });
   const peers = Object.keys(w.peers).map(function (name) {
     return w.peers[name];
   });
@@ -732,32 +706,15 @@ function agentgatewayConfiguration(w) {
     mcp: { gateways: 'default', statefulMode: 'stateless',
       prefixMode: 'never', failureMode: 'failClosed',
       policies: {
-        jwtAuth: jwt(w.audience),
-        extAuthz: { conditional: [
-          { condition: 'mcp.methodName == "tools/list"', host: at.host,
-            policies: enforcement, protocol: { http: {
-              path: '"' + at.pathname + '/access/v1/evaluations"',
-              addRequestHeaders: post,
-              body: '{' + subject + ', "action": {"name": "list"}, ' +
-                context + ', "evaluations": [' + tools.map(function (tool) {
-                return '{"resource": {"type": "tool", "id": ' +
-                  literal(tool.resource) + '}}';
-              }).join(', ') + ']}', metadata: seen } } },
-          { condition: 'mcp.methodName == "tools/call"', host: at.host,
-            policies: enforcement, protocol: { http: {
-              path: '"' + at.pathname + '/access/v1/evaluation"',
-              addRequestHeaders: post,
-              body: '{' + subject + ', "action": {"name": ' +
-                map('operation') + '}, "resource": {"type": "tool", "id": ' +
-                map('resource') + '}, ' + context + '}',
-              metadata: { permit: 'json(response.body).decision' } } } }] },
-        authorization: { rules: [{ require: 'mcp.methodName != ' +
-          '"tools/call" || extauthz.permit == true' }] },
-        mcpAuthorization: { rules: ['mcp.methodName == "tools/call" && ' +
-          'extauthz.permit == true'].concat(tools.map(function (tool, i) {
-          return 'mcp.methodName == "tools/list" && mcp.tool.name == ' +
-            literal(tool.name) + ' && extauthz.t' + i + ' == true';
-        })) } },
+        // The token stays on the request, since external authorization
+        // reads it there.
+        jwtAuth: Object.assign(jwt(w.audience), { preserveToken: true }),
+        // Iya-STS decides about every request, and without its answer none
+        // goes through.
+        extAuthz: { host: at.host, policies: enforcement,
+          protocol: { grpc: {} }, failureMode: 'deny',
+          includeRequestBody: { maxRequestBytes: 65536,
+                                packAsBytes: true } } },
       endpoints: services(w).map(function (service) {
         return { path: '/' + service.name + '/mcp', targets: [{
           name: service.name, mcp: { host: service.url }, policies: {
@@ -806,12 +763,15 @@ function agentgatewayConfiguration(w) {
 
 const agentgateway = {
   name: AGW, tag: 'ag', title: 'agentgateway',
-  asksWithCertificate: true,
+  asksByEnvoy: true,
   // It refuses a JWK Set whole for one key of a type it does not know, so
   // the realm signs with, and publishes keys for, what it does know.
-  overrides: { 'keys.signingAlgorithms': 'RS256,ES256' },
+  overrides: { 'keys.signingAlgorithms': 'RS256,ES384',
+               'authzen.extAuthz': true },
   limits: ['It takes no JWK Set with a key type it does not know in it, so ' +
-    'the realm signs with RS256 and ES256 alone.'],
+    'the realm signs with RS256 and ES384 alone.',
+    'Its list of tools shows each one, also what the agent may not call. ' +
+    'The call is refused.'],
   here: function () {
     log.debug('Entering here().');
     log.debug('Leaving here().');

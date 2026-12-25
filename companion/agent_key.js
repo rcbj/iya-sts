@@ -24,7 +24,7 @@ const CompanionProperties = require("./properties");
 const log = util.logger("iya-sts-companion-agent-key");
 
 const TYPE = "dpop+jwt";
-const ALG = "ES256";
+const ALG = "ES384";
 
 /**
  * The base64url of a SHA-256.
@@ -57,7 +57,7 @@ function thumbprint(jwk) {
 class AgentKey {
   constructor() {
     log.debug("Entering AgentKey.constructor().");
-    const pair = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const pair = crypto.generateKeyPairSync("ec", { namedCurve: "P-384" });
     this.privateKey = pair.privateKey;
     this.jwk = pair.publicKey.export({ format: "jwk" });
     log.debug("Leaving AgentKey.constructor().");
@@ -81,7 +81,7 @@ class AgentKey {
         htu: util.stripQuery(url), iat: Math.floor(Date.now() / 1000) },
       token ? { ath: hash(token) } : {}));
     log.debug("Leaving AgentKey.proof().");
-    return signed + "." + crypto.sign("sha256", Buffer.from(signed),
+    return signed + "." + crypto.sign("sha384", Buffer.from(signed),
       { key: this.privateKey, dsaEncoding: "ieee-p1363" })
       .toString("base64url");
   }
@@ -124,7 +124,7 @@ class ProofCheck {
         const [header, claims] = read;
         const life = CompanionProperties.PROOF_LIFE_S;
         const good = header.typ === TYPE && header.alg === ALG &&
-          !header.jwk.d && crypto.verify("sha256",
+          !header.jwk.d && crypto.verify("sha384",
           Buffer.from(parts[0] + "." + parts[1]), {
             key: crypto.createPublicKey({ key: header.jwk, format: "jwk" }),
             dsaEncoding: "ieee-p1363" }, Buffer.from(parts[2], "base64url"));
