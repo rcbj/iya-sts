@@ -320,9 +320,11 @@ function childMain() {
           get: function () { return ''; }, adminApiCaller: caller },
           'acs-web').json.page.claimSelections.preview;
       };
-      const mine = asking({}, { kind: 'person', name: 'acs-admin' });
+      const signedIn = { kind: 'person', name: 'acs-admin',
+        realm: require(ROOT + '/common/realms').currentId() };
+      const mine = asking({}, signedIn);
       const named = asking({ claimsUser: 'bob' },
-                           { kind: 'person', name: 'acs-admin' });
+                           signedIn);
       const machine = asking({}, { kind: 'application',
                                    name: 'sts-api-client' });
       note(mine.user === 'acs-admin' && mine.entryFound === true &&

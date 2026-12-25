@@ -148,6 +148,7 @@ import serverProse = require('../common/server_prose');
 // picture the console draws (#1768). A library; it registers nothing.
 import pictureSvg = require('../admin-ui/picture_svg');
 import PageLocale = require('../common/page_locale');
+import CallerIdentity = require('../common/caller_identity');
 import oidcRp = require('../common/oidc_rp');
 import lingeringClose = require('../common/lingering_close');
 // A service account's owner bound, which the document states (#600). A
@@ -3866,8 +3867,11 @@ class AdminApi {
           // (development's adminApi.authRequired) there is none, and the
           // body's `name` stands in, as the heartbeat's does without a
           // certificate.
-          const pep = self.callerNameOf(res) ||
-            (self.tokenRequired() ? '' : String((body && body.name) || ''));
+          // A PEP is registered in one realm, and its name is looked up as
+          // one of this realm's only when it is of this realm.
+          const caller = (res.locals && res.locals.apiCaller) || null;
+          const pep = caller ? CallerIdentity.nameHere(caller)
+            : (self.tokenRequired() ? '' : String((body && body.name) || ''));
           const PepAudit = require('../xacml/pep_audit');
           const answer = PepAudit.record(body, pep, {
             log: log,
@@ -4560,10 +4564,12 @@ class AdminApi {
           // AND THE LANGUAGE IT IS DRAWN IN (#539 phase 5): the negotiation
           // for this administrator and the console's own client, and the
           // console's catalogs along its chain, for the browser's translator.
-          self.sendJson(res, 200, Object.assign(
-            admin.shellJson(req, gate, gate),
-            { locale: self.consoleLocale(req, res,
-              req.query && req.query.catalogs === 'files') }));
+          self.aboutCaller(res, function () {
+            self.sendJson(res, 200, Object.assign(
+              admin.shellJson(req, gate, gate),
+              { locale: self.consoleLocale(req, res,
+                req.query && req.query.catalogs === 'files') }));
+          });
           log.debug("Leaving the management API console shell endpoint.");
         } },
 
@@ -4581,7 +4587,9 @@ class AdminApi {
         mirrors: 'GET /admin',
         handler: function (req, res) {
           log.debug("Entering the console language endpoint.");
-          self.consoleSetLanguage(req, res);
+          self.aboutCaller(res, function () {
+            self.consoleSetLanguage(req, res);
+          });
           log.debug("Leaving the console language endpoint.");
         } },
 
@@ -11634,6 +11642,32 @@ class AdminApi {
   // THE CONSOLE'S LANGUAGE (#539 phase 5), for the signed-in person and the
   // console's own client id.
   /**
+   * Runs what a handler does about the caller's own entry, and answers 403
+   * where the realm that issued their token is no longer known.
+   *
+   * @param res - the response
+   * @param fn - what to run
+   * @returns nothing
+   */
+  aboutCaller(res, fn: () => void): void {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.aboutCaller().");
+    try {
+      fn();
+    } catch (e) {
+      log.debug("Caught in AdminApi.aboutCaller(): " +
+                ((e && e.message) || e));
+      if (errorCodes.codeOf(e) !== 'STS-CORE-0195') {
+        throw e;
+      }
+      errorCodes.mark(res, 'STS-CORE-0195');
+      this.sendJson(res, 403, { error: 'forbidden',
+                                               errors: [e.message] });
+    }
+    log.debug("Leaving AdminApi.aboutCaller().");
+  }
+
+  /**
    * Answers the console's `locale` member: the negotiation, the catalogs
    * along its chain and the offered locales.
    *
@@ -11649,15 +11683,21 @@ class AdminApi {
       application: String(oidcRp.SURFACES.admin.clientId),
       username: caller && caller.kind === 'person' ? String(caller.name) : ''
     };
-    const out = asFiles ? PageLocale.consoleLanguage(req, page)
-      : PageLocale.consoleData(req, page);
+    // In the CALLER'S OWN realm: what they chose and what their groups'
+    // locale profile says are on their entry there, whichever realm the
+    // console is showing.
+    const out = CallerIdentity.inOwnRealm(caller, function () {
+      return asFiles ? PageLocale.consoleLanguage(req, page)
+        : PageLocale.consoleData(req, page);
+    });
     log.debug("Leaving AdminApi.consoleLocale(). " + out.negotiated.locale);
     return out;
   }
 
   /**
    * Handles `POST /admin-api/console/language`: writes or removes the
-   * caller's own preferredLanguage and answers the console's language data.
+   * caller's own preferredLanguage, on their entry in the realm that issued
+   * their token, and answers the console's language data.
    *
    * @param req - the request
    * @param res - the response
@@ -11686,17 +11726,20 @@ class AdminApi {
     }
     const who = String(caller.name);
     const editor = require('../ldap/person_editor');
-    const current = String(require('../common/locale_policy')
-      .preferredLanguageOf(who) || '');
-    const written = tag
-      ? editor.update(who, { attribute: 'preferredLanguage', mode: 'set',
-                             value: tag },
-                      { actor: who, via: 'the admin console' })
-      : (current
+    const written = CallerIdentity.inOwnRealm(caller, function () {
+      if (tag) {
+        return editor.update(who, { attribute: 'preferredLanguage',
+                                    mode: 'set', value: tag },
+                             { actor: who, via: 'the admin console' });
+      }
+      const current = String(require('../common/locale_policy')
+        .preferredLanguageOf(who) || '');
+      return current
         ? editor.update(who, { attribute: 'preferredLanguage',
                                mode: 'remove', value: current },
                         { actor: who, via: 'the admin console' })
-        : { ok: true });
+        : { ok: true };
+    });
     if (!written || !written.ok) {
       errorCodes.mark(res, errorCodes.codeOf(written) || 'STS-I18N-0009');
       this.sendJson(res, 400, { ok: false,
@@ -11749,8 +11792,11 @@ class AdminApi {
       security: !required || roles.indexOf('SECURITY_ADMIN') >= 0,
       expiresAt: caller ? caller.expiresAt : null,
       // The account menu's picture (#719): this realm's copy, a person's only.
+      // And of somebody of this realm only: another realm's address is not
+      // served under this one.
       photo: caller && caller.kind === 'person'
-        ? require('../common/profile_photo').pathFor(String(caller.name)) : '',
+        ? require('../common/profile_photo')
+          .pathFor(CallerIdentity.nameHere(caller)) : '',
       mode: mode.current(),
       readGroup: config.value('admin.readGroup'),
       writeGroup: config.value('admin.writeGroup'),

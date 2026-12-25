@@ -1311,6 +1311,12 @@ const CODES = [
       'file is not this: the image\'s own defaults are used ' +
       '(STS-CORE-0177).',
     spec: '' },
+  { code: 'STS-CORE-0195',
+    summary: 'What is about a management API caller\'s own entry was not ' +
+      'done, because the realm that issued their token is not known here: ' +
+      'it was deleted while the request ran ' +
+      '(common/caller_identity.ts, #539).',
+    spec: 'HTTP 403, error forbidden' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -26018,6 +26024,11 @@ const CODES = [
     summary: 'An AuthZEN caller\'s client certificate verified, and the ' +
       'account it belongs to is disabled or could not be read.',
     spec: 'HTTP 401, an error message' },
+  { code: 'STS-AUTHZEN-0200',
+    summary: 'An access request was not made, because the directory could ' +
+      'not be read and so the entries it is about are not known (#539). ' +
+      'Nothing was recorded; the same request can be sent again.',
+    spec: 'HTTP 503, application/problem+json' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +

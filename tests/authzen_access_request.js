@@ -256,10 +256,12 @@ async function childBody() {
   };
   const pepCred = await mint('CN=azarqpep,O=Outside');
   const pep2Cred = await mint('CN=azarqpep2,O=Outside');
-  const added = tls.addAnchors([pepCred, pep2Cred].map(function (one) {
+  const pep3Cred = await mint('CN=azarqpep3,O=Outside');
+  const added = tls.addAnchors([pepCred, pep2Cred,
+                                pep3Cred].map(function (one) {
     return one.anchorPem;
   }).join(''));
-  t.check(added && added.added === 2,
+  t.check(added && added.added === 3,
           'setup: the outside Root CAs are in the client truststore',
           JSON.stringify(added));
   const derOf = function (minted) {
@@ -721,6 +723,202 @@ async function childBody() {
           'D3. a task the subject index never noted (one from before it) ' +
           'is noted by the sweep job, and ended by the delete',
           JSON.stringify({ backfilled: backfilled, remade: remade }));
+
+  // -------------------------------------------------------------------------
+  // D4. WHOSE REQUEST IT IS GOES BY THE DIRECTORY ENTRY (2026-12-24): a name
+  // may change, and the entry stays.
+  // -------------------------------------------------------------------------
+  const renamed = function (from, to) {
+    log.debug("Entering renamed().");
+    const found = ldap.locateEntry(from).stored;
+    const done = ldap.performOperation('modifyDN', {
+      dn: found.dn, boundDn: ldap.locateEntry('azroot').stored.dn,
+      channel: 'ldaps', newRdn: 'uid=' + to, newSuperior: '',
+      deleteOldRdn: true });
+    log.debug("Leaving renamed().");
+    return { done: done, there: !!ldap.locateEntry(to).stored &&
+             !ldap.locateEntry(from).stored };
+  };
+  const approver = function (name) {
+    log.debug("Entering approver().");
+    ldap.createUser(name, { invent: false });
+    adminActions.groupsAction({ action: 'add-member', group: 'azapprovers',
+                                member: name });
+    log.debug("Leaving approver().");
+  };
+  const decideAs = function (id, name) {
+    log.debug("Entering decideAs().");
+    const said = inRealm(function () {
+      return requests.decide(id, 'approve',
+                             { username: name, door: 'portal' });
+    });
+    log.debug("Leaving decideAs().");
+    return { ok: said.ok, code: errorCodes.codeOf(said) || '',
+             errors: said.errors };
+  };
+  const askedBy = async function (name, cred) {
+    log.debug("Entering askedBy().");
+    const about = { subject: { type: 'user', id: name } };
+    const no = await request(port, 'POST', EVAL, cred, evaluation(about));
+    const made = await request(port, 'POST', SUBMIT, cred,
+                               submission(no.json, about));
+    log.debug("Leaving askedBy().");
+    return ((made.json || {}).task || {}).id || brief(made);
+  };
+  inRealm(function () {
+    // Who renames them: a person's name is a protected field (#2971),
+    // changed by a holder of Admin Write.
+    ldap.createUser('azroot', { invent: false });
+    const granted = require(ROOT + '/admin-ui/admin_rbac').grant('azroot',
+      'write', { via: 'test', realm: REALM });
+    if (!granted.ok) {
+      throw new Error('azroot may not write: ' + JSON.stringify(granted));
+    }
+    approver('azfred');
+  });
+  const ofFred = await askedBy('azfred', pepCred);
+  const asFred = decideAs(ofFred, 'azfred');
+  const moved = inRealm(function () {
+    return renamed('azfred', 'azfrank');
+  });
+  const asFrank = decideAs(ofFred, 'azfrank');
+  t.check(!asFred.ok && moved.there && !asFrank.ok &&
+          asFrank.code === 'STS-AUTHZEN-0088',
+          'D4. nobody approves their own request, under a new name either',
+          JSON.stringify({ before: asFred, moved: moved, after: asFrank }));
+  const another = await askedBy('azcarol', pepCred);
+  const ofAnother = decideAs(another, 'azfrank');
+  t.check(ofAnother.ok, 'D5. and approves somebody else\'s, so the new name ' +
+          'is an approver\'s', JSON.stringify(ofAnother));
+  inRealm(function () {
+    approver('azfred');
+  });
+  const byTheNext = decideAs(ofFred, 'azfred');
+  t.check(byTheNext.ok, 'D6. and another person, whatever their name, ' +
+          'does', JSON.stringify(byTheNext));
+  // The REQUESTER, where a person's certificate asked: named by their DN.
+  const ofPep = await askedBy('azcarol', pep2Cred);
+  const byPep = inRealm(function () {
+    adminActions.groupsAction({ action: 'add-member', group: 'azapprovers',
+                                member: 'azpep2' });
+    return { moved: renamed('azpep2', 'azpep2b') };
+  });
+  byPep.said = decideAs(ofPep, 'azpep2b');
+  // Theirs to read and to cancel, and nobody else's.
+  inRealm(function () {
+    renamed('azpep2b', 'azpep2');
+  });
+  const underOld = await askedBy('azcarol', pep2Cred);
+  const taken = inRealm(function () {
+    const there = renamed('azpep2', 'azpep2b').there;
+    ldap.createUser('azpep2', { invent: false });
+    const stored = ldap.changeStoredCertificate('person', 'azpep2',
+                                                { add: derOf(pep3Cred) });
+    adminActions.groupsAction({ action: 'add-member', group: pepGroup,
+                                member: 'azpep2' });
+    ldap.locateEntry('azpep2').stored.attributes.stsauthzenapplication =
+      ['todo-app'];
+    return { there: there, stored: stored.ok };
+  });
+  const ofNext = await askedBy('azcarol', pep3Cred);
+  const nextOwn = await request(port, 'GET', SUBMIT + '/' + ofNext, pep3Cred);
+  const nextSees = await request(port, 'GET', SUBMIT + '/' + underOld,
+                                 pep3Cred);
+  const nextEnds = await request(port, 'DELETE',
+                                 SUBMIT + '/' + underOld + '/cancel', pep3Cred);
+  const ownSees = await request(port, 'GET', SUBMIT + '/' + underOld,
+                                pep2Cred);
+  const ownEnds = await request(port, 'DELETE',
+                                SUBMIT + '/' + underOld + '/cancel', pep2Cred);
+  t.check(taken.there && taken.stored && nextOwn.status === 200 &&
+          nextSees.status === 404 && nextEnds.status === 404,
+          'D8. another person neither reads nor cancels it, and does read ' +
+          'their own',
+          JSON.stringify(taken) + ' ' + brief(nextOwn) + ' ' +
+          brief(nextSees) + ' ' + brief(nextEnds));
+  t.check(ownSees.status === 200 && ownEnds.status === 200 &&
+          ownEnds.json && ownEnds.json.task.status === 'cancelled',
+          'D9. who made it reads and cancels it',
+          brief(ownSees) + ' ' + brief(ownEnds));
+  inRealm(function () {
+    ldap.deletePerson(ldap.locateEntry('azpep2').stored.dn);
+  });
+  byPep.back = inRealm(function () {
+    const back = byPep.moved.there ? renamed('azpep2b', 'azpep2') : {};
+    adminActions.groupsAction({ action: 'remove-member',
+                                group: 'azapprovers', member: 'azpep2' });
+    return back;
+  });
+  t.check(byPep.moved.there && byPep.back.there && !byPep.said.ok &&
+          byPep.said.code === 'STS-AUTHZEN-0088',
+          'D7. nor does the person whose certificate made the request',
+          JSON.stringify(byPep));
+  // A directory that cannot be read: no request is made, and the same one can
+  // be sent again.
+  const directoryNow = authzenAdmin.directoryHooks();
+  const whileUnread = async function (names, work) {
+    log.debug("Entering whileUnread().");
+    const locate = directoryNow.locate;
+    directoryNow.locate = function (key) {
+      // The caller's own certificate was read before: only what the request
+      // is about cannot be.
+      if (names.test(String(key))) {
+        throw new Error('the directory cannot be read');
+      }
+      return locate.apply(directoryNow, arguments);
+    };
+    try {
+      return await work();
+    } finally {
+      directoryNow.locate = locate;
+      log.debug("Leaving whileUnread().");
+    }
+  };
+  inRealm(function () {
+    ldap.createUser('azhugo', { invent: false });
+  });
+  const pendingNow = function () {
+    log.debug("Entering pendingNow().");
+    log.debug("Leaving pendingNow().");
+    return inRealm(function () {
+      return requests.AccessRequests.defaultDeps().tasks.size;
+    });
+  };
+  const hugo = { subject: { type: 'user', id: 'azhugo' } };
+  const hugoDenied = await request(port, 'POST', EVAL, pepCred,
+                                   evaluation(hugo));
+  const heldBefore = pendingNow();
+  // What STS-AUTHZEN-0200 answers beside its status.
+  const toRetry = function (answer) {
+    log.debug("Entering toRetry().");
+    log.debug("Leaving toRetry().");
+    return String((answer.headers || {})['retry-after'] || '') === '5';
+  };
+  const notMade = await whileUnread(/azhugo/i, function () {
+    return request(port, 'POST', SUBMIT, pepCred,
+                   submission(hugoDenied.json, hugo));
+  });
+  const heldThen = pendingNow();
+  const madeAfter = await request(port, 'POST', SUBMIT, pepCred,
+                                  submission(hugoDenied.json, hugo));
+  t.check(notMade.status === 503 &&
+          toRetry(notMade) &&
+          heldThen === heldBefore && madeAfter.status === 202,
+          'D10. a request whose subject cannot be read in the directory is ' +
+          'not made (503), and is once it can be',
+          heldBefore + ' ' + heldThen + ' ' + brief(notMade) + ' ' +
+          brief(madeAfter));
+  const pepDenied = await request(port, 'POST', EVAL, pep2Cred,
+                                  evaluation({ subject: { type: 'user',
+                                                          id: 'azcarol' } }));
+  const pepNotMade = await whileUnread(/azpep2/i, function () {
+    return request(port, 'POST', SUBMIT, pep2Cred, submission(
+      pepDenied.json, { subject: { type: 'user', id: 'azcarol' } }));
+  });
+  t.check(pepNotMade.status === 503 &&
+          toRetry(pepNotMade),
+          'D11. nor is one whose requester cannot be read',
+          brief(pepNotMade));
 
   // -------------------------------------------------------------------------
   // O. OFF
