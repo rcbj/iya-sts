@@ -72,9 +72,10 @@ where
     }
 }
 
+use crate::agent_edge::{Actors, AgentRefusal};
 use crate::audit::{self, Audit, Record};
 use crate::authzen::{self, Reply};
-use crate::enforce::Enforcer;
+use crate::enforce::{Enforcer, Outcome};
 use crate::listener::{HttpsListener, Transport};
 use crate::nudge_auth::NudgeAuth;
 use crate::options::Options;
@@ -621,13 +622,19 @@ impl Pep {
     /// access-subject category is sent with no attribute in it, as
     /// `/protected` sends a request with no `subject`, so a policy matches
     /// it by `subject-id` being absent (`MustBePresent="false"`).
+    ///
+    /// What this policy permits is then asked of the service where an AI
+    /// agent may be acting (`agent_edge.rs`, #3028): `asks` is who, and the
+    /// route's application. The third member is why that was refused, and the
+    /// outcome says so too, so it is counted as the refusal it is.
     pub(crate) async fn decide_proxy(
         &self,
         subject: &str,
         resource: &str,
         action: &str,
         policy: &str,
-    ) -> Option<(Decision, crate::enforce::Outcome)> {
+        asks: (&Actors, &str),
+    ) -> Option<(Decision, Outcome, Option<AgentRefusal>)> {
         let (policies, _) = self.sync.current();
         let named = policies.by_name.get(policy)?;
         let mut req = AuthorizationRequest::default();
@@ -645,11 +652,35 @@ impl Pep {
         req.target(resource, Some(types::ANYURI))
             .requested_action(action);
         let answer = self.evaluate_against(named, &policies, req.build()).await;
-        let outcome = self
+        let mut outcome = self
             .enforcer()
             .enforce(answer.decision, &answer.obligations);
+        let refused = self
+            .refuse_agent(&mut outcome, asks.0, asks.1, resource, action)
+            .await;
         self.sync.count_decision(&outcome);
-        Some((answer.decision, outcome))
+        Some((answer.decision, outcome, refused))
+    }
+
+    /// Asks the service about an agent where the policy allowed, and turns
+    /// the outcome into a refusal where the service does not permit it.
+    async fn refuse_agent(
+        &self,
+        outcome: &mut Outcome,
+        actors: &Actors,
+        application: &str,
+        resource: &str,
+        action: &str,
+    ) -> Option<AgentRefusal> {
+        if !outcome.allowed {
+            return None;
+        }
+        let refused = self
+            .agent_refusal(actors, application, resource, action)
+            .await?;
+        outcome.allowed = false;
+        outcome.why = refused.why.clone();
+        Some(refused)
     }
 
     /// One built request evaluated against what was pulled, from the root.
@@ -746,12 +777,45 @@ impl Pep {
         query: &IndexMap<String, String>,
     ) -> (StatusCode, Value) {
         let answer = self.decide(query).await;
-        let outcome = self
+        let mut outcome = self
             .enforcer()
             .enforce(answer.decision, &answer.obligations);
+        let (subject, resource, action) = self.named(query);
+        // AN AI AGENT IS THE SERVICE'S TO DECIDE (#3028), here too. Who acts
+        // is the caller's word, as the subject is, under the claims' names.
+        let said = |name: &str| query.get(name).cloned().unwrap_or_default();
+        let mut claims = json!({ "sub": subject,
+            "sts_agent": said("sts_agent"),
+            "relationshipId": said("relationshipId"),
+            "sessionId": said("sessionId"),
+            "client_id": said("client_id") });
+        if !said("act").is_empty() {
+            claims["act"] = json!({ "sub": said("act") });
+        }
+        if said("subjectKind") == "user" {
+            claims["username"] = json!(subject);
+        }
+        let actors = Actors::of_claims(&claims);
+        let asked = outcome.allowed && actors.to_ask(&self.sync.catalogue());
+        let refused = self
+            .refuse_agent(
+                &mut outcome,
+                &actors,
+                &said("application"),
+                &resource,
+                &action,
+            )
+            .await;
         self.sync.count_decision(&outcome);
+        if let Some(refused) = &refused {
+            tracing::warn!(
+                "{}xacml-pep: /protected refused a request the pulled policy \
+                 allows: {}",
+                tag(refused.code),
+                refused.why
+            );
+        }
         if self.audit.enabled() {
-            let (subject, resource, action) = self.named(query);
             let policies = answer
                 .policy_identifiers
                 .iter()
@@ -767,7 +831,9 @@ impl Pep {
                 kind: "enforcement".into(),
                 decision: answer.decision.as_str().to_string(),
                 allowed: outcome.allowed,
-                code: if answer.decision == Decision::Indeterminate {
+                code: if let Some(refused) = &refused {
+                    refused.code.into()
+                } else if answer.decision == Decision::Indeterminate {
                     "STS-XPEP-0006".into()
                 } else {
                     String::new()
@@ -807,8 +873,16 @@ impl Pep {
                 "pep": self.options.name,
                 "syncToken": sync_token,
                 "policyRevision": policy_revision,
-                "note": "Decided IN THIS PROCESS, against the policy this PEP \
-                         last pulled. The PDP did not see this request."
+                "note": if refused.is_some() {
+                    "The policy this PEP last pulled allows this request, \
+                     and what an AI agent may do is the service's to decide."
+                } else if asked {
+                    "Decided against the policy this PEP last pulled, and the \
+                     PDP was asked whether an AI agent acts and may."
+                } else {
+                    "Decided IN THIS PROCESS, against the policy this PEP \
+                     last pulled. The PDP did not see this request."
+                }
             },
             "pip": answer.pip.unwrap_or_else(
                 || json!({ "used": false, "why": "nothing was asked." }))
@@ -1674,6 +1748,53 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
 
+    /// AN AI AGENT AT /protected (#3028): with nobody to ask, a subject that
+    /// may be one is refused, and a person is decided here as before.
+    #[test]
+    fn protected_never_decides_an_agent() {
+        let pep = a_ready_pep();
+        let ask = |query: &str| {
+            let https = Transport {
+                https: true,
+                ..Transport::default()
+            };
+            let path = format!("/protected?{}", query);
+            let (status, _, text) =
+                answer(&pep, Method::GET, &path, https, &[], "");
+            let body: Value = serde_json::from_str(&text).unwrap();
+            (status, body["allowed"] == true, body["decision"].clone())
+        };
+        let held = json!({ "rows": [], "syncToken": "c",
+            "agentSubjects": { "held": true, "personTypes": ["user"] } });
+        pep.sync
+            .load_for_test(&json!({ "syncToken": "p2", "policies": [{
+            "policyId": "all", "name": "all", "isRoot": true, "document":
+            "<Policy xmlns=\"urn:oasis:names:tc:xacml:3.0:core:schema:wd-17\" \
+             PolicyId=\"all\" Version=\"1.0\" RuleCombiningAlgId=\"urn:oasis:\
+             names:tc:xacml:1.0:rule-combining-algorithm:first-applicable\">\
+             <Target/><Rule RuleId=\"all\" Effect=\"Permit\"/></Policy>" }] }));
+        let permit = (StatusCode::OK, true, json!("Permit"));
+        pep.sync.load_catalogue_for_test(&held);
+        for agent in [
+            "subject=bot&subjectKind=application",
+            "subject=bot",
+            "subject=alice&subjectKind=user&sts_agent=bot",
+            "subject=alice&subjectKind=user&act=bot",
+            "subject=urn:uuid:7&subjectKind=user",
+        ] {
+            assert_eq!(
+                ask(agent),
+                (StatusCode::FORBIDDEN, false, json!("Permit")),
+                "{}",
+                agent
+            );
+        }
+        assert_eq!(ask("subject=alice&subjectKind=user"), permit);
+        let none = json!({ "rows": [], "syncToken": "d" });
+        pep.sync.load_catalogue_for_test(&none);
+        assert_eq!(ask("subject=bot&subjectKind=application"), permit);
+    }
+
     /// HEAD IS GET WITHOUT THE BODY (#1830) for every GET but /protected,
     /// whose GET is a decision; HEAD /protected is the generic 404.
     #[test]
@@ -1867,6 +1988,7 @@ mod tests {
         let pep = a_ready_pep();
         let body = r#"{"subject":{"type":"user","id":"a"},"action":{"name":"r"},"resource":{"type":"t","id":"1"}}"#;
         let peer = Some(crate::listener::Peer {
+            spiffe_ids: Vec::new(),
             sha256: "ab".repeat(32),
             subject: "CN=caller".into(),
             verified: true,

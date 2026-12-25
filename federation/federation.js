@@ -408,7 +408,7 @@ const PROTOCOLS = [
           'about people and devices this realm knows. What its events lead ' +
           'to is the signal-response policy\'s decision, and by default ' +
           'that is recorded and nothing more, except a device\'s ' +
-          'compliance.',
+          'compliance and an AI agent reported compromised.',
     needs: ['fedPeer'], signalsOnly: true,
     spec: 'OpenID Shared Signals Framework 1.0' }
 ];

@@ -266,9 +266,9 @@ async function firstSight(t) {
   const held = [{ kind: 'ro', kid: 'ro-1' }, { kind: 'vci', kid: 'vci-1' }];
   deps.keys = function () {
     return {
-      stsKeysFor: { of: function () {
+      keySetIfMade: function () {
         return {};
-      } },
+      },
       encryptionKeysHeld: function () {
         return held;
       },

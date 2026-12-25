@@ -2822,11 +2822,43 @@ function prune(now) {
  */
 function dropped(kind, id, what, takenAt) {
   log.debug("Entering dropped(). " + kind);
+  noteDrop(kind, id, what, takenAt, false);
+  log.debug("Leaving dropped().");
+}
+
+/**
+ * Notes that a change was not stored because the entry it changed is no
+ * longer the store's: another process deleted it, or deleted it and made
+ * another one there (#3327). Unlike a `dropped()` value it can be sent again,
+ * so the request that made it is answered as a transient failure.
+ * @param kind - `d` directory
+ * @param id - the key, as `wrote()` was given it
+ * @param what - the sentence a refusal's log line names it by
+ * @param takenAt - as `dropped()`'s
+ */
+function replaced(kind, id, what, takenAt) {
+  log.debug("Entering replaced(). " + kind);
+  noteDrop(kind, id, what, takenAt, true);
+  log.debug("Leaving replaced().");
+}
+
+// A KEY HAS TWO RECORDS, one of each kind: a value that can never be stored
+// is not forgotten because a later change of the same key can be sent again,
+// and the later change's own request is still told. Asked once per key of a
+// record, so no Entering/Leaving pair: they would drown the log.
+function dropKey(key, again) {
+  return (again ? 'again' : 'lost') + '\u0000' + key;
+}
+
+function noteDrop(kind, id, what, takenAt, again) {
+  log.debug("Entering noteDrop().");
   const now = Date.now();
   const key = kind + '\u0000' + id;
   const taken = typeof takenAt === 'number' ? takenAt : clock;
-  drops.delete(key);
-  drops.set(key, { at: now, taken: taken, what: String(what) });
+  const at = dropKey(key, again);
+  drops.delete(at);
+  drops.set(at, { at: now, taken: taken, what: String(what),
+                  again: again });
   // Not to be sent again from under a held write: the store refused it.
   (frames.get(key) || []).forEach(function (frame) {
     if (frame.at === taken || frame.owed === 'out') {
@@ -2834,7 +2866,7 @@ function dropped(kind, id, what, takenAt) {
     }
   });
   prune(now);
-  log.debug("Leaving dropped().");
+  log.debug("Leaving noteDrop().");
 }
 
 /**
@@ -2844,8 +2876,26 @@ function dropped(kind, id, what, takenAt) {
  */
 function lostFor(rec) {
   log.debug("Entering lostFor().");
+  log.debug("Leaving lostFor().");
+  return dropsOf(rec, false);
+}
+
+/**
+ * What a request changed of an entry the store no longer holds, after it
+ * began (#3327): `replaced()`'s half of `lostFor()`.
+ * @param rec - the request's record, or null
+ * @returns {string[]} one sentence per change not stored, empty when none
+ */
+function replacedFor(rec) {
+  log.debug("Entering replacedFor().");
+  log.debug("Leaving replacedFor().");
+  return dropsOf(rec, true);
+}
+
+function dropsOf(rec, again) {
+  log.debug("Entering dropsOf().");
   if (!rec) {
-    log.debug("Leaving lostFor(). No record.");
+    log.debug("Leaving dropsOf(). No record.");
     return [];
   }
   prune(Date.now());
@@ -2854,19 +2904,19 @@ function lostFor(rec) {
   // Entering/Leaving pair on a path that runs once per key of the record.
   if (rec.overflow) {
     drops.forEach(function (one) {
-      if (one && one.taken > rec.seq) {
+      if (one && one.again === again && one.taken > rec.seq) {
         seen.add(one.what);
       }
     });
   } else {
     rec.ids.forEach(function (writeAt, key) {
-      const one = drops.get(key);
+      const one = drops.get(dropKey(key, again));
       if (one && writeAt <= one.taken && one.taken > rec.seq) {
         seen.add(one.what);
       }
     });
   }
-  log.debug("Leaving lostFor(). " + seen.size);
+  log.debug("Leaving dropsOf(). " + seen.size);
   return Array.from(seen);
 }
 
@@ -2930,6 +2980,8 @@ module.exports = {
   takePosition: takePosition,
   dropped: dropped,
   lostFor: lostFor,
+  replaced: replaced,
+  replacedFor: replacedFor,
   KEPT_MS: KEPT_MS,
   MAX_DROPS: MAX_DROPS,
   MAX_FRAMES: MAX_FRAMES,

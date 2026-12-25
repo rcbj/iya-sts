@@ -388,6 +388,20 @@ when the window is wide enough. The frozen folders' markdown is not
 edited for this. A rebuild draws 1.0.0 and 1.1.0 with the current
 presentation, because the theme is not a file inside a version folder.
 
+## A link or a `<word>` where a line is wrapped
+
+**A link's text may run over the end of a line.** `jekyll-relative-links` reads
+a line at a time and leaves `page.md` in such an address, a 404. `pages.yml`
+runs `.github/scripts/docs-page-links.js` on the built site, right after
+Jekyll: it corrects the address in the rendered page, and fails the build for
+one that names no page. A local `jekyll build` has the wrong addresses until
+the script is run on its `_site`.
+
+**No line may START with a word in angle brackets** (`<id>`, `<the
+application>`), in a code span or not: it is read as an HTML element, and the
+rest of the page is drawn as plain text. Six pages of 1.3.x were, for that
+reason. `tests/docs_page_links.js` holds both.
+
 ## Search (#2305)
 
 The header's box searches the guides of the version the reader is on. The
@@ -551,6 +565,9 @@ they are:
   fields. The split with the kind's own page is the section below. An
   XACML policy in `ou=policies` is `authorization.md` and `xacml.md`, not
   a profile.
+* **`agents.md` is the agent register** (#3028). The entry, the lifecycle
+  and the credential references. The attribute rows stay in
+  `ldap-schema.md`.
 
 A new fact about how the three objects relate goes in `directory.md`. A
 new fact about one object goes on that object's page. The sidebar's

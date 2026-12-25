@@ -564,6 +564,7 @@ class ModelEmit {
       truststoreAssignments: 'Truststore assignments',
       xacmlPolicyRepository: 'XACML policy repository',
       device: 'Device',
+      agent: 'Agent',
       federationRelationship: 'Federation relationship',
       group: 'Group',
       operational: 'Operational attributes',

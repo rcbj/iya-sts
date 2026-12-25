@@ -39,6 +39,7 @@
   "heldOf": "; {held} conservadas de {recorded} registradas desde que arrancó este proceso",
   "someDropped": ", y <strong>{dropped} descartada(s)</strong> — el registro guarda como máximo {max} eventos y descarta primero los más antiguos. Aumente <code>audit.maxEvents</code> en los ajustes al pie de esta página si eso le hace perder algo que necesita.",
   "noneDropped": ". El límite es de {max} eventos y todavía no se ha descartado nada.",
+  "droppedEarly": " Se eliminaron <strong>{dropped}</strong> eventos de este dominio antes de que terminaran los {days} días de <code>audit.retentionDays</code>.",
   "seqNote": "La columna <strong>#</strong> es un número de secuencia, único en todos los procesos de este servicio y nunca reutilizado — ni tras un descarte ni tras un reinicio — y creciente dentro de cada proceso. Eso lo convierte en un nombre estable para un evento, mientras que un número de fila nombraría en silencio otro evento en cuanto se descartara algo. NO es un orden único entre procesos: varios hilos worker o nodos del clúster numeran cada uno desde bloques propios. Para leer lo nuevo, reanude por hora (<code>at</code>), con <code>seq</code> como desempate. <code>?format=json</code> lleva <code>oldestSeq</code> y <code>newestSeq</code>, los números de los eventos conservados más antiguo y más reciente.",
   "whereRowsComeFrom": "De dónde vienen las filas",
   "sixCategories": "Seis categorías y cinco puntos de registro, en lugar de un punto de registro por función. Cada uno es un embudo que este servicio ya tenía:",

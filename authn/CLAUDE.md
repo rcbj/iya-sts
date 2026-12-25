@@ -197,6 +197,15 @@ leaves the visitorId on `window.stsDeviceFingerprint` too.
 `/authn/webauthn.js` was served for `/authn/webauthn` until #572 converted
 that page; nothing draws a page that loads it now, and it is gone.
 
+**The autofill ends when a form of the screen is submitted (#3028,
+2026-12-24).** Both act on the one pending sign-in, and the first to arrive
+spends it. The autofill stayed armed under a password being checked, so a
+passkey answered then was sent for a sign-in that was gone (STS-AUTHN-0003),
+and the refusal was drawn over the password's next step or lost. `submit()`
+now aborts it, a refusal of one already sent is not drawn, and a refused
+password draws the screen again, which arms it again. A passkey that came
+FIRST is still followed. `tests/webauthn_one_pending.js` 6 to 8.
+
 **A page with nowhere to go** gets a way off (`AuthnSurface.put()`). The
 problem page — a sign-in this service no longer has, or any other refusal
 that drew no view — shows the language chooser and the sentence (in the
@@ -938,6 +947,16 @@ cookie, exactly as the setting off. That is what keeps the anonymous
 wins; otherwise the session cookie's sid is used. A missing cookie, a
 handle that does not verify, or a store read that failed is ''. The
 cookie handle is never the value.
+
+### The ticket is spent once, on every node
+
+`AccountSets.spendTicket()` deletes the row and then claims the ticket
+(`cluster_claims`, scope `authn.account-ticket`), because the delete reaches
+another node a moment later. A ticket another node spent is a spent ticket.
+One the store cannot say is unspent chooses nobody, as a ticket of another
+browser's set does. So `spendAccountTicket()` answers a promise where the
+request carried a ticket, and null, with nothing to wait for, where it did
+not.
 
 ### The ticket is minted where a flow resumes
 

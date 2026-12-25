@@ -223,6 +223,16 @@ async function eachEnd(section, tokenFor, open) {
         }), "after: " + after.join(" "));
         return;
       }
+      if (what === "its account deleted") {
+        // A deletion takes the roles and the token, two facts that reach
+        // each request worker in turn: the first door asked may know only
+        // that the roles are gone, and refuses for that.
+        assert.ok(after.every(function (one) {
+          return one === HttpStatus.UNAUTHORIZED ||
+                 one === HttpStatus.FORBIDDEN;
+        }), "after: " + after.join(" "));
+        return;
+      }
       assert.ok(all(after, HttpStatus.UNAUTHORIZED),
                 "after: " + after.join(" "));
     });

@@ -70,6 +70,7 @@ import WebNavSections = require('../common/web_nav_sections');
 import WebForms = require('./web_forms');
 import SettingsForms = require('./web_settings');
 import WebAnswers = require('./web_answers');
+import AgentsPage = require('./web_agents');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
 import WebLeaving = require('../common/web_leaving');
@@ -291,13 +292,18 @@ class ConsoleRuntime extends SpaClient {
    * @param returnTo - the path and query to land on after
    * @param extra - for a switch (#561): `login_hint` (the account; '' for
    *   none), `prompt`, `expect` (the subject the answer must be for) and
-   *   `another` (a sign-in as another account); nothing otherwise
+   *   `another` (a sign-in as another account); `kept` where the page's
+   *   state was kept for this sign-in; nothing otherwise
    * @returns nothing
    */
   async beginSignIn(returnTo: string, extra?: Json): Promise<void> {
     const verifier = this.random(32);
     const state = this.random(16);
     const asked = extra || {};
+    if (!asked.kept) {
+      // What was kept belongs to the sign-in the page left for (#3028).
+      this.env.sessionStorage.removeItem(RESTORE_KEY);
+    }
     // `expect` and `another` are written only where a switch set them, so
     // the record of an ordinary sign-in is the one it always was.
     const record: Json = { verifier: verifier, state: state,
@@ -485,8 +491,8 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveToSignIn(): Promise<void> {
-    await this.savePageState();
-    await this.beginSignIn(this.hereWithFragment());
+    const kept = await this.savePageState();
+    await this.beginSignIn(this.hereWithFragment(), { kept: kept });
   }
 
   /**
@@ -619,9 +625,10 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
-    await this.savePageState();
+    const kept = await this.savePageState();
     await this.beginSignIn(this.hereWithFragment(), prompt
-      ? { scope: scope, prompt: prompt, max_age: '0' } : { scope: scope });
+      ? { scope: scope, prompt: prompt, max_age: '0', kept: kept }
+      : { scope: scope, kept: kept });
   }
 
   /**
@@ -882,58 +889,37 @@ class ConsoleRuntime extends SpaClient {
 
   // --- what the page held, across a redirect (#508) ------------------------
 
-  // The rule is `common/web_page_state.ts`'s; the sentences are here.
+  // `common/web_page_state.ts` since #3028, sentences and all, as the portal
+  // and the reports application have it.
   /**
-   * Keeps what the page holds in sessionStorage, for after a redirect.
+   * Keeps the choices the page holds, and that an act was not sent, for
+   * after a redirect.
    *
-   * @returns nothing
+   * @returns whether anything was kept
    */
-  async savePageState(): Promise<void> {
-    if (this.view) {
-      await WebPageState.save(this.env, RESTORE_KEY, {
-        prefix: this.prefix, path: this.here(), subject: this.subject });
-    }
+  async savePageState(): Promise<boolean> {
+    const act = this.submitting;
+    return !!this.view && WebPageState.save(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject,
+      notSent: !!(act && act.unsent), act: act && act.label });
   }
 
   /**
-   * After a sign-in that left the page: puts back what it held, for the
-   * same realm, page and person, and says nothing was sent.
+   * After a sign-in that left the page: puts its choices back for the same
+   * realm, page and person, and says once that nothing was sent.
    *
    * @returns nothing
    */
   async restorePageState(): Promise<void> {
     const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
-    if (done.state === 'none') {
-      return;
+    const key = WebPageState.keyOf(done);
+    if (key && this.t.has(key)) {
+      this.noteOnPage('<div class="' +
+        (done.state === 'restored' ? 'ok' : 'err') + '"' +
+        (done.state === 'notSent' ? ' id="not-sent"' : '') + '>' +
+        this.t.html(key, { act: done.act || '' }) + '</div>');
     }
-    if (done.state === 'other') {
-      // In English where no catalog has it yet (drawReauthBar()).
-      const t = this.t;
-      this.noteOnPage(kit.warn(t.has('consoleRuntime.otherPerson.typed')
-        ? t.html('consoleRuntime.otherPerson.typed')
-        : 'A different person signed in, so what was typed on this page ' +
-          'before was not put back.'));
-      return;
-    }
-    // In English where no catalog has it yet (drawReauthBar()).
-    const t = this.t;
-    const said = t.has('consoleRuntime.restored');
-    this.noteOnPage('<div class="' + (done.unplaced ? 'err' : 'ok') + '">' +
-      (done.unplaced && !done.restored ? ''
-        : (said ? t.html('consoleRuntime.restored')
-                : 'You are signed in again. What you had typed on this page ' +
-                  'was put back, and nothing was sent: press the button ' +
-                  'again to send it.')) +
-      (done.unplaced
-        ? (said ? t.html('consoleRuntime.restored.unplaced',
-                         { n: done.unplaced })
-                : ' ' + done.unplaced + ' value' +
-                  (done.unplaced === 1 ? '' : 's') +
-                  ' could not be put back, because the page no longer has ' +
-                  'a place for ' + (done.unplaced === 1 ? 'it' : 'them') +
-                  '.')
-        : '') + '</div>');
   }
 
   // --- the management API --------------------------------------------------
@@ -965,6 +951,30 @@ class ConsoleRuntime extends SpaClient {
    * @returns the response, or null when a sign-in began
    */
   async send(method: string, target: string, body?: Json): Promise<Json> {
+    // THE ACT IS NOT SENT UNTIL ITS WRITE IS ANSWERED (#3028): a read of the
+    // page's own, before the write or beside it, changes nothing here, and a
+    // read after it is not the act.
+    const act = method === 'GET' ? null : this.submitting;
+    if (act) {
+      act.unsent = true;
+    }
+    const answer = await this.sendSignedIn(method, target, body);
+    if (act && answer) {
+      act.unsent = false;
+    }
+    return answer;
+  }
+
+  /**
+   * `send()`'s request, waiting for the sign-in it may need.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - as `send()` takes it
+   * @returns the response, or null when a sign-in began
+   */
+  private async sendSignedIn(method: string, target: string,
+                             body?: Json): Promise<Json> {
     // A REQUEST THAT NEEDS A SIGN-IN WAITS FOR ONE (#508) and is then sent,
     // once: the sign-in again (`signInAgain()`) leaves the page as it is,
     // and the act the reader pressed completes when they are back. A false
@@ -1392,15 +1402,18 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async setLanguage(lang: string): Promise<void> {
-    const answer = await this.apiJson('POST', '/admin-api/console/language',
-                                      { lang: lang });
+    // THE CATALOGS AS FILES, as `ensureShell()` has them: an answer that
+    // carries them is several megabytes that cannot be compressed, and on a
+    // busy machine it was not read to its end. The page stayed as it was.
+    const answer = await this.apiJson('POST',
+      '/admin-api/console/language?catalogs=files', { lang: lang });
     if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
       const why = answer && answer.json && answer.json.errors
         ? answer.json.errors.join(' ') : 'The language could not be set.';
       this.noteOnPage('<div class="err">' + kit.esc(why) + '</div>');
       return;
     }
-    this.shell.locale = answer.json.locale;
+    this.shell.locale = await this.withCatalogs(answer.json.locale);
     this.applyLocale(this.shell.locale);
     await this.route();
   }
@@ -2780,6 +2793,14 @@ class ConsoleRuntime extends SpaClient {
         'the static console refuses it rather than guess.'));
       return;
     }
+    if (page === '/admin/agents' && !await this.tokensAccepted(fields)) {
+      return;
+    }
+    if (this.submitting) {
+      // The operation's schema is read first, and that read may be what
+      // meets the ended session.
+      this.submitting.unsent = true;
+    }
     const multipart = /multipart\/form-data/i.test(
       String(form.getAttribute('enctype') || ''));
     const sent = multipart
@@ -3676,12 +3697,14 @@ class ConsoleRuntime extends SpaClient {
       this.go(page + (qs ? '?' + qs : '') + target.hash);
       return;
     }
-    // WHICH FORM WAS PRESSED, for a sign-in that has to leave the page
-    // while it is being sent (#508).
+    // WHAT WAS PRESSED, for a sign-in that has to leave the page while it is
+    // being sent (#508, #3028).
     const self = this;
-    this.submitting = form;
+    const act = { label: WebPageState.labelOf(event.submitter),
+                  unsent: false };
+    this.submitting = act;
     const done = function () {
-      if (self.submitting === form) {
+      if (self.submitting === act) {
         self.submitting = null;
       }
     };
@@ -3689,6 +3712,40 @@ class ConsoleRuntime extends SpaClient {
       done();
       throw e;
     });
+  }
+
+  /**
+   * Whether an agent's form may be sent (#3028). Recording an OAuth client
+   * revokes the tokens it holds, so the administrator is told how many and
+   * may turn back; declining leaves the page as it is.
+   *
+   * @param fields - the form's fields
+   * @returns a promise of whether it is sent
+   */
+  async tokensAccepted(fields: Json): Promise<boolean> {
+    const asked = AgentsPage.asksFirst(fields);
+    if (!asked) {
+      return true;
+    }
+    let status = 0;
+    let counted: Json = null;
+    try {
+      const res = await this.api('POST', '/admin-api/agents/clientTokens',
+                                 asked);
+      if (!res) {
+        return false;
+      }
+      status = res.status;
+      counted = await res.json();
+    } catch {
+      // No answer, or one that is no JSON: `tokensQuestion()` says the
+      // tokens could not be counted.
+      counted = null;
+    }
+    const question = AgentsPage.tokensQuestion(this.t, status, counted);
+    const win = this.env.window;
+    return !question || !win || typeof win.confirm !== 'function' ||
+      !!win.confirm(question);
   }
 
   // SIGNING OUT ends the tokens here and the sign-on session they came from:

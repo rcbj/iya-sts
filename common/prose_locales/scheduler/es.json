@@ -23,6 +23,54 @@
     "en": "09aece75f51ba3f5",
     "text": "Pasa a caducado cada acto de administración retenido para un segundo administrador (#2166) cuyo plazo ha vencido, escribiendo su fila de auditoría, da por fallido el acto cuyo nodo se detuvo mientras se ejecutaba y elimina un acto terminado una semana después de terminar. Una lectura aplica el plazo por sí misma, así que un acto caducado nunca se ejecuta entre dos ejecuciones."
   },
+  "sched.jobs.agents.approvals.title": {
+    "en": "8426877414387e93",
+    "text": "Solicitudes de aprobación de agentes"
+  },
+  "sched.jobs.agents.approvals.describe": {
+    "en": "55c0a4bb4a750a17",
+    "text": "Plantea al grupo suplente una transacción a la que su primer aprobador no respondió, registra las solicitudes que caducaron y elimina las que superaron su período de conservación (#3028)."
+  },
+  "sched.jobs.agents.decisions-retention.title": {
+    "en": "019658998147deeb",
+    "text": "Conservación de las decisiones sobre agentes"
+  },
+  "sched.jobs.agents.decisions-retention.describe": {
+    "en": "1a89dfab544fb15e",
+    "text": "Elimina las decisiones registradas sobre agentes que superaron su período de conservación (#3028)."
+  },
+  "sched.jobs.agents.host-counters.title": {
+    "en": "ba09446bc9434693",
+    "text": "Conservación de los contadores de anfitrión de agente"
+  },
+  "sched.jobs.agents.host-counters.describe": {
+    "en": "31c0d7ed8e53b52e",
+    "text": "En cada proceso, para cada dominio: quita las filas de contador propias de este proceso de los anfitriones de agente eliminados y de las sesiones de anfitrión que ya no se conservan (#3028)."
+  },
+  "sched.jobs.agents.pause.title": {
+    "en": "f1481bbfe47132b1",
+    "text": "Reglas de pausa de agentes"
+  },
+  "sched.jobs.agents.pause.describe": {
+    "en": "c25b841b3267abe3",
+    "text": "Suspende o pone en cuarentena cada agente que ha cumplido una de sus reglas de pausa (#3028)."
+  },
+  "sched.jobs.agents.records-retention.title": {
+    "en": "4a557bafe03e271b",
+    "text": "Conservación de las sesiones de agente"
+  },
+  "sched.jobs.agents.records-retention.describe": {
+    "en": "6e987717a0736280",
+    "text": "Anota las sesiones de ejecución de agente que terminaron con su delegación, su agente o su plazo, y elimina las sesiones terminadas, los vínculos de intercambio, las filas de correlación, los avisos y las evaluaciones de riesgo sustituidas que superaron su período de conservación (#3028)."
+  },
+  "sched.jobs.agents.reviews.title": {
+    "en": "5f2e1d38f83ccf33",
+    "text": "Revisiones de agentes"
+  },
+  "sched.jobs.agents.reviews.describe": {
+    "en": "5d2a6fa6da169458",
+    "text": "Recuerda a las personas de un agente, dos semanas antes, que vence su revisión, e informa de la revisión vencida (#3028)."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Fuentes de atributos: actualización programada"

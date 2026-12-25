@@ -115,6 +115,10 @@
     "en": "0042ecdb060ae12e",
     "text": "حذف."
   },
+  "scim.endpoints.agents": {
+    "en": "43b42849d53f5848",
+    "text": "الوكلاء (scim.agents، متوقف افتراضيًا): سجل الوكلاء، عبر إجراءات /admin-api/agents ولمن يجوز له تنفيذها."
+  },
   "scim.endpoints.groups": {
     "en": "228c8cdc3717f718",
     "text": "المجموعات، ويُستخرج أعضاؤها من member وuniqueMember وmemberUid على السواء."

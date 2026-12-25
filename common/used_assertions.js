@@ -834,8 +834,12 @@ async function sealedForClaim(row) {
     }
     reserved = answer.reserved;
   }
+  const sealed = sealedRowOf(row);
+  // THE KEY IS STORED BEFORE WHAT IT SEALED (#3344): where it could not be,
+  // this rejects and the claim is refused as with the store down.
+  await keystore.settleDeks();
   log.debug("Leaving sealedForClaim().");
-  return sealedRowOf(row);
+  return sealed;
 }
 
 function openedRowOf(row) {

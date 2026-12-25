@@ -1527,6 +1527,57 @@ const SECTIONS = [
                'compliance, and when it was last used. Click one to edit ' +
                'it, add or remove a key, give it to another owner or remove ' +
                'it; register one by hand at the foot of the list.' },
+      // AGENTS (#3028): a resident container, ou=agents, beside the people
+      // who own and sponsor the entries. An agent is not a person, a
+      // client, a service account or a device, and nothing here issues a
+      // token for one. Drawn by `admin-ui/web_agents.ts`.
+      { path: '/admin/agents', label: 'Agents',
+        blurb: 'Every agent this realm has registered, each an entry of ' +
+               'its own under <code>ou=agents</code>. An agent is not a ' +
+               'person, a client, a service account or a device. It starts ' +
+               'pending. The owner and the sponsor are people, and the ' +
+               'same person may be both. Activate, suspend, resume, ' +
+               'restrict, expire, revoke or terminate it here. None of ' +
+               'that changes a token.' },
+      // AGENT DELEGATIONS (#3028, section 6): who lets which agent do
+      // what. Drawn by `admin-ui/web_agent_delegations.ts`.
+      { path: '/admin/agent-delegations', label: 'Agent delegations',
+        blurb: 'Who lets which agent do what, and until when. Find a ' +
+               'delegation by its agent, by the person who delegated or ' +
+               'sponsors it, and by its state. One delegation shows the ' +
+               'chain above it, its limits, its open sessions, its ' +
+               'approvals and its history. Suspend, resume or revoke it ' +
+               'here, with a reason.' },
+      // AGENT HOLDS (#3028, section 14): whose agents are stopped on which
+      // host. Drawn by `admin-ui/web_agent_holds.ts`.
+      { path: '/admin/agent-holds', label: 'Agent holds',
+        blurb: 'Whose agents are stopped on which agent host, by whom and ' +
+               'why. Find the holds that stop an agent, a delegation or a ' +
+               'platform, place one, and restore one after review.' },
+      // AGENT PLATFORMS (#3028): whose assertions about agents are
+      // redeemed. Drawn by `admin-ui/web_agent_platforms.ts`.
+      { path: '/admin/agent-platforms', label: 'Agent platforms',
+        blurb: 'The outside issuers whose assertions about their own ' +
+               'agents this realm redeems for an access token. With none, ' +
+               'no such assertion is accepted. A registration authorizes ' +
+               'nothing by itself, and only a Security Administrator ' +
+               'changes one.' },
+      // STANDING APPROVALS (#3028, section 13): what people let agents
+      // repeat. Drawn by `admin-ui/web_agent_standing.ts`.
+      { path: '/admin/agent-standing', label: 'Standing approvals',
+        blurb: 'The activities that people let agents repeat without ' +
+               'asking them each time: what is fixed, how many runs were ' +
+               'used and when it ends. Nobody gives one here. Revoke one, ' +
+               'shorten it where the policy <code>agent-approval</code> ' +
+               'allows that, or put back one that ended on an error or on ' +
+               'risk.' },
+      // AGENT RISK (#3028, section 15). Drawn by
+      // `admin-ui/web_agent_risk.ts`.
+      { path: '/admin/agent-risk', label: 'Agent risk',
+        blurb: 'The agents marked as compromised, and the risk level of ' +
+               'one agent with the assessments behind it. An administrator ' +
+               'scores an agent or marks it, which suspends it. Only a ' +
+               'Security Administrator takes a mark off.' },
       // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): the dormant and disabled
       // accounts of the realm, a page at a time, out of
       // `common/account_review.ts`'s index; a list to act on, so a
@@ -4600,7 +4651,10 @@ class AdminConsole {
       // The off-screen default button of /admin/applications/new — see the
       // form there. Off-screen rather than `display:none`, which some
       // browsers skip when choosing the button Enter presses.
-      '.default-submit{position:absolute;left:-10000px;width:1px;height:1px;' +
+      // Off the START edge, where a page does not scroll: `left` made one read
+      // from right to left ten thousand pixels wide (#3353).
+      '.default-submit{position:absolute;inset-inline-start:-10000px;' +
+      'width:1px;height:1px;' +
       'overflow:hidden}' +
       // ---------------------------------------------------------------------
       // THE APPLICATION FIELD GRID (2026-09-30): cells that wrap to as many
@@ -8786,6 +8840,11 @@ const SETTING_HOMES = [
   // installation, so the caps are process settings. There is no console
   // page of their own in this slice; /admin/config draws them.
   { group: 'Transactions', pages: ['/admin/config'] },
+  // AGENTS (#3028). Whether resolving a SPIFFE credential needs a
+  // current attestWorkload digest is a process policy. The register
+  // page is a static application and draws no settings form, so the
+  // option is drawn here with the other process facts.
+  { group: 'Agents', pages: ['/admin/config'] },
   // SELF-SERVICE (#1395). The switches live on the registration page.
   // Turning the master on does not turn a child on.
   { group: 'Self-service', pages: ['/admin/registration'] },

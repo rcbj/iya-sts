@@ -221,6 +221,8 @@ async function checks(t) {
       [PKI, 'build-root', {}],
       [PKI, 'rekey-ca-into-hsm', { tier: 'root' }],
       [PKI, 'revoke-certificate', { ca: 'root', serialHex: '01' }],
+      [PKI, 'import-ca', { useCase: 'root', certificatePem: 'x',
+                           privateKeyPem: 'x' }],
       [PKI, 'build-scope', { scope: '*process' }],
       [PKI, 'reissue-use-case', { scope: '*process', useCase: 'tls' }]];
     past.forEach(function (one) {

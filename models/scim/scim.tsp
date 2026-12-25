@@ -500,6 +500,174 @@ model IyaStsUser {
 model CustomAttributes {
 }
 
+// AN AGENT (#3028), kept by `common/agents.ts` and written through its acts,
+// so no member has a mapping row. The names of the core schema are
+// draft-wzdk-scim-agent-resource-00's (June 2026, an individual submission
+// that expired on 7 December 2026). It is not a standard and this service
+// claims no conformance to it: `agentUserName` is assigned here, an agent has
+// one owner, and there is no externalId.
+@scimSchema(#{
+  id: "urn:ietf:params:scim:schemas:core:2.0:Agent",
+  name: "Agent",
+  description: "An agent's identity as represented in a SCIM service.",
+  register: true,
+  extensions: #[
+    #{
+      schema: "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent",
+      required: false
+    },
+    #{
+      schema: "urn:ietf:params:scim:schemas:extension:agent:2.0:Governance",
+      required: false
+    }
+  ]
+})
+model Agent {
+  @scimAttribute(#{
+    description: "Whether the agent may act: true while its lifecycle is active or restricted. Setting it true activates a pending agent and resumes a suspended one; setting it false suspends the agent. It never lifts a restriction, and an expired, revoked or terminated agent does not become active again."
+  })
+  `active`: boolean;
+
+  @scimAttribute(#{
+    description: "The agent's human-readable description."
+  })
+  `description`?: string;
+
+  @scimAttribute(#{
+    description: "The human-readable name of the agent, suitable for display to end-users."
+  })
+  `displayName`: string;
+
+  @scimAttribute(#{
+    description: "A unique identifier for the agent. This service assigns it: it is the agent's id, and a value sent is ignored.",
+    mutability: "readOnly",
+    uniqueness: "server",
+    direction: "out"
+  })
+  `agentUserName`: string;
+
+  @scimAttribute(#{
+    description: "The responsible party for this agent. A write that does not leave exactly one is refused.",
+    uniqueness: "unpublished"
+  })
+  `owners`?: AgentOwner[];
+}
+
+model AgentOwner {
+  @scimAttribute(#{
+    description: "The id of the User or Group that owns this agent, or the distinguished name of an application."
+  })
+  `value`: string;
+
+  @scimAttribute(#{
+    description: "The URI of the SCIM resource representing the owner.",
+    mutability: "readOnly",
+    referenceTypes: #["User", "Group"],
+    direction: "out"
+  })
+  `$ref`?: ScimReference;
+}
+
+@scimSchema(#{
+  id: "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent",
+  name: "IyaStsAgent",
+  description: "What this service's agent register holds beside the Agent schema. A PUT that leaves a member out leaves it as it is; a PATCH removes one.",
+  register: true
+})
+model IyaStsAgent {
+  @scimAttribute(#{
+    description: "The id of the User or Group that sponsors this agent, or an application's distinguished name. A create needs one."
+  })
+  `sponsor`?: string;
+
+  @scimAttribute(#{
+    description: "The ids of the Users and Groups that operate this agent."
+  })
+  `operators`?: string[];
+
+  @scimAttribute(#{
+    description: "What the agent is for."
+  })
+  `purpose`?: string;
+
+  @scimAttribute(#{
+    description: "When the agent expires."
+  })
+  `expiresAt`?: utcDateTime;
+
+  @scimAttribute(#{
+    description: "What the agent is described as able to do. A description, and no authority."
+  })
+  `capabilities`?: string[];
+
+  @scimAttribute(#{
+    description: "The agent's lifecycle, as it stands now.",
+    mutability: "readOnly",
+    direction: "out"
+  })
+  `lifecycleState`?: string;
+}
+
+// draft-kushwaha-scim-agent-governance-00's extension (#3028, section 23), an
+// individual submission; no conformance is claimed. Two differences:
+// `credentialDiscoveryUri` is not kept, and `transitionedBy` is the id alone,
+// because RFC 7643 section 2.3.8 gives a complex attribute no complex member.
+@scimSchema(#{
+  id: "urn:ietf:params:scim:schemas:extension:agent:2.0:Governance",
+  name: "AgentGovernance",
+  description: "Governance metadata for Agent resources. A PUT that leaves a member out leaves it as it is; a PATCH removes one.",
+  register: true
+})
+model AgentGovernance {
+  @scimAttribute(#{
+    description: "The lifecycle state of the agent. Writing another state makes the act of the agent register that reaches it, or is refused."
+  })
+  `lifecycleState`?: AgentLifecycleState;
+
+  @scimAttribute(#{
+    description: "Degree of human oversight: autonomous, semiAutonomous or supervised. A statement, which no decision reads.",
+    caseExact: true
+  })
+  `autonomyLevel`?: string;
+
+  @scimAttribute(#{
+    description: "Start of the operational validity window."
+  })
+  `validFrom`?: utcDateTime;
+
+  @scimAttribute(#{
+    description: "End of the operational validity window. It is when the agent expires."
+  })
+  `validTo`?: utcDateTime;
+}
+
+model AgentLifecycleState {
+  @scimAttribute(#{
+    description: "established, active, suspended, quarantined or archived.",
+    caseExact: true
+  })
+  `state`?: string;
+
+  @scimAttribute(#{
+    description: "Why the agent is in this state. restricted, expired, revoked and terminated name a lifecycle of the register that the state does not tell apart: restricted restricts an active agent, and an archived agent is terminated with terminated and revoked with any other."
+  })
+  `reason`?: string;
+
+  @scimAttribute(#{
+    description: "When the current state was entered.",
+    mutability: "readOnly",
+    direction: "out"
+  })
+  `transitionedAt`?: utcDateTime;
+
+  @scimAttribute(#{
+    description: "Who changed the state: the id of the User, or the name of an application or of this service.",
+    mutability: "readOnly",
+    direction: "out"
+  })
+  `transitionedBy`?: string;
+}
+
 model ResourceMeta {
   @scimAttribute(#{
     mutability: "readOnly",

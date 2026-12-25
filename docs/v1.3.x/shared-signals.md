@@ -164,6 +164,13 @@ person. A receiver that does not know a type ignores it, as SSF says it should.
 
 **One more names a subject: `pep-policies-changed`** ([#2028](https://github.com/rcbj/iya-sts/issues/2028)). It tells a remote PEP embedded in an application that the policies or the AuthZEN catalogue it pulls changed; its subject is the application, its payload `pep`, `changed` and `sync_token`, and it goes only to the streams that application owns. Because it names the application, an entry's `ssfAllowedEvents` withholds it unless the list names it, as for a CAEP or RISC type. [CAEP events](caep-events.md) has its trigger.
 
+**Six more are about an [AI agent](agents.md#telling-others-shared-signals)**
+([#3028](https://github.com/rcbj/iya-sts/issues/3028)): `agent-status-changed`,
+`agent-ownership-changed`, `agent-delegation-changed`, `agent-hold-changed`,
+`agent-approval-revoked` and `agent-runtime-compromised`. Each names a subject.
+[Agents](agents.md#telling-others-shared-signals) has the triggers, the payloads
+and which application's stream receives them.
+
 The first four share one shape: `realm`, `rotated` as
 `<unit> <previous> -> <new>`, `reason` (`scheduled`, `requested` or `emergency`,
 and for `tls-certificate-changed` also `restarted`), the address above, and
@@ -619,6 +626,8 @@ default:
 | signs people in | `account-enabled` | lift that block |
 | `ssf` only | anything about a person | recorded, nothing more. A global sign-out and an account lock exist for an operator's policy to permit |
 | either | `device-compliance-change` | set the device's compliance |
+| either | `agent-runtime-compromised` (this service's own type) | suspend the [agent](agents.md#telling-others-shared-signals) its subject names, as an administrator would |
+| either | `risk-level-change` about an agent | count it as one more score of the [agent](agents.md#what-a-partner-reports) its subject names. It never lowers the agent's level |
 | signs people in | `session-revoked`, `account-disabled`, `account-purged`, `credential-compromise` | **revoke the person's grants and tokens** (#432): every GNAP grant they approved, and every OAuth grant (Grant Management), access and refresh token and unredeemed authorization code held for them. A `session-revoked` reaches only what was issued on the sessions this relationship started. Sessions are left to the rows above. Turned off with `ssf.signalsRevokeGrants` |
 
 `ssf.signalsRevokeGrants` is **on** by default. Turning it off records the
@@ -638,7 +647,7 @@ arrived before it is paged.
 
 Where the policy can't be asked or can't say (`STS-SSF-0110`), the event is
 accepted and stays owed until the `ssf.owed-signals` job has an answer, in the
-order one person's events arrived:
+order one person's events happened:
 [Signals received](signals-received.md#what-the-three-applications-do-with-a-signal).
 
 Development records what it would do and does nothing unless

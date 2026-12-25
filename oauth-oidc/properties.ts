@@ -42,6 +42,9 @@ class OauthOidcProperties {
   static readonly SLICE = 100;
   // oauth-oidc/authorization_revocation.ts
   static readonly SLICE_CLAIM_MS = 2 * 60 * 1000;
+  // oauth-oidc/authorization_revocation.ts: the most rows of one client name
+  // read to say how many tokens it holds.
+  static readonly HELD_ROWS_MAX = 1000;
   // oauth-oidc/authorization_revocation.ts
   static readonly DRAIN_EVERY_MS = 5000;
   // oauth-oidc/authorization_revocation.ts
@@ -149,5 +152,24 @@ class OauthOidcProperties {
   static readonly PROFILE_MARKER_KEPT_MS = 24 * 60 * 60 * 1000;
   // How often a client asking for a deleted name refreshes its marker.
   static readonly PROFILE_MARKER_ASKED_MS = 60 * 60 * 1000;
+  // oauth-oidc/transaction_token_context.ts: the longest object a caller may
+  // add to a Transaction Token, and how deep it may be.
+  static readonly TXN_CONTEXT_BYTES = 4096;
+  static readonly TXN_CONTEXT_DEPTH = 5;
+  // oauth-oidc/transaction_token.ts: the most replacements of one transaction
+  // whatever a policy says, because each adds a client to the token.
+  static readonly TXN_REPLACEMENTS = 32;
+  // oauth-oidc/self_signed_subject.ts: how old a self-signed subject token
+  // may be, and how long it may live.
+  static readonly SELF_SIGNED_AGE_S = 300;
+  // oauth-oidc/agent_platform_grant.ts: the longest text claim read, and the
+  // longest assertion where oauth2.jwtBearerMaxLifetimeS sets no limit.
+  static readonly PLATFORM_CLAIM_MAX = 1024;
+  static readonly PLATFORM_ASSERTION_MAX_S = 3600;
+  // The same file: how long a first use holds its workload and its place, a
+  // day, and the longest name an agent made there is given.
+  static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;
+  static readonly PLATFORM_LABEL_MAX = 128;
+  static readonly DAY_MS = 24 * 60 * 60 * 1000;
 }
 export = OauthOidcProperties;

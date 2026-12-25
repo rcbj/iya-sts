@@ -1,0 +1,13 @@
+{
+  "lead": "Ang pinayagan ng isang tao na ulitin ng ahente nang hindi siya tinatanong. Ang sariling pag-apruba lamang ng taong iyon ang nagsisimula nito. Ang patakarang <code>agent-approval</code> ang nagpapasya kung ano ang maaaring ulitin, gaano katagal at gaano kadalas.",
+  "page": "Mga nakatayong pag-apruba",
+  "head": "{name, select, agent {Ahente} activity {Aktibidad} limits {Mga limitasyon} by {Inaprubahan ni} taken {Mga pagpapatakbo} until {Hanggang} status {Katayuan} other {Baguhin}}",
+  "limit": "{limit, select, exact {{value} lamang} any {kahit ano} other {hanggang {value}}}",
+  "state": "{state, select, active {aktibo} revoked {binawi} error {tapos na: bagong uri ng error} risk {tapos na: panganib} runs {tapos na: wala nang natitirang pagpapatakbo} date {tapos na: lampas na sa petsa} other {tapos na}}",
+  "days": "Mga araw",
+  "runs": "Mga pagpapatakbo",
+  "shorten": "Paikliin",
+  "revoke": "Bawiin",
+  "restore": "Ibalik pagkatapos ng pagsusuri",
+  "empty": "Walang ahenteng maaaring mag-ulit ng anuman sa realm na ito."
+}

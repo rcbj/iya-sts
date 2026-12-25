@@ -158,7 +158,7 @@
   "everyArrivalB": ".",
   "headingSignalsFrom": "Shared Signals de ce partenaire",
   "signalsSignsIn": "Les événements CAEP et RISC du partenaire concernant les personnes qu’il connecte. Un événement vérifié est traité comme la politique <code>signal-response</code> le permet — par défaut en mettant fin aux sessions que CETTE relation a ouvertes pour la personne, et sur <code>account-disabled</code> en bloquant ses connexions de cette personne jusqu’à son <code>account-enabled</code>. Une connexion locale et tous les autres partenaires ne sont pas touchés.",
-  "signalsOnly": "Ce partenaire ne connecte personne : il n’envoie que des événements CAEP et RISC. Par défaut, ils sont enregistrés et rien de plus, sauf la conformité d’un appareil, qui est appliquée. Ses personnes sont celles qui lui sont liées ci-dessous (<code>&lt;iss&gt; &lt;sub&gt;</code>, ou <code>opaque &lt;id&gt;</code>), ou retrouvées par adresse e-mail lorsque <code>fedSignalEmailMatch</code> est activé.",
+  "signalsOnly": "Ce partenaire ne connecte personne : il n’envoie que des événements CAEP et RISC. Par défaut, ils sont enregistrés et rien de plus, sauf la conformité d’un appareil, qui est appliquée, et un agent d’IA signalé comme compromis, qui est suspendu. Ses personnes sont celles qui lui sont liées ci-dessous (<code>&lt;iss&gt; &lt;sub&gt;</code>, ou <code>opaque &lt;id&gt;</code>), ou retrouvées par adresse e-mail lorsque <code>fedSignalEmailMatch</code> est activé.",
   "receiving": "Réception",
   "yes": "oui",
   "noSignalsOff": "non — fedSignalsEnabled est désactivé",

@@ -232,7 +232,8 @@ const TOTP_REPLAY_DOOR = riskFailures.TOTP_REPLAY_DOOR;
 const FEDERATED_SIGNUP_DOOR = riskFailures.FEDERATED_SIGNUP_DOOR;
 // What the password signals leave out of their counts: neither door is a
 // refused password.
-const NOT_PASSWORD_DOORS = [TOTP_REPLAY_DOOR, FEDERATED_SIGNUP_DOOR];
+const NOT_PASSWORD_DOORS = [TOTP_REPLAY_DOOR, FEDERATED_SIGNUP_DOOR,
+                            riskFailures.AGENT_DOOR];
 
 // THE SIGNALS THAT ONLY LOWER A SCORE and do not, alone, make an UNSCORED
 // sign-in scored (#164 phase 5). A first sign-in with nothing else to say is
@@ -2049,7 +2050,14 @@ class RiskEngine {
   // `internalAddressProblem()`), so this service has one opinion of what
   // is internal, not two.
   // -------------------------------------------------------------------------
-  private countedLists(found: Json, address: string): Json[] {
+  /**
+   * The matches of an address that are signals in this realm.
+   *
+   * @param found - what the datasets said of it
+   * @param address - the address
+   * @returns the matches
+   */
+  countedLists(found: Json, address: string): Json[] {
     const { log, config, lazy } = this.deps;
     log.debug("Entering RiskEngine.countedLists().");
     const all = (found.lists || []).filter(function (l: Json): boolean {
@@ -4028,6 +4036,8 @@ export = {
   metrics: slot.forward('metrics'),
   geography: slot.forward('geography'),
   factors: slot.forward('factors'),
+  countedLists: slot.forward('countedLists'),
+  NOT_PASSWORD_DOORS: NOT_PASSWORD_DOORS,
   calibrate: RiskEngine.calibrate,
   standingFor: slot.forward('standingFor'),
   rescoreSession: slot.forward('rescoreSession'),

@@ -27,6 +27,8 @@
 delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
+const helpers = require('../common/helpers');
+const realms = require('../common/realms');
 const ldap = require('../ldap/ldap_server');
 const applications = require('../common/applications');
 const credentials = require('../common/credentials');
@@ -162,6 +164,9 @@ async function run(t) {
   config.setOverride('oauth2.providerCommands', true);
   config.setOverride('global.publicBaseUrl', 'https://sts.test');
   try {
+    // As the service does before it listens: settle() allows for a signature,
+    // not for the making of the keys.
+    await helpers.prepareKeySet(realms.currentId());
     await body(t);
   } finally {
     config.clearOverride('oauth2.providerCommands');

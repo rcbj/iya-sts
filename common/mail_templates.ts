@@ -722,6 +722,124 @@ const BUILT_IN: TemplateSpec[] = [
           '<p>Where it says to ask your administrator, contact whoever ' +
           'manages your account. If you no longer use one of them, you can ' +
           'ignore its line.</p>' },
+  // #3028, section 18. The person the link was addressed to submits
+  // their own evidence text. The token rides in the path mail builds
+  // and is not in the subject. A security message, so it cannot be
+  // declined, and it is not a sign-in link.
+  { id: 'agent-evidence-link', category: 'security',
+    title: 'A link to submit workload evidence',
+    values: ['username', 'agent', 'role', 'expiresMinutes'],
+    links: ['link'],
+    subject: 'Submit your workload evidence for {{service}}',
+    text: '{{username}}, as {{role}} of the agent {{agent}}, submit ' +
+          'your own evidence text. Open this link within ' +
+          '{{expiresMinutes}} minutes:\n\n{{link}}\n\nIt works once. ' +
+          'It does not sign you in. If you did not expect this ' +
+          'message, ignore it.\n',
+    html: '<p><strong>{{username}}</strong>, as {{role}} of the agent ' +
+          '<strong>{{agent}}</strong>, submit your own evidence text. ' +
+          '<a href="{{link}}">Open this link</a> within ' +
+          '{{expiresMinutes}} minutes. It works once. It does not ' +
+          'sign you in.</p><p>If you did not expect this message, ' +
+          'ignore it.</p>' },
+  // #3028, section 14. Two messages, because the verb is part of
+  // the sentence and each catalog translates it. Placed is the hold
+  // going on. Restored is the hold being lifted: the row is cleared.
+  // Not administrator-alert: that one is an act of the service, and
+  // these name the caller who acted. Standing approvals stay.
+  { id: 'agent-hold-placed', category: 'security',
+    title: 'A restriction hold was placed',
+    values: ['user', 'actor', 'host'],
+    links: [],
+    subject: 'A restriction hold was placed on {{service}}',
+    text: '{{actor}} placed a restriction hold for {{user}} on ' +
+          'the agent host {{host}}.\n\nStanding approvals were kept. ' +
+          'If you did not expect this, contact whoever manages your ' +
+          'account.\n',
+    html: '<p><strong>{{actor}}</strong> placed a restriction hold ' +
+          'for <strong>{{user}}</strong> on the agent host ' +
+          '<strong>{{host}}</strong>.</p><p>Standing approvals were ' +
+          'kept. If you did not expect this, contact whoever manages ' +
+          'your account.</p>' },
+  // Something an agent wants to do waits for this person (#3028). It says
+  // only that: the operation, the resource and the details are shown to
+  // somebody who signed in, and there is no link, so a copy of this message
+  // leads nowhere.
+  { id: 'agent-approval-waiting', category: 'security',
+    title: 'An agent\'s request waits for approval',
+    values: ['user', 'agents'],
+    links: [],
+    subject: 'An agent\'s request waits for your approval on {{service}}',
+    text: 'Hello {{user}},\n\nAn agent wants to do something that needs ' +
+          'approval, and you are one of the people who can answer. Sign ' +
+          'in to the user portal and open Agent approvals to see the ' +
+          'operation, the resource and the details, and approve or deny ' +
+          'it.\n\nIt came through these agents, in this order: ' +
+          '{{agents}}\n\nNothing happens unless somebody approves it.\n',
+    html: '<p>Hello <strong>{{user}}</strong>,</p><p>An agent wants to do ' +
+          'something that needs approval, and you are one of the people ' +
+          'who can answer. Sign in to the user portal and open Agent ' +
+          'approvals to see the operation, the resource and the details, ' +
+          'and approve or deny it.</p><p>It came through these agents, in ' +
+          'this order: <strong>{{agents}}</strong></p>' +
+          '<p>Nothing happens unless somebody ' +
+          'approves it.</p>' },
+  // #3028, section 23: what became of an agent, a request to sponsor one, an
+  // agent nobody sponsors, and a review that is due. None carries a link.
+  { id: 'agent-state', category: 'security',
+    title: 'An agent changed state',
+    values: ['agent', 'state', 'reason'],
+    links: [],
+    subject: 'An agent changed state on {{service}}',
+    text: 'The agent {{agent}} is now {{state}}. Reason: {{reason}}.\n',
+    html: '<p>The agent <strong>{{agent}}</strong> is now ' +
+          '<strong>{{state}}</strong>. Reason: {{reason}}.</p>' },
+  { id: 'agent-sponsor-asked', category: 'security',
+    title: 'A person is asked to sponsor an agent',
+    values: ['agent'],
+    links: [],
+    subject: 'You are asked to sponsor an agent on {{service}}',
+    text: 'The sponsor of the agent {{agent}} has left, and you are asked ' +
+          'to take over. Sign in to the user portal and open Agent ' +
+          'sponsorships to accept or decline. Nothing changes unless you ' +
+          'accept.\n',
+    html: '<p>The sponsor of the agent <strong>{{agent}}</strong> has ' +
+          'left, and you are asked to take over. Sign in to the user ' +
+          'portal and open Agent sponsorships to accept or decline. ' +
+          'Nothing changes unless you accept.</p>' },
+  { id: 'agent-sponsor-missing', category: 'security',
+    title: 'An agent has no sponsor',
+    values: ['agent'],
+    links: [],
+    subject: 'An agent has no sponsor on {{service}}',
+    text: 'The sponsor of the agent {{agent}} has left, and nobody is ' +
+          'asked to take over. Name another person on the agent\'s page.\n',
+    html: '<p>The sponsor of the agent <strong>{{agent}}</strong> has ' +
+          'left, and nobody is asked to take over. Name another person on ' +
+          'the agent\'s page.</p>' },
+  { id: 'agent-review-due', category: 'security',
+    title: 'An agent is due for review',
+    values: ['agent', 'due'],
+    links: [],
+    subject: 'An agent is due for review on {{service}}',
+    text: 'The agent {{agent}} and its delegations are due for review. ' +
+          'Due date of the review: {{due}}.\n',
+    html: '<p>The agent <strong>{{agent}}</strong> and its delegations ' +
+          'are due for review. Due date of the review: {{due}}.</p>' },
+  { id: 'agent-hold-restored', category: 'security',
+    title: 'A restriction hold was lifted',
+    values: ['user', 'actor', 'host'],
+    links: [],
+    subject: 'A restriction hold was lifted on {{service}}',
+    text: '{{actor}} lifted the restriction hold for {{user}} on ' +
+          'the agent host {{host}}.\n\nStanding approvals were kept. ' +
+          'If you did not expect this, contact whoever manages your ' +
+          'account.\n',
+    html: '<p><strong>{{actor}}</strong> lifted the restriction ' +
+          'hold for <strong>{{user}}</strong> on the agent host ' +
+          '<strong>{{host}}</strong>.</p><p>Standing approvals were ' +
+          'kept. If you did not expect this, contact whoever manages ' +
+          'your account.</p>' },
   // -------------------------------------------------------------------------
   // #64: THE STANDARD LAYOUT, wrapped round EVERY message's body. Not a
   // message itself — `send()` refuses it by name — and reworded per realm

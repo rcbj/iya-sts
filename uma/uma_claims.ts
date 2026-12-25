@@ -85,6 +85,7 @@ const ID_TOKEN_FORMAT =
   'http://openid.net/specs/openid-connect-core-1_0.html#IDToken';
 // How often a client should poll after request_submitted, in seconds.
 import UmaProperties = require('./properties');
+import AgentAssertion = require('../oauth-oidc/agent_assertion');
 const POLL_INTERVAL_S = UmaProperties.POLL_INTERVAL_S;
 // How long an approval the owner gives holds, in seconds.
 const APPROVAL_S = UmaProperties.APPROVAL_S;
@@ -287,6 +288,13 @@ class UmaClaims {
       }
       claims = verified.claims || {};
       issuer = String(verified.issuer || claims.iss || '');
+      // A declared issuer says who a person is, never who an agent of this
+      // realm is (#3028).
+      if (AgentAssertion.barred({ clientId: clientId, issuer: issuer,
+                                  subject: claims.sub, act: claims.act })) {
+        log.debug("Leaving UmaClaims.verifyClaimToken(). An agent's.");
+        return refuse('its subject is not a person of this realm');
+      }
     }
     const sub = String(claims.sub || '');
     const subject = /^urn:uuid:/i.test(sub) ? sub
