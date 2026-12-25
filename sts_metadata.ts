@@ -7879,6 +7879,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'an owner. An agent is not a person, a client, a service ' +
           'account or a device. One id is one agent. Mirrors GET ' +
           '/admin/agents.' },
+  { path: '/admin-api/agent-operations', group: 'Management API',
+    name: 'Agent operations', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). The operations this realm has named for its ' +
+          'agents, each with its class and whether it is forbidden. ' +
+          'Mirrors GET /admin/agents.' },
   { path: '/admin-api/agents/new', group: 'Management API',
     name: 'New agent form', specs: ['openapi'],
     what: 'NON-SPEC (#3256). What an agent may be registered with, as JSON: ' +

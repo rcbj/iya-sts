@@ -470,7 +470,7 @@ Scope: `admin:read`.
 
 **Delegation relationships, or one (#3028)**
 
-One page of the relationships of the `agent` and the `person` named, newest first. With neither, the newest of the realm. With `relationship`, that one, whatever its status, as it was granted, what it passes on now, the chain above it, what was passed on from it, its open sessions and its approvals. `authority` is false: the row is a constraint, not a grant of authority.
+One page of the relationships of the `agent` and the `person` named, or that `q` finds, newest first. With none of them, the newest of the realm. With `relationship`, that one, whatever its status, as it was granted, what it passes on now, the chain above it, what was passed on from it, its open sessions and its approvals. `authority` is false: the row is a constraint, not a grant of authority.
 
 **Mirrors** `GET /admin/agent-delegations` on the admin console.
 
@@ -481,6 +481,7 @@ Scope: `admin:read`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `relationship` | query | string |  | One relationship, by the id this service assigned. Empty is the list. |
+| `q` | query | string |  | Only relationships that name an agent with this text in its name or id, or a person with it in their username, on any side. Of the people the first ten are looked for, by three characters or more, and a whole username always. On its own, the id of one relationship finds that one. |
 | `agent` | query | string |  | Only relationships that this agent delegates or receives: its id, its urn or its distinguished name. |
 | `person` | query | string |  | Only relationships that this person delegated or sponsors, by username or distinguished name. The distinguished name of a group or an application does too. |
 | `state` | query | string |  | What a relationship is now: active, suspended, expired or revoked. expired is one whose time is over and that nobody revoked. An unknown value matches nothing. |
@@ -508,8 +509,9 @@ Scope: `admin:read`.
 | `filter` | object |  | The list: what it was filtered by. |
 | `filter.agent` | string | yes |  |
 | `filter.person` | string | yes |  |
+| `filter.q` | string | yes |  |
 | `filter.state` | string | yes |  |
-| `more` | boolean |  | The list: older ones were not looked at. Without an agent or a person the newest 200 of the realm are, and with one its newest 10,000. |
+| `more` | boolean |  | The list: older ones were not looked at. Without an agent, a person or a search the newest 200 of the realm are, and with one its newest 10,000. For a search, also that more agents or people match than were looked under. |
 | `ok` | boolean | yes |  |
 | `onward` | list |  | One relationship: the newest 50 its delegate passed on from it. |
 | `onward[].delegate` | string | yes |  |
@@ -1271,6 +1273,7 @@ Scope: `admin:read`.
 | `hosts[].displayName` | string | yes |  |
 | `hosts[].id` | string | yes |  |
 | `hosts[].mayPlace` | boolean | yes | Whether this caller may place a hold there now, by the access-control policy. It is decided again when it is asked for. |
+| `hostsMore` | boolean | yes | Whether there are more of them than `hosts` has. |
 | `ok` | boolean | yes |  |
 | `paging` | object | yes |  |
 | `paging.firstRow` | integer | yes |  |
@@ -1941,6 +1944,55 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
+## GET /admin-api/agent-operations
+
+`getAgentOperations`
+
+**The operations this realm has named for its agents**
+
+Each operation in `agents.operationClasses` or `agents.neverOperations`, by name. An operation that neither names can still be delegated: it has no class, so it needs a person's approval.
+
+**Mirrors** `GET /admin/agents` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `q` | query | string |  | Only those with this text in their name, without case. |
+| `page` | query | integer |  | Which page to return, clamped. |
+| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: One page of them.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `operations` | list | yes |  |
+| `operations[].class` | string | yes | read, reversible or consequential. Empty for one that has no class. |
+| `operations[].forbidden` | boolean | yes | Whether no agent of the realm may do it. |
+| `operations[].operation` | string | yes |  |
+| `paging` | object | yes |  |
+| `paging.firstRow` | integer | yes |  |
+| `paging.lastRow` | integer | yes |  |
+| `paging.noun` | string | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.param` | string | yes |  |
+| `paging.perPage` | integer | yes |  |
+| `paging.total` | integer | yes |  |
+
+**503**: The realm's lists could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## GET /admin-api/agent-platforms
 
 `getAgentPlatforms`
@@ -1958,6 +2010,9 @@ Scope: `admin:read`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `platform` | query | string |  | One registration, by the id this service assigned. Omitted is all of them. |
+| `q` | query | string |  | Only those with this text in their name, issuer, tenant value or id, without case. |
+| `page` | query | integer |  | Which page to return, clamped. Without `q`, `page` and `per` the answer is all of them. |
+| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
@@ -1966,6 +2021,15 @@ Scope: `admin:read`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `ok` | boolean | yes |  |
+| `paging` | object |  | Only when `q`, `page` or `per` was asked. |
+| `paging.firstRow` | integer | yes |  |
+| `paging.lastRow` | integer | yes |  |
+| `paging.noun` | string | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.param` | string | yes |  |
+| `paging.perPage` | integer | yes |  |
+| `paging.total` | integer | yes |  |
 | `platforms` | list | yes |  |
 | `platforms[].agentLimit` | integer | yes |  |
 | `platforms[].audiences` | list | yes |  |

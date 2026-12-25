@@ -792,7 +792,12 @@ function childMain() {
           // of the form's (the PKI workbench's Download was refused for
           // want of this).
           const formaction = (/\bformaction="([^"]*)"/i.exec(b[0]) || [])[1];
-          if (formaction) {
+          // A SEARCH IN A FORM names its page so that the form's own query
+          // is not lost, and is answered on the page: nothing is posted.
+          const search = formaction && name && WebAnswersMod.isFieldSearch(
+            new URL(formaction.replace(/&amp;/g, '&'),
+                    'https://sts.example').pathname, { [name]: 'x' });
+          if (formaction && !search) {
             const fa = new URL(formaction.replace(/&amp;/g, '&'),
                                'https://sts.example');
             const faAction = fa.searchParams.get('action') || hiddenAction;

@@ -73,6 +73,7 @@ The full list of members is in the
 |---|---|
 | `agent` | that this agent received or passed on. Its id |
 | `person` | that this person delegated or sponsors. A username or a distinguished name |
+| `q` | of the agents and people this text names: a part of an agent's name, a username, or at least three characters of one. Also the id of one delegation |
 | `state` | that are `active`, `suspended`, `expired` or `revoked` now |
 | `page`, `per` | of one page |
 

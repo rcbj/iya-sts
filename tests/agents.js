@@ -2742,7 +2742,87 @@ function people(t, ctx) {
                              { fgsearch: 'sponsor' }),
   '9o. the sponsor of an outside platform is searched for, and a search ' +
     'keeps what was typed', form.slice(0, 600));
+  heldPeople(t, ctx);
   log.debug('Leaving people().');
+}
+
+// The person of a hold is searched for, in the filter and in the form that
+// places one (#3028).
+function heldPeople(t, ctx) {
+  log.debug('Entering heldPeople().');
+  const Holds = require('../admin-ui/web_agent_holds');
+  const Runtime = require('../admin-ui/web_runtime');
+  const WebAnswers = require('../admin-ui/web_answers');
+  const view = { holds: [], filter: { person: 'uid=asked' }, hosts: [
+    { id: 'h1', displayName: 'One', mayPlace: true },
+    { id: 'h2', displayName: 'Two', mayPlace: true }] };
+  const found = { which: 'people', query: 'k', page: 1, pages: 2, matched: 6,
+    rows: [{ kind: 'person', value: 'uid=kim', label: 'Kim' }] };
+  const box = (html, name) => (html.match(new RegExp(
+    '<input type="text" name="' + name + '"[^>]*>')) || [''])[0];
+  const plain = Holds.render(view, ctx);
+  t.check(plain.indexOf('id="fgq-person"') >= 0 &&
+    plain.indexOf('id="fgq-userId"') >= 0 &&
+    / required/.test(box(plain, 'userId')) &&
+    !/ required/.test(box(plain, 'person')) &&
+    ['person', 'userId'].every((name) =>
+      box(plain, name).indexOf('value="uid=asked"') >= 0),
+  '9q. a hold\'s person is searched for, in the filter and to place one',
+  box(plain, 'person') + box(plain, 'userId'));
+  const placing = Holds.render(Object.assign({ state: {
+    drafts: { place: { action: 'place', hostId: 'h2', userId: 'uid=kim',
+                       reason: 'Typed' } }, finds: { userId: found } } },
+  view), ctx);
+  t.check(box(placing, 'userId').indexOf('value="uid=kim"') >= 0 &&
+    box(placing, 'person').indexOf('value="uid=asked"') >= 0 &&
+    placing.indexOf('<option value="h2" selected>') >= 0 &&
+    placing.indexOf('value="Typed"') >= 0 &&
+    placing.indexOf('value="userId|uid=kim"') >= 0 &&
+    placing.indexOf('value="userId|2"') >= 0,
+  '9r. a search keeps the host and the reason, and has results and pages');
+
+  // A filter is a GET form: a search in it is run, and Apply still applies.
+  const press = (submitter, active) => {
+    const seen = { went: '', ran: 0 };
+    const form = { getAttribute: (name) => name === 'action'
+      ? '/admin/agent-holds' : 'get' };
+    const data = new Map([['host', 'h1'], ['person', 'uid=kim'],
+                          ['fgfind.person', 'k'], ['fgpage.person', '1']]);
+    const at = active ? { form: active === 'here' ? form : {},
+      getAttribute: () => 'person' } : null;
+    const rt = Object.assign(Object.create(Runtime.prototype), {
+      view: { json: {} }, here: () => '/admin/agent-holds',
+      consolePath: (path) => path,
+      env: { location: new URL('https://sts.example/admin/agent-holds'),
+             document: { activeElement: at }, formDataOf: () => data },
+      go: (path) => {
+        seen.went = path;
+      },
+      submit: () => {
+        seen.ran += 1;
+        return Promise.resolve();
+      } });
+    rt.onSubmit({ target: form, submitter: submitter,
+                  preventDefault: () => undefined });
+    return seen.ran + ' ' + seen.went;
+  };
+  const enter = { name: '', className: 'default-submit', value: '',
+                  getAttribute: () => null };
+  const button = (name) => Object.assign({}, enter, { name: name,
+                                                      className: '' });
+  const applied = '0 /admin/agent-holds?host=h1&person=uid%3Dkim';
+  t.equal([press(button('fgsearch')), press(button('fgadd')),
+    press(enter, 'here'), press(null, 'here')].join('|'), '1 |1 |1 |1 ',
+  '9s. Find, Use and Enter in the search\'s box run a filter\'s search');
+  t.equal([press(button('')), press(enter), press(button(''), 'here'),
+    press(enter, 'elsewhere')].join('|'),
+  [applied, applied, applied, applied].join('|'),
+  '9t. and Apply applies it, without the search in the address');
+  t.check(WebAnswers.isFieldSearch('/admin/agent-holds',
+    { action: 'place', fgsearch: 'userId' }) &&
+    !WebAnswers.isFieldSearch('/admin/agent-holds', { action: 'place' }),
+  '9u. a search is not a hold');
+  log.debug('Leaving heldPeople().');
 }
 
 function drawn(t) {

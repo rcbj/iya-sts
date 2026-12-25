@@ -3829,7 +3829,10 @@ class AdminConsole {
       // window — CSS cannot subtract an offset it does not know, and the only
       // way to close that inch would be a script this console does not have.
       // It costs nothing: the list is scrollable in that state as well.
-      '.side{flex:0 0 13.5rem;position:sticky;top:1rem;max-height:calc(100vh ' +
+      // `min-width:0`, or a long realm name in the chooser is the column's
+      // least width, and a narrow window scrolls sideways.
+      '.side{flex:0 0 13.5rem;min-width:0;position:sticky;top:1rem;' +
+      'max-height:calc(100vh ' +
       '- 2rem);display:flex;flex-direction:column}' +
       // `min-width:0` on a flex child is what stops a wide table inside the
       // card from pushing the whole layout past the viewport: without it the
@@ -4637,7 +4640,10 @@ class AdminConsole {
       // The off-screen default button of /admin/applications/new — see the
       // form there. Off-screen rather than `display:none`, which some
       // browsers skip when choosing the button Enter presses.
-      '.default-submit{position:absolute;left:-10000px;width:1px;height:1px;' +
+      // Off the START edge, where a page does not scroll: `left` made one read
+      // from right to left ten thousand pixels wide.
+      '.default-submit{position:absolute;inset-inline-start:-10000px;' +
+      'width:1px;height:1px;' +
       'overflow:hidden}' +
       // ---------------------------------------------------------------------
       // THE APPLICATION FIELD GRID (2026-09-30): cells that wrap to as many
@@ -4786,6 +4792,9 @@ class AdminConsole {
       'justify-content:space-between;margin:.2em 0}' +
       '.fg-hit-name{min-width:0;overflow-wrap:anywhere;font-size:.9em}' +
       '.fg-hint,.fg-none{display:block;font-size:.85em;margin:.2em 0}' +
+      // The name of what a box holds the id of, beside the box.
+      '.fg-named{font-weight:600;margin:0 .4em;overflow-wrap:anywhere}' +
+      '.fg-named.state-none{font-weight:400}' +
       // appMayAct's search (#461): the people / applications toggle, and
       // each result's kind before its name.
       '.fg-kinds{margin-bottom:.3em;font-size:.9em}' +

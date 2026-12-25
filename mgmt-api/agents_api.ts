@@ -68,6 +68,8 @@ interface AgentsApiDeps {
   // The register, lazily: it is asked when the routes are built and
   // inside a handler, not at this module's load.
   loadAgents(): Json;
+  // What the realm says of operations. Throws when it cannot be read.
+  operations(): Json;
 }
 
 // The refusals that are about WHO asked, which are audited, and those of
@@ -185,6 +187,9 @@ class AgentsApi {
       },
       loadAgents: function (): Json {
         return require('../common/agents');
+      },
+      operations: function (): Json {
+        return require('../common/agent_operations').ofRealm();
       }
     };
   }
@@ -284,6 +289,40 @@ class AgentsApi {
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentsApi.note().");
+  }
+
+  /**
+   * One page of the operations the realm has named: the ones it gave a class
+   * and the ones it forbids. An operation is compared without its case, and
+   * one with two classes is listed with each.
+   *
+   * @param query - `q`, `page` and `per`
+   * @returns the answer
+   * @throws when the realm's lists cannot be read
+   */
+  operationsPage(query: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.operationsPage().");
+    const said = this.deps.operations();
+    const never = new Set<string>(said.forbidden.operations.map(
+      (one: string) => one.toLowerCase()));
+    const classed = new Set<string>(said.classes.map(
+      (one: Json) => one.operation.toLowerCase()));
+    const row = (operation: string, of: string): Json => ({
+      operation: operation, class: of,
+      forbidden: never.has(operation.toLowerCase()) });
+    const q = String(query.q || '').trim().toLowerCase();
+    const found = said.classes.map((one: Json) => row(one.operation, one.of))
+      .concat(said.forbidden.operations.filter((one: string) =>
+        !classed.has(one.toLowerCase())).map((one: string) => row(one, '')))
+      .filter((one: Json) => one.operation.toLowerCase().indexOf(q) >= 0)
+      .sort((a: Json, b: Json) => a.operation.localeCompare(b.operation));
+    const cut = this.deps.loadAgents().pageOf(query, found.length);
+    log.debug("Leaving AgentsApi.operationsPage(). " + found.length);
+    return { ok: true,
+      operations: found.slice(cut.offset, cut.offset + cut.perPage),
+      // The offset is this module's; JSON leaves out what is undefined.
+      paging: Object.assign(cut, { noun: '', offset: undefined }) };
   }
 
   /**
@@ -417,6 +456,44 @@ class AgentsApi {
             log.debug("Leaving the management API agent client tokens " +
               "endpoint. Failed.");
           });
+        } },
+
+      { method: 'GET', path: BASE + '/agent-operations',
+        tag: 'Directory', operationId: 'getAgentOperations',
+        mirrors: 'GET /admin/agents',
+        parameters: [
+          { name: 'q', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 256 },
+            description: 'Only those with this text in their name, without ' +
+              'case.' },
+          { name: 'page', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1 },
+            description: 'Which page to return, clamped.' },
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1,
+              maximum: CommonProperties.AGENT_PAGE_MAX, examples: [50] },
+            description: 'Rows per page. Defaults to ' +
+              CommonProperties.AGENT_PAGE_DEFAULT + ' and is capped at ' +
+              CommonProperties.AGENT_PAGE_MAX + '.' }
+        ],
+        handler: function (req, res): void {
+          log.debug("Entering the management API agent operations endpoint.");
+          let page: Json = null;
+          try {
+            page = self.operationsPage(req.query || {});
+          } catch (e) {
+            log.error(codes.tag('STS-AGENT-0832') + 'agents: what the realm ' +
+              'says of operations could not be read: ' +
+              ((e && (e as Error).message) || e));
+          }
+          if (page) {
+            self.sendJson(res, HttpStatus.OK, page);
+          } else {
+            codes.mark(res, 'STS-AGENT-0832');
+            self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, { ok: false,
+              errors: ['The operations of this realm could not be read.'] });
+          }
+          log.debug("Leaving the management API agent operations endpoint.");
         } },
 
       { method: 'GET', path: BASE + '/agents/new',

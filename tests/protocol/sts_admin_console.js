@@ -407,9 +407,43 @@ function realm(path) {
 // worth more than the memory.
 // ---------------------------------------------------------------------------
 var responses = [];
+// The requests that have no response yet, by the browser's id of them.
+const waiting = new Map();
+
+// The inspector hands each event to every handler, whichever it was added
+// for, and null for one that is neither a request nor a response.
+function recordRequest(event) {
+  log.debug("Entering recordRequest().");
+  if (!event || !event.request || event.response) {
+    log.debug("Leaving recordRequest(). Not a request.");
+    return;
+  }
+  waiting.set(event.request.request,
+              { method: String(event.request.method || "GET").toUpperCase(),
+                url: String(event.request.url), at: Date.now() });
+  log.debug("Leaving recordRequest().");
+}
+
+// What was asked in the last half minute and not answered, for a message.
+function unanswered() {
+  log.debug("Entering unanswered().");
+  const out = Array.from(waiting.values()).filter(function (one) {
+    return Date.now() - one.at < 30000;
+  }).map(function (one) {
+    return one.method + " " + one.url + " " +
+      new Date(one.at).toISOString().slice(11, 23);
+  });
+  log.debug("Leaving unanswered(). " + out.length);
+  return out.join(", ") || "none";
+}
 
 function recordResponse(event) {
   log.debug("Entering recordResponse().");
+  if (!event || !event.response) {
+    log.debug("Leaving recordResponse(). Not a response.");
+    return;
+  }
+  waiting.delete(event.request.request);
   const headers = {};
   (event.response.headers || []).forEach(function (h) {
     // BiDi spells a header value as {type:"string", value:"…"}; older builds
@@ -772,7 +806,8 @@ async function waitForDrawn(driver, timeoutMs) {
                     responses.slice(-14).map(function (one) {
                       return one.method + " " + one.status + " " + one.url +
                         " " + new Date(one.at).toISOString().slice(11, 23);
-                    }).join(", "));
+                    }).join(", ") + "; asked and not answered: " +
+                    unanswered());
   });
   log.debug("Leaving waitForDrawn(). " + state);
   return state;
@@ -8329,6 +8364,7 @@ async function test() {
       log: log
     });
     const inspector = await NetworkInspector(driver, [handle]);
+    await inspector.beforeRequestSent(recordRequest);
     await inspector.responseCompleted(recordResponse);
 
     await theGateBehaves(driver);

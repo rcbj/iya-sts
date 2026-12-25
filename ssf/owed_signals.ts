@@ -63,6 +63,9 @@ const owed = realms.map({ persist: 'ssf.owedSignals' });
 // every minute says it once and not every minute. This process's own.
 const said = new Map<string, string>();
 
+// How many this process has kept, which orders two of one millisecond.
+let kept = 0;
+
 interface OwedSignalsDeps {
   log: typeof helpers.log;
   errorCodes: typeof errorCodes;
@@ -128,7 +131,7 @@ class OwedSignals {
       return false;
     }
     owed.set(key, { receiver: String(row.receiver), jti: String(row.jti),
-      at: now(), claims: row.claims, about: row.about || [],
+      at: now(), seq: ++kept, claims: row.claims, about: row.about || [],
       pending: row.pending, blocked: row.blocked || [],
       why: String(row.why || '') });
     log.debug("Leaving OwedSignals.keep().");
@@ -235,7 +238,10 @@ class OwedSignals {
       }
     });
     rows.sort(function (a: Json, b: Json): number {
-      return a.at - b.at || (a.jti < b.jti ? -1 : 1);
+      // Two of one millisecond are taken in the order they were kept: a later
+      // one about the same subject must not go first.
+      return a.at - b.at || (a.seq || 0) - (b.seq || 0) ||
+        (a.jti < b.jti ? -1 : 1);
     });
     log.debug("Leaving OwedSignals.rowsOf(). " + rows.length);
     return rows;

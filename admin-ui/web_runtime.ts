@@ -74,6 +74,7 @@ import SettingChanges = require('./web_setting_changes');
 import SettingEntries = require('./web_setting_entries');
 import WebAnswers = require('./web_answers');
 import AgentPeople = require('./web_agent_people');
+import AgentFinds = require('./web_agent_finds');
 import AgentsPage = require('./web_agents');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
@@ -110,6 +111,11 @@ const SCOPE = 'openid admin:read admin:console';
 const RUN_POLL_MS = 3000;
 // Thirty minutes of asking: twice the job's time limit.
 const RUN_POLLS_MAX = 600;
+// How long typing rests, and how much was typed, before names are looked for.
+const EXISTING_WAIT_MS = 300;
+const EXISTING_MIN = 2;
+// How many names one drawing asks for. What it already knows is not counted.
+const NAMES_MAX = 20;
 const WRITE_SCOPES = ['admin:write', 'admin:security'];
 const FRESH_SCOPES = ['admin:security'];
 // What `sendOnce()` answers when the write token it sent met RFC 9470's
@@ -157,6 +163,9 @@ class ConsoleRuntime extends SpaClient {
   // has been read (#2447). Null until then: a call is today's request.
   private transactionByCall: Json;
   private view: Json;
+  // What the ids on the page name, by `nameKey()`: null for one that names
+  // nothing. Of the page that is open.
+  private names: Map<string, string | null> = new Map();
   // The static files pages are drawn over, by path, once fetched (#444).
   private assets: Json = {};
   // The path and query of the page last drawn: a `popstate` that changes
@@ -1670,6 +1679,7 @@ class ConsoleRuntime extends SpaClient {
     this.wireChoicePanels();
     this.wireConditionalRequirements();
     this.wirePolicyNames();
+    void this.nameFields(doc);
     SettingEntries.wire(doc, this.t, (): void => {
       this.dirty = true;
       this.markSettings();
@@ -2029,6 +2039,8 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async route(): Promise<void> {
+    // A name can have changed since the last page.
+    this.names.clear();
     const path = this.consolePath(this.env.location.pathname);
     if (path === '/admin/callback') {
       await this.finishSignIn();
@@ -3492,11 +3504,22 @@ class ConsoleRuntime extends SpaClient {
     }
     let found = null;
     if (!asked.add || AgentPeople.many(token)) {
-      const answer = await this.apiJson('GET',
-        WebAnswers.fieldSearchPath('principals', asked,
-          AgentPeople.many(token) ? AgentPeople.held(fields, token) : []));
-      found = WebAnswers.fieldSearchFound('principals', asked,
-        answer && answer.status === HttpStatus.OK ? answer.json : null);
+      const kind = AgentPeople.kindOf(token, fields);
+      const people = kind === 'principals';
+      // A credential of a kind with no list, a certificate, finds nothing.
+      const answer = people || AgentFinds.of(kind)
+        ? await this.apiJson('GET', people
+          ? WebAnswers.fieldSearchPath(kind, asked, AgentPeople.many(token)
+            ? AgentPeople.held(fields, token) : [])
+          : AgentFinds.path(kind, asked)) : null;
+      const json = answer && answer.status === HttpStatus.OK ? answer.json
+        : null;
+      found = people ? WebAnswers.fieldSearchFound(kind, asked, json)
+        : AgentFinds.found(kind, asked, json);
+    }
+    if (found && AgentFinds.named(found.kind)) {
+      found.rows.forEach((row: Json) => this.names.set(
+        this.nameKey(found.kind, row.value), row.label));
     }
     this.view.json = Object.assign({}, this.view.json, {
       state: AgentPeople.stateAfter((this.view.json || {}).state, fields,
@@ -3513,6 +3536,140 @@ class ConsoleRuntime extends SpaClient {
     refocus();
     if (this.env.window && this.env.window.setTimeout) {
       this.env.window.setTimeout(refocus, 0);
+    }
+  }
+
+  /**
+   * A NAME FOR SOMETHING NEW IS TYPED, and the names that are already there
+   * are shown under it while it is (#3028), so that nobody registers a thing
+   * twice. The box says what it names in `data-existing`. Asked once the
+   * typing rests, and an answer that is not about what the box holds any more
+   * is dropped. What the box held when it was drawn is its own thing's name.
+   *
+   * @param box - the element typed in
+   * @returns nothing
+   */
+  showExisting(box: Json): void {
+    const kind = box.getAttribute
+      ? String(box.getAttribute('data-existing') || '') : '';
+    const win = this.env.window;
+    if (!kind || !AgentFinds.of(kind) || !win || !win.setTimeout) {
+      return;
+    }
+    const text = String(box.value || '').trim();
+    const same = () => String(box.value || '').trim() === text;
+    win.setTimeout(async () => {
+      if (!same()) {
+        return;
+      }
+      const answer = text.length < EXISTING_MIN ? null : await this.apiJson(
+        'GET', AgentFinds.path(kind, { query: text, page: 1 }));
+      if (!same()) {
+        return;
+      }
+      const names = AgentFinds.found(kind, { query: text }, answer &&
+        answer.status === HttpStatus.OK ? answer.json : null).rows
+        .map((row: Json) => String(row.label))
+        .filter((name: string) => name && name !== box.defaultValue);
+      let line = box.nextElementSibling;
+      if (!line || !line.classList.contains('fg-existing')) {
+        line = this.env.document.createElement('span');
+        line.className = 'state-none fg-hint fg-existing';
+        line.setAttribute('aria-live', 'polite');
+        box.insertAdjacentElement('afterend', line);
+      }
+      line.textContent = names.length ? this.t.text('consoleKit.find.existing',
+        { names: names.join(', ') }) : '';
+    }, EXISTING_WAIT_MS);
+  }
+
+  /**
+   * What a name is remembered under.
+   *
+   * @param kind - the kind, of `web_agent_finds.ts`
+   * @param value - the id
+   * @returns the key
+   */
+  private nameKey(kind: string, value: string): string {
+    return this.prefix + ' ' + kind + ' ' + value;
+  }
+
+  /**
+   * The line beside a box that holds an id.
+   *
+   * @param box - the element
+   * @returns the line, or null for a box that has none
+   */
+  private nameLine(box: Json): Json {
+    const line = box && box.getAttribute && box.getAttribute('data-named')
+      ? box.nextElementSibling : null;
+    return line && line.classList.contains('fg-named') ? line : null;
+  }
+
+  /**
+   * Takes the name from beside a box that is typed in: it is not of what the
+   * box holds any more.
+   *
+   * @param box - the element typed in
+   * @returns nothing
+   */
+  forgetName(box: Json): void {
+    const line = this.nameLine(box);
+    if (line) {
+      line.textContent = '';
+    }
+  }
+
+  /**
+   * AN ID IS SHOWN WITH THE NAME OF WHAT IT IS (#3028): after Use, on a page
+   * opened with a filter or drawn again with a refusal, and for what was
+   * typed. Every drawing asks here, so no page has to. One that names nothing
+   * says so, and one that could not be looked up says that.
+   *
+   * @param root - what to name the boxes of, or null
+   * @param box - optional; one box besides
+   * @returns nothing
+   */
+  async nameFields(root: Json, box?: Json): Promise<void> {
+    const boxes: Json[] = (root && root.querySelectorAll
+      ? Array.from(root.querySelectorAll('input[data-named]')) : [])
+      .concat(box || []);
+    let asked = 0;
+    for (const one of boxes) {
+      const line = this.nameLine(one);
+      const value = String(one.value || '').trim();
+      const kinds = one.form && one.form.elements && one.form.elements.kind;
+      const kind = line ? AgentPeople.kindOf(one.getAttribute('data-named'),
+        { kind: kinds ? kinds.value : '' }) : '';
+      if (!line || !value || !AgentFinds.named(kind)) {
+        if (line) {
+          line.textContent = '';
+        }
+        continue;
+      }
+      const key = this.nameKey(kind, value);
+      let name = this.names.get(key);
+      if (name === undefined && asked < NAMES_MAX) {
+        asked += 1;
+        const answer = await this.apiJson('GET',
+          AgentFinds.namingPath(kind, value));
+        name = AgentFinds.nameIn(kind, value, answer &&
+          answer.status === HttpStatus.OK ? answer.json : null);
+        if (name !== undefined) {
+          this.names.set(key, name);
+        }
+        if (one.isConnected === false) {
+          // The page was drawn again, which asked for its own.
+          return;
+        }
+        if (String(one.value || '').trim() !== value) {
+          continue;
+        }
+      }
+      line.className = 'fg-named' + (name ? '' : ' state-none');
+      line.textContent = name === null ? this.t.text('consoleKit.find.unnamed')
+        // A FAILURE, and failures stay English (#539).
+        : name === undefined ? 'Its name could not be looked up.' : name;
     }
   }
 
@@ -3804,9 +3961,14 @@ class ConsoleRuntime extends SpaClient {
         this.switchRealm(String(fields.realm || ''), String(fields.to || ''));
         return;
       }
-      const qs = new URLSearchParams(fields).toString();
-      this.go(page + (qs ? '?' + qs : '') + target.hash);
-      return;
+      // A SEARCH IN A FILTER (#3028) looks for a person and lists nothing
+      // yet, so it is not the filter being applied.
+      if (!this.searchPressed(form, page, event.submitter)) {
+        const qs = new URLSearchParams(
+          WebAnswers.withoutSearch(fields)).toString();
+        this.go(page + (qs ? '?' + qs : '') + target.hash);
+        return;
+      }
     }
     // WHAT WAS PRESSED, for a sign-in that has to leave the page while it is
     // being sent (#508, #3028).
@@ -3823,6 +3985,28 @@ class ConsoleRuntime extends SpaClient {
       done();
       throw e;
     });
+  }
+
+  /**
+   * Whether a filter was submitted by a field's search: one of its buttons,
+   * or Enter in its box.
+   *
+   * @param form - the form element
+   * @param page - the console path the form asks for
+   * @param submitter - the button that submitted it, if any
+   * @returns true for a search, which `submit()` runs and never sends
+   */
+  searchPressed(form: Json, page: string, submitter: Json): boolean {
+    if (!this.view || !WebAnswers.isAgentPage(page)) {
+      return false;
+    }
+    if (submitter && /^fg(search|add)$/.test(String(submitter.name || ''))) {
+      return true;
+    }
+    const box = this.env.document && this.env.document.activeElement;
+    return !!box && !!box.getAttribute && box.form === form &&
+      !!box.getAttribute('data-fg-find') && (!submitter ||
+      /\bdefault-submit\b/.test(String(submitter.className || '')));
   }
 
   /**
@@ -4728,6 +4912,8 @@ class ConsoleRuntime extends SpaClient {
       if (event && event.target && event.target.form) {
         self.dirty = true;
         self.markSettings();
+        self.showExisting(event.target);
+        self.forgetName(event.target);
       }
     });
     // THE LANGUAGE CHOOSER (#539 phase 5): a `<select>` with no form, so a
@@ -4741,6 +4927,9 @@ class ConsoleRuntime extends SpaClient {
       if (target && target.form) {
         self.dirty = true;
         self.markSettings();
+        // What a reference is depends on the kind beside it.
+        void self.nameFields(target.name === 'kind' ? target.form : null,
+                             target);
       }
     });
     if (this.env.window) {

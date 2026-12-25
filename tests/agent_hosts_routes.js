@@ -610,7 +610,9 @@ async function claimed(t, store, table) {
   log.debug('Entering claimed().');
   const claims = require('../cluster/cluster_claims');
   const take = function (client) {
-    return claims.claim({ scope: 'agent-host-client', value: client,
+    // The default realm has no instant of its own.
+    return claims.claim({ scope: 'agent-host-client',
+                          value: JSON.stringify([client, 0]),
                           ttlMs: 60000 });
   };
   await take(CLIENT + '-away');
