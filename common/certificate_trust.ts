@@ -592,9 +592,10 @@ const pinSources = new Map<string,
 const lastAudit = realms.map({ persist: 'pki.pins.lastAudit' });
 
 // WHAT WAS LAST FETCHED ABOUT A PINNED CERTIFICATE, for the doors that cannot
-// wait (`pinnedSync()`). Keyed by fingerprint, so it is about a certificate and
-// not a realm, and the policy is applied when the answer was fetched: the
-// lifetime is short for that reason.
+// wait (`pinnedSync()`). Keyed by the realm, the revocation policy in force
+// there and the fingerprint: the policy is applied when the answer is fetched,
+// so one realm's answer is never another's, and a policy that was changed is
+// not answered by the one before it.
 import CommonProperties = require('./properties');
 const MAX_PIN_VERDICTS = CommonProperties.MAX_PIN_VERDICTS;
 const PIN_VERDICT_MS = CommonProperties.PIN_VERDICT_MS;
@@ -604,7 +605,7 @@ const pinVerdictCount = cacheRegistry.register({
   title: 'Revocation of pinned certificates',
   description: 'What was last fetched about a pinned certificate, for the ' +
     'doors that answer in one tick under paranoid PKI mode. Keyed by the ' +
-    'certificate\'s fingerprint.',
+    'realm, its revocation policy and the certificate\'s fingerprint.',
   owner: 'common/certificate_trust.ts', scope: 'process', kind: 'cache',
   bound: 'Enforced: 1024 entries, the oldest write dropped and fetched again ' +
          'when next needed.',
@@ -620,7 +621,7 @@ const pinVerdictCount = cacheRegistry.register({
   }),
   entries: function (): Json[] {
     return Array.from(pinVerdicts.entries()).map(function (pair: Json) {
-      return { realm: '', key: cacheRegistry.clipKey(pair[0]),
+      return { realm: pair[1].realm, key: cacheRegistry.clipKey(pair[0]),
                validUntil: new Date(pair[1].until).toISOString(),
                valid: pair[1].until > Date.now(),
                basis: pair[1].verdict.status };
@@ -2319,7 +2320,11 @@ class CertificateTrust {
         return done();
       }
     }
-    CertificateTrust.pinRevocation(verdict, der, facts, issuers, codes, whys);
+    // Under the realm that was named: the policy is that realm's.
+    CertificateTrust.inRealm(realmId, function (): void {
+      CertificateTrust.pinRevocation(verdict, der, facts, issuers, codes,
+                                     whys);
+    });
     helpers.log.debug("Leaving CertificateTrust.pinnedSync().");
     return done();
   }
@@ -2346,31 +2351,40 @@ class CertificateTrust {
       helpers.log.debug("Leaving CertificateTrust.pinRevocation().");
       return;
     }
-    const key = facts.fingerprint256;
+    const realm = String(realms.currentId() || '');
+    const key = [realm, local.policy, facts.fingerprint256].join('|');
     const held = pinVerdicts.get(key);
-    if (held && held.until > Date.now()) {
+    const known = held && held.until > Date.now() ? held : null;
+    if (known && !known.verdict.pending) {
       pinVerdictCount.hit();
-      CertificateTrust.readRevocation(verdict, held.verdict, codes, whys);
+      CertificateTrust.readRevocation(verdict, known.verdict, codes, whys);
       helpers.log.debug("Leaving CertificateTrust.pinRevocation().");
+      return;
+    }
+    // Asked again while the fetch is out, it is still being established, and
+    // nothing says that it was revoked.
+    verdict.checks.revocation = 'not-asked';
+    whys.revocation = 'its revocation is being established: ask again in a ' +
+                      'moment';
+    if (known) {
+      helpers.log.debug("Leaving CertificateTrust.pinRevocation(). Pending.");
       return;
     }
     pinVerdictCount.miss();
     cacheRegistry.makeRoom(pinVerdicts, MAX_PIN_VERDICTS,
                            { counter: pinVerdictCount });
-    pinVerdicts.set(key, { until: Date.now() + PIN_VERDICT_MS,
-      verdict: { status: 'unknown', refused: true, why: 'its revocation is ' +
-                 'being established: ask again in a moment' } });
-    revocationStatus.verdictFor(input, {}).then(function (answer: Json) {
-      pinVerdicts.set(key, { until: Date.now() + PIN_VERDICT_MS,
+    const keep = function (answer: Json): void {
+      helpers.log.debug("Entering keep().");
+      pinVerdicts.set(key, { realm: realm, until: Date.now() + PIN_VERDICT_MS,
                              verdict: answer });
-    }, function (e: Json) {
+      helpers.log.debug("Leaving keep().");
+    };
+    keep({ status: 'unknown', pending: true });
+    revocationStatus.verdictFor(input, {}).then(keep, function (e: Json) {
       helpers.log.debug("Caught in CertificateTrust.pinRevocation(): " +
                         ((e && e.message) || e));
       pinVerdicts.delete(key);
     });
-    verdict.checks.revocation = 'not-asked';
-    whys.revocation = 'its revocation is being established: ask again in a ' +
-                      'moment';
     helpers.log.debug("Leaving CertificateTrust.pinRevocation().");
   }
 

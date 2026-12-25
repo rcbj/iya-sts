@@ -336,6 +336,23 @@ async function thePolicy(t) {
     t.equal(status.policy().effective, 'hard-fail',
             'and HARD-FAIL in product, through ' +
             'mode.refusesUnknownRevocationStatus()');
+    // A check that cannot be made is not a check that passed.
+    const local = status.localVerdictFor({ leaf: 'not a certificate' });
+    const asked = await status.verdictFor({ leaf: 'not a certificate' });
+    t.check(local.status === 'unknown' && local.refused &&
+            asked.status === 'unknown' && asked.refused,
+            'where a certificate that cannot be read is refused by both ' +
+            'doors', JSON.stringify([local, asked]));
+    const failing = Object.defineProperty({}, 'socket', {
+      get: function () {
+        throw new Error('the test\'s own');
+      }
+    });
+    const annotated = await status.annotateRequest(failing);
+    t.check(!!annotated && annotated.refused &&
+            status.requestVerdict(failing) === annotated,
+            'and a check that failed is on the request as an unknown status',
+            JSON.stringify(annotated));
   });
   await withSettings({ 'pki.revocationCheck': 'off' }, async function () {
     t.equal(status.policy().effective, 'off',
@@ -1588,10 +1605,37 @@ async function theOcsp(t, fx) {
             'responder',
             onlyOcsp.why);
   });
+  // A STAPLE ECHOING A NONCE: this service sent none, so there is none to
+  // compare, and the staple is believed on its signature and its freshness.
+  const nonced = path.join(fx.dir, 'nonced.der');
+  openssl(['ocsp', '-issuer', fx.issuing.path, '-cert',
+           fx.leaf.ocspGood.path, '-reqout', nonced, '-nonce'], fx.dir);
+  const staple = answerOcsp(responder(fx.issuing).ocsp,
+                            fs.readFileSync(nonced));
+  status.resetCache();
+  const askedBefore = hits['/ocsp/issuer'];
+  const stapled = await status.verdictFor(input(fx.leaf.ocspGood),
+                                          { stapled: staple });
+  t.check(staple.length > 0 && stapled.status === 'good' &&
+          stapled.links[0].ocspNonce === 'absent' &&
+          hits['/ocsp/issuer'] === askedBefore,
+          'a stapled answer that echoes somebody else\'s nonce is used, and ' +
+          'no responder is asked', JSON.stringify(stapled.links[0]));
+  await withSettings({ 'pki.revocationOcspRequireNonce': 'true' },
+    async function () {
+      status.resetCache();
+      const own = await status.verdictFor(input(fx.leaf.ocspGood),
+                                          { stapled: staple });
+      t.check(own.status === 'good' && own.links[0].ocspNonce === 'matched' &&
+              hits['/ocsp/issuer'] === askedBefore + 1,
+              'and where a nonce is required the responder is asked instead',
+              JSON.stringify(own.links[0]));
+    });
+  const issuerHitsNow = hits['/ocsp/issuer'];
   await withSettings({ 'pki.revocationOcsp': 'off' }, async function () {
     const off = await status.verdictFor(input(fx.leaf.ocspGood));
     t.check(off.status === 'unknown' &&
-            hits['/ocsp/issuer'] === issuerHits + 1 &&
+            hits['/ocsp/issuer'] === issuerHitsNow &&
             off.unknown.some(function (one) {
               return one.kind === 'not-dialled';
             }) && /pki\.revocationOcsp is off/.test(off.why),

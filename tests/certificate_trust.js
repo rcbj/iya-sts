@@ -615,12 +615,34 @@ async function run(t, double, crls) {
   const firstAsk = trust.pinnedSync('saml-signer', listedPin.pem);
   t.check(!firstAsk.ok, 'L. a list not yet read is a check nobody made',
           firstAsk.why);
+  const meanwhile = trust.pinnedSync('saml-signer', listedPin.pem);
+  t.check(!meanwhile.ok && meanwhile.code === firstAsk.code &&
+          meanwhile.code !== 'STS-PKI-0118' && meanwhile.why === firstAsk.why,
+          'L. asked again while it is read, it is not said to be revoked',
+          meanwhile.code + ' ' + meanwhile.why);
   await new Promise(function (resolve) {
     setTimeout(resolve, 800);
   });
   const secondAsk = trust.pinnedSync('saml-signer', listedPin.pem);
   t.check(!secondAsk.ok && secondAsk.code === 'STS-PKI-0118',
           'L. and once read, it is revoked', secondAsk.code);
+  // What was read is kept under the realm and the policy it was read for.
+  const otherPolicy = await withSettings({ 'pki.revocationCheck':
+    'hard-fail' }, async () => {
+    return trust.pinnedSync('saml-signer', listedPin.pem);
+  });
+  t.check(!otherPolicy.ok && otherPolicy.code !== 'STS-PKI-0118',
+          'L. an answer read under one policy is not given under another',
+          otherPolicy.code);
+  const realms = require('../common/realms');
+  const secondId = 'pin-verdicts-two';
+  realms.create({ id: secondId, name: 'pinned verdicts, the second realm' });
+  const inSecond = trust.pinnedSync('saml-signer', listedPin.pem,
+                                     { named: true, realmId: secondId });
+  t.check(!inSecond.ok && inSecond.code !== 'STS-PKI-0118',
+          'L. nor is one realm\'s answer another realm\'s',
+          inSecond.code + ' ' + inSecond.why);
+  realms.remove(secondId);
   // Nothing is looked up for a pin naming nothing, unless a CA above it does.
   const crossKeysForPins = require('../common/crypto_impl/key_material');
   const quietCa = await kit.mint({ cn: 'pin ca naming nothing', ca: true,
