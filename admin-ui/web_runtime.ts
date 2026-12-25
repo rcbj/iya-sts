@@ -1424,15 +1424,18 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async setLanguage(lang: string): Promise<void> {
-    const answer = await this.apiJson('POST', '/admin-api/console/language',
-                                      { lang: lang });
+    // THE CATALOGS AS FILES, as `ensureShell()` has them: an answer that
+    // carries them is several megabytes that cannot be compressed, and on a
+    // busy machine it was not read to its end. The page stayed as it was.
+    const answer = await this.apiJson('POST',
+      '/admin-api/console/language?catalogs=files', { lang: lang });
     if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
       const why = answer && answer.json && answer.json.errors
         ? answer.json.errors.join(' ') : 'The language could not be set.';
       this.noteOnPage('<div class="err">' + kit.esc(why) + '</div>');
       return;
     }
-    this.shell.locale = answer.json.locale;
+    this.shell.locale = await this.withCatalogs(answer.json.locale);
     this.applyLocale(this.shell.locale);
     await this.route();
   }

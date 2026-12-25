@@ -2588,7 +2588,10 @@ async function everyGetFormSubmits(driver, pages) {
       check(path + " GET form " + i + " names each field once", function () {
         const seen = {};
         form.controls.forEach(function (control) {
+          // Of the buttons only the one pressed is sent: two searches of a
+          // form each have a Find.
           if (!control.name || control.disabled ||
+              control.type === "submit" || control.type === "button" ||
               control.type === "checkbox" || control.type === "radio" ||
               control.type === "select-multiple") {
             return;
