@@ -66,6 +66,8 @@ Scope: `admin:read`.
 | `endpoints` | object |  | The realm's RFC 8414 authorization server metadata as this service builds it, with UMA's members added (`oauth2.asMetadata()`), or nothing when UMA is off. An authorization server profile's overrides are not in it (#2671): they move no endpoint, and /admin-api/authorization-servers carries them. GET /.well-known/uma2-configuration is the document as published. |
 | `endpoints.acr_values_supported` | list |  |  |
 | `endpoints.acr_values_supported[]` | string |  |  |
+| `endpoints.agent_registration_versions_supported` | list |  |  |
+| `endpoints.agent_registration_versions_supported[]` | string |  |  |
 | `endpoints.assertion_encryption_alg_values_supported` | list |  |  |
 | `endpoints.assertion_encryption_alg_values_supported[]` | string |  |  |
 | `endpoints.assertion_encryption_enc_values_supported` | list |  |  |
