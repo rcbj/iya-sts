@@ -167,7 +167,7 @@ function childMain() {
     for (const language of ['en', 'ar']) {
       for (const target of targets) {
         const r = await sent(target, language);
-        answered += r.status === 200 ? 1 : 0;
+        answered += r.status === HttpStatus.OK ? 1 : 0;
         if (r.bytes > BUDGET) {
           over.push(target + ' (' + language + ') ' + r.bytes);
         }
@@ -249,7 +249,7 @@ function childMain() {
       body: JSON.stringify({ lang: 'ar' }) });
     const answer = await spoken.text();
     ownServer.close();
-    note(spoken.status === 200 && JSON.parse(answer).ok === true &&
+    note(spoken.status === HttpStatus.OK && JSON.parse(answer).ok === true &&
          Buffer.byteLength(answer) < BUDGET,
          'A3. choosing Arabic answers no more than the budget',
          spoken.status + ' ' + Buffer.byteLength(answer) + ' ' +
@@ -269,7 +269,8 @@ function childMain() {
       const r = await person.api('GET', target);
       const bytes = Buffer.byteLength(r.text || '');
       // 403 is an answer too: a page for sponsors, asked by nobody's sponsor.
-      if (r.status !== 200 && r.status !== 403) {
+      if (r.status !== HttpStatus.OK &&
+          r.status !== HttpStatus.FORBIDDEN) {
         unanswered.push(target + ' ' + r.status);
       }
       if (bytes > BUDGET) {
