@@ -49,8 +49,9 @@
 // `federation_http.deliverJson`; over the wire the callback is dialled
 // (to the recorded unreachable `https://127.0.0.1:9`), and what a listener
 // would receive is a different record. The approval is made through
-// `/admin-api/xacml/authzen/approve-access-request` where the in-process
-// file called `decide()` as azbob at the portal's door.
+// `/admin-api/xacml/authzen/approve-access-request` by the realm's own API
+// client, where the in-process file called `decide()` as azbob at the
+// portal's door.
 //
 // OWNED HERE (local: true). Posts eight outside test Roots to the client
 // truststore and removes them (a PEP, another caller, a stray certificate
@@ -77,6 +78,7 @@ const K = require("./oauth_wire_kit.js").kit("sts_authzen_model_wire");
 const credentials = require("../tools/pep-credential.js");
 const serviceTrust = require("../tools/service_trust.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require("../../common/http_status");
 
 const log = K.log;
 const wireRandom = require("./wire_random.js");
@@ -236,6 +238,26 @@ function request(method, urlPath, cred, body, headers) {
     });
     req.end(text);
   });
+}
+
+// THE REALM'S OWN API CLIENT, which decides its access requests here: a new
+// secret, whose answer is the one time it is shown, and a token for the
+// realm's management API. An approver is named by a name of the realm the
+// request is in, so the suite's client, which is the default realm's, is
+// another realm's caller there.
+async function ownClientToken(realm) {
+  log.debug("Entering ownClientToken(). " + realm.id);
+  const made = await K.ok(realm.api("/applications/regenerate-secret"),
+                          { application: "sts-api-client" },
+                          "a new secret for the realm's API client");
+  const r = await K.send(K.base + realm.prefix + "/oauth2/token", {
+    headers: { authorization: K.basic("sts-api-client",
+                                      made.clientSecret) },
+    form: { grant_type: "client_credentials",
+            scope: "admin:read admin:write", resource: realm.api("") } });
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
+  log.debug("Leaving ownClientToken().");
+  return r.json.access_token;
 }
 
 // A realm of this run's own, set up as the in-process file set up
@@ -770,8 +792,13 @@ async function conversation(mode, realm) {
   await step('status, another caller', 'GET',
              pathOf(task.status_endpoint), other);
   await step('status, unknown', 'GET', SUBMIT + '/arq_none', pep);
-  await K.ok(realm.api('/xacml/authzen/approve-access-request'),
-             { request: task.id }, 'approved the access request');
+  const decided = await K.send(
+    realm.api('/xacml/authzen/approve-access-request'),
+    { json: { request: task.id },
+      headers: { authorization: 'Bearer ' + await ownClientToken(realm) } });
+  assert.ok(decided.status === HttpStatus.OK && decided.json &&
+            decided.json.ok === true,
+            'approved the access request: ' + K.shown(decided));
   r = await step('status, approved', 'GET', pathOf(task.status_endpoint),
                  appCred);
   const approval = (r.body && r.body.result &&
@@ -827,6 +854,35 @@ async function conversation(mode, realm) {
     resource: { type: 'audience', id: 'https://api.wire.example' },
     context: { application: 'todo-app', client_id: 5 } });
   await set('authzen.tokenExchange', false);
+
+  // --- A CALLER OF ANOTHER REALM DECIDES (#539) -------------------------
+  // Not a recorded step, so asked beside them: the suite's own client is the
+  // default realm's, and its name is nobody's here. The signed approval
+  // names the door it came through; the task tells an administrator who it
+  // was, with their realm.
+  const asked = await request('POST', EVAL, pep, ok({ resource: {
+    type: 'document', id: 'doc-2' } }));
+  const third = await request('POST', SUBMIT, pep, submission(asked.body));
+  const abroad = (third.body && third.body.task) || {};
+  await K.ok(realm.api('/xacml/authzen/approve-access-request'),
+             { request: abroad.id }, 'approved from the default realm');
+  const told = await request('GET', pathOf(abroad.status_endpoint), pep);
+  const row = (((await get(realm.api('/xacml/authzen'))).body || {})
+    .accessRequests || { rows: [] }).rows.filter(function (one) {
+    return one.id === abroad.id;
+  })[0] || {};
+  K.check(mode.name + ", an access request approved by a caller of another " +
+          "realm: the signed approval names the door, and the task the " +
+          "caller with their realm", function () {
+    const state = String((((told.body || {}).result || {}).approval || {})
+      .state || '');
+    const signed = K.decode(state) || { payload: {} };
+    assert.strictEqual(signed.payload.approver, 'admin-api',
+                       JSON.stringify(told.body).slice(0, 400));
+    assert.strictEqual(row.decidedBy, 'sts-api-client (realm default)');
+    assert.strictEqual((row.approval || {}).approver,
+                       'sts-api-client (realm default)');
+  });
 
   // --- OFF --------------------------------------------------------------
   await set('authzen.enabled', false);
@@ -977,7 +1033,7 @@ async function test() {
   const expected = recorded.wire.filter(function (one) {
     return one.step !== "the callback";
   }).map(placeless).map(function (one) {
-    // The approval is this job's own client's, through /admin-api, where
+    // The approval is the realm's own API client's, through /admin-api, where
     // the in-process file decided as azbob (see (d) in the header). Only
     // that recorded name is replaced: a recording naming anybody else fails
     // here rather than being passed over. The emergency policy's own
@@ -1001,8 +1057,8 @@ async function test() {
     });
     return Object.assign({}, one, { headers: headers });
   });
-  K.check("the recorded approver was azbob, once in each mode, and is this " +
-          "job's client here", function () {
+  K.check("the recorded approver was azbob, once in each mode, and is the " +
+          "realm's own API client here", function () {
     assert.strictEqual(approvals, MODES.length);
   });
   K.check("the conversation has as many steps as recorded, less the " +
@@ -1124,4 +1180,4 @@ function normalise(record) {
 
 // Runs the child and answers its record, normalised, or null.
 
-K.main(test, 326);
+K.main(test, 331);
