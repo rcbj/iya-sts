@@ -217,6 +217,14 @@ writes are allowed again, and the Security Administrator's group and the
 User of a person who holds that role still need a caller holding
 SECURITY_ADMIN (`403`, `STS-SCIM-0086`).
 
+**While [two-person approval](admin-console.md#two-person-approval) is on**
+(`admin.dualControl`), a write that would give somebody Admin Read, Admin Write
+or Security Administrator is refused with this setting off too: `403`, recorded
+as `STS-SCIM-0097`, with a detail that says to make the change on the console,
+where a second administrator approves it. Inside a Bulk the operation is refused
+alone. LDAP refuses the same change, and switching
+`scim.protectAdministrators` off then waits for a second administrator.
+
 ### Protected fields need ADMIN_WRITE
 
 **A change to a [protected field](ldap.md#protected-fields) of an existing

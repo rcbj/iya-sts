@@ -1318,9 +1318,13 @@ const obot = {
   clientFields: function (w) {
     log.debug('Entering clientFields().');
     log.debug('Leaving clientFields().');
-    return { oauthRedirectUri: [w.front.at(gateways.gatewayUrl(OBOT)) +
-      '/oauth/mcp/callback'],
-    oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] };
+    // It asks for `offline_access` beside whatever a tool server needs, and
+    // product mode refuses a scope that the application does not list. It gets
+    // no refresh token by that: the application has no such grant.
+    return { oauthAllowedScope: w.allowed.concat('offline_access'),
+      oauthRedirectUri: [w.front.at(gateways.gatewayUrl(OBOT)) +
+        '/oauth/mcp/callback'],
+      oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] };
   },
   here: function () {
     log.debug('Entering here().');

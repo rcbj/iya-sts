@@ -48,7 +48,14 @@
 //        D7 two imports at once (#637): disjoint files both land whole;
 //           two files proposing the same usernames admit each once; the
 //           same people in opposite orders land once, without deadlock;
-//           no username is held twice and the counters stay exact.
+//           no username is held twice and the counters stay exact;
+//        D8 an import that commits between another's two questions: its
+//           people are PRESENT for the other, never taken (#3429);
+//        D9 many races of two files that overlap in every way, in this
+//           process, and every stored row, name holder and index column
+//           compared with both files (STS_TEST_BULK_IMPORT_RACES);
+//        D10 the same with the tool itself, sealed, on realms that have no
+//           directory data key yet.
 //      The database is dropped afterwards. Skipped (and said) otherwise.
 // ===========================================================================
 
@@ -62,6 +69,9 @@ const log = require('bunyan').createLogger({ name: 'bulk_import',
 
 const ROOT = path.join(__dirname, '..');
 const CHILD = 'STS_TEST_BULK_IMPORT_CHILD';
+// How many times two overlapping imports are raced in this process (D9).
+const RACES = Math.max(1, Number(process.env.STS_TEST_BULK_IMPORT_RACES) ||
+                       120);
 const BASE = 'dc=example,dc=com';
 const USERS = 'ou=users,' + BASE;
 
@@ -574,6 +584,16 @@ async function batchOrder(t, dir) {
           'caught under the lock and its row deleted before the commit; ' +
           'the insert is in DN order', JSON.stringify(report)
             .slice(0, 1500));
+  const at = db.seen.findIndex(function (one) {
+    return one[1] === s.PRESENT_KEYS;
+  });
+  const began = db.seen.slice(0, at).filter(function (one) {
+    return one[0] === db.seen[at][0] && /^BEGIN/.test(one[1]);
+  }).pop();
+  t.check(!!began && /REPEATABLE READ/.test(began[1]),
+          'E9. the first look asks for the DNs and for the names in one ' +
+          'snapshot, so a person another import commits in between is not ' +
+          'called taken (#3429)', String(began && began[1]));
   const whereOf = function (text, after) {
     log.debug("Entering whereOf().");
     log.debug("Leaving whereOf().");
@@ -865,6 +885,519 @@ function sameTallies(t, label, got) {
           JSON.stringify(got.deks));
   t.equal(got.deltasLeft, 0, label + ': and no delta is left behind');
   log.debug("Leaving sameTallies().");
+}
+
+// ---------------------------------------------------------------------------
+// D8 to D10: TWO IMPORTS OF OVERLAPPING FILES (#3429), and what the directory
+// holds afterwards against both files.
+// ---------------------------------------------------------------------------
+
+// One person of a race: the DN's uid, further uids, the file's own mark in
+// every other value, and an email-shaped pseudonym. The mark is what shows a
+// row made of two files' values.
+function racePerson(uid, mark, more) {
+  log.debug("Entering racePerson().");
+  const m = more || {};
+  const attributes = {
+    objectclass: ['inetOrgPerson'], uid: [uid].concat(m.uids || []),
+    cn: ['cn ' + mark + ' ' + uid], sn: ['sn ' + mark],
+    description: [mark + ' ' + uid],
+    mail: [m.mail || uid + '.' + mark + '@race.example']
+  };
+  if (m.pseudonym) {
+    attributes.stspseudonym = [m.pseudonym];
+  }
+  log.debug("Leaving racePerson().");
+  return { uid: uid, attributes: attributes };
+}
+
+function writePeople(file, people, usersDn) {
+  log.debug("Entering writePeople().");
+  fs.writeFileSync(file, people.map(function (one) {
+    const lines = ['dn: uid=' + one.uid + ',' + usersDn];
+    Object.keys(one.attributes).forEach(function (name) {
+      one.attributes[name].forEach(function (value) {
+        lines.push(name + ': ' + value);
+      });
+    });
+    return lines.join('\n') + '\n';
+  }).join('\n'));
+  log.debug("Leaving writePeople().");
+}
+
+// A small generator with a seed, so a round that fails can be named and run
+// again: mulberry32.
+function seeded(seed) {
+  log.debug("Entering seeded(). " + seed);
+  let a = seed >>> 0;
+  log.debug("Leaving seeded().");
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let x = a;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffled(list, random) {
+  log.debug("Entering shuffled().");
+  const out = list.slice(0);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    const x = out[i];
+    out[i] = out[j];
+    out[j] = x;
+  }
+  log.debug("Leaving shuffled().");
+  return out;
+}
+
+// Two files that overlap in every way two files can, and in which no file
+// repeats a DN or a username of its own: the same person with different
+// values; the same person, one of the two also claiming a name a third person
+// is called; two DNs with one username; a person whose email name is another
+// person's mail; and people only one file has.
+function overlapping(random, count) {
+  log.debug("Entering overlapping().");
+  const a = [];
+  const b = [];
+  for (let i = 0; i < count; i++) {
+    const kind = i % 6;
+    if (kind === 0 || kind === 1) {
+      a.push(racePerson('same-' + i, 'A'));
+      b.push(racePerson('same-' + i, 'B'));
+    } else if (kind === 2) {
+      a.push(racePerson('left-' + i, 'A', { uids: ['name-' + i] }));
+      b.push(racePerson('right-' + i, 'B', { uids: ['name-' + i] }));
+    } else if (kind === 3) {
+      a.push(racePerson('two-' + i, 'A', { uids: ['third-' + i] }));
+      b.push(racePerson('third-' + i, 'B'));
+      b.push(racePerson('two-' + i, 'B', { uids: ['other-' + i] }));
+    } else if (kind === 4) {
+      a.push(racePerson('alias-' + i, 'A',
+                        { pseudonym: 'box-' + i + '@race.example' }));
+      b.push(racePerson('owner-' + i, 'B',
+                        { mail: 'box-' + i + '@race.example' }));
+    } else {
+      a.push(racePerson('only-a-' + i, 'A'));
+      b.push(racePerson('only-b-' + i, 'B'));
+    }
+  }
+  log.debug("Leaving overlapping().");
+  return [shuffled(a, random), shuffled(b, random)];
+}
+
+// THE STORED ROWS AGAINST BOTH FILES: everything wrong, in words. `rows` are
+// `{ dn_key, dn, rdn_value, attributes, columns, expected }`: `attributes`
+// opened, `columns` the lookup columns as stored and `expected` as the codec
+// computes them from what opened.
+function compareStored(files, rows, usersKey) {
+  log.debug("Entering compareStored().");
+  const wrong = [];
+  const byDn = new Map();
+  const holders = new Map();
+  const mails = new Map();
+  const uuids = new Set();
+  rows.forEach(function (row) {
+    if (byDn.has(row.dn_key)) {
+      wrong.push('DOUBLED ' + row.dn_key);
+    }
+    byDn.set(row.dn_key, row);
+    const at = row.attributes;
+    new Set((at.uid || []).concat(at.stspseudonym || [], [row.rdn_value])
+      .map(function (n) {
+        return String(n).toLowerCase();
+      })).forEach(function (n) {
+      if (holders.has(n)) {
+        wrong.push('NAME ' + n + ' HELD TWICE: ' + holders.get(n) + ' and ' +
+                   row.dn_key);
+      }
+      holders.set(n, row.dn_key);
+    });
+    (at.mail || []).forEach(function (n) {
+      mails.set(String(n).toLowerCase(), row.dn_key);
+    });
+    const uuid = String((at.entryuuid || [])[0]);
+    if (uuids.has(uuid)) {
+      wrong.push('ENTRYUUID TWICE ' + uuid);
+    }
+    uuids.add(uuid);
+    if (row.dn_key !== 'uid=' + row.rdn_value + ',' + usersKey ||
+        row.dn.toLowerCase() !== row.dn_key) {
+      wrong.push('DN AND RDN DIFFER ' + row.dn_key);
+    }
+    if (JSON.stringify(row.columns) !== JSON.stringify(row.expected)) {
+      wrong.push('INDEX COLUMNS ARE NOT THE ENTRY\'S ' + row.dn_key);
+    }
+  });
+  const proposed = new Map();
+  files.forEach(function (people) {
+    people.forEach(function (one) {
+      const key = 'uid=' + one.uid + ',' + usersKey;
+      proposed.set(key, (proposed.get(key) || []).concat([one]));
+    });
+  });
+  // Each stored row is one file's person, whole.
+  byDn.forEach(function (row, key) {
+    if (!(proposed.get(key) || []).some(function (one) {
+      return isPerson(row, one);
+    })) {
+      wrong.push('NOT ONE FILE\'S VALUES ' + key + ' ' +
+                 JSON.stringify(row.attributes));
+    }
+  });
+  // Each person not stored has, in every file that names them, a username or
+  // an email name that somebody stored holds.
+  proposed.forEach(function (ones, key) {
+    if (!byDn.has(key) && !ones.every(function (one) {
+      return one.attributes.uid.some(function (n) {
+        return holders.has(n);
+      }) || (one.attributes.stspseudonym || []).some(function (n) {
+        return mails.has(n);
+      });
+    })) {
+      wrong.push('MISSING ' + key);
+    }
+  });
+  log.debug("Leaving compareStored(). " + wrong.length);
+  return wrong;
+}
+
+// Whether a stored row is this person as their file has them.
+function isPerson(row, one) {
+  log.debug("Entering isPerson().");
+  log.debug("Leaving isPerson().");
+  return Object.keys(one.attributes).every(function (name) {
+    return JSON.stringify(row.attributes[name]) ===
+      JSON.stringify(one.attributes[name]);
+  });
+}
+
+// What the two reports should have said: every record counted once;
+// `imported` the people stored with that file's values; `taken` the people
+// not stored. One whose DN the OTHER file's person has, and one of whose
+// names a third entry holds, was rightly called either, by which came first.
+function compareReports(files, reports, rows, usersKey) {
+  log.debug("Entering compareReports().");
+  const wrong = [];
+  const stored = new Map();
+  const holders = new Map();
+  rows.forEach(function (row) {
+    stored.set(row.dn_key, row);
+    row.attributes.uid.forEach(function (n) {
+      holders.set(n, row.dn_key);
+    });
+  });
+  files.forEach(function (people, i) {
+    const r = reports[i];
+    const want = { mine: 0, missing: 0, either: 0 };
+    people.forEach(function (one) {
+      const key = 'uid=' + one.uid + ',' + usersKey;
+      const row = stored.get(key);
+      if (!row) {
+        want.missing += 1;
+      } else if (isPerson(row, one)) {
+        want.mine += 1;
+      } else if (one.attributes.uid.some(function (n) {
+        return holders.has(n) && holders.get(n) !== key;
+      })) {
+        want.either += 1;
+      }
+    });
+    const taken = r.taken + r.mailTaken;
+    if (r.imported + r.present + taken !== people.length || r.refused ||
+        r.stopped || r.imported !== want.mine || taken < want.missing ||
+        taken > want.missing + want.either) {
+      wrong.push('import ' + i + ' of ' + people.length + ' said imported ' +
+                 r.imported + ', present ' + r.present + ', taken ' + taken +
+                 '; stored ' + JSON.stringify(want));
+    }
+  });
+  log.debug("Leaving compareReports(). " + wrong.length);
+  return wrong;
+}
+
+const COLUMNS = ['name_keys', 'mail_keys', 'uuid_keys', 'class_keys',
+                 'value_keys', 'attr_names'];
+
+function rowsOf(db, usersKey) {
+  log.debug("Entering rowsOf().");
+  log.debug("Leaving rowsOf().");
+  return db.query('SELECT dn_key, dn, rdn_value, attrs, dek_keys, ' +
+                  COLUMNS.join(', ') + ' FROM sts_ldap_entries WHERE ' +
+                  'parent_key = $1 ORDER BY dn_key', [usersKey])
+    .then(function (r) {
+      return r.rows;
+    });
+}
+
+// The import's options in this process, unsealed (development mode with no
+// key-encryption key): the import itself, its statements and its codec are
+// the product's.
+function inProcess(pool, realmId, usersDn, file, batch) {
+  log.debug("Entering inProcess().");
+  const codecs = require('../persistence/directory_codec');
+  const digestOf = function (kind) {
+    return function (value) {
+      return codecs.lookupOf(kind, value);
+    };
+  };
+  log.debug("Leaving inProcess().");
+  return {
+    db: pool, realmId: realmId, usersDn: usersDn, file: file, batch: batch,
+    codec: codecs.create('cell'), sealing: false, language: 'en',
+    digest: digestOf('name'), mailDigest: digestOf('mail'),
+    maxEntries: function () {
+      return 0;
+    },
+    seal: function (fn) {
+      return fn();
+    },
+    settle: function () {
+      return Promise.resolve();
+    },
+    uuid: function () {
+      return require('crypto').randomUUID();
+    }
+  };
+}
+
+function poolOf(url) {
+  log.debug("Entering poolOf().");
+  const dial = dialOf(url);
+  log.debug("Leaving poolOf().");
+  return require('../persistence/knex_store').openPool({
+    connectionString: dial.connectionString, ssl: dial.ssl }, { max: 4 });
+}
+
+// The rows as compareStored() reads them, where nothing was sealed.
+function openedRows(rows) {
+  log.debug("Entering openedRows().");
+  const codec = require('../persistence/directory_codec').create('cell');
+  log.debug("Leaving openedRows().");
+  return rows.map(function (row) {
+    const index = codec.index(row.attrs);
+    return { dn_key: row.dn_key, dn: row.dn, rdn_value: row.rdn_value,
+             attributes: row.attrs,
+             // jsonb keeps an object's names in an order of its own, so the
+             // attribute names are compared as a set.
+             columns: COLUMNS.map(function (name) {
+               return name === 'attr_names' ? row[name].slice(0).sort()
+                 : row[name];
+             }),
+             expected: [index.nameKeys, index.mailKeys, index.uuidKeys,
+                        index.classKeys, index.valueKeys,
+                        index.attrNames.slice(0).sort()] };
+  });
+}
+
+// D8. THE CAUSE, MADE TO HAPPEN (#3429): the whole of another import of the
+// same file commits between the first look's question about the DNs and its
+// questions about the names. Everybody is present; nobody's name is taken.
+async function betweenTheQuestions(t, dir, dbUrl) {
+  log.debug("Entering betweenTheQuestions().");
+  const bi = importer();
+  const base = 'ou=users,dc=between,dc=example';
+  const file = path.join(dir, 'between.ldif');
+  const people = [];
+  for (let i = 0; i < 40; i++) {
+    people.push(racePerson('between-' + i, 'A'));
+  }
+  writePeople(file, people, base);
+  const pool = poolOf(dbUrl);
+  const rival = poolOf(dbUrl);
+  try {
+    let other = null;
+    const watched = {
+      query: function (text, params) {
+        return pool.query(text, params);
+      },
+      connect: async function () {
+        const client = await pool.connect();
+        return {
+          release: function (e) {
+            return client.release(e);
+          },
+          query: async function (text, params) {
+            const answer = await client.query(text, params);
+            if (text === bi.STATEMENTS.PRESENT_KEYS && !other) {
+              other = await bi.importFile(inProcess(rival, 'between', base,
+                                                    file, 1000));
+            }
+            return answer;
+          }
+        };
+      }
+    };
+    const report = await bi.importFile(inProcess(watched, 'between', base,
+                                                 file, 1000));
+    const rows = openedRows(await rowsOf(pool, base));
+    const wrong = compareStored([people], rows, base);
+    t.check(other && other.imported === 40 && rows.length === 40 &&
+            wrong.length === 0, 'D8. an import that commits between ' +
+            'another\'s two questions: each person is stored once, whole',
+            JSON.stringify([other, wrong.slice(0, 5)]).slice(0, 2000));
+    t.check(report.present === 40 && report.taken === 0 &&
+            report.imported === 0, 'D8. and the other import reports them ' +
+            'PRESENT: whether a DN is there and whether a name is held are ' +
+            'asked of one state (#3429)', JSON.stringify(report)
+      .slice(0, 1500));
+  } finally {
+    await pool.end();
+    await rival.end();
+  }
+  log.debug("Leaving betweenTheQuestions().");
+}
+
+// D9. MANY RACES of two overlapping files, a realm of its own each, in both
+// orders, with small batches of different sizes, and every stored row, name
+// holder and index column compared with both files.
+async function manyRaces(t, dir, dbUrl) {
+  log.debug("Entering manyRaces().");
+  const bi = importer();
+  const pools = [poolOf(dbUrl), poolOf(dbUrl)];
+  const badRows = [];
+  const badReports = [];
+  const failed = [];
+  let records = 0;
+  let both = 0;
+  try {
+    for (let n = 0; n < RACES; n++) {
+      const random = seeded(3429 + n);
+      const usersDn = 'ou=users,dc=race' + n + ',dc=example';
+      const files = overlapping(random, 60);
+      const paths = files.map(function (people, i) {
+        const file = path.join(dir, 'race-' + i + '.ldif');
+        writePeople(file, people, usersDn);
+        return file;
+      });
+      records += files[0].length + files[1].length;
+      const done = await Promise.all(paths.map(async function (file, i) {
+        const batch = 1 + Math.floor(random() * 25);
+        const wait = Math.floor(random() * 12);
+        await new Promise(function (resolve) {
+          setTimeout(resolve, wait);
+        });
+        try {
+          return await bi.importFile(inProcess(pools[i], 'race-' + n, usersDn,
+                                               file, batch));
+        } catch (e) {
+          log.debug("Caught in manyRaces(): " + ((e && e.message) || e));
+          failed.push('race ' + n + ': ' + ((e && e.message) || e));
+          return null;
+        }
+      }));
+      const rows = openedRows(await rowsOf(pools[0], usersDn));
+      compareStored(files, rows, usersDn).forEach(function (one) {
+        badRows.push('race ' + n + ': ' + one);
+      });
+      if (done[0] && done[1]) {
+        both += done[0].imported && done[1].imported ? 1 : 0;
+        compareReports(files, done, rows, usersDn).forEach(function (one) {
+          badReports.push('race ' + n + ': ' + one);
+        });
+      }
+    }
+  } finally {
+    await pools[0].end();
+    await pools[1].end();
+  }
+  t.log.info('  D9: ' + RACES + ' races, ' + records + ' records, both ' +
+             'imports wrote in ' + both + '; ' + badRows.length +
+             ' fault(s) in the rows, ' + badReports.length +
+             ' in the reports, ' + failed.length + ' import(s) failed');
+  t.check(failed.length === 0 && both > 0,
+          'D9. ' + RACES + ' races of two overlapping files all finish',
+          both + ' with both writing; ' + failed.slice(0, 5).join('; '));
+  t.check(badRows.length === 0,
+          'D9. NOBODY IS MISSING, DOUBLED OR MADE OF TWO FILES\' VALUES: ' +
+          'every row, name holder and index column is one file\'s person',
+          badRows.length + ': ' + badRows.slice(0, 8).join('; '));
+  t.check(badReports.length === 0,
+          'D9. and each report counts every record once, taken only where ' +
+          'the person is not in the directory',
+          badReports.length + ': ' + badReports.slice(0, 8).join('; '));
+  log.debug("Leaving manyRaces().");
+}
+
+// D10. THE TOOL ITSELF, SEALED, on a realm that has no directory data key
+// yet, so both imports make one: several rounds, each file in full, and
+// everything opened under the service's keys and compared with both files.
+async function sealedRace(t, dir, db, env) {
+  log.debug("Entering sealedRace().");
+  const badRows = [];
+  const badReports = [];
+  const failed = [];
+  for (let n = 0; n < 4; n++) {
+    const realm = 'sealed' + n;
+    const domain = 'sealed' + n + '.example';
+    const usersDn = 'ou=users,dc=sealed' + n + ',dc=example';
+    await db.query('INSERT INTO sts_realms (id, name, domain, created_at) ' +
+                   'VALUES ($1, $1, $2, 1)', [realm, domain]);
+    const files = overlapping(seeded(700 + n), 240);
+    const done = await Promise.all(files.map(function (people, i) {
+      const file = path.join(dir, 'sealed-' + i + '.ldif');
+      writePeople(file, people, usersDn);
+      return importAsync(env, ['--file=' + file, '--realm=' + realm,
+                               '--batch=' + (17 + 6 * i), '--report=' +
+                               path.join(dir, 'sealed-' + n + i + '.json')]);
+    }));
+    const rows = await rowsOf(db, usersDn);
+    const keysFile = path.join(dir, 'sealed-rows.json');
+    fs.writeFileSync(keysFile, JSON.stringify(rows.map(function (row) {
+      return { key: row.dn_key, attrs: row.attrs, nameKeys: row.name_keys,
+               mailKeys: row.mail_keys, uuidKeys: row.uuid_keys,
+               classKeys: row.class_keys, valueKeys: row.value_keys,
+               attrNames: row.attr_names, dekKeys: row.dek_keys };
+    })));
+    const opened = runChild('open', Object.assign({}, env, {
+      BI_KEYS_FILE: keysFile }));
+    const entries = (opened.report || {}).entries || [];
+    if (entries.length !== rows.length || !rows.length) {
+      failed.push('round ' + n + ': ' + entries.length + ' of ' +
+                  rows.length + ' rows read ' + opened.stderr.slice(-800));
+    }
+    const readable = rows.filter(function (row, i) {
+      const one = entries[i] || {};
+      if (!one.opened || !one.indexMatches || !one.dekMatches ||
+          typeof row.attrs !== 'string') {
+        badRows.push('round ' + n + ': NOT SEALED, NOT OPENED OR NOT ' +
+                     'INDEXED ' + row.dn_key);
+      }
+      return one.opened;
+    }).map(function (row) {
+      return { dn_key: row.dn_key, dn: row.dn, rdn_value: row.rdn_value,
+               attributes: entries[rows.indexOf(row)].attributes,
+               columns: [], expected: [] };
+    });
+    compareStored(files, readable, usersDn).forEach(function (one) {
+      badRows.push('round ' + n + ': ' + one);
+    });
+    if (done.every(function (one) { return one.report; })) {
+      compareReports(files, done.map(function (one) {
+        return one.report;
+      }), readable, usersDn).forEach(function (one) {
+        badReports.push('round ' + n + ': ' + one);
+      });
+    }
+    done.forEach(function (one, i) {
+      const r = one.report || {};
+      if (one.status !== (r.taken || r.mailTaken ? 3 : 0)) {
+        failed.push('round ' + n + ' import ' + i + ': exit ' + one.status +
+                    ' ' + one.stderr.slice(-800));
+      }
+    });
+  }
+  t.check(failed.length === 0, 'D10. the tool, twice at once on a realm with ' +
+          'no data key yet, finishes with the exit code its report gives',
+          failed.slice(0, 4).join('; '));
+  t.check(badRows.length === 0, 'D10. every row opens under the service\'s ' +
+          'keys and is one file\'s person; nobody is missing or doubled',
+          badRows.length + ': ' + badRows.slice(0, 8).join('; '));
+  t.check(badReports.length === 0, 'D10. and the reports are right',
+          badReports.length + ': ' + badReports.slice(0, 8).join('; '));
+  log.debug("Leaving sealedRace().");
 }
 
 // The LDIF the import is run over: N generated people, then the cases.
@@ -1218,19 +1751,31 @@ async function realDatabase(t, dir) {
         return acc + Number(((one.report || {})[field]) || 0);
       }, 0);
     };
+    const said = JSON.stringify(both.map(function (one) {
+      return [one.status, one.report && {
+        imported: one.report.imported, present: one.report.present,
+        taken: one.report.taken, mailTaken: one.report.mailTaken,
+        refused: one.report.refused,
+        examples: one.report.examples.slice(0, 3) },
+      one.stderr.slice(-1500)];
+    })).slice(0, 4000);
+    t.check(after10 - after9 === m && (await heldTwice(db)) === 0,
+            'D7. two imports at once of the same people in opposite orders: ' +
+            'each person is in the directory once', (after10 - after9) +
+            ' of ' + m + ' stored; ' + said);
+    t.check(total('imported') === m && total('present') === m &&
+            total('taken') === 0,
+            'D7. and each is imported by one import and PRESENT for the ' +
+            'other, never a username somebody else holds (#3429)', said);
     t.check(both.every(function (one) {
       return one.status === 0;
-    }) && total('imported') === m && total('present') === m &&
-            after10 - after9 === m && (await heldTwice(db)) === 0,
-            'D7. two imports at once of the same people in opposite orders ' +
-            'both finish, with no deadlock: each person is in once and ' +
-            'present for the other import', JSON.stringify(both.map(
-              function (one) {
-                return [one.status, one.report && {
-                  imported: one.report.imported,
-                  present: one.report.present }, one.stderr.slice(-1500)];
-              })).slice(0, 4000));
+    }), 'D7. and both finish with exit 0, with no deadlock', said);
     sameTallies(t, 'D7 (same people)', await tallies(db));
+    await betweenTheQuestions(t, dir, dbUrl);
+    await manyRaces(t, dir, dbUrl);
+    sameTallies(t, 'D9', await tallies(db));
+    await sealedRace(t, dir, db, env);
+    sameTallies(t, 'D10', await tallies(db));
   } finally {
     if (db) {
       await db.end().catch(function (e) {
@@ -1294,7 +1839,10 @@ async function openChild() {
   });
   await keystore.start();
   const codec = require('../persistence/directory_codec').create('cell');
-  const entries = JSON.parse(process.env.BI_KEYS || '[]').map(function (row) {
+  const asked = process.env.BI_KEYS_FILE
+    ? fs.readFileSync(process.env.BI_KEYS_FILE, 'utf8')
+    : process.env.BI_KEYS || '[]';
+  const entries = JSON.parse(asked).map(function (row) {
     const attrs = codec.openAttributes(row.key, row.attrs);
     const index = attrs ? codec.index(attrs) : {};
     return {

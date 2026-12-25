@@ -39,9 +39,9 @@
 //   E. COMPRESSED (run 44544256231): asked with a browser's codings, the
 //      management and the console OpenAPI documents are sent brotli or
 //      gzip, under 1 MB, with `Vary: Accept-Encoding`, and are the same JSON
-//      uncompressed; identity is still the JSON itself. So are the account
-//      API's document, the configuration and the endpoint list (#3028), and
-//      another answer is not compressed.
+//      uncompressed; identity is still the JSON itself. So is the account
+//      API's document (#3028). Another answer is not compressed, however
+//      large: the configuration and the endpoint list are asked (#3398).
 //   D. THE PACED METHODS' CONTRACT, on an adapted app's own routes: a large
 //      `write()` then a small `end()`, a large `end()` with a callback, and
 //      a pipe of large chunks each arrive whole; `writableEnded` reads true
@@ -308,21 +308,14 @@ function childMain() {
          'is compressed the same way, under 1 MB, and is the same JSON',
          account.status + ' ' + account.headers['content-encoding'] + ' ' +
          account.bytes + ' of ' + accountPlain.bytes);
-    // The other two answers over 1 MB that hold no secret.
+    // Large, and not compressed: what is in them says so (#3398).
     for (const read of ['/admin-api/config', '/admin-api/sts-metadata']) {
-      const packed = await fetchOn(ce, read, 0, { 'accept-encoding': 'br' });
-      let whole = null;
-      try {
-        whole = zlib.brotliDecompressSync(packed.body);
-      } catch {
-        // Not compressed as claimed: the check below fails on null.
-        whole = null;
-      }
-      note(packed.status === HttpStatus.OK && whole && parses(whole) &&
-           whole.length > 1e6 && packed.bytes < 1e6,
-           'E. and so is ' + read,
-           packed.status + ' ' + packed.headers['content-encoding'] + ' ' +
-           packed.bytes + ' of ' + (whole ? whole.length : 0));
+      const plain = await fetchOn(ce, read, 0, { 'accept-encoding': 'br' });
+      note(plain.status === HttpStatus.OK && plain.bytes > 1e6 &&
+           !plain.headers['content-encoding'] && parses(plain.body),
+           'E. ' + read + ' is not compressed: it holds what a person or a ' +
+           'caller wrote', plain.status + ' ' +
+           plain.headers['content-encoding'] + ' ' + plain.bytes);
     }
     const listed = await fetchOn(ce, '/admin-api/pki/trust', 0,
                                  { 'accept-encoding': 'gzip, br' });

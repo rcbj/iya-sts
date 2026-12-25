@@ -229,6 +229,8 @@ async function make(root, spec, gateway, state) {
     permissions.push.apply(permissions, w.permissions(audience,
                                                       declared[audience]));
   });
+  // What an application of this world may ask for.
+  w.allowed = permissions.concat('openid');
   // `retrieval` is the tool a gateway in front of the model reads for whoever
   // asks, where it does that (CAPABILITIES, `retrieves`).
   if (spec.retrieval && can.retrieves) {
@@ -257,7 +259,7 @@ async function make(root, spec, gateway, state) {
       kind: 'oauth2-client', name: identifier, protocols: ['oauth2', 'oidc'],
       fields: Object.assign({ oauthClientId: [identifier],
         oauthConfidential: 'TRUE',
-        oauthAllowedScope: permissions.concat('openid'),
+        oauthAllowedScope: w.allowed,
         oauthDelegatedPermission: permissions }, jwk ? {
         oauthTokenEndpointAuthMethod: 'private_key_jwt',
         oauthJwks: JSON.stringify({ keys: [jwk] }) } : {

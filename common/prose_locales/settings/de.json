@@ -9236,8 +9236,8 @@
     "text": "Mitglieder dürfen die Mitgliederliste ihrer Gruppe lesen"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "Im PRODUKTMODUS, ob eine über LDAP gebundene Person member, uniqueMember und memberUid an einer Gruppe lesen darf, deren Mitglied sie ist. Eine Person sieht eine Gruppe nur, wenn sie ihr angehört, und dann nur deren cn, description und objectClass; eingeschaltet kommt die Mitgliederliste hinzu. WARNUNG — bei den Rollengruppen der Konsole (admin.readGroup, admin.writeGroup) nennt diese Liste jeden Administrator, und bei jeder Gruppe nennt sie Personen, die ldap.directoryReadableAttributes sonst verbergen kann. Administratoren lesen jede Gruppe vollständig. Der Entwicklungsmodus autorisiert kein LDAP-Lesen."
+    "en": "f8b91737c1352542",
+    "text": "Im PRODUKTMODUS, ob eine über LDAP gebundene Person member, uniqueMember und memberUid an einer Gruppe lesen darf, deren Mitglied sie ist. Eine Person sieht eine Gruppe nur, wenn sie ihr angehört, und dann nur deren cn, description und objectClass; eingeschaltet kommt die Mitgliederliste hinzu. WARNUNG — bei den Rollengruppen der Konsole (admin.readGroup, admin.writeGroup, admin.securityGroup) nennt diese Liste jeden Administrator, und bei jeder Gruppe nennt sie Personen, die ldap.directoryReadableAttributes sonst verbergen kann. Administratoren lesen jede Gruppe vollständig. Der Entwicklungsmodus autorisiert kein LDAP-Lesen."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -11672,8 +11672,8 @@
     "text": "Gruppen, für die nie gehandelt wird"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Gruppen des Verzeichnisses, nach cn oder DN, deren Mitglieder in keinem Protokoll delegiert oder imitiert werden — die übliche Form der Protected Users von Active Directory. Die Listen Admin Read und Admin Write der Konsole sind darüber hinaus immer geschützt. Eine Person oder eine Anwendung kann außerdem an ihrem eigenen Eintrag geschützt werden (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Gruppen des Verzeichnisses, nach cn oder DN, deren Mitglieder in keinem Protokoll delegiert oder imitiert werden — die übliche Form der Protected Users von Active Directory. Die Listen Admin Read, Admin Write und Security Administrator der Konsole sind darüber hinaus immer geschützt. Eine Person oder eine Anwendung kann außerdem an ihrem eigenen Eintrag geschützt werden (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
