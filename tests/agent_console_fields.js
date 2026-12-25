@@ -162,7 +162,11 @@ const ROWS = {
   policies: { name: 'agent-approval', description: 'Approvals' },
   operations: { operation: 'pay', class: 'consequential' },
   classes: { operation: 'pay', class: '' },
-  federations: { id: 'f1', name: 'Partner' }
+  federations: { id: 'f1', name: 'Partner' },
+  groups: { dn: 'cn=Payers,dc=x', cn: 'Payers' },
+  groupkeys: { dn: 'cn=Payers,dc=x', cn: 'Payers' },
+  usernames: { key: 'ann', name: 'Ann Ames' },
+  devices: { id: 'dev-1', label: 'Laptop' }
 };
 
 const FOUND = {
@@ -172,7 +176,10 @@ const FOUND = {
   applications: ['client-1', 'Orders'], roles: ['builders', 'They build'],
   spiffe: ['spiffe://x/one', ''], policies: ['agent-approval', 'Approvals'],
   operations: ['pay', 'consequential'], classes: ['pay=consequential', ''],
-  federations: ['f1', 'Partner']
+  federations: ['f1', 'Partner'],
+  groups: ['cn=Payers,dc=x', 'Payers'],
+  groupkeys: ['cn=payers,dc=x', 'Payers'],
+  usernames: ['ann', 'Ann Ames'], devices: ['dev-1', 'Laptop']
 };
 
 function everyKind(t) {

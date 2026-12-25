@@ -441,7 +441,7 @@ async function names(t) {
     log.debug('Leaving said().');
     return [box.line.textContent, rt.asked.length];
   };
-  const NONE = 'Nothing in this realm has this id.';
+  const NONE = 'consoleKit.find.unnamed';
   same(t, [await said('xCaller.scope', 'uid=ann,ou=users,dc=x'),
            await said('xCaller.scope', 'ann'),
            await said('xCaller.scope', 'cn=client-1,ou=applications,dc=x'),
