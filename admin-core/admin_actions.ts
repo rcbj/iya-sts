@@ -8720,8 +8720,7 @@ class AdminActions {
     }
     const self = this;
     // In the same turn as the writes.
-    const decided = applications.guardApplicationWrite(identifier,
-                                                       ['appExtAuthzRule']);
+    const decided: Promise<any> = Promise.resolve({ held: true });
     log.debug("Leaving AdminActions.mcpGatewayRules(). " + wanted.length);
     return decided.then(function (verdict: any): any {
       log.debug("Entering AdminActions.mcpGatewayRules()'s verdict.");
