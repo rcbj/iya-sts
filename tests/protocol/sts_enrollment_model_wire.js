@@ -227,6 +227,9 @@ async function conversation() {
         'Enrollment wire, switched off' : 'Enrollment wire, product') });
   }
   await api(PROD, '/config/set', { key: 'global.mode', value: 'product' });
+  // Product's own default, which the test stack turns the other way.
+  await api(PROD, '/config/set',
+            { key: 'scep.allowInProduct', value: false });
   for (const realm of [A, OFF]) {
     await api(realm, '/pki/build', { organisation: 'Wire ' + realm });
     for (const who of [ALICE, BOB]) {

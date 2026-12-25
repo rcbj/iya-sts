@@ -67,6 +67,7 @@ const path = require("path");
 const zlib = require("zlib");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_model_wire");
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password.js");
 const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
@@ -329,9 +330,18 @@ function normalise(wire) {
     ["cookie", /\b(sts_[a-z_]+)=[^;"\s]+/g],
     ["nameid", /(Format=\\?"urn:oasis:names:tc:SAML:2\.0:nameid-format:(?:transient|persistent)\\?"[^>]*>)[^<]+/g],
     ["incident", /(Incident ID<\/dt><dd><code>)\d+/g],
+    // An error page's session, by name: a random sid can lack the capital
+    // or the digit that `random` below needs.
+    ["session", /(Session<\/dt><dd><code>)[^<]+/g],
     ["handle", /\b(authn|rid|fid)=[A-Za-z0-9_-]{12,}/g],
     ["handleParam", /("location\.param\.(?:authn|rid|fid)":\s?")[^"]+/g],
     ["chain", /(<ds:X509Certificate><opaque><\/ds:X509Certificate>)+/g],
+    // The size a page reports of the message it posts, which carries the
+    // signer's chain: ECDSA-signed since #2529, whose length varies.
+    ["size",
+     /(<code>(?:SAMLResponse|SAMLRequest)<\/code>, )\d+( base64)/g],
+    // The consent screen's handle, by name, for `session`'s reason.
+    ["random", /\bconsent=[A-Za-z0-9_-]{16,}/g],
     ["hex", /\b[0-9a-f]{24,}\b/g],
     ["random", /(?<![A-Za-z0-9_+/=-])(?=[A-Za-z0-9_+/=-]*[A-Z])(?=[A-Za-z0-9_+/=-]*[0-9])[A-Za-z0-9_+/=-]{24,}/g]
   ];
@@ -340,7 +350,8 @@ function normalise(wire) {
     text = text.replace(opaque, "$1<opaque>$2");
     PATTERNS.forEach(function (pair) {
       const how = { param: "$1=<value>", value: "value=\\\"<value>\\\"",
-                    incident: "$1<incident>", handle: "$1=<handle>",
+                    incident: "$1<incident>", session: "$1<random>",
+                    size: "$1<size>$2", handle: "$1=<handle>",
                     handleParam: "$1<handle>", chain: "<chain>",
                     nameid: "$1<nameid>", cookie: "$1=<cookie>" }[pair[0]];
       text = text.replace(pair[1], how || "<" + pair[0] + ">");
@@ -390,15 +401,12 @@ function placed(one) {
   return JSON.parse(text);
 }
 
-// WHAT BOTH SIDES SAY OF THE PLACE: the size of a posted message, which a
-// longer origin and the TLS leaf in the signer's chain lengthen; and the
-// recorded error page's portal link, which carries the realm's prefix
-// twice where a running service sends it once (reported with
-// `sts_ws_model_wire.js`'s same finding).
+// WHAT BOTH SIDES SAY OF THE PLACE: the recorded error page's portal link,
+// which carries the realm's prefix twice where a running service sends it
+// once (reported with `sts_ws_model_wire.js`'s same finding).
 function placeless(one) {
   log.debug("Entering placeless().");
   let text = JSON.stringify(one);
-  text = text.replace(/\d+ base64 characters/g, "<n> base64 characters");
   ["samlwire", "samlwirep"].forEach(function (id) {
     text = text.split("/realm/" + id + "/realm/" + id + "/portal")
       .join("/realm/" + id + "/portal");
@@ -492,12 +500,26 @@ async function setUp(mode, recorded) {
   // on, and nothing after the screen reads it.
   if (mode === "product") {
     await K.set(id, "authn.allowOptionalSecondFactor", true);
+    // Product's own defaults, which the test stack turns off: a person
+    // agrees to a relying party before it is signed in to.
+    await K.set(id, "saml2.ssoConsent", true);
+    await K.set(id, "saml11.ssoConsent", true);
   }
   REALMS[recorded] = id;
   await K.ok(K.rb(id) + "/admin-api/users/create", { username: PERSON,
-    invent: false, credential: "password", password: PASSWORD,
+    invent: false, credential: "password",
+    password: mode === "product" ? ownPassword.temporaryFor(PASSWORD)
+                                 : PASSWORD,
     attributes: { givenName: "Wire", sn: "Alice",
                   mail: PERSON + "@wire.test" } }, "created " + PERSON);
+  if (mode === "product") {
+    // Their own: one an administrator typed is temporary in product (#2160).
+    await ownPassword.ownPassword(K.rb(id), PERSON, PASSWORD,
+      function (one, value) {
+        return K.send(K.rb(id) + "/admin-api/users/set-password",
+                      { json: { user: one, password: value } });
+      });
+  }
   await K.ok(K.rb(id) + "/admin-api/applications/create", {
     identifier: SP, name: SP, protocols: ["saml2"],
     fields: { samlEntityId: [SP], samlAssertionConsumerService: [SP_ACS],

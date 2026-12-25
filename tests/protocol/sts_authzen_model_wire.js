@@ -724,6 +724,12 @@ async function conversation(mode, realm) {
                endpoint: 'https://pep.example.com/cb' } }));
   await K.ok(realm.api('/xacml/authzen/set-callbacks'), {
     caller: 'azapp', callbacks: CALLBACK }, 'registered the callback');
+  // The person's too, as the in-process file does: a person's callback is
+  // honoured (the review of #1202), so the next step's refusal is its
+  // events', not its endpoint's.
+  await K.ok(realm.api('/xacml/authzen/set-callbacks'), {
+    caller: 'azpep', callbacks: CALLBACK },
+    'registered the callback for the person');
   r = await step('submission: callback events a string', 'POST', SUBMIT,
                  pep, submission(denied, { callback: {
                    endpoint: CALLBACK, events: 'approved' } }));
@@ -859,9 +865,10 @@ function placed(one) {
 // WHAT BOTH SIDES SAY OF THE PLACE, taken off both: the subject search's
 // other people (the realm's seeded ones — development's demonstration
 // people, and in a product realm made through /admin-api none — besides
-// the conversation's own `az*`), and whether the signed metadata's header
-// names its chain (`x5u`): seen absent on a realm's first metadata request
-// and present on later ones, in the record and over the wire alike.
+// the conversation's own `az*`), and whether the header of the signed
+// metadata and of the approved task's `state` names its chain (`x5u`). The
+// record's state was signed by `decide()`, called outside any request; here
+// the approval is a request, whose signature names the chain, as test() asks.
 function placeless(one) {
   log.debug("Entering placeless().");
   const out = JSON.parse(JSON.stringify(one));
@@ -874,11 +881,14 @@ function placeless(one) {
     body.page.count = "<count>";
     body.page.total = "<count>";
   }
-  const header = body && body.signed_metadata && body.signed_metadata.jwt &&
-    body.signed_metadata.jwt.header;
-  if (header) {
-    delete header.x5u;
-  }
+  const approval = out.step === "status, approved" && body && body.result &&
+    body.result.approval;
+  [body && body.signed_metadata, approval && approval.state]
+    .forEach(function (token) {
+      if (token && token.jwt && token.jwt.header) {
+        delete token.jwt.header.x5u;
+      }
+    });
   log.debug("Leaving placeless().");
   return out;
 }
@@ -935,8 +945,19 @@ async function test() {
     await credentials.forgetStored({ get: get, post: post }, K.base, stored);
     await credentials.settleAnchors(K.base, added, null);
   }
-  const now = normalise({ wire: wire.map(placed), problems: [] }).wire
-    .map(placeless);
+  const placedWire = normalise({ wire: wire.map(placed), problems: [] }).wire;
+  K.check("an approved task's state names its realm's chain in each mode",
+          function () {
+    const chains = placedWire.filter(function (one) {
+      return one.step === "status, approved";
+    }).map(function (one) {
+      return one.body.result.approval.state.jwt.header.x5u;
+    });
+    assert.deepStrictEqual(chains, MODES.map(function (mode) {
+      return "https://<port>/pki/chain/" + mode.id + "/<digest>.pem";
+    }));
+  });
+  const now = placedWire.map(placeless);
   const expected = recorded.wire.filter(function (one) {
     return one.step !== "the callback";
   }).map(placeless);

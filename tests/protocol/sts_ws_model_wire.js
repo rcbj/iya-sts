@@ -85,6 +85,7 @@ const PERSON = "wswalice";
 const PASSWORD = "Wire-Password-7a!Kq2";
 const nodeCrypto = require("crypto");
 const portalSignin = require("./portal_signin.js");
+const ownPassword = require("./own_password.js");
 
 // THE REALM THE CONVERSATION IS IN NOW, and every realm it has been in,
 // by the id the snapshot records for it.
@@ -416,7 +417,9 @@ async function setUp(mode, recorded) {
   REALMS[recorded] = REALM;
   MODE = mode;
   await K.ok(K.rb(REALM) + "/admin-api/users/create", { username: PERSON,
-    invent: false, credential: "password", password: PASSWORD,
+    invent: false, credential: "password",
+    password: mode === "product" ? ownPassword.temporaryFor(PASSWORD)
+                                 : PASSWORD,
     attributes: { givenName: "Wire", sn: "Alice",
                   mail: PERSON + "@wire.test" } }, "created " + PERSON);
   await K.ok(K.rb(REALM) + "/admin-api/applications/create", {
@@ -494,6 +497,13 @@ async function freshCode() {
 async function secondFactor() {
   log.debug("Entering secondFactor().");
   await K.set(REALM, "authn.allowOptionalSecondFactor", true);
+  // Their own: one an administrator typed is temporary in product (#2160).
+  await ownPassword.ownPassword(K.rb(REALM), PERSON, PASSWORD,
+    function (one, value) {
+      return K.send(K.rb(REALM) + "/admin-api/users/set-password",
+                    { json: { user: one, password: value } });
+    });
+  await portalSignin.registerCallback(K.rb(REALM));
   const portal = await portalSignin.signInToThePortal(K.rb(REALM), PERSON,
                                                       null,
                                                       { password: PASSWORD });

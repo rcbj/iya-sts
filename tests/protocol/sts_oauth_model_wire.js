@@ -45,6 +45,7 @@
 
 const assert = require("assert");
 const https = require("https");
+const nodeCrypto = require("crypto");
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -814,11 +815,71 @@ function firstDifference(a, b, where) {
 //     certificate can arrive);
 //   * a JWS header's `x5u`, the realm's issuing chain, which the in-process
 //     file's realms had none of;
+//   * for the same reason a published key's `x5c`: the in-process realm's RSA
+//     key had its own certificate alone and the others none, and a realm
+//     here publishes each certified key's chain, which `chainProblem()`
+//     holds before it is taken off;
 //   * the RFC 9700 report's sentence, its scheme and its row about
 //     `global.https`.
 let REALMS_OF = {};
 let recordedRows = {};
 let DOMAINS_OF = {};
+
+// What is wrong with the chain a published key carries, or "": the first
+// certificate holds the key, each is signed by the next, and the last signed
+// itself (RFC 7517 section 4.7, #1064).
+function chainProblem(jwk) {
+  log.debug("Entering chainProblem(). " + jwk.kty);
+  let problem = "";
+  try {
+    const chain = jwk.x5c.map(function (one) {
+      return new nodeCrypto.X509Certificate(Buffer.from(one, "base64"));
+    });
+    // A post-quantum key is compared by its octets: node writes no JWK of
+    // every one of them.
+    const held = jwk.kty === "AKP" ? null
+      : chain[0].publicKey.export({ format: "jwk" });
+    if (held ? ["n", "e", "x", "y"].some(function (member) {
+      return jwk[member] !== held[member];
+    }) : !chain[0].raw.includes(Buffer.from(jwk.pub, "base64url"))) {
+      problem = "the first certificate holds another key";
+    }
+    chain.forEach(function (one, i) {
+      const issuer = chain[i + 1] || one;
+      if (!one.verify(issuer.publicKey)) {
+        problem = "certificate " + i + " is not signed by the next";
+      }
+    });
+  } catch (e) {
+    log.debug("Caught in chainProblem(): " + ((e && e.message) || e));
+    // Reported as this key's problem.
+    problem = String((e && e.message) || e);
+  }
+  log.debug("Leaving chainProblem(). " + problem);
+  return problem;
+}
+
+// The chains of every JWK Set answered, asked before normalise() puts a
+// placeholder where each certificate was.
+function chainsChecked(record) {
+  log.debug("Entering chainsChecked().");
+  const sets = record.wire.filter(function (one) {
+    return one.step === "jwks";
+  });
+  K.check("each mode's JWK Set carries its RSA key's chain to a root, and " +
+          "every chain it carries verifies", function () {
+    assert.strictEqual(sets.length, MODES.length);
+    sets.forEach(function (one) {
+      assert.ok(one.body.keys[0].x5c.length > 1, one.mode + ": " +
+                JSON.stringify(one.body.keys[0]).slice(0, 300));
+      one.body.keys.forEach(function (jwk, i) {
+        assert.strictEqual(jwk.x5c ? chainProblem(jwk) : "", "",
+                           one.mode + ", keys[" + i + "]");
+      });
+    });
+  });
+  log.debug("Leaving chainsChecked().");
+}
 
 function placed(record) {
   log.debug("Entering placed().");
@@ -855,6 +916,10 @@ function placed(record) {
       });
       return out;
     }
+    if (typeof value === "string" && name === "query") {
+      return value.replace(/^(id_token_hint=\{"jwt":\{"header":\{[^}]*),"x5u":"[^"]*"/,
+                           "$1");
+    }
     if (typeof value === "string" && name === "set-cookie") {
       return value.replace(/; Secure(?=;|$)/g, "");
     }
@@ -863,6 +928,15 @@ function placed(record) {
   const walked = walk(record, "");
   (walked.wire || []).forEach(function (one) {
     const body = one.body;
+    if (one.step === "jwks" && body && Array.isArray(body.keys)) {
+      body.keys.forEach(function (jwk) {
+        if (jwk.x5c && jwk.kty === "RSA") {
+          jwk.x5c = jwk.x5c.slice(0, 1);
+        } else {
+          delete jwk.x5c;
+        }
+      });
+    }
     if (body && typeof body === "object" && body.settings &&
         body.settings["global.https"] === true) {
       body.settings["global.https"] = false;
@@ -941,6 +1015,7 @@ async function test() {
     DOMAINS_OF[id] = id + ".example.net";
     await runMode(mode, id, record);
   }
+  chainsChecked(record);
   const now = normalise(record);
   const expected = recorded.wire.filter(function (one) {
     return one.mode !== "flows";

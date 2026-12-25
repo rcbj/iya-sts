@@ -710,11 +710,16 @@ function kit(name) {
       }
       if (failure) {
         log.error(failure.stack || failure.message);
-        process.exit(1);
+      } else {
+        log.info(checks + " check(s) passed.");
+        log.info("Test completed successfully.");
       }
-      log.info(checks + " check(s) passed.");
-      log.info("Test completed successfully.");
-      process.exit(0);
+      // EXIT ONCE THE OUTPUT IS OUT: a job that ends by logging hundreds of
+      // lines at once fills the launcher's pipe, and `process.exit()` drops
+      // what is still waiting, which was the failure's own lines.
+      process.stdout.write("", function () {
+        process.exit(failure ? 1 : 0);
+      });
     })();
     log.debug("Leaving main().");
   }
