@@ -183,9 +183,9 @@ approved call through again.
 
 The request needs an access token of the realm in `Authorization`, addressed
 to the application that has the rules: the MCP server's, or the gateway's
-[with token exchange](#with-token-exchange). It is verified as a resource server verifies
-one, and its standing is asked for each request: a revoked token, delegation
-or session stops the next one.
+[with token exchange](#with-token-exchange). It is verified as a resource
+server verifies one, and its standing is asked for each request: a revoked
+token, delegation or session stops the next one.
 
 **External authorization does not exchange the token.** It answers yes or no.
 A gateway that does nothing more passes the request on as it received it, so
@@ -290,6 +290,9 @@ mcp:
   call. A token it kept would go on working at the tool after the delegation
   was revoked, unless the tool
   [introspects](oauth-oidc.md#introspection-and-revocation) it.
+- **The realm's keys are fetched over TLS**, and `jwks` has no root of its own
+  here. Start agentgateway with the environment variable `SSL_CERT_FILE`
+  naming the service's Root certificate.
 - It refuses a whole JWK Set for one key of a type it does not know. Set
   [`keys.signingAlgorithms`](configuration.md) in the realm to algorithms it
   does know, such as `RS256,ES384`.
