@@ -113,6 +113,7 @@ function s256(value) {
  *   `peers`, `issuers` (a name, or `{ name, people }` where some of the
  *   people have an account), `rules` (the model's), `classes`, `overrides`,
  *   `unattended`, the agents that also run with nobody present,
+ *   `shortens`, an agent must not see the tools it may not call,
  *   `backends`: `{ name, kind, records, over }`, kind `saml` or `kerberos`,
  *   which take no token of this service's (`over: 'ws-trust'` for a ticket
  *   asked for at that endpoint). A service whose tools name one as their

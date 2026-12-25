@@ -225,13 +225,14 @@ It does the whole flow itself. In its `mcp` configuration:
 - an entry of `endpoints` for each tool server, so that each has a path of its
   own and an agent uses the token it holds for that one.
 
-**It can also ask by AuthZEN**, with the question written out in its
-configuration. Choose that when an agent must not see the tools it may not
-call: external authorization permits a list or refuses it, and does not
-shorten it. Then `extAuthz` has a condition for `tools/list`, which asks
-`/access/v1/evaluations` about every tool at once, and one for `tools/call`,
-which asks `/access/v1/evaluation`, and `mcpAuthorization` rules let through
-what those answers permit. A tool with no rule is refused.
+**When an agent must not see the tools it may not call**, add one
+[AuthZEN](authzen.md) question for the list. External authorization permits a
+list or refuses it, and does not shorten it. Then `extAuthz` has two entries
+under `conditional`: one with the condition `mcp.methodName == "tools/list"`,
+which asks `/access/v1/evaluations` about every tool at once, and after it the
+entry above, with no condition, for everything else. `mcpAuthorization` rules
+show each tool that the answer permits. The gateway then has the names of the
+tools in its own configuration, and a new tool stays hidden until it is there.
 
 It refuses a whole JWK Set for one key of a type it does not know. In a realm
 it reads keys from, set

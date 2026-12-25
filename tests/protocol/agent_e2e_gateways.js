@@ -685,6 +685,47 @@ const lab = {
 // ---------------------------------------------------------------------------
 const AGW = 'agentgateway';
 
+// EXTERNAL AUTHORIZATION CANNOT SHORTEN A LIST. Where the agent must not see
+// what it may not call (`shortens` of a world), the list alone is asked about
+// by AuthZEN, every tool in one request, and each tool is shown by its own
+// answer. The calls stay with external authorization.
+function shortenedList(w, at, enforcement) {
+  log.debug('Entering shortenedList().');
+  const literal = JSON.stringify;
+  const listing = 'mcp.methodName == "tools/list"';
+  const tools = [].concat.apply([], services(w).map(function (service) {
+    return service.tools;
+  }));
+  const seen = {};
+  tools.forEach(function (tool, i) {
+    seen['t' + i] = 'json(response.body).evaluations[' + i + '].decision';
+  });
+  // A person's agent is the actor of its token. One that works for nobody
+  // but its sponsor is the subject.
+  const body = '{"subject": {"type": "agent", "id": ' +
+    'has(jwt.act) ? jwt.act.sub : jwt.sub}, "action": {"name": "list"}, ' +
+    '"context": {"application": ' + literal(w.gatewayClient) +
+    ', "sts_agent": {"session": jwt.sessionId, ' +
+    '"delegation": jwt.relationshipId}}, "evaluations": [' +
+    tools.map(function (tool) {
+      return '{"resource": {"type": "tool", "id": ' +
+        literal(w.resource(tool.name)) + '}}';
+    }).join(', ') + ']}';
+  log.debug('Leaving shortenedList(). ' + tools.length);
+  return {
+    asks: { condition: listing, host: at.host, policies: enforcement,
+      protocol: { http: {
+        path: '"' + at.pathname + '/access/v1/evaluations"',
+        addRequestHeaders: { 'content-type': '"application/json"',
+                             ':method': '"POST"' },
+        body: body, metadata: seen } } },
+    rules: ['mcp.methodName != "tools/list"'].concat(tools.map(
+      function (tool, i) {
+        return listing + ' && mcp.tool.name == ' + literal(tool.name) +
+          ' && extauthz.t' + i + ' == true';
+      })) };
+}
+
 // What a configuration of it says for this world. YAML has JSON in it.
 function agentgatewayConfiguration(w) {
   log.debug('Entering agentgatewayConfiguration().');
@@ -697,6 +738,12 @@ function agentgatewayConfiguration(w) {
   };
   const enforcement = { backendTLS: { root: '/gateway/ca.pem',
     cert: '/gateway/pep.crt', key: '/gateway/pep.key' } };
+  // Iya-STS decides about every request, and without its answer none goes
+  // through.
+  const extAuthz = { host: at.host, policies: enforcement,
+    protocol: { grpc: {} }, failureMode: 'deny',
+    includeRequestBody: { maxRequestBytes: 65536, packAsBytes: true } };
+  const list = w.spec.shortens ? shortenedList(w, at, enforcement) : null;
   const peers = Object.keys(w.peers).map(function (name) {
     return w.peers[name];
   });
@@ -709,12 +756,8 @@ function agentgatewayConfiguration(w) {
         // The token stays on the request, since external authorization
         // reads it there.
         jwtAuth: Object.assign(jwt(w.audience), { preserveToken: true }),
-        // Iya-STS decides about every request, and without its answer none
-        // goes through.
-        extAuthz: { host: at.host, policies: enforcement,
-          protocol: { grpc: {} }, failureMode: 'deny',
-          includeRequestBody: { maxRequestBytes: 65536,
-                                packAsBytes: true } } },
+        extAuthz: list ? { conditional: [list.asks, extAuthz] } : extAuthz,
+        ...(list ? { mcpAuthorization: { rules: list.rules } } : {}) },
       endpoints: services(w).map(function (service) {
         return { path: '/' + service.name + '/mcp', targets: [{
           name: service.name, mcp: { host: service.url }, policies: {
@@ -770,8 +813,8 @@ const agentgateway = {
                'authzen.extAuthz': true },
   limits: ['It takes no JWK Set with a key type it does not know in it, so ' +
     'the realm signs with RS256 and ES384 alone.',
-    'Its list of tools shows each one, also what the agent may not call. ' +
-    'The call is refused.'],
+    'By external authorization alone its list of tools shows each one, ' +
+    'also what the agent may not call. The call is refused.'],
   here: function () {
     log.debug('Entering here().');
     log.debug('Leaving here().');
