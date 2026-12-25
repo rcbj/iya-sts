@@ -28,17 +28,19 @@
 //      owner, global consent, SAML metadata — writes a row naming the
 //      person; a back-channel retry of no delivery is refused in words.
 //   D. `GET /admin-api/me`: Admin Write, Admin Read (held ∩ carried), a
-//      role revoked after the token was minted, a client token, a realm's
-//      own administrator (the `realm` authority, no service page) and the
-//      realm's token under another realm's prefix.
+//      role revoked after the token was minted (in product the token is
+//      revoked with it, D4p), a client token, a realm's own administrator
+//      (the `realm` authority, no service page) and the realm's token under
+//      another realm's prefix.
 //   E. THE OBJECT CHECK ON EVERY OPERATION (ASVS 5.0.0 8.2.2): the index
 //      walked, every operation 401 with no token, 403 with a token without
 //      its scope, refused at another realm and at the default realm with a
 //      realm's token; a person made in A visible to A and not to B.
 //   F. A TOKEN DIES WITH ITS SIGN-ON SESSION: two sessions of one person
 //      in a third realm, the first ended by `/logout`'s selective sign-out
-//      — its token 401 `invalid_token` recorded STS-API-0126, the second's
-//      still 200, a client token unaffected.
+//      — its token 401 `invalid_token` recorded STS-API-0126 (in product,
+//      where the sign-out revokes it, STS-API-0122), the second's still 200,
+//      a client token unaffected.
 //
 // D12 (#444): carries over tests/admin_api_actor.js (1-4; 5, the gate off,
 // is sts_admin_api_auth_required_mode.js's), tests/admin_api_nominated_
@@ -570,20 +572,48 @@ async function sectionD(ctx) {
   const before = await demoted.api("GET", "/admin-api/me");
   assert.ok(before.status === HttpStatus.OK && before.json.write === true,
             "precondition: " + before.text.slice(0, 300));
+  const minted = demoted.token;
   const revoked = await call("POST", ctx.aBase + "/admin-api/rbac/revoke",
     undefined, { username: ("gd" + STAMP).slice(0, 30), role: "write" });
   assert.strictEqual(revoked.status, HttpStatus.OK, revoked.text.slice(0, 200));
+  // IN PRODUCT THE TOKEN IS REVOKED WITH THE ROLE
+  // (`oauth2.revokeOnAuthorizationChange`, `auto`): it is refused at once,
+  // and the one it is renewed into no longer carries the scope. In
+  // development it stands, and only what it reaches is less.
+  if (ctx.product) {
+    const stale = await withToken(demoted, minted, "GET",
+                                  ctx.aBase + "/admin-api/me");
+    const staleRows = await codeRows(ctx.aBase, "STS-API-0122");
+    check("D4p. product: Admin Write revoked after the token was minted " +
+          "revokes the token, 401 invalid_token on the next call, recorded " +
+          "STS-API-0122 and never sent", function () {
+      assert.strictEqual(stale.status, HttpStatus.UNAUTHORIZED,
+                         stale.text.slice(0, 300));
+      assert.ok(/invalid_token/.test(stale.challenge), stale.challenge);
+      assert.ok(stale.text.indexOf("STS-API-0122") < 0, "the code was sent");
+      assert.ok(staleRows.some(function (row) {
+        return /\/admin-api\/me$/.test(row.target);
+      }), brief(staleRows));
+    });
+  }
   const after = await demoted.api("GET", "/admin-api/me");
+  const answering = demoted.token;
   const afterWrite = await demoted.api("POST", "/admin-api/groups/create",
     { group: "gd-refused-" + STAMP.slice(0, 12) });
   check("D4. Admin Write revoked after the token was minted shows on the " +
-        "next call: the same token still reads and no longer writes",
+        "next call: " + (ctx.product
+          ? "the token it is renewed into reads, carries no admin:write and " +
+            "does not write"
+          : "the same token still reads and no longer writes"),
         function () {
     assert.strictEqual(after.status, HttpStatus.OK, after.text.slice(0, 300));
     assert.strictEqual(after.json.read, true);
     assert.strictEqual(after.json.write, false);
-    assert.ok(after.json.scopes.indexOf("admin:write") >= 0,
-              "the token itself still carries admin:write");
+    assert.strictEqual(answering === minted, !ctx.product,
+                       "whether the token was renewed");
+    assert.strictEqual(after.json.scopes.indexOf("admin:write") >= 0,
+                       !ctx.product, "whether the token carries admin:write: " +
+                       JSON.stringify(after.json.scopes));
     assert.strictEqual(afterWrite.status, HttpStatus.FORBIDDEN, afterWrite.text
       .slice(0, 300));
   });
@@ -623,6 +653,27 @@ async function sectionD(ctx) {
     assert.ok(/DPoP-bound/.test(errorsOf(bare)), errorsOf(bare));
   });
   log.debug("Leaving sectionD().");
+}
+
+// ONE CALL WITH EXACTLY THIS TOKEN of a console sign-in, its DPoP proof with
+// it. The sign-in's own `api()` renews a refused token and asks again, as the
+// console does, so it cannot show what became of the token it had.
+async function withToken(signedIn, token, method, url) {
+  log.debug("Entering withToken().");
+  let answer = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const r = await fetch(url, { method: method, headers: {
+      accept: "application/json", authorization: "DPoP " + token,
+      dpop: signedIn.key.proof(method, url, token) } });
+    signedIn.key.keepNonce(r);
+    answer = { status: r.status, text: await r.text(), headers: r.headers,
+               challenge: String(r.headers.get("www-authenticate") || "") };
+    if (!/use_dpop_nonce/.test(answer.challenge)) {
+      break;
+    }
+  }
+  log.debug("Leaving withToken(). " + answer.status);
+  return answer;
 }
 
 // Every operation the index lists, with its parameters filled. A path
@@ -769,17 +820,22 @@ async function sectionF(ctx) {
     }).sort());
   });
   const dead = await first.api("GET", "/admin-api/me");
-  const coded = await codeRows(fBase, "STS-API-0126");
+  // In product a sign-out REVOKES the session's access tokens (#1449), which
+  // is asked before whether the session lives: another code, other words.
+  const code = ctx.product ? "STS-API-0122" : "STS-API-0126";
+  const words = ctx.product ? /has been revoked/
+    : /sign-on session that has since ended/;
+  const coded = await codeRows(fBase, code);
   check("F3. the same token is now refused 401 invalid_token, in words " +
-        "naming the ended sign-on session, recorded STS-API-0126 and never " +
-        "sent", function () {
+        (ctx.product ? "saying it is revoked"
+                     : "naming the ended sign-on session") +
+        ", recorded " + code + " and never sent", function () {
     assert.strictEqual(dead.status, HttpStatus.UNAUTHORIZED, dead.text.slice(0,
       300));
     assert.ok(/invalid_token/.test(String(dead.headers
       .get("www-authenticate") || "")), dead.text.slice(0, 300));
-    assert.ok(/sign-on session that has since ended/.test(errorsOf(dead)),
-              errorsOf(dead));
-    assert.ok(dead.text.indexOf("STS-API-0126") < 0, "the code was sent");
+    assert.ok(words.test(errorsOf(dead)), errorsOf(dead));
+    assert.ok(dead.text.indexOf(code) < 0, "the code was sent");
     assert.ok(coded.some(function (row) {
       return /\/admin-api\/me$/.test(row.target);
     }), brief(coded));
@@ -835,6 +891,11 @@ async function test() {
   }
   const ctx = { aBase: base + "/realm/" + A, bBase: base + "/realm/" + B,
                 fBase: base + "/realm/" + F };
+  const mode = await call("GET", ctx.aBase + "/admin-api/mode");
+  assert.strictEqual(mode.status, HttpStatus.OK, mode.text.slice(0, 200));
+  ctx.product = mode.json.isProduct === true;
+  log.info("The realms are in " + (ctx.product ? "product" : "development") +
+           ".");
   await ok(ctx.aBase + "/admin-api/users/create", { username: VICTIM,
     invent: false, attributes: { cn: "Gate Victim", sn: "Victim",
       givenName: "Gate", mail: VICTIM + "@gate.test" } },
