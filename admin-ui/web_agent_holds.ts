@@ -21,12 +21,16 @@
 // runtime. The acts post to `/admin/agent-holds` and so reach `POST
 // /admin-api/agent-holds/<action>`.
 //
+// THE PERSON IS SEARCHED FOR, in the filter and in the form that places a
+// hold (`web_agent_people.ts`). A search keeps what the form held.
+//
 // A reason is somebody's own words, drawn as a quotation beside who gave it.
 //
 // A static utility class, on `web_kit.ts`'s terms: it holds no state, logs
 // nothing, and is bundled for a browser because `web_pages.ts` imports it.
 // ---------------------------------------------------------------------------
 import DocLinks = require('../common/web_doc_links');
+import AgentPeople = require('./web_agent_people');
 import WebKit = require('./web_kit');
 
 type Json = any;
@@ -144,18 +148,27 @@ class AgentHoldsPage {
       }
     });
     const nav = WebKit.pageNavPair(PAGE, params, paging, t);
+    // What the filter held when a search was pressed, or else what was asked.
+    const state = v.state || {};
+    const now = (state.drafts || {})[''] || filter;
     const form = '<form method="get" action="' + PAGE + '">' +
+      AgentPeople.defaultButton(word(t, 'apply')) +
       NAMES.map(function (name: string): string {
+        if (name === 'person') {
+          return '<div class="fg">' + AgentPeople.cell(t, name,
+            word(t, 'filter', { name: name }), now[name], PAGE, state.finds,
+            '') + '</div>';
+        }
         return '<div class="formrow"><label for="holds-' + name + '">' +
           word(t, 'filter', { name: name }) + '</label><input type="text" ' +
           'id="holds-' + name + '" name="' + name + '" size="40" ' +
-          'maxlength="1024" value="' + esc(filter[name] || '') + '"></div>';
+          'maxlength="1024" value="' + esc(now[name] || '') + '"></div>';
       }).join('') + '<div class="formrow"><label for="holds-state">' +
       word(t, 'filter', { name: 'state' }) + '</label><select ' +
       'id="holds-state" name="state">' + ['', 'held', 'cleared'].map(
         function (one: string): string {
           return '<option value="' + one + '"' +
-            (one === String(filter.state || '') ? ' selected' : '') + '>' +
+            (one === String(now.state || '') ? ' selected' : '') + '>' +
             word(t, one ? 'state' : 'anyState', { state: one }) +
             '</option>';
         }).join('') + '</select><button type="submit">' + word(t, 'apply') +
@@ -183,7 +196,7 @@ class AgentHoldsPage {
 
   /**
    * The form that places a hold at one of the hosts the page was asked for
-   * and this caller may place one at.
+   * and this caller may place one at. A search draws it again as it was.
    *
    * @param t - the translator
    * @param v - the answer
@@ -198,21 +211,25 @@ class AgentHoldsPage {
     if (!hosts.length) {
       return '';
     }
+    const state = v.state || {};
+    const draft = (state.drafts || {}).place || {
+      userId: v.person || (v.filter || {}).person };
     return WebKit.frame('<form method="post" action="' + PAGE + '">' +
+      AgentPeople.defaultButton(word(t, 'place')) +
       '<input type="hidden" name="action" value="place">' +
       '<div class="formrow"><label for="hold-host">' + word(t, 'placeAt') +
       '</label><select id="hold-host" name="hostId">' + hosts.map(
         function (one: Json): string {
-          return '<option value="' + esc(one.id) + '">' +
+          return '<option value="' + esc(one.id) + '"' +
+            (one.id === draft.hostId ? ' selected' : '') + '>' +
             esc(one.displayName) + ' (' + esc(one.id) + ')</option>';
         }).join('') + '</select></div>' +
-      '<div class="formrow"><label for="hold-person">' + word(t, 'placeOn') +
-      '</label><input type="text" id="hold-person" name="userId" size="48" ' +
-      'maxlength="1024" required value="' +
-      esc(v.person || (v.filter || {}).person || '') + '"></div>' +
+      '<div class="fg">' + AgentPeople.cell(t, 'userId', word(t, 'placeOn'),
+        draft.userId, PAGE, state.finds, '', ' required') + '</div>' +
       '<div class="formrow"><label for="hold-reason">' + word(t, 'reason') +
       '</label><input type="text" id="hold-reason" name="reason" size="48" ' +
-      'maxlength="1024"></div><button type="submit" class="danger">' +
+      'maxlength="1024" value="' + esc(draft.reason || '') + '"></div>' +
+      '<button type="submit" class="danger">' +
       word(t, 'place') + '</button></form>' +
       WebKit.note(word(t, 'placeNote')));
   }

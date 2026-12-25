@@ -86,11 +86,11 @@ const CREATE_PAGES = ['/admin/groups/new', '/admin/roles/new',
 
 // AN AGENT'S OWNER, SPONSOR, DEPUTY AND OPERATORS (#3256), and an agent
 // host's owners and operators (#3271), are searched for on its page and on
-// its create page. A search is told apart from an act by
-// `fgsearch` and `fgadd` alone, which no other form there carries.
+// its create page, and the person of a hold (#3028) on the page of holds.
+// A search is told apart from an act by `fgsearch` and `fgadd` alone, which no other form there carries.
 const AGENT_PAGES = ['/admin/agents', '/admin/agents/new',
                      '/admin/agent-hosts', '/admin/agent-hosts/new',
-                     '/admin/agent-platforms'];
+                     '/admin/agent-platforms', '/admin/agent-holds'];
 
 // AN APPLICATION'S OWNERS TAB (#604), the same arrangement.
 const APPLICATION_OWNERS_PAGE = '/admin/applications/owners';
@@ -423,6 +423,23 @@ class WebAnswers {
    */
   static isAgentPage(page: string): boolean {
     return AGENT_PAGES.indexOf(page) >= 0;
+  }
+
+  /**
+   * A filter's fields without those of a field's search, which are no part
+   * of the address the filter leads to.
+   *
+   * @param fields - the form's fields
+   * @returns the fields without them
+   */
+  static withoutSearch(fields: Json): Json {
+    const out: Json = {};
+    Object.keys(fields || {}).forEach(function (name: string): void {
+      if (!/^fg(find|kind|page)\./.test(name)) {
+        out[name] = fields[name];
+      }
+    });
+    return out;
   }
 
   /**

@@ -3804,9 +3804,14 @@ class ConsoleRuntime extends SpaClient {
         this.switchRealm(String(fields.realm || ''), String(fields.to || ''));
         return;
       }
-      const qs = new URLSearchParams(fields).toString();
-      this.go(page + (qs ? '?' + qs : '') + target.hash);
-      return;
+      // A SEARCH IN A FILTER (#3028) looks for a person and lists nothing
+      // yet, so it is not the filter being applied.
+      if (!this.searchPressed(form, page, event.submitter)) {
+        const qs = new URLSearchParams(
+          WebAnswers.withoutSearch(fields)).toString();
+        this.go(page + (qs ? '?' + qs : '') + target.hash);
+        return;
+      }
     }
     // WHAT WAS PRESSED, for a sign-in that has to leave the page while it is
     // being sent (#508, #3028).
@@ -3823,6 +3828,28 @@ class ConsoleRuntime extends SpaClient {
       done();
       throw e;
     });
+  }
+
+  /**
+   * Whether a filter was submitted by a field's search: one of its buttons,
+   * or Enter in its box.
+   *
+   * @param form - the form element
+   * @param page - the console path the form asks for
+   * @param submitter - the button that submitted it, if any
+   * @returns true for a search, which `submit()` runs and never sends
+   */
+  searchPressed(form: Json, page: string, submitter: Json): boolean {
+    if (!this.view || !WebAnswers.isAgentPage(page)) {
+      return false;
+    }
+    if (submitter && /^fg(search|add)$/.test(String(submitter.name || ''))) {
+      return true;
+    }
+    const box = this.env.document && this.env.document.activeElement;
+    return !!box && !!box.getAttribute && box.form === form &&
+      !!box.getAttribute('data-fg-find') && (!submitter ||
+      /\bdefault-submit\b/.test(String(submitter.className || '')));
   }
 
   /**

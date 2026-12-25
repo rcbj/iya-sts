@@ -10,7 +10,8 @@
 // sponsor, the deputy and the operators, on the agent's page and on
 // `/admin/agents/new`; and the owners and the operators of an agent host
 // (#3271), on its page and on `/admin/agent-hosts/new`. An outside platform's
-// sponsor too. Each field has the console's own field search
+// sponsor too, and the person a hold is placed on or looked for (#3028).
+// Each field has the console's own field search
 // (`WebKit.fieldSearchOf()`): Find, five results, Previous and Next.
 //
 // EACH FIELD OFFERS WHAT THE REGISTER ACCEPTS FOR IT (`common/agents.ts`,
@@ -43,7 +44,10 @@ const FIELDS: Record<string, Field> = {
   operators: { name: 'operators', kinds: ['people', 'groups'], many: true },
   // An agent host's, which has several.
   owners: { name: 'owners', kinds: ['people', 'groups'], many: true },
-  offer: { name: 'sponsor', kinds: ['people'] }
+  offer: { name: 'sponsor', kinds: ['people'] },
+  // The person a hold is placed on, and the one the holds are listed for.
+  userId: { name: 'userId', kinds: ['people'] },
+  person: { name: 'person', kinds: ['people'] }
 };
 
 // How a name is shown whose entry is not in the directory
@@ -125,7 +129,8 @@ class AgentPeople {
    * @param value - what it holds: a text, or a list
    * @param o - `label` (HTML), `post` (where the form posts), `finds` (the
    *   state's results), and optionally `id` and `attrs` of the box and
-   *   `gone` (HTML), the sentence about a name that is not there any more
+   *   `gone` (HTML), the sentence about a name that is not there any more,
+   *   '' for none
    * @returns the HTML
    */
   static control(t: Json, token: string, value: unknown, o: Json): string {
@@ -134,14 +139,16 @@ class AgentPeople {
     const values = ([] as unknown[]).concat(value === undefined ||
       value === null ? [] : value as Json).map(String).filter(Boolean);
     const label = esc(WebKit.unescapeText(WebKit.plainTextOf(o.label)));
+    const gone = o.gone === undefined
+      ? t.html('consoleAgents.people.gone') : o.gone;
     // Of several boxes the first is the one a required field needs.
     const box = (one: string, id: string, first: boolean): string =>
       '<input type="text" name="' + field.name + '" size="32" ' +
       'maxlength="1024" value="' + esc(one) + '"' +
       (id ? ' id="' + esc(id) + '"' : '') +
       (field.many ? ' aria-label="' + label + '"' : '') +
-      (first && o.attrs || '') + '>' + (GONE.test(one) ? '<div class="warn fg-warn">' +
-        (o.gone || t.html('consoleAgents.people.gone')) + '</div>' : '');
+      (first && o.attrs || '') + '>' + (gone && GONE.test(one)
+        ? '<div class="warn fg-warn">' + gone + '</div>' : '');
     return (field.many
       ? values.concat(['']).map((one, i) => box(one, i === values.length
         ? 'fgv-' + token : '', !i)).join(' ')
@@ -160,10 +167,12 @@ class AgentPeople {
    * @param post - where the form posts
    * @param finds - the state's results
    * @param gone - optional; `control()`'s
+   * @param attrs - optional; `control()`'s
    * @returns the HTML
    */
   static cell(t: Json, token: string, label: string, value: unknown,
-              post: string, finds: Json, gone?: string): string {
+              post: string, finds: Json, gone?: string,
+              attrs?: string): string {
     const open = !!(finds || {})[token];
     return '<div id="fgc-' + token + '" class="fg-cell fg-search' +
       (open ? ' fg-search-open' : '') + '" tabindex="-1">' +
@@ -171,7 +180,8 @@ class AgentPeople {
         : '<label class="fg-name" for="fgv-' + token + '">' + label +
           '</label>') +
       AgentPeople.control(t, token, value, { label: label, post: post,
-                                             finds: finds, gone: gone }) +
+                                             finds: finds, gone: gone,
+                                             attrs: attrs }) +
       '</div>';
   }
 
