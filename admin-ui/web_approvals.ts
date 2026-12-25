@@ -21,10 +21,12 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
 const PAGE = '/admin/approvals';
+const REASON_MAX = 1024;
 
 /**
  * Draws Pending approvals from the answer of `GET /admin-api/approvals`.
@@ -64,8 +66,8 @@ class ApprovalsPage {
       return '<form method="post" action="' + PAGE + '" class="inline">' +
         '<input type="hidden" name="action" value="' + action + '">' +
         '<input type="hidden" name="id" value="' + esc(row.id) + '">' +
-        (withReason ? '<input type="text" name="reason" size="18" ' +
-          'placeholder="' + esc(t.text('consoleApprovals.reason')) + '"> '
+        (withReason ? '<label>' + t.html('consoleApprovals.reason') + ' ' +
+          ReasonField.control(action, t, { max: REASON_MAX }) + '</label> '
           : '') +
         '<button type="submit">' + label + '</button></form>';
     };
@@ -108,7 +110,8 @@ class ApprovalsPage {
         statusOf(row) + '</strong>' + (row.decidedBy
           ? '<br><small>' + t.html('consoleApprovals.by',
                                    { who: row.decidedBy }) + '</small>'
-          : '') + (row.reason ? '<br><small>' + esc(row.reason) +
+          : '') + (row.reason ? '<br><small>' +
+                   esc(ReasonField.said(row.reason, t)) +
                    '</small>' : '') + '</td><td>' + controls + '</td></tr>';
     }).join('');
     const held = '<h2 data-tab="held">' +

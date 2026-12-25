@@ -28,6 +28,7 @@
 import DocLinks = require('../common/web_doc_links');
 import AgentPeople = require('./web_agent_people');
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
@@ -223,8 +224,9 @@ class AgentDelegationsPage {
       '<input type="hidden" name="action" value="' + action + '">' +
       '<input type="hidden" name="id" value="' + esc(id) + '">' +
       '<label for="' + input + '">' + word(t, 'reason') + '</label> ' +
-      '<input type="text" id="' + input + '" name="reason" size="32" ' +
-      'maxlength="1024"> <button type="submit"' +
+      ReasonField.control(action === 'revoke' ? 'withdraw' : action, t,
+                          { id: input, max: 1024 }) +
+      ' <button type="submit"' +
       (action === 'revoke' ? ' class="danger"' : '') + '>' +
       word(t, 'act', { act: action }) + '</button></form>';
   }
@@ -371,7 +373,8 @@ class AgentDelegationsPage {
           word(t, 'change', { act: String(one.act) }),
           esc(one.actor || '—') + (one.through ? '<br>' +
             word(t, 'through', { door: String(one.through) }) : ''),
-          one.reason ? '<q>' + esc(one.reason) + '</q>' : '—']);
+          one.reason ? '<q>' + esc(ReasonField.said(one.reason, t)) + '</q>'
+            : '—']);
       }), 'empty');
   }
 

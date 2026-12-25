@@ -88,6 +88,7 @@ import WebCertSignIn = require('./web_cert_sign_in');
 import PkiPage = require('./web_pki');
 import WebClipboard = require('../common/web_clipboard');
 import WebPageState = require('../common/web_page_state');
+import ReasonField = require('../common/web_reason_field');
 import WebTransactions = require('../common/web_transactions');
 import HttpStatus = require('../common/http_status');
 
@@ -933,6 +934,7 @@ class ConsoleRuntime extends SpaClient {
   async restorePageState(): Promise<void> {
     const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
+    ReasonField.names(this.env.document);
     const key = WebPageState.keyOf(done);
     if (key && this.t.has(key)) {
       this.noteOnPage('<div class="' +
@@ -1680,6 +1682,7 @@ class ConsoleRuntime extends SpaClient {
     this.wireChoicePanels();
     this.wireConditionalRequirements();
     this.wirePolicyNames();
+    ReasonField.wire(doc);
     void this.nameFields(doc);
     SettingEntries.wire(doc, this.t, (): void => {
       this.dirty = true;
