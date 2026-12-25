@@ -20485,7 +20485,11 @@ methods with a client id: the client id is a cluster claim until every process
 has the row. The claim is on the row (`clientClaim`), to be released with the
 client after the commit, which no act may wait for: a request that waited for
 its own commit would never end. Two edits of ONE host that set two clients leave the losing claim
-until it expires, an hour at most. `tests/agent_hosts_client_nodes.js`.
+until it expires, an hour at most. The claim names the realm's `createdAt`
+beside the client: it outlives the realm, and one made again under the same id
+is another realm. The other claims of the agents need no such thing, because
+each names a random id or a signed token's.
+`tests/agent_hosts_client_nodes.js`.
 
 ## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
 

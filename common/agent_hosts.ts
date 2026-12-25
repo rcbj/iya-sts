@@ -190,6 +190,11 @@ interface HostDeps {
   errorCodes: HostCodes;
   /** The ambient realm, which the caller cannot name. */
   realm(): string;
+  /**
+   * When that realm was defined, which tells it from an earlier one of the
+   * same id; 0 for the default realm.
+   */
+  realmSince(): number;
   now(): number;
   hosts: AgentStore<HostRow>;
   sessions: AgentStore<SessionRow>;
@@ -543,6 +548,9 @@ class AgentHosts {
       errorCodes: errorCodes,
       realm: function (): string {
         return String(realms.currentId());
+      },
+      realmSince: function (): number {
+        return Number((realms.current() || {}).createdAt) || 0;
       },
       now: function (): number {
         return Date.now();
@@ -1290,7 +1298,7 @@ class AgentHosts {
    */
   private async withClient(clientId: string,
       write: () => HostOk | Refused): Promise<HostOk | Refused> {
-    const { log, hosts, claims } = this.deps;
+    const { log, hosts, claims, realmSince } = this.deps;
     log.debug("Entering AgentHosts.withClient().");
     if (!clientId) {
       const plain = write();
@@ -1302,8 +1310,13 @@ class AgentHosts {
       return this.refuse('STS-AGENT-0580', CLIENT_TAKEN);
     }
     const store = claims();
+    // THE REALM'S OWN INSTANT IS PART OF WHAT IS CLAIMED. A claim is filed
+    // under the realm's id and outlives the realm, so one made again under
+    // that id would be refused a client no host of it has. Every node holds
+    // the same `createdAt` (`persistence.js`, `realmInstance()`).
+    const value = JSON.stringify([clientId, realmSince()]);
     const ask = function (): Promise<any> {
-      return store.claim({ scope: CLIENT_SCOPE, value: clientId,
+      return store.claim({ scope: CLIENT_SCOPE, value: value,
                            ttlMs: CLIENT_CLAIM_MS });
     };
     let claimed = await ask();
