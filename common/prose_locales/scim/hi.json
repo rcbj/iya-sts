@@ -115,6 +115,10 @@
     "en": "0042ecdb060ae12e",
     "text": "हटाएँ।"
   },
+  "scim.endpoints.agents": {
+    "en": "43b42849d53f5848",
+    "text": "एजेंट (scim.agents, डिफ़ॉल्ट रूप से बंद): एजेंट रजिस्टर, /admin-api/agents की कार्रवाइयों के माध्यम से और उन सबके लिए जो वे कार्रवाइयाँ कर सकते हैं।"
+  },
   "scim.endpoints.groups": {
     "en": "228c8cdc3717f718",
     "text": "समूह, जिनके सदस्य member, uniqueMember और memberUid सभी से हल किए जाते हैं।"

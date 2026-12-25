@@ -419,6 +419,10 @@
     "en": "c7a460440d529bfc",
     "text": "full: cada miembro que define la sección 2, más un signed_metadata realmente firmado. Se sirve en la ruta well-known y con un componente de ruta del emisor anexado."
   },
+  "stsmetadata.specs.txn-tokens.coverage": {
+    "en": "6e55b4e84ff73ca6",
+    "text": "partial: se emiten y sustituyen en el endpoint de token para un cliente autenticado que la política del dominio permite, a partir de un token de acceso de este dominio o de un Transaction Token. Como sujeto se rechazan un token de actualización, un ID Token, una aserción SAML y unsigned_json. El dominio de confianza es el emisor del dominio."
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial: la concesión se acepta en el endpoint de token y el token de sujeto pasa a ser la identidad del token emitido. La política de emisión decide quién puede actuar en nombre de quién y como qué (#186): la semántica por precedencia (el parámetro exchange_semantics de este servicio, los valores predeterminados del actor y del sujeto, delegation.defaultSemantics), la semántica que permite cada parte, la autoridad del sujeto para la aplicación, appAllowedToDelegateTo / appAllowedToActOnBehalfOf entre S y R, los sujetos protegidos, may_act, y exactamente una audiencia registrada — invalid_request o invalid_target (sección 2.2.2) en modo producto, registrado en desarrollo. `act` se anida (sección 4.1); `may_act` (sección 4.4) se emite a partir del propio stsMayAct de la persona y se respeta en todos los modos; el modo producto rechaza un intercambio que amplíe el ámbito del subject_token. DESDE #130 SE LEEN LOS TIPOS DE TOKEN (sección 2.1): subject_token_type es obligatorio, actor_token_type exactamente cuando se envía un actor_token, cada uno debe ser access_token, refresh_token, id_token o jwt, y un token que este dominio verificó debe SER del tipo declarado — cada caso rechazado con invalid_request; y el actor de secreto de dispositivo de OpenID Connect Native SSO es su propio perfil. Falta: un requested_token_type distinto de tokens de acceso y de actualización se responde con un token de acceso, y las aserciones SAML no se intercambian."
@@ -892,8 +896,8 @@
     "text": "Cada política HABILITADA y cuál es la raíz, más un token de sincronización sobre exactamente esos bytes; ?since=<token> responde 304. LA OBTENCIÓN ES EL CONTRATO: un PEP remoto consulta esto en su propio intervalo y evalúa localmente con su propia copia del motor, porque un PEP que preguntara en cada solicitud sería /xacml/pdp con un salto de red delante de cada decisión de acceso. Requiere REMOTE_PEPS, un rol DISTINTO del XACML_USER que piden los cuatro endpoints anteriores, y un grupo distinto, porque este es el endpoint que publica los documentos con los que este servicio aplica su propio control de acceso. Una política DESHABILITADA se omite en lugar de enviarse con un indicador, porque un PEP que la cargara aplicaría una política que este servicio no aplica."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "El catálogo de atributos AuthZEN del dominio — las filas de authzenAttribute en sts-authzen-api, leídas como las lee POST /access/v1/evaluation — y los ajustes de AuthZEN que cambian la correspondencia o la respuesta, más un token de sincronización propio; ?since=<token> responde 304. Lo descarga junto a las políticas el contenedor xacml-pep, cuyo PDP perimetral responde a AuthZEN exactamente con estas filas, de modo que una solicitud se traduce de una sola manera en ambos lugares. Requiere REMOTE_PEPS, como la descarga de políticas. Aditivo: /xacml/pep/policies no cambia. fgaApplications nombra las aplicaciones que aplican la autorización de grano fino, y forma parte del token de sincronización: el PDP de borde reenvía una evaluación sobre una de ellas al POST /access/v1/evaluation de este dominio en lugar de decidirla (#564)."
+    "en": "549c79d777d3ed5f",
+    "text": "El catálogo de atributos AuthZEN del dominio — las filas de authzenAttribute en sts-authzen-api, leídas como las lee POST /access/v1/evaluation — y los ajustes de AuthZEN que cambian la correspondencia o la respuesta, más un token de sincronización propio; ?since=<token> responde 304. Lo descarga junto a las políticas el contenedor xacml-pep, cuyo PDP perimetral responde a AuthZEN exactamente con estas filas, de modo que una solicitud se traduce de una sola manera en ambos lugares. Requiere REMOTE_PEPS, como la descarga de políticas. Aditivo: /xacml/pep/policies no cambia. fgaApplications nombra las aplicaciones que aplican la autorización de grano fino, y forma parte del token de sincronización: el PDP de borde reenvía una evaluación sobre una de ellas al POST /access/v1/evaluation de este dominio en lugar de decidirla (#564). agentSubjects hace lo mismo para un sujeto que pueda ser un agente de IA (#3028)."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1296,8 @@
     "text": "Sección 5 de RFC 7643. Se admiten el filtrado, la ordenación, PATCH y bulk; ETag y changePassword NO, y se anuncian como no admitidos en lugar de implementarse a medias: una versión construida sobre una marca de tiempo de un segundo sería un control de concurrencia en el que un cliente confía y que es incorrecto, y aquí no se comprueba ninguna contraseña, así que no hay ninguna que cambiar. EL DOCUMENTO ES EL SERVIDOR: el mismo objeto del que los endpoints leen sus límites lo construye, así que no puede anunciar un tamaño de página ni un límite de bulk que no sea el que se aplica; y la misma tabla que construye cada desafío WWW-Authenticate construye authenticationSchemes, así que un esquema desactivado desaparece de ambos a la vez. TRES de los siete esquemas publicados no tienen un `type` canónico en la sección 5 de RFC 7643 (un certificado de cliente, una cookie y HOBA, los tres nombrados por la sección 2 de RFC 7644) y llevan un tipo honesto propio en lugar de omitirse. LEGIBLE SIN CREDENCIAL, a menos que scim.authDiscovery diga otra cosa: es donde un cliente aprende qué esquemas existen."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User y Group, con el esquema y el endpoint de cada uno (sección 6 de RFC 7643) y, en User, la extensión empresarial como schemaExtension, porque la extensión se DECLARA aquí en lugar de solo mapearse."
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User y Group, con el esquema y el endpoint de cada uno (sección 6 de RFC 7643) y, en User, la extensión empresarial como schemaExtension, porque la extensión se DECLARA aquí en lugar de solo mapearse. También Agent, donde scim.agents está activado."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -1346,6 +1350,26 @@
   "stsmetadata.endpoints./scim/v2/Groups/:id.effect": {
     "en": "590332223e3866ae",
     "text": "PUT y PATCH reescriben una entrada de grupo; DELETE la elimina"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.what": {
+    "en": "bb9a58ae0f952c72",
+    "text": "Desactivado de forma predeterminada (scim.agents): 501. El registro de agentes por SCIM, mediante los mismos actos que /admin-api/agents. Una lista necesita ADMIN_READ o ADMIN_WRITE además del ámbito de lectura, y una creación, ADMIN_WRITE además del ámbito de escritura. Los nombres son los de draft-wzdk-scim-agent-resource-00, un borrador individual caducado; no se afirma conformidad con él. scim.agentGovernance añade la extensión de draft-kushwaha-scim-agent-governance-00, en las mismas condiciones."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.effect": {
+    "en": "9cdde9ce077fb5ad",
+    "text": "POST registra un agente, y lo activa cuando active es true"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/.search.what": {
+    "en": "c960a7077b4dd5ff",
+    "text": "Sección 3.4.3, para agentes. Desactivado con scim.agents."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.what": {
+    "en": "c09e31d1bc4ec992",
+    "text": "Para un administrador, o para quien sea propietario u operador de ese agente. Un agente se rechaza, tenga lo que tenga su cliente. active: false suspende, active: true activa o reanuda, y nada levanta una restricción ni revive un agente terminado. Un PUT deja sin cambios lo que no menciona de la extensión propia de este servicio."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.effect": {
+    "en": "6a13b3e26d2fda66",
+    "text": "PUT y PATCH actualizan el agente, y active mueve su ciclo de vida; DELETE lo termina"
   },
   "stsmetadata.endpoints./scim/v2/.search.what": {
     "en": "1507f0a2e16f557f",
@@ -2466,6 +2490,210 @@
   "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
+  },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Lo que dibuja Directorio → Agentes: los agentes que este dominio ha registrado, cada uno una entrada propia bajo ou=agents, paginados y filtrados por una subcadena, un ciclo de vida y un propietario. Un agente no es una persona, un cliente, una cuenta de servicio ni un dispositivo. Un id es un agente. Refleja GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
+    "en": "e22529cfa6bdf2fb",
+    "text": "NON-SPEC (#3028). Cuántos tokens de acceso y de actualización vigentes revocaría anotar un cliente OAuth para un agente, y de cuántas personas, solo en números. La consola lo pregunta antes de anotar uno, con el ámbito que requiere esa anotación. No cambia nada. Refleja POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "6c547e41c3a89202",
+    "text": "NON-SPEC (#3028). create inicia un agente en pending. update cambia su nombre, propósito, descripción, inicio, caducidad, nivel de autonomía, propietario, suplente, operadores o patrocinador. activate, suspend, resume, restrict, unrestrict, quarantine, releaseQuarantine, expire, revoke y terminate mueven el ciclo de vida, y cada uno que detiene el agente también cambia las credenciales. askSponsor pide a una persona que asuma el patrocinio. review anota lo que un revisor dijo del agente y de cada delegación vigente, y lo lleva a cabo. runDrill suspende el agente, mide cuánto tarda cada puerta en rechazar y restablece el agente. issueCredential, rotateCredential, activateCredential, suspendCredential y revokeCredential anotan una referencia. attestWorkload guarda un resumen. resolveCredential nombra el agente al que está unida una referencia vigente. Una credencial no confiere autoridad. Nada de esto cambia un token. Refleja POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "registra un agente, mueve su ciclo de vida o anota una credencial"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.what": {
+    "en": "ca1e5961d790ec0f",
+    "text": "NON-SPEC (#3028). Una página de las delegaciones del agente y la persona nombrados, o las más recientes del dominio, en el estado pedido. Con relationship, una sola: sus límites, su estado, su historial, la cadena que tiene por encima, lo que se transmitió a partir de ella, sus sesiones abiertas y sus aprobaciones. Refleja GET /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.effect": {
+    "en": "eeeb80a0fb82c7ae",
+    "text": "enumera las delegaciones de un agente o de una persona, o lee una"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.what": {
+    "en": "c491100cf1e49c4e",
+    "text": "NON-SPEC (#3028). grant anota por quién actúa un agente, dentro de qué límites, para qué operaciones y hasta cuándo. Una delegación hija no puede ampliar la de la que procede. unattended permite que el agente se ejecute sin nadie presente, y solo su patrocinador lo concede. complete enumera las operaciones de una delegación guardada sin ninguna, que no obtiene ningún token hasta entonces. Revocar una delegación superior revoca lo que se apoya en ella. suspend, resume y revoke admiten un motivo para el historial. Nada de esto emite un token. Refleja POST /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.effect": {
+    "en": "9d813eda2daecef9",
+    "text": "concede, suspende, reanuda, completa o revoca una delegación"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.what": {
+    "en": "8d45c284241c4ea5",
+    "text": "NON-SPEC (#3028). Cada registro: el emisor, la concesión para la que es, sus claves, su patrocinador y sus límites. Refleja GET /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.effect": {
+    "en": "4e95b28fa2e158d9",
+    "text": "enumera las plataformas cuyas aserciones de agente canjea el dominio"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.what": {
+    "en": "119f6bb8f1b4488f",
+    "text": "NON-SPEC (#3028). Corresponde a un administrador de seguridad. Un registro dice a quién se cree y no autoriza nada: una concesión canjeada sigue necesitando una delegación vigente. Refleja POST /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.effect": {
+    "en": "a53b42c34a9fb180",
+    "text": "registra, cambia, suspende o quita una plataforma de agentes"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.what": {
+    "en": "23f209785da5f959",
+    "text": "NON-SPEC (#3028). Una sesión nombra el agente, la delegación y la audiencia para los que se abrió, si está activa, la sesión de la que continúa y la credencial de carga de trabajo que el agente presentó en ella. Una terminada se puede leer durante un tiempo. Refleja GET /admin/agent-sessions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.effect": {
+    "en": "759d3d4f8d5228b6",
+    "text": "enumera las sesiones de ejecución de agente del dominio, o lee una"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.what": {
+    "en": "885ecf4c7b324dd9",
+    "text": "NON-SPEC (#3028). Una sesión no confiere autoridad: la delegación se sigue leyendo en cada emisión. Refleja POST /admin/agent-sessions/open."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.effect": {
+    "en": "2c3f111fd21352d7",
+    "text": "abre una sesión de ejecución para un agente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.what": {
+    "en": "4835e74547c4fc5b",
+    "text": "NON-SPEC (#3028). La delegación y las demás sesiones del agente quedan como están. Refleja POST /admin/agent-sessions/terminate."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.effect": {
+    "en": "5fb5eac9209277bf",
+    "text": "termina una sesión de ejecución"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.what": {
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028). Una decisión por su id, o las más recientes de un agente, de una sesión o del dominio: la pregunta, la delegación, la sesión, los hechos, la política con su revisión y resumen, y el motivo. Cada una se conserva agents.decisionRetentionDays días, 30 si no se configura otro valor. Refleja GET /admin/agent-decisions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
+    "en": "439ee77e85f2649d",
+    "text": "lee por qué se permitió o rechazó a agentes"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.what": {
+    "en": "651bf85b7bbc9465",
+    "text": "NON-SPEC (#3028). Una fila por cada agente del dominio: su propósito, alcance, personas, límites, último simulacro y última revisión, y si cada fila sigue siendo lo que firmó la persona responsable. Refleja GET /admin/agent-accountability."
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.effect": {
+    "en": "190b02c8d8d81f9d",
+    "text": "lee quién responde de cada agente, y si está firmado"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.what": {
+    "en": "fb806ba6b0661b35",
+    "text": "draft-sharif-agent-audit-trail-12, un Internet-Draft individual (#3028). JSON Lines: cada registro indica el resumen del anterior y se firma con una clave del dominio. La cadena se crea al exportarla. Desactivado de forma predeterminada (agents.auditTrailExport)."
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.effect": {
+    "en": "9cb2a33c605be78d",
+    "text": "exporta lo que se guarda sobre un agente o una sesión"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing.what": {
+    "en": "b238fe2c513b378a",
+    "text": "NON-SPEC (#3028). Lo que las personas permiten repetir a los agentes, de más reciente a más antiguo. Aquí no se concede ninguna: procede de la aprobación de la propia persona en el portal de usuario. Refleja GET /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "d50f55521016a1c1",
+    "text": "NON-SPEC (#3028). La siguiente solicitud del agente se consulta a la persona. Refleja POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "5974910c2d02bd09",
+    "text": "termina de forma definitiva una aprobación permanente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.what": {
+    "en": "1fe7b3ce876d7d31",
+    "text": "NON-SPEC (#3028). Tras una revisión. Una revocada sigue revocada. Refleja POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": {
+    "en": "6bd8f90d5d335475",
+    "text": "restablece una que terminó por un error o por el riesgo"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": {
+    "en": "ceb9277d2d11d3e6",
+    "text": "NON-SPEC (#3028). Solo donde la política agent-approval permite elegir a un administrador, y nunca más tiempo del que la persona aprobó. Refleja POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": {
+    "en": "383a48ba526c5041",
+    "text": "da a una menos días o menos ejecuciones"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk.what": {
+    "en": "809f0ffb72cd5428",
+    "text": "NON-SPEC (#3028). El nivel de riesgo de un agente, si está marcado como comprometido y las evaluaciones en que se basa. Sin nombrar un agente, los agentes marcados. Refleja GET /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.what": {
+    "en": "c05f8bf33804b37f",
+    "text": "NON-SPEC (#3028). Una puntuación, nunca un nivel: la política de autorización de agentes dice qué cambia el nivel. Un agente marcado queda suspendido y se rechaza en todas partes, y solo un administrador de seguridad quita la marca. Refleja POST /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.effect": {
+    "en": "b23929f9a63c8ffa",
+    "text": "puntúa un agente, o pone o quita la marca de comprometido"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts.what": {
+    "en": "1faeaa42b3d7c5c3",
+    "text": "NON-SPEC (#3028). Los anfitriones en los que se ejecutan los agentes de este dominio y sus contadores de sesiones. ?host= es un anfitrión. Refleja GET /admin/agent-hosts."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
+    "en": "8066bb7f1a105cfb",
+    "text": "NON-SPEC (#3028). Un administrador nombra a los propietarios y operadores, cada uno una persona o un grupo del directorio. Refleja POST /admin/agent-hosts/create."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
+    "en": "d6db5246da585097",
+    "text": "crea un anfitrión de agente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
+    "en": "13bc00f3046cfdee",
+    "text": "NON-SPEC (#3028). El último propietario no se puede quitar. Refleja POST /admin/agent-hosts/update."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
+    "en": "6f9a7fd8bb8a7509",
+    "text": "cambia un anfitrión de agente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
+    "en": "4c77b508534f4349",
+    "text": "NON-SPEC (#3028). Sus sesiones y retenciones desaparecen con él, y sus agentes se rechazan por falta de anfitrión. Refleja POST /admin/agent-hosts/delete."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
+    "en": "b1fafd289b2cc1a0",
+    "text": "elimina un anfitrión de agente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028). La sesión terminada sigue contando entre las sesiones únicas. Refleja POST /admin/agent-hosts/end-session."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
+    "en": "4c86241f9f0d9b72",
+    "text": "termina una sesión de anfitrión de agente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds.what": {
+    "en": "06d124b32d185ee4",
+    "text": "NON-SPEC (#3028). Una página de las retenciones de restricción en los anfitriones de agente de este dominio, primero las vigentes, según ?host=, ?agent=, ?delegation=, ?platform=, ?person= y ?state=. Una retención recae sobre una persona en un anfitrión. Refleja GET /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.what": {
+    "en": "1689b34e66b4f11e",
+    "text": "NON-SPEC (#3028). Detiene, en todos los procesos, los agentes que actúan por una persona en un anfitrión de agente, y avisa a la persona y a cada administrador. Refleja POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.effect": {
+    "en": "b6c4b5f76c26a6fb",
+    "text": "impone una retención de restricción"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
+    "en": "05047c9791bb689d",
+    "text": "NON-SPEC (#3028). Levanta una retención una sola vez y conserva las aprobaciones permanentes sujetas a ella. Refleja POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
+    "en": "d6db07fc2dee78d4",
+    "text": "levanta una retención de restricción"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/check.what": {
+    "en": "9853cc0b8187fc0f",
+    "text": "NON-SPEC (#3028). Si un agente puede continuar en un anfitrión. Sin anfitrión, se rechaza. Ninguna página de la consola lo tiene: lo pregunta una pasarela o un script."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
+    "en": "d9a8168017bfd06e",
+    "text": "NON-SPEC (#3028). Envía por correo un enlace de un solo uso al propietario del agente, a un operador o a un administrador, a la dirección que consta en el directorio. Refleja POST /admin/agent-evidence/offer."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
+    "en": "b5203db9e56c00d7",
+    "text": "envía por correo un enlace de evidencia de carga de trabajo"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",

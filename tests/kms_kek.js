@@ -608,6 +608,7 @@ function childMain() {
     const config = require(ROOT + '/common/config');
     config.setOverride('keys.dataKeyEncryptionBlock', 10);
     transit.failEncrypt = 1000;
+    const a6codes = new Set();
     let a6made = 0;
     let a6refused = 0;
     for (let i = 0; i < 8; i++) {
@@ -617,8 +618,17 @@ function childMain() {
       } else {
         a6made += 1;
       }
-      await keystore.settleDeks();
+      // Nothing sealed under it may be stored before it is (#3344).
+      a6codes.add(await keystore.settleDeks().then(function () {
+        return '';
+      }, function (e) {
+        return require(ROOT + '/common/error_codes').codeOf(e) || e.message;
+      }));
     }
+    note(a6codes.size === 1 && a6codes.has('STS-KEYS-0301') &&
+         !/wrap-reject/.test(rows.get('dek:service:default') || ''),
+         'A6. a new key the service cannot wrap fails every wait for it, so ' +
+         'nothing sealed under it is written', Array.from(a6codes).join());
     note(a6made === 8 && transit.failEncrypt < 1000,
          'A6a. with every Transit wrap refused, the new key seals what it ' +
          'holds and its row\'s writes fail', a6made + ' made, ' +

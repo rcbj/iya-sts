@@ -45,6 +45,11 @@ class LdapProperties {
   static readonly USER_NAME_ANSWERS_MAX = 64;
   // ldap/ldap_server.js
   static readonly MAX_SUBTREE_LISTINGS = 64;
+  // ldap/ldap_server.js: writes a container's listing is brought up to date
+  // by, past which it is walked again.
+  static readonly MAX_LISTING_CHANGES = 10000;
+  // ldap/ldap_server.js
+  static readonly DELEGATION_MARKS_MAX = 10000;
   // ldap/ldap_server.js
   static readonly HELD_NAMES_TOUCH_LIMIT = 4096;
   // ldap/ldap_server.js

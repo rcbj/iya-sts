@@ -2044,8 +2044,59 @@ namespace IyaSts.Api.Management {
     `artifacts`?: WithHeldHeldHereForgottenEtc5;
     `users`?: WithKnownCapHeldOnlyEtc7;
     `sessions`?: WithFamiliesDistinctSubjects;
-    `signOnSessions`?: WithHeldActiveWindowedEtc5
+    `signOnSessions`?: WithHeldActiveWindowedEtc5;
+    @js(#{
+      `description`:"The realm's agents. Counts of what has been done, kept as the other counters are; they decide nothing."
+    }) `agents`?: AgentMetrics
   }
+
+/** What agents did, in the realm or in one agent host's session. */
+@js(#{`additionalProperties`:false}) @component model `AgentFigures` {
+  @js(#{`description`:"Different agents, each counted once. In the realm the count outlives the agent."}) `unique`: integer;
+  @js(#{`description`:"The most agents present at one time. For a host session, of those registered in it."}) `peakPresent`: integer;
+  @js(#{`description`:"Agents registered."}) `registered`: integer;
+  @js(#{`description`:"Agents revoked or terminated, each once."}) `destroyed`: integer;
+  @js(#{`description`:"Execution sessions opened."}) `sessionsStarted`: integer;
+  @js(#{`description`:"Execution sessions ended."}) `sessionsEnded`: integer;
+  @js(#{`description`:"Delegations with an agent on either side recorded."}) `delegationsRecorded`: integer;
+  @js(#{`description`:"Such delegations revoked."}) `delegationsRevoked`: integer;
+  @js(#{`description`:"Token requests answered with a token for an agent."}) `tokensIssued`: integer;
+  @js(#{`description`:"Token requests about an agent that were refused, its client having been accepted."}) `tokensRefused`: integer;
+  @js(#{`description`:"Times an agent's own client authenticated."}) `authenticated`: integer;
+  @js(#{`description`:"Times it was refused."}) `authenticationsRefused`: integer;
+  @js(#{`description`:"Access evaluations about an agent that its policy permitted. The application's own policy may still have denied one."}) `permits`: integer;
+  @js(#{`description`:"Access evaluations about an agent that were denied for the agent."}) `denies`: integer;
+  @js(#{`description`:"Approvals asked for by an agent."}) `approvalsRequested`: integer;
+  @js(#{`description`:"Approvals spent."}) `approvalsSpent`: integer;
+  @js(#{`description`:"Risk decisions recorded about an agent."}) `riskDecisions`: integer
+}
+
+/** The realm's agents, counted. */
+@js(#{`additionalProperties`:false}) @component model `AgentMetrics` {
+  ...`AgentFigures`;
+  @js(#{`description`:"Agents that have not ended: not revoked, not terminated and not expired."}) `present`: integer;
+  @js(#{`description`:"The sessions of agent hosts, each with its own figures."}) `hostSessions`: AgentHostSessionMetrics
+}
+
+/** The realm's agent host sessions. */
+@js(#{`additionalProperties`:false}) @component model `AgentHostSessionMetrics` {
+  @js(#{`description`:"Sessions still open."}) `live`: integer;
+  @js(#{`description`:"Sessions kept, open or ended."}) `held`: integer;
+  @js(#{`description`:"The newest 200, newest first."}) `rows`: AgentHostSessionFigures[]
+}
+
+/** One agent host's session and what was done in it. */
+@js(#{`additionalProperties`:false}) @component model `AgentHostSessionFigures` {
+  @js(#{`description`:"The session. It is not a credential and opens nothing."}) `id`: string;
+  @js(#{`description`:"The agent host's id."}) `host`: string;
+  @js(#{`description`:"The agent host's display name."}) `hostName`: string;
+  @js(#{`description`:"How the host authenticated: its client authentication method, `device`, `gnap` or `wstrust`."}) `how`: string;
+  @js(#{`description`:"Whether it is still open."}) `live`: boolean;
+  @js(#{`description`:"When it opened."}) `openedAt`: string;
+  @js(#{`description`:"When the host was last issued a token in it."}) `usedAt`: string;
+  @js(#{`description`:"When it ended, or empty."}) `endedAt`: string;
+  ...`AgentFigures`
+}
 
 @js(#{
     `description`:"One live thing: a session, a credential, a relying party, a directory connection, or an artifact that cannot be ended at all.",
@@ -3806,6 +3857,8 @@ namespace IyaSts.Api.Management {
     @js(#{`description`:"Events currently in the log."}) `held`?: integer;
     @js(#{`description`:"Events recorded since this process started."}) `recorded`?: integer;
     @js(#{`description`:"Events discarded to stay under the cap."}) `dropped`?: integer;
+    @js(#{`description`:"Events of this realm this process dropped before `audit.retentionDays`, where no database holds the log."}) `droppedEarly`?: integer;
+    @js(#{`description`:"`audit.retentionDays`; 0 is no period."}) `retentionDays`?: integer;
     @js(#{`description`:"The cap: `audit.maxEvents`."}) `maxEvents`?: numeric;
     @js(#{
       `description`:"Whether ordinary protocol endpoint calls are being recorded."
@@ -13388,7 +13441,7 @@ op `deleteRiskDatasetVersion`(@js(#{`examples`:#[#{`dataset`:"asn",`version`:"20
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message",
+op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "agent-evidence-link" | "agent-hold-placed" | "agent-approval-waiting" | "agent-state" | "agent-sponsor-asked" | "agent-sponsor-missing" | "agent-review-due" | "agent-hold-restored" | "layout" | "test-message",
   @js(#{`examples`:#["fr"]}) `parameters/1/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `realm`?: string;
@@ -13539,7 +13592,7 @@ op `saveMailTemplate`(@js(#{`description`:"A part may use only the placeholders 
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "agent-evidence-link" | "agent-hold-placed" | "agent-approval-waiting" | "agent-state" | "agent-sponsor-asked" | "agent-sponsor-missing" | "agent-review-due" | "agent-hold-restored" | "layout" | "test-message";
     @js(#{`description`:"A BCP 47 tag.",`pattern`:"^\\s*[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*\\s*$",`x-handler-refuses`:#["pattern"]}) `lang`: string;
     @js(#{`description`:"One line.",`pattern`:"^[^\\r\\n]+$",`minLength`:1,`maxLength`:250,`x-handler-refuses`:#["pattern","minLength","maxLength"]}) `subject`: string;
     @js(#{`description`:"The text part.",`minLength`:1,`maxLength`:20000,`x-handler-refuses`:#["minLength","maxLength"]}) `text`: string;
@@ -13575,7 +13628,7 @@ op `saveMailTemplate`(@js(#{`description`:"A part may use only the placeholders 
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `resetMailTemplate`(@js(#{`examples`:#[#{`template`:"test-message",`lang`:"de"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "agent-evidence-link" | "agent-hold-placed" | "agent-approval-waiting" | "agent-state" | "agent-sponsor-asked" | "agent-sponsor-missing" | "agent-review-due" | "agent-hold-restored" | "layout" | "test-message";
     @js(#{`description`:"A BCP 47 tag."}) `lang`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors9`,
@@ -37802,7 +37855,7 @@ op `pairKerberosTrust`(@js(#{
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
 op `getAudit`(`parameters/0/schema`: "authentication" | "session" | "directory" | "admin" | "api" | "application" | "protocol" | "spiffe" | "signals" | "authorization" | "service" | "mail" | "transaction",
-`parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.hotp.started" | "portal.hotp.enrolled" | "portal.hotp.refused" | "portal.hotp.removed" | "portal.hotp.resynced" | "portal.hotp.resync-refused" | "portal.yubiotp.started" | "portal.yubiotp.enrolled" | "portal.yubiotp.refused" | "portal.yubiotp.removed" | "portal.yubiotp.claimed" | "portal.yubiotp.claim-refused" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "keys.next-replaced" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "pki.ca.renew" | "pki.ca.hsm-key-destroy" | "tls.server-certificate.renew" | "keys.credential-signer.rotate" | "keys.encryption.rotate" | "cluster.secret-rotated" | "application.secret-rotated" | "persistence.database-password-changed" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "hardware-token.create" | "hardware-token.credential-add" | "hardware-token.holder-change" | "hardware-token.lost" | "hardware-token.unblock" | "hardware-token.merge" | "hardware-token.name-maker" | "hardware-token.entry-removed" | "hardware-token.entry-refused" | "oath-token.import" | "oath-token.assign" | "oath-token.name-maker" | "oath-token.claim" | "oath-token.remove" | "oath-token.retire" | "yubiotp.import" | "yubiotp.assign" | "yubiotp.claim" | "yubiotp.remove" | "yubiotp.retire" | "yubiotp.client-add" | "yubiotp.client-remove" | "ykval.verify" | "piv-escrow.recover" | "openpgp.challenge" | "openpgp.key-registered" | "openpgp.key-refused" | "openpgp.key-attested" | "openpgp.key-removed" | "openpgp.publication" | "openpgp.mail-encryption" | "openpgp.smime-certificate" | "openpgp.smime-kem-challenge" | "openpgp.smime-kem-refused" | "openpgp.classical-kept" | "openpgp.classical-retired" | "piv.reissued" | "piv.superseded" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "registration.create" | "registration.collision" | "registration.refuse" | "registration.verify" | "registration.approve" | "registration.reject" | "registration.expire" | "registration.delete-request" | "registration.delete" | "registration.link" | "registration.unlink" | "registration.export" | "registration.consent" | "directory.value-revealed" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "directory.unbind" | "directory.disconnect" | "directory.memberof-dropped" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.localized-claims.set" | "admin.mfa.totp.cleared" | "admin.mfa.hotp.cleared" | "admin.mfa.yubiotp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.mfa.key.imported" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "admin.pki.truststore.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "conditional-access.decide" | "conditional-access.save" | "conditional-access.remove" | "conditional-access.import" | "conditional-access.simulate" | "conditional-access.clear" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "xacml.remote.enforcement" | "authzen.remote.decision" | "xacml.remote.proxy" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "authzen.access-request.failed" | "authzen.access-request.denials-full" | "admin.dual-control.held" | "admin.dual-control.approved" | "admin.dual-control.refused" | "admin.dual-control.withdrawn" | "admin.dual-control.expired" | "admin.dual-control.failed" | "admin.dual-control.decision-refused" | "admin.dual-control.proceeded" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pep.credential" | "xacml.pep.binding" | "xacml.pep.scope" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "persistence.database-certificate-changed" | "persistence.unit-rolled-back" | "persistence.remote-compensation" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "krb5.keytab.superseded" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.authorization-change-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "ssh-user-ca.issue" | "ssh-user-ca.revoke" | "ssh-user-ca.entry-refused" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "scim-client.kept-out" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "roles.set-mode" | "roles.set-selection" | "roles.eligibility" | "roles.selection.offered" | "roles.selection.chosen" | "roles.selection.refused" | "roles.selection.dropped" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.pep.proxy.set" | "xacml.pep.proxy.clear" | "xacml.pep.validate" | "xacml.pep.sync" | "xacml.pep.listener.certificate" | "xacml.pep.cluster.create" | "xacml.pep.cluster.delete" | "xacml.pep.cluster.member.add" | "xacml.pep.cluster.member.set" | "xacml.pep.cluster.member.remove" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test" | "certificate.stored" | "certificate.unstored" | "wstrust.decryption-key.issue" | "wstrust.decryption-key.upload" | "wstrust.decryption-key.remove" | "federation.link.add" | "federation.link.remove" | "roles.grant" | "roles.revoke" | "roles.authorize" | "roles.unauthorize" | "krb5.trust.add" | "krb5.trust.update" | "krb5.trust.enable" | "krb5.trust.disable" | "krb5.trust.rotate-key" | "krb5.trust.remove" | "krb5.trust.pair" | "admin.authn-policy.save-named" | "admin.authn-policy.delete-named" | "admin.service-account-policy.change" | "admin.passkey-policy.change" | "admin.passkey-client.clear" | "admin.attribute-policy.change" | "admin.attribute-policy.define" | "admin.attribute-policy.update" | "admin.attribute-policy.undefine" | "authn.session.registration.refused" | "authn.session.refresh.refused" | "account.disable" | "account.enable" | "account.dormant-delete" | "identity-assurance.evidence-expired" | "identity-assurance.evidence-retention" | "enrollment.hostname.add" | "enrollment.hostname.remove" | "device.risk" | "device.admin-requirement-armed" | "federation.create" | "federation.update" | "federation.delete" | "federation.encryption-key" | "federation.client-certificate" | "federation.refused" | "krb5.krbtgt.created" | "krb5.krbtgt.rotated" | "krb5.krbtgt.invalidated" | "admin.krb5.krbtgt.created" | "admin.krb5.krbtgt.rotated" | "admin.krb5.krbtgt.invalidated" | "ciba.approved" | "ciba.denied" | "oidfed.subordinate-suspended" | "oidfed.subordinate-reinstated" | "oidfed.collection-crawled" | "portal.device.approve" | "portal.device.deny" | "portal.device.prove" | "portal.device.link" | "portal.vc.view" | "risk.dataset.import" | "risk.dataset.activate" | "risk.dataset.delete" | "ssf.signals.replace-stream" | "ssf.signals.read-status" | "xacml.pep.listener.set" | "xacml.pep.listener.remove" | "xacml.pep.listener.renew" | "xacml.pep.listener.environment" | "xacml.pep.settings.set" | "xacml.pep.settings.clear" | "xacml.pep.cluster.listener.set" | "xacml.pep.cluster.listener.remove" | "xacml.pep.cluster.listener.renew" | "xacml.pep.cluster.listener.environment" | "xacml.pep.cluster.settings.set" | "xacml.pep.cluster.settings.clear" | "xacml.pep.cluster.proxy.set" | "xacml.pep.cluster.proxy.clear" | "transaction.created" | "transaction.redeemed" | "transaction.completed" | "transaction.failed" | "transaction.revoked" | "transaction.replay" | "transaction.context" | "transaction.unavailable" | "transaction.missing" | "transaction.unknown" | "transaction.expired" | "transaction.retired",
+`parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.hotp.started" | "portal.hotp.enrolled" | "portal.hotp.refused" | "portal.hotp.removed" | "portal.hotp.resynced" | "portal.hotp.resync-refused" | "portal.yubiotp.started" | "portal.yubiotp.enrolled" | "portal.yubiotp.refused" | "portal.yubiotp.removed" | "portal.yubiotp.claimed" | "portal.yubiotp.claim-refused" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "keys.next-replaced" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "pki.ca.renew" | "pki.ca.hsm-key-destroy" | "tls.server-certificate.renew" | "keys.credential-signer.rotate" | "keys.encryption.rotate" | "cluster.secret-rotated" | "application.secret-rotated" | "persistence.database-password-changed" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "hardware-token.create" | "hardware-token.credential-add" | "hardware-token.holder-change" | "hardware-token.lost" | "hardware-token.unblock" | "hardware-token.merge" | "hardware-token.name-maker" | "hardware-token.entry-removed" | "hardware-token.entry-refused" | "oath-token.import" | "oath-token.assign" | "oath-token.name-maker" | "oath-token.claim" | "oath-token.remove" | "oath-token.retire" | "yubiotp.import" | "yubiotp.assign" | "yubiotp.claim" | "yubiotp.remove" | "yubiotp.retire" | "yubiotp.client-add" | "yubiotp.client-remove" | "ykval.verify" | "piv-escrow.recover" | "openpgp.challenge" | "openpgp.key-registered" | "openpgp.key-refused" | "openpgp.key-attested" | "openpgp.key-removed" | "openpgp.publication" | "openpgp.mail-encryption" | "openpgp.smime-certificate" | "openpgp.smime-kem-challenge" | "openpgp.smime-kem-refused" | "openpgp.classical-kept" | "openpgp.classical-retired" | "piv.reissued" | "piv.superseded" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "registration.create" | "registration.collision" | "registration.refuse" | "registration.verify" | "registration.approve" | "registration.reject" | "registration.expire" | "registration.delete-request" | "registration.delete" | "registration.link" | "registration.unlink" | "registration.export" | "registration.consent" | "directory.value-revealed" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "directory.unbind" | "directory.disconnect" | "directory.memberof-dropped" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.localized-claims.set" | "admin.mfa.totp.cleared" | "admin.mfa.hotp.cleared" | "admin.mfa.yubiotp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.mfa.key.imported" | "admin.security.setting" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "admin.pki.truststore.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "agent.lifecycle" | "agent.reassign" | "agent.update" | "agent.operators" | "agent.decisions.dropped" | "agent.review" | "agent.review.due" | "agent.accountability.signed" | "agent.drill" | "agent.paused" | "agent.sponsor.offer" | "agent.sponsor.answer" | "agent.credential" | "agent.attestation" | "agent.risk.assessed" | "agent.risk.compromised" | "agent.risk.cleared" | "agent.evidence.offered" | "agent.delegation.cascaded" | "agent.platform" | "agent.workload" | "agent.workload.refused" | "agent.administration.refused" | "delegation.administration.refused" | "delegation.grant" | "delegation.suspend" | "delegation.resume" | "delegation.sponsor" | "delegation.narrow" | "delegation.complete" | "delegation.revoke" | "agent.session.opened" | "agent.session.terminated" | "agent.host.created" | "agent.host.updated" | "agent.host.deleted" | "agent.host.session-ended" | "agent.hold.placed" | "agent.hold.restored" | "agent.approval.requested" | "agent.approval.escalated" | "agent.approval.approved" | "agent.approval.denied" | "agent.approval.cancelled" | "agent.approval.expired" | "agent.approval.spent" | "agent.notice.failed" | "agent.standing.granted" | "agent.standing.ended" | "agent.standing.revoked" | "agent.standing.restored" | "agent.standing.shortened" | "agent.transaction-token.issued" | "agent.transaction-token.replaced" | "agent.session.administration.refused" | "agent.host.administration.refused" | "agent.hold.administration.refused" | "agent.risk.administration.refused" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "conditional-access.decide" | "conditional-access.save" | "conditional-access.remove" | "conditional-access.import" | "conditional-access.simulate" | "conditional-access.clear" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "xacml.remote.enforcement" | "authzen.remote.decision" | "xacml.remote.proxy" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "authzen.access-request.failed" | "authzen.access-request.denials-full" | "admin.dual-control.held" | "admin.dual-control.approved" | "admin.dual-control.refused" | "admin.dual-control.withdrawn" | "admin.dual-control.expired" | "admin.dual-control.failed" | "admin.dual-control.decision-refused" | "admin.dual-control.proceeded" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pep.credential" | "xacml.pep.binding" | "xacml.pep.scope" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "persistence.database-certificate-changed" | "persistence.unit-rolled-back" | "persistence.remote-compensation" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "krb5.keytab.superseded" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.authorization-change-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "ssh-user-ca.issue" | "ssh-user-ca.revoke" | "ssh-user-ca.entry-refused" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "scim-client.kept-out" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "roles.set-mode" | "roles.set-selection" | "roles.eligibility" | "roles.selection.offered" | "roles.selection.chosen" | "roles.selection.refused" | "roles.selection.dropped" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.pep.proxy.set" | "xacml.pep.proxy.clear" | "xacml.pep.validate" | "xacml.pep.sync" | "xacml.pep.listener.certificate" | "xacml.pep.cluster.create" | "xacml.pep.cluster.delete" | "xacml.pep.cluster.member.add" | "xacml.pep.cluster.member.set" | "xacml.pep.cluster.member.remove" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test" | "certificate.stored" | "certificate.unstored" | "wstrust.decryption-key.issue" | "wstrust.decryption-key.upload" | "wstrust.decryption-key.remove" | "federation.link.add" | "federation.link.remove" | "roles.grant" | "roles.revoke" | "roles.authorize" | "roles.unauthorize" | "krb5.trust.add" | "krb5.trust.update" | "krb5.trust.enable" | "krb5.trust.disable" | "krb5.trust.rotate-key" | "krb5.trust.remove" | "krb5.trust.pair" | "admin.authn-policy.save-named" | "admin.authn-policy.delete-named" | "admin.service-account-policy.change" | "admin.passkey-policy.change" | "admin.passkey-client.clear" | "admin.attribute-policy.change" | "admin.attribute-policy.define" | "admin.attribute-policy.update" | "admin.attribute-policy.undefine" | "authn.session.registration.refused" | "authn.session.refresh.refused" | "account.disable" | "account.enable" | "account.dormant-delete" | "identity-assurance.evidence-expired" | "identity-assurance.evidence-retention" | "enrollment.hostname.add" | "enrollment.hostname.remove" | "device.risk" | "device.admin-requirement-armed" | "federation.create" | "federation.update" | "federation.delete" | "federation.encryption-key" | "federation.client-certificate" | "federation.refused" | "krb5.krbtgt.created" | "krb5.krbtgt.rotated" | "krb5.krbtgt.invalidated" | "admin.krb5.krbtgt.created" | "admin.krb5.krbtgt.rotated" | "admin.krb5.krbtgt.invalidated" | "ciba.approved" | "ciba.denied" | "oidfed.subordinate-suspended" | "oidfed.subordinate-reinstated" | "oidfed.collection-crawled" | "portal.device.approve" | "portal.device.deny" | "portal.device.prove" | "portal.device.link" | "portal.vc.view" | "risk.dataset.import" | "risk.dataset.activate" | "risk.dataset.delete" | "ssf.signals.replace-stream" | "ssf.signals.read-status" | "xacml.pep.listener.set" | "xacml.pep.listener.remove" | "xacml.pep.listener.renew" | "xacml.pep.listener.environment" | "xacml.pep.settings.set" | "xacml.pep.settings.clear" | "xacml.pep.cluster.listener.set" | "xacml.pep.cluster.listener.remove" | "xacml.pep.cluster.listener.renew" | "xacml.pep.cluster.listener.environment" | "xacml.pep.cluster.settings.set" | "xacml.pep.cluster.settings.clear" | "xacml.pep.cluster.proxy.set" | "xacml.pep.cluster.proxy.clear" | "transaction.created" | "transaction.redeemed" | "transaction.completed" | "transaction.failed" | "transaction.revoked" | "transaction.replay" | "transaction.context" | "transaction.unavailable" | "transaction.missing" | "transaction.unknown" | "transaction.expired" | "transaction.retired",
   `parameters/2/schema`: "success" | "refused" | "error",
   `parameters/3/schema`: string,
   `parameters/4/schema`: string,
@@ -53118,5 +53171,2855 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: `RefusalFailure`,
   `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+// #3028: DIRECTORY → AGENTS (`mgmt-api/agents_api.ts`). An agent is not a
+// person, a client, a service account or a device. The register refuses a
+// missing owner; the schema leaves it optional so that refusal is the
+// register's.
+@hoisted model AgentLifecycleChange {
+  `at`: string;
+  `actor`: string;
+  `from`: string;
+  `to`: string;
+  `reason`: string | null
+}
+
+@hoisted model AgentCredentialEvent {
+  `at`: string;
+  `actor`: string;
+  `act`: string;
+  `from`: string;
+  `to`: string
+}
+
+@hoisted model AgentCredential {
+  `id`: string;
+  `kind`: string;
+  `ref`: string;
+  @js(#{`description`:"The issuer that named the workload. Null for every kind but `workload`."})
+  `issuer`: string | null;
+  @js(#{`description`:"The workload's subject under that issuer. Null for every kind but `workload`."})
+  `subject`: string | null;
+  @js(#{`description`:"The value that names the workload's tenant, where its issuer serves several. Null otherwise."})
+  `tenant`: string | null;
+  `status`: string;
+  `rotatedFrom`: string | null;
+  `usable`: boolean;
+  `authority`: boolean;
+  `history`: AgentCredentialEvent[]
+}
+
+@hoisted model AgentAttestation {
+  `id`: string;
+  `credentialId`: string;
+  `digest`: string;
+  `presentedAt`: string;
+  `expiresAt`: string;
+  `fresh`: boolean
+}
+
+@hoisted model AgentView {
+  `id`: string;
+  `dn`: string | null;
+  `displayName`: string | null;
+  `purpose`: string | null;
+  `owner`: string | null;
+  `sponsor`: string | null;
+  `lifecycle`: string | null;
+  `effectiveLifecycle`: string | null;
+  `expiresAt`: string | null;
+  `createdBy`: string | null;
+  `createdAt`: string | null;
+  `description`: string | null;
+  `lifecycleChange`: AgentLifecycleChange | null;
+  `credentials`: AgentCredential[];
+  `attestations`: AgentAttestation[];
+  @js(#{`description`:"Declared capabilities. Each is a description, not a permission. Empty when none are stored."})
+  `capabilities`: string[];
+  @js(#{`description`:"The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list."})
+  `operators`: string[];
+  @js(#{`description`:"The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority."})
+  `approvalPolicy`: string | null;
+  @js(#{`description`:"What this agent counts as while nobody has assessed its risk: LOW, MEDIUM, HIGH or refuse. Null when the realm's agents.unassessedRisk applies."})
+  `unassessedRisk`: string | null;
+  @js(#{`description`:"When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored."})
+  `validFrom`: string | null;
+  @js(#{`description`:"How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it."})
+  `autonomyLevel`: string | null;
+  @js(#{`description`:"The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name."})
+  `deputy`: string | null;
+  @js(#{`description`:"The last request to take over from a sponsor who left, or null."})
+  `sponsorOffer`: AgentSponsorOffer | null;
+  @js(#{`description`:"Operations this agent may never do, beside the realm's own list."})
+  `forbiddenOperations`: string[];
+  @js(#{`description`:"Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too."})
+  `forbiddenResources`: string[];
+  @js(#{`description`:"What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does."})
+  `operationClasses`: string[];
+  `review`: AgentReviewView;
+  @js(#{`description`:"Conditions under which the agent is to be stopped, for a person to read. This service checks none of them."})
+  `pauseConditions`: string[];
+  @js(#{`description`:"Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`."})
+  `pauseRules`: string[];
+  @js(#{`description`:"The last shutdown drill, or null."})
+  `lastDrill`: AgentDrillView | null
+}
+
+@hoisted model AgentReviewLast {
+  `at`: string;
+  @js(#{`description`:"Who reviewed it."})
+  `by`: string;
+  `answer`: "confirm" | "narrow" | "end";
+  `note`: string
+}
+
+@hoisted model AgentReviewView {
+  @js(#{`description`:"How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`."})
+  `everyDays`: integer;
+  @js(#{`description`:"When the next review is due, or null when none is."})
+  `due`: string | null;
+  `overdue`: boolean;
+  `last`: AgentReviewLast | null
+}
+
+@hoisted model AgentDrillView {
+  `id`: string;
+  `at`: string;
+  @js(#{`description`:"Who ran it."})
+  `by`: string;
+  @js(#{`description`:"The lifecycle the agent had, which the drill restores."})
+  `from`: string;
+  @js(#{`description`:"`unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended."})
+  `state`: "running" | "restored" | "not-restored" | "unfinished";
+  @js(#{`description`:"The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured."})
+  `longestMs`: integer | null;
+  @js(#{`description`:"Each door that was open when the drill began."})
+  `doors`: AgentDrillDoor[]
+}
+
+@hoisted model AgentDrillDoor {
+  `door`: string;
+  @js(#{`description`:"Milliseconds until it refused, or null when it did not."})
+  `ms`: integer | null
+}
+
+@hoisted model AgentSponsorOffer {
+  `id`: string;
+  @js(#{`description`:"The sponsor who left."})
+  `from`: string;
+  @js(#{`description`:"The person asked."})
+  `to`: string;
+  `at`: string;
+  `state`: "open" | "accepted" | "declined" | "withdrawn";
+  `answeredAt`: string | null
+}
+
+@hoisted model AgentFilter {
+  `q`: string;
+  `lifecycle`: string;
+  `owner`: string
+}
+
+@hoisted model AgentPaging {
+  `page`: integer;
+  `pages`: integer;
+  `perPage`: integer;
+  `firstRow`: integer;
+  `lastRow`: integer;
+  `total`: integer;
+  `param`: string;
+  `noun`: string
+}
+
+// One schema for the list and for one agent: each answer omits the
+// other's fields.
+@hoisted model AgentListBody {
+  `total`?: integer;
+  `matched`?: integer;
+  `filter`?: AgentFilter;
+  `agents`?: AgentView[];
+  `page`?: integer;
+  `pages`?: integer;
+  `perPage`?: integer;
+  `agentsPaging`?: AgentPaging;
+  `found`?: boolean;
+  `agent`?: AgentView | null;
+  @js(#{`description`:"With `agent`: the delegations a review of it answers for, or null when they could not be read."})
+  `liveDelegations`?: AgentLiveDelegation[] | null;
+  @js(#{`description`:"With `agent`: its newest 50 execution sessions, ended ones included."})
+  `sessions`?: AgentSessionView[]
+}
+
+@hoisted model AgentLiveDelegation {
+  `id`: string;
+  `delegator`: string;
+  `status`: string;
+  `operations`: string[];
+  `audiences`: string[]
+}
+
+@hoisted model AgentMissingBody {
+  `found`: boolean;
+  `agent`: AgentView | null;
+  `errors`: string[]
+}
+
+@hoisted model AgentClientTokensAsk {
+  @js(#{`description`:"The agent, by the id this service assigned.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"The OAuth client that would be recorded.",`maxLength`:1024})
+  `ref`: string;
+  @js(#{`description`:"The credential that would be rotated. Without one the client would be a new credential.",`maxLength`:128})
+  `credential`?: string
+}
+
+@hoisted model AgentClientTokensBody {
+  `ok`: boolean;
+  @js(#{`description`:"The live access and refresh tokens that were found.",`minimum`:0})
+  `tokens`: integer;
+  @js(#{`description`:"How many people those tokens are for. A token the client holds for itself is for nobody.",`minimum`:0})
+  `people`: integer;
+  @js(#{`description`:"True when the client has more records than were read, so both numbers are the least there are."})
+  `more`: boolean
+}
+
+@hoisted model AgentActOk {
+  `ok`: boolean;
+  `message`: string;
+  `agent`: AgentView
+}
+
+@hoisted model AgentActNo {
+  `ok`: boolean;
+  `errors`: string[]
+}
+
+@hoisted model AgentWriteBody {
+  @js(#{`description`:"The id this service assigned. Ignored on create.",`maxLength`:128})
+  `id`?: string;
+  @js(#{`description`:"The name an administrator sees. Empty clears it.",`maxLength`:256})
+  `displayName`?: string;
+  @js(#{`description`:"What the agent is for. Empty clears it.",`maxLength`:1024})
+  `purpose`?: string;
+  @js(#{`description`:"A note. Empty clears it.",`maxLength`:1024})
+  `description`?: string;
+  @js(#{`description`:"When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it.",`maxLength`:64})
+  `expiresAt`?: string;
+  @js(#{`description`:"The person who owns the agent, by username or distinguished name.",`maxLength`:1024})
+  `owner`?: string;
+  @js(#{`description`:"The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent.",`maxLength`:1024})
+  `sponsor`?: string;
+  @js(#{`description`:"Why the lifecycle act was taken. Empty records none. Ignored on create and update.",`maxLength`:1024})
+  `reason`?: string;
+  @js(#{`description`:"The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved.",`maxLength`:32})
+  `kind`?: string;
+  @js(#{`description`:"The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected.",`maxLength`:1024})
+  `ref`?: string;
+  @js(#{`description`:"For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included.",`maxLength`:1024})
+  `issuer`?: string;
+  @js(#{`description`:"For a `workload` credential, its subject under that issuer. Compared exactly, case included.",`maxLength`:1024})
+  `subject`?: string;
+  @js(#{`description`:"For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included.",`maxLength`:1024})
+  `tenant`?: string;
+  @js(#{`description`:"The credential id this service assigned. Ignored when a credential is first recorded.",`maxLength`:128})
+  `credential`?: string;
+  @js(#{`description`:"The attestation text. It is hashed and not stored.",`maxLength`:4096})
+  `attestation`?: string;
+  @js(#{`description`:"Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id."})
+  `capabilities`?: string[];
+  @js(#{`description`:"The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list."})
+  `operators`?: string[];
+  @js(#{`description`:"When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry.",`maxLength`:64})
+  `validFrom`?: string;
+  @js(#{`description`:"`autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision.",`maxLength`:32})
+  `autonomyLevel`?: string;
+  @js(#{`description`:"One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it.",`maxLength`:1024})
+  `deputy`?: string;
+  @js(#{`description`:"Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it."})
+  `forbiddenOperations`?: string[];
+  @js(#{`description`:"Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it."})
+  `forbiddenResources`?: string[];
+  @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it."})
+  `operationClasses`?: string[];
+  @js(#{`description`:"How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it.",`minimum`:0,`maximum`:3650})
+  `reviewEveryDays`?: integer;
+  @js(#{`description`:"Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it."})
+  `pauseConditions`?: string[];
+  @js(#{`description`:"Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it."})
+  `pauseRules`?: string[]
+}
+
+@hoisted model AgentRunDrillBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"How long the agent is kept suspended, in seconds. 5 when it is left out.",`minimum`:0,`maximum`:30})
+  `seconds`?: integer
+}
+
+@hoisted model AgentReviewAnswer {
+  @js(#{`description`:"A live delegation the agent is the delegate of.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"`narrow` keeps what the members below say, `end` revokes it."})
+  `answer`: "confirm" | "narrow" | "end";
+  `scopes`?: string[];
+  `audiences`?: string[];
+  `resources`?: string[];
+  `operations`?: string[];
+  `delegates`?: string[];
+  @js(#{`description`:"No later than it is.",`maxLength`:64})
+  `expiresAt`?: string;
+  @js(#{`description`:"No weaker than it is."})
+  `approval`?: "none" | "ciba" | "webauthn";
+  @js(#{`description`:"False takes away that the agent may run with nobody present. It is not given here."})
+  `unattended`?: boolean
+}
+
+@hoisted model AgentReviewBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"`narrow` restricts the agent, `end` revokes it. `confirm` changes nothing and resumes nothing."})
+  `answer`: "confirm" | "narrow" | "end";
+  @js(#{`description`:"Why. Kept with the review.",`maxLength`:1024})
+  `note`?: string;
+  @js(#{`description`:"One answer for each live delegation of the agent."})
+  `delegations`?: AgentReviewAnswer[]
+}
+
+@hoisted model AgentApprovalPolicyBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"The name of an enabled XACML policy of this realm. Empty or `default` is the entry `agent-approval`.",`maxLength`:64})
+  `policy`: string
+}
+
+@hoisted model AgentUnassessedRiskBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"LOW, MEDIUM, HIGH or refuse. Empty or `default` is the realm's `agents.unassessedRisk`.",`maxLength`:16})
+  `risk`: string
+}
+
+@endpoint("/admin-api/agents",
+  "get",
+  #{
+    `operationId`:"getAgents",
+    `summary`:"The agents this realm has registered (#3028)",
+    `description`:"The register, paged and filtered. `q` is a case-insensitive substring of the id, the display name, the purpose or the description. `lifecycle` is the lifecycle a reader sees, so expired includes an agent whose expiry is past and active does not. An unknown lifecycle matches nothing. `owner` is a person, or a case-insensitive substring of the stored owner. `agent` is one agent by the id this service assigned.\n\n**Mirrors** `GET /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The list, or one agent.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No agent has that id.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The register could not be read.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"A case-insensitive substring of the id, the display name, the purpose or the description."},
+      #{`name`:"lifecycle",`in`:"query",`required`:false,`schema`:null,`description`:"The lifecycle a reader sees. An unknown value matches nothing."},
+      #{`name`:"owner",`in`:"query",`required`:false,`schema`:null,`description`:"A person, or a case-insensitive substring of the stored owner."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. CLAMPED rather than refused."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."},
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent, by the id this service assigned. Empty is the list."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agents"
+  })
+op `getAgents`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:32}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/2/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/3/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/4/schema`: integer,
+  @js(#{`maxLength`:128}) `parameters/5/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentListBody,
+  `responses/404/content/application~1json/schema`: AgentMissingBody,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/clientTokens",
+  "post",
+  #{
+    `operationId`:"countAgentClientTokens",
+    `summary`:"The tokens recording a client for an agent would revoke (#3028)",
+    `description`:"How many live access and refresh tokens an OAuth client holds, and for how many people, before `issueCredential` or `rotateCredential` records it for an agent and revokes them. Numbers only, and nothing is changed. It is a POST, and takes the write scope, because it asks what the act asks. The console asks and warns; those operations do not require it. The access-control policy decides it as it decides the act. A client the caller may not record is answered as one that does not exist. The numbers are what is held now: a token issued before the act is revoked too, and a GNAP token that is not a JWT is not counted.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The numbers.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The agent may not take a credential now, or has no such credential.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent, or that client cannot be recorded for it.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The tokens could not be counted. It does not mean there are none.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `countAgentClientTokens`(`requestBody/content/application~1json/schema`: AgentClientTokensAsk,
+  `responses/200/content/application~1json/schema`: AgentClientTokensBody,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/create",
+  "post",
+  #{
+    `operationId`:"createAgent",
+    `summary`:"Register an agent (#3028)",
+    `description`:"Registers an agent. It starts pending. This service assigns the id. The owner and the sponsor are people. An agent does not own or sponsor an agent.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent was registered and is pending.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `createAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/update",
+  "post",
+  #{
+    `operationId`:"updateAgent",
+    `summary`:"Update an agent (#3028)",
+    `description`:"Changes the display name, purpose, description, expiry, owner, sponsor or capability list. An omitted field stays. An empty text clears. An empty capability list clears it. An empty owner or sponsor is refused. A capability is a description, not a permission. The lifecycle is unchanged.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent was updated.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `updateAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/setApprovalPolicy",
+  "post",
+  #{
+    `operationId`:"setAgentApprovalPolicy",
+    `summary`:"Name an agent's approval policy (#3028)",
+    `description`:"Names the policy that says whether a person who approves this agent's transaction may let the agent repeat it. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it. The name is that of an enabled entry of `ou=policies`, made with the `agent-approval` template; one the realm does not hold is refused. An agent that names none has the entry `agent-approval`, and where the realm has no such entry nothing may be repeated. The name confers no authority.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent names it.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `setAgentApprovalPolicy`(`requestBody/content/application~1json/schema`: AgentApprovalPolicyBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/setUnassessedRisk",
+  "post",
+  #{
+    `operationId`:"setAgentUnassessedRisk",
+    `summary`:"Say what one agent counts as while nobody has assessed it (#3028)",
+    `description`:"Replaces the realm's `agents.unassessedRisk` for this agent. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it. It never applies to records that cannot be read, which refuse.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"It is stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `setAgentUnassessedRisk`(`requestBody/content/application~1json/schema`: AgentUnassessedRiskBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/activate",
+  "post",
+  #{
+    `operationId`:"activateAgent",
+    `summary`:"Activate a pending agent (#3028)",
+    `description`:"Moves a pending agent to active. A pending agent whose expiry is past may still be activated.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `activateAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/suspend",
+  "post",
+  #{
+    `operationId`:"suspendAgent",
+    `summary`:"Suspend an active or restricted agent (#3028)",
+    `description`:"Moves an active or restricted agent to suspended. Each active credential becomes suspended. A credential that was already inactive or revoked stays as it is. A suspended agent stays suspended after its expiry, so it can be resumed.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `suspendAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/resume",
+  "post",
+  #{
+    `operationId`:"resumeAgent",
+    `summary`:"Resume a suspended agent (#3028)",
+    `description`:"Moves a suspended agent to active, or to restricted where it was restricted when it was stopped. Refused for a restricted agent: `unrestrict` lifts a restriction. Its sponsor must be an enabled person. Credentials stay as they are. Refused when the agent is revoked, terminated, stored expired, or already effectively expired.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is active, or restricted again.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `resumeAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/restrict",
+  "post",
+  #{
+    `operationId`:"restrictAgent",
+    `summary`:"Restrict an active agent (#3028)",
+    `description`:"Moves an active agent to restricted. Credentials stay as they are. `unrestrict` returns it to active, unless its expiry is already past.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is restricted.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `restrictAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/unrestrict",
+  "post",
+  #{
+    `operationId`:"unrestrictAgent",
+    `summary`:"Lift the restriction of an agent (#3028)",
+    `description`:"Moves a restricted agent to active. Its sponsor must be an enabled person. Credentials stay as they are. Refused from every other state, a suspended agent included: resume it first.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `unrestrictAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/quarantine",
+  "post",
+  #{
+    `operationId`:"quarantineAgent",
+    `summary`:"Put an agent in quarantine (#3028)",
+    `description`:"Moves an active, restricted or suspended agent to quarantined. Every access is refused, its active credentials and its delegations are suspended, its sessions end, and the entry cannot be changed. Only an administrator can release, expire, revoke or terminate it: its owner, deputy and operators cannot.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is in quarantine.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `quarantineAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/releaseQuarantine",
+  "post",
+  #{
+    `operationId`:"releaseAgentQuarantine",
+    `summary`:"Lift an agent's quarantine (#3028)",
+    `description`:"Moves a quarantined agent to suspended. An administrator's act. Nothing is resumed: resuming the agent is a second act.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `releaseAgentQuarantine`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/askSponsor",
+  "post",
+  #{
+    `operationId`:"askAgentSponsor",
+    `summary`:"Ask a person to sponsor an agent (#3028)",
+    `description`:"Asks the one enabled person named by `sponsor` to take over as the agent's sponsor, and as the sponsor of its delegations that name the one who left. It replaces a request that is open. Nothing changes until that person accepts on the portal, and accepting resumes nothing.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The person was asked. `sponsorOffer` is the request.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `askAgentSponsor`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/review",
+  "post",
+  #{
+    `operationId`:"reviewAgent",
+    `summary`:"Review an agent and its delegations (#3028)",
+    `description`:"Records what a reviewer said of the agent and of each of its live delegations, and carries it out. One that leaves a live delegation out is refused. The owner, the deputy and the operators of the agent do not review it. A review is no authority: each act in it is decided as if it had been asked for alone. The next review is due one interval from now.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The review is recorded.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The review was refused; `errors` says why. It is still due, and may be sent again.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `reviewAgent`(`requestBody/content/application~1json/schema`: AgentReviewBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/runDrill",
+  "post",
+  #{
+    `operationId`:"runAgentDrill",
+    `summary`:"Run a shutdown drill on an agent (#3028)",
+    `description`:"**This stops a live agent while it runs.** It suspends the agent, for five seconds unless `seconds` says otherwise, asks each door that was open to it until it refuses, and restores the agent, its delegations and its credentials as they were. `agent.lastDrill` has the times. Its execution sessions end. The owner of the agent may run one, and an operator may not. One drill of an agent runs at a time, on whichever node it was asked for. An agent whose drill could not restore it stays suspended.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The drill was run and the agent is as it was.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The drill was refused, or could not restore the agent; `errors` says which.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `runAgentDrill`(`requestBody/content/application~1json/schema`: AgentRunDrillBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/expire",
+  "post",
+  #{
+    `operationId`:"expireAgent",
+    `summary`:"Expire an agent (#3028)",
+    `description`:"Stores expired on an active, suspended or restricted agent. Each credential that is not already revoked becomes suspended. A pending agent is not expired by this act.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is expired.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `expireAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/revoke",
+  "post",
+  #{
+    `operationId`:"revokeAgent",
+    `summary`:"Revoke an agent (#3028)",
+    `description`:"Moves a pending, active, suspended or restricted agent to revoked. Each credential that is not already revoked is revoked. The entry stays.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `revokeAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/terminate",
+  "post",
+  #{
+    `operationId`:"terminateAgent",
+    `summary`:"Terminate a revoked agent (#3028)",
+    `description`:"Moves a revoked agent to terminated. Each credential that is not already revoked is revoked. The entry stays. No other act is allowed afterwards.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is terminated.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `terminateAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/issueCredential",
+  "post",
+  #{
+    `operationId`:"issueCredential",
+    `summary`:"Record a credential reference on an agent (#3028)",
+    `description`:"Records a reference. The kind is `oauth-client`, `certificate`, `spiffe` or `workload`. A `workload` is one an outside platform names: send its `issuer` and `subject` and no `ref`. The two together are the name, so one subject under two issuers is two workloads. An OAuth client must already be an application in this realm. A certificate reference is `certificate-sha256:` and 64 lowercase hex digits; this act does not mint the certificate. A SPIFFE ID must name a workload and must not use the reserved path. A live reference is unique across the agents of this realm. The credential starts active only when the agent a reader sees is active or restricted. Otherwise it starts inactive and stays inactive until it is activated after the agent is. It confers no authority, and recording it issues no token. A use of a relationship that names the agent reads whether a stored credential is usable. An empty list is not a refusal. None usable means that relationship is not live, and the pair stays taken. The reference is not the actor of an exchange. A use also reads whether a stored attestation is fresh. An empty list is not a refusal. None fresh means that relationship is not live, and the pair stays taken. A fresh attestation confers no authority. A missing attestation is not mandatory.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The credential was recorded.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `issueCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/rotateCredential",
+  "post",
+  #{
+    `operationId`:"rotateCredential",
+    `summary`:"Rotate a credential reference (#3028)",
+    `description`:"Revokes the named credential and records another of the same kind. The agent's id does not change. The old reference may be recorded again, because a revoked reference does not hold the binding.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The new credential replaced the old one.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `rotateCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/activateCredential",
+  "post",
+  #{
+    `operationId`:"activateCredential",
+    `summary`:"Activate a credential (#3028)",
+    `description`:"Moves an inactive or suspended credential to active. Refused unless the agent a reader sees is active or restricted. An active credential confers no authority.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The credential is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `activateCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/suspendCredential",
+  "post",
+  #{
+    `operationId`:"suspendAgentCredential",
+    `summary`:"Suspend a credential (#3028)",
+    `description`:"Moves an active credential to suspended. Resuming the agent does not make it active again.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The credential is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `suspendAgentCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/revokeCredential",
+  "post",
+  #{
+    `operationId`:"revokeAgentCredential",
+    `summary`:"Revoke a credential (#3028)",
+    `description`:"Moves an inactive, active or suspended credential to revoked. A revoked reference does not block another agent from recording it.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The credential is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `revokeAgentCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/attestWorkload",
+  "post",
+  #{
+    `operationId`:"attestWorkload",
+    `summary`:"Record a workload attestation digest (#3028)",
+    `description`:"Stores the SHA-256 digest of `attestation` against a SPIFFE credential that is not revoked. The bytes are not stored. The same digest is refused on every agent, including after the recorded expiry. `expiresAt` is when this attestation stops being fresh, and it must be an ISO-8601 instant in UTC in the future. The digest confers no authority.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The attestation digest was recorded.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `attestWorkload`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/resolveCredential",
+  "post",
+  #{
+    `operationId`:"resolveCredential",
+    `summary`:"Resolve a live credential reference (#3028)",
+    `description`:"Names the agent a live reference is bound to, and whether that credential is usable as evidence. A revoked reference is not live. The body's id, when set, must be that agent. This act does not change the agent, and the credential confers no authority. A deleted application still resolves when the reference was an OAuth client.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The live reference names this agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: DELEGATION RELATIONSHIPS
+// (`mgmt-api/agent_delegations_api.ts`). One relationship, by the id
+// this service assigned, or one page of them. Grant, suspend, resume and
+// revoke are one path each, as the agent lifecycle is. A relationship
+// is not a grant of authority: `authority` on a success is false. The
+// JSON carries no error code.
+@hoisted model AgentDelegationHistory {
+  `at`: string;
+  `act`: string;
+  `from`: string;
+  `to`: string;
+  @js(#{`description`:"Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept."})
+  `actor`: string;
+  @js(#{`description`:"By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept."})
+  `through`: string;
+  @js(#{`description`:"Why, in the words of whoever did it. Empty where they gave none."})
+  `reason`: string
+}
+
+@hoisted model AgentDelegationSummary {
+  `id`: string;
+  `delegator`: string;
+  @js(#{`description`:"The display name of a delegator that is an agent. Empty otherwise."})
+  `delegatorName`: string;
+  `delegate`: string;
+  @js(#{`description`:"The display name of the agent."})
+  `delegateName`: string;
+  `sponsor`: string;
+  @js(#{`description`:"What it is now: active, suspended, expired or revoked. In a chain also superseded, for one that another relationship between the same two parties replaced."})
+  `state`: string;
+  `operations`: string[];
+  `expiresAt`: string
+}
+
+@hoisted model AgentDelegationFilter {
+  `agent`: string;
+  `person`: string;
+  `state`: string
+}
+
+@hoisted model AgentDelegationWaiting {
+  `id`: string;
+  `operation`: string;
+  `resource`: string;
+  `at`: string;
+  `expiresAt`: string
+}
+
+@hoisted model AgentDelegationStanding {
+  `id`: string;
+  `state`: string;
+  `operation`: string;
+  `resource`: string;
+  @js(#{`description`:"The person whose approval it came from."})
+  `chosenBy`: string;
+  `runs`: integer;
+  `maxRuns`: integer;
+  `endsAt`: string
+}
+
+@hoisted model AgentDelegationView {
+  `id`: string;
+  `dn`: string;
+  `delegator`: string;
+  `delegate`: string;
+  `sponsor`: string;
+  `scopes`: string[];
+  `audiences`: string[];
+  `resources`: string[];
+  `operations`: string[];
+  `depth`: integer;
+  `expiresAt`: string;
+  `status`: string;
+  `history`: AgentDelegationHistory[];
+  `parent`: string | null;
+  `delegates`: string[];
+  `approval`: string;
+  @js(#{`description`:"The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on."})
+  `backupApproverGroup`: string | null;
+  @js(#{`description`:"What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does."})
+  `operationClasses`: string[];
+  @js(#{`description`:"Whether the agent may run on it with nobody present."})
+  `unattended`: boolean;
+  `notBefore`: string | null
+}
+
+@hoisted model AgentDelegationOk {
+  `ok`: boolean;
+  `authority`: boolean;
+  `relationship`: AgentDelegationView
+}
+
+@hoisted model AgentDelegationPassesOn {
+  `scopes`: string[];
+  `operations`: string[];
+  `audiences`: string[];
+  `resources`: string[]
+}
+
+// One schema for the list and for one relationship: each answer omits the
+// other's fields.
+@hoisted model AgentDelegationRead {
+  `ok`: boolean;
+  `authority`: boolean;
+  @js(#{`description`:"The list: what it was filtered by."})
+  `filter`?: AgentDelegationFilter;
+  @js(#{`description`:"The list: one page, newest first."})
+  `relationships`?: AgentDelegationSummary[];
+  @js(#{`description`:"The list: older ones were not looked at. Without an agent or a person the newest 200 of the realm are, and with one its newest 10,000."})
+  `more`?: boolean;
+  `paging`?: AgentPaging;
+  `relationship`?: AgentDelegationView;
+  @js(#{`description`:"What a use of it would be given now: the stored scopes, operations, audiences and resources, less any the delegator no longer holds. A person or an application holds an audience or a resource while it has a role the application behind it requires. Null when a use would be refused, because the relationship or one above it is suspended, expired or revoked, or its delegator holds none of its scopes, audiences or resources."})
+  `passesOn`?: AgentDelegationPassesOn | null;
+  @js(#{`description`:"One relationship: active, suspended, expired or revoked, as it is now."})
+  `state`?: string;
+  @js(#{`description`:"One relationship: from the first of its chain to itself. Null when one above it cannot be found."})
+  `chain`?: AgentDelegationSummary[] | null;
+  @js(#{`description`:"One relationship: the newest 50 its delegate passed on from it."})
+  `onward`?: AgentDelegationSummary[];
+  @js(#{`description`:"One relationship: how many were passed on from it."})
+  `onwardTotal`?: integer;
+  @js(#{`description`:"One relationship: its execution sessions that have not ended, newest first."})
+  `sessions`?: AgentSessionView[];
+  @js(#{`description`:"One relationship: the transactions a person has not answered yet, oldest first."})
+  `waiting`?: AgentDelegationWaiting[];
+  @js(#{`description`:"One relationship: its newest 50 standing approvals."})
+  `standing`?: AgentDelegationStanding[]
+}
+
+@js(#{`maxLength`:1024})
+@hoisted scalar AgentDelegationWord extends string;
+
+@hoisted model AgentDelegationGrantBody {
+  @js(#{`description`:"Who delegates: a person, a group, an application or an agent."})
+  `delegator`?: string;
+  @js(#{`description`:"Who receives it, in the same forms. The reverse order is a different relationship."})
+  `delegate`?: string;
+  @js(#{`description`:"The sponsor: one enabled person. Not a group, an application or an agent."})
+  `sponsor`?: string;
+  @js(#{`description`:"When the relationship expires, as an ISO-8601 instant. A root grant with none is refused. A child may omit it and cannot outlast the parent."})
+  `expiresAt`?: string;
+  @js(#{`description`:"The most the delegator says it may pass on. This service works out what the delegator holds, and this list only takes away from that. Not stored. Absent takes nothing away.",`maxItems`:64})
+  `heldScopes`?: AgentDelegationWord[];
+  @js(#{`description`:"Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one. Each is one the delegator holds. A permission of an API is written as its full identifier, the permission base URI and the name together. In product mode a scope that no application declares is refused.",`maxItems`:64})
+  `scopes`?: AgentDelegationWord[];
+  @js(#{`description`:"Audiences the relationship allows. A child cannot add one. Each is one the delegator may use: it holds a role the application behind it requires. In product mode an audience no application registers is refused.",`maxItems`:64})
+  `audiences`?: AgentDelegationWord[];
+  @js(#{`description`:"Resources the relationship allows. A child cannot add one. One that is an absolute URI, or that names an application, is asked about as an audience is.",`maxItems`:64})
+  `resources`?: AgentDelegationWord[];
+  @js(#{`description`:"Operations the relationship allows, at least one: a relationship that lists none is refused. Omitted on a child copies the parent. A child cannot add one.",`maxItems`:64})
+  `operations`?: AgentDelegationWord[];
+  @js(#{`description`:"Agents a child may name. One may be named here before it is registered; a grant to anything that is not an agent of this realm is refused. A child cannot add one.",`maxItems`:64})
+  `delegates`?: AgentDelegationWord[];
+  @js(#{`description`:"How many hops this relationship may still cover, including itself. Omitted is 1 when the parent has a hop left. A child cannot take more."})
+  `depth`?: integer;
+  @js(#{`description`:"none, ciba or webauthn. A child may be stronger and may not be weaker. Omitted copies the parent, or none on a root."})
+  `approval`?: string;
+  @js(#{`description`:"One group of this realm, by name or distinguished name. Its members with an email address are asked to approve when the first approver is not available, or has not answered in half of the time. Omitted, nobody else is asked. A child cannot name one: the first delegation of the chain says.",`maxLength`:1024})
+  `backupApproverGroup`?: string;
+  @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class, the agent's and the parents', and can only make an operation stricter. At most 64."})
+  `operationClasses`?: string[];
+  @js(#{`description`:"Whether the agent may run on this relationship with nobody present, asking with its own credential alone. False where it is left out, on a child as well. Only the agent's sponsor grants it, and a child has it only where its parent does. An agent that was let once has no token of its own again: with the relationship suspended, expired or revoked it is refused."})
+  `unattended`?: boolean;
+  @js(#{`description`:"The parent relationship's id. An agent delegator with none is refused."})
+  `parent`?: string;
+  @js(#{`description`:"When the relationship may first be used, as an ISO-8601 instant. A child cannot start earlier than the parent."})
+  `notBefore`?: string
+}
+
+@hoisted model AgentDelegationIdBody {
+  @js(#{`description`:"The relationship id. `relationship` is read when this is empty. An agent id is not this id."})
+  `id`?: string;
+  @js(#{`description`:"The relationship id, when `id` is empty."})
+  `relationship`?: string;
+  @js(#{`description`:"Why, in your own words: one line. It is kept in the relationship's history and on the audit row, and decides nothing.",`maxLength`:1024})
+  `reason`?: string
+}
+
+@hoisted model AgentDelegationCompleteBody {
+  @js(#{`description`:"The relationship id. `relationship` is read when this is empty. An agent id is not this id."})
+  `id`?: string;
+  @js(#{`description`:"The relationship id, when `id` is empty."})
+  `relationship`?: string;
+  @js(#{`description`:"The operations the relationship allows, at least one."})
+  `operations`?: string[]
+}
+
+@endpoint("/admin-api/agent-delegations",
+  "get",
+  #{
+    `operationId`:"getAgentDelegation",
+    `summary`:"Delegation relationships, or one (#3028)",
+    `description`:"One page of the relationships of the `agent` and the `person` named, newest first. With neither, the newest of the realm. With `relationship`, that one, whatever its status, as it was granted, what it passes on now, the chain above it, what was passed on from it, its open sessions and its approvals. `authority` is false: the row is a constraint, not a grant of authority.\n\n**Mirrors** `GET /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"One page of the relationships, or the one named.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The read was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such relationship.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The relationship could not be read.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"relationship",`in`:"query",`required`:false,`schema`:null,`description`:"One relationship, by the id this service assigned. Empty is the list."},
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"Only relationships that this agent delegates or receives: its id, its urn or its distinguished name."},
+      #{`name`:"person",`in`:"query",`required`:false,`schema`:null,`description`:"Only relationships that this person delegated or sponsors, by username or distinguished name. The distinguished name of a group or an application does too."},
+      #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"What a relationship is now: active, suspended, expired or revoked. expired is one whose time is over and that nobody revoked. An unknown value matches nothing."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. A page past the end returns the last one."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-delegations"
+  })
+op `getAgentDelegation`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/2/schema`: string,
+  @js(#{`maxLength`:32}) `parameters/3/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/4/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/5/schema`: integer,
+  `responses/200/content/application~1json/schema`: AgentDelegationRead,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/grant",
+  "post",
+  #{
+    `operationId`:"grantAgentDelegation",
+    `summary`:"Record a delegation relationship (#3028)",
+    `description`:"Records one relationship. The delegator, the delegate and the sponsor are in the body. A scope the delegator does not hold now is refused: this service reads what a person or an application holds from its own records, an agent holds what was delegated to it, and a group holds no scope. The same is asked at every use, so a scope the delegator loses stops being passed on. A child cannot widen a scope, an audience, a resource, an operation, an approval, a time or the downstream list, and cannot outlast or out-deepen the parent. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The relationship was recorded.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `grantAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationGrantBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/suspend",
+  "post",
+  #{
+    `operationId`:"suspendAgentDelegation",
+    `summary`:"Suspend a delegation relationship (#3028)",
+    `description`:"Suspends the relationship named by `id` or `relationship`. An agent id is not that id. Suspending an agent does not do this. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The relationship is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `suspendAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationIdBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/resume",
+  "post",
+  #{
+    `operationId`:"resumeAgentDelegation",
+    `summary`:"Resume a delegation relationship (#3028)",
+    `description`:"Resumes the relationship named by `id` or `relationship`. An agent id is not that id. Resuming an agent does not resume a relationship. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The relationship is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `resumeAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationIdBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/complete",
+  "post",
+  #{
+    `operationId`:"completeAgentDelegation",
+    `summary`:"List the operations of a delegation that has none (#3028)",
+    `description`:"Lists the operations of the relationship named by `id` or `relationship`, which was stored with none and gets no token until they are listed. A list that is there is not changed: end the relationship and make another. The operations are judged as a new grant is, and the status stays. Of two requests at once, one counts. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The operations are listed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `completeAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationCompleteBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/revoke",
+  "post",
+  #{
+    `operationId`:"revokeAgentDelegation",
+    `summary`:"Revoke a delegation relationship (#3028)",
+    `description`:"Revokes the relationship named by `id` or `relationship`, and the relationships under it, and ends the execution sessions opened on any of them. An agent id is not that id. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The relationship is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `revokeAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationIdBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: AGENT PLATFORMS (`mgmt-api/agent_platforms_api.ts`). A registration
+// says whose signature is believed about an agent. It authorizes nothing.
+@hoisted model AgentPlatformView {
+  `id`: string;
+  `name`: string;
+  @js(#{`description`:"Which assertion is redeemed: wag or id-jag."})
+  `profile`: string;
+  `issuer`: string;
+  `tenantClaim`: string;
+  `tenantValue`: string;
+  @js(#{`description`:"The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`."})
+  `jwks`: string;
+  `jwksUri`: string;
+  @js(#{`description`:"The person its agents act for, as a distinguished name. Empty for id-jag."})
+  `sponsor`: string;
+  `scopes`: string[];
+  `audiences`: string[];
+  @js(#{`description`:"The operations the delegation made at a first use lists."})
+  `operations`: string[];
+  `host`: string;
+  `firstUse`: boolean;
+  `agentLimit`: integer;
+  `delegationDays`: integer;
+  `federation`: string;
+  @js(#{`description`:"active or suspended."})
+  `status`: string;
+  `createdBy`: string
+}
+
+@hoisted model AgentPlatformList {
+  `ok`: boolean;
+  `platforms`: AgentPlatformView[]
+}
+
+@hoisted model AgentPlatformOk {
+  `ok`: boolean;
+  `platform`: AgentPlatformView
+}
+
+@hoisted model AgentPlatformBody {
+  @js(#{`description`:"The registration to change. Ignored when one is registered.",`maxLength`:128})
+  `id`?: string;
+  @js(#{`description`:"The name an administrator sees.",`maxLength`:256})
+  `name`?: string;
+  @js(#{`description`:"wag for a Workload Authorization Grant, or id-jag for an Identity Assertion Authorization Grant. It cannot be changed.",`maxLength`:16})
+  `profile`?: string;
+  @js(#{`description`:"The platform's issuer identifier, an https URL. Compared exactly. It cannot be changed.",`maxLength`:1024})
+  `issuer`?: string;
+  @js(#{`description`:"The claim that tells the issuer's tenants apart, where it serves several. It cannot be changed.",`maxLength`:1024})
+  `tenantClaim`?: string;
+  @js(#{`description`:"The value that claim must have. An assertion with another, or with none, matches nothing. It cannot be changed.",`maxLength`:1024})
+  `tenantValue`?: string;
+  @js(#{`description`:"The issuer's public keys, as a JSON Web Key Set. This or `jwksUri`, not both.",`maxLength`:65536})
+  `jwks`?: string;
+  @js(#{`description`:"Where the issuer publishes its public keys, an https URL.",`maxLength`:1024})
+  `jwksUri`?: string;
+  @js(#{`description`:"For wag, the person the platform's agents act for, by username or distinguished name.",`maxLength`:1024})
+  `sponsor`?: string;
+  @js(#{`description`:"The scopes a redeemed grant may be given. It takes away from the delegation and adds nothing."})
+  `scopes`?: string[];
+  @js(#{`description`:"The audiences a redeemed grant may be given."})
+  `audiences`?: string[];
+  @js(#{`description`:"For wag, the operations the delegation made at a first use lists. Needed when first use is on."})
+  `operations`?: string[];
+  @js(#{`description`:"For wag, the agent host the platform runs its agents on, by the id this service assigned.",`maxLength`:1024})
+  `host`?: string;
+  @js(#{`description`:"For wag, whether a workload nobody registered becomes an agent the first time it presents a grant. Off unless set."})
+  `firstUse`?: boolean;
+  @js(#{`description`:"How many agents first use may register, 1 to 100. Needed when first use is on."})
+  `agentLimit`?: integer;
+  @js(#{`description`:"For how many days the delegation made at a first use lasts, 1 to 365. Omitted is 90."})
+  `delegationDays`?: integer;
+  @js(#{`description`:"For id-jag, the federation relationship whose links say which person a subject is.",`maxLength`:1024})
+  `federation`?: string
+}
+
+@hoisted model AgentPlatformIdBody {
+  @js(#{`description`:"The registration.",`maxLength`:128})
+  `id`?: string
+}
+
+@endpoint("/admin-api/agent-platforms",
+  "get",
+  #{
+    `operationId`:"getAgentPlatforms",
+    `summary`:"The platforms whose agent assertions this realm redeems (#3028)",
+    `description`:"Every registration, or the one `platform` names. With none, no Workload Authorization Grant and no Identity Assertion Authorization Grant is accepted.\n\n**Mirrors** `GET /admin/agent-platforms` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The registrations.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such registration.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The register could not be read.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `parameters`:#[
+      #{`name`:"platform",`in`:"query",`required`:false,`schema`:null,`description`:"One registration, by the id this service assigned. Omitted is all of them."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-platforms"
+  })
+op `getAgentPlatforms`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentPlatformList,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-platforms/register",
+  "post",
+  #{
+    `operationId`:"registerAgentPlatform",
+    `summary`:"Register an agent platform (#3028)",
+    `description`:"Registers an outside issuer whose assertions about its agents this realm redeems. An issuer is registered for one grant at a time. Where it serves several tenants, each is a registration of its own, and all of them read the same claim. A registration authorizes nothing by itself: a redeemed grant needs a live delegation. Only a Security Administrator may do this.\n\n**Mirrors** `POST /admin/agent-platforms` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The platform was registered.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not a Security Administrator.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registration could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-platforms"
+  })
+op `registerAgentPlatform`(
+  `requestBody/content/application~1json/schema`: AgentPlatformBody,
+  `responses/200/content/application~1json/schema`: AgentPlatformOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-platforms/update",
+  "post",
+  #{
+    `operationId`:"updateAgentPlatform",
+    `summary`:"Change an agent platform (#3028)",
+    `description`:"Changes the fields that are sent. The grant, the issuer and the tenant cannot be changed. Agents already registered stay, and their delegations are not changed. Only a Security Administrator may do this.\n\n**Mirrors** `POST /admin/agent-platforms` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The registration was changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not a Security Administrator.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registration could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-platforms"
+  })
+op `updateAgentPlatform`(
+  `requestBody/content/application~1json/schema`: AgentPlatformBody,
+  `responses/200/content/application~1json/schema`: AgentPlatformOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-platforms/suspend",
+  "post",
+  #{
+    `operationId`:"suspendAgentPlatform",
+    `summary`:"Suspend an agent platform (#3028)",
+    `description`:"Stops redeeming the platform's assertions. Its agents and their delegations are not changed, and a token already issued is not ended. Only a Security Administrator may do this.\n\n**Mirrors** `POST /admin/agent-platforms` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The registration is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not a Security Administrator.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registration could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-platforms"
+  })
+op `suspendAgentPlatform`(
+  `requestBody/content/application~1json/schema`: AgentPlatformIdBody,
+  `responses/200/content/application~1json/schema`: AgentPlatformOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-platforms/resume",
+  "post",
+  #{
+    `operationId`:"resumeAgentPlatform",
+    `summary`:"Resume an agent platform (#3028)",
+    `description`:"Redeems the platform's assertions again. Only a Security Administrator may do this.\n\n**Mirrors** `POST /admin/agent-platforms` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The registration is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not a Security Administrator.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registration could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-platforms"
+  })
+op `resumeAgentPlatform`(
+  `requestBody/content/application~1json/schema`: AgentPlatformIdBody,
+  `responses/200/content/application~1json/schema`: AgentPlatformOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-platforms/remove",
+  "post",
+  #{
+    `operationId`:"removeAgentPlatform",
+    `summary`:"Remove an agent platform (#3028)",
+    `description`:"Removes the registration. Its agents stay in the register, and no assertion of theirs is redeemed. Only a Security Administrator may do this.\n\n**Mirrors** `POST /admin/agent-platforms` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The registration was removed. The answer is what it was.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not a Security Administrator.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registration could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-platforms"
+  })
+op `removeAgentPlatform`(
+  `requestBody/content/application~1json/schema`: AgentPlatformIdBody,
+  `responses/200/content/application~1json/schema`: AgentPlatformOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: EXECUTION SESSIONS (`mgmt-api/agent_sessions_api.ts`). The
+// list includes ended sessions. `?session=` is one session. Opening
+// one does not end another. Terminating one does not end its
+// delegation, and the ended row stays in the list. `live` is not a
+// member of either body.
+@hoisted model AgentSessionView {
+  `id`: string;
+  `agentId`: string;
+  @js(#{`description`:"The agents the session came through, from the register: the one that acts for whoever delegated first, and the session's own last."})
+  `agents`: string[];
+  `delegationId`: string;
+  `audience`: string;
+  @js(#{`description`:"Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent."})
+  `live`: boolean;
+  @js(#{`description`:"When it opened, ISO 8601."})
+  `openedAt`: string;
+  @js(#{`description`:"When it ends on its own, ISO 8601."})
+  `expiresAt`: string;
+  @js(#{`description`:"When it ended, ISO 8601. Empty until then."})
+  `endedAt`: string;
+  @js(#{`description`:"Why it is not live. Empty while it is."})
+  `endReason`: string;
+  @js(#{`description`:"The session of the token this one began with, where another agent handed it on. Empty otherwise."})
+  `from`: string;
+  @js(#{`description`:"The SPIFFE ID of the workload credential the agent presented in this session, verified. Empty where it presented none."})
+  `workload`: string;
+  @js(#{`description`:"When that credential runs out, ISO 8601. After that the session has no workload evidence until the agent presents another."})
+  `workloadExpiresAt`: string
+}
+
+@hoisted model AgentSessionEvent {
+  `at`: string;
+  @js(#{`description`:"`issuance`, `approval`, `risk`, `signal`, `workload`, `from`, `onward` or `end`."})
+  `kind`: string;
+  @js(#{`description`:"What it was: a token's `jti`, an approval's id, a risk level, a host's id, a signal's type and what it was about, the session a presented token came from (`from`) or the one its exchange went on in (`onward`), or the reason the session ended."})
+  `ref`: string
+}
+
+// One session of a run. An agent that hands its token on to another agent, a
+// tool gateway for one, goes on in a session of that agent's.
+@hoisted model AgentSessionHop {
+  `session`: string;
+  @js(#{`description`:"The agent whose session it is."})
+  `agent`: string;
+  `person`: string;
+  `sponsor`: string;
+  @js(#{`description`:"What the session's tokens are for. Empty when the session is no longer kept."})
+  `audience`: string;
+  `chain`: string[];
+  `events`: AgentSessionEvent[];
+  @js(#{`description`:"What the authorization service was asked in this session, newest first: the operation, the resource, the policy with its revision, and the caller's request id."})
+  `decisions`: AgentDecisionView[]
+}
+
+// What the session id correlates. The audit log's rows carry the same id,
+// and `GET /admin-api/audit?session=` finds them.
+@hoisted model AgentSessionCorrelation {
+  @js(#{`description`:"Whom the delegation's chain begins with."})
+  `person`: string;
+  `sponsor`: string;
+  @js(#{`description`:"The delegation ids, from this session's to the root."})
+  `chain`: string[];
+  `events`: AgentSessionEvent[];
+  @js(#{`description`:"Every session of the same run, the first one first, whichever of them was asked for. At most 50."})
+  `trail`: AgentSessionHop[]
+}
+
+// One schema for the list and for one session: each answer omits the
+// other's field.
+@hoisted model AgentSessionOk {
+  `ok`: boolean;
+  `session`?: AgentSessionView;
+  @js(#{`description`:"With one session only: whom it was for and what happened in it."})
+  `correlation`?: AgentSessionCorrelation;
+  `sessions`?: AgentSessionView[]
+}
+
+@hoisted model AgentSessionOpenBody {
+  @js(#{`description`:"The agent this session is for. The id this service assigned, not a client id."})
+  `agentId`?: string;
+  @js(#{`description`:"The delegation relationship this session names."})
+  `delegationId`?: string;
+  @js(#{`description`:"The audience this session is opened for."})
+  `audience`?: string
+}
+
+@hoisted model AgentSessionIdBody {
+  @js(#{`description`:"The session id. `session` is not read as this id."})
+  `id`?: string
+}
+
+@endpoint("/admin-api/agent-sessions",
+  "get",
+  #{
+    `operationId`:"getAgentSessions",
+    `summary`:"Execution sessions this realm retains (#3028)",
+    `description`:"The realm's sessions, ended ones included for 30 days. `session` is one session, by the id this service assigned. Empty is the list. A repeated `session` is refused, not the list.\n\n**Mirrors** `GET /admin/agent-sessions` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The list, or one session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The query was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One session, by the id this service assigned. Empty is the list."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-sessions"
+  })
+op `getAgentSessions`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentSessionOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-sessions/open",
+  "post",
+  #{
+    `operationId`:"openAgentSession",
+    `summary`:"Open an execution session (#3028)",
+    `description`:"Opens one live session for `agentId`, `delegationId` and `audience`. The delegation has to be live, has to name that agent and that audience, and the agent has to be active or restricted. It does not end another session, and it does not change the delegation. `live` is not a member of the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The session is live.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing was opened.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-sessions"
+  })
+op `openAgentSession`(
+  `requestBody/content/application~1json/schema`: AgentSessionOpenBody,
+  `responses/200/content/application~1json/schema`: AgentSessionOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-sessions/terminate",
+  "post",
+  #{
+    `operationId`:"terminateAgentSession",
+    `summary`:"Terminate an execution session (#3028)",
+    `description`:"Ends the session named by `id`, and no other. The delegation stays. The ended row stays in the list. A session that is not live is refused. `live` is not applied from the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The session is ended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-sessions"
+  })
+op `terminateAgentSession`(
+  `requestBody/content/application~1json/schema`: AgentSessionIdBody,
+  `responses/200/content/application~1json/schema`: AgentSessionOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: WHY AN AGENT WAS PERMITTED OR REFUSED
+// (`mgmt-api/agent_decisions_api.ts`). Read only.
+@hoisted model AgentDecisionPolicy {
+  @js(#{`description`:"The name of the policy in this realm's repository."})
+  `name`: string;
+  @js(#{`description`:"The PolicyId of the document that decided."})
+  `id`: string;
+  @js(#{`description`:"The revision of that policy. Absent when the change had not been numbered yet."})
+  `revision`?: integer;
+  @js(#{`description`:"The digest of the document's content, whatever its number."})
+  `digest`: string
+}
+
+@hoisted model AgentDecisionView {
+  @js(#{`description`:"The id the AuthZEN answer and the audit row carry."})
+  `id`: string;
+  `at`: string;
+  @js(#{`description`:"What the delegation and the agent authorization policy said."})
+  `decision`: "permit" | "deny";
+  @js(#{`description`:"What the enforcement point was told. The realm's own policy may refuse what the agent decision permitted."})
+  `outcome`: "permit" | "deny" | "error";
+  `why`: string;
+  `agentId`?: string;
+  `operation`?: string;
+  `resource`?: string;
+  `relationshipId`?: string;
+  `delegator`?: string;
+  @js(#{`description`:"Whom the delegation chain begins with."})
+  `principal`?: string;
+  @js(#{`description`:"How many delegations stand between that principal and the agent."})
+  `depth`?: integer;
+  `sessionId`?: string;
+  `hostIds`?: string[];
+  `lifecycle`?: string;
+  `risk`?: string;
+  @js(#{`description`:"The assessment that gave the risk level. Absent for an agent nobody assessed."})
+  `assessmentId`?: string;
+  `approval`?: string;
+  `requestId`?: string;
+  @js(#{`description`:"Absent when the request was refused before a policy was asked."})
+  `policy`?: AgentDecisionPolicy
+}
+
+@hoisted model AgentDecisionRetention {
+  @js(#{`description`:"`agents.decisionRetentionDays`: how long a decision recorded now is kept."})
+  `days`: integer;
+  @js(#{`description`:"`agents.decisionsKept`: how many the realm holds at most."})
+  `kept`: integer;
+  @js(#{`description`:"How many were removed before their time because the realm held as many as it may."})
+  `droppedEarly`: integer;
+  @js(#{`description`:"When the oldest of those was recorded. Absent when there are none."})
+  `droppedFrom`?: string;
+  @js(#{`description`:"When the newest of those was recorded. Absent when there are none."})
+  `droppedTo`?: string
+}
+
+// One schema for one decision and for a list: each answer omits the
+// other's fields.
+@hoisted model AgentDecisionOk {
+  `ok`: boolean;
+  `decision`?: AgentDecisionView;
+  `decisions`?: AgentDecisionView[];
+  @js(#{`description`:"How many decisions the query matches. The list holds the newest 200."})
+  `total`?: integer;
+  `retention`?: AgentDecisionRetention
+}
+
+@endpoint("/admin-api/agent-decisions",
+  "get",
+  #{
+    `operationId`:"getAgentDecisions",
+    `summary`:"Why agents were permitted or refused (#3028)",
+    `description`:"The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for `agents.decisionRetentionDays`, and a realm holds `agents.decisionsKept`; `retention` says how many that removed early.\n\n**Mirrors** `GET /admin/agent-decisions` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The decisions, or one.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The query was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such decision.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"id",`in`:"query",`required`:false,`schema`:null,`description`:"One decision, by its id."},
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent's decisions, by the id this service assigned."},
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One execution session's decisions."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-decisions"
+  })
+op `getAgentDecisions`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/2/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentDecisionOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@hoisted model AgentAccountabilityOk {
+  `ok`: boolean;
+  ...AgentAccountabilityBody;
+  `paging`: {
+    `page`: integer;
+    `pages`: integer;
+    `per`: integer;
+    `total`: integer;
+  }
+}
+
+@endpoint("/admin-api/agent-accountability",
+  "get",
+  #{
+    `operationId`:"getAgentAccountability",
+    `summary`:"The accountability record of the agents (#3028)",
+    `description`:"One row for each agent of the realm: what it is for, what it reaches through its live delegations, who owns, deputises, sponsors and operates it, who approves, what it may never do, when it is stopped, its last drill and its last review. Twenty-five agents a page. `signed` on a row says whether it is still what the person `agents.accountablePerson` names signed in the user portal. `check=true` compares the whole record, which reads every agent.\n\n**Mirrors** `GET /admin/agent-accountability` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"One page of the record.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The query was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The agents could not all be read.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"The page, from 1."},
+      #{`name`:"check",`in`:"query",`required`:false,`schema`:null,`description`:"`true` compares the whole record with what was signed."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-accountability"
+  })
+op `getAgentAccountability`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/1/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentAccountabilityOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-audit-trail",
+  "get",
+  #{
+    `operationId`:"exportAgentAuditTrail",
+    `summary`:"The audit trail of an agent or a session (#3028)",
+    `description`:"What this realm holds about one agent, or about one execution session, as JSON Lines in the record format of draft-sharif-agent-audit-trail-12, an individual Internet-Draft that may change: decisions, delegations, approvals and lifecycle changes, oldest first. Each record names the digest of the one before it and is signed with a key of the realm, which its JWK Set publishes. This service writes the records, never the agent, and it makes the chain when you export it: a verifier can tell that nothing was changed, removed or reordered since. The last record says how many decisions of the realm were removed before their retention ended. At most 5000 events; name a shorter period for more. Off by default, `agents.auditTrailExport`.\n\n**Mirrors** `GET /admin/agent-accountability` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The records, as an attachment.",
+        `content`:#{`application/jsonl`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The query was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The export is off in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such agent or session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The trail could not be read or signed. Nothing was exported.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent, by its id. Not with `session`."},
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One execution session, by its id. Not with `agent`."},
+      #{`name`:"from",`in`:"query",`required`:false,`schema`:null,`description`:"The first instant, ISO 8601."},
+      #{`name`:"to",`in`:"query",`required`:false,`schema`:null,`description`:"The instant it ends before, ISO 8601."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-accountability"
+  })
+op `exportAgentAuditTrail`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/2/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/3/schema`: string,
+  `responses/200/content/application~1jsonl/schema`: string,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: STANDING APPROVALS (`mgmt-api/agent_standing_api.ts`). None of these
+// operations grants one: a standing approval comes from the person's own
+// approval of a transaction, in the user portal.
+
+@hoisted model AgentStandingLimit {
+  `name`: string;
+  @js(#{`description`:"The same as `value`, a number no larger than it, or anything."})
+  `limit`: "exact" | "up-to" | "any";
+  @js(#{`description`:"What the approved transaction said."})
+  `value`: string
+}
+
+@hoisted model AgentStandingRow {
+  `id`: string;
+  @js(#{`description`:"Whether it may still be used."})
+  `state`: "active" | "ended" | "revoked";
+  @js(#{`description`:"Why it ended: its date, its runs, a new kind of error or the risk level. Empty otherwise."})
+  `reason`: "" | "date" | "runs" | "error" | "risk";
+  `agentId`: string;
+  `relationshipId`: string;
+  @js(#{`description`:"Whom the agent acts for."})
+  `subject`: string;
+  @js(#{`description`:"The person whose approval it came from."})
+  `chosenBy`: string;
+  @js(#{`description`:"The approval of one transaction it came from."})
+  `approvalId`: string;
+  @js(#{`description`:"What the agent may do again."})
+  `operation`: string;
+  @js(#{`description`:"What it may do it to."})
+  `resource`: string;
+  @js(#{`description`:"What each detail of a run may say. A payment's payee, amount and currency are among them."})
+  `limits`: AgentStandingLimit[];
+  `scopes`: string[];
+  `audiences`: string[];
+  @js(#{`description`:"The runs taken. The approved transaction itself is the first."})
+  `runs`: integer;
+  `maxRuns`: integer;
+  @js(#{`description`:"The digest of what every run must have the same."})
+  `activityHash`: string;
+  `at`: string;
+  `endsAt`: string
+}
+
+@hoisted model AgentStandingPaging {
+  `page`: integer;
+  `pages`: integer;
+  `per`: integer;
+  `total`: integer
+}
+
+@hoisted model AgentStandingList {
+  `ok`: boolean;
+  `standing`: AgentStandingRow[];
+  `paging`: AgentStandingPaging
+}
+
+@hoisted model AgentStandingOne {
+  `ok`: boolean;
+  `standing`: AgentStandingRow
+}
+
+@hoisted model AgentStandingIdBody {
+  @js(#{`description`:"The standing approval's id, as the list gives it."})
+  `id`: string
+}
+
+@hoisted model AgentStandingScheduleBody {
+  @js(#{`description`:"The standing approval's id, as the list gives it."})
+  `id`: string;
+  @js(#{`description`:"How many days from the approval it lasts."})
+  `days`?: integer;
+  @js(#{`description`:"How many runs it has, the approved transaction included."})
+  `runs`?: integer
+}
+
+@endpoint("/admin-api/agent-standing",
+  "get",
+  #{
+    `operationId`:"getAgentStanding",
+    `summary`:"Standing approvals of this realm (#3028)",
+    `description`:"What people let agents repeat, newest first, 50 a page. One that ended stays in the list until a day after its last date.\n\n**Mirrors** `GET /admin/agent-standing` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"One page of the list.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `parameters`:#[
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"The page, from 1. A page past the last is the last."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-standing"
+  })
+op `getAgentStanding`(
+  @js(#{`minimum`:1}) `parameters/0/schema`: integer,
+  `responses/200/content/application~1json/schema`: AgentStandingList,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-standing/revoke",
+  "post",
+  #{
+    `operationId`:"revokeAgentStanding",
+    `summary`:"Revoke a standing approval (#3028)",
+    `description`:"Ends it for good. The agent's next request asks the person. A token already issued stays good until it expires.\n\n**Mirrors** `POST /admin/agent-standing` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"It is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such standing approval.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-standing"
+  })
+op `revokeAgentStanding`(
+  `requestBody/content/application~1json/schema`: AgentStandingIdBody,
+  `responses/200/content/application~1json/schema`: AgentStandingOne,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-standing/restore",
+  "post",
+  #{
+    `operationId`:"restoreAgentStanding",
+    `summary`:"Restore a standing approval after a review (#3028)",
+    `description`:"Puts back one that ended on a new kind of error or on risk, with the runs it had left. That kind of error does not end it again. One that was revoked, or whose date or runs are over, is refused.\n\n**Mirrors** `POST /admin/agent-standing` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"It may be used again.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such standing approval.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-standing"
+  })
+op `restoreAgentStanding`(
+  `requestBody/content/application~1json/schema`: AgentStandingIdBody,
+  `responses/200/content/application~1json/schema`: AgentStandingOne,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-standing/schedule",
+  "post",
+  #{
+    `operationId`:"scheduleAgentStanding",
+    `summary`:"Shorten a standing approval (#3028)",
+    `description`:"Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent-approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.\n\n**Mirrors** `POST /admin/agent-standing` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"Its new schedule applies from the next run.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such standing approval.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-standing"
+  })
+op `scheduleAgentStanding`(
+  `requestBody/content/application~1json/schema`: AgentStandingScheduleBody,
+  `responses/200/content/application~1json/schema`: AgentStandingOne,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: THE RISK OF AN AGENT (`mgmt-api/agent_risk_api.ts`). An
+// administrator gives a score; the level is worked out from it.
+
+@hoisted model AgentRiskAssessment {
+  @js(#{`description`:"The assessment id that decisions, audit rows and sessions carry."})
+  `id`: string;
+  `at`: string;
+  `score`: numeric;
+  @js(#{`description`:"The level of that score, by risk.mediumScorePercent and risk.highScorePercent as they are now."})
+  `level`: "LOW" | "MEDIUM" | "HIGH";
+  @js(#{`description`:"Who said so: service, administrator, or another service that reported it."})
+  `source`: string;
+  `signals`: string[];
+  `reason`: string;
+  @js(#{`description`:"The administrator, where one gave the score."})
+  `by`: string;
+  @js(#{`description`:"The execution session that was opening, where there was one."})
+  `sessionId`: string;
+  @js(#{`description`:"Whether it still counts: it is the newest of its source, and no administrator has assessed the agent since."})
+  `counts`: boolean
+}
+
+@hoisted model AgentRiskView {
+  `agentId`: string;
+  @js(#{`description`:"The highest level among the assessments that count. For an agent nobody assessed it is what agents.unassessedRisk, or the agent itself, says; REFUSE is an agent that is refused until somebody does."})
+  `level`: "LOW" | "MEDIUM" | "HIGH" | "REFUSE";
+  @js(#{`description`:"An agent marked as compromised is refused whatever its level."})
+  `compromised`: boolean;
+  `unassessed`: boolean;
+  @js(#{`description`:"The assessment that gives the level. Empty when nobody assessed the agent."})
+  `assessmentId`: string;
+  @js(#{`description`:"Newest first. An agent keeps about 128."})
+  `assessments`: AgentRiskAssessment[]
+}
+
+@hoisted model AgentRiskOk {
+  `ok`: boolean;
+  `risk`: AgentRiskView
+}
+
+@hoisted model AgentRiskMark {
+  `agentId`: string;
+  `at`: string;
+  @js(#{`description`:"`administrator`, or `federation:` and the relationship that reported it."})
+  `source`: string;
+  @js(#{`description`:"Who marked it, where a person did."})
+  `by`: string;
+  `reason`: string
+}
+
+@hoisted model AgentRiskAnswer {
+  `ok`: boolean;
+  @js(#{`description`:"How the named agent stands."})
+  `risk`?: AgentRiskView;
+  @js(#{`description`:"With no agent named: the agents marked as compromised, the newest 200."})
+  `compromised`?: AgentRiskMark[]
+}
+
+@hoisted model AgentRiskAssessBody {
+  @js(#{`description`:"The agent, by the id this service assigned.",`maxLength`:128})
+  `agent`: string;
+  @js(#{`description`:"From 0 to 1000000. 1 is an agent about which nothing is known.",`minimum`:0,`maximum`:1000000})
+  `score`: numeric;
+  @js(#{`description`:"Why. It is kept with the assessment.",`maxLength`:256})
+  `reason`?: string
+}
+
+@hoisted model AgentRiskMarkBody {
+  @js(#{`description`:"The agent, by the id this service assigned.",`maxLength`:128})
+  `agent`: string;
+  @js(#{`description`:"Why. It is kept with the mark.",`maxLength`:256})
+  `reason`?: string
+}
+
+@endpoint("/admin-api/agent-risk",
+  "get",
+  #{
+    `operationId`:"getAgentRisk",
+    `summary`:"The risk of an agent (#3028)",
+    `description`:"Its level, whether it is marked as compromised, and the assessments, newest first. With no agent named, the agents that are marked as compromised.\n\n**Mirrors** `GET /admin/agent-risk` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"How it stands.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `parameters`:#[
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"The agent, by the id this service assigned."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-risk"
+  })
+op `getAgentRisk`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentRiskAnswer,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-risk/assess",
+  "post",
+  #{
+    `operationId`:"assessAgentRisk",
+    `summary`:"Assess the risk of an agent (#3028)",
+    `description`:"Records a score, which stands in place of every earlier assessment of this agent. A later one by anybody counts again. The agent authorization policy says what a level changes: it may refuse the agent, and it may end its execution sessions.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"It is recorded.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not an administrator, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"It could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-risk"
+  })
+op `assessAgentRisk`(
+  `requestBody/content/application~1json/schema`: AgentRiskAssessBody,
+  `responses/200/content/application~1json/schema`: AgentRiskOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-risk/compromise",
+  "post",
+  #{
+    `operationId`:"markAgentCompromised",
+    `summary`:"Mark an agent as compromised (#3028)",
+    `description`:"The agent is suspended, issued nothing, and none of its tokens is accepted until the mark is taken off. Resuming the agent does not take it off, and neither does a low score.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"It is marked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not an administrator, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"It could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-risk"
+  })
+op `markAgentCompromised`(
+  `requestBody/content/application~1json/schema`: AgentRiskMarkBody,
+  `responses/200/content/application~1json/schema`: AgentRiskOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-risk/clearCompromise",
+  "post",
+  #{
+    `operationId`:"clearAgentCompromise",
+    `summary`:"Take a compromise mark off an agent (#3028)",
+    `description`:"A Security Administrator's act. The policies decide about the agent again. Its lifecycle does not change: an agent that is suspended stays suspended.\n\n**Mirrors** `POST /admin/agent-risk` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The mark is off.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not an administrator, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"It could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-risk"
+  })
+op `clearAgentCompromise`(
+  `requestBody/content/application~1json/schema`: AgentRiskMarkBody,
+  `responses/200/content/application~1json/schema`: AgentRiskOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: RESTRICTION HOLDS (`mgmt-api/agent_holds_api.ts`). One hold
+// is every agent acting for one user on one agent host. A missing
+// host is a refusal, not a pass. The actor is the caller. Standing
+// approvals are not deleted. The host and the user are looked up here.
+
+@hoisted model AgentHoldEvent {
+  `action`: string;
+  `actor`: string;
+  `at`: numeric;
+  `status`: string;
+  @js(#{`description`:"Why, in the words of whoever did it. Empty where they gave none."})
+  `reason`: string
+}
+
+@hoisted model AgentHoldView {
+  `id`: string;
+  `realm`: string;
+  `userId`: string;
+  `hostId`: string;
+  `status`: string;
+  `actor`: string;
+  @js(#{`description`:"The standing approvals this person has on this host, which the hold stops and does not remove. Null when they could not be read."})
+  `standingApprovalIds`: string[] | null;
+  `events`: AgentHoldEvent[]
+}
+
+@hoisted model AgentHoldRow {
+  ...AgentHoldView;
+  @js(#{`description`:"The host's display name. Empty when the register does not have the host."})
+  `hostName`: string;
+  @js(#{`description`:"Whether this caller may restore it now, by the access-control policy. The restore is decided again when it is asked for."})
+  `mayRestore`: boolean
+}
+
+@hoisted model AgentHoldHost {
+  `id`: string;
+  `displayName`: string;
+  @js(#{`description`:"Whether this caller may place a hold there now, by the access-control policy. It is decided again when it is asked for."})
+  `mayPlace`: boolean
+}
+
+@hoisted model AgentHoldFilter {
+  `host`: string;
+  `agent`: string;
+  `delegation`: string;
+  `platform`: string;
+  `person`: string;
+  `state`: string
+}
+
+@hoisted model AgentHoldOk {
+  `ok`: boolean;
+  `hold`: AgentHoldView
+}
+
+@hoisted model AgentHoldList {
+  `ok`: boolean;
+  `holds`: AgentHoldRow[];
+  `total`: integer;
+  `filter`: AgentHoldFilter;
+  @js(#{`description`:"The hosts of the agent, the delegation, the platform or the host that was named, at most 50. Empty when none was."})
+  `hosts`: AgentHoldHost[];
+  @js(#{`description`:"Who the delegation that was named begins with, when that is a person: a hold on them stops its agent. Empty otherwise."})
+  `person`: string;
+  `paging`: AgentPaging
+}
+
+@hoisted model AgentHoldCheckOk {
+  `ok`: boolean;
+  `held`: boolean;
+  `status`: string;
+  `holdId`: string | null;
+  `at`: numeric
+}
+
+@hoisted model AgentHoldPlaceBody {
+  @js(#{`description`:"The person this hold covers, a username or a distinguished name. They have to be in this realm's directory. The actor is not this field."})
+  `userId`?: string;
+  @js(#{`description`:"The agent-host id to hold. It has to be a host in this realm's register. A missing host is a refusal, not a pass."})
+  `hostId`?: string;
+  @js(#{`description`:"Why, in the caller's words: at most 1024 characters, on one line. It is kept on the hold and in the audit log."})
+  `reason`?: string
+}
+
+@hoisted model AgentHoldRestoreBody {
+  @js(#{`description`:"The hold id. A status on the body is not this id and is not applied."})
+  `holdId`?: string;
+  @js(#{`description`:"Why, in the caller's words: at most 1024 characters, on one line. It is kept on the hold and in the audit log."})
+  `reason`?: string
+}
+
+@hoisted model AgentHoldCheckBody {
+  @js(#{`description`:"The agent that wants to proceed. A client id is not this id."})
+  `agentId`?: string;
+  @js(#{`description`:"The agent-host id. It has to be a host in this realm's register. A missing host is a refusal, not a pass."})
+  `hostId`?: string;
+  @js(#{`description`:"The user, when the check names one. Omitted, any hold on the host is a refusal."})
+  `userId`?: string;
+  @js(#{`description`:"A hold id. An unknown id is a refusal, not a pass. Omitted checks the user and host."})
+  `holdId`?: string
+}
+
+@endpoint("/admin-api/agent-holds",
+  "get",
+  #{
+    `operationId`:"getAgentHolds",
+    `summary`:"Restriction holds (#3028)",
+    `description`:"One page of the restriction holds on this realm's agent hosts, held ones first. A hold is on one person at one host. `agent`, `delegation` and `platform` answer the holds at the hosts they run on.\n\n**Mirrors** `GET /admin/agent-holds` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The holds.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The hosts of the agent could not be read.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `parameters`:#[
+      #{`name`:"host",`in`:"query",`required`:false,`schema`:null,`description`:"One agent host's holds. Empty is every host's."},
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at every host this agent runs on, by its id or its urn. One of them stops the agent while it acts for the person held."},
+      #{`name`:"delegation",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at every host of the agent that receives this delegation. person in the answer is who the delegation begins with, when that is a person."},
+      #{`name`:"platform",`in`:"query",`required`:false,`schema`:null,`description`:"The holds at the host this platform registration names."},
+      #{`name`:"person",`in`:"query",`required`:false,`schema`:null,`description`:"The holds on one person, by username or distinguished name."},
+      #{`name`:"state",`in`:"query",`required`:false,`schema`:null,`description`:"held, or cleared for one that was lifted. An unknown value matches nothing."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. A page past the end returns the last one."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-holds"
+  })
+op `getAgentHolds`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/2/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/3/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/4/schema`: string,
+  @js(#{`maxLength`:32}) `parameters/5/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/6/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/7/schema`: integer,
+  `responses/200/content/application~1json/schema`: AgentHoldList,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-holds/place",
+  "post",
+  #{
+    `operationId`:"placeAgentHold",
+    `summary`:"Hold agents for one user on one host (#3028)",
+    `description`:"Holds every agent acting for `userId` on one agent host. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. The person and every administrator of the realm are told, by mail and on the portal; placing a hold that is already in place tells nobody again. An owner or an operator of the host may do this with `owner:write`. An agent may not. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.\n\n**Mirrors** `POST /admin/agent-holds` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The hold is stored. `actor` is the caller.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing was held.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is neither an administrator nor an owner or operator of the host, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-holds"
+  })
+op `placeAgentHold`(
+  `requestBody/content/application~1json/schema`: AgentHoldPlaceBody,
+  `responses/200/content/application~1json/schema`: AgentHoldOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-holds/restore",
+  "post",
+  #{
+    `operationId`:"restoreAgentHold",
+    `summary`:"Lift a restriction hold after review (#3028)",
+    `description`:"Lifts the hold named by `holdId`; its `status` is then `cleared`. A hold that is already lifted is refused, and of several such requests at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.\n\n**Mirrors** `POST /admin/agent-holds` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The hold is lifted. Standing approvals are unchanged.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is neither an administrator nor an owner or operator of the host, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"Whether this was the first request to lift it could not be confirmed; the hold stays.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-holds"
+  })
+op `restoreAgentHold`(
+  `requestBody/content/application~1json/schema`: AgentHoldRestoreBody,
+  `responses/200/content/application~1json/schema`: AgentHoldOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-holds/check",
+  "post",
+  #{
+    `operationId`:"checkAgentHold",
+    `summary`:"Whether an agent may proceed on a host (#3028)",
+    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared`, for a hold that was lifted, or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is not held. A held agent is not this answer.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The check was refused; `errors` says why. A missing host is this refusal.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — a gateway or a script asks it"
+  })
+op `checkAgentHold`(
+  `requestBody/content/application~1json/schema`: AgentHoldCheckBody,
+  `responses/200/content/application~1json/schema`: AgentHoldCheckOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: AGENT HOSTS (`mgmt-api/agent_hosts_api.ts`). The list is
+// every host's counters. `?host=` is one host, and that answer is
+// the host rather than the counters. No operation opens a session: the
+// host's own authentication does, where its grant is issued.
+@hoisted model AgentHostView {
+  `id`: string;
+  `displayName`: string;
+  `owners`: string[];
+  `operators`: string[];
+  `roles`: string[];
+  `clientId`: string;
+  `spiffeIds`: string[];
+  `realm`: string;
+  `live`: integer;
+  `unique`: integer
+}
+
+@hoisted model AgentHostReport {
+  `id`: string;
+  `displayName`: string;
+  `live`: integer;
+  `unique`: integer;
+  `ended`: integer;
+  `oldestEnded`: string;
+  `clientId`: string;
+  `realm`: string
+}
+
+// One schema for the list and for one host: each answer omits the
+// other's field. The list's rows are counters. One host is the view.
+@hoisted model AgentHostOk {
+  `ok`: boolean;
+  `host`?: AgentHostView;
+  `hosts`?: AgentHostReport[]
+}
+
+@hoisted model AgentHostDeleteOk {
+  `ok`: boolean;
+  `id`: string
+}
+
+@hoisted model AgentHostSessionView {
+  `id`: string;
+  `live`: boolean
+}
+
+@hoisted model AgentHostEndOk {
+  `ok`: boolean;
+  `host`: AgentHostView;
+  `session`: AgentHostSessionView
+}
+
+@hoisted model AgentHostCreateBody {
+  @js(#{`description`:"The name an administrator sees. Empty is refused. The body does not choose the host id."})
+  `displayName`?: string;
+  @js(#{`description`:"The owners: usernames, group names or distinguished names in this realm's directory. A string is one name. Omitted is refused."})
+  `owners`?: StringOrString;
+  @js(#{`description`:"The operators: usernames, group names or distinguished names in this realm's directory. A string is one name. Omitted is none."})
+  `operators`?: StringOrString;
+  @js(#{`description`:"Role names. A list. Omitted is none."})
+  `roles`?: string[];
+  @js(#{`description`:"SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent."})
+  `spiffeIds`?: string[];
+  @js(#{`description`:"The host's OAuth client id. Omitted is none. One another host has is refused. A client id is not an agent id and is not a session."})
+  `clientId`?: string
+}
+
+@hoisted model AgentHostUpdateBody {
+  @js(#{`description`:"The host id this service assigned. `id` is read when this is absent."})
+  `host`?: string;
+  @js(#{`description`:"The host id, when `host` is absent. A session id is not this id."})
+  `id`?: string;
+  @js(#{`description`:"The name an administrator sees. Omitted keeps the stored name. Empty is refused."})
+  `displayName`?: string;
+  @js(#{`description`:"Replacement owners: usernames, group names or distinguished names. A string is one name. Omitted keeps the stored owners. Empty is refused."})
+  `owners`?: StringOrString;
+  @js(#{`description`:"Replacement operators: usernames, group names or distinguished names. A string is one name. Omitted keeps the stored operators."})
+  `operators`?: StringOrString;
+  @js(#{`description`:"Replacement role names. A list. Omitted keeps the stored list. Empty clears it."})
+  `roles`?: string[];
+  @js(#{`description`:"Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent."})
+  `spiffeIds`?: string[];
+  @js(#{`description`:"The host's OAuth client id. Omitted keeps the stored id. Empty clears it. A client id is not a session."})
+  `clientId`?: string
+}
+
+@hoisted model AgentHostIdBody {
+  @js(#{`description`:"The host id this service assigned. `id` is read when this is absent."})
+  `host`?: string;
+  @js(#{`description`:"The host id, when `host` is absent. A session id is not this id."})
+  `id`?: string
+}
+
+@hoisted model AgentHostEndBody {
+  @js(#{`description`:"The host id this service assigned. `id` is read when this is absent."})
+  `host`?: string;
+  @js(#{`description`:"The host id, when `host` is absent."})
+  `id`?: string;
+  @js(#{`description`:"The session to end. A client id is not this id. Naming it does not open a session."})
+  `sessionId`?: string
+}
+
+@endpoint("/admin-api/agent-hosts",
+  "get",
+  #{
+    `operationId`:"getAgentHosts",
+    `summary`:"Agent hosts and their counters (#3028)",
+    `description`:"Every host's counters. `host` is one host, by the id this service assigned, and that answer is the host rather than the counters. Empty is the list. An unknown id is refused. Session lists are not in either answer.\n\n**Mirrors** `GET /admin/agent-hosts` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The counters, or one host.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The host id was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such host.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"host",`in`:"query",`required`:false,`schema`:null,`description`:"One host, by the id this service assigned. Empty is the list of counters."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-hosts"
+  })
+op `getAgentHosts`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentHostOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-hosts/create",
+  "post",
+  #{
+    `operationId`:"createAgentHost",
+    `summary`:"Create an agent host (#3028)",
+    `description`:"Creates one agent host. The id is assigned here. The body does not choose it, and a session id on the body does not open a session. The realm is the caller's. `owners` omitted is refused and nothing is created, and each owner and operator has to be a person or a group in this realm's directory. A presented token without admin:write is refused before the body is read. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts/create` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The host was created. No session was opened.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing was created.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-hosts/create"
+  })
+op `createAgentHost`(
+  `requestBody/content/application~1json/schema`: AgentHostCreateBody,
+  `responses/200/content/application~1json/schema`: AgentHostOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-hosts/update",
+  "post",
+  #{
+    `operationId`:"updateAgentHost",
+    `summary`:"Change an agent host's configuration (#3028)",
+    `description`:"Changes the host named by `host`, or by `id` when `host` is absent. The caller is an administrator. An owner or an operator who is not one changes the host in the user portal. The last owner cannot be removed. Counters on the body are not applied. An unknown host is refused.\n\n**Mirrors** `POST /admin/agent-hosts/update` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The host was changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such host.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-hosts/update"
+  })
+op `updateAgentHost`(
+  `requestBody/content/application~1json/schema`: AgentHostUpdateBody,
+  `responses/200/content/application~1json/schema`: AgentHostOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-hosts/delete",
+  "post",
+  #{
+    `operationId`:"deleteAgentHost",
+    `summary`:"Delete an agent host (#3028)",
+    `description`:"Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts/delete` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The host was deleted.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing was deleted.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such host.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-hosts/delete"
+  })
+op `deleteAgentHost`(
+  `requestBody/content/application~1json/schema`: AgentHostIdBody,
+  `responses/200/content/application~1json/schema`: AgentHostDeleteOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-hosts/end-session",
+  "post",
+  #{
+    `operationId`:"endAgentHostSession",
+    `summary`:"End an agent-host session (#3028)",
+    `description`:"Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. The refresh token and the access tokens the session rests on are revoked. This does not open a session and does not delete the host.\n\n**Mirrors** `POST /admin/agent-hosts/end-session` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The session is ended. `live` on it is false.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and the session stays as it was.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such host.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-hosts/end-session"
+  })
+op `endAgentHostSession`(
+  `requestBody/content/application~1json/schema`: AgentHostEndBody,
+  `responses/200/content/application~1json/schema`: AgentHostEndOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: THE WORKLOAD-EVIDENCE LINK
+// (`mgmt-api/agent_evidence_api.ts`). The offer is the whole of it here.
+// The person answers on the account API (`agent_evidence.tsp`).
+@hoisted model AgentEvidenceOfferOk {
+  `ok`: boolean;
+  `offerId`: string;
+  `expiresAt`: numeric
+}
+
+@hoisted model AgentEvidenceOfferBody {
+  @js(#{`description`:"The agent the link is about. The id this service assigned, not a client id. It has to have a SPIFFE credential that is not revoked."})
+  `agentId`?: string;
+  @js(#{`description`:"The addressee, a username or a distinguished name. They have to be the agent's owner, one of its operators or an administrator of this realm. Mail goes to the address their directory entry holds, not to an address on the body."})
+  `addresseeDn`?: string
+}
+
+@endpoint("/admin-api/agent-evidence/offer",
+  "post",
+  #{
+    `operationId`:"offerAgentEvidence",
+    `summary`:"Mail a workload-evidence link (#3028)",
+    `description`:"Mails one link to a person, who signs in to the portal and records what runs behind one of the agent's SPIFFE credentials. The answer is the offer id and when the link expires, in milliseconds since the epoch. The token is not in the answer, and no operation returns it. An address, a digest or a text on the body is refused: mail goes to the directory's address, and the evidence is what the person writes. What the addressee is to the agent is read from the register, the group that owns it included, and from the realm's administrators. A presented token with admin:write is admitted. A presented token without it is admitted only when that subject is the named agent's owner or an operator.\n\n**Mirrors** `POST /admin/agent-evidence/offer` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The link was mailed. The token is not here.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write and is not the agent's owner or an operator.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The register could not be read. Nothing was mailed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-evidence/offer"
+  })
+op `offerAgentEvidence`(
+  `requestBody/content/application~1json/schema`: AgentEvidenceOfferBody,
+  `responses/200/content/application~1json/schema`: AgentEvidenceOfferOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 }

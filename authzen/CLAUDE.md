@@ -38,6 +38,7 @@ advertised only while it is on.
 | `authzen_exchange.ts` | The OAuth 2.0 Token Exchange Binding, direction A (#1181): which tuples are its gates and scopes, the FIXED conversion rules, and each tuple's answer from the questions a local RFC 8693 exchange asks. Built by `authzen.ts`'s `defaultDeps()` beside the caller and the search. |
 | `authzen_external_pdp.ts` | Direction B (#1200): this authorization server asks an external PDP before it issues an OAuth access token for an RFC 8693 exchange. A library, no route. `oauth2.ts`'s token grant requires it only while `authzen.externalPdp` is on, and only on the branch that mints an access token. |
 | `authzen_access_request.ts` | The Access Request and Approval Profile and its CALLBACK companion (#1180): the requestable denial, its `binding_token` and `binding_hash`, the denial record an `evaluation_id` resolves, `approval.state`, the submission, the per-realm task store and its index, the status and cancellation, `decide()` (the one door the portal and the console reach), the approval's verification at re-evaluation, the mail, the callback and the `authzen.access-requests` job. A library; `authzen.ts` registers its four routes, the submission schema among them. |
+| `agent_decision.ts` | **An evaluation whose subject is an AI agent (#3028).** Finds the agent, its delegation and its session and reads every register. See *AN AGENT AS THE SUBJECT* below. |
 | `authzen_model.ts` | **The AuthZEN model, as the endpoints read it (#1579).** Builds every request's shape pass from `models/generated/authzen.json`, answers the lists the code branches on, and holds every answer to its member set. A leaf. See *THE REQUEST SHAPES ARE THE MODEL'S*, below. |
 | `authzen_admin.ts` | What the AuthZEN tab of `/admin/xacml` shows and does: `view()` and `act()` (`set-attribute`, `remove-attribute`, `set-scope`), shared by the console and `mgmt-api/authzen_api.ts`'s `/admin-api/xacml/authzen` operations (rule 7). A library, built by the root beside the other API modules. |
 
@@ -1384,3 +1385,60 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## AN AGENT AS THE SUBJECT (#3028, section 10, 2026-12-23)
+
+`authzen.ts`'s `agentGate()` asks `agent_decision.ts` before anything else
+decides an evaluation, a batch member, a token-exchange tuple or a search
+candidate. A denial ends it; a permit goes on to the realm's own policy, so an
+agent may do what BOTH allow.
+
+* **What a request may say is an id to look up** (`context.sts_agent`: a
+  session, a delegation, a transaction). No fact about the agent is read from
+  it. The member is reserved and named `sts_agent`, not `agent`, because a
+  realm may already have a catalogue row for a property of that name.
+* **ONE DELEGATION, AND THE SESSION OF THAT ONE.** Two that cover an unnamed
+  question refuse (0438). Taking the first live session, whatever delegation
+  it was on, is what this replaced: it recorded one person's authority for
+  another's work.
+* **Nothing is opened or spent.** A session says what an agent did, and
+  `isApproved()` reads an approval the token exchange spends.
+* **The facts and the policies are the ones every door asks**
+  (`xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*). This file finds which
+  delegation and session the question is about, and decides nothing.
+* **The hosts are the agent's own OAuth clients' and the caller's.** A gateway
+  over mutual TLS has no client id and is not where the agent runs. Every one
+  of them is asked for a hold on the person the chain begins with.
+* **The decision is kept once, when its outcome is known** (`keepAgent()`),
+  and a permit that cannot be kept is a 500 (0447). A search candidate is not
+  kept: it is a list being filtered, not an action.
+* **"ASK A PERSON" IS NOT "NEVER", AND ONLY THE FIRST IS SAID** (use case
+  14.2). The obligation is the POLICY's (`AgentClassRule.approval()`, on the
+  boundary's approval rule and on the class rule); `agent_decision.ts` adds who
+  is asked and how. It is handed only when the approval would be ENOUGH, which
+  is asked rather than reasoned out: the agent policies once more as if this
+  action were approved, and the realm's own policy, uncounted. The boundary is
+  first-applicable, so without the second question a denial by a later rule
+  would be reported as one a person can lift. It is an Obligations Profile
+  `custom` obligation, so a PEP that did not declare it is told nothing. **Not
+  the Access Request and Approval Profile's `context.access_request`**, which
+  may only be sent where an access-request endpoint takes the submission: an
+  agent's approval starts at the token exchange. A token-exchange tuple does
+  not have it either, for the same reason. `tests/agent_authzen_obligation.js`.
+* **`max_age` is 0 in every answer about an agent** (section 16): this
+  service keeps no decision, and tells an enforcement point to keep none.
+  A Shared Signals event may be lost, so it is not what makes one forget.
+* **`numbered()`** waits, as the policy pages do and within their bound, for a
+  policy edit to get its revision, so a decision names it. It waits only for a
+  question about an agent and only while a revision is pending.
+
+**The remote PEP's edge PDP never decides an agent; it asks here** (#3028).
+`forEdge()` is what it is told, in the catalogue it pulls: whether the realm
+has an agent (a register that cannot be read is "yes"), and `PEOPLE`, the types
+whose plain id `agentOf()` never reads as a client's. **A new form that names
+an agent in `agentOf()` has to be one the edge forwards**
+(`xacml-pep/CLAUDE.md`, *AN AI AGENT IS FORWARDED TOO*). Its `/protected` and
+reverse proxy ask here as well, so `agentOf()` reads the names a token and a
+connection give an agent: `urn:sts:client:`, a SPIFFE ID, a certificate's
+fingerprint and an outside workload's issuer and subject. A revoked one
+refuses; it never becomes "not an agent".

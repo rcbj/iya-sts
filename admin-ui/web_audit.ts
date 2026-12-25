@@ -237,7 +237,11 @@ class AuditPage {
                  { dropped: String(summary.dropped),
                    max: String(summary.maxEvents) })
         : t.html('consoleAudit.noneDropped',
-                 { max: String(summary.maxEvents) }))) +
+                 { max: String(summary.maxEvents) })) +
+      (summary.droppedEarly
+        ? t.html('consoleAudit.droppedEarly',
+                 { dropped: String(summary.droppedEarly),
+                   days: String(summary.retentionDays) }) : '')) +
 
       kit.note(t.html('consoleAudit.seqNote'))) +
 

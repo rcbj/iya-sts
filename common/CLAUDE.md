@@ -60,8 +60,8 @@ more than one family needs it, not because it felt general.
 | `account_state.ts` | **A DISABLED ACCOUNT — THE ONE PLACE ONE IS DISABLED, ENABLED AND ASKED ABOUT (2026-09-17).** `pwdAccountLockedTime` on the person's entry, written by the console's Disable button, `POST /admin-api/users/disable` and SCIM's `active: false` alike; a disable ENDS everything the person holds through the same global logout. A LIBRARY (rule 3at) that finds `logout/logout.ts` in `require.cache` and never requires it. |
 | `registration_policy.ts` | **WHAT A REALM'S SELF-SERVICE SWITCHES ALLOW (#1395).** `decide()` and `admit()` are pure. The load-time `config.addWriteRule` refuses an administrative default. It does not require the directory. `creatableNames()` is `SELF_ASSERTED` (what a person asserts about themselves) within the catalogue, never the whole catalogue: a claim source (`title`, `employeeType`, ...) is an administrator's. `usernameProblem()` holds a username to ASCII and refuses reserved names folded by `usernameSkeleton()`. |
 | `registration_gate.ts` | **WHETHER `stsRegistrationStatus` BLOCKS AUTHENTICATION (#1395).** `blocks()` beside `accountDisabled` and `isDisabled`. It finds `ldap/ldap_server.js` in `require.cache` and never requires it. Absent status is not a block; **a lookup that throws IS** (fails closed). `clearDeletionRequest()` is what `account_state.ts`'s enable calls. |
-| `token_standing.ts` | **WHAT A VERIFIED ACCESS TOKEN STANDS ON NOW**: whether it is revoked, its account's state, its registration status and its sign-on session, each asked in the realm that ISSUED it, whichever realm the request is about. The one place a door that takes another realm's token asks them (`/admin-api`, `/report-api`). A token register that cannot be read, or a realm that is gone, is `unreadable`: 503. An account that cannot be read is refused as disabled and a session as ended (401); whether a token is revoked is asked of keys held in memory. |
-| `registration_lock.ts` | **ONE REGISTRATION ACT ON ONE PERSON AT A TIME, ON EVERY NODE (#1395's review).** A `registration.person` claim, `syncNow()` once held, given back after `commitThrough()`. The expiry and retention jobs and `/admin-api/registration` approve and reject take it and read the person again under it. |
+| `token_standing.ts` | **WHAT A VERIFIED ACCESS TOKEN STANDS ON NOW**: whether it is revoked, whether the delegation or execution session an agent holds it on has ended (`agent_renewal.ts`, #3028, answered as revoked), its account's state, its registration status and its sign-on session, each asked in the realm that ISSUED it, whichever realm the request is about. A token that names an AGENT is `elsewhere` (401) at any other realm than its issuer's: an agent works in one realm. The one place a door that takes another realm's token asks them (`/admin-api`, `/report-api`); `/account-api`, which takes its own realm's only, asks here too. A token register that cannot be read, or a realm that is gone, is `unreadable`: 503. An account that cannot be read is refused as disabled and a session as ended (401); whether a token is revoked is asked of keys held in memory. |
+| `registration_lock.ts` | **ONE REGISTRATION ACT ON ONE PERSON AT A TIME, ON EVERY NODE (#1395's review).** A `registration.person` claim, `syncNow()` once held, given back after `commitThrough()`. The expiry and retention jobs and `/admin-api/registration` approve and reject take it and read the person again under it. Another scope may be named, and `caughtUp` says whether the store's changes were heard; `agents.ts` binds a credential reference that way (#3028). |
 | `registration_jobs.ts` | **INCOMPLETE REGISTRATIONS EXPIRE, AND A REQUESTED DELETION WAITS (#1395).** Watcher `registration` on `stsMailVerified` advances `pending` and `pending-verification` when the address is newly verified, and does not start a session. Jobs `registration.expire` and `registration.deletion` delete through `usersAction` with `via: 'job'`, never `ldap.deletePerson`. A service account is skipped. `registrationExpiration` of 0 deletes nobody. The expiry job's interval is FIXED (five minutes) and each realm's setting is read inside the run; each candidate is deleted only under `registration_lock.ts` after `stillDue()` reads it again, and a deletion request on an account enabled again is cleared, not acted on. |
 | `outbound_tls.ts` | **WHETHER AN OUTBOUND REQUEST MAY BE PLAIN HTTP, AND WHETHER THE CERTIFICATE OF WHOEVER ANSWERS IS VERIFIED (#171, 2026-09-23)** — one policy for GNAP's push finish, SSF push, federation's back channels (and every requester that borrows them) and the XACML nudge, each handing in its three settings and two codes. A static utility class. See *`outbound_tls.ts`* below. |
 | `outbound_limits.ts` | **THE LIMITS EVERY OUTBOUND HTTP CALL SHARES (#2220)** — one keep-alive agent per scheme with `federation.outboundMaxSockets` per destination and `federation.outboundMaxTotalSockets` in all (`useAgent()`), an overall deadline (`federation.outboundDeadlineMs`, never shorter than the caller's own inactivity timeout) and a connect timeout (`federation.outboundConnectTimeoutMs`) (`guard()`, `guardSocket()` for the ICAP scanner). **The agent's pool key carries what node's does not**: the pinned address (`pinnedLookup()`'s `stsPinned`), the identity of any `checkServerIdentity`, the realm and the outbound gate's options, so a socket verified under one check is never lent to a request that asked for another. A static utility class; the timers are per request and cleared when it closes. **`guard()` also bounds what is SENT (#2247)**: a request-target over 8 KiB (`STS-HTTP-0035`) or header fields over 16 KiB (`STS-HTTP-0036`) is destroyed before it is sent, with an error the caller's own `error` path reports — not `onTimeout`, which would mislabel it. Constants, not settings: RFC 9110's 8000 octets and Node.js's own `maxHeaderSize`. |
@@ -75,7 +75,7 @@ more than one family needs it, not because it felt general.
 | `http2_framing.ts` | **AN HTTP/2 BODY WITH NO `content-length` IS STILL A BODY (#407).** `markFramedBody()`, on each TLS HTTP listener's `request` event ahead of the app, adds `transfer-encoding: chunked` to an HTTP/2 request whose HEADERS did not end the stream and that sent no length, so body-parser's `hasBody()` reads it. **The header is SYNTHETIC and exists only on this service's side**: HTTP/2 forbids `transfer-encoding` (RFC 9113 section 8.2.2) and no client sent it — it is what the request pool forwards to a worker as the chunked body node's client sends there anyway, so it is real on that HTTP/1.1 hop and nowhere else. **It also appears in anything that captures `req.headers`** (the call log, the debugger's capture, a test echo) as though the client had sent it; read it there as "framed by HTTP/2", never as a client's request header. |
 | `connect_refusal.ts` | **CONNECT IS ANSWERED 501 ON EVERY HTTP LISTENER (#1304, 2026-11-04).** This service is an origin server, never a proxy, so it implements no CONNECT (RFC 9110 sections 9.1 and 9.3.6), and node never hands one to the application — its target is an authority, not a path. With no `connect` listener node answered on its own, wrongly over both protocols: a bare 405 with no `Allow` over HTTP/2 (RFC 9110 section 15.5.6 says a 405 MUST carry one), and over HTTP/1.1 nothing at all — the connection was destroyed. `install(server, label)` answers 501 over either, `no-store`, with `frame-ancestors 'none'`, marked `STS-HTTP-0025`; `server.js` installs it on the main port (TLS and plain) and every custom listener, `debugger_server.ts` on its own. **Logged sparingly** — the first, then a count at most once a minute, with no timer — because a CONNECT is what a scanner sends. `tests/main_port_http2.js` 13. |
 | `method_refusal.ts` | **A METHOD THE MATCHED ROUTE DOES NOT IMPLEMENT IS 405 (ASVS 5.0.0 4.1.4).** Installed last in `protocol_stack.ts`, after `response_models.answerExceptions()`, so a handler that already answered (PAR, EST, SCEP, ACME) is not replaced, and a path no route matches stays Express's 404 (`Cannot GET`, which `tests/protocol/sts_metadata.js` reads). TRACE on a matched route is 405; TRACE on an unknown path stays 404. `Allow` is the union of the matching routes' methods, HEAD wherever GET is, and TRACE and CONNECT are never listed. A `fast_star` route and a path of `*` or `/*` are skipped, or `app.options('*')` would make every unknown path 405. The body is one fixed sentence, `text/plain`, marked `STS-HTTP-0037` and not sent; the call log writes the audit from `res.end`. `cors.js` asks `methodsFor()` for the same list. The debugger installs it on its own app before the static fall-through. `tests/method_refusal.js`. |
-| `security_operations.ts` | **WHICH WRITES ARE THE SECURITY ADMINISTRATOR'S (#645, 2026-11-02).** One answer for the management API's gate, the LDAP socket and SCIM: a Directory → Policies save, reset or act (read off `admin-core/policy_kinds.ts`, so a new kind is covered), a policy REFERENCE that changes (each kind's `REFERENCES` and `PolicySelection`'s declarations; a grid posting it unchanged is not a change, `''` and `default` are one value), a grant of the role by any door (the roster, `SECURITY_ADMIN`, `cn=security-admin`, `admin.securityGroup`), and an act on a holder's account. XACML, FGA, AuthZEN, delegation policy and the `xacml.*` switches stay Admin Write's (rcbj's decision). It reads nothing itself: the caller hands it `SecurityHooks` (`admin_rbac.ts`'s `holdsSecurity()`, `personValues()`, `groupValues()`, `applications.get()`). A static utility class, `policy_kinds` required lazily. `tests/security_admin.js`. |
+| `security_operations.ts` | **WHICH WRITES ARE THE SECURITY ADMINISTRATOR'S (#645, 2026-11-02).** One answer for the management API's gate, the LDAP socket and SCIM: a Directory → Policies save, reset or act (read off `admin-core/policy_kinds.ts`, so a new kind is covered), a policy REFERENCE that changes (each kind's `REFERENCES` and `PolicySelection`'s declarations; a grid posting it unchanged is not a change, `''` and `default` are one value), a grant of the role by any door (the roster, `SECURITY_ADMIN`, `cn=security-admin`, `admin.securityGroup`), and an act on a holder's account; and `agents.requireAttestation` (#3028), which like `admin.securityGroup` is read wherever a body can name a setting: set, set-many, reset, reset-all while it is overridden, and a realm's overrides; and an XACML entry that decides standing approvals (`xacml/standing_policy.ts`). All other XACML, FGA, AuthZEN, delegation policy and the `xacml.*` switches stay Admin Write's (rcbj's decision). It reads nothing itself: the caller hands it `SecurityHooks` (`admin_rbac.ts`'s `holdsSecurity()`, `personValues()`, `groupValues()`, `applications.get()`). A static utility class, `policy_kinds` required lazily. `tests/security_admin.js`. |
 | `secret_destinations.ts` | **WHERE A SERVICE ACCOUNT'S ROTATED PASSWORD IS PUSHED (#221 P3, 2026-10-06) — rule 3ce.** The register of secret push destinations, which is the realm's application entries declared for `secret-destination` and not a store of its own; `list()`, `get()`, `push()`, `testPush()`, `isDestination()`, the console's and the API's `act()`. The write path itself is `secrets.js`'s `pushSecret()`. |
 | `truststores.ts` | **NAMED TRUSTSTORES, AND WHICH ONES EACH USE CASE TRUSTS (#2118).** Built-ins (`system`, `service-root`, the shipped vendor roots), views of the two older stores (`signers`, `client-certificates`), `setting:<key>` views of every legacy anchor or CA setting, SPIFFE bundle truststores (`spiffe:<trust domain>`), the key-set view `registered-keys` and named truststores under `ou=truststores`, certificates, key sets bound to one party (#2149), SSH CA keys (#2151) or a Sigstore document (#2152); `resolve()`, `caFor()`, `configuredPems()`, `assign()`, `keySources()`, `boundKeySets()`, `sshAuthorities()`, `documentsFor()`, `setKeys()`. A library with a rule 3e slot. See *Named truststores*, below. |
 | `truststore_use_cases.ts` | **EVERY USE CASE THAT TRUSTS A CERTIFICATE OR A KEY SET (#2118)**: id, scope (service or realm), kind (`x509`, `spiffe`, `pins`, `fixed`, `admission`, `jwks`, `ssh`, `cosign`, `sigstore-root`, `tuf-root`), direction, the sites, the default list (which reproduces what the use case trusted before) and a fallback. A leaf. |
@@ -90,6 +90,22 @@ more than one family needs it, not because it felt general.
 | `model_emit.ts` | **TYPESPEC, CLASSES, RFC 4512 DEFINITIONS AND THE READING PAGES (#1390).** `tests/model_typespec.js` compiles what it writes. It does not write an object whose TypeSpec is the source (`AUTHORED`; `models/CLAUDE.md`). |
 | `own_members.ts` | **A NAME A CALLER CHOSE READS AN OWN MEMBER, NEVER AN INHERITED ONE (2026-11-12).** `has(node, key)` (an own member, or digits below an array's length — #1664's `ownStep()`, moved here), `read(node, key)` (that member or `undefined`) and `put(node, key, value)` (an own data member, `__proto__` included, never the prototype). Every lookup of a name from a request, an RFC 9396 detail, an AuthZEN request, a policy or a stored row in a plain-object table in `xacml/`, `authzen/` and `oauth-oidc/authorization_details.ts` goes through it; `xacml/CLAUDE.md` lists them. A leaf over `helpers`. `tests/own_members.js`. |
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
+| `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. **ONE REFERENCE NAMES ONE AGENT ON EVERY NODE**: where processes share a store, `bindAlone()` claims the reference, hears the others' writes and judges the whole act again, so `issue()` and `rotate()` answer a promise there; `STS-AGENT-0850` and `0851` are its 503s. `tests/agent_register_races.js`. |
+| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. `tests/agent_platforms.js`. |
+| `agent_administration.ts` | **WHO MAY ADMINISTER AN AGENT, AND WHAT BELONGS TO ONE (#3028).** It describes the caller, reads what they are to the object, and asks the access-control policy. No door and no register decides it: `agents.ts`, `agent_hosts.ts` and the doors ask here. The rules are `xacml/CLAUDE.md`'s, *THE RULES ABOUT ADMINISTERING AN AGENT*. |
+| `agent_stewards.ts` | **AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028).** What a person, a group or an application an agent writes is to that agent (it answers for it, may approve for it, answers for its host, or is its own client or the one above), walked upward through the groups it is in, put to the access-control policy. SCIM's four handlers, the management API's gate (`stewardRefusalOf()`; `entriesNamed()` is the list of resources) and RFC 7592's update and delete ask it. An application is asked about again where the directory writes it (`ProtectedFields.applicationRefusal()`), so an act nobody listed is still refused; a person or a group is not. **A new door that writes a person or a group for a token owes the question**; LDAP takes no token. `tests/agent_answers_for.js`, `tests/agent_own_client.js`. |
+| `agent_limits.ts` | **NOR WHAT LIMITS AGENTS (#3028).** The settings the agent rules read, policies, the roles and groups that give a caller its rights, who administers this service, and what was revoked. The facts are gathered here; `xacml/agent_limits_policy.ts`, built in and evaluated without `access_gate.ts`, decides. Asked by the management API's gate about the route, by `agent_stewards.ts` about an entry, and by each store at the write (`ProtectedFields.limitRefusal()`: `config.js`, `realms.js`, `roles.js`, the XACML and conditional access stores, a group's members), under the principal the management API, SCIM and the account API each set. **A new store of something that limits agents owes the question, and a setting an agent rule reads has to be on the policy's list**; `tests/agent_limits.js` fails for the second, and for a management API area the policy does not know. |
+| `agent_party.ts` | **WHOM A REFERENCE OF AN AGENT'S NAMES (#3028).** An agent's owner, operators, deputy and sponsor, a delegation's delegator, sponsor and backup group, a platform's sponsor and a host's owners and operators are stored as the ENTRY, its `entryUUID` beside the name it had (a DN still), and read as the DN that entry has now. So a rename moves nobody's standing, somebody made later under an old name has none, and **no door, job or node has to follow a rename or a delete**. `ldap/ldap_server.js` binds and reads the three registers at its boundary (`bindAgentParties()`, `agentPartyRow()`), `agent_hosts.ts` its rows. An index files the UUID; `keys()` turns a question by DN into it. A row carries `bound`, and the write hands it back, so what was read before a rename is stored as who it was. **A name nobody here has is refused at the doors** (`isSomebody()`: LDAP `STS-AGENT-0870`, a host `STS-AGENT-0872`), because it would be stored as nobody's for good, and somebody homed in another cell or not written yet was meant. A page of rows reads each party once; `Agents.list()` filters on what is stored and reads the parties of the page it shows. **A new attribute that names a party goes into `AGENT_PARTY_ATTRIBUTES`.** Holds, standing approvals and notices are filed under the subject instead. `tests/agent_party_moves.js`. |
+| `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts`, `agent_notices.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
+| `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. **`unattended` has three stored states**: granted (`TRUE`), withdrawn (`FALSE`) and never (absent). A re-grant of the pair replaces the row, so the new row keeps `FALSE`; without it an agent whose sponsor withdrew the term would be back to a token of its own that nothing limits. The index files both under the agent. |
+| `agent_metrics.ts`, `agent_host_sessions.ts` | **THE AGENT COUNTERS, AND WHEN A HOST'S SESSION OPENS (#3028).** `admin_stats.snapshot()`'s `agents`. Their section below. |
+| `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
+| `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
+| `token_party.ts` | **WHO A TOKEN IS ABOUT, A PERSON OR AN APPLICATION (#3028)**, and their entry: whose delegation an agent is acting on. `oauth-oidc/CLAUDE.md`, *An agent's grants*. |
+| `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. `issueAlone()` is the one way a door issues on an agent's own credential: it picks the delegation and the policy refuses. A session says whether nobody was present, and the two kinds never join. |
+| `agent_governance.ts`, `agent_handover.ts`, `agent_operations.ts`, `agent_pause_rules.ts`, `agent_refusals.ts`, `agent_watch.ts`, `agent_reviews.ts`, `agent_drills.ts`, `agent_inventory.ts`, `agent_accountability.ts`, `agent_audit_trail.ts` | **WHO ANSWERS FOR AN AGENT, WHAT STOPS IT, AND WHAT CAN BE SHOWN AFTERWARDS (#3028, section 23).** *agent_governance.ts* below. |
+| `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
+| `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
 | `crypto_impl/` | The crypto engines `crypto.js` rests on; copies of the parent project's files until #1280, this service's own since — see `common/crypto_impl/CLAUDE.md`. |
 
 **`config_file.js` is new with the 2026-08-23 reorganisation and it exists
@@ -2061,6 +2077,7 @@ request worker possible at all.
 | 18j-iii | `common/attestation_revocation` | Inside 18j, after `risk/risk_datasets` (#256). A library: registers scheduler jobs, no route; reached lazily. | `common/CLAUDE.md` (3cf) |
 | 18j-iv | `common/passkey_report` | After 18j-iii, before `ldap/ldap_server` (21), whose require fills its directory slot and whose key-writing doors note there (#942). A library: a scheduler job, no route. | `common/CLAUDE.md` (3cs) |
 | 18j-v | `common/passkey_clients` | After the report (18j-iv), for its reason (#1112): a library whose build registers a scheduler job. The ceremony module and the credential store require it at load and reach its facades only at a ceremony. | `common/CLAUDE.md` 3ch |
+| 18j-v-b | `common/agent_retention` | After the scheduler (#3028): a library whose build registers a scheduler job. The four stores it sweeps are required beside `common/agents`. | `common/CLAUDE.md` (*agent_store.ts*) |
 | 18j-vi | `common/post_login_activities` | Beside the passkey report, after the scheduler (#1111): a library that registers its job when built, and no route. Reaches `ldap/ldap_server` (21), the mail uses and the post-login module LAZILY. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-b | `common/post_login_mail` | After 18j-vi (#2009 P2): a library that registers its job (kept classical OpenPGP keys removed) when built, and no route. Requires `openpgp_keys`, built long before; `post_login.ts` reaches it lazily from the activities' table. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-c | `common/post_login_piv` | After 18j-vi-b (#2009 P3): a library, no route or job, whose `piv.supersedes` store is declared before the minted rows are restored. Reads the certificate records, the PKI and the PIV form lazily; `post_login.ts` and `authn.ts` reach it lazily. | `common/CLAUDE.md` (3ct) |
@@ -8511,24 +8528,38 @@ concurrent first requests to those realms on B (`cluster/CLAUDE.md`, *A node's
 thread and its lifetime*, has the numbers either side of the fix).
 `service_state.ts`'s cold-start settle had the same loop over every realm.
 
-* **`helpers.prepareKeySet(realmId)`** generates the four RSA pairs with
+* **`helpers.prepareKeySet(realmId)`** generates every key pair of the set with
   `crypto.generateKeyPair` — libuv's threads, never this one — and hands them
   to the factory through `prepared`; `makeStsKeys(made)` assembles the set
   either way, so there is ONE assembly and the two doors cannot disagree about
   its shape (`crypto.selfSignedRsaCertificate()` takes `rsaPrivateKeyPem`).
-  The six curve keys, the secret and the certificate signature stay on the
-  thread: tens of milliseconds. **The factory's order is untouched** — stored,
-  a sibling's, then generated — and a prepared set the factory does not use is
-  dropped. It never rejects: a failure is `STS-CORE-0092` and the read
-  generates on the thread as before.
+  The secret and the certificate signature stay on the thread: tens of
+  milliseconds (the curve pairs did too until #3251). **The factory's order is
+  untouched** — stored, a sibling's, then generated — and a prepared set the
+  factory does not use is dropped. It never rejects: a failure is
+  `STS-CORE-0092` and the read generates on the thread as before.
+* **A reader waits for the next keys and not for their certificates** (#3251).
+  Current and next are published together (#1392), so a JWKS waits for the
+  mint. It waited for a certificate of each next key too, with no limit, which
+  is longer than the ten seconds a client gives. `scheduleNextGenerations()`
+  leaves the certification in flight; a signature whose use case asks for a
+  certificate waits for it, within `CERTIFICATE_WAIT_MS`. So the first JWKS of
+  a realm may name a next key without its `x5c`.
 * **`prepareKeySets(ids)`** runs them one after another with a `setImmediate`
   between realms: one realm's four generations fill the default thread pool,
   which DNS, the file system and scrypt share.
 * **Callers**: the middleware in `app.js` below the cluster barrier (the
   request's realm — after the first request a map lookup), the realm list and
-  drill-down on both admin surfaces, and `settleSigningKeys()`. A read reached
-  another way — an LDAP bind, a KDC exchange, a background sweep — still
-  generates on the thread, one realm.
+  drill-down on both admin surfaces, and `settleSigningKeys()`. **And every
+  signer that can wait** (`keySetInTheMaking()`, #3251): the first signature in
+  a new realm need not come from a request to it. The create of a product realm
+  gives its administrator a password, and that event is signed in the new realm
+  while the middleware had prepared the realm that was asked. **ONE PATH IS
+  LEFT**: a synchronous signer or read that is the first in a new realm and
+  comes another way — an LDAP bind, a KDC exchange, a background sweep — still
+  generates on the thread. It costs that process one key set, once per realm:
+  1.2 s on a GitHub runner, 2.4 s on a loaded laptop, in which it answers
+  nobody. The two key renewal jobs came that way and skip such a realm now.
 * **Node's own asynchronous door**: RSA and EC generation is node's OpenSSL
   with an asynchronous door of its own, on libuv's thread pool, which costs no
   IPC and no child — the door the post-quantum keys use too since #363. 3aa's
@@ -8712,9 +8743,17 @@ KEYS* block; what a caller needs:
   a new DEK's row is queued at once, and every writer of sealed rows waits for
   `keystore.settleDeks()` first — this file's own key and PKI rows,
   `persistence.js`'s flush, `persistence_minted.js`'s flush, and
-  `cluster_secrets.ts`. **A new direct writer of sealed values owes the same
-  wait.** A value under a DEK not held is refused (`STS-KEYS-0092`) and the
-  rows are read again in the background.
+  `cluster_secrets.ts`, and the direct writers: `audit_store.js`,
+  `used_assertions.js`, `report/stores.ts` and `risk_store.ts` (#3344).
+  **A new direct writer of sealed values owes the same wait, AFTER it has
+  sealed**, since the seal is what makes the key. **The wait REJECTS while a
+  key made here is not in the store** (`STS-KEYS-0301`, #3344; it resolved
+  whatever the outcome, and a restart before the retry lost what had been
+  written under the key). It tries the key's row again first, so a caller
+  only has to fail its write and keep it, as with the store down. A failed
+  reservation under a key the store holds rejects nothing
+  (`awaitDekRows()`). A value under a DEK not held is refused
+  (`STS-KEYS-0092`) and the rows are read again in the background.
 * **WHERE NOTHING IS STORED A DEK IS DERIVED** from the KEK (`deriveDek()`),
   and its id (`d.` + the base64url context) names what it was derived for, so a
   sibling thread with the same ephemeral KEK derives it from the id alone.
@@ -18452,14 +18491,14 @@ specification's endpoint is never converted**.
 | `web_webauthn.ts` (`WebWebAuthn`) | Base64url and a WebAuthn credential's JSON form (#571), shared by the portal's ceremonies (`portal/web_portal_webauthn.ts`) and the sign-in surface's — the screen's passkey and, since #572, the passkey step (`authn/web_authn.ts`). Since #2220 `missing(navigator, window, call?)` and `missingText(t)` (`browser.noPasskeys`), asked before the portal's ceremonies and the console's passkey upgrade. |
 | `web_browser_check.ts` (`BrowserCheck`) | **The first script every shell runs (#2220), and the one `web_` module in ECMAScript 5**: `var` and functions, no class (ES5 has no class syntax and esbuild lowers none to it), bundled by `build-typescript.sh` with `--target=es5` into `common/browser-check.js` and served by `public_assets.ts` at `/web/browser-check.js`. `missing(w)` names `fetch`, `Promise`, `TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `history.pushState` and ECMAScript 2022 (`Object.hasOwn`, `Array.prototype.at` stand in, since `eval` is refused); `run()` shows the shell's notice, names what is missing, and marks `<html data-sts-unsupported="1">`, which every entry asks through `WebPage.browserFellShort(document)` before it starts — and listens until `DOMContentLoaded` for a `SyntaxError`, a bundle this browser cannot parse. It draws no words: the server drew them. `tests/browser_support.js` A, B. |
 | `web_clipboard.ts` (`WebClipboard`) | A Copy button's one copy (#2220): `copy()` through `navigator.clipboard`, falling back to a selected hidden text area and `execCommand('copy')` (the console's since its start), and `copyFrom()`, which says on the button in the page's language whether it copied (`browser.copied`, `browser.copyFailed`, and `copyFailed.hint` as the title). The console's and the portal's buttons. |
-| `web_page_state.ts` (`WebPageState`) | A page's forms' CHOICES across a sign-in that leaves it (#508, shared with the portal and the reports application since #2220): `save(env, key, facts)` before the page leaves and `take(env, key, facts)` after the callback, both asynchronous. `keepsField()` decides what may be kept (checkboxes, radios and selects only — never typed text, a password, a file, a hidden field or anything named for a secret), and only what the person CHANGED is. **A choice goes back only into the form it was made in**: until 2026-12-24 a form was found by its place and address, and a choice could appear in another form. `identityOf()` is a salted SHA-256 of the address, the marks and every field as drawn, hidden ids among them and `csrf_token` left out; the values are not stored, a form drawn with a secret has none, and one of two forms that are the same is not guessed at, also where only one of them is left. `take()` answers `none`, `other` (another person), `restored` or `unplaced` (some choice was not put back, which the page says with the count). `tests/form_choices.js`. |
+| `web_page_state.ts` (`WebPageState`) | A page's forms' CHOICES across a sign-in that leaves it (#508's, moved from the console by #2220), for the console, the portal and the reports application alike: `save(env, key, facts)` before the page leaves, `take(env, key, facts)` after the callback, both asynchronous, and `keyOf()`, the one sentence for each answer. `keepsField()` decides what may be kept (checkboxes, radios and selects only — never typed text, a password, a file, a hidden field or anything named for a secret), and only what the person CHANGED is, or the page's language list would count as a choice put back. **A choice goes back only into the form it was made in (#3028)**: until 2026-12-24 a form was found by its place and address, and a tick could appear on another waiting request. `identityOf()` is a salted SHA-256 of the address, the marks and every field as drawn, hidden ids among them and `csrf_token` left out; the values are not stored, a form drawn with a secret has none, and one of two forms that are the same is not guessed at, also where only one of them is left. `take()` answers `none`, `other` (another person), `restored` (every choice), `unplaced`, or `notSent` with the button's words where an act was interrupted; the last two say to check the page. `tests/web_page_state.js`. |
 | `web_limits_form.ts` (`WebLimitsForm`) | A right's limits as controls a person may lower (#576): the markup `limits_form.ts`'s `controls()` drew for GNAP's approval page, the portal's absent-owner approvals and the consent screen, moved here so the consent screen's renderer draws it in the browser from the rows its view carries. `LimitsForm.controls()` hands its work to it with `AccessLimits.rows()`; `lowered()`, which reads the controls back, stays on the server. English, as it always was. |
 | `web_outcome.ts` (`WebOutcome`) | The one renderer of an error or outcome page (#580): a heading, what was refused (`.bad`), why (a paragraph, or the steps' `.err` box), notes (`.meta`, markup the caller built) and the ways on, the ids the caller's. Words are the caller's — a refusal's English (#539's decision 6), escaped here. The federation pages' refusals and 404s draw through it, and the emailed factor's `end` page (#573) does to the bytes it drew before. |
 | `web_description.ts` (`WebDescription`), `web_description_pages.ts`, `web_description_surface.ts`, `description_pages.ts` (server) | The protocol families' description pages (#584): `/saml2`, `/saml11`, `/xacml`, `/ssf`, `/scim`, `/spiffe`, each a path no specification defines. The kit draws what the six share — a table, a list, a note, a link, and `rich()`/`linked()`, a catalog message whose sentence holds a link or a run of `<code>` (a raw slot between `\uE010`/`\uE011`, which no catalog may carry) — and each family's renderer is beside its server module (`saml/web_saml_description.ts`, `xacml/`, `ssf/`, `scim/`, `spiffe/`), words from a namespace of its own (`describeSaml2` … `describeSpiffe`), the description document's values English. `DescriptionPages` answers the JSON form (`asksForJson()`: the family's `?format=` where the query names one, else an `Accept` preferring JSON — the four documents to the byte as before, SAML's view new), the shell carrying the view, and the script. **ONE bundle, SIX paths**: the renderers are the small part of a runtime the six share, so one surface and one bundle (#570's decision 2), served at `<family>/description.js` because each family is a hosted application a realm may put on its own listener (#472); `/xacml`'s copy is behind the XACML gate, as the page is. |
 | `web_embedded_surface.ts` (`WebEmbeddedSurface extends WebSurface`) | The runtime of a surface whose every page is the SHELL'S (#583): the view read off `data-sts-state` and never fetched, a link left to the browser, the page drawn again from the view in hand when a language is chosen, `drawInPlace(view)` for what an act answered, and every form refused unless the subclass's `submit()` says how. `match(pages, path)` reads a row's `/:id`. It is `federation/web_federation_surface.ts`'s runtime (#580) with the federation taken out; the TLS diagnostic pages and the SPNEGO demonstration pages stood on it until #597 and #595 took them out of the runtime, and the three older embedded runtimes (the sign-in screen's embedded pages, GNAP's refusals, the federation pages) may move onto it. |
 | `web_qr.ts` (`WebQr`) | A QR code drawn in the browser as inline SVG, ISO/IEC 18004 byte mode (#589) — the portal's Credential Offer, and since #572 the set-up step's authenticator app (`otpauth:`); moved here from `portal/` by #572. |
 | `web_card_css.ts` (`WebCardCss`) | `CARD_CSS` and `CHOOSER_CSS`, moved byte for byte from `authn/authn.ts` (which still exports `authn.CARD_CSS`); served as `/web/card.css`. `STEP_CSS` (#572, #573), appended to it, is what the sign-in surface's steps drew in their own stylesheets: a notice, a warning, a code's wide field, the ways round a factor, the technical fold, the QR code.`VC_DEMO_CSS` (#582), the OpenID4VC demonstration's, left with it on #594. `DIAG_CSS` (#583), last, is what the TLS diagnostic pages (and, until #595 moved them to the companion, the SPNEGO ones) drew in their own server-drawn shells: a verdict's band, the PEM box, a list's indent, scoped to `.diag`, and the TLS page's wider card to `.tls`. |
-| `shell_document.ts` (`ShellDocument`, server) | `document(spec)` — doctype, `<html lang dir data-sts-*>` (an empty attribute left out), viewport, title, stylesheets, the deferred script, and in the body the `<noscript>` notice and a loading line, or a refusal and no script; `policy(app, { connect, csp })` and `serve(app, req, res, html, { connect, csp, compress, prefix })` — `no-store`, the CSP through `app.contentSecurityPolicy()` only, compressed with the realm's links put on first where asked; `acceptedEncoding()`, `sendCompressed()` (`AdminConsole.sendConsoleFile()` until #570), `readFile(dir, name, placeholder)` and `sendFile(req, res, file, type)` for a surface's built bundle and its `.br`/`.gz`. **`compressDocument(req, res)` (run 44544256231) is the one API answer compressed**: the two `/admin-api` OpenAPI documents, about 7 MB of JSON the console fetches before it sends a form. Over HTTP/2, Chrome sometimes stopped handing that body to the page 4 to 5 MB in, after this service had written all of it and closed the stream, while every other request on the connection was answered — the form waited for ever, which is a person's press doing nothing. It wraps `end()`, so the answer's model check and the call log still read the JSON; it is the caller's choice and never a size rule, because a document with no secret in it is what keeps BREACH out (the header). `tests/http2_large_body.js` E. The console's and the portal's shells go through it, held to the bytes they drew by hand (`tests/web_foundation.js` A). **Since #2220** every shell also runs `/web/browser-check.js` (deferred, before its own script) and holds that check's notice HIDDEN after its opening markup (`#sts-browser-check`, `unsupportedNotice()`), and the `<noscript>` ends with `supportLink()`; all three in the request's language from the `browser` catalog, through `translator()` (`PageLocale.forPage()`) or the spec's `translator`, marked `lang`/`dir` where that is not the document's. A surface draws its `<noscript>` words with `said(t, key, english, params)`. `browserCheck: false` (the RFC 4559 exchange alone) draws none of it. `tests/browser_support.js` C, J. |
+| `shell_document.ts` (`ShellDocument`, server) | `document(spec)` — doctype, `<html lang dir data-sts-*>` (an empty attribute left out), viewport, title, stylesheets, the deferred script, and in the body the `<noscript>` notice and a loading line, or a refusal and no script; `policy(app, { connect, csp })` and `serve(app, req, res, html, { connect, csp, compress, prefix })` — `no-store`, the CSP through `app.contentSecurityPolicy()` only, compressed with the realm's links put on first where asked; `acceptedEncoding()`, `sendCompressed()` (`AdminConsole.sendConsoleFile()` until #570), `readFile(dir, name, placeholder)` and `sendFile(req, res, file, type)` for a surface's built bundle and its `.br`/`.gz`. **`compressDocument(req, res)` (run 44544256231) is how an API answer is compressed**, and `sendJson()` of `/admin-api` calls it for the operations in `admin_api.ts`'s `COMPRESSED` and no other: the OpenAPI documents, about 10 MB of JSON the console fetches before it sends a form, the account API's document for the console's page of it (4 MB, #3028), the configuration and the endpoint list. Over HTTP/2, Chrome sometimes stopped handing that body to the page 4 to 5 MB in, after this service had written all of it and closed the stream, while every other request on the connection was answered — the form waited for ever, which is a person's press doing nothing. It wraps `end()`, so the answer's model check and the call log still read the JSON; it is the caller's choice and never a size rule, because a document with no secret in it is what keeps BREACH out (the header). `tests/http2_large_body.js` E. The console's and the portal's shells go through it, held to the bytes they drew by hand (`tests/web_foundation.js` A). **Since #2220** every shell also runs `/web/browser-check.js` (deferred, before its own script) and holds that check's notice HIDDEN after its opening markup (`#sts-browser-check`, `unsupportedNotice()`), and the `<noscript>` ends with `supportLink()`; all three in the request's language from the `browser` catalog, through `translator()` (`PageLocale.forPage()`) or the spec's `translator`, marked `lang`/`dir` where that is not the document's. A surface draws its `<noscript>` words with `said(t, key, english, params)`. `browserCheck: false` (the RFC 4559 exchange alone) draws none of it. `tests/browser_support.js` C, J. |
 | `public_assets.ts` (`PublicAssets`, server) | `/web/card.css`, `/web/locales/catalogs.json` and `/web/locales/<ns>/<catalog>.json`, from what `i18n.ts` loaded — **nothing read from disk by a requested name**, an unknown name a 404 (`STS-I18N-0012`), a known pair with no file `{}`. `?v=<build>` equal to this build's version is `immutable` for a year, anything else `no-cache`. `/web` is `EVERYWHERE` in `hosted_applications.js` and `local` in `cell_placement.ts`. Registered at 6a-web. |
 
 `PageLocale.shellAttributes(req, application)` answers the three language
@@ -18703,7 +18742,9 @@ owning to holding this service's permissions are closed as a FACT:
   — the console's, the portal's, the management API's, the debugger's), one
   that is a member of such a role, or one DECLARING a protected scope — its
   owner regenerating the secret would hold what it holds;
-* a service account holding such a role (or REMOTE_PEPS, XACML_USER) — its
+* a service account holding such a role, or a built-in one held through a
+  group a setting names (`groupSetting`: REMOTE_PEPS, XACML_USER,
+  AUTHZEN_PEPS, PIV_KEY_RECOVERY) — its
   owner pushing the rotated password to a destination they read would be the
   same;
 * and anything an administrator MARKED: `stsOwnerProtected` TRUE on the entry
@@ -20072,6 +20113,11 @@ store of kid → instant), because neither kind of key records when it was
 made and a stored row is never changed. So the first run after an upgrade
 rotates nothing. `tests/key_renewal.js` A, D and E hold it.
 
+**THE LAST TWO MAKE NO REALM ITS FIRST KEYS** (#3251): they ask
+`helpers.keySetIfMade()`, as the signing rotation does, and a realm with no
+set waits for their next turn. `.of()` made the whole set on the event loop
+for a realm created a moment before. `tests/realm_first_key_read.js` E.
+
 ## `claim_locales.ts`: A STORED LANGUAGE OF EIGHT CLAIMS (#1328)
 
 OpenID Connect Core 1.0 section 5.2. `claims_locales` is a preference list
@@ -20251,6 +20297,262 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## `agent_store.ts`: THE AGENT REGISTERS' ROWS, SHARED (#3028, 2026-12-23)
+
+**Hosts, holds and evidence links were a Map in one process each.** A host
+made in one request worker did not exist in the next, and a hold stopped an
+agent in one of them. `AgentStore.shared()` is `realms.map()` with
+`mergeOnApply`: per realm, sealed, persisted, held whole in every process and
+covered by the cluster's barriers. An `ou=` container was the other choice
+(`ou=agents`, `ou=delegations`); it costs schema and a directory search, and
+none of these is an identity.
+
+**To move a register onto it:**
+
+1. Declare the store ONCE, at module load, with its options in a constant:
+   `persist`, `indexBy`, `mergeRow`, and `tombstone` for a random key or
+   `expiresAt` for a row that dies.
+2. **Require the module in `protocol_stack.ts`, beside the agent register.**
+   A store first declared by a request is declared after persistence has
+   restored, so its rows are not there after a restart, and nothing says so.
+   A process that has not declared it also hears no other process's writes
+   of it. `tests/agent_accountability_nodes.js` holds it for every agent
+   store of the source.
+3. Write through `put()` and `change()` only. A row edited in place is not
+   journalled.
+4. Give every lookup a request makes an index key, and use `keys()`, or
+   `count()` where the number is enough. `all()` is for a list an
+   administrator asks for and for a scheduler job. **A register at its cap
+   makes room on a request**, so it files its rows by the hour (`hourOf()` in
+   `indexBy`) and drops at most `BATCH` of the oldest (`oldest()`); what is
+   past its retention is the job's. `tests/agent_hot_path_reads.js` measures
+   every door with 10 agents and with 1,000: a new door is one entry in its
+   `doors`, a register with a cap one in `full`.
+5. Write `mergeRow` as a rule about the row: per-field revisions (a host),
+   the marks a restore saw (a hold), a one-way flag (a link). It is the same
+   from either side and settles after one; `settles()` in
+   `tests/agent_hosts_nodes.js` checks that.
+6. A value that may be used once is claimed with
+   `cluster_claims.claim()`. A flag on the row is not a claim: two nodes
+   can both read it unset.
+7. Classify the handle in `persistence/tiers.js`, and a tombstoned one in
+   `tests/tombstone_keys.js`.
+8. Take the store as a dependency that defaults to the shared one, and give
+   tests `localStore()`. Two instances over one local store are two
+   processes.
+
+**A hold is a set of marks and not a flag.** Each place adds a random mark
+and a restore lifts the marks it saw, so a restore on one node cannot lift a
+hold another node was placing. **At its cap a realm refuses a hold rather
+than lift one**; only cleared holds make room. **A restore is claimed** on the
+hold's id and the marks it saw, so of several at once, on any nodes, one is
+made and one is told of; one whose claim no store can confirm, or whose write
+fails, is refused, the hold stays, and a claim taken is given back. Of several
+places at once one tells people, by a claim on the marks lifted before it. The standing approvals under a hold are read from their own
+register at the answer (`STS-AGENT-0469` and `null` when they cannot be), and
+never kept on the hold.
+
+**`agent_notices.ts` is what people are told.** `record({ person, kind, ref,
+values })` files one notice for one person; `announce()` files and mails it to
+the person and every administrator of the realm. Neither throws, so a caller
+does not undo its act over one; a failure is one `agent.notice.failed` row
+with the first code. **A new kind is a row in `KINDS`**, a sentence in
+`common/locales/portalAgents/en.json`, a mail template, and the enum in
+`models/api/agent_portal.tsp`. The sentence is written when it is read, in the
+reader's language, from values kept as text.
+
+**`agent_sessions.ts`, `agent_projection.ts` and `agent_correlation.ts` are
+on it too, and none of them asks to be told that a delegation ended.** A
+session's liveness is worked out at the read, from the delegation's chain and
+the agent, so a revocation reaches every process with the delegation itself.
+What a resume must not do is bring a session back: a session keeps the
+instant each link was last suspended, and a different one now means it was
+suspended in between. `resolve()` is the one way a token gets its session,
+in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
+token and no longer, and its cap is per agent, so one agent cannot push out
+another's. The caps make room at the write; `agent_retention.ts` only tidies.
+
+**What an agent presented of its workload is on the session of the agent the
+run began with** (`presented()`, `evidence()`). A session opened with another
+agent's token keeps that session's id in `from`, and `evidence()` walks to the
+first: a gateway's own SVID is never the agent's, so nothing on the way counts,
+and a session is reused only for the same `from`. `from` is not read from
+`agent_correlation.ts`, which is a record and drops rows. The door hands over
+what it VERIFIED (`agent_workload_actor.ts`); `agent_question.ts` asks again
+whether the SPIFFE ID is still that agent's, so a revoked credential ends the
+evidence at the next question. A session the CALLER chose, because a question
+named none, gives no evidence.
+
+**A run through several agents is several sessions, and `agent_correlation.ts`
+links them.** `AgentExchange.onward()` answers the presented token's session
+with the relationship, `evaluate()` writes `from` and `onward` into the two
+rows, and `trail()` walks them. A door has nothing to pass on. The links are
+kept when a full row drops its oldest events. `ssf/agent_signals.ts`'s
+`emit()` hands each signal to `signalled()`: a hold names its host and its
+person, and anything else an agent or a delegation, so a new signal needs one
+of those two shapes or it is in no session.
+
+**Token requests of one agent write no row in common.** Each is a unit of
+work (#1590), so a write on a row another open one wrote waits for it, and
+two that wait for each other cost one a 503 (`STS-STORE-0195`), which
+exchanges at once for one agent did. **An event of a session's record is
+therefore a row of its own**, in the token's own unit: every token issued is in
+the record and no other is, up to the newest 1000 events of a session. It is
+not written after the commit, because a crash between the two would leave a
+token out. A session is opened outside the request that opens it, since the
+next request is issued in it while the first is still open; the binding of a
+subject token to its agent and the host's own session are written the same
+way. A standing
+approval's count, its end and the errors it has seen are `AgentStore.touch()`,
+and its used transactions are noted after the commit. **Every door that
+refuses a run calls `noteError()`**, with a known error's code too: the
+realm's policy refuses a HIGH risk before the standing approval is asked for,
+so that call is what ends it. The doors are the token exchange and the client
+credentials grant (`agentProjection()`, `agentItselfGrant()`), GNAP's release,
+derivation and settled transaction, and the self-signed subject. A door that
+can spend no standing approval (a refresh, a rotation, WS-Trust, a platform's
+grant, an AuthZEN question) tells nothing.
+`tests/agent_token_units.js` holds all of it; a new write on the token path
+that two requests of one agent share fails there.
+
+**`agent_approvals.ts` has one entry for the token endpoint, `settle()`, and
+it asks or spends in the same call.** A transaction is any action: one
+operation (`actions`) on one resource (`identifier`), and a payment is the
+kind that has a payee, an amount and a currency (rcbj, 2026-12-23: general
+workflows). `coversNow()` holds both to the delegation's lists before anybody
+is asked. It reads the STORED list to know that there is a limit and the LIVE
+one to know what it is, because a delegator who lost an operation leaves an
+empty live list, which is not "no limit". The row's key is the delegation and
+the `transaction_id`, so the same transaction with anything changed finds the
+first request and is refused, rather than putting a second question to the
+person. Until
+#3028's section 12 the exchange asked and redeemed in one breath, from claims
+of the subject token, and nobody was ever asked. Three rules follow:
+
+* **The approval is the last thing an exchange decides.** Whatever else can
+  refuse is decided first, the issuance policy and the client's own rules
+  included (`lastRefusal`), or a person's approval is spent on nothing. Both
+  agent policies are asked once more after the claim, for exactly what the
+  token would carry and what was approved, and a refusal there releases it.
+* **A decision that issues nothing asks `isApproved()`**, with the hash of
+  the whole transaction. An operation and a resource do not name one.
+  `matches()` answers false until its last caller is gone.
+* **Two claims, not one**: the answer has its own, so two people cannot both
+  answer, and withdrawing an approval takes the SPEND's, so a payment is
+  withdrawn or spent and never both.
+
+`agent_approvers.ts` reads who may answer from the register and the directory,
+at the ask and again at the answer. A stored name is only who was told.
+
+**WHO ASKS IS THE CHAIN, NOT THE LAST AGENT IN IT** (use case 14.2). The row's
+`agentId` is the token client's, which behind a gateway is the gateway: a
+person was asked to approve what "the gateway" wanted and could not see whose
+agent it was. `AgentApprovers.agents()` reads the chain from the register, the
+agent that acts for the person first, whether it has ended or not, and the row
+keeps it. The page, the mail, the audit rows and `/admin-api/agent-sessions`
+all name it. The page draws what the register and the delegation say apart from
+what the agent wrote (`agent-checked`, `agent-claimed`), and its heading says
+"asks to". The mail has the registered names and never the action, because a
+mailbox is not a sign-in.
+
+## `agent_governance.ts` AND ITS NEIGHBOURS: WHO ANSWERS FOR AN AGENT (#3028, section 23, 2026-12-23)
+
+`docs/v1.3.x/agent-governance.md` says what an administrator sees. Each file's
+header has its own argument. What holds across them:
+
+* **Everything is on the agent's own entry**, in one attribute each
+  (`models/directory/agent.tsp`), so it is there after a restart, on every
+  node and in a backup. All but the note a person writes are protected fields.
+  `agent_governance.ts` reads and shapes them; it decides nothing.
+* **A STORED LIST THAT CANNOT BE READ REFUSES.** The never list, the classes
+  and the pause rules each take something away, so reading a damaged one as
+  empty would give. `agent_operations.ts` and `agent_pause_rules.ts` throw,
+  and `agent_question.ts` answers `ok: false`.
+* **The autonomy level reaches no policy.** It is a sentence for a person; a
+  rule that read it would let whoever writes it decide.
+* **Quarantine freezes the entry**, for an administrator too, until it is
+  released, and it is released to SUSPENDED: starting again is a second act.
+* **A sponsor is one enabled person** at every door that sets one, and is read
+  again at each use. When one leaves, `agent_handover.ts` asks the `manager`.
+  Accepting moves the sponsorship and resumes nothing.
+* **NO JOB WALKS THE AGENTS.** `ldap.agent-index` files an agent under the day
+  something is next to be said about its review, and under `pause` while it
+  runs with a rule (`filedUnder()`, `Agents.filed()`).
+  `tests/agent_watch.js` counts the reads. A refusal is COUNTED, in one
+  bounded row per process that expires (`agent_refusals.ts`), never listed.
+* **A drill stops a live agent** (`agent_drills.ts`). Its record is written
+  as `running` before the agent is touched, so a node that stops halfway
+  leaves it suspended and saying so. It is claimed across nodes, and it gives
+  back only what it took.
+* **`agent_inventory.ts` makes the one row** that the reports, the
+  accountability record and its signature are made of.
+* **The accountability record** (`agent_accountability.ts`) is signed over a
+  digest of each row, and the row is compared again whenever it is shown. The
+  person who signs is a setting's (`agents.accountablePerson`), and the policy
+  permits the act. The statement is no token: its `typ` is its own.
+* **The audit trail** (`agent_audit_trail.ts`) follows an individual draft, so
+  it is off and the setting names the revision. The chain is made at the
+  EXPORT and says so. `tests/protocol/agent_trail_verifier.js` is a second
+  implementation on purpose: it shares no code with the one that signs.
+
+**A new thing an agent carries** is an attribute in the model, a member of
+`Governance`, a line in `viewOf()`, a decision whether an operator may change
+it (`operatorProtectedAttributes`), and, where it limits the agent, a fact and
+a rule (`xacml/CLAUDE.md`).
+
+## `agent_metrics.ts` AND `agent_host_sessions.ts`: WHAT AGENTS DID (#3028, 2026-12-23)
+
+**They are `admin_stats.js`'s counters, not a second store of statistics**:
+that module requires this one at load and `snapshot()` answers its
+`report()`, so both metrics doors show it. Each process adds to its own row
+(`merge: 'own'`) and a reader adds them up; `peak` is the highest and not the
+sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
+
+1. **An act is counted where it is done**, with `record(counter, agent)`,
+   after its write. The name is looked up in the register, and one it does
+   not hold counts nothing, so a caller may pass every party of an act. Pass
+   `once` for an act two processes may both do to one thing, an ending or a
+   revocation: a cluster claim decides which of them counts.
+2. **`unique` keeps no set of ids.** The agent's entry says it was counted
+   (`stsAgentCounted`), written with the entry. An entry an LDAP client added
+   has no mark, and is counted at the first act that meets it.
+3. **`present` is the directory index's** (`presentAgentCount()`), so neither
+   a registration nor a page reads the register.
+4. **Which host session an act was in is a fact of the request**:
+   `stsAgentHostSession` on it, or the session `/admin-api`'s verified token
+   was issued in. The token endpoint learns the session only when it
+   answers, so what it does before waits (`later()`, `settle()`).
+5. **A session's id is worked out from its grant**, so two processes open
+   one. `issued()` is for a grant of the host's own and `acting()` for an
+   exchange, GNAP and WS-Trust; both take `authenticated` from the endpoint
+   that verified the credential, never from a request.
+6. **Whether a session is live is worked out at the read**
+   (`agent_hosts.ts`, `isLive()`), from its refresh token or its last use.
+   `agent_retention.ts` writes an ending down, and replaces the ids a session
+   met with their number an hour after it ended.
+7. **The caps keep the counts**: a session row dropped at a host's 5000 is
+   added to the host's `dropped`, which `unique` includes.
+8. **A counter row is its process's own, so no other process can remove it.**
+   `agents.host-counters`, a per-process job, removes the rows of a host that
+   was deleted and of a session no host keeps, at the second run that finds
+   nothing for one: another process's session may arrive after its first use.
+9. **An approval request is counted by the node that won its claim**
+   (`AgentApprovals.ASK_SCOPE`), which is the one that writes it and tells the
+   people.
+
+**ONE HOST A CLIENT, ACROSS NODES.** The index of `agent_hosts.ts` cannot see
+a host another node is making at this moment, so a door calls
+`createClaimed()`, `updateClaimed()` and `deleteClaimed()`, never the plain
+methods with a client id: the client id is a cluster claim until every process
+has the row. The claim is on the row (`clientClaim`), to be released with the
+client after the commit, which no act may wait for: a request that waited for
+its own commit would never end. Two edits of ONE host that set two clients leave the losing claim
+until it expires, an hour at most. The claim names the realm's `createdAt`
+beside the client: it outlives the realm, and one made again under the same id
+is another realm. The other claims of the agents need no such thing, because
+each names a random id or a signed token's.
+`tests/agent_hosts_client_nodes.js`.
 
 ## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
 

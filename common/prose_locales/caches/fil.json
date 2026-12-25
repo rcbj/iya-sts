@@ -555,6 +555,18 @@
     "en": "37ee5778f968cdd3",
     "text": "Walang expiry: pinapalitan sa sandaling magbago ang record nito (ikinukumpara ang mga byte ng record sa bawat paggamit), at inaalis kasama ng record; hindi kailanman pine-persist."
   },
+  "caches.store.ldap.agent-index.title": {
+    "en": "88675234d8dc7f16",
+    "text": "Index ng kredensyal ng ahente sa directory"
+  },
+  "caches.store.ldap.agent-index.description": {
+    "en": "9d3d2a00b919d54c",
+    "text": "Ang bawat reperensiya ng kredensyal na itinatala ng ahente, patungo sa entry nito sa ilalim ng ou=agents, kaya hindi binabasa ang rehistro kapag hinahanap ang ahente ng isang OAuth client sa token endpoint (#3028)."
+  },
+  "caches.store.ldap.agent-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "Muling binabasa ang isang entry sa unang paghahanap matapos itong isulat, sa bawat process. Isang index bawat realm."
+  },
   "caches.store.ldap.credential-tallies.title": {
     "en": "41d340493639d53a",
     "text": "Mga tao at may hawak ng credential, binilang"
@@ -570,6 +582,18 @@
   "caches.store.ldap.credential-tallies.lifetime": {
     "en": "e89a24bb9d11f866",
     "text": "Hanggang may maisulat sa ilalim ng ou=users ng realm, at sa prosesong humahawak sa directory bilang bintana sa store, nang hindi hihigit sa sampung segundo."
+  },
+  "caches.store.ldap.delegation-index.title": {
+    "en": "f2b1bba782b45424",
+    "text": "Index ng delegasyon sa directory"
+  },
+  "caches.store.ldap.delegation-index.description": {
+    "en": "c870c70e9942855e",
+    "text": "Ang mga ugnayang delegasyon ayon sa kung sino ang pinapangalanan ng bawat isa, kaya nakakahanap ng isa ang kahilingan ng token nang hindi binabasa ang bawat entry sa ilalim ng ou=delegations (#3028)."
+  },
+  "caches.store.ldap.delegation-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "Muling binabasa ang isang entry sa unang paghahanap matapos itong isulat, sa bawat process. Isang index bawat realm."
   },
   "caches.store.ldap.device-index.title": {
     "en": "cb268f1d4224510b",
@@ -668,8 +692,8 @@
     "text": "Ipinapatupad: 64 na listahan ng container bawat realm; tinatanggal ang pinakaluma at dinadaanan muli kapag hiningi ulit."
   },
   "caches.store.ldap.subtree-listings.lifetime": {
-    "en": "57e3e963207e4be2",
-    "text": "Hanggang may entry sa ilalim ng container na idagdag, alisin o isulat nang hindi sinasabi kung saan; isang entry bawat container na nailista."
+    "en": "03bcef903fcff157",
+    "text": "Hanggang may isulat nang hindi sinasabi kung saan. Ang entry na isinulat sa ilalim ng container ay muling binabasa nang mag-isa."
   },
   "caches.store.ldap.username-index.title": {
     "en": "f619a8c6ea91bc8f",
@@ -1244,8 +1268,8 @@
     "text": "Pagbawi ng mga naka-pin na sertipiko"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "Ang huling nakuha tungkol sa isang naka-pin na sertipiko, para sa mga pintong sumasagot sa isang tick sa ilalim ng paranoid PKI mode. Naka-key sa fingerprint ng sertipiko."
+    "en": "044dbdae4fcf6128",
+    "text": "Ang huling nakuha tungkol sa isang naka-pin na sertipiko, para sa mga pintong sumasagot sa isang tick sa ilalim ng paranoid PKI mode. Naka-key sa realm, sa mga setting nito sa revocation at sa fingerprint ng sertipiko."
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",

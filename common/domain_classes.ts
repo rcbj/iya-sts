@@ -18,6 +18,69 @@ const log = bunyan.createLogger({
 });
 
 /**
+ * An agent registered in a realm. It is not a person, a client, a service
+ * account or a device.
+ */
+class Agent {
+  /**
+   * Makes one from what holds it.
+   *
+   * @param held - the attributes or the record
+   * @param options - what it alone cannot say
+   * @returns the concept
+   */
+  static fromEntry(held: any, options?: any):
+      IyaDomain.Agent {
+    log.debug("Entering Agent.fromEntry().");
+    const made = DomainMap.fromEntry('Agent', held, options);
+    log.debug("Leaving Agent.fromEntry().");
+    return made;
+  }
+}
+
+/**
+ * A human-to-agent relationship. It is not an OAuth delegated permission and it
+ * confers no authority.
+ */
+class AgentDelegation {
+  /**
+   * Makes one from what holds it.
+   *
+   * @param held - the attributes or the record
+   * @param options - what it alone cannot say
+   * @returns the concept
+   */
+  static fromEntry(held: any, options?: any):
+      IyaDomain.AgentDelegation {
+    log.debug("Entering AgentDelegation.fromEntry().");
+    const made = DomainMap.fromEntry('AgentDelegation', held, options);
+    log.debug("Leaving AgentDelegation.fromEntry().");
+    return made;
+  }
+}
+
+/**
+ * An outside platform whose agent assertions this realm redeems. It says who is
+ * believed. It authorizes nothing by itself.
+ */
+class AgentPlatform {
+  /**
+   * Makes one from what holds it.
+   *
+   * @param held - the attributes or the record
+   * @param options - what it alone cannot say
+   * @returns the concept
+   */
+  static fromEntry(held: any, options?: any):
+      IyaDomain.AgentPlatform {
+    log.debug("Entering AgentPlatform.fromEntry().");
+    const made = DomainMap.fromEntry('AgentPlatform', held, options);
+    log.debug("Leaving AgentPlatform.fromEntry().");
+    return made;
+  }
+}
+
+/**
  * Something this service issues to or accepts from, in any protocol.
  */
 class Application {
@@ -926,6 +989,9 @@ class XacmlPolicyRepository {
 }
 
 export = {
+  Agent: Agent,
+  AgentDelegation: AgentDelegation,
+  AgentPlatform: AgentPlatform,
   Application: Application,
   AttributePolicy: AttributePolicy,
   AttributeSource: AttributeSource,

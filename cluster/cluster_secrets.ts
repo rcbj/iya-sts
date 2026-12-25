@@ -804,6 +804,10 @@ class ClusterSecrets {
         if (!sealed) {
           throw new Error('the rotated value could not be sealed');
         }
+        // AND THE KEY THAT SEAL MADE, where it made one (#3344).
+        if (typeof ks.settleDeks === 'function') {
+          await ks.settleDeks();
+        }
         const written = await theStore.replaceSharedSecret(name, row.material,
                                                            sealed);
         if (!written || !written.replaced) {

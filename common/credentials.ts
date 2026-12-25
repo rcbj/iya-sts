@@ -10995,6 +10995,90 @@ class Credentials {
     return answer;
   }
 
+  // THE AGENT REGISTER (#3028), for `common/agents.ts`: the directory's
+  // hooks over ou=agents. Each answers nothing where no directory is
+  // loaded in this process. A person the register cannot see is
+  // `{ kind: 'none' }`, so a missing directory is "no such person" and
+  // never "this names an agent". One agent (`readAgentEntry`) is null
+  // when the hook is missing, never the list. The indexed lookup
+  // (`agentEntriesBySlot`) is null then too, which its caller reads as "not
+  // known" and refuses on, never as "no agent holds it".
+  /**
+   * Calls one of the directory's agent hooks over `ou=agents`; answers
+   * nothing where no directory is loaded.
+   *
+   * @param operation - the hook's name
+   * @param args - its arguments
+   * @returns the hook's answer
+   */
+  agentStore(operation: string, args: any[]): any {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Credentials.agentStore(). ' + operation);
+    const empty = operation === 'listAgentEntries' ? [] :
+      (operation === 'resolveAgentPerson' ? { kind: 'none', dn: '' } :
+       (operation === 'readAgentEntry' ||
+        operation === 'agentEntriesBySlot' ? null : false));
+    if (!directory || typeof directory[operation] !== 'function') {
+      log.debug('Leaving Credentials.agentStore(). No store.');
+      return empty;
+    }
+    const answer = directory[operation].apply(null, args);
+    log.debug('Leaving Credentials.agentStore().');
+    return answer;
+  }
+
+  // THE DELEGATION REGISTER (#3028), for `common/agent_delegations.ts`:
+  // the directory's hooks over ou=delegations. Each answers nothing
+  // where no directory is loaded. One relationship
+  // (`readDelegationEntry`) is null when the hook is missing. The
+  // list is empty. A write or a delete is false.
+  /**
+   * Calls one of the directory's delegation hooks over
+   * `ou=delegations`. Answers nothing where no directory is loaded.
+   *
+   * @param operation - the hook's name
+   * @param args - its arguments
+   * @returns the hook's answer
+   */
+  delegationStore(operation: string, args: any[]): any {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Credentials.delegationStore(). ' + operation);
+    const empty = operation === 'listDelegationEntries' ||
+      operation === 'findDelegationEntries' ? [] :
+      (operation === 'readDelegationEntry' ? null :
+        (operation === 'pageDelegationEntries' ?
+          { entries: [], total: 0, more: false } : false));
+    if (!directory || typeof directory[operation] !== 'function') {
+      log.debug('Leaving Credentials.delegationStore(). No store.');
+      return empty;
+    }
+    const answer = directory[operation].apply(null, args);
+    log.debug('Leaving Credentials.delegationStore().');
+    return answer;
+  }
+
+  // THE PLATFORM REGISTER (#3028), for `common/agent_platforms.ts`.
+  /**
+   * Calls one of the directory's hooks over `ou=agentPlatforms`. With no
+   * directory loaded nothing is registered and nothing can be.
+   *
+   * @param operation - the hook's name
+   * @param args - its arguments
+   * @returns the hook's answer
+   */
+  agentPlatformStore(operation: string, args: any[]): any {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Credentials.agentPlatformStore(). ' + operation);
+    const there = !!directory && typeof directory[operation] === 'function';
+    const answer = there ? directory[operation].apply(null, args)
+      : (operation === 'listAgentPlatformEntries' ? [] : false);
+    log.debug('Leaving Credentials.agentPlatformStore(). ' + there);
+    return answer;
+  }
+
   // THE CLAIMS PROVIDER REGISTER AND A PERSON'S TOKENS AT EACH (#147), for
   // `oauth-oidc/claims_providers.ts`: the directory function of that name,
   // or an empty answer where no directory is loaded (`oidfedStore()`'s
@@ -15291,6 +15375,9 @@ export = {
   selfIssuedSubjectOwner: slot.forward('selfIssuedSubjectOwner'),
   deviceStore: slot.forward('deviceStore'),
   oidfedStore: slot.forward('oidfedStore'),
+  agentStore: slot.forward('agentStore'),
+  delegationStore: slot.forward('delegationStore'),
+  agentPlatformStore: slot.forward('agentPlatformStore'),
   audSubsOf: slot.forward('audSubsOf'),
   writeAudSubs: slot.forward('writeAudSubs'),
   claimsAggregationStore: slot.forward('claimsAggregationStore'),

@@ -277,6 +277,8 @@ import ScimRealmSchema = require('./scim_realm_schema');
 // authenticated, and by the User ingress before a person is written. A
 // library that registers nothing; `scim_cells.ts` argues every operation.
 import scimCells = require('./scim_cells');
+// The Agent resource over the agent register (#3028).
+import ScimAgents = require('./scim_agents');
 import realms = require('../common/realms');
 // THE SECURITY ADMINISTRATOR'S ROLE (#645): who holds it, a person on the
 // roster or an application that is a member of SECURITY_ADMIN.
@@ -345,6 +347,8 @@ interface ScimDeps {
   adminConsole: { setScimReader?: Fn };
   // The realm's custom attributes and required attributes (#699).
   realmSchema: ScimRealmSchema;
+  // The Agent resource (#3028).
+  agentResource: ScimAgents;
 }
 
 // An express request as this module reads it, with the two members the gate
@@ -381,6 +385,10 @@ const BASE = '/scim/v2';
 
 // The one refused name, beside the one refused password. See the header.
 const REFUSED_USERNAME = 'invalid';
+
+// The register's own sentence (#3028). An agent caller is refused with
+// it, and the code stays off the JSON. See agentRegisterRefusal().
+const NOT_ADMIN = 'An agent does not administer the register.';
 
 // RFC 7644 section 3.4.2.2 sets no length on a filter, so this is this
 // service's own bound. A real filter over a dozen attributes is a few hundred
@@ -507,6 +515,8 @@ const ENDPOINT_WHAT = Object.freeze({
   userReplace: 'Replace.',
   userModify: 'Modify (section 3.5.2), path grammar and all.',
   userDelete: 'Delete.',
+  agents: 'Agents (scim.agents, off by default): the agent register, ' +
+    'through the acts of /admin-api/agents and for whoever may make them.',
   groups: 'Groups, whose members are resolved from member, uniqueMember and ' +
     'memberUid alike.',
   search: 'A query across BOTH resource types at once.',
@@ -700,7 +710,8 @@ class Scim {
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
       adminConsole: adminConsole,
-      realmSchema: new ScimRealmSchema(ScimRealmSchema.defaultDeps(SCIMMY))
+      realmSchema: new ScimRealmSchema(ScimRealmSchema.defaultDeps(SCIMMY)),
+      agentResource: new ScimAgents(ScimAgents.defaultDeps(SCIMMY))
     };
   }
 
@@ -1001,10 +1012,13 @@ class Scim {
     const name = anonymous ? '' : String(decision.principal);
     const isClient = !anonymous && !!decision.isClient;
     const realm = realms.currentId();
+    const caller = this.callerActor(req);
     log.debug("Leaving Scim.writePrincipal().");
     return {
       door: 'scim',
       who: name,
+      limits: caller ? require('../common/agent_limits').guard(caller) :
+        undefined,
       holdsAdminWrite: function (): boolean {
         if (anonymous) {
           return false;
@@ -1131,6 +1145,223 @@ class Scim {
     log.debug("Leaving Scim.groupCnOf().");
     return group.name !== undefined ? group.name
                                     : rdn.slice(rdn.indexOf('=') + 1);
+  }
+
+  // ---------------------------------------------------------------------------
+  // AN AGENT DOES NOT ADMINISTER THE REGISTER (#3028).
+  //
+  // `/admin-api/agents` refuses that caller with STS-AGENT-0004 and the
+  // sentence above. This door is the same refusal, and only for a write
+  // or a delete whose entry's immediate parent RDN is exactly
+  // `ou=agents`. There is no Agent resource. A User is a person under
+  // `ou=users`, and a Group create is `cn=<name>,ou=groups`, so every
+  // write those paths name today is not this question — a person's
+  // `active: false` included. `ou=agentsmith`, `ou=secret-agents` and a
+  // later `ou=agents` are not that RDN. A child of `ou=agents,ou=spiffe`
+  // has it, and is the same question.
+  //
+  // THE CALLER is judged by the register itself, `Agents.actorIsAgent()`,
+  // the function `/admin-api/agents` asks. It was a copy here until it
+  // missed the agent a delegated token acts for. An application is not an
+  // agent because its kind is application. Identity is not authority. A credential
+  // confers none: this refusal issues nothing. The code is marked on the
+  // error and is not in the JSON.
+  // ---------------------------------------------------------------------------
+  /**
+   * The self-administration refusal for a DN under `ou=agents`, or null
+   * when the write is not one.
+   *
+   * A person, a group under `ou=groups`, and any other parent are null,
+   * before the caller is asked. An agent caller of an agent entry is
+   * 403, `STS-AGENT-0004`.
+   *
+   * @param req - the request, whose `scimAuth` is the caller
+   * @param dn - the distinguished name about to be written or deleted
+   * @returns the SCIM error to throw, or null
+   */
+  agentRegisterRefusal(req: ScimRequest, dn: unknown): any {
+    const { log, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.agentRegisterRefusal().");
+    if (!this.agentEntryDn(dn)) {
+      log.debug("Leaving Scim.agentRegisterRefusal(). Not an agent.");
+      return null;
+    }
+    let agent = false;
+    try {
+      agent = this.callerIsAgent(req);
+    } catch (e) {
+      // The register could not be read. An agent entry is refused
+      // rather than written: not knowing is not a grant.
+      log.debug("Caught in Scim.agentRegisterRefusal(): " +
+        ((e && e.message) || e));
+      agent = true;
+    }
+    if (!agent) {
+      log.debug("Leaving Scim.agentRegisterRefusal(). Not the caller.");
+      return null;
+    }
+    const refused = coded('STS-AGENT-0004',
+      new SCIMMY.Types.Error(403, null, NOT_ADMIN));
+    log.debug("Leaving Scim.agentRegisterRefusal(). Refused.");
+    return refused;
+  }
+
+  // ---------------------------------------------------------------------------
+  // NOR DOES IT CHANGE WHO ANSWERS FOR IT (#3028, rcbj 2026-12-23): the
+  // people and groups that are its owner, sponsor or operator. The
+  // access-control policy's answer, asked by `common/agent_stewards.ts`
+  // before anything is written, whatever verb or Bulk operation it came by.
+  // ---------------------------------------------------------------------------
+  /**
+   * The refusal of an agent's write of a person or a group, or null.
+   *
+   * @param req - the request, whose `scimAuth` is the caller
+   * @param kind - `directory-person` or `directory-group`
+   * @param act - `create`, `update` or `delete`
+   * @param dn - the entry as it is, or as a create would name it
+   * @returns the SCIM error to throw, or null
+   */
+  private stewardRefusal(req: ScimRequest,
+                         kind: 'directory-person' | 'directory-group',
+                         act: 'create' | 'update' | 'delete',
+                         dn: string): any {
+    const { log, SCIMMY, errorCodes } = this.deps;
+    log.debug("Entering Scim.stewardRefusal(). " + act);
+    const actor = this.callerActor(req);
+    const refused = actor ? require('../common/agent_stewards').refusal({
+      actor: actor, kind: kind, act: act, dn: dn, door: 'scim' }) : null;
+    if (!refused) {
+      log.debug("Leaving Scim.stewardRefusal(). Not refused.");
+      return null;
+    }
+    log.info(errorCodes.tag(errorCodes.codeOf(refused)) + 'scim: refusing ' +
+             String(actor.name || actor.clientId) + ' to ' + act + ' ' + dn +
+             '.');
+    log.debug("Leaving Scim.stewardRefusal(). Refused.");
+    // error-code: none — the policy's own code, carried by coded()
+    return this.coded(errorCodes.codeOf(refused),
+      new SCIMMY.Types.Error(403, null, refused.errors.join(' ')));
+  }
+
+  /**
+   * Whether the immediate parent RDN is exactly `ou=agents`.
+   *
+   * The second RDN decides. `ou=agentsmith`, `ou=secret-agents` and a
+   * later `ou=agents` are not it. The container itself is not an entry.
+   *
+   * @param dn - a distinguished name, or anything else
+   * @returns true when that parent RDN is `ou=agents`
+   */
+  private agentEntryDn(dn: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Scim.agentEntryDn().");
+    const text = String(dn == null ? '' : dn).trim();
+    const parts = this.dnRdns(text);
+    let yes = false;
+    if (parts.length >= 2) {
+      yes = this.rdnKey(parts[1]) === 'ou=agents';
+    }
+    log.debug("Leaving Scim.agentEntryDn(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Whether this caller is an agent, or speaks for one: `/admin-api`'s own
+   * question, `Agents.actorIsAgent()`, asked of what this door verified.
+   *
+   * That includes the agent a delegated token was issued to act as and
+   * every actor in its `act` chain, each outside issuer's subject as the
+   * pair. An empty caller is nobody.
+   *
+   * @param req - the request
+   * @returns true when the caller resolves to an agent
+   */
+  private callerIsAgent(req: ScimRequest): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Scim.callerIsAgent().");
+    const actor = this.callerActor(req);
+    // Loaded at the call. agents.ts registers nothing, and requiring
+    // it from the top of this file is not what the write is asking.
+    const agents = require('../common/agents');
+    const yes = !!actor && agents.actorIsAgent(actor);
+    log.debug("Leaving Scim.callerIsAgent(). " + yes);
+    return yes;
+  }
+
+  // The caller as `Agents.actorIsAgent()` takes one, or null for nobody.
+  private callerActor(req: ScimRequest): any {
+    const { log } = this.deps;
+    log.debug("Entering Scim.callerActor().");
+    const decision: any = (req && req.scimAuth) || null;
+    if (!decision || decision.anonymous) {
+      log.debug("Leaving Scim.callerActor(). Nobody.");
+      return null;
+    }
+    const agents = require('../common/agents');
+    const principal = String(decision.principal || '').trim();
+    const clientId = String(decision.clientId || '').trim();
+    log.debug("Leaving Scim.callerActor().");
+    return {
+      name: principal,
+      kind: decision.isClient ? 'application' : 'person',
+      sub: String(decision.sub || '').trim(),
+      // A credential other than a token names its client as the principal.
+      clientId: clientId || (decision.isClient ? principal : ''),
+      parties: agents.Agents.partiesOf(decision.claims)
+    };
+  }
+
+  /**
+   * The RDNs of a DN, split on unescaped commas.
+   *
+   * @param dn - a distinguished name
+   * @returns the RDNs, untrimmed
+   */
+  private dnRdns(dn: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Scim.dnRdns().");
+    const parts: string[] = [];
+    let cur = '';
+    let i = 0;
+    while (i < dn.length) {
+      const ch = dn.charAt(i);
+      if (ch === '\\' && i + 1 < dn.length) {
+        cur += ch + dn.charAt(i + 1);
+        i += 2;
+      } else if (ch === ',') {
+        parts.push(cur);
+        cur = '';
+        i += 1;
+      } else {
+        cur += ch;
+        i += 1;
+      }
+    }
+    parts.push(cur);
+    log.debug("Leaving Scim.dnRdns(). " + parts.length);
+    return parts;
+  }
+
+  /**
+   * One RDN as `type=value`, lower case, or empty.
+   *
+   * @param rdn - one RDN
+   * @returns the key
+   */
+  private rdnKey(rdn: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Scim.rdnKey().");
+    const eq = rdn.indexOf('=');
+    if (eq < 0) {
+      log.debug("Leaving Scim.rdnKey(). None.");
+      return '';
+    }
+    const type = rdn.slice(0, eq).trim().toLowerCase();
+    const value = rdn.slice(eq + 1).trim().toLowerCase();
+    const key = type + '=' + value;
+    log.debug("Leaving Scim.rdnKey().");
+    return key;
   }
 
   private sendScimError(req: ScimRequest, res: any, info: CallInfo,
@@ -2628,8 +2859,20 @@ class Scim {
         return this.scimmyAttribute(one, false);
       });
       if (!schema.resource && !schema.shipped) {
-        byUrn[schema.id] = new SCIMMY.Types.SchemaDefinition(schema.name,
+        const made = new SCIMMY.Types.SchemaDefinition(schema.name,
           schema.id, schema.description, own);
+        if (schema.register && !schema.extension) {
+          // A resource type of this service's own (#3028): its common
+          // attributes are the model's, as a core schema's are, without the
+          // externalId its register has no place for.
+          made.attributes.splice(0, made.attributes.length,
+            ...scimMap.COMMON.filter(function (one: any) {
+              return one.name !== 'externalId';
+            }).map((one: any) => {
+              return this.scimmyAttribute(one, true);
+            }), ...own);
+        }
+        byUrn[schema.id] = made;
         return;
       }
       // A shipped schema's class, by the name the model gives it; the build
@@ -2773,6 +3016,13 @@ class Scim {
           throw coded('STS-SCIM-0007', new SCIMMY.Types.Error(404, null,
             'There is no entry at ' + resource.id + ' under ' +
             directory.usersDn() + '.'));
+        }
+        // WHO ANSWERS FOR AN AGENT (#3028): see stewardRefusal().
+        const stewardHere = this.stewardRefusal(req, 'directory-person',
+          existing ? 'update' : 'create', existing ? existing.dn :
+            'uid=' + userName + ',' + directory.usersDn());
+        if (stewardHere) {
+          throw stewardHere;
         }
         // AN ADMINISTRATOR'S ACCOUNT (#2733): see administratorRefusal().
         // A PUT, a PATCH and a 409-adoption PUT by userName all arrive here
@@ -3053,6 +3303,12 @@ class Scim {
         // A `cn` derived above where the entry held none is the service's
         // filling of an empty name, not the caller's change of one
         // (`ProtectedFields.filling()`).
+        // #3028: a person is under ou=users, so this is null. An entry
+        // whose immediate parent RDN is ou=agents is the register.
+        const agentRefusal = this.agentRegisterRefusal(req, dn);
+        if (agentRefusal) {
+          throw undoCreate(agentRefusal);
+        }
         // `completesCreate` (#3093): on a create this write is the create's
         // second half, so the entry keeps ONE instant for createTimestamp
         // and modifyTimestamp — RFC 7643 section 3.1's `lastModified` equal
@@ -3136,6 +3392,13 @@ class Scim {
       }))
       .degress(async (resource, ctx) => {
         log.debug("Entering the SCIM User degress handler. id=" + resource.id);
+        // WHO ANSWERS FOR AN AGENT (#3028): see stewardRefusal().
+        const leaving = directory.readPerson(resource.id);
+        const stewardHere = leaving && this.stewardRefusal((ctx || {}).req,
+          'directory-person', 'delete', leaving.dn);
+        if (stewardHere) {
+          throw stewardHere;
+        }
         // AN ADMINISTRATOR'S ACCOUNT (#2733): see administratorRefusal().
         if (this.protectsAdministrators() &&
             this.entryAdministers(directory.readPerson(resource.id))) {
@@ -3150,6 +3413,12 @@ class Scim {
           if (refusedHere) {
             throw refusedHere;
           }
+        }
+        // #3028: a person id is not an ou=agents DN, so this is null.
+        const agentRefusal = this.agentRegisterRefusal((ctx || {}).req,
+          resource.id);
+        if (agentRefusal) {
+          throw agentRefusal;
         }
         const removed = directory.deletePerson(resource.id);
         // THE LAST SECURITY ADMINISTRATOR (#3072): RFC 7644 section 3.12's
@@ -3240,6 +3509,14 @@ class Scim {
                                    'There is no group at ' + resource.id +
                                    '.'));
         }
+        // WHO ANSWERS FOR AN AGENT (#3028): see stewardRefusal(). Its
+        // members are who they are, so any write of the group is asked.
+        const stewardHere = this.stewardRefusal(req, 'directory-group',
+          existing ? 'update' : 'create',
+          existing ? existing.dn : directory.groupDnFor(displayName));
+        if (stewardHere) {
+          throw stewardHere;
+        }
         // A CONSOLE ROLE GROUP (#2733): see administratorRefusal(). Its
         // name now, by cn and by DN, and the name the write would give it,
         // so neither a create under a role group's cn nor a rename onto one
@@ -3317,6 +3594,12 @@ class Scim {
               return directory.dnForResourceId(value);
             });
         }
+        // #3028: a new group is under ou=groups. An entry already sitting
+        // directly under ou=agents is the register.
+        const agentRefusal = this.agentRegisterRefusal(req, dn);
+        if (agentRefusal) {
+          throw agentRefusal;
+        }
         // THE SECURITY ADMINISTRATOR ROSTER'S CLAIM (#3072,
         // `common/security_roster.ts`): asked for by the directory, taken,
         // and the same write made again inside it.
@@ -3370,6 +3653,12 @@ class Scim {
       .degress((resource, ctx) => {
         log.debug("Entering the SCIM Group degress handler. id=" + resource.id);
         const doomed = directory.readGroupEntry(resource.id);
+        // WHO ANSWERS FOR AN AGENT (#3028): see stewardRefusal().
+        const stewardHere = doomed && this.stewardRefusal((ctx || {}).req,
+          'directory-group', 'delete', doomed.dn);
+        if (stewardHere) {
+          throw stewardHere;
+        }
         // A CONSOLE ROLE GROUP (#2733): see administratorRefusal().
         if (doomed && this.protectsAdministrators() &&
             this.isRoleGroup([this.groupCnOf(doomed, resource.id),
@@ -3384,6 +3673,14 @@ class Scim {
             'delete the Security Administrator\'s group');
           if (refusedHere) {
             throw refusedHere;
+          }
+        }
+        if (doomed) {
+          // #3028: the same refusal as the group write, on the stored DN.
+          const agentRefusal = this.agentRegisterRefusal((ctx || {}).req,
+            doomed.dn);
+          if (agentRefusal) {
+            throw agentRefusal;
           }
         }
         const removed = directory.deleteGroupEntry(resource.id);
@@ -3402,6 +3699,15 @@ class Scim {
         }
         this.auditScim('group.delete', resource.id, {}, (ctx || {}).req);
         log.debug("Leaving the SCIM Group degress handler.");
+      });
+    // THE AGENT RESOURCE (#3028), whose handlers are `scim_agents.ts`'s:
+    // the register's acts, and no directory write of this file's.
+    this.deps.agentResource.declare(schemas[ScimAgents.SCHEMA],
+      [schemas[ScimAgents.EXTENSION], schemas[ScimAgents.GOVERNANCE]], {
+        base: (req: ScimRequest): string => {
+          return this.deps.baseUrlOf(req) + BASE;
+        },
+        applyFilter: this.applyFilter.bind(this)
       });
     log.debug("Leaving Scim.declareResources().");
   }
@@ -3589,7 +3895,10 @@ class Scim {
       // create cannot race. `ldap/directory_create_claims.ts` argues it.
       // -----------------------------------------------------------------------
       const given = (body && typeof body === 'object') ? body : {};
-      const held = await directory.claimCreate(type === 'User'
+      // An agent's id is made here and is nobody's name to race for (#3028).
+      const held = type === 'Agent'
+        ? { ok: true, settle: () => undefined }
+        : await directory.claimCreate(type === 'User'
         ? { username: given.userName } : { group: given.displayName });
       if (!held.ok && held.reason === 'name') {
         // 400 invalidValue: the name cannot be stored, and a retry will not
@@ -3843,6 +4152,8 @@ class Scim {
           what: ENDPOINT_WHAT.userDelete },
         { method: '(the same seven)', path: BASE + '/Groups',
           what: ENDPOINT_WHAT.groups },
+        { method: '(the same seven)', path: BASE + '/Agents',
+          what: ENDPOINT_WHAT.agents },
         { method: 'POST', path: BASE + '/.search',
           what: ENDPOINT_WHAT.search },
         { method: 'POST', path: BASE + '/Bulk',
@@ -3986,8 +4297,8 @@ class Scim {
         // one of its attributes (#699).
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'ResourceType' },
-                      HttpStatus.OK, this.deps.realmSchema
-                        .publishResourceTypes(list));
+                      HttpStatus.OK, this.deps.agentResource.published(
+                        this.deps.realmSchema.publishResourceTypes(list)));
       }));
 
     app.get(BASE + '/ResourceTypes/:id', this.handle(
@@ -3997,8 +4308,8 @@ class Scim {
             String(req.params.id)).read();
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'ResourceType' },
-                      HttpStatus.OK, this.deps.realmSchema
-                        .publishResourceTypes(one));
+                      HttpStatus.OK, this.deps.agentResource.published(
+                        this.deps.realmSchema.publishResourceTypes(one)));
       }));
 
     app.get(BASE + '/Schemas', this.handle(
@@ -4012,7 +4323,8 @@ class Scim {
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'Schema' },
                         HttpStatus.OK,
-                      this.deps.realmSchema.publishSchemas(list));
+                      this.deps.agentResource.published(
+                        this.deps.realmSchema.publishSchemas(list)));
       }));
 
     app.get(BASE + '/Schemas/:id', this.handle(
@@ -4023,7 +4335,8 @@ class Scim {
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'Schema' },
                         HttpStatus.OK,
-                      this.deps.realmSchema.publishSchemas(one));
+                      this.deps.agentResource.published(
+                        this.deps.realmSchema.publishSchemas(one)));
       }));
 
     app.get(BASE + '/Me', this.handle(
@@ -4234,7 +4547,10 @@ class Scim {
 
     [{ type: 'User', endpoint: '/Users', Resource: SCIMMY.Resources.User },
      { type: 'Group', endpoint: '/Groups',
-       Resource: SCIMMY.Resources.Group }].forEach((row) => {
+       Resource: SCIMMY.Resources.Group },
+     // The agent register (#3028), 501 while `scim.agents` is off.
+     { type: 'Agent', endpoint: '/Agents',
+       Resource: this.deps.agentResource.resource() }].forEach((row) => {
       const path = BASE + row.endpoint;
       // `need` is the whole of the access control policy at this layer: reading
       // needs the read scope and everything else needs the write scope, and the
@@ -4309,7 +4625,10 @@ class Scim {
           }
         });
         const list = await new SCIMMY.Messages.SearchRequest(request)
-          .apply([SCIMMY.Resources.User, SCIMMY.Resources.Group], { req: req });
+          .apply([SCIMMY.Resources.User, SCIMMY.Resources.Group]
+            // Agents only for a caller who may list them (#3028).
+            .concat(this.deps.agentResource.mayList(req)
+              ? [this.deps.agentResource.resource()] : []), { req: req });
         this.sendScim(req, res, { operation: 'search', resourceType: 'User' },
                       HttpStatus.OK, list);
       }));
@@ -4369,7 +4688,8 @@ class Scim {
           (Array.isArray(body && body.Operations) ? body.Operations.length
             : 0) + ' operation(s)');
         const result = await directory.inPersonBatch(() => {
-          return bulk.apply([SCIMMY.Resources.User, SCIMMY.Resources.Group],
+          return bulk.apply([SCIMMY.Resources.User, SCIMMY.Resources.Group,
+                             this.deps.agentResource.resource()],
                             { req: req });
         }, { door: 'a SCIM Bulk' });
         // 200 rather than a status derived from the operations inside: RFC 7644
@@ -4575,5 +4895,6 @@ export = {
   PROSE_ROUTES: Scim.PROSE_ROUTES,
   prose: Scim.prose,
   enabled: slot.forward('enabled'),
-  description: slot.forward('description')
+  description: slot.forward('description'),
+  agentRegisterRefusal: slot.forward('agentRegisterRefusal')
 };

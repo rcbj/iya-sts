@@ -1070,6 +1070,8 @@ const ACTIONS = [
   // THE PASSWORD AND SECOND-FACTOR CONTROLS ON A PERSON'S PAGE (2026-09-13),
   // each one ACT with who performed it. The sessions a reset's sign-out ends
   // write their own `session.end` rows, so these do not count them again.
+  { action: 'admin.security.setting', category: 'admin',
+    label: 'A setting only a Security Administrator changes was changed' },
   { action: 'admin.password.reset', category: 'admin',
     label: 'An operator reset somebody\'s password' },
   { action: 'admin.password.reset-link', category: 'admin',
@@ -1133,6 +1135,8 @@ const ACTIONS = [
   // a realm asks people after they sign in, and which groups it reaches.
   { action: 'admin.post-login-policy.change', category: 'admin',
     label: 'A post-login activity policy profile was changed' },
+
+  // AN AGENT APPROVAL POLICY PROFILE WAS SAVED OR PUT BACK (#3028).
   // A PERSON WAS ASKED, SKIPPED, OR DID A POST-LOGIN ACTIVITY (#1096). The
   // activity, the role and the outcome; never a credential.
   { action: 'authn.post-login.asked', category: 'authentication',
@@ -1265,6 +1269,127 @@ const ACTIONS = [
     label: 'A registration entry was changed' },
   { action: 'spiffe.entry.delete', category: 'spiffe',
     label: 'A registration entry was deleted' },
+  { action: 'agent.lifecycle', category: 'admin',
+    label: 'An AI agent was registered or its lifecycle changed' },
+  { action: 'agent.reassign', category: 'admin',
+    label: 'An AI agent was given another owner or sponsor' },
+  { action: 'agent.update', category: 'admin',
+    label: 'An AI agent\'s description, purpose, expiry or ' +
+           'capabilities changed' },
+  { action: 'agent.operators', category: 'admin',
+    label: 'An AI agent\'s operators changed' },
+  { action: 'agent.decisions.dropped', category: 'admin',
+    label: 'Decisions about agents were removed before their time' },
+  { action: 'agent.review', category: 'admin',
+    label: 'An agent and its delegations were reviewed' },
+  { action: 'agent.review.due', category: 'admin',
+    label: 'The review of an agent is due' },
+  { action: 'agent.accountability.signed', category: 'admin',
+    label: 'The accountability record of the agents was signed' },
+  { action: 'agent.drill', category: 'admin',
+    label: 'A shutdown drill was run on an agent' },
+  { action: 'agent.paused', category: 'admin',
+    label: 'A pause rule stopped an agent' },
+  { action: 'agent.sponsor.offer', category: 'admin',
+    label: 'A person was asked to sponsor an AI agent whose sponsor left, ' +
+           'or nobody could be' },
+  { action: 'agent.sponsor.answer', category: 'admin',
+    label: 'A person accepted or declined to sponsor an AI agent' },
+  { action: 'agent.credential', category: 'admin',
+    label: 'An AI agent\'s credential was issued, rotated or ' +
+           'changed' },
+  { action: 'agent.attestation', category: 'admin',
+    label: 'A workload attestation was recorded for an AI agent' },
+  { action: 'agent.risk.assessed', category: 'admin',
+    label: 'The risk of an AI agent was assessed' },
+  { action: 'agent.risk.compromised', category: 'admin',
+    label: 'An AI agent was marked as compromised' },
+  { action: 'agent.risk.cleared', category: 'admin',
+    label: 'The compromise mark of an AI agent was taken off' },
+  { action: 'agent.evidence.offered', category: 'admin',
+    label: 'A workload-evidence link was mailed to a person' },
+  { action: 'agent.delegation.cascaded', category: 'admin',
+    label: 'A delegation was suspended or revoked with ' +
+           'its agent or its sponsor' },
+  { action: 'agent.platform', category: 'admin',
+    label: 'An agent platform\'s registration was changed' },
+  { action: 'agent.workload', category: 'admin',
+    label: 'An AI agent presented its workload identity' },
+  { action: 'agent.workload.refused', category: 'admin',
+    label: 'A workload identity an AI agent presented ' +
+           'was refused' },
+  { action: 'agent.administration.refused', category: 'admin',
+    label: 'A write to the agent register was refused' },
+  { action: 'delegation.administration.refused', category: 'admin',
+    label: 'A write to an agent delegation was refused' },
+  { action: 'delegation.grant', category: 'admin',
+    label: 'An agent delegation was granted' },
+  { action: 'delegation.suspend', category: 'admin',
+    label: 'An agent delegation was suspended' },
+  { action: 'delegation.resume', category: 'admin',
+    label: 'An agent delegation was resumed' },
+  { action: 'delegation.sponsor', category: 'admin',
+    label: 'Another person became the sponsor of an agent delegation' },
+  { action: 'delegation.narrow', category: 'admin',
+    label: 'A review narrowed an agent delegation' },
+  { action: 'delegation.complete', category: 'admin',
+    label: 'The operations of an agent delegation were listed' },
+  { action: 'delegation.revoke', category: 'admin',
+    label: 'An agent delegation was revoked' },
+  { action: 'agent.session.opened', category: 'admin',
+    label: 'An agent execution session was opened' },
+  { action: 'agent.session.terminated', category: 'admin',
+    label: 'An agent execution session was terminated' },
+  { action: 'agent.host.created', category: 'admin',
+    label: 'An agent host was created' },
+  { action: 'agent.host.updated', category: 'admin',
+    label: 'An agent host was changed' },
+  { action: 'agent.host.deleted', category: 'admin',
+    label: 'An agent host was deleted' },
+  { action: 'agent.host.session-ended', category: 'admin',
+    label: 'An agent host session was ended' },
+  { action: 'agent.hold.placed', category: 'admin',
+    label: 'An agent was held on a host' },
+  { action: 'agent.hold.restored', category: 'admin',
+    label: 'An agent hold was lifted' },
+  { action: 'agent.approval.requested', category: 'authentication',
+    label: 'An agent asked a person to approve a transaction' },
+  { action: 'agent.approval.escalated', category: 'authentication',
+    label: 'An unanswered agent transaction was put to a group' },
+  { action: 'agent.approval.approved', category: 'authentication',
+    label: 'A person approved an agent\'s transaction' },
+  { action: 'agent.approval.denied', category: 'authentication',
+    label: 'A person denied an agent\'s transaction' },
+  { action: 'agent.approval.cancelled', category: 'authentication',
+    label: 'A person withdrew an approval before it was spent' },
+  { action: 'agent.approval.expired', category: 'authentication',
+    label: 'Nobody answered an agent\'s transaction in time' },
+  { action: 'agent.approval.spent', category: 'authentication',
+    label: 'An approval was spent on an agent\'s token' },
+  { action: 'agent.notice.failed', category: 'admin',
+    label: 'Somebody was not told about an agent hold' },
+  { action: 'agent.standing.granted', category: 'authentication',
+    label: 'A person let an agent repeat an action' },
+  { action: 'agent.standing.ended', category: 'authentication',
+    label: 'A standing approval ended' },
+  { action: 'agent.standing.revoked', category: 'authentication',
+    label: 'A standing approval was revoked' },
+  { action: 'agent.standing.restored', category: 'authentication',
+    label: 'A standing approval was restored after a review' },
+  { action: 'agent.standing.shortened', category: 'authentication',
+    label: 'The schedule of a standing approval was shortened' },
+  { action: 'agent.transaction-token.issued', category: 'authentication',
+    label: 'A Transaction Token was issued' },
+  { action: 'agent.transaction-token.replaced', category: 'authentication',
+    label: 'A Transaction Token was replaced' },
+  { action: 'agent.session.administration.refused', category: 'admin',
+    label: 'A write to an agent session was refused' },
+  { action: 'agent.host.administration.refused', category: 'admin',
+    label: 'A write to an agent host was refused' },
+  { action: 'agent.hold.administration.refused', category: 'admin',
+    label: 'A write to an agent hold was refused' },
+  { action: 'agent.risk.administration.refused', category: 'admin',
+    label: 'A write to the risk of an agent was refused' },
   { action: 'spiffe.agent.create', category: 'spiffe',
     label: 'An agent attested for the first time' },
   { action: 'spiffe.agent.attest', category: 'spiffe',
@@ -2476,6 +2601,13 @@ const nums = realms.obj(function () {
 
 let dropped = 0;
 
+// The events of each realm that the count dropped before their period ended.
+const early = realms.obj(function () {
+  return { dropped: 0 };
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 // ---------------------------------------------------------------------------
 // AN INCIDENT ID IS THE seq OF THE ROW THE REQUEST WILL BE RECORDED AS
 // (#1326, rcbj, 2026-11-05). An error page prints it so that a person can
@@ -2943,6 +3075,38 @@ function storedDetail(info) {
   return out;
 }
 
+// Whether every event reaches the append-only table, which keeps what this
+// ring lets go of.
+function tableKeeps() {
+  log.debug("Entering tableKeeps().");
+  let keeps = false;
+  try {
+    keeps = require('../persistence/audit_store').active() === true;
+  } catch (e) {
+    log.debug("Caught in tableKeeps(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving tableKeeps(). " + keeps);
+  return keeps;
+}
+
+// AN EVENT THE COUNT DROPPED BEFORE ITS PERIOD ENDED (#3028, section 23),
+// where this ring is the only copy. Counted, and logged for the first: a
+// line per event would be one per request once the ring is full.
+function noteEarly(row) {
+  log.debug("Entering noteEarly().");
+  const days = Number(config.value('audit.retentionDays'));
+  if (days > 0 && Number((row || {}).at) > Date.now() - days * DAY_MS &&
+      !tableKeeps()) {
+    early.dropped++;
+    if (early.dropped === 1) {
+      log.warn(errorCodes.tag('STS-AGENT-0719') + 'audit: events are being ' +
+               'dropped before audit.retentionDays: the log is not stored ' +
+               'in a database, and holds audit.maxEvents of them.');
+    }
+  }
+  log.debug("Leaving noteEarly().");
+}
+
 // Drop as many of the oldest events as the cap now requires. A LOOP rather than
 // a single shift, because `audit.maxEvents` is a runtime setting: lowering it
 // from 5,000 to 100 has to take effect on the next event rather than one row
@@ -2951,8 +3115,9 @@ function trimToCap() {
   log.debug("Entering trimToCap().");
   const cap = Math.max(1, parseInt(maxEvents(), 10) || 1);
   while (events.length > cap) {
-    events.shift();
+    const gone = events.shift();
     dropped++;
+    noteEarly(gone);
   }
   log.debug("Leaving trimToCap().");
 }
@@ -3590,8 +3755,9 @@ function recordHttp(req, res, detail) {
 // line records has those values replaced too (`REDACTED_CAPABILITIES`).
 // THE PENDING CONSENT'S ID (#576) is one more: `/authn-api/consent/{id}`,
 // the capability `/oauth2/consent?consent=` always carried.
+// CASE-INSENSITIVE, as express matches a path.
 const REDACTED_PATHS =
-  /(\/authn-api\/(?:pending|password-change|wallet|mfa|consent)\/)[^/?#]+/g;
+  /(\/authn-api\/(?:pending|password-change|wallet|mfa|consent)\/)[^/?#]+/gi;
 // And a mailed sign-in link's token (#573, `/authn/email-link/open?t=`),
 // which is a credential rather than a capability over a step.
 const REDACTED_CAPABILITIES = ['authn', 'mfa', 'state', 'response_code',
@@ -3610,6 +3776,20 @@ function redactedPath(path) {
   log.debug("Leaving redactedPath().");
   return String(path || '').replace(REDACTED_PATHS, '$1(redacted)')
     .replace(REDACTED_QUERY_VALUES, '$1(redacted)');
+}
+
+/**
+ * The path of a request as any log line writes it (#3372): without its query,
+ * and with every capability in it replaced. Never throws: a log line may be
+ * the last thing a request does. A hot path (the barrier's line), so no
+ * Entering/Leaving pair, which would drown the log.
+ *
+ * @param req - the request, node's or express's
+ * @returns the path
+ */
+function requestPath(req) {
+  return redactedPath(String((req && (req.originalUrl || req.url)) || '')
+    .split('?')[0]);
 }
 
 /**
@@ -4288,6 +4468,8 @@ function summary() {
     processes: 1 +
       replication.remoteSegmentedRows('audit.events').length,
     dropped: dropped,
+    droppedEarly: early.dropped,
+    retentionDays: Number(config.value('audit.retentionDays')),
     maxEvents: maxEvents(),
     protocolCalls: protocolCallsRecorded(),
     oldestAt: all.length ? all[0].at : 0,
@@ -4366,6 +4548,7 @@ module.exports = {
   restoreFromStore: restoreFromStore,
   CATEGORIES: CATEGORIES,
   redactedPath: redactedPath,
+  requestPath: requestPath,
   redactedQuery: redactedQuery,
   loggedPath: loggedPath,
   loggedQuery: loggedQuery,

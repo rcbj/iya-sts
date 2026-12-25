@@ -122,6 +122,11 @@
 //                          names one (`fuzz`: schemathesis) and for that mode
 //                          alone, so an operator's --only still narrows it and
 //                          can never widen it.
+//   --not-only=<substr>[,...]
+//                          every job but these. With `--only=` of the same
+//                          words it is how CI gives the AI agents' jobs a
+//                          machine of their own in each mode (#3028): what
+//                          one leaves out the other runs.
 //   --conformance-only     only the protocol jobs MANIFEST.js marks
 //                          `conformance: true` (the OpenID conformance
 //                          suite's) and no in-process file. By the FLAG and
@@ -287,7 +292,7 @@ const RUN_ID = new Date().toISOString().replace(/:/g, '-').replace(/\..+$/, '');
 // ---------------------------------------------------------------------------
 function parseArgs(argv) {
   log.debug('Entering parseArgs().');
-  const opts = { only: [], modeOnly: [], list: false, protocol: 'on',
+  const opts = { only: [], modeOnly: [], notOnly: [], list: false, protocol: 'on',
                  parent: '',
                  conformanceOnly: false, lanes: [], notLanes: [],
                  reportDir: path.join(TESTS_DIR, 'report'),
@@ -349,6 +354,12 @@ function parseArgs(argv) {
       a.slice('--mode-only='.length).split(',').forEach(function (p) {
         if (p.trim()) {
           opts.modeOnly.push(p.trim());
+        }
+      });
+    } else if (a.indexOf('--not-only=') === 0) {
+      a.slice('--not-only='.length).split(',').forEach(function (p) {
+        if (p.trim()) {
+          opts.notOnly.push(p.trim());
         }
       });
     } else if (a.indexOf('--only=') === 0) {
@@ -491,6 +502,7 @@ function vendoredJobs(options) {
                 conformance: !!entry.conformance,
                 // Needs a SAML interoperability peer (#189-#192); likewise.
                 samlPeer: String(entry.samlPeer || ''),
+                agentGateway: String(entry.agentGateway || ''),
                 // Needs the test peer (#586); likewise.
                 testPeer: !!entry.testPeer,
                 // A job may raise its own watchdog and may not lower it; see
@@ -2037,13 +2049,16 @@ async function main() {
 
   // ---- the jobs ---------------------------------------------------------
   const jobs = [];
-  // The mode's own filter (--mode-only), applied after --only, so the two
-  // intersect. Empty keeps everything.
+  // The mode's own filter (--mode-only) and what the run leaves out
+  // (--not-only), applied after --only, so they intersect. Empty keeps
+  // everything.
   const keptByMode = function keptByMode(file) {
     log.debug('Entering keptByMode().');
-    const kept = !opts.modeOnly.length || opts.modeOnly.some(function (p) {
+    const named = function (p) {
       return file.indexOf(p) >= 0;
-    });
+    };
+    const kept = (!opts.modeOnly.length || opts.modeOnly.some(named)) &&
+      !opts.notOnly.some(named);
     log.debug('Leaving keptByMode().');
     return kept;
   };
@@ -2467,6 +2482,25 @@ async function main() {
                   'one the interoperability of the SAML profiles with ' +
                   job.samlPeer + ' is unchecked, and what stands is the ' +
                   'local SAML jobs and tests/saml_interop_findings.js.';
+      log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
+               why);
+      log.debug('Leaving runOne(). Not run.');
+      return Object.assign({}, job, {
+        status: 'skipped', ms: 0, code: null, assertions: [],
+        failures: [], why: why
+      });
+    }
+    if (job.agentGateway && !process.env['AGENT_GATEWAY_' +
+        job.agentGateway.toUpperCase() + '_URL']) {
+      // A DELIBERATE EXCLUSION, the SAML peers' (#3028): the gateway is
+      // somebody else's image, brought up only in the modes
+      // STS_TEST_AGENT_GATEWAYS_MODES names. One that was brought up and does
+      // not answer FAILS its job.
+      const why = 'this run brought up no ' + job.agentGateway + ' MCP ' +
+                  'gateway. ./run-tests.sh does in the modes ' +
+                  'STS_TEST_AGENT_GATEWAYS_MODES names (none by default); ' +
+                  'here ' + job.agentGateway + ' in front of tools is ' +
+                  'unchecked, and what stands is the local agent jobs.';
       log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
                why);
       log.debug('Leaving runOne(). Not run.');

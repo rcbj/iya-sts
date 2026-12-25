@@ -8340,8 +8340,8 @@
     "text": "要求的宣告"
   },
   "oid4vp.claims|description": {
-    "en": "4591b11de4d5e5c7",
-    "text": "驗證器的「起始」要求，而且——這是值得知道的部分——是其「重設」所回到的目標。它不是即時清單：即時清單由 /admin/vc-verifier-config 擁有，並在啟動時複製此值。因此在這裡變更它，改變的是下一次重設產生的內容，而線路上的要求要等按下重設（或呼叫 POST /admin-api/verifier-request/reset）後才會改變。它刻意作為重設目標而非即時值：設定了此項的部署應從重設取回「自己的」清單，而不是目錄的預設值。要求此簽發者不會產生的宣告是合理的，這正是觸及「未滿足」路徑的方式。"
+    "en": "244ecf8e468eab1e",
+    "text": "驗證器的「起始」要求，而且——這是值得知道的部分——是其「重設」所回到的目標。它不是即時清單：即時清單由 /admin/vc-verifier-config 擁有，並在啟動時複製此值。因此在這裡變更它，改變的是下一次重設產生的內容，而線路上的要求要等按下重設（或呼叫 POST /admin-api/verifier-request/defaults）後才會改變。它刻意作為重設目標而非即時值：設定了此項的部署應從重設取回「自己的」清單，而不是目錄的預設值。要求此簽發者不會產生的宣告是合理的，這正是觸及「未滿足」路徑的方式。"
   },
   "oid4vp.presentationRequestTtlS|label": {
     "en": "1686a3d4983e6c6b",
@@ -8566,6 +8566,14 @@
   "oid4vci.didHolderBinding|description": {
     "en": "89f8d541b4738289",
     "text": "其憑證綁定到本人的 DID 而非金鑰的憑證設定。對列出的每一個設定，錢包的證明必須以 kid 指明其金鑰，且該 kid 是本人在其 Self-issued IDs 頁面上證明過的 did:jwk 或 did:key URL（管理員輸入的項目不夠），憑證會攜帶該 DID：dc+sd-jwt 中為 cnf.kid，jwt_vc_json 中為 credentialSubject.id、sub 和 cnf.kid，ldp_vc 中為 credentialSubject.id。中繼資料會為其聲明 did:jwk 和 did:key。同一批次的每個副本都攜帶同一個 DID，因此可以互相關聯——這就是所做的取捨。留空時，每個設定都像以前一樣綁定到金鑰。不提供 did:web。"
+  },
+  "oid4vci.agentCredentials|label": {
+    "en": "97e34f47b9cee2ea",
+    "text": "代理程式憑證"
+  },
+  "oid4vci.agentCredentials|description": {
+    "en": "2ce4264d08c4d9f3",
+    "text": "此簽發者是否另外提供兩種 dc+sd-jwt 組態：AgentCredential（關於代理程式登錄中的某個代理程式）和 DelegationCredential（關於授予代理程式的某項委派）。預設關閉。在每種模式下，都依據經過驗證的存取權杖，僅向該代理程式、其擁有者或管理員簽發；Credential Request 指明是哪一項（agent_id、delegation_id）。它不授予任何權限：此處的驗證器會重新讀取登錄，並且登錄一旦變為暫停或無效，狀態清單就會隨之顯示。這些類型是本服務自有的。"
   },
   "did.personPublishing|label": {
     "en": "e68b6af2230600ec",
@@ -9286,6 +9294,22 @@
   "scim.protectAdministrators|description": {
     "en": "4eb32f124b42b255",
     "text": "預設開啟：/scim/v2 拒絕任何呼叫方——包括 Security Administrator——對在本領域中授予本服務自有角色之一的群組的任何寫入（主控台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup 和 roles.pivKeyRecoveryGroup 指定的群組，以及 SSF 和報表角色所列的群組：建立、指向其中之一的建立或重新命名、PUT、PATCH、刪除，Bulk 中亦然），以及對在此持有主控台角色或身為該領域啟動管理員之人的 User 的任何變更或刪除，傳回 403 和 SCIM Error。讀取不變。因此，無論 SCIM 用戶端的範圍如何，都無法讓任何人成為本領域的管理員或變更管理員。關閉時，這些寫入按 1.2.0 之前的方式允許，而 Security Administrator 的群組及其持有者仍需要持有 SECURITY_ADMIN 的呼叫方。"
+  },
+  "scim.agents|label": {
+    "en": "f53f66dfface21fd",
+    "text": "Agent 資源"
+  },
+  "scim.agents|description": {
+    "en": "4dab52abf0a8ae94",
+    "text": "/scim/v2/Agents 是否回應，以及 /ResourceTypes 和 /Schemas 是否列出 Agent 資源。預設關閉。寫入透過 /admin-api/agents 的動作進行：除 scim:write 之外，呼叫方還須持有 ADMIN_WRITE，或者是該代理程式的擁有者或操作者；代理程式會被拒絕，並且每項動作都會被稽核。讀取除 scim:read 之外還需要 ADMIN_READ 或 ADMIN_WRITE，或者對單一代理程式具有上述擁有者或操作者身分。這些名稱來自一份已過期的個人 Internet-Draft（draft-wzdk-scim-agent-resource-00），而非標準，可能會改變。"
+  },
+  "scim.agentGovernance|label": {
+    "en": "fb2ec0a4ced19643",
+    "text": "Agent 資源的治理擴充"
+  },
+  "scim.agentGovernance|description": {
+    "en": "e9f30238c0ee1a0f",
+    "text": "透過 SCIM 提供的 Agent 是否攜帶 draft-kushwaha-scim-agent-governance-00 的擴充：生命週期狀態及其原因、自主等級以及代理程式的有效時間。預設關閉；沒有 scim.agents 時不起作用。寫入狀態會執行與 /admin-api/agents 相同的動作，並進行相同的檢查。此時，已終止的代理程式讀取為 archived，而透過 SCIM 刪除的代理程式仍顯示為找不到。這些名稱來自一份個人 Internet-Draft，可能會改變。"
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
@@ -11442,6 +11466,14 @@
   "audit.maxEvents|description": {
     "en": "b782ff490e6009af",
     "text": "/admin/audit 在捨棄最舊事件之前保留多少筆稽核事件。被捨棄的會被計數並顯示，因此被截斷的日誌會說明已被截斷，而不會讓人以為上限就是全部。調低後，從下一個事件起影響頁面顯示的內容。若日誌儲存在資料庫中，保留機制會刪除多出的部分，但儲存區在每個領域中至少保留最新的 1000 筆事件以及最近三十天內的所有事件。"
+  },
+  "audit.retentionDays|label": {
+    "en": "ce5aec6c888f939f",
+    "text": "每個事件的保留時間（天）"
+  },
+  "audit.retentionDays|description": {
+    "en": "4d95da35dcc4f0da",
+    "text": "無論 audit.maxEvents 如何設定，該領域的每個稽核事件都至少在資料庫中保留這麼久；184 可涵蓋任意六個月。0（預設）則由該數量決定。每個領域各自設定。頁面仍顯示最新的 audit.maxEvents 個事件。如果記錄未儲存在資料庫中，則由該數量決定，因此而提前捨棄的事件會被計數並顯示。"
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",
@@ -14471,6 +14503,46 @@
     "en": "807b209cdd2761ef",
     "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "顯示代理程式核准"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "顯示代理程式通知"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "顯示代理程式主機"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.agentDelegations|label": {
+    "en": "983e6f630e20f848",
+    "text": "顯示代理程式委派"
+  },
+  "portalPages.agentDelegations|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.agentSponsorships|label": {
+    "en": "31251329542b46f6",
+    "text": "顯示代理程式發起人"
+  },
+  "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "顯示讓裝置登入"
@@ -14830,6 +14902,126 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "要求目前有效的 attestWorkload 摘要"
+  },
+  "agents.requireAttestation|description": {
+    "en": "3874fdf60de84996",
+    "text": "開啟時，除非代理程式的某個 SPIFFE 憑證持有未過期的 attestWorkload 摘要，否則不會向該代理程式簽發任何內容，其 SPIFFE 憑證也不會解析。關閉（預設）時，不會要求沒有摘要的代理程式提供摘要；有摘要的代理程式仍須有一個目前有效的摘要。讀取失敗即拒絕。只有安全管理員可以變更。"
+  },
+  "agents.unassessedRisk|label": {
+    "en": "94c8c8d61a129567",
+    "text": "尚無人評估的代理程式的風險"
+  },
+  "agents.unassessedRisk|description": {
+    "en": "b20017674d1a1a94",
+    "text": "對於沒有風險評估的代理程式，告知代理程式授權原則的內容：LOW、MEDIUM 或 HIGH，原則會像對待其他任何等級一樣處理；或者 refuse，即在評估之前不向其簽發任何內容，也不接受其任何權杖。單一代理程式自己的值會取代此值。無論此處如何設定，無法讀取記錄時一律拒絕。只有安全管理員可以變更。"
+  },
+  "agents.operationClasses|label": {
+    "en": "f0837e89b7f3a71f",
+    "text": "操作類別"
+  },
+  "agents.operationClasses|description": {
+    "en": "91c63f56b45136e4",
+    "text": "操作的作用，格式為 操作=類別：read、reversible 或 consequential。關於 AI 代理程式的存取控制原則（agent-authorization）規定代理程式可以自行執行哪些類別；除非變更，否則為 read 和 reversible。任何其他類別的操作都需要由人員核准該次具體操作，未在此列出的操作也是如此。留空（預設）時，所有操作都需要核准。代理程式或委派只能使某項操作更加嚴格。只有安全管理員可以變更。"
+  },
+  "agents.neverOperations|label": {
+    "en": "bf7ed8478cf1df35",
+    "text": "任何代理程式都不可執行的操作"
+  },
+  "agents.neverOperations|description": {
+    "en": "2e7bb8197d2f04c4",
+    "text": "對該領域的每個代理程式都予以拒絕，無論其委派允許什麼，也無論由誰核准。比較時不區分大小寫。同名的範圍也會被拒絕。只有安全管理員可以變更。"
+  },
+  "agents.neverResources|label": {
+    "en": "49c7d60ebfb2a099",
+    "text": "任何代理程式都不可使用的資源"
+  },
+  "agents.neverResources|description": {
+    "en": "680821cb2b79fa1b",
+    "text": "對該領域的每個代理程式都予以拒絕，無論其委派允許什麼，也無論由誰核准：即等於其中某一項或以其中某一項開頭的對象或資源。含有逗號的值無法在此填寫，請將其設定在代理程式上。只有安全管理員可以變更。"
+  },
+  "agents.reviewIntervalDays|label": {
+    "en": "9b92092b4b98934d",
+    "text": "代理程式審查間隔（天）"
+  },
+  "agents.reviewIntervalDays|description": {
+    "en": "464369c8d6a26bed",
+    "text": "代理程式及其委派多久審查一次：由並非其擁有者、副手或操作者的管理員予以確認、縮減或終止。提前兩週提醒相關人員和管理員，逾期時也會通知。0（預設）表示不審查，除非代理程式自己設有間隔。變更自每個代理程式的下一次審查起生效。"
+  },
+  "agents.accountablePerson|label": {
+    "en": "85ed77ed86313169",
+    "text": "對代理程式負責的人"
+  },
+  "agents.accountablePerson|description": {
+    "en": "1ed6103448f69e4f",
+    "text": "在使用者入口網站中閱讀並簽署該領域代理程式問責記錄的唯一人員的使用者名稱。留空（預設）則無人簽署。它不賦予對代理程式的任何權利。只有安全管理員可以變更。"
+  },
+  "agents.auditTrailExport|label": {
+    "en": "02ba8c3ba15e90a6",
+    "text": "匯出代理程式的稽核軌跡（draft-sharif-agent-audit-trail-12）"
+  },
+  "agents.auditTrailExport|description": {
+    "en": "4ab9c2b1ad7bce67",
+    "text": "開啟時，管理員可以在 /admin-api/agent-audit-trail 將該領域所保存的關於某個代理程式或某個工作階段的內容匯出為一串已簽章的記錄，供另一方核驗。其格式採用 draft-sharif-agent-audit-trail-12，這是一份可能改變的個人 Internet-Draft。記錄由本服務寫入，絕不由代理程式寫入。關閉（預設）時，不匯出任何內容。"
+  },
+  "agents.decisionRetentionDays|label": {
+    "en": "7825e1c0336d81d0",
+    "text": "有關代理程式的決定的保留時間（天）"
+  },
+  "agents.decisionRetentionDays|description": {
+    "en": "6370930f1f7960d2",
+    "text": "代理程式獲准或被拒絕的原因記錄保留多久。184 可涵蓋任意六個月。每筆記錄沿用其寫入時所設定的期限。agents.decisionsKept 限制記錄的數量，因此而提前移除的記錄會被計數、稽核，並與決定一起顯示。"
+  },
+  "agents.decisionsKept|label": {
+    "en": "ced5d6cb1461c54f",
+    "text": "有關代理程式的決定的最大保留數量"
+  },
+  "agents.decisionsKept|description": {
+    "en": "41b8fadcb59753b4",
+    "text": "該領域保存多少筆此類記錄。每個處理程序都將其保存在記憶體中，每筆約 1 KB。超過後會移除最舊的十分之一，每次最多 1,000 筆。"
+  },
+  "agents.personDelegationDepth|label": {
+    "en": "bd1fad6ab08dff8d",
+    "text": "人員最多可允許的連續代理程式數"
+  },
+  "agents.personDelegationDepth|description": {
+    "en": "2e544e33c9f207d9",
+    "text": "人員在使用者入口網站中可以授予的委派的深度：可有多少個代理程式依次依據它行事，包括第一個代理程式以及交換權杖的閘道。代理程式若要透過這樣的閘道請求另一個代理程式，則需要 3。存取控制原則會拒絕更深的委派，但管理員仍可授予。變更不影響在此之前授予的委派。"
+  },
+  "agents.approvalLifetimeS|label": {
+    "en": "5f5a14fcd0b8e216",
+    "text": "核准要求有效期（秒）"
+  },
+  "agents.approvalLifetimeS|description": {
+    "en": "7a2f50382c7145dc",
+    "text": "代理程式請求人員核准的交易等待多久。經過一半時間後，首位核准人未答覆的要求會轉給其後備群組（如果有）。"
+  },
+  "agents.approvalAuthenticationAgeS|label": {
+    "en": "eb98035273343069",
+    "text": "可用於核准的登入的最長時限（秒）"
+  },
+  "agents.approvalAuthenticationAgeS|description": {
+    "en": "6c18310f51ec2617",
+    "text": "登入時間早於此時限的人員須重新登入，才能核准代理程式的交易。"
+  },
+  "agents.approvedTokenLifetimeS|label": {
+    "en": "1e8906bd767c0710",
+    "text": "已核准交易的權杖有效期（秒）"
+  },
+  "agents.approvedTokenLifetimeS|description": {
+    "en": "c9990b957c40f5a4",
+    "text": "依據已核准交易簽發的存取權杖的最長有效期。不會隨之簽發重新整理權杖。"
+  },
+  "agents.transactionTokenLifetimeS|label": {
+    "en": "fc69f5b66e37f490",
+    "text": "Transaction Token 有效期（秒）"
+  },
+  "agents.transactionTokenLifetimeS|description": {
+    "en": "c6e29c626c871aa5",
+    "text": "Transaction Token 的最長有效期。取代的權杖的有效期絕不會超過它所取代的權杖。"
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",
