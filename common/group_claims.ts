@@ -223,7 +223,6 @@ interface GroupClaimsDeps {
   stats: {
     personKeyOf(value: unknown): string;
     RESERVED_JWT_CLAIMS: string[];
-    AGENT_TOKEN_CLAIMS: string[];
     DEFAULT_SAML11_NAMESPACE: string;
     CLAIM_SET_IDS: string[];
     setGroupResolver(hooks: unknown): void;
@@ -577,11 +576,10 @@ class GroupClaims {
       log.debug("Leaving GroupClaims.nameProblem().");
       return 'groups.claimName is empty, so there is no claim to add.';
     }
-    const taken = stats.RESERVED_JWT_CLAIMS.concat(stats.AGENT_TOKEN_CLAIMS);
-    if (taken.indexOf(name) >= 0) {
+    if (stats.RESERVED_JWT_CLAIMS.indexOf(name) >= 0) {
       log.debug("Leaving GroupClaims.nameProblem().");
       return '"' + name + '" is one of the names this service sets itself (' +
-             taken.join(', ') + '), so it is refused for ' +
+             stats.RESERVED_JWT_CLAIMS.join(', ') + '), so it is refused for ' +
              'the same reason a typed custom claim of that name is: a ' +
              'settable `exp` or `scope` would produce tokens that fail to ' +
              'verify, or change what UserInfo answers, with nothing pointing ' +

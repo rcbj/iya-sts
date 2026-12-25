@@ -101,10 +101,6 @@ type State = 'active' | 'ended' | 'revoked';
 
 type Gathered = ReturnType<typeof agentQuestion.gather>;
 
-// What the register of delegations answers for one it does not hold. One it
-// could not look up has another code.
-const NO_DELEGATION = 'STS-AGENT-0072';
-
 /** Who a schedule comes from. */
 type Chooser = 'policy' | 'person' | 'administrator';
 
@@ -316,8 +312,7 @@ class AgentStanding {
         return require('./audit');
       },
       gone: function (relationshipId: string): boolean {
-        return errorCodes.codeOf(require('./agent_delegations')
-          .read(relationshipId)) === NO_DELEGATION;
+        return require('./agent_delegations').isGone(relationshipId);
       }
     };
   }

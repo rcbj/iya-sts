@@ -133,8 +133,9 @@ A standing approval ends at the first of these:
 | A rise in risk | A run whose risk level is HIGH | HIGH, or MEDIUM |
 
 When its delegation has ended and another takes its place, the old
-delegation's approvals are ended by the next hourly clean-up. No run was let
-through on them before that: a run is decided on its delegation first.
+delegation's approvals are ended by the next clean-up, which runs every
+minute. No run was let through on them before that: a run is decided on its
+delegation first.
 
 A run that is refused counts wherever it was asked for: a token exchange, a
 run with nobody present, a GNAP grant or a Transaction Token. A risk that ends

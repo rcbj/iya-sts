@@ -2914,6 +2914,29 @@ class AgentDelegations {
   }
 
   /**
+   * Whether a delegation is known not to be there. A register that cannot be
+   * read does not know, and nor does the Map of a process that has no
+   * directory: it holds this process's rows only.
+   *
+   * @param id - the relationship id
+   * @returns true only where the realm's register says so
+   */
+  isGone(id: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.isGone().");
+    let gone = false;
+    try {
+      const store = this.activeStore();
+      gone = store !== this.memory() && !store.read(String(id || ''));
+    } catch (e) {
+      log.debug("Caught in AgentDelegations.isGone(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentDelegations.isGone(). " + gone);
+    return gone;
+  }
+
+  /**
    * The rows granted under this one, whatever their status: what its
    * delegate passed on. One hop; the caller asks again for the next.
    *
@@ -3177,6 +3200,7 @@ export = {
   narrow: slot.forward('narrow'),
   revoke: slot.forward('revoke'),
   read: slot.forward('read'),
+  isGone: slot.forward('isGone'),
   list: slot.forward('list'),
   suspendedThrough: slot.forward('suspendedThrough'),
   childrenOf: slot.forward('childrenOf'),
