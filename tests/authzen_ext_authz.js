@@ -923,8 +923,9 @@ async function childBody() {
     return { spelled: spelled, many: seen.length };
   });
   t.check(counted.spelled === '2001:db8::1,2001:db8::1,192.0.2.7,' +
-    '192.0.2.7' && counted.many > 0 && counted.many < 2000, 'M. only an address is counted, and up to its limit',
-          JSON.stringify(counted));
+    '192.0.2.7' && counted.many > 0 && counted.many < 2000,
+  'M. only an address is counted, and up to its limit',
+  JSON.stringify(counted));
 
   // -- I ------------------------------------------------------------------
   t.check(!answers.some(function (one) {
@@ -1208,6 +1209,32 @@ async function childBody() {
   'K. two operations at once, one overtaken: both are done',
   turns.join() + ' cycles ' + (scope.unitStats().cycles - cycles));
   ['/turn-1/mcp', '/turn-2/mcp'].forEach(drop);
+  // ONE ENTRY IS ONE LINE, however it is spelled.
+  let first2 = null;
+  const order = [];
+  k.applications.guardApplicationWrite = async function (id) {
+    order.push(id);
+    if (!first2) {
+      await new Promise((go) => {
+        first2 = go;
+      });
+    }
+    return guard.apply(this, arguments);
+  };
+  const here = act({ application: APP, path: '/spelled/mcp' });
+  const there = act({ application: APP.toUpperCase(), path: '/spelled/mcp' });
+  for (let i = 0; i < 50; i += 1) {
+    await new Promise((go) => setImmediate(go));
+  }
+  const before2 = order.join();
+  first2();
+  const both2 = [await here, await there];
+  k.applications.guardApplicationWrite = guard;
+  t.check(both2.every((one) => one.ok) && before2 === APP &&
+    rulesOf().filter((one) => JSON.parse(one).path === '/spelled/mcp')
+      .length === 8, 'K. two spellings of one application wait for each ' +
+    'other, and write each rule once', before2 + JSON.stringify(both2));
+  drop('/spelled/mcp');
   // THE TURN IS GIVEN BACK: by one that threw, and by one whose verdict
   // never comes, as when its request is cut off with the store gone.
   const known = require(ROOT + '/admin-core/properties');

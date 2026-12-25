@@ -6761,7 +6761,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0196` | A call that a person had approved was refused: its arguments are not what the person was shown, or the approved call was already made. The row says which. | the gateway answers its client 403 |
 | `STS-AUTHZEN-0197` | A gateway's external authorization check could not be answered: a fault, or the record of the approved calls that were made could not be read. | the gateway answers its client 503 |
 | `STS-AUTHZEN-0198` | A gateway's request rested on a person's approval, or needed one, and its gateway rule is not for tools/call, so what was approved cannot be compared with what is sent. | the gateway answers its client 403 |
-| `STS-AUTHZEN-0199` | The gateway rules of an MCP server were not written, because other requests changed the application's rules each time they were. | HTTP 400 at the door |
+| `STS-AUTHZEN-0199` | The gateway rules of an MCP server were not added: other requests changed the application's rules each of the eight times they were written, or this request waited 15 seconds behind another one for the same application. Nothing was added, and it can be sent again. | HTTP 400 at the door |
 
 ## STS-FGA
 

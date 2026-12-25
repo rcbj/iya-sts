@@ -34,7 +34,8 @@ example names them `files-mcp` and `edge-gateway`, in the realm `acme`.
 
    All of the rules are added or none. When other requests change the same
    application at that moment, the answer can be an error that says so, or a
-   503. Nothing was added then; send it again.
+   503. Nothing was added then; send it again. Requests for one application are
+   done one after the other, so an answer can take up to 15 seconds longer.
 
 3. **The policy.** Create one from the template *MCP server behind a gateway*
    and name the tools that may be called:

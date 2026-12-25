@@ -32446,9 +32446,11 @@ const CODES = [
       'was approved cannot be compared with what is sent.',
     spec: 'the gateway answers its client 403' },
   { code: 'STS-AUTHZEN-0199',
-    summary: 'The gateway rules of an MCP server were not written, ' +
-      'because other requests changed the application\'s rules each ' +
-      'time they were.',
+    summary: 'The gateway rules of an MCP server were not added: other ' +
+      'requests changed the application\'s rules each of the eight times ' +
+      'they were written, or this request waited 15 seconds behind ' +
+      'another one for the same application. Nothing was added, and it can ' +
+      'be sent again.',
     spec: 'HTTP 400 at the door' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',

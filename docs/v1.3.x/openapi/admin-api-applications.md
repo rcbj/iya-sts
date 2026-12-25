@@ -2589,7 +2589,7 @@ Scope: `admin:write`.
 
 **Add the gateway rules of an MCP server to an application**
 
-Adds eight values of `appExtAuthzRule` to an application, for a gateway that asks by external authorization (envoy.service.auth.v3) about an MCP server at one path: `initialize`, `notifications/initialized`, `notifications/cancelled`, `ping`, and GET and DELETE of the path are the action `mcp.connect` on the `mcp-server` named like the application; `tools/list` is `mcp.list` on it; and `tools/call` is `mcp.call` on the `tool` that is called. The rules permit nothing: create a policy from the template `mcp-server` for that. A rule that is there already is kept. Refused, with nothing written, when a rule of the application is for the same requests (`STS-AUTHZEN-0180`). One rule is added and removed with `add` and `remove`.
+Adds eight values of `appExtAuthzRule` to an application, for a gateway that asks by external authorization (envoy.service.auth.v3) about an MCP server at one path: `initialize`, `notifications/initialized`, `notifications/cancelled`, `ping`, and GET and DELETE of the path are the action `mcp.connect` on the `mcp-server` named like the application; `tools/list` is `mcp.list` on it; and `tools/call` is `mcp.call` on the `tool` that is called. The rules permit nothing: create a policy from the template `mcp-server` for that. A rule that is there already is kept. Refused, with nothing written, when a rule of the application is for the same requests (`STS-AUTHZEN-0180`), or when other requests changed the application at the same time (`STS-AUTHZEN-0199`, which can be sent again). Requests for one application are done one after the other, so an answer can take up to 15 seconds longer. One rule is added and removed with `add` and `remove`.
 
 **Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.
 
@@ -2714,6 +2714,19 @@ Scope: `admin:write`.
 | `message` | string |  |  |
 | `ok` | boolean | yes |  |
 | `type` | string |  |  |
+
+**503**: The act met another one and was undone. Nothing was added; send it again, after `Retry-After` seconds where the answer has that header.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
 
 ## POST /admin-api/applications/add-owner
 

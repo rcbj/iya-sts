@@ -8682,9 +8682,13 @@ class AdminActions {
   // under the store's guard, as `writeDidKeyPair()` does it. Overtaken, this
   // reads what is there now and adds to that, so that two sets both stay, and
   // one that would not stand beside the other is refused.
-  private mcpGatewayRules(identifier: string, body: any): any {
-    const { log, realms } = this.deps;
+  private mcpGatewayRules(asked: string, body: any): any {
+    const { log, realms, applications } = this.deps;
     log.debug("Entering AdminActions.mcpGatewayRules().");
+    // The entry's own spelling: the directory finds it by any other as well,
+    // and two spellings would be two lines, and two sets of rules.
+    const found = applications.get(asked);
+    const identifier = String((found && found.identifier) || asked);
     const key = realms.currentId() + '\n' + identifier;
     const ahead = mcpRulesInTurn.get(key);
     let giveBack: () => void = function (): void {
@@ -8755,6 +8759,7 @@ class AdminActions {
     const late = new Promise<boolean>(function (resolve): void {
       timer = setTimeout(() => resolve(false),
                          AdminCoreProperties.MCP_RULES_TURN_MS);
+      timer.unref();
     });
     log.debug("Leaving AdminActions.turnAfter().");
     return Promise.race([ahead.then(() => true), late]).then((come) => {
@@ -8829,9 +8834,9 @@ class AdminActions {
     log.debug("Leaving AdminActions.writeMcpGatewayRules(). " +
               wanted.length);
     return decided.then(function (verdict: any): any {
-      log.debug("Entering AdminActions.mcpGatewayRules()'s verdict.");
+      log.debug("Entering writeMcpGatewayRules()'s verdict.");
       const held = !!verdict && verdict.held === true;
-      log.debug("Leaving AdminActions.mcpGatewayRules()'s verdict. " + held);
+      log.debug("Leaving writeMcpGatewayRules()'s verdict. " + held);
       return held ? done : (attempt < AdminCoreProperties.MCP_RULES_ATTEMPTS
         ? self.writeMcpGatewayRules(identifier, body, attempt + 1)
         : self.mcpRulesOvertaken(identifier));
