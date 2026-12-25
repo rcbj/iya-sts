@@ -29,7 +29,8 @@
 //   D. two real creations of one name still end as they did: the first
 //      committed is the entry, with what the other alone holds added;
 //   E. a request worker's window keeps the same rules;
-//   F. where there are cells, a group's members do not follow it either.
+//   F. where there are cells, a group's members do not follow it either;
+//   G. a change lost for good and one that can be sent again are each told.
 //
 // OVER BOTH DIALECTS' DRIVERS, each against its database double, with
 // `ldap_server.js` and `persistence.js` as they run; the other process is a
@@ -129,6 +130,7 @@ async function childMain() {
     const database = openDatabase(process.env[CHILD_FLAG]);
     await sections(check, database);
     windowRules(check);
+    dropRules(check);
     await cellHalves(check);
   } catch (e) {
     log.debug("Caught in childMain(): " + ((e && e.message) || e));
@@ -502,6 +504,46 @@ async function sections(check, database) {
   log.debug("Leaving sections().");
 }
 
+// G. A key is refused for good, and a later change of it can be sent again:
+// each request hears its own, whichever was noted last.
+function dropRules(check) {
+  log.debug("Entering dropRules().");
+  const writeScope = require('../persistence/write_scope');
+  const wrote = function (key) {
+    const record = writeScope.record();
+    writeScope.run(record, function () {
+      writeScope.wrote('d', key);
+    });
+    return record;
+  };
+  const heard = function (record) {
+    return writeScope.lostFor(record).join() + '|' +
+      writeScope.replacedFor(record).join();
+  };
+  const first = wrote('cn=drop-one');
+  writeScope.dropped('d', 'cn=drop-one', 'lost');
+  const second = wrote('cn=drop-one');
+  writeScope.replaced('d', 'cn=drop-one', 'again');
+  const third = wrote('cn=drop-one');
+  check(heard(first).split('|')[0] === 'lost',
+        'G. a change lost for good is still told after a later one of the ' +
+        'same key could be sent again', heard(first));
+  check(heard(second) === '|again',
+        'G. and that later one is told as its own', heard(second));
+  check(heard(third) === '|', 'G. and one made after both is told nothing',
+        heard(third));
+  const before = wrote('cn=drop-two');
+  writeScope.replaced('d', 'cn=drop-two', 'again');
+  const after = wrote('cn=drop-two');
+  writeScope.dropped('d', 'cn=drop-two', 'lost');
+  check(heard(before).split('|')[1] === 'again',
+        'G. the other way round too: the one that can be sent again',
+        heard(before));
+  check(heard(after) === 'lost|', 'G. and the one lost for good',
+        heard(after));
+  log.debug("Leaving dropRules().");
+}
+
 // E. `ldap/directory_window.ts` alone: what a flush's answer does to a key
 // changed since, and a row adopted over a change.
 function windowRules(check) {
@@ -688,7 +730,7 @@ function runOver(t, dialect) {
   if (result.threw) {
     t.bad('the child threw', result.threw);
   }
-  t.check(result.seen.length >= 42, 'every assertion of the child ran',
+  t.check(result.seen.length >= 47, 'every assertion of the child ran',
           String(result.seen.length));
   log.debug("Leaving runOver().");
 }

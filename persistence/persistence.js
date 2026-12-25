@@ -3288,6 +3288,8 @@ function advanceAppconfigShadow(delta) {
 function sameEntryUuid(one, other) {
   log.debug("Entering sameEntryUuid().");
   const of = function (copy) {
+    log.debug("Entering of().");
+    log.debug("Leaving of().");
     return directoryMerge.uuidOf(typeof copy === 'string' && copy
       ? JSON.parse(copy) : copy || null);
   };
