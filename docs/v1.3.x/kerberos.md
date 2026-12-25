@@ -580,6 +580,11 @@ username in this realm, `alice@people.example.com@EXAMPLE.COM`, so a client
 that reads an `@` as the start of the realm needs the first one escaped:
 `kinit 'alice\@people.example.com'`, or `kinit -E alice@people.example.com`.
 
+A request may send the name as an ordinary name or as an enterprise name
+(NT-ENTERPRISE, `kinit -E`). An ordinary name is the username and nothing
+else. An enterprise name is the username first; where nobody has it as a
+username, it is looked up as a `userPrincipalName` and then as a `mail`.
+
 One name never stands for two people. The KDC refuses such a username with
 `KDC_ERR_PRINCIPAL_NOT_UNIQUE` (`STS-KRB-0282`) in these cases, and the log
 says who else the name is:
@@ -596,8 +601,22 @@ says who else the name is:
 This is decided at each request, so renaming one of the two, or removing the
 trust, ends it. Another person's `mail` never refuses a username.
 
-A Kerberos name is matched exactly, the letter case included. A username with
-a space, `/`, `\`, `=` or `,` cannot be a Kerberos name (`STS-KRB-0283`).
+**The first holder of a name keeps it.** In a realm with a KDC, a new username
+that would be written like an existing person's as a principal is refused:
+`alice@example.com` beside `alice`, or `alice` beside `alice@example.com`
+(`STS-LDAP-0310`). The suffixes compared are this realm's Kerberos name and
+its DNS domain, in any letter case. The rule holds for the console,
+`/admin-api`, SCIM, an LDAP add, modify or rename, self-registration, and a
+federated sign-in that would create the person. Self-registration answers as
+it does for any username that is taken. People who already have such a pair of
+names keep them, and so do people created while the realm's KDC was off or by
+the offline bulk import; for them the KDC decides as above.
+
+**A person's principal is their username as the directory spells it**,
+whatever they typed at the sign-in that derived the keys. A pseudonym is not a
+principal. A Kerberos name is matched exactly, the letter case included. A
+username with a space, `/`, `\`, `=` or `,` cannot be a Kerberos name
+(`STS-KRB-0283`).
 
 #### How a person's keys are derived
 

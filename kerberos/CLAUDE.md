@@ -3433,7 +3433,21 @@ one place that decides it, and its header argues each case:
 * **A mail refuses nobody.** An address somebody can write must not end
   another person's sign-in, and it gains them neither the name nor the key.
 
-**It is asked at each request, never when an entry is written**, before the
+**The first holder keeps the name.** `namesWrittenAlike()` says which other
+user names are written like one as a principal here, and the directory's
+`principalNamesake()` refuses a NEW name beside a person who has one of them
+(STS-LDAP-0310; `ldap/CLAUDE.md` has the doors). A realm with no KDC refuses
+nothing, so a pair can still exist, and the next paragraph is for it.
+
+**The keys are the user name's, never the typed text's.** `verify()` hands the
+observer what was typed, and `readPerson()` finds an entry by a pseudonym and
+ignoring case. So `krb5_person_keys.ts`'s `keyName()` resolves it to the
+entry's own spelling before anything is derived, and `personKeys()` answers
+`unknown` for a name that is not the entry's own. The one spelling still
+answered beside it is one its current keys are bound to, until the next
+sign-in derives them under the user name.
+
+**`userNameRefusal()` is asked at each request**, before the
 account is read or (in development) made: `answerAsReq()`, which PKINIT comes
 through too, `resolveS4u()`, `crossRealmSelf()` and `mintTicket()`. A new
 place that issues for a named person asks it as well. A name without an `@`
