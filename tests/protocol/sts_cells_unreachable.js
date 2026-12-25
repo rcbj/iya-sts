@@ -27,7 +27,8 @@
 //   1. WHILE HOME ANSWERS: a refresh at cell A is confirmed at home and
 //      answered, and a bind at cell A's directory is verified at home.
 //   2. FAIL-CLOSED (the default), the link cut: the refresh is refused
-//      `invalid_grant` naming the unreachable home (STS-CELL-0056); a new
+//      503 `temporarily_unavailable` naming the unreachable home
+//      (STS-CELL-0056); a new
 //      sign-in at cell A restarts at home and is answered 503 with a
 //      Retry-After (STS-CELL-0030); a bind at cell A's directory is refused
 //      `unavailable` (STS-CELL-0147).
@@ -221,11 +222,13 @@ async function whileCut(cells, realm, dn, held) {
     assert.strictEqual(cut.up, false, JSON.stringify(cut));
   });
   const closed = await refresh(realm, held);
-  check("a refresh at cell A is refused invalid_grant, naming the " +
-        "unreachable home", function () {
-          assert.strictEqual(closed.status, 400, closed.raw.slice(0, 300));
+  check("a refresh at cell A is refused temporarily_unavailable, naming " +
+        "the unreachable home", function () {
+          assert.strictEqual(closed.status, 503,
+            closed.raw.slice(0, 300));
           assert.strictEqual(closed.body && closed.body.error,
-                             "invalid_grant", closed.raw.slice(0, 300));
+                             "temporarily_unavailable",
+                             closed.raw.slice(0, 300));
           assert.ok(/cannot be reached/.test(String(
             closed.body.error_description || "")), closed.raw.slice(0, 300));
         });

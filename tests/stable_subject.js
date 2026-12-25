@@ -272,7 +272,9 @@ function childMain() {
 
       // TWO PROCESSES CREATE ONE PERSON AT ONCE (#2). This process made
       // ss-race; another made the same DN a moment later with its own random
-      // UUID, and its row arrives through the replication applier.
+      // UUID, was committed first, and its row arrives through the
+      // replication applier — which says that the entry here is one the
+      // store never held (`racing`, #3327).
       const settle = function () {
         return new Promise(function (resolve) {
           setImmediate(resolve);
@@ -292,49 +294,47 @@ function childMain() {
         const theirRow = JSON.parse(JSON.stringify(ldap.entries.get(raceKey)));
         theirRow.attributes.entryuuid = [theirs];
         const mineRow = JSON.parse(JSON.stringify(ldap.entries.get(raceKey)));
-        const primary = mine < theirs ? mine : theirs;
-        // What the OTHER process computes, holding its own entry and
-        // receiving this one's row — asked of the rule directly, since one
-        // process cannot hold both stores. Asked before the apply, which
-        // keeps the row it is handed.
+        // The rule asked directly, for each of the two rows being the one
+        // the store holds: whichever value is the lower.
         const there = ldap.mergeCreateRace(theirRow, mineRow);
         const here = ldap.mergeCreateRace(mineRow, theirRow);
-        const alias = mine < theirs ? theirs : mine;
         // Only what happens AFTER the apply is this process's own write: the
         // replication applier suppresses the journal around the apply itself,
         // and a test calling the hook directly cannot.
-        hooks.applyEntry(realms.DEFAULT_ID, raceKey, theirRow);
+        hooks.applyEntry(realms.DEFAULT_ID, raceKey, theirRow,
+                         { racing: true });
         journalled.length = 0;
         await settle();
         let raced = ldap.entries.get(raceKey);
-        note(ldap.entryUuidOf(raced) === primary &&
+        note(ldap.entryUuidOf(raced) === theirs &&
              JSON.stringify(raced.attributes.stsentryuuidalias) ===
-               JSON.stringify([alias]),
-             'A14. a create that raced another process\'s keeps the lower ' +
-             'UUID and the other as an alias',
+               JSON.stringify([mine]),
+             'A14. a create that lost to another process\'s takes the ' +
+             'committed UUID and keeps its own as an alias',
              JSON.stringify(raced.attributes));
-        note(there && here && there.uuid === here.uuid &&
-             there.uuid === primary &&
-             JSON.stringify(there.aliases) === JSON.stringify(here.aliases),
-             'A14b. both processes reach the SAME answer on their first ' +
-             'sight of the other\'s row', JSON.stringify([here, there]));
+        note(there && here && there.uuid === mine && here.uuid === theirs &&
+             String(there.aliases) === theirs &&
+             String(here.aliases) === mine,
+             'A14b. whichever of the two is committed keeps its UUID, ' +
+             'whatever their order', JSON.stringify([here, there]));
         note(helpers.nameForSubject('urn:uuid:' + mine) === 'ss-race' &&
              helpers.nameForSubject('urn:uuid:' + theirs) === 'ss-race' &&
-             helpers.subjectForName('ss-race') === 'urn:uuid:' + primary,
+             helpers.subjectForName('ss-race') === 'urn:uuid:' + theirs,
              'A15. so the tokens BOTH processes issued still name the person, ' +
              'and a new one carries the primary');
         note(journalled.indexOf(raceKey) >= 0,
              'A16. and the reconciled entry is written back, so the store ' +
              'converges', JSON.stringify(journalled));
-        // The other process applies THIS process's original row.
-        delete mineRow.attributes.stsentryuuidalias;
-        hooks.applyEntry(realms.DEFAULT_ID, raceKey, mineRow);
+        // Another process's later change of the entry, read here.
+        const changedRow = JSON.parse(JSON.stringify(raced));
+        changedRow.attributes.title = ['elsewhere'];
+        hooks.applyEntry(realms.DEFAULT_ID, raceKey, changedRow);
         await settle();
         raced = ldap.entries.get(raceKey);
-        note(ldap.entryUuidOf(raced) === primary &&
+        note(ldap.entryUuidOf(raced) === theirs &&
              JSON.stringify(raced.attributes.stsentryuuidalias) ===
-               JSON.stringify([alias]),
-             'A17. in either order of arrival the answer is the same',
+               JSON.stringify([mine]),
+             'A17. and it stays so when the entry is changed elsewhere',
              JSON.stringify(raced.attributes));
         ldap.performOperation('modify', {
           dn: 'uid=ss-race,' + ldap.usersDn(), boundDn: '', channel: 'ldaps',
@@ -344,9 +344,9 @@ function childMain() {
           objectClass: ['top', 'inetOrgPerson'], uid: 'ss-race',
           sn: 'Race', title: 'replaced' });
         raced = ldap.entries.get(raceKey);
-        note(ldap.entryUuidOf(raced) === primary &&
+        note(ldap.entryUuidOf(raced) === theirs &&
              JSON.stringify(raced.attributes.stsentryuuidalias) ===
-               JSON.stringify([alias]) &&
+               JSON.stringify([mine]) &&
              String(raced.attributes.title) === 'replaced',
              'A17b. and an LDAP modify and a whole-entry replace both keep ' +
              'the alias', JSON.stringify(raced.attributes));
@@ -361,19 +361,20 @@ function childMain() {
         const recreated = require('crypto').randomUUID();
         later.attributes.entryuuid = [recreated];
         delete later.attributes.stsentryuuidalias;
-        later.createdAt = '20990101000000Z';
+        // Created in the same second: the clock is not the evidence.
         hooks.applyEntry(realms.DEFAULT_ID, raceKey, later);
         await settle();
         raced = ldap.entries.get(raceKey);
         note(ldap.entryUuidOf(raced) === recreated &&
              !raced.attributes.stsentryuuidalias &&
-             helpers.nameForSubject('urn:uuid:' + primary) === '',
-             'A19. a RE-CREATE (created long after) is a new subject and ' +
+             helpers.nameForSubject('urn:uuid:' + theirs) === '' &&
+             helpers.nameForSubject('urn:uuid:' + mine) === '',
+             'A19. a RE-CREATE, however soon after, is a new subject and ' +
              'inherits no alias', JSON.stringify(raced.attributes));
         r = ldap.performOperation('modify', {
           dn: 'uid=ss-race,' + ldap.usersDn(), boundDn: '', channel: 'ldaps',
           changes: [{ operation: 'add', modification: {
-            type: 'stsEntryUuidAlias', values: [primary] } }] });
+            type: 'stsEntryUuidAlias', values: [theirs] } }] });
         note(r && r.ok === false,
              'A20. and no client may write an alias', JSON.stringify(r));
       } finally {
@@ -536,7 +537,7 @@ function childMain() {
       const ivyKey = 'uid=ss-ivy,' + ldap.usersDn().toLowerCase();
       const ivyRow = JSON.parse(JSON.stringify(ldap.entries.get(ivyKey)));
       ivyRow.attributes.entryuuid = ['00000000-0000-4000-8000-000000000000'];
-      hooks.applyEntry(realms.DEFAULT_ID, ivyKey, ivyRow);
+      hooks.applyEntry(realms.DEFAULT_ID, ivyKey, ivyRow, { racing: true });
       await new Promise(function (resolve) {
         setImmediate(resolve);
       });
@@ -562,7 +563,7 @@ function childMain() {
       const jackKey = 'uid=ss-jack,' + ldap.usersDn().toLowerCase();
       const jackRow = JSON.parse(JSON.stringify(ldap.entries.get(jackKey)));
       jackRow.attributes.entryuuid = ['00000000-0000-4000-8000-000000000001'];
-      hooks.applyEntry(realms.DEFAULT_ID, jackKey, jackRow);
+      hooks.applyEntry(realms.DEFAULT_ID, jackKey, jackRow, { racing: true });
       await new Promise(function (resolve) {
         setImmediate(resolve);
       });

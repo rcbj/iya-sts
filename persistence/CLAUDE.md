@@ -1704,6 +1704,55 @@ what the store decided that this process does not hold — and
 suppressed and the shadow set to the STORED row; a local write made while the
 flush was out is merged once more and journalled, not overwritten.
 
+**WHETHER THE STORE EVER HELD THIS PROCESS'S COPY IS THE EVIDENCE OF A DELETE
+(#3327).** A pull that reads a delete and the creation after it together sees
+one row, of another entry. A copy the shadow (or a window slot's `base`) holds
+under the SAME `entryUUID` was the store's, so it was deleted there: nothing
+of it is carried to the new row, and a change of it is not stored:
+`noteReplacedChange()` records the generations it was written at, and
+`commitThrough(target, since)` adds `{ written: true, replaced }` for a
+request whose writes lie between the two positions, which the barrier answers
+503 with `Retry-After`, LDAP 52, KDC 29 (`STS-STORE-0216`). The positions are
+process-wide, so a request that overlapped it may be refused with it, and
+what else the refused request wrote stays, as after any failed commit. A
+copy with no base, or a base of another entry, is a creation of this
+process's that lost: `applyEntry()` is told `racing`, and only then keeps its
+`entryUUID` as an alias. Until #3327 sixty seconds between the two creations
+decided it, so a worker that had not seen the delete wrote the old
+`entryUUID` over the new entry (one round in four of `tests/protocol/
+sts_directory_made_again.js`, three workers on MariaDB). What follows from it:
+
+**What waits for the store is noted under a limit** (`dirty_generations.js`):
+the generation of each directory write is held at its entry until it commits,
+100,000 of them, so that the request whose change is refused is found. While
+the store is down nothing commits; past the limit a write joins one range
+whose entry is not known, and a refusal is then told to every request that
+wrote in it. More are asked to send a change again than need to, and no change
+that was not stored is answered as done. A full list of refusals joins its two
+oldest for the same reason.
+
+* **The committed row's `entryUUID` never changes.** The lower of two raced
+  values was made primary until #3327, which changed the identity of a row
+  others were already changing.
+* **A base is the ancestor of the live copy or it is null.** The window moved
+  the base to the store's row and left the entry as it was, in `adopt()` and
+  in `committed()`; the next flush then read another process's additions as
+  removed here, and wrote a deleted entry back.
+* **What was done while a save was out is looked at before its answer is
+  applied**: a delete stays a delete, an entry made again here is a creation,
+  and a change of a creation that lost goes to the winner
+  (`directory_merge.mergeIntoWinner()`).
+* **A cell half has no `entryUUID`**, so the global half decides for both:
+  where it answers `deleted`, or `theirs` for a change, the cell half is not
+  sent (`persistence_tiered.js`, `withoutReplacedGroups()`).
+* **A delete made here still wins** over a change, or a re-creation, made
+  elsewhere: the DN is deleted, which is one valid order of the two.
+* Not covered: a save whose COMMIT was answered as failed and had landed,
+  followed by a delete and a creation elsewhere before the retry. The retry
+  has no base, and is a creation.
+
+`tests/directory_entry_made_again.js`.
+
 The merge cannot tell a client that its add lost. So the create DOORS claim
 their names first — `ldap/CLAUDE.md`, *Several nodes: a create claims its name*.
 
@@ -2888,7 +2937,9 @@ memory mode, development, and every in-process test.
   `get()` answers absent. A write or delete of the key, another process's
   change and the realm's removal forget it. Both codes are logged once per
   row in the same time (`sayUnread()`). A reader to whom absent lets
-  something in asks `getOrThrow()`.
+  something in asks `getOrThrow()`, and one that acts on "there are none"
+  asks the index with `lookupOrThrow()`: a failed query and a row that will
+  not open throw there, with what was read on the error (`keys`).
 * **An indexed store is not on demand until its index is COMPLETE.** A row
   stored before schema version 24 has no index row, so a lookup would miss
   it — a revoked family's older tokens among them. Until the store's

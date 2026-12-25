@@ -28,11 +28,23 @@
 //   decided on arrival was taken then and is not on it. The token is not kept.
 // * **ONE CALLER ANSWERS A RECEIVER'S ROWS AT A TIME**, of every node: a
 //   cluster claim, given back when it is done.
-// * **IN THE ORDER THEY ARRIVED, FOR ONE SUBJECT.** An account-enabled must
+// * **IN THE ORDER THEY HAPPENED, FOR ONE SUBJECT.** An account-enabled must
 //   not be answered before the account-disabled it lifts. A row that stays
 //   owed therefore holds back every later one about the same subject, and an
 //   event that arrives while one about its subject waits joins the queue
 //   (`waitingFor()`). Subjects do not hold each other back.
+//
+//   Arrival alone does not say it (#3263): a transmitter that pushes two at
+//   once, or sends one again that failed, delivers them in any order, to any
+//   worker of any node. So each row has ONE time of its own (`timeOf()`):
+//   when its event happened, if it says so, else when its token was issued
+//   (`iat`, which RFC 8417 requires). It depends on that row alone, so what
+//   else is waiting never changes which of two comes first, from one run to
+//   the next. Where two times are the same: the time of arrival, and within
+//   a millisecond the count of the worker that kept them, which orders that
+//   worker's own and nobody else's. Two of one time and one millisecond at
+//   two workers have no order anybody knows; every process takes them the
+//   same way round.
 // * **EACH REACTION ONCE**: a second claim, per event and reaction, taken
 //   before the act and kept. The lock alone is not enough, because the next
 //   holder may not have applied the last one's deletes yet. A reaction whose
@@ -88,6 +100,11 @@ interface OwedSignalsDeps {
  * way they are answered later.
  */
 class OwedSignals {
+  // This register's name on the rows it keeps, and how many it has kept: a
+  // count is compared only with counts of the same name.
+  private readonly keeper = helpers.randomId(8);
+  private kept = 0;
+
   /**
    * Builds the register over its dependencies.
    *
@@ -142,7 +159,8 @@ class OwedSignals {
       return false;
     }
     owed.set(key, { receiver: String(row.receiver), jti: String(row.jti),
-      at: now(), claims: row.claims, about: row.about || [],
+      at: now(), by: this.keeper, seq: ++this.kept,
+      claims: row.claims, about: row.about || [],
       pending: row.pending, blocked: row.blocked || [],
       why: String(row.why || '') });
     log.debug("Leaving OwedSignals.keep().");
@@ -254,7 +272,7 @@ class OwedSignals {
     return rows.length;
   }
 
-  // One receiver's rows, in the order they arrived.
+  // One receiver's rows, in no order: `inOrder()` is for whoever needs one.
   private rowsOf(receiver: string): Json[] {
     const { log } = this.deps;
     log.debug("Entering OwedSignals.rowsOf(). " + receiver);
@@ -264,11 +282,65 @@ class OwedSignals {
         rows.push(row);
       }
     });
-    rows.sort(function (a: Json, b: Json): number {
-      return a.at - b.at || (a.jti < b.jti ? -1 : 1);
-    });
     log.debug("Leaving OwedSignals.rowsOf(). " + rows.length);
     return rows;
+  }
+
+  // Which of two texts sorts first, by code unit, so that every process says
+  // the same. A hot path (a comparison of a sort): no debug pair.
+  private static byText(x: string, y: string): number {
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+
+  // Which of two arrived first; the same answer in every process. A hot path
+  // (a comparison of a sort): no debug pair.
+  private static byArrival(a: Json, b: Json): number {
+    return a.at - b.at || OwedSignals.byText(a.by || '', b.by || '') ||
+      (a.seq || 0) - (b.seq || 0) || OwedSignals.byText(a.jti, b.jti);
+  }
+
+  // When a row's token was issued, in seconds, or 0 where it does not say. A
+  // hot path (every row of a run): no debug pair.
+  private static issuedAt(row: Json): number {
+    const iat = Number(row.claims && row.claims.iat);
+    return Number.isFinite(iat) && iat > 0 ? iat : 0;
+  }
+
+  // The one time a row is ordered by, in seconds, from its own token alone:
+  // when its event happened, if it says so (its events' `event_timestamp`
+  // where they agree, else the token's `toe`, RFC 8417 section 2.2), else when
+  // the token was issued. A time a second after the token's own issue is not
+  // used: a clock or a unit is wrong. A hot path (every row of a run): no
+  // debug pair.
+  private static timeOf(row: Json): number {
+    const events = (row.claims && row.claims.events) || {};
+    const stated = Object.keys(events).map(function (uri: string): number {
+      return Number(events[uri] && events[uri].event_timestamp);
+    });
+    const agreed = stated.length > 0 && stated.every(function (one): boolean {
+      return one > 0 && one === stated[0];
+    });
+    const at = agreed ? stated[0] : Number(row.claims && row.claims.toe);
+    const issued = OwedSignals.issuedAt(row);
+    return at > 0 && Math.floor(at) <= issued ? at : issued;
+  }
+
+  // Rows in the order to answer them (IN THE ORDER THEY HAPPENED, at the
+  // top). Each is timed by itself, so any two stand the same way round
+  // whatever else waits.
+  private inOrder(rows: Json[]): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering OwedSignals.inOrder().");
+    const timed = rows.map(function (row: Json): Json {
+      return { row: row, time: OwedSignals.timeOf(row) };
+    });
+    timed.sort(function (a: Json, b: Json): number {
+      return a.time - b.time || OwedSignals.byArrival(a.row, b.row);
+    });
+    log.debug("Leaving OwedSignals.inOrder(). " + timed.length);
+    return timed.map(function (one: Json): Json {
+      return one.row;
+    });
   }
 
   /**
@@ -341,7 +413,7 @@ class OwedSignals {
     try {
       const until = now() + HANDLING_MS / 2;
       await this.deps.catchUp();
-      const rows = this.rowsOf(receiver);
+      const rows = this.inOrder(this.rowsOf(receiver));
       out.owed = rows.length;
       const behind: string[] = [];
       const asked = new Map<string, Json>();

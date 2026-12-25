@@ -569,7 +569,7 @@ arrived before it is paged.
 
 Where the policy can't be asked or can't say (`STS-SSF-0110`), the event is
 accepted and stays owed until the `ssf.owed-signals` job has an answer, in the
-order one person's events arrived:
+order one person's events happened:
 [Signals received](signals-received.md#what-the-three-applications-do-with-a-signal).
 
 Development records what it would do and does nothing unless

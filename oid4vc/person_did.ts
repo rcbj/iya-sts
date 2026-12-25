@@ -1995,7 +1995,7 @@ slot.buildNowUnlessDeferred();
 require('../common/cell_channel').registerOp('person-did-document',
   function (body: any) {
     return slot.forward('opDocument')(body);
-  });
+  }, { reads: true });
 
 /**
  * A did:web this realm creates and publishes for a person (#1291).

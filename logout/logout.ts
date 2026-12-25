@@ -3373,7 +3373,9 @@ class Logout {
    * @param opts - `issuer`, `by`, `actor`, `initiatingEntity`, `channel`,
    *   `base` and `browser`, `providerCommand: false` to send no OpenID
    *   Provider Command, and `spareCredentials` so a global act leaves
-   *   verifiable credentials and the DIDs they are bound to alone
+   *   verifiable credentials and the DIDs they are bound to alone; and
+   *   `failures`, an array of the caller's that is given the id of each row
+   *   that can be ended and was not, and of each family that was not read
    * @returns what was ended, skipped and unknown, and the notifications,
    *   cleanups, LogoutRequests, partner sign-outs and back-channel deliveries
    *   that follow
@@ -3449,6 +3451,9 @@ class Logout {
         skipped.push({ id: family.id + ':*', family: family.id,
                        message: 'this family could not be read: ' +
                            e.message });
+        if (options.failures) {
+          options.failures.push(family.id + ':*');
+        }
         return;
       }
       rows.forEach((r) => {
@@ -3514,6 +3519,9 @@ class Logout {
           entry.pending = true;
         }
         (outcome.ok ? done : skipped).push(entry);
+        if (!outcome.ok && options.failures) {
+          options.failures.push(r.id);
+        }
       });
     });
 

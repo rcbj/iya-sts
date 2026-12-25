@@ -1708,7 +1708,7 @@ class Acme {
     // The lookup other cells ask of this one goes on the channel beside it.
     this.deps.cellChannel.registerOp('acme-held', function (body: any) {
       return self.answerHeld(body);
-    });
+    }, { reads: true });
     app.use(PREFIX, function (req: any, res: any, next: () => void): void {
       log.debug("Entering the ACME cell placement.");
       self.placeRequest(req, res).then(function (answered: boolean) {
