@@ -153,6 +153,16 @@ function childMain() {
       note(JSON.stringify((await discovery())
         .agent_registration_versions_supported) === '["1"]',
       '2. on, the metadata names the version');
+      // The service answers with a member the model lacks and only logs it,
+      // so the whole document is held against the model here.
+      const named = w.load('oauth-oidc/oauth_model')
+        .members('authorization-server-metadata').list
+        .map((member) => member.name);
+      const unnamed = Object.keys(await discovery())
+        .filter((name) => named.indexOf(name) < 0);
+      note(named.length > 0 && !unnamed.length,
+        '2. and every member of the metadata is in the model',
+        unnamed.join(', '));
       const ordinary = await request('POST', '/oauth2/register', plain);
       note(ordinary.status === 201 && made().length === 0 &&
         shape(ordinary) === shape(usual),
