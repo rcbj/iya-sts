@@ -52,6 +52,7 @@ more than one family needs it, not because it felt general.
 | `account_state.ts` | **A DISABLED ACCOUNT — THE ONE PLACE ONE IS DISABLED, ENABLED AND ASKED ABOUT (2026-09-17).** `pwdAccountLockedTime` on the person's entry, written by the console's Disable button, `POST /admin-api/users/disable` and SCIM's `active: false` alike; a disable ENDS everything the person holds through the same global logout. A LIBRARY (rule 3at) that finds `logout/logout.ts` in `require.cache` and never requires it. |
 | `token_standing.ts` | **WHAT A VERIFIED ACCESS TOKEN STANDS ON NOW**: whether it is revoked, its account's state and its sign-on session, each asked in the realm that ISSUED it, whichever realm the request is about. The one place a door that takes another realm's token asks them (`/admin-api`, `/report-api`). A token register that cannot be read, or a realm that is gone, is `unreadable`: 503. An account that cannot be read is refused as disabled and a session as ended (401); whether a token is revoked is asked of keys held in memory. |
 | `outbound_tls.ts` | **WHETHER AN OUTBOUND REQUEST MAY BE PLAIN HTTP, AND WHETHER THE CERTIFICATE OF WHOEVER ANSWERS IS VERIFIED (#171, 2026-09-23)** — one policy for GNAP's push finish, SSF push, federation's back channels (and every requester that borrows them) and the XACML nudge, each handing in its three settings and two codes. A static utility class. See *`outbound_tls.ts`* below. |
+| `log_interval.ts` | **A FAULT THAT REPEATS WITH EVERY REQUEST IS LOGGED ONCE A MINUTE (#3301)**, with the count of the others, per error code: `LogInterval.due(code)` is null when this one is only counted. The refusal is still marked with its code, so every audit row names it. It requires `config` and bunyan only, and has no timer; `issuance_gate.js` (`STS-XACML-0363`) and the policy point ask it. |
 | `lingering_close.js` | **AN ANSWER SENT BEFORE AN UPLOAD HAS ALL ARRIVED, CLOSED WITHOUT A RESET (2026-09-26).** `arm(req, res)` in place of `res.set('Connection', 'close')`: after the answer is flushed the socket half-closes and discards what the client is still sending (until it closes, 5 s idle or 30 s), instead of node's immediate destroy — which, with unread data in the buffer, sends a TCP RESET that throws away the answer the peer had not read. The risk upload routes and `request_pool.js`'s early-answer path use it, and **since 2026-09-27 `request_worker.ts` arms it for every dispatched request**: the front asks each for `Connection: close` (#77), so any early answer — a refusal, a 404, a sign-out with no session — closed a socket the front was still writing, and the answer was lost to `write EPIPE` and a 502 (`STS-WORKER-0030`; 17 in 2000 races measured, none armed). A LEAF over `config`. |
 | `http2_express.ts` | **EXPRESS 4 ON AN HTTP/2 REQUEST, FOR THE TWO APPS THIS SERVICE BUILDS AND NO OTHER (#407, 2026-10-19).** `adapt(app)` gives one app an own `lazyrouter` — express 4's: the router, the query parser, then an `init` that is express's six lines with the request's and response's prototypes chosen by protocol (express's methods over `Http2ServerRequest`/`Http2ServerResponse` for HTTP/2; express's own for HTTP/1.1). `common/app.js` adapts the shared app and `debugger/debugger_server.ts` its own; **nothing on the express module changes**, which is why it replaced the `http2-express` package #703 first used: that replaced `express.application.lazyrouter` for every app in the process. The same `init` writes `host` from `:authority` and refuses 400, `STS-HTTP-0024`, a request whose two name different hosts (RFC 9113 section 8.3.1; default port and case are not a difference); `hostProblem()` is asked again by `request_pool.proxy()` and the debugger's API proxy. **And an HTTP/2 response's `write()` and `end()` hand a chunk over 64 KiB to the stream a slice at a time, each after `drain` (#1725)**: `res.send()` gave node's stream a 6.5 MB `/admin-api/openapi.json` whole, two of them passed the session's `maxSessionMemory` (10 MB), node refused every new stream on the connection ENHANCE_YOUR_CALM and then tore the session down, and a body whose headers had arrived never ended. `writableEnded` and `finished` read true from the `end()` call; a small body and HTTP/1.1 are node's and express's own. `tests/http2_large_body.js`. A static utility class over node, express and the error-code table, so the pool may require it. |
 | `http2_framing.ts` | **AN HTTP/2 BODY WITH NO `content-length` IS STILL A BODY (#407).** `markFramedBody()`, on each TLS HTTP listener's `request` event ahead of the app, adds `transfer-encoding: chunked` to an HTTP/2 request whose HEADERS did not end the stream and that sent no length, so body-parser's `hasBody()` reads it. **The header is SYNTHETIC and exists only on this service's side**: HTTP/2 forbids `transfer-encoding` (RFC 9113 section 8.2.2) and no client sent it — it is what the request pool forwards to a worker as the chunked body node's client sends there anyway, so it is real on that HTTP/1.1 hop and nowhere else. **It also appears in anything that captures `req.headers`** (the call log, the debugger's capture, a test echo) as though the client had sent it; read it there as "framed by HTTP/2", never as a client's request header. |
@@ -8405,6 +8406,24 @@ the listener-loadable key, the algorithms, the process chain, the lifetimes —
 BEFORE the queue, so a body refused for what it asks for is answered at once.
 `tests/pki_build_wait.js` holds all three.
 
+**THE ROOT'S LIST IS ON THE SERVICE ROW, WHATEVER SCOPE A CALLER NAMES
+(#3228)**: every function of `pki_revocation.js` that takes a scope and an
+authority goes through `owningScope()`, or a realm named with `root` reads and
+writes a row the Root's CRL never does. `admin_scope.ts` keeps both acts on
+that list a service administrator's. **What earlier releases left on another
+row is looked at by the front process's start (`adoptRootRevocations()`; rcbj,
+2026-12-24)**, after the listener is bound and whatever `pki.autoBuild` says.
+The default realm's row and the process branch's could only be written by a
+service administrator, so those entries go on the Root's list with their own
+date and reason, an `admin.change` audit row each, `STS-PKI-0339`. Any other
+realm's are only named (`STS-PKI-0338`): its own administrator could have
+written them. One node at a time, by a claim of the global tier
+(`tiers.ROOT_REVOCATIONS_SCOPE`), caught up first; the audit rows go with the
+change and not with its commit. A hold leaves its old row once the Root's list
+has committed, and `release()` takes it off that row too, or a released hold
+would come back at the next start. A failure is `STS-PKI-0340` and never stops
+one.
+
 **CRL NUMBERS ACROSS NODES** — `pki_revocation.js`'s `agreedCrlNumber()` advances
 the clock-based candidate in `cluster/cluster_counters.js` wherever a shared
 store is open, stepping past any number another node used; a store that cannot
@@ -10042,6 +10061,15 @@ the PAGE; this is the module.
 **IT IS A LIBRARY (rule 3)** — it registers no route, so its position in the
 require order is not a position. It requires `config`, `pki`, `error_codes`
 and the two vendored PKI modules; none of them requires it back.
+
+**A REALM'S LIST OF ISSUERS IS ITS OWN BRANCH AND ITS STORE (#3269).**
+`pki.issuers()` leaves out the Root, and any stored authority under it with no
+Intermediate between (`issuerIsTheRoots()`), except in the default realm.
+`issue()` refuses one that is named (`STS-PKI-0341`), `importCa()` refuses a
+Root for a realm's scope (`STS-PKI-0342`), and `admin_scope.ts` answers a
+realm's administrator 403 for both. The chain above a certificate still ends
+at the Root: `chainFor()` asks `pki.chainAuthorityFor()`, which answers a
+certificate and never a key. Do not ask `issuerFor()` for a chain.
 
 ### It is not `pki.js` and it is not the renderer
 

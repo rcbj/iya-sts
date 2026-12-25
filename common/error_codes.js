@@ -5380,6 +5380,38 @@ const CODES = [
       'exempt every host of a top-level domain from the internal-address ' +
       'check (#2403). Such an entry set elsewhere is ignored.',
     spec: 'the setting write\'s refusal' },
+  { code: 'STS-PKI-0338',
+    summary: 'Revocations of certificates the Root issued were found on the ' +
+      'row of a realm, where an earlier release kept one asked for without ' +
+      'the service scope. No published list carries them. Each is named; a ' +
+      'service administrator revokes it again on the Root\'s list if it ' +
+      'should be revoked (#3228).',
+    spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0339',
+    summary: 'Revocations of certificates the Root issued, which an earlier ' +
+      'release kept on the default realm\'s row or the process branch\'s, ' +
+      'were put on the Root\'s list at start, each with its own date and ' +
+      'reason and an audit row (#3228). Not a failure.',
+    spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0340',
+    summary: 'Putting the revocations an earlier release kept off the ' +
+      'Root\'s list on it did not finish: the claims table or the store did ' +
+      'not answer, or the write was not committed. The message says whether ' +
+      'the list was changed; a write that failed is retried, and the next ' +
+      'start looks again (#3228).',
+    spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0341',
+    summary: 'A certificate asked for in a realm named the service Root, or ' +
+      'an authority directly under it, as its issuer. Those sign in the ' +
+      'default realm (#3269). Nothing was issued.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
+  { code: 'STS-PKI-0342',
+    summary: 'An imported service Root was asked for in the scope of a realm ' +
+      'or of the process branch. It is imported for the whole service ' +
+      '(#3269). Nothing was stored.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -5740,7 +5772,9 @@ const CODES = [
     summary: 'An ACME keyChange oldKey is not the account\'s current key.',
     spec: 'HTTP 400, ACME malformed problem' },
   { code: 'STS-ACME-0073',
-    summary: 'An ACME keyChange new key is already the key of another account.',
+    summary: 'An ACME keyChange new key is already the key of another ' +
+      'account, or a key is being given to another account by a request ' +
+      'that did not finish in time.',
     spec: 'HTTP 409 with Location, ACME malformed problem' },
   { code: 'STS-ACME-0074',
     summary: 'An ACME keyChange new key is the account\'s current key.',
@@ -5783,9 +5817,9 @@ const CODES = [
       'being finalized by another request, on this node or another.',
     spec: 'HTTP 403, ACME orderNotReady problem' },
   { code: 'STS-ACME-0099',
-    summary: 'An ACME Replay-Nonce or an order\'s finalize could not be ' +
-      'claimed because the cluster store could not be asked, so the request ' +
-      'was refused.',
+    summary: 'An ACME Replay-Nonce, an order\'s finalize or an account\'s ' +
+      'key could not be claimed because the cluster store could not be ' +
+      'asked, so the request was refused.',
     spec: 'HTTP 500, ACME serverInternal problem' },
   { code: 'STS-ACME-0100',
     summary: 'An ACME answer or problem document carried a member its model ' +
@@ -7578,8 +7612,9 @@ const CODES = [
     summary: 'A request carried an account selection ticket (sts_account) ' +
       'that is unknown, already spent, expired, issued to another ' +
       'browser\'s account set, for another address, or naming a session no ' +
-      'longer live. It was taken off the request and ignored: the request ' +
-      'resolves its account as if it carried none.',
+      'longer live, or one the store could not say was unspent. It was ' +
+      'taken off the request and ignored: the request resolves its account ' +
+      'as if it carried none, or acts as nobody.',
     spec: 'none — the parameter is removed before the protocol sees it' },
   { code: 'STS-AUTHN-0347',
     summary: 'The account picker was asked to forget an account that is ' +
@@ -13190,6 +13225,13 @@ const CODES = [
       'issued (#1668).',
     spec: 'SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 ' +
       'section 12' },
+  { code: 'STS-WSTRUST-0088',
+    summary: 'A JWT presented as a WS-Trust requester\'s credential names a ' +
+      'key (cnf) the request did not prove: the connection was not made ' +
+      'with the client certificate it is bound to, or it is bound to a key ' +
+      'a SOAP request cannot prove.',
+    spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
+      'section 11' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -17968,9 +18010,9 @@ const CODES = [
       'realm changed.',
     spec: '' },
   { code: 'STS-SPIFFE-0075',
-    summary: 'A join token at AttestAgent could not be proved unspent ' +
-      'because the cluster store could not be asked, so the attestation was ' +
-      'refused.',
+    summary: 'A join token at AttestAgent, or other evidence that is not ' +
+      're-attestable, could not be proved unspent because the cluster store ' +
+      'could not be asked, so the attestation was refused.',
     spec: 'gRPC UNAVAILABLE' },
   { code: 'STS-SPIFFE-0076',
     summary: 'A realm\'s SPIFFE JWT authority or self-signed X.509 authority ' +
@@ -24598,6 +24640,16 @@ const CODES = [
       'request: this service issued the client certificate, and its holder ' +
       'has no entry in the realm or no longer lists the certificate.',
     spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0363',
+    summary: 'The issuance gate refused in product because a fact its ' +
+      'decision rests on could not be read: the risk, the registered ' +
+      'device or the application\'s protocols.',
+    spec: 'the token is not issued' },
+  { code: 'STS-XACML-0364',
+    summary: 'The passkey profile that says whether an application requires ' +
+      'a device-bound session could not be read. Product takes it as ' +
+      'required, development as not required.',
+    spec: '' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +

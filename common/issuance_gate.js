@@ -74,6 +74,7 @@ const config = require('./config');
 // The error-code registry. A LEAF that requires nothing here, so this file
 // stays one; the one failure below is tagged in the log rather than audited.
 const errorCodes = require('./error_codes');
+const logInterval = require('./log_interval');
 
 // The kinds of issuance a caller may ask about. They become the XACML
 // `action-id` of the request, so this list is a VOCABULARY that policies are
@@ -275,7 +276,10 @@ function check(request) {
   // and logged here, so every issuance site records it whatever code it
   // puts on its own response.
   // -------------------------------------------------------------------------
-  const retiring = retiringRealm();
+  // A FACT THAT COULD NOT BE READ IS NOT A FACT THAT IS ABSENT: each reader
+  // below names itself here when it threw, and product refuses.
+  const faults = [];
+  const retiring = retiringRealm(faults);
   if (retiring) {
     log.info(errorCodes.tag('STS-CORE-0121') + 'issuance_gate: ' +
              String(asked.kind || 'issuance') + ' refused. ' + retiring.why);
@@ -284,6 +288,11 @@ function check(request) {
       allowed: false, decision: 'Deny', retiring: true,
       why: retiring.why, roles: [], required: [], policy: null
     }, 'STS-CORE-0121');
+  }
+  if (faults.length && !require('./mode').failsOpenOnPolicyFault()) {
+    log.debug('Leaving check(). Whether the realm is being removed could ' +
+              'not be read.');
+    return unreadFact(asked, faults);
   }
   const subject = asked.subject || {};
   if (subject.kind === 'user' && subject.name &&
@@ -312,7 +321,7 @@ function check(request) {
   // policy is still asked whenever there are risk facts, told the role
   // question is waived, and only a Deny about risk refuses.
   // -------------------------------------------------------------------------
-  const risk = riskFactsOf(asked);
+  const risk = riskFactsOf(asked, faults);
   // THE AUTHENTICATION A SESSION STANDS ON (#64) rides along whenever the
   // policy IS asked, and does not make it asked: a sign-in that names no
   // application and carries no risk facts is not put to the policy, as it
@@ -325,7 +334,7 @@ function check(request) {
   // or the device in hand is compromised and the realm refuses one. Every
   // other issuance is asked exactly when it was before.
   const deferred = asked.deviceDeferred === true;
-  const device = deferred ? null : deviceFactsOf(asked);
+  const device = deferred ? null : deviceFactsOf(asked, faults);
   const deviceRequirement = deferred ? [] : deviceRequirementOf();
   const deviceMatters = deviceRequirement.indexOf('compliant') >= 0 ||
     (!!device && device.status === 'compromised' &&
@@ -336,8 +345,12 @@ function check(request) {
   // A KERBEROS SERVICE IS ASKED ABOUT BY ITS ENTRY'S OWN NAME (#747), read
   // once here so that every fact below and the PEP's own reads of the
   // requirement are about the same entry: kerberosEntryOf().
-  const named = kerberosEntryOf(asked);
-  const protocol = protocolFactsOf(named);
+  const named = kerberosEntryOf(asked, faults);
+  const protocol = protocolFactsOf(named, faults);
+  if (faults.length && !require('./mode').failsOpenOnPolicyFault()) {
+    log.debug('Leaving check(). A fact could not be read.');
+    return unreadFact(asked, faults);
+  }
   // `mode.js` is required LAZILY: it is a leaf, and the lazy require kept it
   // out of the parent project's Kerberos COPY closure, which reached this
   // file (an obligation until #1280; the arrangement stands).
@@ -688,7 +701,7 @@ function phishingFactsOf(asked) {
 // arrives already named by its entry (kerberosEntryOf(), #747). Never
 // throws: a registry that cannot be read declares nothing.
 // ---------------------------------------------------------------------------
-function protocolFactsOf(asked) {
+function protocolFactsOf(asked, faults) {
   log.debug('Entering protocolFactsOf().');
   const families = (Array.isArray(asked.protocolFamilies)
     ? asked.protocolFamilies : FAMILIES_OF_KIND[String(asked.kind)] || [])
@@ -704,6 +717,7 @@ function protocolFactsOf(asked) {
     declared = applications.declaredFamiliesFor(String(asked.application));
   } catch (e) {
     log.debug('Caught in protocolFactsOf(): ' + ((e && e.message) || e));
+    noteFault(faults, 'the protocols the application is declared for', e);
     declared = [];
   }
   if (!declared.length) {
@@ -745,7 +759,7 @@ function protocolFactsOf(asked) {
  * @param asked - the issuance request
  * @returns the request itself, or a copy carrying the resolved `application`
  */
-function kerberosEntryOf(asked) {
+function kerberosEntryOf(asked, faults) {
   log.debug('Entering kerberosEntryOf().');
   const given = String(asked.application || '');
   if (asked.kind !== ISSUANCE.KERBEROS_TICKET || !given) {
@@ -767,7 +781,10 @@ function kerberosEntryOf(asked) {
   } catch (e) {
     log.debug('Caught in kerberosEntryOf(): ' + ((e && e.message) || e));
     // No registry in this process: the name as asked, which every reader
-    // of it then treats as an unknown application (EVERYBODY).
+    // of it then treats as an unknown application (EVERYBODY). A registry
+    // that is here and cannot be read is a fault, or a service that asks for
+    // a role would be issued to as one nobody registered.
+    noteFault(faults, 'the application a Kerberos service is', e);
     found = '';
   }
   if (!found || found === given) {
@@ -1305,7 +1322,7 @@ function checkTransfer(request) {
            why: answer.why || '' };
 }
 
-function riskFactsOf(asked) {
+function riskFactsOf(asked, faults) {
   log.debug("Entering riskFactsOf().");
   if (Object.prototype.hasOwnProperty.call(asked, 'risk')) {
     log.debug("Leaving riskFactsOf(). The caller's.");
@@ -1317,6 +1334,7 @@ function riskFactsOf(asked) {
       realm: require('./realms').currentId() }, asked));
   } catch (e) {
     log.debug("Caught in riskFactsOf(): " + ((e && e.message) || e));
+    noteFault(faults, 'the risk facts', e);
     // No risk engine in this process: no facts, and the roles decide.
     facts = null;
   }
@@ -1345,7 +1363,7 @@ function riskFactsOf(asked) {
  * recognised
  * @returns the device fact, or null
  */
-function deviceFactsOf(asked) {
+function deviceFactsOf(asked, faults) {
   log.debug("Entering deviceFactsOf().");
   let fact = null;
   if (Object.prototype.hasOwnProperty.call(asked, 'device')) {
@@ -1364,6 +1382,7 @@ function deviceFactsOf(asked) {
     current = require('./device_recognition').current(fact);
   } catch (e) {
     log.debug("Caught in deviceFactsOf(): " + ((e && e.message) || e));
+    noteFault(faults, 'the registered device', e);
     // No register in this process: the fact as it was recorded.
     current = fact;
   }
@@ -1403,16 +1422,29 @@ function deviceRequirementOf() {
   return out;
 }
 
+// Notes a fact whose reader threw, for `check()`. A module this process does
+// not carry is no fault: a leaf loaded by itself has no such register, and
+// its facts are absent.
+function noteFault(faults, what, e) {
+  log.debug("Entering noteFault(). " + what);
+  if (faults && !(e && e.code === 'MODULE_NOT_FOUND')) {
+    faults.push(what + ' could not be read (' + ((e && e.message) || e) +
+                ')');
+  }
+  log.debug("Leaving noteFault().");
+}
+
 // The ambient realm's retirement refusal, or null. `realms.js` is required
 // LAZILY, for `account_state`'s reason below: this file is a leaf, and the
 // question is only ever asked of a running service. Never throws.
-function retiringRealm() {
+function retiringRealm(faults) {
   log.debug("Entering retiringRealm().");
   let refusal = null;
   try {
     refusal = require('./realms').retiringRefusal();
   } catch (e) {
     log.debug("Caught in retiringRealm(): " + ((e && e.message) || e));
+    noteFault(faults, 'whether the realm is being removed', e);
     refusal = null;
   }
   log.debug("Leaving retiringRealm(). " + !!refusal);
@@ -1430,6 +1462,21 @@ function disabledSubject(name) {
   }
   log.debug("Leaving disabledSubject(). " + disabled);
   return disabled;
+}
+
+// The refusal of an issuance one of whose facts could not be read. The line
+// is once a minute (`log_interval.ts`); the refusal is marked every time.
+function unreadFact(asked, faults) {
+  log.debug("Entering unreadFact().");
+  const more = logInterval.due('STS-XACML-0363');
+  if (more !== null) {
+    log.error(errorCodes.tag('STS-XACML-0363') + 'issuance_gate: ' +
+              String(asked.kind || 'issuance') + ' refused: ' +
+              faults.join('; ') + more);
+  }
+  const refused = errorCodes.mark(noDecision(null), 'STS-XACML-0363');
+  log.debug("Leaving unreadFact().");
+  return refused;
 }
 
 // NO DECISION IS NO TOKEN, IN PRODUCT (#1494, ASVS 5.0.0 16.5.3), as at the

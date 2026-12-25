@@ -55,6 +55,7 @@ const nodeCrypto = require('crypto');
 
 const pki = require('../common/pki');
 const revocation = require('../common/pki_revocation');
+const realms = require('../common/realms');
 const keystore = require('../common/keystore');
 const helpers = require('../common/helpers');
 const x509 = require('../common/crypto_impl/x509');
@@ -159,6 +160,221 @@ async function ask(scope, caId, issuerPem, serialHex, withNonce) {
 }
 
 // ===========================================================================
+
+// WHAT EARLIER RELEASES KEPT OFF THE ROOT'S LIST (#3228): the default realm's
+// and the process branch's put on it by the start, once; another realm's
+// named.
+async function misplacedAtRoot(t, rootScope) {
+  log.debug("Entering misplacedAtRoot().");
+  const audit = require('../common/audit');
+  const other = 'rev-stray';
+  if (!realms.get(other)) {
+    realms.create({ id: other, name: other });
+  }
+  t.check((await pki.ensureScope(pki.PROCESS_SCOPE)).ok &&
+          (await pki.ensureScope(other)).ok,
+          'the process branch and another realm have a row');
+  const serial = function () {
+    return revocation.normalSerial('5e' +
+      nodeCrypto.randomBytes(12).toString('hex'));
+  };
+  const put = function (scope, entries) {
+    const row = pki.rawRowFor(scope);
+    row.revoked = Object.assign({}, row.revoked, { root: entries.map(
+      function (one) {
+        return { serialHex: one[0], reason: one[1], revokedAt: one[2],
+                 reasonCode: one[1] === 'certificateHold' ? 6 : 1,
+                 subject: 'cn=stray', note: 'kept' };
+      }) });
+    pki.saveRow(scope, row);
+  };
+  const at = function (scope) {
+    return ((pki.rawRowFor(scope).revoked || {}).root || []).map(
+      function (one) {
+        return one.serialHex;
+      });
+  };
+  const onRoot = function (wanted) {
+    return revocation.listFor(rootScope, 'root').filter(function (one) {
+      return one.serialHex === wanted;
+    });
+  };
+  const rowsOf = function (wanted) {
+    return audit.list().filter(function (one) {
+      return one.action === 'admin.change' && one.target === wanted;
+    }).length;
+  };
+  const lost = serial();
+  const held = serial();
+  const both = serial();
+  const mixed = serial();
+  const foreign = serial();
+  put(REALM, [[lost, 'keyCompromise', '2026-01-02T03:04:05.000Z'],
+              [held, 'certificateHold', '2026-01-03T03:04:05.000Z'],
+              [both, 'keyCompromise', '2026-02-02T00:00:00.000Z'],
+              [mixed, 'certificateHold', '2026-01-01T00:00:00.000Z']]);
+  put(pki.PROCESS_SCOPE, [[both, 'keyCompromise', '2026-01-01T00:00:00.000Z'],
+                          [mixed, 'keyCompromise',
+                           '2026-02-01T00:00:00.000Z']]);
+  put(other, [[foreign, 'keyCompromise', '2026-01-04T03:04:05.000Z']]);
+  const found = revocation.strayRootRevocations();
+  t.check(found.length === 7 && found.filter(function (one) {
+    return one.adoptable;
+  }).length === 6, 'each is found, once for the row it is on',
+          JSON.stringify(found));
+
+  // A SECOND START WHILE THE FIRST WAITS FOR ITS COMMIT. The Root's list has
+  // changed in this process by then, so what shows the claim is that the second
+  // does not get as far as a commit of its own.
+  // `publishStartupCrls()` with nothing to publish is what calls it whatever
+  // `pki.autoBuild` says.
+  const persistence = require('../persistence/persistence');
+  const commitThrough = persistence.commitThrough;
+  const waiting = [];
+  let committing = null;
+  const reached = new Promise(function (resolve) {
+    committing = resolve;
+  });
+  persistence.commitThrough = function () {
+    committing();
+    return new Promise(function (resolve) {
+      waiting.push(resolve);
+    });
+  };
+  const first = revocation.adoptRootRevocations();
+  await reached;
+  let secondDone = false;
+  const second = pki.publishStartupCrls().then(function (answer) {
+    secondDone = true;
+    return answer;
+  });
+  await new Promise(function (resolve) {
+    setTimeout(resolve, 300);
+  });
+  t.check(!secondDone && waiting.length === 1 && onRoot(held).length === 1 &&
+          at(REALM).indexOf(held) >= 0,
+          'a second start waits for the first, and the hold is on its old ' +
+          'row until the Root\'s list has committed', waiting.length);
+  persistence.commitThrough = commitThrough;
+  waiting.forEach(function (resolve) {
+    resolve([]);
+  });
+  const two = await Promise.all([first, second]);
+  t.check(onRoot(lost).length === 1 && onRoot(held).length === 1 &&
+          onRoot(both).length === 1,
+          'two starts at once put each on the Root\'s list once',
+          JSON.stringify([two, onRoot(lost), onRoot(held), onRoot(both)]));
+  t.check(onRoot(lost)[0].revokedAt === '2026-01-02T03:04:05.000Z' &&
+          onRoot(lost)[0].reason === 'keyCompromise' &&
+          onRoot(lost)[0].note === 'kept' &&
+          onRoot(both)[0].revokedAt === '2026-01-01T00:00:00.000Z',
+          'with its own date and reason, the earlier of two');
+  t.check(onRoot(mixed).length === 1 &&
+          onRoot(mixed)[0].reason === 'keyCompromise' &&
+          at(REALM).indexOf(mixed) < 0,
+          'a permanent reason is kept over an earlier hold',
+          JSON.stringify(onRoot(mixed)));
+  t.equal([lost, held, both, mixed].map(rowsOf).join(), '1,1,1,1',
+          'and one audit row each');
+  t.check(!onRoot(foreign).length && at(other).indexOf(foreign) >= 0 &&
+          !rowsOf(foreign) &&
+          revocation.strayRootRevocations().map(function (one) {
+            return one.scope + '/' + one.serialHex;
+          }).join() === other + '/' + foreign,
+          'another realm\'s is named and not put there');
+  const list = await revocation.buildCrl(rootScope, 'root');
+  t.check(Buffer.from(list.der).includes(Buffer.from(lost, 'hex')) &&
+          !Buffer.from(list.der).includes(Buffer.from(foreign, 'hex')),
+          'and the Root\'s published list carries the first and not the ' +
+          'second');
+  t.check(at(REALM).indexOf(held) < 0 && at(REALM).indexOf(lost) >= 0,
+          'the hold has left its old row, and a permanent one stays there');
+  // A start that stopped after the Root's list was committed: the hold is on
+  // both, and the next start finishes.
+  put(REALM, [[lost, 'keyCompromise', '2026-01-02T03:04:05.000Z'],
+              [held, 'certificateHold', '2026-01-03T03:04:05.000Z']]);
+  const finished = await revocation.adoptRootRevocations();
+  t.check(finished.adopted === 0 && at(REALM).indexOf(held) < 0 &&
+          onRoot(held).length === 1 && rowsOf(held) === 1,
+          'a hold still on both rows leaves the old one at the next start, ' +
+          'and is not recorded twice', JSON.stringify(finished));
+  const letGo = revocation.release(rootScope, 'root', held);
+  const again = await revocation.adoptRootRevocations();
+  t.check(letGo.ok && again.adopted === 0 && again.named === 1 &&
+          !onRoot(held).length && onRoot(lost).length === 1,
+          'so a hold released since is not put back by the next start',
+          JSON.stringify(again));
+
+  // A COMMIT THAT FAILS: this node serves the entry, so it is recorded; the
+  // hold stays on its old row, and releasing it is not undone by a start.
+  const unsure = serial();
+  put(REALM, [[unsure, 'certificateHold', '2026-01-06T03:04:05.000Z']]);
+  persistence.commitThrough = function () {
+    return Promise.resolve([{ written: false, error: 'on purpose' }]);
+  };
+  let failed = null;
+  try {
+    failed = await revocation.adoptRootRevocations();
+  } finally {
+    persistence.commitThrough = commitThrough;
+  }
+  t.check(failed.adopted === 1 && onRoot(unsure).length === 1 &&
+          rowsOf(unsure) === 1 && at(REALM).indexOf(unsure) >= 0,
+          'a write that did not commit is recorded, once, and its hold stays ' +
+          'on the old row', JSON.stringify(failed));
+  const freed = revocation.release(rootScope, 'root', unsure);
+  const since = await revocation.adoptRootRevocations();
+  t.check(freed.ok && !onRoot(unsure).length && since.adopted === 0 &&
+          at(REALM).indexOf(unsure) < 0 && rowsOf(unsure) === 1,
+          'released before the next start, it is not put back by it',
+          JSON.stringify(since));
+
+  // TWO NODES WHOSE CLAIM DID NOT KEEP THEM APART: the rows' merge.
+  const merge = require('../common/pki_merge');
+  const entry = function (date) {
+    return { revoked: { root: [{ serialHex: lost, reason: 'keyCompromise',
+                                 reasonCode: 1, revokedAt: date }] } };
+  };
+  const joined = merge.merge({ revoked: { root: [] } },
+    entry('2026-02-02T03:04:05.000Z'), entry('2026-01-02T03:04:05.000Z')).row;
+  t.equal(joined.revoked.root.map(function (one) {
+    return one.revokedAt;
+  }).join(), '2026-01-02T03:04:05.000Z',
+          'two nodes that both write it make one entry, with the earlier date');
+
+  // A claims table that does not answer: logged, and the start goes on.
+  const claims = require('../cluster/cluster_claims');
+  const claim = claims.claim;
+  const late = serial();
+  put(REALM, [[late, 'keyCompromise', '2026-01-05T03:04:05.000Z']]);
+  claims.claim = function () {
+    return Promise.resolve({ ok: false, reason: 'store', why: 'on purpose' });
+  };
+  let refused = null;
+  try {
+    refused = await revocation.adoptRootRevocations();
+  } finally {
+    claims.claim = claim;
+  }
+  t.check(refused.adopted === 0 && !onRoot(late).length,
+          'with no claims table nothing is written and nothing is thrown',
+          JSON.stringify(refused));
+  const next = await revocation.adoptRootRevocations();
+  t.check(next.adopted === 1 && onRoot(late).length === 1,
+          'and the next start does it');
+  [REALM, pki.PROCESS_SCOPE, other].forEach(function (scope) {
+    put(scope, []);
+  });
+  const service = pki.rawRowFor(rootScope);
+  service.revoked = Object.assign({}, service.revoked, {
+    root: service.revoked.root.filter(function (one) {
+      return one.note !== 'kept';
+    }) });
+  pki.saveRow(rootScope, service);
+  t.check(realms.remove(other).ok && !realms.get(other),
+          'and the realm this section made is gone');
+  log.debug("Leaving misplacedAtRoot().");
+}
 
 async function run(t) {
   log.debug("Entering run().");
@@ -672,6 +888,61 @@ async function run(t) {
           'and the live Intermediate this section revoked is off the Root\'s ' +
           'list again, so no later file in this process inherits a revoked ' +
           'branch');
+
+  // THE ROOT'S LIST IS ONE LIST, WHATEVER SCOPE NAMES IT (#3228). A realm
+  // named with `root` was answered "revoked" and written to that realm's row,
+  // which neither the Root's CRL nor its responder reads. What is asserted is
+  // what a relying party is served, at the Root's own address and at the one
+  // under the realm's segment, which the same key signs.
+  const atRoot = intermediates[0].serialHex;
+  const rootPem = pki.serviceRoot().certificatePem;
+  const served = async function (scope) {
+    const list = await revocation.buildCrl(scope, 'root');
+    const out = { count: list.count, number: list.crlNumber };
+    if (haveOpenSsl()) {
+      const file = path.join(scratch, 'root.crl');
+      fs.writeFileSync(file, list.der);
+      out.onCrl = execFileSync('openssl',
+        ['crl', '-inform', 'DER', '-in', file, '-noout', '-text'],
+        { encoding: 'utf8' }).toLowerCase().replace(/[^0-9a-f]/g, '')
+        .indexOf(atRoot.replace(/^0+/, '').toLowerCase()) >= 0;
+      out.ocsp = (await ask(scope, 'root', rootPem, atRoot)).certStatus;
+    }
+    return out;
+  };
+  const wasServed = await served(rootScope);
+  const namedRealm = revocation.revoke(REALM, 'root', {
+    serialHex: atRoot, reason: 'certificateHold' });
+  const isServed = [await served(rootScope), await served(REALM)];
+  t.check(namedRealm.ok && !namedRealm.already &&
+          isServed.every(function (one) {
+            return one.count === wasServed.count + 1 &&
+                   (!haveOpenSsl() || (one.onCrl && one.ocsp === 'revoked'));
+          }),
+          'a revocation at the Root that names a realm is on the Root\'s ' +
+          'published CRL and its OCSP answer, at the service\'s address and ' +
+          'at the realm\'s', JSON.stringify([namedRealm, wasServed, isServed]));
+  t.check(isServed[1].number > isServed[0].number,
+          'and the two addresses number one list, so the later is the newer',
+          JSON.stringify(isServed));
+  t.check(!((pki.rawRowFor(REALM).revoked || {}).root || []).length &&
+          revocation.revoke(rootScope, 'root', { serialHex: atRoot,
+            reason: 'superseded' }).already === true,
+          'nothing is kept on the realm\'s row, and the service is told it ' +
+          'is already revoked');
+  t.check(revocation.distributionPoints(REALM, 'root').http ===
+            revocation.distributionPoints(rootScope, 'root').http &&
+          revocation.crlDn(REALM, 'root') ===
+            revocation.crlDn(rootScope, 'root'),
+          'the Root\'s list has one address, whatever scope is named');
+  const letGo = revocation.release(REALM, 'root', atRoot);
+  const afterwards = await served(rootScope);
+  t.check(letGo.ok && afterwards.count === wasServed.count &&
+          (!haveOpenSsl() ||
+           (!afterwards.onCrl && afterwards.ocsp === 'good')),
+          'and a hold released naming the realm leaves the Root\'s list',
+          JSON.stringify([letGo, afterwards]));
+  await misplacedAtRoot(t, rootScope);
 
   const joseBefore = revocation.listFor(REALM, 'jose').length;
   const intermediateBefore = revocation.listFor(REALM, 'intermediate').length;

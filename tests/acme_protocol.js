@@ -516,8 +516,118 @@ function childMain() {
            200, 'nor does one that had passed every check replace ' +
          'the key another set meanwhile', behind.text);
 
-    // A key change that fails leaves the owner able to make it.
+    // --- 7c. one key, one account, at every node ----------------------------
     const store = require(ROOT_DIR + '/acme/acme_store');
+    const ways = function (list) {
+      return list.map(function (r) { return r.status; }).join();
+    };
+    const pairOf = [await open(), await open()];
+    const wanted = C.generateAccountKey('ES256');
+    const toOne = await hold('acme.nonce', 2, function () {
+      return pairOf.map(function (who) {
+        return client.keyChange(who.key, who.kid, wanted);
+      });
+    });
+    const taken = await toOne.finish();
+    const at = taken[0].status === 200 ? 0 : 1;
+    note(toOne.reached === 2 && ways([taken[at], taken[1 - at]]) ===
+           '200,409' && taken[1 - at].location === pairOf[at].kid &&
+         (await client.postAsGet(pairOf[1 - at].kid, pairOf[1 - at].key,
+                                 pairOf[1 - at].kid)).status === 200,
+         'of two accounts changing to one key at once, one has it and the ' +
+         'other, told whose it is, keeps its own', ways(taken));
+    const leaves = await client.keyChange(wanted, pairOf[at].kid,
+                                          C.generateAccountKey('ES256'));
+    const follows = await client.keyChange(pairOf[1 - at].key,
+                                           pairOf[1 - at].kid, wanted);
+    note(ways([leaves, follows]) === '200,200',
+         'and may change to it once the first has left it', follows.text);
+    const eabB = (await api(B, '/acme/create-eab', { kind: 'person',
+      identifier: ALICE })).body;
+    const keyB = C.generateAccountKey('ES256');
+    const madeB = await clientB.newAccount(keyB, { kid: eabB.kid,
+                                                   hmacKey: eabB.hmacKey });
+    const ofA = await open();
+    const same = C.generateAccountKey('ES256');
+    const realmsAtOnce = await Promise.all([
+      client.keyChange(ofA.key, ofA.kid, same),
+      clientB.keyChange(keyB, madeB.location, same)]);
+    note(ways(realmsAtOnce) === '200,200',
+         'one key is an account\'s in each of two realms, both changed at ' +
+         'once', ways(realmsAtOnce));
+    // The other node gave the key to its account, and that is not read here.
+    const node = require(ROOT_DIR + '/tests/tools/other_node_first').install();
+    const [mine, theirs] = [await open(), await open()];
+    const gone = C.generateAccountKey('ES256');
+    node.wrote(function () {
+      realms.run(realms.get(A), function () {
+        store.rekeyAccount(store.getAccount(theirs.kid.split('/').pop()),
+                           gone.jwk, C.thumbprint(gone.jwk));
+      });
+    });
+    const tooLate = await client.keyChange(mine.key, mine.kid, gone);
+    note(tooLate.status === 409 &&
+         tooLate.location === theirs.kid,
+         'a key another node has just given to an account is refused with ' +
+         'that account\'s address', tooLate.status + ' ' + tooLate.text);
+    const gone2 = C.generateAccountKey('ES256');
+    const spareEab = (await api(A, '/acme/create-eab', { kind: 'person',
+      identifier: ALICE })).body;
+    const spareKey = { kid: spareEab.kid, hmacKey: spareEab.hmacKey };
+    node.wrote(function () {
+      realms.run(realms.get(A), function () {
+        store.rekeyAccount(store.getAccount(theirs.kid.split('/').pop()),
+                           gone2.jwk, C.thumbprint(gone2.jwk));
+      });
+    });
+    const opens = await client.newAccount(gone2, spareKey);
+    const unspent = await client.newAccount(C.generateAccountKey('ES256'),
+                                            spareKey);
+    note(opens.status === 200 && opens.location === theirs.kid &&
+         unspent.status === 201,
+         'nor does such a key open a second account, and the binding ' +
+         'presented with it is not spent',
+         opens.status + ' ' + opens.text + unspent.text);
+    // A client that hangs up does not give the lock back for its request.
+    const asOnce = global.fetch;
+    const hangUp = new AbortController();
+    const leaver = await open();
+    const quits = await hold('acme.key-change', 1, function () {
+      global.fetch = function (url, opts) {
+        return asOnce(url, Object.assign({ signal: hangUp.signal }, opts));
+      };
+      return [client.keyChange(leaver.key, leaver.kid,
+                               C.generateAccountKey('ES256'))
+        .catch(function (e) { return { gone: String(e.name) }; })];
+    });
+    global.fetch = asOnce;
+    hangUp.abort();
+    await new Promise(function (resolve) { setTimeout(resolve, 200); });
+    const during = node.held('acme.new-key');
+    const quit = (await quits.finish())[0];
+    for (let i = 0; i < 200 && node.held('acme.new-key'); i += 1) {
+      await new Promise(function (resolve) { setTimeout(resolve, 10); });
+    }
+    note(quit.gone === 'AbortError' && during === 1 &&
+         node.held('acme.new-key') === 0,
+         'the key stays locked for a request whose client hung up until it ' +
+         'has ended', quit.gone + ' ' + during);
+    const free = C.generateAccountKey('ES256');
+    node.unread(true);
+    const unread = await client.keyChange(mine.key, mine.kid, free);
+    node.unread(false);
+    for (let i = 0; i < 200 && node.held('acme.new-key'); i += 1) {
+      await new Promise(function (resolve) { setTimeout(resolve, 10); });
+    }
+    const leftHeld = node.held('acme.new-key');
+    const later = await client.keyChange(mine.key, mine.kid, free);
+    node.restore();
+    note(ways([unread, later]) === '500,200' && leftHeld === 0,
+         'a store whose changes cannot be read refuses the change, holds ' +
+         'nothing, and the retry makes it',
+         ways([unread, later]) + ' ' + leftHeld + ' ' + unread.text);
+
+    // A key change that fails leaves the owner able to make it.
     const failsOnce = async function (what, breakIt, mend) {
       const own = await open();
       const next = C.generateAccountKey('ES256');

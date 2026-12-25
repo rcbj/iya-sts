@@ -2781,20 +2781,28 @@ class Authn {
    * `tests/multi_account_sessions.js`.
    *
    * @param req - the request
+   * @returns null where it carried none, or a promise of nothing once the
+   *   ticket is spent
    */
-  spendAccountTicket(req) {
-    const { log, errorCodes } = this.deps;
+  spendAccountTicket(req): Promise<void> | null {
+    const { log } = this.deps;
     log.debug("Entering Authn.spendAccountTicket().");
     if (!AccountSets.enabled()) {
       log.debug("Leaving Authn.spendAccountTicket(). Off.");
-      return;
+      return null;
     }
     const ticket = AccountSets.stripTicket(req);
-    if (!ticket) {
-      log.debug("Leaving Authn.spendAccountTicket(). None.");
-      return;
-    }
-    const row = AccountSets.spendTicket(ticket);
+    log.debug("Leaving Authn.spendAccountTicket()." +
+              (ticket ? '' : ' None.'));
+    return ticket ? this.applyAccountTicket(req, ticket) : null;
+  }
+
+  // The other half: the ticket is spent, and the request acts as the
+  // account it chose where it still may.
+  private async applyAccountTicket(req, ticket: string): Promise<void> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering Authn.applyAccountTicket().");
+    const row = await AccountSets.spendTicket(ticket);
     const set = this.accountSetOf(req);
     const path = String(req.url || '').split('?')[0];
     // A BROWSER THAT PRESENTS NO SET AT ALL, BUT THE VERY SESSION THE TICKET
@@ -2808,13 +2816,14 @@ class Authn {
     // sign-on cookie is the ticket's session is not another account, so the
     // ticket counts. A request presenting a different set still chooses
     // nobody.
-    if (row && !set && !req.stsAccountSetUnread && row.path === path) {
+    if (row && !row.unproved && !set && !req.stsAccountSetUnread &&
+        row.path === path) {
       const presented = this.cookieSession(req, SESSION_COOKIE);
       if (presented && !presented.error &&
           presented.id === String(row.sid) &&
           this.accountSessionLive(row.sid)) {
         req.stsAccountSelection = row.sid;
-        log.debug("Leaving Authn.spendAccountTicket(). Spent, on the " +
+        log.debug("Leaving Authn.applyAccountTicket(). Spent, on the " +
                   "session the browser presents and no set.");
         return;
       }
@@ -2822,6 +2831,7 @@ class Authn {
     const why = !row ? 'it is unknown, spent or expired'
       : !set || set.id !== row.setId ? 'it was issued to another browser'
       : row.path !== path ? 'it was issued for another address'
+      : row.unproved ? 'the store could not say whether it was spent'
       : !set.sessions[row.sid] || !this.accountSessionLive(row.sid)
         ? 'the session it names is no longer live in this browser (' +
           this.unlivedReason(set, row.sid) + ')'
@@ -2838,8 +2848,8 @@ class Authn {
       // nobody here instead (`hint-unmatched`): the flow goes to sign in as
       // that account, its name filled in, as a `login_hint` for a signed-out
       // account does.
-      const ended = !!(row && set && set.id === row.setId &&
-                       row.path === path);
+      const ended = !!(row && !row.unproved && set &&
+                       set.id === row.setId && row.path === path);
       if (ended) {
         req.stsAccountSelectionEnded = {
           username: String(row.username || ''), sid: String(row.sid) };
@@ -2852,6 +2862,7 @@ class Authn {
       // the set it does present — another account. Nobody, then, with NO
       // name filled in: the ticket may as well be another browser's, and
       // its account's name is not this browser's to be shown.
+      // A ticket that could not be proved unspent chooses nobody as well.
       if (!ended && row && row.path === path) {
         req.stsAccountSelectionEnded = { username: '', sid: '' };
       }
@@ -2859,11 +2870,11 @@ class Authn {
                'selection ticket on ' + path + ' was ignored: ' + why +
                (ended ? '; the request acts as nobody, and the flow signs ' +
                         'in again as that account' : '') + '.');
-      log.debug("Leaving Authn.spendAccountTicket(). Ignored.");
+      log.debug("Leaving Authn.applyAccountTicket(). Ignored.");
       return;
     }
     req.stsAccountSelection = row.sid;
-    log.debug("Leaving Authn.spendAccountTicket(). Spent.");
+    log.debug("Leaving Authn.applyAccountTicket(). Spent.");
   }
 
   // The address a finished sign-in returns to, with a ticket for the session
@@ -20367,14 +20378,22 @@ class Authn {
     // the selection, never the request.
     // -----------------------------------------------------------------------
     app.use((req, res, next) => {
-      try {
-        this.spendAccountTicket(req);
-      } catch (e) {
+      const failed = (e) => {
         log.error(errorCodes.tag('STS-AUTHN-0344') + 'authn: an account ' +
                   'selection ticket could not be read: ' +
                   ((e && e.message) || e));
+      };
+      let spending: Promise<void> | null = null;
+      try {
+        spending = this.spendAccountTicket(req);
+      } catch (e) {
+        failed(e);
       }
-      next();
+      if (!spending) {
+        next();
+        return;
+      }
+      spending.catch(failed).then(() => next());
     });
 
     app.use((req, res, next) => {

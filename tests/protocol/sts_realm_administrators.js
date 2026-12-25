@@ -603,6 +603,36 @@ async function aRealmTokenStaysInItsRealm() {
     assert.strictEqual(buildRoot.status, 403,
                        "it answered " + buildRoot.status);
   });
+  const revokeOnRoot = await apiAs(token, "POST",
+    R + "/admin-api/pki/revoke-certificate",
+    { ca: "root", serialHex: "01", reason: "superseded" });
+  check("a revocation on the Root's list is refused 403 (#3228)", function () {
+    assert.strictEqual(revokeOnRoot.status, 403,
+                       "it answered " + revokeOnRoot.status);
+  });
+  const releaseOnRoot = await apiAs(token, "POST",
+    R + "/admin-api/pki/release-hold", { ca: "root", serialHex: "01" });
+  check("releasing a hold on the Root's list is refused 403 (#3228)",
+        function () {
+    assert.strictEqual(releaseOnRoot.status, 403,
+                       "it answered " + releaseOnRoot.status);
+  });
+  const fromRoot = await apiAs(token, "POST",
+    R + "/admin-api/pki/issue-certificate",
+    { pki_profile: "intermediate-ca", pki_key_alg: "ec-p256",
+      pki_dn_cn: "Named Issuer", pki_issuer: "tier:root" });
+  check("a certificate signed by the service Root is refused 403 (#3269)",
+        function () {
+    assert.strictEqual(fromRoot.status, 403,
+                       "it answered " + fromRoot.status);
+  });
+  const importRoot = await apiAs(token, "POST",
+    R + "/admin-api/pki/import-ca",
+    { useCase: "root", certificatePem: "x", privateKeyPem: "x" });
+  check("importing a service Root is refused 403 (#3269)", function () {
+    assert.strictEqual(importRoot.status, 403,
+                       "it answered " + importRoot.status);
+  });
   const workers = await apiAs(token, "POST", R + "/admin-api/config/set",
                               { key: "scheduler.runHistoryCount", value: "2" });
   check("a per-process setting is refused 403", function () {

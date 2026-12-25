@@ -544,6 +544,39 @@ async function test() {
              "hold-and-release path is not covered by this run.");
   }
 
+  // F2. THE ROOT'S ONE LIST (#3228): a hold at `ca=root` that names no scope
+  // is on the Root's PUBLISHED list, wherever it is fetched, until released.
+  // A serial nobody was issued, so nothing in the stack stops working.
+  const rootSerial = "4d" + require("crypto").randomBytes(12).toString("hex");
+  const publishedAt = async function () {
+    const lists = [await anonymous("/pki/crl/service/root"),
+                   await anonymous("/pki/crl/default/root")];
+    return lists.map(function (one) {
+      return one.status === 200 &&
+             one.bytes.includes(Buffer.from(rootSerial, "hex"));
+    }).join();
+  };
+  const holdAtRoot = await post("/pki/revoke-certificate", {
+    ca: "root", serialHex: rootSerial, reason: "certificateHold" });
+  // With two-person approval on, the act waits and nothing is on a list yet:
+  // `tests/pki_revocation.js` has the claim there.
+  const waits = holdAtRoot.status === 202;
+  const whileHeld = await publishedAt();
+  const releasedAtRoot = await post("/pki/release-hold", {
+    ca: "root", serialHex: rootSerial });
+  const onceReleased = await publishedAt();
+  check("a revocation on the Root's list that names no scope is on the " +
+        "Root's published CRL, at both of its addresses, and its release " +
+        "takes it off (#3228)", function () {
+    assert.strictEqual(holdAtRoot.body.ok, true, holdAtRoot.raw.slice(0, 200));
+    assert.strictEqual(whileHeld, waits ? "false,false" : "true,true");
+    if (!waits) {
+      assert.strictEqual(releasedAtRoot.body.ok, true,
+                         releasedAtRoot.raw.slice(0, 200));
+    }
+    assert.strictEqual(onceReleased, "false,false");
+  });
+
   log.info("=== G. the console page is gated, and the endpoints are not ===");
 
   // THE PAGE IS THE STATIC CONSOLE'S SHELL SINCE #446, AND THE DATA IS
