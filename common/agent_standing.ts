@@ -101,6 +101,10 @@ type State = 'active' | 'ended' | 'revoked';
 
 type Gathered = ReturnType<typeof agentQuestion.gather>;
 
+// What the register of delegations answers for one it does not hold. One it
+// could not look up has another code.
+const NO_DELEGATION = 'STS-AGENT-0072';
+
 /** Who a schedule comes from. */
 type Chooser = 'policy' | 'person' | 'administrator';
 
@@ -157,7 +161,7 @@ interface StandingRow {
   used: string[];
   taken: number;
   state: State;
-  /** Why it ended: `error`, `risk`, `runs`, `date` or ''. */
+  /** Why it ended: `error`, `risk`, `runs`, `date`, `delegation` or ''. */
   reason: string;
   knownErrors: string[];
   generation: number;
@@ -217,6 +221,8 @@ interface StandingDeps {
   /** The entry an agent names, or ''. Throws where it cannot be read. */
   namedBy(agentId: string): string;
   audit(): Json;
+  // Whether the register was read and holds no such delegation.
+  gone(relationshipId: string): boolean;
 }
 
 const ADVICE = templates.AGENT_REPEAT_ADVICE;
@@ -308,6 +314,10 @@ class AgentStanding {
       },
       audit: function (): Json {
         return require('./audit');
+      },
+      gone: function (relationshipId: string): boolean {
+        return errorCodes.codeOf(require('./agent_delegations')
+          .read(relationshipId)) === NO_DELEGATION;
       }
     };
   }
@@ -1246,8 +1256,9 @@ class AgentStanding {
   }
 
   /**
-   * Writes down the approvals whose day has come, and deletes the rows a day
-   * past it. No answer depends on it.
+   * Writes down the approvals whose day has come, and those of a delegation
+   * another one took the place of, and deletes the rows a day past their
+   * last. No answer depends on it.
    *
    * @returns a promise of how many were deleted
    */
@@ -1257,6 +1268,9 @@ class AgentStanding {
     for (const row of store.all()) {
       if (row.state === 'active' && row.endsAt <= now()) {
         await this.stop(row.id, 'ended', 'date', '');
+      } else if (row.state === 'active' &&
+          this.deps.gone(row.relationshipId)) {
+        await this.stop(row.id, 'ended', 'delegation', '');
       }
     }
     const old = store.all().filter(function (row) {

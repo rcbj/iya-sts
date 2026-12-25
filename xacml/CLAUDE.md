@@ -4550,6 +4550,10 @@ issue ask through `common/agent_issuance.ts`, a renewal and a use through
 * **A fact is never an answer.** The gatherer says what a register holds, and
   a rule says what follows. **An `if` beside a door that repeats a rule is a
   defect**: it is a second copy that the next change forgets.
+* **WHO MAY DELEGATE ON is two rules about a grant** (`delegate` and
+  `redelegate`): `restricted-delegator` and `inactive-delegator`. They were an
+  `if` in `Agents.delegate()`, which a second door to `grant()` would have
+  skipped. That method still refuses a party no delegation may name at all.
 * **NOBODY PRESENT IS A FACT, NOT A DOOR'S CLAIM**: it is a delegation asked
   about under `client_credentials`, or a session opened that way. Three rules
   read it (`has-sponsor`, `unattended`, `not-sponsor`). `not-sponsor` holds at

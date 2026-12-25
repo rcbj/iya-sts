@@ -1750,7 +1750,7 @@ async function verify(opts) {
 // is either the assertion's own protocol furniture or something the token
 // endpoint decides for itself — an `exp` copied off an assertion would produce
 // a token that expires when the assertion did, which is a token lifetime set
-// by whoever signed the assertion. The last five say that this service
+// by whoever signed the assertion. The last seven say that this service
 // decided a delegation to an agent (#3028), which no assertion can state for
 // it: a resource server and introspection read them as that decision.
 /**
@@ -1760,7 +1760,7 @@ const PROTOCOL_CLAIMS = ['iss', 'sub', 'aud', 'exp', 'nbf', 'iat', 'jti',
                          'scope', 'cnf', 'typ', 'azp', 'client_id',
                          'sts_agent', 'relationshipId',
                          'relationshipAncestors', 'situation',
-                         'sts_origin'];
+                         'sts_origin', 'sessionId', 'operations'];
 
 /**
  * Returns an assertion's claims other than `PROTOCOL_CLAIMS`, to carry onto the

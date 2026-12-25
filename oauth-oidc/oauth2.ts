@@ -1075,6 +1075,9 @@ class AccessTokenRefused extends Error {
 const AGENT_UNDELEGATED = 'This client is an agent\'s own. It is issued ' +
   'a token for a person by a grant that reads their delegation to it.';
 
+const TOKEN_UNREAD = 'The token presented could not be read now. Try again ' +
+  'later.';
+
 // A refusal by one of the two REFRESH TOKEN sender-constraint settings (#34,
 // 2026-09-15), carried the same way and for the same reason. It is thrown from
 // `issue()` rather than checked once at the top of the token endpoint because
@@ -4887,6 +4890,8 @@ class OAuth2Server {
       ? scopeClaims.combineResource(clientClaims, resourceLayer.claims,
                                     resourceLayer.mode)
       : clientClaims;
+    // A resource server's claims cannot say that it is an agent's (#3028).
+    stats.withoutAgentClaims(combined);
     // A claim a GRANTED permission of the resource server maps is granted by
     // that permission, a standard one included (rcbj, 2026-10-09).
     scopeClaims.gate(combined, granted, 'access token',
@@ -9383,12 +9388,15 @@ class OAuth2Server {
    * read off the token register by the token's jti, once and before anything
    * is spent. A token this service did not issue on a session has none.
    *
-   * @param claims - the verified token's claims
+   * ONLY OF A TOKEN THIS REALM ISSUED: `sid` is believed as it stands, and in
+   * another issuer's token it names a session of somebody the issuer chose.
+   *
+   * @param claims - the claims of a token of this realm's own
    * @returns `sessionId`, `sessionAuthenticated` and `assertedBy`, or null
    *   where the register could not be read: nothing is issued then
    */
   private restsOn(claims: Json): Json | null {
-    const { log, stats, errorCodes } = this.deps;
+    const { log, stats } = this.deps;
     log.debug("Entering OAuth2Server.restsOn().");
     try {
       const out = stats.restsOnOrThrow(claims.jti);
@@ -9412,8 +9420,7 @@ class OAuth2Server {
     errorCodes.mark(res, 'STS-AGENT-0871');
     log.debug("Leaving OAuth2Server.restsUnread().");
     return this.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
-      'temporarily_unavailable', 'The token presented could not be read ' +
-      'now. Try again later.');
+      'temporarily_unavailable', TOKEN_UNREAD);
   }
 
   /**
@@ -20123,8 +20130,7 @@ class OAuth2Server {
         errorCodes.mark(res, 'STS-OAUTH-1034');
         log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
         return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
-          'temporarily_unavailable', 'The token presented could not be read ' +
-          'now. Try again later.');
+          'temporarily_unavailable', TOKEN_UNREAD);
       }
 
       const refreshedUser = self.refreshedPerson(claims);
@@ -22603,11 +22609,12 @@ class OAuth2Server {
                    'access token at ' + lifetimeCapS + ' seconds, so no ' +
                    'refresh token is issued beside it.');
         }
-        const rests = self.restsOn(subject);
-        if (!rests) {
-          log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
-          return self.restsUnread(res);
-        }
+        // Another issuer's token rests on no session of this realm, whatever
+        // its claims say. Only an agent's exchange asks what this one rests
+        // on, so only an agent's is refused where that cannot be read.
+        const ownToken = ownSubject && !subjectAssertion && !subjectKerberos;
+        const rests = ownToken ? self.restsOn(subject)
+          : { sessionId: '', assertedBy: null };
         // THE AGENT PROJECTION (#3028). After the issuance policy and
         // after the external PDP, which replaces the scope and would
         // undo a projection that ran first. applies false leaves this
@@ -22634,6 +22641,14 @@ class OAuth2Server {
           agentSession: body.agent_session,
           mayMint: function (finished: Json): void {
             log.debug("Entering mayMint().");
+            // Before an approval is spent on it.
+            if (!rests) {
+              log.debug("Leaving mayMint(). Unread.");
+              throw new AccessTokenRefused(log, errorCodes.mark(
+                { error: 'temporarily_unavailable',
+                  status: HttpStatus.SERVICE_UNAVAILABLE,
+                  description: TOKEN_UNREAD }, 'STS-AGENT-0871'));
+            }
             mayMint({
               jkt: dpopJkt, sub: subject.sub || 'urn:sts:exchanged',
               user: Object.assign(userFor(subject.username),
@@ -22658,6 +22673,10 @@ class OAuth2Server {
           return self.oauthError(res, 400,
                                  String(projected.error || 'invalid_request'),
                                  String(projected.sentence || ''));
+        }
+        if (projected.skip !== true && !rests) {
+          log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
+          return self.restsUnread(res);
         }
         if (projected.skip !== true) {
           issuedScope = String(projected.scope || '');
@@ -22688,8 +22707,7 @@ class OAuth2Server {
         }
         // WORK THAT BEGAN AT ANOTHER ISSUER keeps its originator, and lives
         // no longer than that issuer's word for it.
-        const ownToken = ownSubject && !subjectAssertion && !subjectKerberos;
-        const began = ownToken ? rests.assertedBy : null;
+        const began = rests ? rests.assertedBy : null;
         const origin = AgentPlatformGrant.originOf(ownToken ? subject : null,
                                                    agentName ? began : null);
         if (origin) {

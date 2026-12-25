@@ -983,13 +983,30 @@ function onRelationship(t) {
   t.equal(JSON.stringify([chain.ancestors('missing'), chain.ancestors(''),
     chain.ancestors({ id: child })]), '[[],[],[]]',
   '13. and one that cannot be read names none');
-  const configured = ['relationshipId', 'relationshipAncestors', 'team'].map(
-    function (name) {
-      return stats.checkClaimEntries('access_token',
-        [{ name: name, value: 'x' }]).ok;
-    });
-  t.equal(JSON.stringify(configured), '[false,false,true]',
-    '13. and no configured claim can state either');
+  const own = ['sts_agent', 'relationshipId', 'relationshipAncestors',
+    'sessionId', 'situation', 'operations', 'sts_origin'];
+  const may = function (set, name) {
+    return stats.checkClaimEntries(set, [{ name: name, value: 'x' }]).ok;
+  };
+  ['access_token', 'id_token', 'gnap_access_token'].forEach(function (set) {
+    t.check(own.every((name) => !may(set, name)) &&
+      ['team', 'subject', 'actor'].every((name) => may(set, name)),
+    '13. no configured claim of ' + set + ' can say what this service says ' +
+      'of an agent');
+  });
+  t.check(own.every((name) => may('userinfo', name)),
+    '13. UserInfo is no token, and may');
+  // One configured before there were agents.
+  const claims = stats.CLAIM_SETS.access_token.claims;
+  try {
+    stats.CLAIM_SETS.access_token.claims = own.concat('team').map(
+      (name) => ({ name: name, value: 'x' }));
+    t.equal(JSON.stringify(stats.jwtClaims('access_token',
+      { username: 'nobody-' + H.slice(-6) })), '{"team":"x"}',
+    '13. and one that is stored is left off the token');
+  } finally {
+    stats.CLAIM_SETS.access_token.claims = claims;
+  }
   // A GNAP token, minted from its record.
   const gnap = new GnapTokens({ helpers: { log: log }, stats: {} });
   const minted = [next, again].map(function (id) {

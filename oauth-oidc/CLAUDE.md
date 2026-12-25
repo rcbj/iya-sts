@@ -1477,9 +1477,10 @@ so must `admin-ui/admin.ts`.
    5.5's `essential`: enforcing it means demanding a proof this grant has no
    parameter to carry.
 
-   **`PROTOCOL_CLAIMS` IS TWELVE NAMES AND IT IS A LIST RATHER THAN A
+   **`PROTOCOL_CLAIMS` IS TWELVE NAMES, WITH THE SEVEN THAT STATE AN AGENT'S
+   DELEGATION (#3028), AND IT IS A LIST RATHER THAN A
    BEHAVIOUR.** What an assertion carries beyond the profile's own claims is
-   copied onto the issued token (§3 claim 8) and the twelve are stripped first —
+   copied onto the issued token (§3 claim 8) and those are stripped first —
    an `exp` copied off an assertion would be a token lifetime chosen by whoever
    signed it. `accessToken()` puts them UNDER the protocol's own claims and OVER
    the console's configured ones: the protocol always wins, and an assertion is
@@ -7158,7 +7159,10 @@ lost something.
 * **A refresh reads what its token rests on once, strictly**
   (`restsOn()`, `admin_stats.restsOnOrThrow()`): the sign-on session and
   whether it was authenticated, before anything is spent. Unread is 503
-  `temporarily_unavailable` (`STS-OAUTH-1034`).
+  `temporarily_unavailable` (`STS-OAUTH-1034`). **An exchange asks it of a
+  token this realm issued, and only an agent's exchange is refused** where it
+  cannot be read (`STS-AGENT-0871`), before an approval is spent. A `sid` in
+  another issuer's token is not looked at.
 * **A revocation by index reads strictly** (`admin_stats.js`'s
   `recordsUnder()`): what can be read is revoked, then it throws an error with
   `unread` and `revoked`, so no caller takes the count as done. `/oauth2/revoke`

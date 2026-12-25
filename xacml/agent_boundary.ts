@@ -108,6 +108,8 @@ const FACT = Object.freeze({
   SEMANTICS: NS + 'semantics',
   ALLOWED_SEMANTICS: NS + 'allowed-semantics',
   LIFECYCLES: NS + 'chain-lifecycle',
+  // The lifecycle of the agent that delegates. A person sends none.
+  DELEGATOR_LIFECYCLE: NS + 'delegator-lifecycle',
   HOLDS: NS + 'holds-in-force',
   HOSTS: NS + 'host-count',
   ATTESTATION: NS + 'attestation',
@@ -328,6 +330,14 @@ class AgentBoundary {
         A.one(FACT.HAS_UNATTENDED, TYPE.BOOLEAN, 'boolean'),
         A.not(A.within(A.env(AGENT.GRANT),
                        A.words(['agent-credential'])))])],
+      // Whichever door the delegation is made through.
+      ['restricted-delegator', 'A restricted agent delegates to nobody.',
+        when(GRANTS, B.apply(F1 + 'string-is-in', [
+          B.value(TYPE.STRING, 'restricted'),
+          A.bag(FACT.DELEGATOR_LIFECYCLE)]))],
+      ['inactive-delegator', 'An agent that delegates is active.', when(
+        GRANTS, A.not(A.within(A.bag(FACT.DELEGATOR_LIFECYCLE),
+                               A.words(['active']))))],
       // Before the direction, which would refuse some of the same chains.
       ['not-person', 'An identity assertion is about a person, who let the ' +
         'agent act.', when([ACTION.ISSUE], chain(A.both([

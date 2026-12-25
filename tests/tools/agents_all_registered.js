@@ -32,13 +32,20 @@ function during(run) {
   log.debug('Leaving during().');
   return async function (t) {
     const real = agents.registered;
+    const stands = agents.lifecycleOf;
     agents.registered = function () {
       return true;
+    };
+    // One that delegates has to be active too.
+    agents.lifecycleOf = function (party) {
+      const now = stands(party);
+      return now === 'missing' ? 'active' : now;
     };
     try {
       await run(t);
     } finally {
       agents.registered = real;
+      agents.lifecycleOf = stands;
     }
   };
 }

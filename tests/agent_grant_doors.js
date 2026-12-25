@@ -531,6 +531,12 @@ function childMain() {
       note(later.status === HttpStatus.OK, '3. and ' + what + ' with the ' +
         'same token is answered once it can be', brief(later));
     }
+    // No agent is a party to it, and it is answered as it always was.
+    const plainly = await away(function () {
+      return swap({ subject_token: alice.json.access_token });
+    });
+    note(plainly.status === HttpStatus.OK, '3. an exchange between two ' +
+      'ordinary parties does not ask, and is answered', brief(plainly));
     delegations.revoke(relationship);
     const gone = await as(renewing.client, { grant_type: 'refresh_token',
       refresh_token: next });

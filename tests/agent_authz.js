@@ -61,7 +61,8 @@ function facts(change) {
       link('root', 'person:alice', 'agent:a',
            { depth: 2, delegates: ['agent:b'] })],
     holders: [], parties: ['agent:b', 'agent:a'], standing: ['stands'],
-    sponsors: ['enabled'], lifecycles: ['active', 'restricted'], hostIds: ['h'],
+    sponsors: ['enabled'], lifecycles: ['active', 'restricted'],
+    delegatorLifecycle: 'active', hostIds: ['h'],
     hostCount: 1,
     holds: 0, attestation: 'fresh', attestationRequired: true, risk: 'LOW',
     unattended: false, hasUnattended: false, bySponsor: true,
@@ -192,6 +193,12 @@ const RULES = Object.freeze({
   }, '0223'],
   'lifecycle': [A.ISSUE, (f) => {
     f.lifecycles = ['active', 'suspended'];
+  }, '0302'],
+  'restricted-delegator': [A.REDELEGATE, (f) => {
+    f.delegatorLifecycle = 'restricted';
+  }, '0160'],
+  'inactive-delegator': [A.REDELEGATE, (f) => {
+    f.delegatorLifecycle = 'pending';
   }, '0302'],
   'unassessed': [A.USE, (f) => {
     f.risk = 'REFUSE';

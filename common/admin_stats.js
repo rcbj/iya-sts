@@ -4820,12 +4820,41 @@ const RESERVED_JWT_CLAIMS = [
   // draft-ietf-oauth-status-list section 6.1's reference (#432): where a
   // resource server checking an access token on its own reads whether it was
   // revoked. A settable one would point every token at a list somebody chose.
-  'status',
-  // Who an agent's work began with at another issuer (#3028), and the
-  // delegation it is done on with those above it. A tool tells by these two
-  // that one token was issued below another.
-  'sts_origin', 'relationshipId', 'relationshipAncestors'
+  'status'
 ];
+
+// WHAT ONLY THIS SERVICE SAYS OF AN AGENT'S TOKEN (#3028): which agent, the
+// delegation it acts on with those above it, its execution session, what it
+// may do, and who the work began with at another issuer. A token that carries
+// one of the first three is decided again as an agent's at every use, so one
+// from a claim set would refuse a person's token or describe it as something
+// it is not. A name an operator configured before there were agents is left
+// off a token when it is minted (`withoutAgentClaims()`) and refused when the
+// set is next saved. UserInfo is no token and keeps it. `subject` and `actor`
+// are not here: nothing decides on them, and this service's own win.
+const AGENT_TOKEN_CLAIMS = [
+  'sts_agent', 'relationshipId', 'relationshipAncestors', 'sessionId',
+  'situation', 'operations', 'sts_origin'
+];
+
+/**
+ * Takes the names only this service states about an agent off configured
+ * claims, before the protocol's own are put over them.
+ *
+ * @param claims - the configured claims; changed in place
+ * @returns the same object
+ */
+function withoutAgentClaims(claims) {
+  // Several times a token, so no Entering/Leaving pair: the hot-path
+  // exception. Its callers bracket it.
+  AGENT_TOKEN_CLAIMS.forEach(function (name) {
+    if (Object.prototype.hasOwnProperty.call(claims, name)) {
+      log.debug("withoutAgentClaims(): " + name + " is not configurable.");
+      delete claims[name];
+    }
+  });
+  return claims;
+}
 
 // Names a GNAP access-token JWT sets itself, beside the JWT list (#1250).
 // RFC 9635 section 3.2.1 leaves the token opaque to the client; the payload
@@ -5568,10 +5597,10 @@ function recordClaimSetChange(id, set, added, removed, count, ok, errors,
  */
 function reservedNames(set) {
   log.debug("Entering reservedNames().");
-  const names = (set.kind === 'jwt' || set.kind === 'userinfo')
-    ? RESERVED_JWT_CLAIMS
-    : (set.kind === 'gnap'
-      ? RESERVED_JWT_CLAIMS.concat(GNAP_RESERVED_CLAIMS) : []);
+  const names = set.kind === 'userinfo' ? RESERVED_JWT_CLAIMS
+    : (set.kind === 'jwt' ? RESERVED_JWT_CLAIMS.concat(AGENT_TOKEN_CLAIMS)
+      : (set.kind === 'gnap' ? RESERVED_JWT_CLAIMS.concat(AGENT_TOKEN_CLAIMS,
+        GNAP_RESERVED_CLAIMS) : []));
   log.debug("Leaving reservedNames().");
   return names;
 }
@@ -6127,7 +6156,7 @@ function configuredClaimObject(id, context) {
  */
 function configuredJwtClaims(id, context) {
   log.debug("Entering configuredJwtClaims(). id=" + id);
-  const out = configuredClaimObject(id, context);
+  const out = withoutAgentClaims(configuredClaimObject(id, context));
   applyClaimRelease(out, context, 'custom claim(s)');
   const names = Object.keys(out);
   if (names.length) {
@@ -6194,6 +6223,9 @@ function jwtClaims(id, context) {
   // The configured rows over the three layers above, so a name somebody
   // typed still wins (configuredClaimObject(), #1250's extraction).
   Object.assign(out, configuredClaimObject(id, context));
+  if (id !== 'userinfo') {
+    withoutAgentClaims(out);
+  }
   // ---------------------------------------------------------------------
   // AND THE FOURTH LAYER, WHICH ONLY EVER REMOVES: the federation release
   // policy for this audience, if there is one.
@@ -9633,6 +9665,8 @@ module.exports = {
   reservedNames: reservedNames,
   CLAIM_SETS: CLAIM_SETS,
   RESERVED_JWT_CLAIMS: RESERVED_JWT_CLAIMS,
+  AGENT_TOKEN_CLAIMS: AGENT_TOKEN_CLAIMS,
+  withoutAgentClaims: withoutAgentClaims,
   GNAP_RESERVED_CLAIMS: GNAP_RESERVED_CLAIMS,
   PLACEHOLDERS: PLACEHOLDERS,
   DEFAULT_SAML11_NAMESPACE: DEFAULT_SAML11_NAMESPACE,
