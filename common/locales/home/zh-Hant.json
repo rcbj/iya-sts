@@ -10,7 +10,7 @@
   "docsNote": "GitHub Pages 網站：入門、設定，以及刻意不檢查的內容。",
   "consoleLabel": "此執行個體上的管理主控台",
   "consoleNote": "此程序所做的一切，以及改變其協定端點行為的設定。",
-  "consoleRoles": "它還會要求您具備兩種角色之一。",
+  "consoleRoles": "它還會要求您具備三種角色之一。",
   "consoleOpen": "它在此執行個體上是開放的。",
   "consoleMetadata": "此服務註冊的每個端點都列在其中，位於 /admin/sts-metadata。",
   "portalLabel": "此執行個體上的使用者入口網站",

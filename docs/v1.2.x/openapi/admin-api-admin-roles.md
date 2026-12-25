@@ -718,13 +718,13 @@ Scope: `admin:write`.
 
 **Who may use the admin console, and how the gate is set**
 
-The two roles — **Admin Read** and **Admin Write** — with every grant, the settings behind the gate, and who the CALLER is (`you`).
+The three roles — **Admin Read**, **Admin Write** and **Security Administrator** — with every grant, the settings behind the gate, and who the CALLER is (`you`).
 
-The roles are two ORDINARY GROUPS in the embedded LDAP directory (`admin.readGroup`, `admin.writeGroup`), not a store of the console's own. So this resource, `/admin/rbac`, an `ldapmodify` on 389 or 636 and a SCIM PATCH of the group are four doors onto one membership, and a grant made through any of them is visible through all of them.
+The roles are three ORDINARY GROUPS in the embedded LDAP directory (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`), not a store of the console's own. So this resource, `/admin/rbac`, an `ldapmodify` on 389 or 636 and a SCIM PATCH of the group are four doors onto one membership, and a grant made through any of them is visible through all of them.
 
-**WRITE IMPLIES READ.** A member of the write group does not also need the read group.
+**WRITE IMPLIES READ, and so does Security Administrator**, which does not imply write. A member of either group does not also need the read group.
 
-**The bootstrap administrator** (`admin.bootstrapUsername`, reported in `bootstrap`) is made a member of both groups at startup. In DEVELOPMENT mode, until it first signs in to `/admin` (`bootstrap.claimedAt`), `openToAnyone` is true and anybody who signs in holds both roles; a process that never seeded it (`bootstrap.seeded` false) keeps the older rule: open while NEITHER group has a member. **In PRODUCT mode the window never opens** (`windowOpens` false, `openToAnyone` false whatever `admin.openWhenEmpty` says), and until the bootstrap administrator has claimed the console (`bootstrapPasswordRequired` true) its roles are honoured only from a PASSWORD sign-in through its own realm, which is also the only sign-in that claims it — a federation partner, a certificate, a wallet or a Kerberos ticket naming it holds nothing. `admin.openWhenEmpty` turns the open window off, and `closedToEveryone` reports a console no browser can reach, which is what this resource is the way out of.
+**The bootstrap administrator** (`admin.bootstrapUsername`, reported in `bootstrap`) is made a member of the read and write groups at startup, and in the default realm of the Security Administrator group too. In DEVELOPMENT mode, until it first signs in to `/admin` (`bootstrap.claimedAt`), `openToAnyone` is true and anybody who signs in holds the console roles (all three in the default realm, Admin Read and Admin Write in a trust realm); a process that never seeded it (`bootstrap.seeded` false) keeps the older rule: open while NONE of the groups has a member. **In PRODUCT mode the window never opens** (`windowOpens` false, `openToAnyone` false whatever `admin.openWhenEmpty` says), and until the bootstrap administrator has claimed the console (`bootstrapPasswordRequired` true) its roles are honoured only from a PASSWORD sign-in through its own realm, which is also the only sign-in that claims it — a federation partner, a certificate, a wallet or a Kerberos ticket naming it holds nothing. `admin.openWhenEmpty` turns the open window off, and `closedToEveryone` reports a console no browser can reach, which is what this resource is the way out of.
 
 `enforced` reports whether the roster decides anything. It is always true now — the console gate became unconditional on 2026-09-06 — and the field is kept because a client reading it should not have to know that.
 
@@ -959,7 +959,7 @@ Adds them to the role's group as a `member`, creating the group if this is the f
 
 Granting a role somebody already holds answers 200 with `changed: false` rather than 400, so a script that grants on every run does not fail on its second one.
 
-**THE FIRST GRANT ON A SERVICE CLOSES THE DOOR BEHIND IT.** While the roster is empty anybody who signs in holds both roles; the moment one grant exists, everybody not in one of the two groups is refused at every page of the console. Grant yourself first.
+**THE FIRST GRANT ON A SERVICE CLOSES THE DOOR BEHIND IT.** While the roster is empty anybody who signs in holds the console roles; the moment one grant exists, everybody not in one of the three groups is refused at every page of the console. Grant yourself first.
 
 **Mirrors** `POST /admin/rbac` on the admin console.
 

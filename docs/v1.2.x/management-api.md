@@ -768,17 +768,19 @@ administrator grants them to another client with
 not.
 
 **The subject of a token must also hold the role the scope goes with**
-(#302, #303). `ADMIN_READ` and `ADMIN_WRITE` are roles on
-[`/admin/roles`](admin-console.md) that authorize `admin:read` and
-`admin:write`. They are seeded in every realm, and `sts-api-client` is a
-member of both.
+(#302, #303). `ADMIN_READ`, `ADMIN_WRITE` and `SECURITY_ADMIN` are roles on
+[`/admin/roles`](admin-console.md) that authorize `admin:read`, `admin:write`
+and `admin:security`. They are seeded in every realm, and `sts-api-client` is a
+member of all three.
 
-* **A person** holds them through the console's Admin Read and Admin Write
-  groups. A person signing in through a client that declares the scopes (by the
-  authorization code flow, a refresh, a token exchange or another grant) gets
+* **A person** holds them through the console's Admin Read, Admin Write and
+  Security Administrator groups. A person signing in through a client that
+  declares the scopes (by the authorization code flow, a refresh, a token
+  exchange or another grant) gets
   only the scopes their console roles cover. While the console is still open to
   everybody (in development, before the bootstrap administrator's first
-  sign-in), everybody gets both. The bootstrap administrator gets neither until
+  sign-in), everybody gets all three in the default realm, and the first two in
+  a trust realm. The bootstrap administrator gets none until
   that first sign-in to `/admin` with its password.
 * **An application** on `client_credentials` gets a scope only while it is a
   member of the role. To let another client use the API, grant it the
@@ -830,7 +832,7 @@ and check it the same way**. Only development mode can turn it off. What
 The off switch exists because it is the recovery path in development. If
 nobody can mint a token, it restores the open API so that
 `POST /admin-api/rbac/grant` can give somebody a console role again. That also
-means **anybody who can reach the port can grant themselves both roles**,
+means **anybody who can reach the port can grant themselves every role**,
 which is as dangerous as it sounds.
 
 **Product mode has no off switch** (since 2026-10-05). This API's gate is
@@ -842,8 +844,8 @@ client `sts-api-client`: set `adminApi.clientSecret` before the service
 starts, so a token can always be minted. In the compose stack that secret is
 in OpenBao, and the seeder's operator token reads it
 ([The first token](#the-first-token-on-a-stack-you-run)). An application of
-your own that holds both roles is a second way in, and it does not depend on
-the secret store.
+your own that holds `ADMIN_READ` and `ADMIN_WRITE` is a second way in, and it
+does not depend on the secret store.
 
 Whatever the state, **whoever can call this API can revoke every token this
 service has issued and change what the next one contains**. Do not expose a

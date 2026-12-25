@@ -595,7 +595,8 @@ function isBuiltIn(name) {
 }
 
 // ---------------------------------------------------------------------------
-// THE TWO CONSOLE ROLES (#303, part B of #88, 2026-09-27).
+// THE CONSOLE ROLES (#303, part B of #88, 2026-09-27). SECURITY_ADMIN is the
+// third (#645), over `admin.securityGroup`, and the rest of this is true of it.
 //
 // ADMIN_READ and ADMIN_WRITE were BUILT-IN until today and were read off an
 // access token's scopes: a token carrying `admin:write` WAS Admin Write. That
@@ -606,7 +607,7 @@ function isBuiltIn(name) {
 // (`rolePermission`). The scope is what a client ASKS for; the role is what
 // lets it be issued.
 //
-// **THEY ARE CONFIGURED ROLES OVER THE CONSOLE'S TWO GROUPS, AND THE CONSOLE
+// **THEY ARE CONFIGURED ROLES OVER THE CONSOLE'S GROUPS, AND THE CONSOLE
 // ROSTER DECIDES WHICH PEOPLE HOLD THEM (rcbj's decision 4 on #88).** Their
 // groups are not stored: they are `admin.readGroup` and `admin.writeGroup`,
 // read when the entry is read — ADMIN_READ over both, because Admin Write
@@ -682,10 +683,10 @@ const CONSOLE_ROLES = [
           'permission.' }
 ];
 
-// The application the seed puts in both. The bootstrap client,
+// The application the seed puts in all three. The bootstrap client,
 // `common/applications.js`'s `sts-api-client` (#1139).
 /**
- * The application seeded as a member of both console roles: the bootstrap
+ * The application seeded as a member of the console roles: the bootstrap
  * client this service's own APIs are called as.
  */
 const CONSOLE_ROLE_APPLICATION = 'sts-api-client';
@@ -789,7 +790,8 @@ const NATIVE_ROLES = CONSOLE_ROLES.concat([
           'jobs the holder owns or is shared, as the access-control ' +
           'policy decides. A person holds it through this role\'s group, ' +
           'seeded as report-users, as a direct member, or on the console ' +
-          'roster (Admin Read or Admin Write); an application ' +
+          'roster (Admin Read, Admin Write or Security Administrator); an ' +
+          'application ' +
           'holds it as a member and is issued it on its own token, ' +
           'reaching only the definitions and jobs it defined. The ' +
           'bootstrap client, sts-api-client, is seeded a member.' },
@@ -1276,7 +1278,7 @@ function all() {
       memberTypes: trimmedValues(role.roleAllowedMemberType),
       description: role.description || '',
       // A console role's people and groups are the roster's, never stored:
-      // see THE TWO CONSOLE ROLES.
+      // see THE CONSOLE ROLES.
       users: consoleRow ? [] : trimmedValues(role.memberUsers),
       groups: consoleRow ? consoleRoleGroups(consoleRow)
                          : trimmedValues(role.memberGroups),
@@ -1482,7 +1484,7 @@ function write(name, record) {
   if (consoleRow && memberTypes.length) {
     log.debug('Leaving write(). A console role cannot be restricted.');
     return errorCodes.mark({ ok: false,
-             why: '"' + name + '" is one of the two console roles: the ' +
+             why: '"' + name + '" is a console role: the ' +
                   'console roster grants it to people and the seed to the ' +
                   'management API\'s application, so it holds both kinds and ' +
                   'cannot be restricted to one.' }, 'STS-XACML-0083');
@@ -1509,7 +1511,7 @@ function write(name, record) {
   // describe-role or an add-member that dropped it would silently stop the
   // console's client conferring ADMIN_CONSOLE. Two kinds of role may not be
   // conferred: one only applications may hold (it is conferred on PEOPLE),
-  // and the two console roles, whose people are the roster's — the reason a
+  // and the console roles, whose people are the roster's — the reason a
   // person cannot be written onto them is the reason a client cannot hand
   // them out either.
   const before = read(name) || {};
@@ -1536,7 +1538,7 @@ function write(name, record) {
   if (conferredBy.length && consoleRow) {
     log.debug('Leaving write(). A console role conferred by a client.');
     return errorCodes.mark({ ok: false,
-             why: '"' + name + '" is one of the two console roles, and the ' +
+             why: '"' + name + '" is a console role, and the ' +
                   'people who hold it are the console roster\'s: a client ' +
                   'cannot confer it on everybody signing in through it. ' +
                   'Grant it on /admin/rbac.' }, 'STS-XACML-0089');
@@ -1934,7 +1936,7 @@ function setOwnerProtected(name, flag) {
 }
 
 // ---------------------------------------------------------------------------
-// SEEDING THE NATIVE ROLES (the two console roles, DEVICE_COMPLIANCE since
+// SEEDING THE NATIVE ROLES (the console roles, DEVICE_COMPLIANCE since
 // #309, and SSF_READ and SSF_MANAGE), in the AMBIENT realm —
 // `ldap_server.js` calls it where it seeds this process's own applications,
 // for the default realm at startup and inside each realm's builder, and

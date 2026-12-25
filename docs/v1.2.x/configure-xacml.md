@@ -697,8 +697,9 @@ api roles/add-member  '{"role":"DELEGATION_ACTOR","kind":"user","member":"dp-car
   for them**. The not-delegated control writes `stsNotDelegated`; **Set who
   may act for them** writes `stsMayAct` (a **Delegate DN**, empty clears it).
 * For a group: **Protocols → Delegation**, set `delegation.protectedGroups`
-  to the group's cn or DN, and click **Save Delegation**. The console's
-  Admin Read and Admin Write rosters are always protected.
+  to the group's cn or DN, and click **Save Delegation**. Whoever
+  holds a console role (Admin Read, Admin Write or Security Administrator) is
+  always protected.
 
 **API:**
 ```bash

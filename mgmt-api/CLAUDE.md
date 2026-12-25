@@ -424,7 +424,7 @@ that works when the other one cannot be reached.
 states.** Anybody who can reach this port can configure a federation partner —
 which means configuring a signing certificate this service will then BELIEVE, and
 therefore minting themselves a session as anybody. That is not a new hole: the
-same caller can already grant themselves both admin roles here and get a token
+same caller can already grant themselves every admin role here and get a token
 for any username from `/oauth2/token`. But it is the most direct expression of
 it, and the operation's own description says so rather than leaving it to be
 worked out.
@@ -508,7 +508,7 @@ token, and a browser navigating to a URL carries none — so the one page in thi
 service whose entire purpose is to be opened in a browser became the one page a
 browser could not open, and the console linked to it and got a 401.
 
-It is behind the console's session and its two roles now, and the calls it makes
+It is behind the console's session and its roles now, and the calls it makes
 carry a token minted for the reader with exactly the scopes those roles grant.
 `admin-ui/CLAUDE.md` argues the page; `admin-ui/api_explorer.ts` builds it, at
 19a, after this module — it needs the route table below to build its document.
@@ -703,7 +703,7 @@ They are why the off switch exists.
   behind the gate that role opens. `POST /admin-api/rbac/grant` is the only door
   out of that state, and a door that needed a role would not be one.
 * **The consequence, stated rather than buried: anybody who can reach this port
-  can grant themselves both roles here and then use the console.** The gate
+  can grant themselves every role here and then use the console.** The gate
   exists so a client can be driven through 302, 401, 403 and a role model — not
   to make this service safe to expose. No password is checked anywhere here and
   `/oauth2/token` will still mint a token for any username asked of it.
@@ -1089,7 +1089,7 @@ put a PERSON in the directory — `POST /admin-api/users/create`, driven five
 thousand times by a load job — and had no way at all to put them in a GROUP;
 the only two doors onto a group in this directory were an `ldapadd` on the raw
 socket and `POST /scim/v2/Groups`. The console, meanwhile, could report a
-dangling member, a claimed membership and the two groups that decide who may use
+dangling member, a claimed membership and the three groups that decide who may use
 it, and could create none of them.
 
 **RULE 7 IS SATISFIED EXACTLY WHEN BOTH SIDES ARE MISSING.** It is a parity
@@ -1132,7 +1132,7 @@ knowing before calling either:
 
 **REMOVING a member and DELETING a group are deliberately not here.** Both doors
 exist — an `ldapmodify` or a SCIM `PATCH` for a membership, an `ldapdelete` or a
-SCIM `DELETE` for a group, and `POST /admin-api/rbac` for the two console roles
+SCIM `DELETE` for a group, and `POST /admin-api/rbac` for the console roles
 — and adding operations nobody asked for would be four more things for the two
 doors onto them to disagree about. What did not exist anywhere but SCIM and the
 socket was CREATION, and that is what was added.
@@ -1345,7 +1345,7 @@ different route, and the way back if a policy edit locks something out.
 **This section was *THE POLICY SITS ABOVE THE ROLES, AND ONLY WHERE THIS API IS
 GATED AT ALL* (2026-09-06)**, and described what product mode did with
 `adminApi.authRequired` off: `mode.gatesManagementApi()`, then the console's
-session and its two roles through `adminViews.gateStateFor()`, then
+session and its roles through `adminViews.gateStateFor()`, then
 `common/access_gate.ts` above them (#411 gave that branch its test). All of it
 is removed. rcbj's decision on #446:
 
@@ -3266,8 +3266,8 @@ and `applicationPolicies` on `GET /admin-api/xacml/policies`;
 API, tag Monitoring. `GET /admin-api/audit-export` (`getAuditExport`) is the
 general gate's GET, so `admin:read`. `POST /admin-api/audit-export/:action`
 (`add`, `update`, `remove`, `enable`, `disable`, `test`) is `admin:write`.
-There is no separate monitor scope: Admin Read and Admin Write are the two
-console roles. The handler calls `common/audit_export`'s `view` and `act`.
+There is no separate monitor scope: it is the console's Admin Read and Admin
+Write. The handler calls `common/audit_export`'s `view` and `act`.
 An answer carries `tokenSet` and `secretHeaderSet` and never the sealed
 values. The OpenAPI example is a syslog destination
 (`{ id, type, host, transport }`) and names no token. `common/CLAUDE.md`

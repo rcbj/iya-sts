@@ -416,8 +416,8 @@
     "text": "EINE REGEL ÜBER DER RICHTLINIE: ein regulärer Ausdruck, dem der DN des lokalen Eintrags VOLLSTÄNDIG entsprechen muss (er wird für Sie verankert), etwa uid=[^,]+,ou=users,.* — bei einem Eintrag, den diese Anmeldung erzeugen würde, der DN, an dem er erzeugt würde. Höchstens 256 Zeichen, kein Rückverweis und kein Quantor auf einer Gruppe, die selbst quantifiziert ist, und geprüft wird gegen höchstens 1024 Zeichen, sodass ein Muster nicht minutenlang zum Backtracking gebracht werden kann. Leer: kein Muster."
   },
   "fed.schema.attributes.fedMayAssertAdministrators.what": {
-    "en": "74c845779242205c",
-    "text": "DIESEN PARTNER EINEN ADMINISTRATOR DER KONSOLE ANMELDEN LASSEN. Standardmäßig AUS, und aus bedeutet: Eine Person auf der Liste Admin Read oder Admin Write — oder mit REMOTE_PEPS — wird abgelehnt, was auch sonst zutrifft, eine gültige Verknüpfung eingeschlossen (STS-FED-0093). Einschalten macht den Signierschlüssel dieses Partners zu einem Schlüssel zur Konsole für jeden Administrator, der mit ihm verknüpft ist."
+    "en": "92508f603753f075",
+    "text": "DIESEN PARTNER EINEN ADMINISTRATOR DER KONSOLE ANMELDEN LASSEN. Standardmäßig AUS, und aus bedeutet: Eine Person auf der Liste Admin Read, Admin Write oder Security Administrator — oder mit REMOTE_PEPS — wird abgelehnt, was auch sonst zutrifft, eine gültige Verknüpfung eingeschlossen (STS-FED-0093). Einschalten macht den Signierschlüssel dieses Partners zu einem Schlüssel zur Konsole für jeden Administrator, der mit ihm verknüpft ist."
   },
   "fed.schema.attributes.fedSignalEmailMatch.what": {
     "en": "9a124c8b72f692ec",

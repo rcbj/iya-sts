@@ -1892,8 +1892,8 @@
     "text": "非规范。/admin/secrets 绘制的所有内容，以 JSON 形式提供：`secrets`——每个秘密一个成员，包括提供方、位置、字段、是否与另一个秘密共享位置、`lastRead` 及其自己的探测——以及 `stores`，每个存储一个成员而不是每个秘密一个，因为保存在同一位置的两个秘密共享其状态。**失败的探测是一个成员，而不是缺失**，带有 ok:false，并在 `status` 中给出存储的 HTTP 状态，而这里有一半探测本来就应该失败：本服务持有的身份绑定到两条读取路径，因此对其他任何内容返回 403 正说明只读策略在起作用。**回复中没有任何内容是秘密，也没有任何内容来自读取秘密**——每次探测都是元数据读取，而 common/secrets.js 会在提供方应答的任何内容离开该模块之前，删除拒绝列表中的成员名称。需要 admin:read，并且旁边刻意没有写入操作。对应 GET /admin/secrets。"
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "788b6fd9eacdbe0c",
-    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，持有 Admin Read 或 Admin Write 者可以使用调试器。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
+    "en": "ce1d51c59a710df9",
+    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，持有 Admin Read、Admin Write 或 Security Administrator 者可以使用调试器。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2036,8 +2036,8 @@
     "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有三个例外：没有任何端点根据组作出任何决定，唯一会这样做的三个是 admin.readGroup、admin.writeGroup 和 admin.securityGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "5e7c0af16b4ed7e2",
-    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被拒绝：目录在两个方向上都把组成员限制为存在的条目，因此删除会把 DN 从每个组中移除，写入也不能添加指向不存在对象的成员。此人的 memberOf 会自行跟随：它是目录为列出此人的组维护的反向链接（#1622），任何客户端都不得写入，它本身也不授予任何权限。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的两个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
+    "en": "d1177ec960033701",
+    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被拒绝：目录在两个方向上都把组成员限制为存在的条目，因此删除会把 DN 从每个组中移除，写入也不能添加指向不存在对象的成员。此人的 memberOf 会自行跟随：它是目录为列出此人的组维护的反向链接（#1622），任何客户端都不得写入，它本身也不授予任何权限。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的三个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",
@@ -2092,12 +2092,12 @@
     "text": "清除身份验证器注册或删除安全密钥"
   },
   "stsmetadata.endpoints./admin-api/rbac.what": {
-    "en": "5629ec1c29bbbbca",
-    "text": "非规范。两个控制台角色及其每项授予、关卡背后的四个设置，以及调用方是谁。这些角色是两个普通的目录组，因此此操作和 ldapsearch 针对的是同样的条目。对应 GET /admin/rbac。"
+    "en": "92f79b1e3d0a0a9a",
+    "text": "非规范。三个控制台角色及其每项授予、关卡背后的四个设置，以及调用方是谁。这些角色是三个普通的目录组，因此此操作和 ldapsearch 针对的是同样的条目。对应 GET /admin/rbac。"
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.what": {
-    "en": "762545bfac400a73",
-    "text": "非规范。一个模式背后有两个 URL：grant 和 revoke。它所需的凭据与它所授予的控制台不同——是携带 admin:write 的访问令牌，而不是控制台会话——正因如此，当没有任何持有角色的人能够登录时，它就是重新进入的途径，而在那种状态下没有任何浏览器能访问控制台。在 2026-09-09 之前它完全不设关卡，其后果值得说明，现已修复：任何能访问此端口的人都可以给自己授予两个角色。授予某人已持有的角色，或撤销其未持有的角色，以 200 和 changed:false 应答。角色只授予已存在的人员：目录中没有条目的名称会被拒绝，且不写入任何内容，这样以后以该名称创建的人员不会继承任何东西。对应 POST /admin/rbac。"
+    "en": "eb5aff09b48699b6",
+    "text": "非规范。一个模式背后有两个 URL：grant 和 revoke。它所需的凭据与它所授予的控制台不同——是携带 admin:write 的访问令牌，而不是控制台会话——正因如此，当没有任何持有角色的人能够登录时，它就是重新进入的途径，而在那种状态下没有任何浏览器能访问控制台。在 2026-09-09 之前它完全不设关卡，其后果值得说明，现已修复：任何能访问此端口的人都可以给自己授予所有角色。授予某人已持有的角色，或撤销其未持有的角色，以 200 和 changed:false 应答。角色只授予已存在的人员：目录中没有条目的名称会被拒绝，且不写入任何内容，这样以后以该名称创建的人员不会继承任何东西。对应 POST /admin/rbac。"
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.effect": {
     "en": "d4fe53d89f2efabd",
@@ -2832,8 +2832,8 @@
     "text": "NON-SPEC。两个方向上的每个联合关系，以及每个关系在能够工作之前仍需的字段——依据端点所应用的同一套按协议划分的规则读取，因此调用方无需重新实现即可检查自己的配置。对应 GET /admin/federation。fedClientSecret 绝不会被返回；这不是安全边界，也不声称是，因为 ldapsearch 就能显示它——这只是说此 API 不充当从本进程中读取属于别人服务的凭据的第二条途径。"
   },
   "stsmetadata.endpoints./admin-api/federation/:action.what": {
-    "en": "c47aa863a82b63c5",
-    "text": "NON-SPEC。create、set、add-value、remove-value、enable、disable、rotate-key、delete，以及合作方的 Shared Signals 操作（signals-discover、-create-stream、-read-stream、-update-stream、-delete-stream、-set-status、-add-subject、-remove-subject、-verify、-poll-now 和 -unblock，#373）——调用 federationAction()，即控制台提交到的同一个函数。**这是测试在完全不用浏览器的情况下配置联合合作方的方式**，也是自动化运行此功能的唯一方式。坦率说明而非隐藏的后果是：任何能访问此端口的人都能配置一个本服务随后会相信的签名证书。这不是新的漏洞——同一个调用方本来就能给自己授予两个管理员角色，并为任意用户名签发令牌——但这是它最尖锐的形式。"
+    "en": "1b8afa10b8db0053",
+    "text": "NON-SPEC。create、set、add-value、remove-value、enable、disable、rotate-key、delete，以及合作方的 Shared Signals 操作（signals-discover、-create-stream、-read-stream、-update-stream、-delete-stream、-set-status、-add-subject、-remove-subject、-verify、-poll-now 和 -unblock，#373）——调用 federationAction()，即控制台提交到的同一个函数。**这是测试在完全不用浏览器的情况下配置联合合作方的方式**，也是自动化运行此功能的唯一方式。坦率说明而非隐藏的后果是：任何能访问此端口的人都能配置一个本服务随后会相信的签名证书。这不是新的漏洞——同一个调用方本来就能给自己授予所有管理员角色，并为任意用户名签发令牌——但这是它最尖锐的形式。"
   },
   "stsmetadata.endpoints./admin-api/federation/:action.effect": {
     "en": "f81c3dedbace486a",
@@ -4392,8 +4392,8 @@
     "text": "一个授权服务器和 OpenID 提供方：全部五种授权、PKCE、DPoP、自省、吊销、动态注册、UserInfo 和 RP 发起的注销，并可按需提供任意数量的命名授权服务器。RFC 9700 模式开启该 BCP 的各项拒绝，OAuth 2.1 模式（draft-ietf-oauth-v2-1-16）开启这些拒绝并增加其自身的拒绝。"
   },
   "stsmetadata.protocols.User portal.what": {
-    "en": "835d40e9ff6eaabb",
-    "text": "“它不是协议”，之所以有一张卡片，是因为此页面会报告没有任何卡片认领的端点组——这条规则让新的协议族无法悄无声息地出现，在这里付出这个代价，比让规则附带条件更值得。“这是本服务中第一个属于正在查看它的那个人的界面”：此处其他所有浏览器页面都是为别人准备的——登录界面是另一个协议流程中的一步，同意界面问一个问题就离开，/admin 是给运营人员用的，并受两个角色的关卡保护。这里是一个人查看本身份提供方了解其哪些信息、并更改其认证方式的地方：其密码、其安全密钥，以及每个安全密钥是主凭据还是第二因素。它是“独立于管理控制台的应用”，除本服务授权服务器上的单点登录会话外与之不共享任何东西：两者都是公共 OAuth 客户端（此处为 sts-user-portal），各自在内存中持有自己绑定 DPoP 的令牌。/portal/activate 是其无需认证的那一半，通过 /admin-api 或 SCIM 预配的人在那里使用一次性、有时限的激活链接来设置凭据——静态存储时像密码一样哈希、有速率限制、在设置完成时而非打开链接时用掉，并且绝不会让任何人登录。“自 #568 起，它是基于 /account-api 的静态应用”（即下面的 Account API 组）：每个页面和每个表单对应一个操作，此人始终是令牌的主体，由其自己的 OpenAPI 文档描述。"
+    "en": "79ba8296456a1fbd",
+    "text": "“它不是协议”，之所以有一张卡片，是因为此页面会报告没有任何卡片认领的端点组——这条规则让新的协议族无法悄无声息地出现，在这里付出这个代价，比让规则附带条件更值得。“这是本服务中第一个属于正在查看它的那个人的界面”：此处其他所有浏览器页面都是为别人准备的——登录界面是另一个协议流程中的一步，同意界面问一个问题就离开，/admin 是给运营人员用的，并受三个角色的关卡保护。这里是一个人查看本身份提供方了解其哪些信息、并更改其认证方式的地方：其密码、其安全密钥，以及每个安全密钥是主凭据还是第二因素。它是“独立于管理控制台的应用”，除本服务授权服务器上的单点登录会话外与之不共享任何东西：两者都是公共 OAuth 客户端（此处为 sts-user-portal），各自在内存中持有自己绑定 DPoP 的令牌。/portal/activate 是其无需认证的那一半，通过 /admin-api 或 SCIM 预配的人在那里使用一次性、有时限的激活链接来设置凭据——静态存储时像密码一样哈希、有速率限制、在设置完成时而非打开链接时用掉，并且绝不会让任何人登录。“自 #568 起，它是基于 /account-api 的静态应用”（即下面的 Account API 组）：每个页面和每个表单对应一个操作，此人始终是令牌的主体，由其自己的 OpenAPI 文档描述。"
   },
   "stsmetadata.protocols.OpenPGP.what": {
     "en": "f2e7f0580b98e867",

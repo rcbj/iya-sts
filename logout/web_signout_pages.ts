@@ -401,12 +401,12 @@ class SignoutPages {
               'Signing yourself out needs no role; signing somebody else ' +
               'out is an act on their account and needs the operator\'s ' +
               'door. <code>/admin/logout</code> is the operator\'s door and ' +
-              'is behind the console\'s two roles.')
+              'is behind the console\'s roles.')
           : SignoutPages.refusalHtml(t, 'refusals.logout.refusedDevelopment',
               {}, 'Sign in as that person at <code>/authn/login</code> — no ' +
               'password is checked in development mode ' +
               '<code>/admin/logout</code> is the operator\'s door and is ' +
-              'behind the console\'s two roles.')) + '</p>';
+              'behind the console\'s roles.')) + '</p>';
     }
     return '<h1>' + t.html('logout.heading') + '</h1><p class="sub"><a ' +
       'href="/logout" data-sts-navigate="1">' + t.html('logout.startAgain') +

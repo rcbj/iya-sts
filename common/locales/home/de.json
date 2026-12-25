@@ -10,7 +10,7 @@
   "docsNote": "Die GitHub-Pages-Website: der Einstieg, die Konfiguration und was bewusst nicht geprüft wird.",
   "consoleLabel": "Die Administratorkonsole auf dieser Instanz",
   "consoleNote": "Alles, was dieser Prozess getan hat, und die Einstellungen, die ändern, was seine Protokollendpunkte tun.",
-  "consoleRoles": "Sie verlangt außerdem eine von zwei Rollen.",
+  "consoleRoles": "Sie verlangt außerdem eine ihrer drei Rollen.",
   "consoleOpen": "Sie ist auf dieser Instanz offen.",
   "consoleMetadata": "Jeder Endpunkt, den dieser Dienst registriert hat, ist darin aufgeführt, unter /admin/sts-metadata.",
   "portalLabel": "Das Benutzerportal auf dieser Instanz",

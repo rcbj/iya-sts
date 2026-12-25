@@ -32,7 +32,7 @@
   "separated": "分隔方式",
   "whatThatMeans": "含義",
   "separatedBy": "{how, select, path {依路徑} dn {依 DN} name {依名稱} socket {依通訊端} other {依 {how}}}",
-  "caveatIssues": "<strong>領域分隔的是本服務簽發的內容，而不是它認識誰。</strong>每個領域都有自己的簽章金鑰，因此在一個領域中簽發的權杖無法用另一個領域的 JWKS 驗證——這正是領域的意義，而非副作用。每個領域也有自己的目錄——在 <code>dc=&lt;id&gt;</code> 下有自己的 <code>ou=users</code>、<code>ou=groups</code> 和 <code>ou=applications</code>——因此也有<strong>自己的管理員</strong>：該目錄中的兩個角色群組管理該領域且僅限於該領域，而預設領域的兩個群組管理所有領域。新領域會預先建立一個同時擁有這兩個角色的 <code>admin</code> 帳戶。本頁底部的表格完整列出了哪些內容以何種方式分隔。",
+  "caveatIssues": "<strong>領域分隔的是本服務簽發的內容，而不是它認識誰。</strong>每個領域都有自己的簽章金鑰，因此在一個領域中簽發的權杖無法用另一個領域的 JWKS 驗證——這正是領域的意義，而非副作用。每個領域也有自己的目錄——在 <code>dc=&lt;id&gt;</code> 下有自己的 <code>ou=users</code>、<code>ou=groups</code> 和 <code>ou=applications</code>——因此也有<strong>自己的管理員</strong>：該目錄中的角色群組管理該領域且僅限於該領域，而預設領域的群組管理所有領域。新領域會預先建立一個同時擁有 Admin Read 和 Admin Write 的 <code>admin</code> 帳戶。本頁底部的表格完整列出了哪些內容以何種方式分隔。",
   "persistsBack": "<strong>在此定義的領域重新啟動後會恢復。</strong>本處理程序以 <code>persistence.mode={mode}</code> 執行，因此領域列——名稱、描述和各領域的設定——以及每個領域自己的目錄都會被儲存，並在下次啟動時恢復。不會恢復的是金鑰：每個領域的簽章金鑰在每次啟動時都會重新產生，與預設領域相同，因此今天在此領域中簽發的權杖明天將無法驗證。請參閱",
   "persistence": "持久性",
   "notPersistedHead": "<strong>此處理程序中的任何內容都不會持久保存。</strong>領域保存在記憶體中，隨處理程序一起消失，它們簽章所用的金鑰也一樣。如果希望它們恢復，請在啟動您堆疊的指令碼中透過 <code>POST /admin-api/realms</code> 定義它們——或者開啟",

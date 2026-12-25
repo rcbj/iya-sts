@@ -12,8 +12,8 @@
     "text": "无。不强制任何 objectClass，也不按语法检查任何属性，因此条目可以携带客户端发送的任何属性。真正的目录会拒绝其中的大部分。"
   },
   "ldap.service.authenticationFacts": {
-    "en": "50b11d2cbd23b36a",
-    "text": "当接受凭据的协议说明了凭据是如何出示的——目前只有登录界面会这样做，因为 amr 是 OIDC 的词汇——条目还会携带 authnMethod（此人在这里使用过的每种 RFC 8176 方法，累积记录）、mfaAuthenticated（最近一次身份验证为 TRUE 或 FALSE，每次覆盖）和 mfaLastAuthTime（上一次进行多因素验证的时间，从不清除）。这些是本服务自己的名称，而不是模式的一部分。在密码之后进行的 WebAuthn 仪式写入 TRUE；同样的仪式以无密码方式使用时，写入 authnMethod hwk 而旁边没有 pwd，mfaAuthenticated 为 FALSE，因为无论多么防钓鱼，一个因素就是一个因素。这里没有任何东西读取它们：没有令牌携带它们，也没有端点据此作出任何决定，正如这里的组不授予任何东西一样——除了决定谁可以使用管理控制台的两个组，这是此目录中唯一的例外，且仅限于该控制台。"
+    "en": "c8f39456451771e1",
+    "text": "当接受凭据的协议说明了凭据是如何出示的——目前只有登录界面会这样做，因为 amr 是 OIDC 的词汇——条目还会携带 authnMethod（此人在这里使用过的每种 RFC 8176 方法，累积记录）、mfaAuthenticated（最近一次身份验证为 TRUE 或 FALSE，每次覆盖）和 mfaLastAuthTime（上一次进行多因素验证的时间，从不清除）。这些是本服务自己的名称，而不是模式的一部分。在密码之后进行的 WebAuthn 仪式写入 TRUE；同样的仪式以无密码方式使用时，写入 authnMethod hwk 而旁边没有 pwd，mfaAuthenticated 为 FALSE，因为无论多么防钓鱼，一个因素就是一个因素。这里没有任何东西读取它们：没有令牌携带它们，也没有端点据此作出任何决定，正如这里的组不授予任何东西一样——除了决定谁可以使用管理控制台的三个组，这是此目录中唯一的例外，且仅限于该控制台。"
   },
   "ldap.service.implementation": {
     "en": "8097f8996f966e83",
@@ -1140,8 +1140,8 @@
     "text": "此应用作为委托的目标时，接受代表他人行事的中介——相当于在后端设置的、基于资源的 Kerberos msDS-AllowedToActOnBehalfOfOtherIdentity。每个值为一个中介应用标识符。"
   },
   "applications.schema.attributes.appDelegationSubjectGroup.what": {
-    "en": "ccd774803e78bb21",
-    "text": "此中介可以代表的人，以组 DN 表示：主体必须是其中某个组的成员。为空表示任何未受保护的人——带有 stsNotDelegated 的人，或控制台 Admin Read 或 Admin Write 名册的成员，无论此处如何设置都绝不会被委托。"
+    "en": "72d3699bab0e7f66",
+    "text": "此中介可以代表的人，以组 DN 表示：主体必须是其中某个组的成员。为空表示任何未受保护的人——带有 stsNotDelegated 的人，或控制台 Admin Read、Admin Write 或 Security Administrator 名册的成员，无论此处如何设置都绝不会被委托。"
   },
   "applications.schema.attributes.appDelegationSemantics.what": {
     "en": "9faf00ab16755dec",
