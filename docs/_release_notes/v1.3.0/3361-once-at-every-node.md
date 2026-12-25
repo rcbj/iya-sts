@@ -2,6 +2,7 @@
 title: "An account choice, a consent answer, an ACME key and SPIFFE evidence count once on every node"
 kind: security
 issue: 3361
+pr: 3362
 backport: "1.2.x, 1.1.x"
 ---
 
