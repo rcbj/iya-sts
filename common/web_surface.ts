@@ -73,6 +73,7 @@
 
 import WebPage = require('./web_page');
 import WebSafeDom = require('./web_safe_dom');
+import WebAnnouncements = require('./web_announcements');
 import WebI18n = require('./web_i18n');
 import webMessages = require('./web_messages');
 import WebAccounts = require('./web_accounts');
@@ -354,9 +355,9 @@ class WebSurface extends WebPage {
     // browser's language (`common/web_footer.ts`); none where the shell
     // drew none.
     const footer = WebFooter.drawnIn(doc, this.t);
-    WebSafeDom.render(doc.body,
+    WebAnnouncements.across(doc, () => WebSafeDom.render(doc.body,
       WebSurface.realmLinks(
-      WebSurface.brandHeader(brand) + framed, this.prefix) + footer);
+      WebSurface.brandHeader(brand) + framed, this.prefix) + footer));
     this.drawnAt = this.env.location.pathname + this.env.location.search;
     this.targetFragment();
     // A PAGE AFTER THE FIRST follows an act or a navigation, which may have

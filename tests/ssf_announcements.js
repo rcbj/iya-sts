@@ -427,8 +427,18 @@ function childMain() {
            .children[2].attrs) === '{"href":"/portal/agent-approvals"}',
          'F4. what waits is said once, in one banner of its kind, which ' +
          'links to its page and stays', JSON.stringify(heard));
+    WebAnnouncements.across(doc, function () {
+      body.children = [fakeElement('main')];
+    });
+    note(body.children.length === 2 && body.children[1] === box &&
+         box.children.length === 1,
+         'F6. a page drawn afterwards leaves it on the screen');
     box.children[0].children[0].children[2].listeners.click();
     note(box.children.length === 0, 'F5. and goes when it is followed');
+    WebAnnouncements.across(doc, function () {
+      body.children = [];
+    });
+    note(body.children.length === 0, 'F7. with none, a page is only drawn');
 
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

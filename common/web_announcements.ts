@@ -311,6 +311,24 @@ class WebAnnouncements {
   }
 
   /**
+   * Draws a page and leaves the banners on the screen. A page is drawn by
+   * replacing the body, and a tab says each thing once: a banner that came
+   * before the first draw, or was open when the reader moved to another
+   * page, would be gone for good.
+   *
+   * @param doc - the document
+   * @param draw - puts the page into the body
+   */
+  static across(doc: Json, draw: () => void): void {
+    const box = doc && doc.getElementById
+      ? doc.getElementById(WebAnnouncements.CONTAINER_ID) : null;
+    draw();
+    if (box && box.children.length) {
+      doc.body.appendChild(box);
+    }
+  }
+
+  /**
    * Removes the banners of one name, before it is said again or because it
    * was answered.
    *
