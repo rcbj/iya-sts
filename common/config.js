@@ -8485,6 +8485,10 @@ const SETTINGS = [
     label: 'Rotate these clients\' secrets automatically',
     env: 'STS_OAUTH2_CLIENT_SECRET_AUTO_ROTATE', type: 'csv', dflt: '',
     runtime: true,
+    entries: { separator: ',', sign: '=', repeated: 'last',
+      key: { kind: 'text', label: 'Client id' },
+      value: { kind: 'text', label: 'Push to (destination/secret name)',
+               optional: true } },
     description: 'The applications whose client secret the daily ' +
                  'oauth2.client-secret-expiry job ROTATES before it ' +
                  'expires, comma-separated. Each entry is a `client_id`, ' +
@@ -9555,6 +9559,17 @@ const SETTINGS = [
     description: 'How many backchannel authentication requests may wait for ' +
                  'one person at once; more are refused access_denied, so no ' +
                  'client can flood somebody\'s sign-in requests page.' },
+
+  { key: 'oauth2.cibaMailPerson', group: 'OAuth 2.0 / OIDC',
+    label: 'CIBA mails the person',
+    env: 'STS_OAUTH2_CIBA_MAIL_PERSON', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Whether a person is sent an email, with a link to their ' +
+                 'sign-in requests page, when a backchannel authentication ' +
+                 'request waits for them (#3322). It needs mail to be ' +
+                 'configured. Off by default. The user portal they have open ' +
+                 'says so either way, and an agent\'s request for an ' +
+                 'approval is mailed whatever this says.' },
 
   { key: 'oauth2.cibaNotifyTimeoutMs', group: 'OAuth 2.0 / OIDC',
     label: 'CIBA notification timeout (ms)',
@@ -12961,17 +12976,17 @@ const SETTINGS = [
                  'administrator (admin.bootstrapUsername): ON, every ' +
                  'signed-in person may use the whole console UNTIL that ' +
                  'account first signs in to /admin, after which only members ' +
-                 'of the two role groups may; OFF, only members may from the ' +
+                 'of the role groups may; OFF, only members may from the ' +
                  'start. Where no bootstrap administrator was seeded (a ' +
                  'process that never ran the startup step) the older rule ' +
-                 'below applies. The older rule: what happens while NEITHER ' +
-                 'role group has a single member: ' +
-                 'ON, anybody who signs in holds both roles and the console ' +
-                 'says so in a banner on every page; OFF, nobody can get in ' +
-                 'at all. The moment the FIRST grant is made the older rule ' +
-                 'enforces the roster. With the bootstrap administrator ' +
+                 'below applies. The older rule: what happens while NO role ' +
+                 'group has a single member: ' +
+                 'ON, anybody who signs in holds administrator roles and the ' +
+                 'console says so in a banner on every page; OFF, nobody can ' +
+                 'get in at all. The moment the FIRST grant is made the older ' +
+                 'rule enforces the roster. With the bootstrap administrator ' +
                  'seeded, turning this off is safe — that account is a ' +
-                 'member of both roles. If you are locked out anyway, ' +
+                 'member of the role groups. If you are locked out anyway, ' +
                  '/admin-api is the way back in: POST /admin-api/rbac/grant ' +
                  'with an access token carrying admin:write, or — if nobody ' +
                  'can get one of those either — adminApi.authRequired=false ' +
@@ -16972,6 +16987,7 @@ const SETTINGS = [
     // its reader turns back into dc+sd-jwt.
     csvValues: ['dc+sd-jwt', 'jwt_vc_json', 'ldp_vc', 'mso_mdoc',
                 'dc sd-jwt'],
+    csvAliases: ['dc sd-jwt'], ordered: true,
     description: 'The credential formats a wallet sign-in asks for, in ' +
                  'order of preference: one DCQL credential query each, and ' +
                  'a credential set saying any one will do. Each signs in ' +
@@ -18383,7 +18399,8 @@ const SETTINGS = [
                  'member of. A person sees a group only if they are in it, ' +
                  'and then only its cn, description and objectClass; on ' +
                  'turns the member list on too. WARNING — on the console ' +
-                 'role groups (admin.readGroup, admin.writeGroup) that list ' +
+                 'role groups (admin.readGroup, admin.writeGroup, ' +
+                 'admin.securityGroup) that list ' +
                  'names every administrator, and on any group it names ' +
                  'people ldap.directoryReadableAttributes may otherwise ' +
                  'hide. ' +
@@ -18507,8 +18524,9 @@ const SETTINGS = [
                  'realm (the console\'s admin.readGroup, admin.writeGroup ' +
                  'and admin.securityGroup, the groups named by ' +
                  'roles.remotePepGroup, roles.xacmlUserGroup, ' +
-                 'roles.authzenPepGroup and roles.pivKeyRecoveryGroup, and ' +
-                 'the groups the SSF and report roles list: a create, a ' +
+                 'roles.authzenPepGroup, roles.pivKeyRecoveryGroup and ' +
+                 'roles.agentSupervisorGroup, and the groups the SSF ' +
+                 'and report roles list: a create, a ' +
                  'create or rename naming one of them, a PUT, a PATCH, a ' +
                  'delete, inside a Bulk too) and any change or delete of ' +
                  'the User of a person who holds a console role here or is ' +
@@ -19976,6 +19994,7 @@ const SETTINGS = [
     // Mirrors ssf/ssf_streams.ts's DELIVERY_METHODS, and the push / poll
     // shorthand offeredDeliveryMethods() maps onto them.
     csvValues: ['urn:ietf:rfc:8935', 'urn:ietf:rfc:8936', 'push', 'poll'],
+    csvAliases: ['push', 'poll'],
     description: 'Which of SSF\'s two delivery methods this transmitter ' +
                  'will agree to, published in delivery_methods_supported ' +
                  'and enforced at stream creation. The values are the RFC ' +
@@ -21418,6 +21437,20 @@ const SETTINGS = [
   { key: 'risk.signalFactors', group: 'Risk',
     label: 'Signal factors',
     env: 'STS_RISK_SIGNAL_FACTORS', type: 'csv', dflt: '', runtime: true,
+    entries: { separator: ',', sign: '=', repeated: 'last',
+      key: { kind: 'text', label: 'Signal',
+        suggestions: ['tor-exit', 'reputation', 'operator-deny',
+                      'operator-allow', 'automated-client', 'new-tls-stack',
+                      'new-device', 'account-failures', 'network-failures',
+                      'network-signups', 'new-federated-provider',
+                      'federated-provider-weight', 'reported-not-me',
+                      'authenticator-compromised', 'totp-replay',
+                      'compromised-device', 'browser-token-replayed',
+                      'browser-token-foreign', 'browser-context-changed',
+                      'non-compliant-device', 'unregistered-device',
+                      'compliant-attested-device', 'compliant-device'] },
+      value: { kind: 'number', label: 'Factor', above: 0,
+               unit: 'times' } },
     description: 'Factors over the built-in ones, as signal=factor, ' +
                  'comma-separated (tor-exit=8,new-device=1.5) — what ' +
                  'Monitoring → Risk Scoring\'s calibration suggests, applied ' +
@@ -22064,6 +22097,20 @@ const SETTINGS = [
                  'role until an administrator adds them to the group. Empty ' +
                  'lets nobody recover another person\'s key; the holder ' +
                  'recovers their own on the portal.' },
+  { key: 'roles.agentSupervisorGroup', group: 'Roles',
+    label: 'Group of Agent Supervisors',
+    env: 'STS_ROLES_AGENT_SUPERVISOR_GROUP', type: 'string',
+    dflt: '', runtime: true,
+    description: 'The directory group whose members are this realm\'s Agent ' +
+                 'Supervisors (#3271), for example agent-supervisors. In ' +
+                 'the user portal they place and lift holds, suspend and ' +
+                 'resume an agent or a delegation, quarantine and release ' +
+                 'an agent, and do the periodic review, as the ' +
+                 'access-control policy allows. They have no access to the ' +
+                 'admin console. They are told of holds, of quarantine and ' +
+                 'of reviews that are due, in place of the administrators. ' +
+                 'Empty, the default, is nobody: the administrators do ' +
+                 'this and are told.' },
   { key: 'roles.authzenPepGroup', group: 'Roles',
     label: 'Group granting the AUTHZEN_PEPS role',
     env: 'STS_ROLES_AUTHZEN_PEP_GROUP', type: 'string',
@@ -22399,9 +22446,10 @@ const SETTINGS = [
     description: 'Directory groups, by cn or DN, whose members are never ' +
                  'delegated or impersonated, in any protocol — the common ' +
                  'form of Active Directory\'s Protected Users. The console\'s ' +
-                 'Admin Read and Admin Write rosters are always protected ' +
-                 'besides. A person or application can also be protected on ' +
-                 'its own entry (stsNotDelegated, appNotDelegated).' },
+                 'Admin Read, Admin Write and Security Administrator ' +
+                 'rosters are always protected besides. A person or ' +
+                 'application can also be protected on its own entry ' +
+                 '(stsNotDelegated, appNotDelegated).' },
   { key: 'delegation.actorRole', group: 'Delegation',
     label: 'Role a person needs to act for somebody',
     env: 'STS_DELEGATION_ACTOR_ROLE', type: 'string',
@@ -23246,6 +23294,9 @@ const SETTINGS = [
     label: 'docker sigstore: allowed signer identities',
     env: 'STS_SPIFFE_DOCKER_SIGSTORE_ALLOWED_IDENTITIES', type: 'csv',
     dflt: '', runtime: true, csvPatterns: 'identity-pairs',
+    entries: { separator: ',', sign: '=', repeated: 'all',
+      key: { kind: 'text', label: 'Issuer' },
+      value: { kind: 'text', label: 'Subject' } },
     description: 'SPIRE\'s allowed_identities, one issuer=subject pair per ' +
                  'element: the OIDC issuer and the subject a keyless ' +
                  'signing certificate must name. Either half containing one ' +
@@ -23540,6 +23591,10 @@ const SETTINGS = [
   { key: 'spiffe.brokers', group: 'SPIFFE',
     label: 'SPIFFE Broker API: authorized brokers',
     env: 'STS_SPIFFE_BROKERS', type: 'string', dflt: '', runtime: true,
+    entries: { separator: ' ', sign: '=', repeated: 'first',
+      key: { kind: 'text', label: 'SPIFFE ID' },
+      value: { kind: 'flags', label: 'Reference types',
+               values: ['pid', 'k8s', '*'] } },
     description: 'Who may call the SPIFFE Broker API, and with which ' +
                  'workload references: entries separated by spaces, each ' +
                  '<SPIFFE ID>=<types>, the types comma-separated from pid ' +
@@ -24980,6 +25035,9 @@ const SETTINGS = [
     label: 'Transfers this realm permits',
     env: 'STS_CELL_PERMITTED_TRANSFERS', type: 'csv', dflt: '',
     runtime: true,
+    entries: { separator: ',', sign: '>', repeated: 'all',
+      key: { kind: 'text', label: 'Home jurisdiction (* for any)' },
+      value: { kind: 'text', label: 'Serving jurisdiction (* for any)' } },
     description: 'The loosenings of the strict default (#98 D4): each ' +
                  'entry is `<home>><serving>` — `us>ca` means a session of a ' +
                  'person homed in `us` may be HELD in a `ca` cell, with the ' +
@@ -26334,6 +26392,14 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.agents', group: 'Portal pages',
+    label: 'Show Agents', env: 'STS_PORTAL_PAGES_AGENTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   { key: 'portalPages.agentApprovals', group: 'Portal pages',
     label: 'Show Agent approvals', env: 'STS_PORTAL_PAGES_AGENT_APPROVALS',
     type: 'bool', dflt: true, runtime: true,
@@ -26371,6 +26437,15 @@ const SETTINGS = [
   { key: 'portalPages.agentSponsorships', group: 'Portal pages',
     label: 'Show Agent sponsorships',
     env: 'STS_PORTAL_PAGES_AGENT_SPONSORSHIPS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.agentSupervision', group: 'Portal pages',
+    label: 'Show Agent supervision',
+    env: 'STS_PORTAL_PAGES_AGENT_SUPERVISION',
     type: 'bool', dflt: true, runtime: true,
     description: 'On, the default, the user portal may show this page. ' +
                  'Off, the page is left out of the column and a direct ' +
@@ -26811,6 +26886,10 @@ const SETTINGS = [
     label: 'Classes of operations',
     env: 'STS_AGENTS_OPERATION_CLASSES', type: 'csv', dflt: '',
     csvClasses: ['read', 'reversible', 'consequential'], runtime: true,
+    entries: { separator: ',', sign: '=', repeated: 'all',
+      key: { kind: 'text', label: 'Operation' },
+      value: { kind: 'choice', label: 'Class',
+               values: ['read', 'reversible', 'consequential'] } },
     description: 'What an operation does, as operation=class: read, ' +
                  'reversible or consequential. The access-control policy ' +
                  'about AI agents (agent-authorization) says which classes ' +
@@ -29124,6 +29203,25 @@ function setOverride(key, raw) {
   return { ok: true, errors: [], key: key, realm: realm ? realm.id : null };
 }
 
+/**
+ * The text a setting would have were its override here dropped: what
+ * `clearOverride()` would leave.
+ *
+ * @param key - the setting's key
+ * @returns the text; '' for a setting with no value or not known
+ */
+function fallbackText(key) {
+  log.debug("Entering fallbackText(). key=" + key);
+  if (!byKey[key]) {
+    log.debug("Leaving fallbackText(). Unknown key.");
+    return '';
+  }
+  const realm = realmFor(key);
+  const after = valueWithout(realm ? realm.overrides : overrides, key);
+  log.debug("Leaving fallbackText().");
+  return after === undefined || after === null ? '' : String(after);
+}
+
 // Drop one override, so the setting falls back to the environment, the file or
 // the default — whichever it would have used had nothing ever been set.
 /**
@@ -29475,6 +29573,25 @@ function selectAllRules(setting) {
 }
 
 /**
+ * The members of a row's closed set that only spell another member again: the
+ * ones the row names, and the URI of a short event name.
+ *
+ * @param setting - the setting's row
+ * @returns the spellings, or undefined where there are none
+ */
+function csvAliasesOf(setting) {
+  log.debug("Entering csvAliasesOf().");
+  const values = setting.csvValues || [];
+  const named = setting.csvAliases || [];
+  const out = values.filter(function (one) {
+    return named.indexOf(one) >= 0 || (/^https:/.test(one) &&
+      values.indexOf(one.slice(one.lastIndexOf('/') + 1)) >= 0);
+  });
+  log.debug("Leaving csvAliasesOf(). " + out.length);
+  return out.length ? out : undefined;
+}
+
+/**
  * Describes one setting in the one shape the console, the management API
  * and the OpenAPI example all use.
  *
@@ -29503,10 +29620,16 @@ function describe(setting) {
     // only where the row declares one — the same absent-unless-meaningful
     // rule as `enumValues` beside it, so every open list describes as before.
     csvValues: setting.csvValues || undefined,
+    // The members of that set which are a second spelling of another one, so
+    // the console does not offer both (#3256).
+    csvAliases: csvAliasesOf(setting),
     // A `csv` row whose ORDER is a preference (2026-10-01), and the sentence
     // drawn beside each of its values — absent on every other row.
     ordered: setting.ordered ? true : undefined,
     csvValueNotes: setting.csvValueNotes || undefined,
+    // A LIST OF PAIRS (#3256): what the two halves of each entry are, for the
+    // console's editor. It changes neither the stored text nor its check.
+    entries: setting.entries || undefined,
     // WHAT AN ORDERED ROW'S SELECT ALL TICKS (#1130), absent on every row
     // that does not narrow it.
     selectAll: setting.selectAll ? selectAllRules(setting) : undefined,
@@ -30195,6 +30318,7 @@ module.exports = {
   value: value,
   text: text,
   sourceOf: sourceOf,
+  fallbackText: fallbackText,
   managementApiBaseUrl: managementApiBaseUrl,
   registerLogger: registerLogger,
   checkOverride: checkOverride,

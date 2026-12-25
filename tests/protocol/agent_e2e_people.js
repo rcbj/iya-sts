@@ -370,7 +370,9 @@ function person(who) {
           'button[type=submit], button:not([type])');
         if (!button) { return 'the form has no button'; }
         if (button.disabled) { return 'the button is off'; }
-        if (!form.checkValidity()) { return 'the form is not complete'; }
+        if (!button.formNoValidate && !form.checkValidity()) {
+          return 'the form is not complete';
+        }
         const frame = document.querySelector('${FRAME}');
         frame[arguments[1]] = arguments[2];
         button.click();
@@ -418,6 +420,14 @@ function person(who) {
     return { ok: await shows('.shell .ok'), error: await shows('.shell .err') };
   }
 
+  /** The size of this person's window. */
+  async function size(width, height) {
+    log.debug('Entering size(). ' + width);
+    await begin();
+    await driver.manage().window().setRect({ width: width, height: height });
+    log.debug('Leaving size().');
+  }
+
   async function screenshot() {
     log.debug('Entering screenshot().');
     log.debug('Leaving screenshot().');
@@ -443,10 +453,18 @@ function person(who) {
     const before = await script(ids);
     const values = {};
     Object.keys(terms).forEach(function (name) {
+      // The agent is the page's, and its form has it already.
+      if (name === 'agent') {
+        return;
+      }
       values[name] = typeof terms[name] === 'boolean' ? terms[name]
         : [].concat(terms[name]).join(' ');
     });
-    await press('the grant', { form: 'form[data-integer~=expiresInDays]',
+    // The typed form is folded, on the agent's own page.
+    await open(PORTAL + '?agent=' + encodeURIComponent(terms.agent));
+    await script('document.querySelectorAll("#agent-by-hand").forEach(' +
+      'function (one) { one.open = true; });');
+    await press('the grant', { form: '#agent-by-hand form',
                                values: values });
     const problem = (await told()).error;
     assert.strictEqual(problem, '', 'the grant was refused: ' + problem);
@@ -654,7 +672,7 @@ function person(who) {
    */
   async function register(fields) {
     log.debug('Entering register(). ' + fields.displayName);
-    await open(CONSOLE);
+    await open(CONSOLE + '/new');
     await press('registering an agent', { hidden: { action: 'create' },
                                           values: fields });
     const problem = (await told()).error;
@@ -667,6 +685,26 @@ function person(who) {
     assert.ok(id, 'the agent is not listed.' + await evidence());
     log.debug('Leaving register(). ' + id);
     return id;
+  }
+
+  // What the page says on each of its tabs, as somebody reads who opens them
+  // one after the other. It ends on the first.
+  async function tabs() {
+    log.debug('Entering tabs().');
+    const said = [await shows()];
+    const ids = await script('return Array.from(document.querySelectorAll(' +
+      '".subtabs > .subbar a")).map(function (one) {' +
+      ' return new URL(one.href).hash.slice(1); });');
+    for (const id of ids.concat(ids.slice(0, 1))) {
+      await script('document.querySelector(\'.subtabs > .subbar a[href$="#' +
+                   id + '"]\').click();');
+      await until('the tab ' + id + ' is open', async function () {
+        return !!await shows('#' + id);
+      });
+      said.push(await shows('#' + id));
+    }
+    log.debug('Leaving tabs(). ' + ids.length);
+    return said.join('\n');
   }
 
   /**
@@ -693,7 +731,7 @@ function person(who) {
       await open(at);
     }
     log.debug('Leaving agent().');
-    return shows();
+    return tabs();
   }
 
   /**
@@ -728,7 +766,7 @@ function person(who) {
   log.debug('Leaving person().');
   return { name: who.name, username: who.username, password: who.password,
     open: open, at: at, visit: visit, press: press, shows: shows, told: told,
-    screenshot: screenshot, until: until, script: script, grant: grant,
+    screenshot: screenshot, size: size, until: until, script: script, grant: grant,
     delegation: delegation, answer: answer, enrol: enrol,
     register: register, agent: agent, audit: audit, close: close,
     started: function () {

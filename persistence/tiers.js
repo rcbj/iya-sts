@@ -663,6 +663,9 @@ const CELL_MINTED = [
   // An announcement a surface's receiver took in (#1086), for its own tabs:
   // minted here, beside the inbox it came out of.
   'ssf_receivers.announcements',
+  // The newest thing of each kind that waits for a person (#3322), kept an
+  // hour for the portal tabs they have open.
+  'attention.newest',
   // The relying parties a sign-on session carried when it ended (#2234),
   // for a few minutes, so the event that ended it still reaches them: a
   // session's own facts, minted here beside the sessions.

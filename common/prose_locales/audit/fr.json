@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "Un agent et ses délégations ont été révisés"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "Un superviseur d’agents a agi"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "La révision d’un agent est à faire"
@@ -1367,6 +1371,22 @@
     "en": "a019830625c566dd",
     "text": "Une retenue d’agent a été levée"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "Des versions des schémas d’un agent ont été enregistrées"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "Des versions des schémas d’un agent n’ont pas été enregistrées"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "La transaction d’un agent a été vérifiée avec ses schémas"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "La transaction d’un agent n’indiquait pas de motif, ce qui a été consigné"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "Un agent a demandé à une personne d’approuver une transaction"
@@ -1442,6 +1462,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "Une écriture sur le risque d’un agent a été refusée"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "Une personne a cherché quelqu’un à désigner sur une page d’agent"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "Une personne a cherché un groupe à interroger à sa place"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

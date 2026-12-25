@@ -18,6 +18,7 @@
 // nothing, and is bundled for a browser because `web_pages.ts` imports it.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
@@ -26,7 +27,7 @@ const PAGE = '/admin/agent-risk';
 const NS = 'consoleAgentRisk.';
 
 /**
- * Draws Directory → Agent risk from its view.
+ * Draws Directory → Agents → Risk from its view.
  */
 class AgentRiskPage {
   /**
@@ -47,8 +48,9 @@ class AgentRiskPage {
       '<input type="hidden" name="action" value="' + esc(action) + '">' +
       '<input type="hidden" name="agent" value="' + esc(id) + '">' + fields +
       '<div class="formrow"><label for="' + reason + '">' +
-      t.html(NS + 'reason') + '</label><input type="text" id="' + reason +
-      '" name="reason" size="32" maxlength="256"></div>' +
+      t.html(NS + 'reason') + '</label>' + ReasonField.control(
+        ReasonField.ACTS[action] ? action : 'assess', t,
+        { id: reason, max: 256 }) + '</div>' +
       '<button type="submit"' + (danger ? ' class="danger"' : '') + '>' +
       t.html(NS + action) + '</button></form>';
   }
@@ -64,14 +66,15 @@ class AgentRiskPage {
    */
   static table(t: Json, caption: string, heads: string[],
                rows: string[][]): string {
-    return '<table class="grid"><caption>' + t.html(NS + caption) +
+    return '<div class="wide">' +
+      '<table class="grid"><caption>' + t.html(NS + caption) +
       '</caption><thead><tr>' + heads.map(function (one: string): string {
         return '<th>' + t.html(NS + one) + '</th>';
       }).join('') + '</tr></thead><tbody>' + (rows.map(function (cells:
         string[]): string {
         return '<tr><td>' + cells.join('</td><td>') + '</td></tr>';
       }).join('') || '<tr><td colspan="' + String(heads.length) + '">' +
-        t.html(NS + 'none') + '</td></tr>') + '</tbody></table>';
+        t.html(NS + 'none') + '</td></tr>') + '</tbody></table></div>';
   }
 
   /**
@@ -91,19 +94,19 @@ class AgentRiskPage {
     };
     const yes = (value: unknown): string =>
       t.html(NS + (value === true ? 'yes' : 'no'));
-    const table = '<table class="grid"><tbody>' +
+    const table = '<div class="wide"><table class="grid"><tbody>' +
       row('agent', '<a href="/admin/agents?agent=' +
         esc(encodeURIComponent(id)) + '"><code>' + esc(id) + '</code></a>') +
       row('level', '<code>' + esc(risk.level) + '</code>') +
       row('unassessed', yes(risk.unassessed)) +
-      row('compromised', yes(risk.compromised)) + '</tbody></table>';
+      row('compromised', yes(risk.compromised)) + '</tbody></table></div>';
     const scores = AgentRiskPage.table(t, 'assessments', ['at', 'level',
       'score', 'source', 'signals', 'reason', 'counts'],
     (risk.assessments || []).map(function (one: Json): string[] {
       return [esc(one.at), '<code>' + esc(one.level) + '</code>',
         esc(String(one.score)), esc(one.source) + (one.by ? '<br>' +
           esc(one.by) : ''), esc((one.signals || []).join(', ') || '—'),
-        esc(one.reason || '—'), yes(one.counts)];
+        esc(ReasonField.said(one.reason, t) || '—'), yes(one.counts)];
     }));
     const assess = '<div class="formrow"><label for="agent-risk-score">' +
       t.html(NS + 'score') + '</label><input type="number" ' +
@@ -133,7 +136,7 @@ class AgentRiskPage {
           esc(encodeURIComponent(String(one.agentId || ''))) + '"><code>' +
           esc(one.agentId) + '</code></a>', esc(one.at), esc(one.source) +
           (one.by && one.by !== one.source ? '<br>' + esc(one.by) : ''),
-        esc(one.reason || '—')];
+        esc(ReasonField.said(one.reason, t) || '—')];
       })));
   }
 

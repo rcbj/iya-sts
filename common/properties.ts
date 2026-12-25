@@ -315,6 +315,25 @@ class CommonProperties {
   static readonly AGENT_CAPABILITY_ITEM_MAX = 256;
   // common/agents.ts: named operators stored on one agent
   static readonly AGENT_OPERATOR_MAX = 32;
+  // common/agent_schemas.ts: the values of each of an agent's two schema
+  // attributes and their characters together, when a warning of either is
+  // given, one schema a caller registers, and how deep and how many members
+  static readonly AGENT_SCHEMA_MAX = 256;
+  static readonly AGENT_SCHEMA_TOTAL_MAX = 262144;
+  static readonly AGENT_SCHEMA_WARN_PERCENT = 60;
+  // Where the versions made for a delegation stop
+  static readonly AGENT_SCHEMA_GENERATED_PERCENT = 75;
+  static readonly AGENT_SCHEMA_TEXT_MAX = 16384;
+  // The resources one generated schema names, and how many versions of one
+  // operation are generated before the delegation alone says which.
+  static readonly AGENT_SCHEMA_RESOURCES = 32;
+  static readonly AGENT_SCHEMA_CLOSED_VERSIONS = 8;
+  // Compiled schemas a process keeps
+  static readonly AGENT_SCHEMA_CACHE = 256;
+  // How often and how long, in milliseconds, a request waits for another
+  // one that is storing a version of the same agent
+  static readonly AGENT_SCHEMA_WAIT_MS = 100;
+  static readonly AGENT_SCHEMA_WAITS = 50;
   // common/agent_delegations.ts: values in one list of a delegation, and the
   // length of one, as the portal's model has them
   static readonly AGENT_DELEGATION_LIST_MAX = 64;

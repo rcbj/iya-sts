@@ -116,9 +116,17 @@ const BUILT = {
     except: ["'agent.approval.' + state"],
     values: ['agent.approval.approved', 'agent.approval.denied',
              'agent.approval.cancelled'] },
+  // ---- portal/portal_delegate.ts: `lookUp()`, the one search behind three
+  // forms, which names its action where it calls it.
+  'portal/portal_delegate.ts|about.action': {
+    values: ['portal.delegation.search', 'agent.people.search',
+             'agent.groups.search'] },
   // ---- common/agent_handover.ts: `audited()`, asked with literals.
   'common/agent_handover.ts|action': {
     via: { call: 'this.audited', arg: 0 } },
+  // ---- common/agent_schemas.ts: `note()`, asked with literals.
+  'common/agent_schemas.ts|action': {
+    via: { call: 'this.note', arg: 0 } },
   // ---- common/agent_standing.ts: `record()`, whose `stop()` builds its own.
   'common/agent_standing.ts|action': {
     via: { call: 'this.record', arg: 1 },

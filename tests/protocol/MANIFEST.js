@@ -287,6 +287,24 @@ const JOBS = [
   // One realm, which the runner removes when it passed.
   { file: 'sts_agent_holds_console.js',  browser: true, local: true,
     timeoutMs: 600000 },
+  // PROTOCOLS → XACML (#3028), in Chrome: what a field names is searched for,
+  // in a template, a rule, an AuthZEN caller's scope, a decision and a
+  // refused form. `local: true`: the page is ours. One realm, which the
+  // runner removes when it passed.
+  { file: 'sts_xacml_fields_console.js', browser: true, local: true,
+    timeoutMs: 600000 },
+  // DIRECTORY → AGENTS → HOSTS (#3271), in Chrome: from an agent whose host
+  // nobody registered to the host, its session, a change and its end.
+  // `local: true`: the page is ours. One realm, which the runner removes
+  // when it passed.
+  { file: 'sts_agent_hosts_console.js',  browser: true, local: true,
+    timeoutMs: 600000 },
+  // THE AGENT SUPERVISOR (#3271), in Chrome: two of them suspend, review,
+  // quarantine and release an agent and lift a hold in the user portal, and
+  // the second of two at once is told who was first. `local: true`: the role
+  // is ours. One realm, which the runner removes when it passed.
+  { file: 'sts_agent_supervision.js',    browser: true, local: true,
+    timeoutMs: 600000 },
   // AN ACT THAT A SIGN-IN INTERRUPTS (#3028), in Chrome: the session ends
   // elsewhere, and the console and the reports application say what was not
   // sent, with a choice back in its own form and in no other. One realm,
@@ -326,9 +344,13 @@ const JOBS = [
   // over, and the audit log says that two processes were asked. `local:
   // true`: the register is ours. The realm is removed.
   { file: 'sts_agent_approval_nodes.js', browser: false, local: true },
+  // THE SAME APPROVAL ASKED FOR OVER CIBA (#3322), at every node at once: one
+  // request to answer, one answer, one token. `local: true`: the register is
+  // ours. The realm is removed.
+  { file: 'sts_agent_ciba_approval.js',  browser: false, local: true },
   // WHO IS MAILED THAT A REQUEST WAITS (#3028), read in the suite's mail
   // catcher: the person, then the backup group in its turn, once each, with
-  // no link and no token. It skips itself without MAILPIT_API_URL. `local:
+  // a link to the page and no token. It skips itself without MAILPIT_API_URL. `local:
   // true`: the register is ours. The realm is removed.
   { file: 'sts_agent_approval_mail.js',  browser: false, local: true },
   // WHO ANSWERS FOR AN AGENT AND WHAT STOPS IT (#3028, section 23): its
@@ -457,6 +479,16 @@ const JOBS = [
   // it off, and a person with no role sees nothing. `local: true`: the page
   // is ours. The realm is removed.
   { file: 'sts_agent_risk_console.js',   browser: true, local: true },
+  // THE AGENTS PAGE OF THE CONSOLE AND OF THE PORTAL, IN CHROME (#3272,
+  // #3256): the tabs and their old addresses, an agent registered with its
+  // people found by a search, one agent's tabs, the portal's tabs by what a
+  // person has, what was typed outliving a look at another tab, and a narrow
+  // window. `local: true`: the pages are ours. The realm is removed.
+  { file: 'sts_agent_pages.js',          browser: true, local: true },
+  // WHAT AN AGENT'S REQUESTS MUST HOLD (#3267): the versioned schemas on its
+  // entry, made with no act of anybody, a tool's own beside them, and nobody
+  // who may change one. In a realm of its own. `local: true`: the act is ours.
+  { file: 'sts_agent_schemas.js',        browser: false, local: true },
   // WHAT TIME DOES TO AN AGENT (#3028): an emailed evidence link after its
   // fifteen minutes, and an agent in quarantine counted against its
   // platform's limit once its place is no longer held. In a service the job
@@ -2213,6 +2245,12 @@ const JOBS = [
   // delegate search's Choose posts into the realm and names the delegate.
   // Its default-realm console user is removed in a `finally`.
   { file: 'sts_realm_late_forms.js', browser: true, local: true },
+  // A SETTING THAT IS A LIST, EDITED IN THE CONSOLE, IN A BROWSER (#3256):
+  // the box that finds a setting, a line added and removed from the
+  // keyboard, the mark for what is not saved, the text a Save stores, an
+  // entry the editor cannot read, an old address, a narrow window and
+  // Arabic. A throwaway realm.
+  { file: 'sts_setting_entries_console.js', browser: true, local: true },
   // EVERY SAML 2.0, SAML 1.1, WS-TRUST AND WS-FEDERATION DOCUMENT THIS
   // SERVICE EMITS, AGAINST THE PUBLISHED OASIS AND W3C XML SCHEMAS (#188,
   // 2026-09-24): metadata, Responses on every binding, the ArtifactResponse,

@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "Se revisaron un agente y sus delegaciones"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "Un supervisor de agentes actuó"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "Vence la revisión de un agente"
@@ -1367,6 +1371,22 @@
     "en": "a019830625c566dd",
     "text": "Se levantó una retención de agente"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "Se guardaron versiones de los esquemas de un agente"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "No se guardaron versiones de los esquemas de un agente"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "Se comprobó la transacción de un agente con sus esquemas"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "La transacción de un agente no dijo por qué, y quedó registrado"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "Un agente pidió a una persona que aprobara una transacción"
@@ -1442,6 +1462,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "Se rechazó una escritura en el riesgo de un agente"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "Una persona buscó a alguien para nombrar en una página de agentes"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "Una persona buscó un grupo al que preguntar en su lugar"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

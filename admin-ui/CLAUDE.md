@@ -789,7 +789,7 @@ none nests a form.
 
 ### What `/admin/config` is now
 
-The `Global` form, and the index: every group, its size, how many of its
+The groups no protocol page draws, and the index: every group, its size, how many of its
 settings are restart-only, how many carry a runtime override right now, and the
 page that draws it. Two things deliberately did NOT move:
 
@@ -803,6 +803,37 @@ page that draws it. Two things deliberately did NOT move:
   one. It gained `homes` (where each group is drawn) and `homeProblems` (what
   `checkSettingHomes()` found, normally empty). **The page narrowed; the
   resource did not.**
+
+**EACH GROUP IS A TAB, AND A LIST IS CONTROLS (#3256, rcbj, 2026-12-24).**
+
+* **The tabs** are `PROTOCOL_TABS['/admin/config']` in `web_pages.ts`, one per
+  group `SETTING_HOMES` puts on the page, named by `SettingsForms.tabOf()`. A
+  group moved here owes its name there; `tests/setting_entries.js` fails
+  without it. `#config-tab-settings`, the one tab's address until then, is an
+  anchor in the first group.
+* **The box that finds a setting** (`ConfigPage.finder()`, `matches()`) is
+  above the tabs through `data-before-tabs`, which `protocolTabs()` cuts as it
+  does `data-outside-tabs`. It reads the view's own `groups` and `homes`, so it
+  asks the server nothing.
+* **A list of pairs** declares `entries` on its row in `common/config.js`:
+  `separator`, `sign`, `repeated` (which of two equal keys the READER takes:
+  `first`, `last` or `all`), and what `key` and `value` are (`text`, `number`
+  with `above` and `unit`, `choice` or `flags` with `values`). The declaration
+  changes what is drawn and nothing else. `repeated` is a claim about code
+  elsewhere: read the reader before writing it.
+* **An unordered closed set** (`csv`, `csvValues`, not `ordered`) is check
+  boxes, with nothing to declare. `csvAliases` names the members that only
+  spell another one again; they are drawn only where they are stored.
+* **The fold is on the server** (`SettingEntries.fold()`, called by
+  `AdminActions.foldListFields()`), beside `foldOrderedChoices()`. It refuses
+  what the text could not carry (STS-ADMIN-1141) and judges nothing else: the
+  setting's own check is still the one authority.
+* **A Save sends the settings that were changed** (`web_setting_changes.ts`),
+  on every page that draws `SettingsForms.row()`. It used to post the group,
+  so every row became an override and a page left open put old values back.
+  The rows changed and not saved are carried over a drawing of the same page
+  for the same person, by copying the value's cell: a copy has no listeners,
+  so the page's wiring runs on it as on a new one.
 
 ### The eight new pages, and why they are a table and a loop
 
@@ -1247,6 +1278,8 @@ helper, not `kit.warn()`.**
 Applications, Devices, Attribute sources, Secret destinations, Policies — has a
 create page, and each calls out its required fields the way New user does.
 `/admin/groups/new`, `/admin/roles/new`, `/admin/devices/new`,
+`/admin/agents/new` and `/admin/agent-hosts/new` (#3256, #3271; their people
+are searched for, `web_agent_people.ts`),
 `/admin/attribute-sources/new`, `/admin/secret-destinations/new` and
 `/admin/policies/new?kind=` joined New user and New application. Four rules:
 
@@ -7275,8 +7308,9 @@ page's.
 ## `/admin/rbac`'s PERSON PICKER IS A SEARCH, NOT A `<select>` (2026-09-13)
 
 The *Grant a role* form picked the person from a `<select>` holding every
-candidate — everybody in the default realm's directory unioned with everybody
-who has signed in (`admin_rbac.candidates()`). Once that directory held
+candidate — everybody in the realm's directory (`admin_rbac.candidates()`;
+until 2026-12-24 also every name that had only signed in, a client's
+included, which a grant refuses as nobody). Once that directory held
 thousands of people the control could not be used. It is `chooserPane()` now,
 the search and paged results pane `/admin/delegation` uses for people and
 applications: `personq` searches, `personfrom` pages twenty at a time with a
@@ -8537,8 +8571,12 @@ module always was, and imports the kit by its relative path.
 | `web_encryption.ts` | The body of `/admin/encryption`; the data keys' paging is drawn from `dataKeys.paging` (the page read a paging object JSON never carried) and their Rotate controls only when `ctx.write` says so. |
 | `web_risk.ts` | The bodies of `/admin/risk` (`render()`) and `/admin/risk-scoring` (`metricsHtml()`), sharing the timeline, the bars and the dates. Since #446 each row naming a person carries `userHref`, the realm-prefixed link the page used to build with `realms.href()`; the Risk view carries `settings` unless the reader is a realm's own administrator, and its paging is `assessmentsPaging` and `subjectsPaging` rather than two objects JSON never carried; the scoring view carries the score `bands`. `LEVEL_COLOURS` is the renderer's. |
 | `web_agents.ts`, `web_agent_governance.ts` | Directory → Agents (#3028): the list and one agent, then who answers for it and what stops it, and `/admin/agent-accountability`, reached from the list and not a destination of its own. A list is drawn as a box for each value and two empty ones, because the runtime sends no member for one empty box; `agents_api.ts` drops the empty texts. **A review is answered per live delegation**, each option's value the JSON the operation takes; narrowing one is the API's. **The drill's warning stands before its button.** |
-| `web_agent_delegations.ts` | Directory → Agent delegations (#3028): the list by agent, person and state, and one delegation. **With nobody named it says that only the newest are listed**, because nothing here reads the whole register. A reason is drawn as a quotation beside who gave it, never as this service's words. An act is drawn for a writer and only where the state allows it; the policy still decides. |
-| `web_agent_holds.ts` | Directory → Agent holds (#3028): the holds, found by agent, delegation, platform, host, person and state, and placing or restoring one. **It says that a hold is on one person at one host**, with links to the acts that stop more. A form is drawn where the answer's `mayRestore` or `mayPlace` says so, never by the role: the policy refuses a hold on oneself. |
+| `web_agent_tabs.ts` | **Directory → Agents is ONE page (#3272)**: the bar the eight agent pages are drawn in. Each keeps its address and its operation, so an old address opens its tab with its query and a list is read only when its tab is opened; `within` on a page's row marks Agents in the menu and leads the trail back. |
+| `web_agent_people.ts`, `web_agent_finds.ts` | **EVERY FIELD OF DIRECTORY → AGENTS THAT NAMES SOMETHING IS SEARCHED FOR** (rcbj, 2026-12-24; #3256, #3271, #3028), with the one field search of `web_kit.ts`. `web_agent_people.ts` has the table of the fields and `cell()`, the box with its search; `web_agent_finds.ts` has, for each kind of thing, the operation that is asked, its list and what a row's value and name are. People and groups are offered as the register accepts them for that field, and the choice is a DN; anything else is its id. **What this realm may not have can still be typed** (a SPIFFE ID, an audience, an issuer, an operation), and the field says so. **Several forms of a page post the same act**, so a search's draft is kept under the act AND the form (`draftKey()`), and `draftOf()` hands it to that form alone. **An id is shown with its name** beside the box: the runtime's `nameFields()` looks it up at every drawing, so no page has to; one that names nothing says so. A new name is typed, and `data-existing` shows the ones that are there. A GET filter's search is told from Apply by `searchPressed()`. **A new text box owes a search, or a row in `FREE` of `tests/agent_console_fields.js` with its reason.** |
+| `web_xacml_fields.ts` | **AND EVERY ONE OF PROTOCOLS → XACML** (rcbj, 2026-12-25; #3028): rows, all named `x…`, that `web_agent_people.ts` puts in its own table, so there is one control and one runtime path (`agentPeopleSearch()`, before `pepRouteSearch()`). **What is put in the box is what the operation or the policy compares, not always a DN** (`by`): a username, client id or agent id for a decision's subject; a DN without capitals where `DelegationPolicy.normalizeDn()` made the other side. **A value in the editor is searched for by the attribute it is compared with** (`ATTRIBUTES`, `ofExpression()`); an attribute whose value no list has is left a text box, which is why an agent's owner (an entryUUID) is not in it. A refused form of these is drawn again as it was sent (`refusedKey()`, `WebAnswers.redraw()`). `tests/xacml_console_fields.js`, `sts_xacml_fields_console.js`. |
+| `web_agent_delegations.ts` | Directory → Agents → Delegations (#3028): the list by agent, person and state, and one delegation. **With nobody named it says that only the newest are listed**, because nothing here reads the whole register. A reason is drawn as a quotation beside who gave it, never as this service's words. An act is drawn for a writer and only where the state allows it; the policy still decides. |
+| `web_agent_hosts.ts` | Directory → Agents → Hosts (#3271): the register, `/admin/agent-hosts/new`, one host with its agents and its live sessions, and the *Runs on* row of an agent's page. **"Not registered" and "could not be read" are two answers** (`hosts: []` in a row, and null), and the page keeps them apart. A session is ended by a digest that opens nothing. `agent_hosts_api.ts` answers a page of everything here, from indexes. |
+| `web_agent_holds.ts` | Directory → Agents → Holds (#3028): the holds, found by agent, delegation, platform, host, person and state, and placing or restoring one. **It says that a hold is on one person at one host**, with links to the acts that stop more. A form is drawn where the answer's `mayRestore` or `mayPlace` says so, never by the role: the policy refuses a hold on oneself. |
 | `web_devices.ts` | The device register's three pages: `/admin/devices` (`render()`: the list or one device), `/admin/device-registration` (`registrationHtml()`) and `/admin/devices/monitor` (`monitorHtml()`). The drill-down draws its selects from the view's `vocabulary` and the monitor its legend from `complianceSources` (added in #446), where they read the register's constants; the list's paging is `devicesPaging`. |
 | `../acme/web_acme.ts`, `../est/web_est.ts`, `../scep/web_scep.ts` | Certificate enrollment's six pages: each family's Protocols page (`render()`) and its Monitoring page (`monitorBody()`). Their views' `settings` is the page's settings block since #446 — `admin_views.settingsBlockOf()`, a new public reader of the console's slot — where it was the group's bare rows; GNAP's view answers the block too. The server-only pages that show a secret once (a new EAB key, a server-generated private key) stay in the page modules: they answer an act, not a view. |
 | `../gnap/web_gnap.ts` | `/admin/gnap` (`render()`) and `/admin/gnap/monitor` (`monitorBody()`), which were drawn inside their routes. Its Copy buttons need `/admin/copy.js`, which `respond()` adds on this side and the static console's shell must load. |

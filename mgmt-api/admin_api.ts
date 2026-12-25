@@ -1814,6 +1814,10 @@ class AdminApi {
     // AN ACT'S ANSWER CARRIES NO ERROR CODE (#1355), though it may hand back a
     // row the page's GET carries one on: only that page draws it.
     body = ResponseModelKit.actAnswer(res, body);
+    if (status === HttpStatus.OK && res.locals &&
+        COMPRESSED.has(res.locals.proseRoute)) {
+      ShellDocument.compressDocument(res.req, res);
+    }
     res.status(status).type('application/json').set('Cache-Control', 'no-store')
        .send(JSON.stringify(body, null, 2));
     log.debug("Leaving AdminApi.sendJson().");
@@ -2703,7 +2707,7 @@ class AdminApi {
    * @returns `{ status, body }`
    */
   replayHeld(row, approver): Promise<any> {
-    const { log } = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.replayHeld(). " + row.operationId);
     const entry = (ROUTES || []).filter(function (one) {
@@ -2731,6 +2735,26 @@ class AdminApi {
       log.debug("Leaving AdminApi.replayHeld(). The body no longer passes.");
       return Promise.resolve({ status: HttpStatus.BAD_REQUEST,
                                body: { ok: false, errors: checked.errors } });
+    }
+    // THE AUTHORITY IT NEEDS NOW (#3279): an act held as Admin Write's that
+    // has since become a Security Administrator's is not run on Admin Write.
+    let security: any = null;
+    try {
+      security = self.securityChangeOf(req);
+    } catch (e) {
+      log.debug("Caught in AdminApi.replayHeld(): " +
+                ((e && e.message) || e));
+      security = { kind: 'unknown' };
+    }
+    if (security && row.authority !== 'SECURITY_ADMIN') {
+      log.error(errorCodes.tag('STS-ADMIN-1140') + 'dual control: ' +
+                row.id + ' (' + row.operationId + ') now needs a Security ' +
+                'Administrator; it was not run.');
+      log.debug("Leaving AdminApi.replayHeld(). Another authority now.");
+      return Promise.resolve({ status: HttpStatus.CONFLICT, body: {
+        ok: false, errors: ['The act now needs a Security Administrator, ' +
+                            'and was asked for without one. Ask for it ' +
+                            'again.'] } });
     }
     const requester = row.requester || {};
     const caller = {
@@ -3827,11 +3851,6 @@ class AdminApi {
           // THE MANAGEMENT OPERATIONS ALONE (#454): the console's own are
           // described by `GET /admin-api/console/openapi.json`, so what an
           // integrator reads here is what they can rely on.
-          // COMPRESSED where the caller accepts it: about 7 MB as JSON, which
-          // the console fetches before it sends a form, and which Chrome
-          // sometimes stopped delivering part-way over HTTP/2 (run
-          // 44544256231). It carries no secret, so BREACH has nothing to read.
-          ShellDocument.compressDocument(req, res);
           self.sendJson(res, 200,
                         spec.buildSpec(self.routesOfKind('management'),
                                        self.specOptions(req)));
@@ -12326,8 +12345,6 @@ class AdminApi {
         mirrors: 'GET /admin/sts-metadata',
         handler: function (req, res) {
           log.debug("Entering the console OpenAPI document endpoint.");
-          // Compressed, as the management document is, and for its reason.
-          ShellDocument.compressDocument(req, res);
           self.sendJson(res, 200,
                         spec.buildSpec(self.routesOfKind('console'),
                                        Object.assign(self.specOptions(req),
@@ -13289,7 +13306,11 @@ class AdminApi {
     // A CONSOLE OPERATION (#454) mirrors the page it draws as its
     // management twin does: `/admin-api/console/delegation/map` is
     // `/admin/delegation/map`, and the frame is `/admin`.
+    // THE PATH BELOW `/admin-api`, wherever it is asked (#3279): express
+    // takes the prefix off for the gate, which is mounted on it, and leaves
+    // it on for a route's own handler.
     const path = BASE + String(req.path || '')
+      .replace(/^\/admin-api(?=\/|$)/, '')
       .replace(/^\/console(?=\/|$)/, '');
     let action = '';
     let resource = path;
@@ -13518,6 +13539,7 @@ class AdminApi {
       username: me.caller ? String(me.caller.name || '') : '',
       authority: me.authority || null, identityRealm: me.realm || null,
       readGroup: me.readGroup, writeGroup: me.writeGroup,
+      securityGroup: me.securityGroup,
       read: !!me.read,
       write: !!me.write || holds.indexOf('ADMIN_WRITE') >= 0,
       security: !!me.security || holds.indexOf('SECURITY_ADMIN') >= 0,
@@ -13734,6 +13756,7 @@ class AdminApi {
       mode: mode.current(),
       readGroup: config.value('admin.readGroup'),
       writeGroup: config.value('admin.writeGroup'),
+      securityGroup: config.value('admin.securityGroup'),
       console: {
         available: rbac.available(),
         open: !!(roster && roster.open),
@@ -15532,6 +15555,33 @@ const VERSION = APP_VERSION.version;
  * The management API's base path.
  */
 const BASE = '/admin-api';
+
+// ---------------------------------------------------------------------------
+// THE ANSWERS SENT COMPRESSED, where the caller accepts it. Over HTTP/2,
+// Chrome sometimes stopped delivering a body of several megabytes to the page
+// part-way (run 44544256231), and the page then waited for ever: the console's
+// forms on the OpenAPI document, its *Account API* page on that API's (#3028).
+// Every GET here was asked for its size over a directory of 5000 people. Of
+// what a page loads, all that is over 1 MB is in the list, but for one.
+//
+// AN ANSWER IS HERE BECAUSE OF WHAT IS IN IT, never because of its size alone:
+// BREACH reads a secret that is compressed beside text a caller chose.
+//
+//   * the three API documents hold no secret, and `/account-api/openapi.json`
+//     gives the account API's to anybody;
+//   * the endpoint list describes this service's own routes;
+//   * the configuration has every sensitive value masked before it is an
+//     answer (`ConfigDump.maskGroups()`), and only an administrator writes
+//     what is beside it.
+//
+// LEFT OUT: `/delegation/user`, 1.3 MB there, which lists people. Their names
+// are theirs to choose and the rest of the list is not for them to read.
+// ---------------------------------------------------------------------------
+const COMPRESSED = new Set([BASE + '/openapi.json',
+                            BASE + '/console/openapi.json',
+                            BASE + '/account-api', BASE + '/config',
+                            BASE + '/sts-metadata']);
+
 // The device compliance feed's path below BASE (#164 phase 3): the one
 // operation whose token carries device:compliance rather than an admin scope.
 const DEVICE_COMPLIANCE_PATH = '/device-compliance';

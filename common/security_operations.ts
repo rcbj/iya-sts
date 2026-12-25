@@ -155,7 +155,7 @@ interface SecurityHooks {
 interface SecurityChange {
   kind: 'policy' | 'reference' | 'role' | 'holder' |
     'attestation' | 'agent-operations' | 'standing' | 'platform' |
-    'risk';
+    'risk' | 'schema';
   detail: string;
 }
 
@@ -172,6 +172,10 @@ class SecurityOperations {
    * The act that says what one agent nobody assessed counts as.
    */
   static readonly AGENT_RISK_ACT = 'setUnassessedRisk';
+  /**
+   * The act that registers a version of one of an agent's schemas (#3267).
+   */
+  static readonly AGENT_SCHEMA_ACT = 'registerSchema';
 
   /**
    * The one that takes a compromise mark off an agent.
@@ -445,7 +449,10 @@ class SecurityOperations {
               'policy' }
           : (action === SecurityOperations.AGENT_RISK_ACT
             ? { kind: 'risk', detail: 'it says what an agent nobody ' +
-                'assessed counts as' } : null);
+                'assessed counts as' }
+            : (action === SecurityOperations.AGENT_SCHEMA_ACT
+              ? { kind: 'schema', detail: 'it says what an agent\'s ' +
+                  'requests must hold' } : null));
         break;
       // A compromise mark refuses the agent whatever a policy says, so
       // taking it off is not Admin Write's (#3028). Putting one on is.

@@ -44,6 +44,7 @@
 const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password.js");
 require("./authn_signin");
 const HttpStatus = require('../../common/http_status');
 
@@ -293,15 +294,31 @@ const portal = require("./portal_signin.js");
 const REALM = "aapi-" + STAMP;
 const PW = "Q7v#2mL9@xB4sZ";
 
+// A person whose password is their own: one an administrator set is a
+// temporary one in product (`own_password.js`).
+async function makePerson(rb, username) {
+  log.debug("Entering makePerson(). " + username);
+  const temporary = ownPassword.temporaryFor(PW);
+  await ok(rb + "/admin-api/users/create", { username: username,
+    invent: false, attributes: { cn: "Aapi " + username, sn: username,
+      givenName: "Aapi", mail: username + "@example.test" },
+    credential: "password", password: temporary }, "created " + username);
+  await ownPassword.chooseOwn(rb, username, temporary, PW,
+    function (who, value) {
+      log.debug("Entering setPassword().");
+      log.debug("Leaving setPassword().");
+      return postJson(rb + "/admin-api/users/set-password",
+                      { user: who, password: value });
+    });
+  log.debug("Leaving makePerson().");
+}
+
 async function test() {
   log.debug("Entering test().");
   const rb = await makeRealm(REALM, null);
   await realmSet(REALM, "risk.assessSignIns", false);
   const mallory = ("aam" + STAMP).slice(0, 30);
-  await ok(rb + "/admin-api/users/create", { username: mallory,
-    invent: false, attributes: { cn: "Aapi " + mallory, sn: mallory,
-      givenName: "Aapi", mail: mallory + "@example.test" },
-    credential: "password", password: PW }, "created " + mallory);
+  await makePerson(rb, mallory);
   const m = await portal.signInToThePortal(rb, mallory, log,
                                            { password: PW });
   check("0. the person signs in as the static portal does", function () {
@@ -579,10 +596,7 @@ async function test() {
     assert.strictEqual(issued.json.hardwareBound, false);
   });
   const otherName = ("aao" + STAMP).slice(0, 30);
-  await ok(rb + "/admin-api/users/create", { username: otherName,
-    invent: false, attributes: { cn: "Aapi " + otherName, sn: otherName,
-      givenName: "Aapi", mail: otherName + "@example.test" },
-    credential: "password", password: PW }, "created " + otherName);
+  await makePerson(rb, otherName);
   const other = await portal.signInToThePortal(rb, otherName, log,
                                                { password: PW });
   const foreignRevoke = await other.api("POST",

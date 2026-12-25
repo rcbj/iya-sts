@@ -31,6 +31,9 @@ the service is another's.
   `agents.unassessedRisk`, and one agent's own with `setUnassessedRisk`. Over
   LDAP, `stsAgentUnassessedRisk`, `stsAgentApprovalPolicy` and
   `stsAgentCompromised` need the role in every mode.
+* **Register a version of an agent's
+  [schemas](agents.md#what-a-request-must-hold)** with `registerSchema`. Nobody
+  changes or removes one, whatever their role.
 * **Take the mark off a [compromised agent](agents.md#a-compromised-agent)**.
   Admin Write puts one on.
 

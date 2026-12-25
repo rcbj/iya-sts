@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "Sinuri ang isang ahente at ang mga delegasyon nito"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "Kumilos ang isang superbisor ng ahente"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "Dapat nang suriin ang isang ahente"
@@ -1367,6 +1371,22 @@
     "en": "a019830625c566dd",
     "text": "Inalis ang hold sa isang ahente"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "Naimbak ang mga bersyon ng mga schema ng isang ahente"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "Hindi naimbak ang mga bersyon ng mga schema ng isang ahente"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "Sinuri ang transaksyon ng isang ahente ayon sa mga schema nito"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "Hindi sinabi ng transaksyon ng isang ahente ang dahilan, at itinala ito"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "Hiniling ng isang ahente sa isang tao na aprubahan ang isang transaksyon"
@@ -1442,6 +1462,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "Tinanggihan ang isang pagsusulat sa panganib ng ahente"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "Naghanap ang isang tao ng itatalaga sa isang page ng agent"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "Naghanap ang isang tao ng grupong tatanungin bilang kapalit niya"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

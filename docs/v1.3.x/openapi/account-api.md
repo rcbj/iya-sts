@@ -1668,10 +1668,12 @@ Scope: `account:manage`.
 | `rows[].audiences[]` | string |  |  |
 | `rows[].currency` | string |  |  |
 | `rows[].details` | list |  | What else the agent said about it, exactly as sent. |
+| `rows[].details[].checked` | boolean | yes | Whether the agent's schema for the operation says what this detail holds. One it does not name is only what the agent wrote. |
 | `rows[].details[].name` | string | yes |  |
 | `rows[].details[].value` | string | yes |  |
 | `rows[].expiresAt` | string |  |  |
 | `rows[].id` | string |  |  |
+| `rows[].message` | string |  | The `binding_message` of an agent that asked over CIBA, in its own words. |
 | `rows[].operation` | string |  | What the agent wants to do. |
 | `rows[].payee` | string |  | Only a payment has a payee, an amount and a currency. |
 | `rows[].relationshipId` | string |  | The delegation the agent acts on. |
@@ -1709,6 +1711,7 @@ Scope: `account:manage`.
 | `standing[].scopes` | list | yes |  |
 | `standing[].scopes[]` | string |  |  |
 | `standingTotal` | integer |  | How many there are. |
+| `waiting` | integer |  | How many requests wait for an answer. A request that was approved and is not used yet is listed and is not counted. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -1889,6 +1892,7 @@ Scope: `account:manage`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `page` | query | string |  | The page, from 1. |
+| `agent` | query | string |  | An agent's id, for what you can let it do. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1896,8 +1900,42 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `agents` | list | yes | The active agents you can pick by name: those you own, stand in for or operate, and those you delegated to. |
+| `agents[].id` | string | yes |  |
+| `agents[].name` | string | yes |  |
+| `agents[].purpose` | string | yes |  |
 | `depthLimit` | integer | yes | The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`). |
 | `kind` | one of `delegations` | yes |  |
+| `offer` | object, or null | yes | What a person can let one agent do. It decides nothing: a grant is checked again. |
+| `offer.agent` | string | yes |  |
+| `offer.agents` | list | yes | The agents it works through, from `appAllowedToDelegateTo` of its client. A grant names them in `delegates`. |
+| `offer.agents[].id` | string | yes |  |
+| `offer.agents[].name` | string | yes |  |
+| `offer.agents[].purpose` | string | yes |  |
+| `offer.backupGroup` | string | yes | The group your newest delegation that names one has asked in your place, by distinguished name, or empty. The form starts with it. |
+| `offer.groups` | list | yes | Groups you are in, which can be asked in your place. |
+| `offer.groups[].cn` | string | yes |  |
+| `offer.groups[].dn` | string | yes |  |
+| `offer.name` | string | yes |  |
+| `offer.operations` | list | yes | The realm's operations. `asks` is whether its rules have you approve each use, or null when that could not be learned. |
+| `offer.operations[].asks` | boolean, or null | yes |  |
+| `offer.operations[].class` | one of `read`, `reversible`, `consequential` | yes |  |
+| `offer.operations[].name` | string | yes |  |
+| `offer.permissions` | list | yes | The permissions its client may ask for, one for each name. `scopes` is what a grant names, one at each application of `at`; `held` is whether you may do it yourself. |
+| `offer.permissions[].at` | list | yes |  |
+| `offer.permissions[].at[]` | string |  |  |
+| `offer.permissions[].description` | string | yes |  |
+| `offer.permissions[].descriptions` | list | yes | The description in other languages. |
+| `offer.permissions[].descriptions[].tag` | string | yes |  |
+| `offer.permissions[].descriptions[].text` | string | yes |  |
+| `offer.permissions[].held` | boolean | yes |  |
+| `offer.permissions[].name` | string | yes |  |
+| `offer.permissions[].scopes` | list | yes |  |
+| `offer.permissions[].scopes[]` | string |  |  |
+| `offer.purpose` | string | yes |  |
+| `offer.sponsored` | boolean | yes | Whether you are the agent's sponsor, who alone may let it run with nobody present. |
+| `offer.through` | list | yes | The applications it passes through that define no permission. |
+| `offer.through[]` | string |  |  |
 | `paging` | object | yes | One page of a portal list. |
 | `paging.page` | integer |  |  |
 | `paging.pages` | integer |  |  |
@@ -1907,12 +1945,16 @@ Scope: `account:manage`.
 | `rows[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
 | `rows[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `rows[].agentName` | string | yes | The agent's registered name, or empty. |
+| `rows[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `rows[].allows[]` | string |  |  |
 | `rows[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `rows[].audiences` | list | yes |  |
 | `rows[].audiences[]` | string |  |  |
 | `rows[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `rows[].by` | string |  | On one that was passed on, the agent that passed it on. |
 | `rows[].byName` | string |  | That agent's registered name, or empty. |
+| `rows[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `rows[].delegateNames[]` | string |  |  |
 | `rows[].delegates` | list | yes | The agents it may be passed to. |
 | `rows[].delegates[]` | string |  |  |
 | `rows[].depth` | integer | yes | How many hops it covers, including itself. |
@@ -1931,6 +1973,8 @@ Scope: `account:manage`.
 | `rows[].operationClasses[]` | string |  |  |
 | `rows[].operations` | list | yes |  |
 | `rows[].operations[]` | string |  |  |
+| `rows[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `rows[].places[]` | string |  |  |
 | `rows[].resources` | list | yes |  |
 | `rows[].resources[]` | string |  |  |
 | `rows[].scopes` | list | yes |  |
@@ -2036,7 +2080,7 @@ Scope: `account:manage`.
 |---|---|---|---|
 | `agent` | string | yes | The agent, by its id, with or without `urn:uuid:`. |
 | `approval` | one of `none`, `ciba`, `webauthn` |  | Whether you are asked at each use: `none`, `ciba` or `webauthn`. Left out, none. |
-| `audiences` | list | yes | The audiences it may use them at. Any other is refused. |
+| `audiences` | list |  | The audiences it may use them at. Any other is refused. Left out or empty, those of the applications that define the scopes, and of the ones its client passes through. |
 | `audiences[]` | string |  |  |
 | `backupApproverGroup` | string |  | A group whose members with an email address are asked when you are not available, or have not answered in half of the time. A name or a distinguished name. Left out, nobody else is asked. |
 | `delegates` | list |  | Agents it may pass this to, by id. One may be named before it is registered, and nothing can be passed to it until it is. Left out or empty, nobody. |
@@ -2057,51 +2101,10 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `go` | string | yes | The portal page that lists it. |
 | `id` | string | yes | The new delegation's id. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
-| `view` | object |  |  |
-| `view.depthLimit` | integer | yes | The most agents in a row this realm lets a person allow in one delegation (`agents.personDelegationDepth`). |
-| `view.kind` | one of `delegations` | yes |  |
-| `view.paging` | object | yes | One page of a portal list. |
-| `view.paging.page` | integer |  |  |
-| `view.paging.pages` | integer |  |  |
-| `view.paging.per` | integer |  |  |
-| `view.paging.total` | integer |  |  |
-| `view.rows` | list | yes |  |
-| `view.rows[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
-| `view.rows[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
-| `view.rows[].agentName` | string | yes | The agent's registered name, or empty. |
-| `view.rows[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
-| `view.rows[].audiences` | list | yes |  |
-| `view.rows[].audiences[]` | string |  |  |
-| `view.rows[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
-| `view.rows[].by` | string |  | On one that was passed on, the agent that passed it on. |
-| `view.rows[].byName` | string |  | That agent's registered name, or empty. |
-| `view.rows[].delegates` | list | yes | The agents it may be passed to. |
-| `view.rows[].delegates[]` | string |  |  |
-| `view.rows[].depth` | integer | yes | How many hops it covers, including itself. |
-| `view.rows[].expiresAt` | string | yes |  |
-| `view.rows[].history` | list | yes |  |
-| `view.rows[].history[]` | object |  | One change to a delegation. |
-| `view.rows[].history[].act` | string | yes |  |
-| `view.rows[].history[].at` | string | yes |  |
-| `view.rows[].history[].from` | string | yes |  |
-| `view.rows[].history[].to` | string | yes |  |
-| `view.rows[].history[].yours` | boolean | yes | Whether you made it on the portal. Who made one that is not yours is not said. |
-| `view.rows[].id` | string | yes |  |
-| `view.rows[].mayResume` | boolean | yes | Whether you may resume it: it is suspended, and you suspended it. |
-| `view.rows[].notBefore` | string | yes | When it may first be used, or empty. |
-| `view.rows[].operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
-| `view.rows[].operationClasses[]` | string |  |  |
-| `view.rows[].operations` | list | yes |  |
-| `view.rows[].operations[]` | string |  |  |
-| `view.rows[].resources` | list | yes |  |
-| `view.rows[].resources[]` | string |  |  |
-| `view.rows[].scopes` | list | yes |  |
-| `view.rows[].scopes[]` | string |  |  |
-| `view.rows[].status` | one of `active`, `suspended`, `expired`, `revoked` | yes | The status now. A delegation past its expiry is expired. |
-| `view.rows[].unattended` | boolean | yes | Whether the agent may run on it with nobody present. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -2204,12 +2207,16 @@ Scope: `account:manage`.
 | `delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `delegation.agentName` | string | yes | The agent's registered name, or empty. |
+| `delegation.allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `delegation.allows[]` | string |  |  |
 | `delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `delegation.audiences` | list | yes |  |
 | `delegation.audiences[]` | string |  |  |
 | `delegation.backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `delegation.by` | string |  | On one that was passed on, the agent that passed it on. |
 | `delegation.byName` | string |  | That agent's registered name, or empty. |
+| `delegation.delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `delegation.delegateNames[]` | string |  |  |
 | `delegation.delegates` | list | yes | The agents it may be passed to. |
 | `delegation.delegates[]` | string |  |  |
 | `delegation.depth` | integer | yes | How many hops it covers, including itself. |
@@ -2228,6 +2235,8 @@ Scope: `account:manage`.
 | `delegation.operationClasses[]` | string |  |  |
 | `delegation.operations` | list | yes |  |
 | `delegation.operations[]` | string |  |  |
+| `delegation.places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `delegation.places[]` | string |  |  |
 | `delegation.resources` | list | yes |  |
 | `delegation.resources[]` | string |  |  |
 | `delegation.scopes` | list | yes |  |
@@ -2239,12 +2248,16 @@ Scope: `account:manage`.
 | `onward[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
 | `onward[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `onward[].agentName` | string | yes | The agent's registered name, or empty. |
+| `onward[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `onward[].allows[]` | string |  |  |
 | `onward[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `onward[].audiences` | list | yes |  |
 | `onward[].audiences[]` | string |  |  |
 | `onward[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `onward[].by` | string |  | On one that was passed on, the agent that passed it on. |
 | `onward[].byName` | string |  | That agent's registered name, or empty. |
+| `onward[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `onward[].delegateNames[]` | string |  |  |
 | `onward[].delegates` | list | yes | The agents it may be passed to. |
 | `onward[].delegates[]` | string |  |  |
 | `onward[].depth` | integer | yes | How many hops it covers, including itself. |
@@ -2263,6 +2276,8 @@ Scope: `account:manage`.
 | `onward[].operationClasses[]` | string |  |  |
 | `onward[].operations` | list | yes |  |
 | `onward[].operations[]` | string |  |  |
+| `onward[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `onward[].places[]` | string |  |  |
 | `onward[].resources` | list | yes |  |
 | `onward[].resources[]` | string |  |  |
 | `onward[].scopes` | list | yes |  |
@@ -2400,12 +2415,16 @@ Scope: `account:manage`.
 | `view.delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `view.delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `view.delegation.agentName` | string | yes | The agent's registered name, or empty. |
+| `view.delegation.allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `view.delegation.allows[]` | string |  |  |
 | `view.delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `view.delegation.audiences` | list | yes |  |
 | `view.delegation.audiences[]` | string |  |  |
 | `view.delegation.backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `view.delegation.by` | string |  | On one that was passed on, the agent that passed it on. |
 | `view.delegation.byName` | string |  | That agent's registered name, or empty. |
+| `view.delegation.delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `view.delegation.delegateNames[]` | string |  |  |
 | `view.delegation.delegates` | list | yes | The agents it may be passed to. |
 | `view.delegation.delegates[]` | string |  |  |
 | `view.delegation.depth` | integer | yes | How many hops it covers, including itself. |
@@ -2424,6 +2443,8 @@ Scope: `account:manage`.
 | `view.delegation.operationClasses[]` | string |  |  |
 | `view.delegation.operations` | list | yes |  |
 | `view.delegation.operations[]` | string |  |  |
+| `view.delegation.places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `view.delegation.places[]` | string |  |  |
 | `view.delegation.resources` | list | yes |  |
 | `view.delegation.resources[]` | string |  |  |
 | `view.delegation.scopes` | list | yes |  |
@@ -2435,12 +2456,16 @@ Scope: `account:manage`.
 | `view.onward[]` | object |  | One of your delegations to an agent, or one the agent passed on. |
 | `view.onward[].agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `view.onward[].agentName` | string | yes | The agent's registered name, or empty. |
+| `view.onward[].allows` | list | yes | What the scopes allow, as the applications that define them say it. A scope that none defines is there as it is. |
+| `view.onward[].allows[]` | string |  |  |
 | `view.onward[].approval` | one of `none`, `ciba`, `webauthn` | yes |  |
 | `view.onward[].audiences` | list | yes |  |
 | `view.onward[].audiences[]` | string |  |  |
 | `view.onward[].backupApproverGroup` | string | yes | The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty. |
 | `view.onward[].by` | string |  | On one that was passed on, the agent that passed it on. |
 | `view.onward[].byName` | string |  | That agent's registered name, or empty. |
+| `view.onward[].delegateNames` | list | yes | The same agents by their registered names, in the same order. One without a name is there by its id. |
+| `view.onward[].delegateNames[]` | string |  |  |
 | `view.onward[].delegates` | list | yes | The agents it may be passed to. |
 | `view.onward[].delegates[]` | string |  |  |
 | `view.onward[].depth` | integer | yes | How many hops it covers, including itself. |
@@ -2459,6 +2484,8 @@ Scope: `account:manage`.
 | `view.onward[].operationClasses[]` | string |  |  |
 | `view.onward[].operations` | list | yes |  |
 | `view.onward[].operations[]` | string |  |  |
+| `view.onward[].places` | list | yes | The names of the applications the audiences are of. An audience that is none's is there as it is. |
+| `view.onward[].places[]` | string |  |  |
 | `view.onward[].resources` | list | yes |  |
 | `view.onward[].resources[]` | string |  |  |
 | `view.onward[].scopes` | list | yes |  |
@@ -2540,6 +2567,124 @@ Scope: `account:manage`.
 | `ok` | boolean |  |  |
 
 **503**: The delegations could not be read or stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## GET /account-api/agent-delegations/groups
+
+`findAgentApproverGroups`
+
+**Finds groups that can be asked in your place, by part of their name**
+
+The groups of this realm whose name contains `q`, at least three characters, for whoever may delegate to an agent. At most ten, by name; `more` says that more matched. The groups that hold the console's roles are left out, and cannot be named in a grant. `dn` is what `backupApproverGroup` of a grant takes.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `q` | query | string | yes | Part of a group's name (`cn`), at least three characters. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `groups` | list |  | At most ten. |
+| `groups[].cn` | string | yes |  |
+| `groups[].dn` | string | yes |  |
+| `more` | boolean |  |  |
+| `query` | string |  |  |
+
+**400**: Fewer than three characters (STS-PORTAL-0620).
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, or this realm's policy does not let you delegate to agents.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**429**: Too many searches in the window (STS-PORTAL-0621, or the rate limiter's own code).
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**503**: The directory could not answer (STS-PORTAL-0622).
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -3287,6 +3432,125 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+## GET /account-api/agent-people
+
+`findAgentPeople`
+
+**Finds people for a form about agents, by part of their username**
+
+The people of this realm whose username contains `q`, at least three characters, for whoever owns an agent host or is an Agent Supervisor of the realm. It finds the same people as `findDelegateCandidates`, at most ten, and `more` says that more matched. It works whether or not delegation between people is on.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `q` | query | string | yes | Part of a username (`uid`), at least three characters. Matched as a contains against the RDN value of the people in this realm's `ou=users`. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `more` | boolean |  |  |
+| `people` | list |  | At most ten. |
+| `people[].cn` | string |  |  |
+| `people[].dn` | string |  |  |
+| `people[].uid` | string |  |  |
+| `query` | string |  |  |
+
+**400**: Fewer than three characters (STS-PORTAL-0620).
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, or the person owns no agent host and is no Agent Supervisor (STS-AGENT-0874).
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**429**: Too many searches in the window (STS-PORTAL-0621, or the rate limiter's own code).
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**503**: The directory could not answer (STS-PORTAL-0622).
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
 ## GET /account-api/agent-sponsorships
 
 `getOwnAgentSponsorships`
@@ -3910,13 +4174,465 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+## GET /account-api/agent-supervision
+
+`getAgentSupervision`
+
+**What waits for an Agent Supervisor**
+
+For a person in the realm's group of Agent Supervisors. Counts what waits (`waiting`), and answers one page of one kind of it: `show`, or the first kind that has any. `find` answers the agents of a person, or one agent by its id, instead.
+
+The door of the portal's `GET /portal/agent-supervision`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `show` | query | string |  | `quarantined`, `held`, `overdue` or `suspended`. |
+| `find` | query | string |  | A username, or an agent's id. |
+| `page` | query | string |  | The page, from 1. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `find` | string | yes |  |
+| `kind` | one of `supervision` | yes |  |
+| `paging` | object | yes | One page of a portal list. |
+| `paging.page` | integer |  |  |
+| `paging.pages` | integer |  |  |
+| `paging.per` | integer |  |  |
+| `paging.total` | integer |  |  |
+| `rows` | list | yes |  |
+| `rows[]` | object |  | An agent, or a hold on one person at one agent host. |
+| `rows[].at` | string | yes |  |
+| `rows[].by` | string | yes | Who brought it into that state. Empty for this service. |
+| `rows[].host` | string |  |  |
+| `rows[].hostName` | string |  |  |
+| `rows[].id` | string | yes |  |
+| `rows[].kind` | one of `agent`, `hold` | yes |  |
+| `rows[].mayRestore` | boolean |  | Whether the access-control policy would let this person lift the hold now. |
+| `rows[].name` | string | yes | The agent's name, or the person who is held. |
+| `rows[].owner` | string |  |  |
+| `rows[].purpose` | string |  |  |
+| `rows[].reason` | string | yes |  |
+| `rows[].reviewDue` | string |  | When the agent's next review is due, or empty. |
+| `rows[].seen` | string |  | The state this answer shows. An act sends it back, and is refused where the state is another by then. |
+| `rows[].sponsor` | string |  |  |
+| `rows[].state` | string | yes |  |
+| `rows[].stillSuspended` | object |  | What of an agent is still suspended although the agent itself is not. Resuming the agent brings back neither. Empty for an agent that is itself stopped. |
+| `rows[].stillSuspended.credentials` | list | yes |  |
+| `rows[].stillSuspended.credentials[]` | object |  | A suspended credential. An administrator, or the owner or an operator of the agent, activates it. |
+| `rows[].stillSuspended.credentials[].at` | string | yes |  |
+| `rows[].stillSuspended.credentials[].by` | string | yes | Who suspended it. Empty for this service. |
+| `rows[].stillSuspended.credentials[].id` | string | yes |  |
+| `rows[].stillSuspended.credentials[].ref` | string | yes |  |
+| `rows[].stillSuspended.delegations` | integer | yes | How many of the live delegations to it are suspended. |
+| `rows[].stillSuspended.passedOn` | list | yes | The agents it passed a delegation on to that is still suspended. Each is resumed on that agent's page. |
+| `rows[].stillSuspended.passedOn[].id` | string | yes |  |
+| `rows[].stillSuspended.passedOn[].name` | string | yes |  |
+| `show` | string | yes | Which rows these are: a kind that waits, or `found`. |
+| `waiting` | list | yes |  |
+| `waiting[]` | object |  | What waits for a supervisor, by kind. |
+| `waiting[].count` | integer | yes |  |
+| `waiting[].show` | one of `quarantined`, `held`, `overdue`, `suspended` | yes |  |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**503**: The agents could not be read. Nothing was done.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## POST /account-api/agent-supervision
+
+`superviseAgent`
+
+**One act of an Agent Supervisor**
+
+Suspends or resumes an agent or a delegation, quarantines or releases an agent, reviews one, or places or lifts a hold. The access-control policy decides each. A supervisor does not resume, release, review or lift what is their own. Each act names the supervisor in the audit log.
+
+The door of the portal's `POST /portal/agent-supervision`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `act` | one of `suspend`, `resume`, `quarantine`, `releaseQuarantine`, `review`, `place`, `restore` | yes |  |
+| `answer` | one of `confirm`, `narrow`, `end` |  | A review's answer about the agent. |
+| `delegations` | list, or string |  |  |
+| `delegations[]` | string |  |  |
+| `host` | string |  | The agent host a hold is placed at. |
+| `id` | string |  | The agent, the delegation, or the hold that is lifted. |
+| `on` | one of `agent`, `delegation`, `hold` | yes |  |
+| `person` | string |  | The person a hold is placed on. |
+| `reason` | string |  |  |
+| `seen` | string |  | The `seen` of the row the act is made on. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: No such agent, delegation or hold.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**409**: Somebody else changed it first, or is changing it now. Nothing was done.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `changed` | object |  |  |
+| `changed.at` | string | yes |  |
+| `changed.by` | string | yes |  |
+| `changed.state` | string | yes |  |
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agents could not be read. Nothing was done.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## GET /account-api/agent-supervision/agent
+
+`getSupervisedAgent`
+
+**One agent, for an Agent Supervisor**
+
+The agent, its live delegations, the agent hosts it runs on or would run on again once a suspended credential is activated, and what the person may do to each now.
+
+The door of the portal's `GET /portal/agent-supervision/agent`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `id` | query | string | yes | The agent's id. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes | An agent, or a hold on one person at one agent host. |
+| `agent.at` | string | yes |  |
+| `agent.by` | string | yes | Who brought it into that state. Empty for this service. |
+| `agent.host` | string |  |  |
+| `agent.hostName` | string |  |  |
+| `agent.id` | string | yes |  |
+| `agent.kind` | one of `agent`, `hold` | yes |  |
+| `agent.mayRestore` | boolean |  | Whether the access-control policy would let this person lift the hold now. |
+| `agent.name` | string | yes | The agent's name, or the person who is held. |
+| `agent.owner` | string |  |  |
+| `agent.purpose` | string |  |  |
+| `agent.reason` | string | yes |  |
+| `agent.reviewDue` | string |  | When the agent's next review is due, or empty. |
+| `agent.seen` | string |  | The state this answer shows. An act sends it back, and is refused where the state is another by then. |
+| `agent.sponsor` | string |  |  |
+| `agent.state` | string | yes |  |
+| `agent.stillSuspended` | object |  | What of an agent is still suspended although the agent itself is not. Resuming the agent brings back neither. Empty for an agent that is itself stopped. |
+| `agent.stillSuspended.credentials` | list | yes |  |
+| `agent.stillSuspended.credentials[]` | object |  | A suspended credential. An administrator, or the owner or an operator of the agent, activates it. |
+| `agent.stillSuspended.credentials[].at` | string | yes |  |
+| `agent.stillSuspended.credentials[].by` | string | yes | Who suspended it. Empty for this service. |
+| `agent.stillSuspended.credentials[].id` | string | yes |  |
+| `agent.stillSuspended.credentials[].ref` | string | yes |  |
+| `agent.stillSuspended.delegations` | integer | yes | How many of the live delegations to it are suspended. |
+| `agent.stillSuspended.passedOn` | list | yes | The agents it passed a delegation on to that is still suspended. Each is resumed on that agent's page. |
+| `agent.stillSuspended.passedOn[].id` | string | yes |  |
+| `agent.stillSuspended.passedOn[].name` | string | yes |  |
+| `delegations` | list | yes |  |
+| `delegations[].audiences` | list | yes |  |
+| `delegations[].audiences[]` | string |  |  |
+| `delegations[].delegator` | string | yes |  |
+| `delegations[].id` | string | yes |  |
+| `delegations[].mayResume` | boolean | yes |  |
+| `delegations[].maySuspend` | boolean | yes |  |
+| `delegations[].operations` | list | yes |  |
+| `delegations[].operations[]` | string |  |  |
+| `delegations[].resumedBy` | string | yes | Who can resume a suspended delegation now: `you`; `delegator`, who suspended it; `sponsor`, when it first needs a sponsor who can still sign in; `another`, another supervisor or an administrator. Empty where it is not suspended. |
+| `delegations[].seen` | string | yes |  |
+| `delegations[].status` | string | yes |  |
+| `delegationsTotal` | integer | yes | How many live delegations the agent has. `delegations` holds the first 200, and an agent with more is not reviewed here. |
+| `hosts` | list | yes |  |
+| `hosts[].id` | string | yes |  |
+| `hosts[].mayPlace` | boolean | yes | Whether this person may place a hold at the host now. |
+| `hosts[].name` | string | yes |  |
+| `kind` | one of `agent` | yes |  |
+| `may` | object | yes | What the access-control policy would let this person do to the agent now. |
+| `may.quarantine` | boolean | yes |  |
+| `may.releaseQuarantine` | boolean | yes |  |
+| `may.resume` | boolean | yes |  |
+| `may.review` | boolean | yes |  |
+| `may.suspend` | boolean | yes |  |
+| `own` | boolean | yes | Whether the person owns, operates, sponsors or stands in for the agent. A supervisor lifts nothing on what is theirs. |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: No agent has that id.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**503**: The agents could not be read. Nothing was done.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
 ## GET /account-api/announcements
 
 `getAnnouncements`
 
 **Announcements for everybody signed in to the portal**
 
-What an administrator broadcast to the user portal after `since` — the `now` this operation answered your tab's first ask with — within `ssf.announcementKeepS`, oldest first. With no `since` it answers only `now`, so a tab shows what arrived after it signed in. `everyMs` is how often to ask again.
+What an administrator broadcast to the user portal after `since` — the `now` this operation answered your tab's first ask with — within `ssf.announcementKeepS`, oldest first. With no `since` it answers only `now`, so a tab shows what arrived after it signed in. `everyMs` is how often to ask again. `attention` is what waits for you: a request to answer, or a notice to read, with the portal page it is on.
 
 Scope: `account:manage`.
 
@@ -3932,12 +4648,18 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `announcements` | list |  |  |
+| `announcements` | list | yes |  |
 | `announcements[].at` | string |  |  |
 | `announcements[].id` | string |  |  |
 | `announcements[].message` | string |  |  |
-| `everyMs` | number |  |  |
-| `now` | number |  |  |
+| `attention` | list | yes | What waits for you (`waiting`), and what was answered since your tab first asked (`settled`). `path` is the page, below the portal. |
+| `attention[].at` | string | yes |  |
+| `attention[].id` | string | yes |  |
+| `attention[].kind` | string | yes |  |
+| `attention[].path` | string | yes |  |
+| `attention[].state` | one of `waiting`, `settled` | yes |  |
+| `everyMs` | number | yes |  |
+| `now` | number | yes |  |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -10481,7 +11203,7 @@ Scope: `account:manage`.
 | `masking.attributes[]` | string |  |  |
 | `masking.on` | boolean | yes |  |
 | `mode` | string |  |  |
-| `offers` | object |  | Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column. |
+| `offers` | object |  | Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column. `waiting` is how many requests wait for the person on a tab of Agents, absent where it could not be read. |
 | `offers.cards` | object |  |  |
 | `offers.cards.acme` | boolean |  |  |
 | `offers.cards.alfa` | boolean |  |  |
@@ -10513,6 +11235,8 @@ Scope: `account:manage`.
 | `offers.pages.agentHosts` | boolean |  |  |
 | `offers.pages.agentNotifications` | boolean |  |  |
 | `offers.pages.agentSponsorships` | boolean |  |  |
+| `offers.pages.agentSupervision` | boolean |  |  |
+| `offers.pages.agents` | boolean |  |  |
 | `offers.pages.appPasswords` | boolean |  |  |
 | `offers.pages.applications` | boolean |  |  |
 | `offers.pages.certificates` | boolean |  |  |
@@ -10546,12 +11270,18 @@ Scope: `account:manage`.
 | `offers.pages.tokensAndKeys` | boolean |  |  |
 | `offers.pages.wallet` | boolean |  |  |
 | `offers.tabs` | object |  |  |
+| `offers.tabs.agentHosts` | boolean |  |  |
+| `offers.tabs.agentSponsorships` | boolean |  |  |
 | `offers.tabs.hardware` | boolean |  |  |
 | `offers.tabs.oath` | boolean |  |  |
 | `offers.tabs.openpgp` | boolean |  |  |
 | `offers.tabs.piv` | boolean |  |  |
 | `offers.tabs.ssh` | boolean |  |  |
 | `offers.tabs.yubiotp` | boolean |  |  |
+| `offers.waiting` | object |  |  |
+| `offers.waiting.agentApprovals` | integer |  |  |
+| `offers.waiting.agentSponsorships` | integer |  |  |
+| `offers.waiting.agentSupervision` | integer |  |  |
 | `realm` | object |  |  |
 | `realm.id` | string |  |  |
 | `realm.prefix` | string |  |  |

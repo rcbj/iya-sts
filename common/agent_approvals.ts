@@ -61,6 +61,9 @@ type Json = any;
 
 const TYPE = 'agent_transaction';
 
+// The longest operation, and the longest name, a message carries.
+const MAILED_CHARS = 80;
+
 // `actions` and `identifier` are RFC 9396 section 2.2's own members.
 const MEMBERS = ['type', 'transaction_id', 'actions', 'identifier',
                  'details', 'payee', 'amount', 'currency'];
@@ -144,6 +147,8 @@ interface Bound {
 }
 
 interface Asked extends Bound {
+  /** What `agent_schemas.check()` answered. `settle()` adds it. */
+  checked?: Json;
   /** `ciba` or `webauthn`, as the relationship says. */
   approval: string;
   /** Whom the agent acts for, as the register names them. */
@@ -184,6 +189,14 @@ interface ApprovalRow extends Bound {
   hostId: string;
   /** The standing approval this was a run of, or ''. */
   standingId: string;
+  /** The versions it was checked with (#3267), which a waiting one keeps. */
+  schemas?: Json;
+  /** The details no schema says anything of. */
+  unchecked?: string[];
+  /** The CIBA request that waits for the answer, by its key (#3322). */
+  ciba?: string;
+  /** What the client said in its `binding_message`. */
+  message?: string;
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -241,6 +254,8 @@ interface ApprovalDeps {
   ended(row: ApprovalRow): Json;
   /** The standing approvals (`agent_standing.ts`). */
   standing(): Json;
+  /** The schemas on the agent's entry (`agent_schemas.ts`). */
+  schemas(): Json;
   /** Whether the delegation covers one operation on one resource. */
   covers(relationshipId: string, operation: string,
          resource: string): boolean;
@@ -275,6 +290,9 @@ class AgentApprovals {
 
   /** The claim one request is made under, so two nodes make one. */
   static readonly ASK_SCOPE = 'agent-approval-ask';
+
+  /** The claim on putting one request to the group. */
+  static readonly WIDEN_SCOPE = 'agent-approval-widen';
 
   /** The scheduler job. */
   static readonly JOB = JOB;
@@ -340,6 +358,9 @@ class AgentApprovals {
       },
       standing: function (): Json {
         return require('./agent_standing');
+      },
+      schemas: function (): Json {
+        return require('./agent_schemas');
       },
       sessions: function (): Json {
         return require('./agent_sessions');
@@ -662,6 +683,18 @@ class AgentApprovals {
     return out;
   }
 
+  // The versions a row's request was judged by, or null where the row is of
+  // another request, or of none.
+  private versionsOf(row: ApprovalRow | null | undefined, hash: string,
+      asked: Asked): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering AgentApprovals.versionsOf().");
+    const same = !!row && row.expiresAt + RETAIN_MS > now() &&
+      (row.hash === hash || this.elsewhere(row, asked));
+    log.debug("Leaving AgentApprovals.versionsOf(). " + same);
+    return (same && row!.schemas) || null;
+  }
+
   // The refusal of a request whose row was written for other facts.
   private otherwise(row: ApprovalRow, asked: Asked): Json {
     const { log } = this.deps;
@@ -684,6 +717,63 @@ class AgentApprovals {
       error: error || 'invalid_request' }, code);
     log.debug("Leaving AgentApprovals.refuse().");
     return out;
+  }
+
+  /**
+   * Ties a CIBA request to the approval it waits for, so that the answer is
+   * sent to its client. The latest one is told; an earlier one can poll.
+   *
+   * @param bound - `relationshipId` and `transactionId`
+   * @param key - the CIBA request's key
+   * @param message - its `binding_message`, or ''
+   * @returns the approval's state, for an answer that came first
+   */
+  follow(bound: Json, key: string, message: string): string {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.follow().");
+    const row = stsCrypto.digest('sha256', JSON.stringify(
+      [bound.relationshipId, bound.transactionId]), 'base64url');
+    const held = store.get(row);
+    if (held && held.state === 'pending') {
+      store.change(row, function (copy) {
+        copy.ciba = key;
+        copy.message = message || copy.message || '';
+      });
+    }
+    log.debug("Leaving AgentApprovals.follow(). " + !!held);
+    return held ? held.state : '';
+  }
+
+  /**
+   * What became of an approval a CIBA request waits for.
+   *
+   * @param bound - `relationshipId` and `transactionId`
+   * @returns `approved`, `denied`, or '' while nobody answered
+   */
+  answerOf(bound: Json): string {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.answerOf().");
+    const row = store.get(stsCrypto.digest('sha256', JSON.stringify(
+      [bound.relationshipId, bound.transactionId]), 'base64url'));
+    const state = row ? row.state : '';
+    log.debug("Leaving AgentApprovals.answerOf(). " + state);
+    return state === 'approved' || state === 'denied' ? state : '';
+  }
+
+  /**
+   * How long what an approval request asks for still waits.
+   *
+   * @param bound - `relationshipId` and `transactionId`
+   * @returns the milliseconds left, or 0
+   */
+  waitsFor(bound: Json): number {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentApprovals.waitsFor().");
+    const row = store.get(stsCrypto.digest('sha256', JSON.stringify(
+      [bound.relationshipId, bound.transactionId]), 'base64url'));
+    log.debug("Leaving AgentApprovals.waitsFor().");
+    return row && row.state === 'pending'
+      ? Math.max(0, row.expiresAt - now()) : 0;
   }
 
   // One audit row about a request: what it was, and never a credential.
@@ -711,21 +801,53 @@ class AgentApprovals {
     log.debug("Leaving AgentApprovals.record().");
   }
 
-  // Tells people that something waits, and which agents ask, by the names
-  // they are registered under. The message does not say what: the transaction
-  // is shown only to somebody who signed in.
+  // The operation, and the application it is on by its registered name, for a
+  // message: one line, shortened. The resource itself is not in it, because
+  // an agent wrote it and a mail program would make a link of an address.
+  private asksFor(row: ApprovalRow): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.asksFor().");
+    let named = '';
+    try {
+      const applications = require('./applications');
+      [row.transaction.identifier].concat(row.audiences).forEach(
+        function (one) {
+          const known = named ? null : applications.forAudience(one);
+          named = named || String((known && known.name) || '');
+        });
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.asksFor(): " +
+                ((e && (e as Error).message) || e));
+    }
+    const out = [row.transaction.actions[0], named].filter(Boolean)
+      .map(function (one) {
+        const line = String(one).replace(/[\s\p{C}]+/gu, ' ').trim();
+        return line.length > MAILED_CHARS
+          ? line.slice(0, MAILED_CHARS - 1) + '…' : line;
+      }).join(' – ');
+    log.debug("Leaving AgentApprovals.asksFor().");
+    return out;
+  }
+
+  // Tells people that something waits, which agents ask, by the names they
+  // are registered under, and for what in one line. The details are shown
+  // only to somebody who signed in, and the link is the page.
   private notify(row: ApprovalRow, people: string[]): void {
     const { log } = this.deps;
     const mail = this.deps.mail();
     const approvers = this.deps.approvers;
     log.debug("Entering AgentApprovals.notify(). " + people.length);
+    // In the portal they have open, and by mail where they have none.
+    require('./attention').ask(people, 'agent-approval');
     const agents = row.agents.map(function (one) {
       return approvers.nameOf(one) || one;
     }).join(' > ');
+    const asks = this.asksFor(row);
     people.forEach(function (username) {
       // It never throws, and a person with no address still has the queue.
       mail.send({ username: username, template: 'agent-approval-waiting',
-                  values: { user: username, agents: agents },
+                  values: { user: username, agents: agents, asks: asks },
+                  links: { link: '/portal/agent-approvals' },
                   dedupKey: 'agent-approval:' +
                   row.id, via: 'agent-approval', actor: '' });
     });
@@ -737,13 +859,14 @@ class AgentApprovals {
    * decided everything else about the token first, so an approval is not
    * spent on a request that would have been refused anyway.
    *
-   * @param asked - what the token would be issued for
+   * @param request - what the token would be issued for
    * @returns a promise of `{ ok: true, approvalId }` once and only once, or
    *   a refusal carrying the token endpoint's `error`
    */
-  async settle(asked: Asked): Promise<Json> {
+  async settle(request: Asked): Promise<Json> {
     const { log, store, now } = this.deps;
     log.debug("Entering AgentApprovals.settle().");
+    let asked = request;
     const hash = this.transactionHash(asked);
     if (!hash) {
       log.debug("Leaving AgentApprovals.settle(). Incomplete.");
@@ -763,6 +886,23 @@ class AgentApprovals {
     }
     const key = stsCrypto.digest('sha256', JSON.stringify(
       [asked.relationshipId, asked.transaction.transaction_id]), 'base64url');
+    // The agent's own schemas come after every check above, so they can only
+    // refuse more. One that waits is held to the versions it was asked with,
+    // also where it was asked while this waited.
+    let kept = this.versionsOf(store.get(key), hash, asked);
+    let checked: Json;
+    let judged: string;
+    do {
+      judged = JSON.stringify(kept);
+      checked = await this.deps.schemas().check(asked.agentId,
+                                                asked.transaction, kept);
+      kept = this.versionsOf(store.get(key), hash, asked);
+    } while (kept && JSON.stringify(kept) !== judged);
+    if (checked.ok !== true) {
+      log.debug("Leaving AgentApprovals.settle(). Not what its schema says.");
+      return checked;
+    }
+    asked = Object.assign({}, asked, { checked: checked });
     const row = store.get(key);
     let out: Json;
     if (!row || row.expiresAt + RETAIN_MS <= now()) {
@@ -932,9 +1072,11 @@ class AgentApprovals {
       widened: !first.length, askedAt: at,
       widenAt: at + Math.floor(lifetime / 2), expiresAt: at + lifetime,
       state: 'pending', answeredBy: '', answeredAt: 0, amr: [], goodUntil: 0,
-      hostId: asked.hostId || '', standingId: ''
+      hostId: asked.hostId || '', standingId: '',
+      schemas: asked.checked.used, unchecked: asked.checked.unchecked
     };
     store.put(key, row);
+    this.deps.schemas().used(row, asked.checked.warned);
     this.record(row, 'agent.approval.requested', asked.agentId, 'success',
       'An agent asked for the approval of one transaction.');
     require('./agent_metrics').record('approvalsRequested', asked.agentId);
@@ -987,6 +1129,13 @@ class AgentApprovals {
     const added = people.filter(function (one) {
       return held.asked.indexOf(one) < 0;
     });
+    // One node puts it to the group and tells them; the job of another, or
+    // the agent's next request there, may be doing the same.
+    if ((await this.claim(AgentApprovals.WIDEN_SCOPE, key)).ok !== true ||
+        (store.get(key) || held).widened) {
+      log.debug("Leaving AgentApprovals.widen(). Another does it.");
+      return false;
+    }
     const written = store.change(key, function (copy) {
       copy.asked = AgentStore.union(copy.asked, people).sort();
       copy.widened = true;
@@ -1094,9 +1243,11 @@ class AgentApprovals {
       expiresAt: at + setting('agents.approvalLifetimeS') * 1000,
       state: 'spent', answeredBy: run.chosenBy, answeredAt: at, amr: [],
       goodUntil: at + setting('agents.approvedTokenLifetimeS') * 1000,
-      hostId: asked.hostId || '', standingId: id
+      hostId: asked.hostId || '', standingId: id,
+      schemas: asked.checked.used, unchecked: asked.checked.unchecked
     };
     store.put(key, row);
+    this.deps.schemas().used(row, asked.checked.warned);
     standing.ran(id, asked);
     this.record(row, 'agent.approval.spent', row.agentId, 'success',
       'Run ' + run.run + ' of a standing approval was issued one token.');
@@ -1255,6 +1406,12 @@ class AgentApprovals {
       // What was let repeat with it goes with it.
       await standing.withdrawn(written.id, username);
     }
+    require('./attention').settled(written.asked, 'agent-approval');
+    if (written.ciba && was === 'pending') {
+      // The client that asked over CIBA is told. It never rejects.
+      await require('../oauth-oidc/ciba').approvalAnswered(written.ciba,
+                                                           approve);
+    }
     const out: Json = { ok: true, state: state, standing: given };
     if (!approve && facts && facts.endSession === true) {
       out.sessionEnded = this.endSession(written, username,
@@ -1396,10 +1553,12 @@ class AgentApprovals {
       transactionId: t.transaction_id, operation: t.actions[0],
       resource: t.identifier,
       details: Object.keys(t.details || {}).map(function (name) {
-        return { name: name, value: t.details[name] };
+        return { name: name, value: t.details[name],
+                 checked: !!row.unchecked && row.unchecked.indexOf(name) < 0 };
       }),
       ...(t.payee ? { payee: t.payee, amount: t.amount,
                       currency: t.currency } : {}),
+      ...(row.message ? { message: row.message } : {}),
       scopes: row.scopes.slice(), audiences: row.audiences.slice(),
       risk: row.risk, answeredBy: row.answeredBy,
       at: new Date(row.askedAt).toISOString(),

@@ -123,6 +123,9 @@ interface Held {
   unassessedRisk: string;
   // 'TRUE' while it is marked as compromised, or ''.
   compromised: string;
+  // `agent_schemas.ts`'s versions (#3267), one JSON value each.
+  requestSchemas: string[];
+  responseSchemas: string[];
   // `agent_governance.ts`'s members, kept together.
   governance: ReturnType<typeof governance.none>;
   // What each DN of the row was stored as (`agent_party.ts`), for the write.
@@ -265,7 +268,7 @@ const BINDING_SCOPE = 'agent-credential';
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'unrestrict', 'expire', 'revoke', 'terminate', 'quarantine',
   'releaseQuarantine', 'askSponsor', 'review', 'runDrill',
-  'setApprovalPolicy', 'setUnassessedRisk']
+  'setApprovalPolicy', 'setUnassessedRisk', 'registerSchema']
   .concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
@@ -357,7 +360,8 @@ const NOT_OWNER = 'The agent\'s owner is not an active person.';
 const NOT_SPONSORED = 'The sponsor is not an enabled person in this realm.';
 
 const QUARANTINED = 'The agent is in quarantine. Only an administrator can ' +
-  'change it or lift the quarantine.';
+  'change it, and only an administrator or an Agent Supervisor can lift the ' +
+  'quarantine.';
 
 const USABLE = 'The credential is usable as evidence. It confers no ' +
   'authority.';
@@ -395,6 +399,12 @@ const STEWARD_SLOT = 'steward';
 // is how a registration's agents are counted.
 const PLATFORM_SLOT = 'platform';
 
+// What an agent runs through: its OAuth client, or its outside platform.
+const RUNS_SLOT = 'runs';
+
+// The states of a credential an agent runs with, or would again.
+const STANDING = ['active', 'suspended'];
+
 // The index's word for an outside workload's own subject, whichever issuer
 // and tenant it is under.
 const SUBJECT_SLOT = 'workload-subject';
@@ -426,6 +436,12 @@ const dnKey = function (dn: string): string {
  * The agent register: one directory entry under `ou=agents` per agent.
  */
 class Agents {
+  /** The lifecycles an entry may store. */
+  static readonly STATES: readonly string[] = STATES;
+  /** Each stored lifecycle, its acts, and the lifecycle each one stores. */
+  static readonly NEXT: Readonly<Record<string, Record<string, string>>> =
+    NEXT;
+
   /**
    * Builds the register from its dependencies.
    *
@@ -763,6 +779,12 @@ class Agents {
     }
     if (held.compromised) {
       attributes.stsAgentCompromised = [held.compromised];
+    }
+    if (held.requestSchemas.length > 0) {
+      attributes.stsAgentRequestSchema = held.requestSchemas.slice();
+    }
+    if (held.responseSchemas.length > 0) {
+      attributes.stsAgentResponseSchema = held.responseSchemas.slice();
     }
     Object.assign(attributes, governance.attributesOf(held.governance));
     helpers.log.debug("Leaving Agents.attributesOf().");
@@ -1169,9 +1191,11 @@ class Agents {
    * Duplicates after resolution collapse.
    *
    * @param form - the body
+   * @param current - the stored list, whose members may be sent back as
+   *   they are, also one who is not in the directory any more
    * @returns the distinguished names, or a rejection
    */
-  takeOperators(form: Json): CapOk | CapNo {
+  takeOperators(form: Json, current: string[] = []): CapOk | CapNo {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.takeOperators().");
     if (!Agents.present(form, 'operators')) {
@@ -1192,7 +1216,8 @@ class Agents {
         log.debug("Leaving Agents.takeOperators(). Rejected.");
         return { ok: false };
       }
-      const found = this.principal(item.trim());
+      const found = current.indexOf(item.trim()) >= 0
+        ? { kind: 'person', dn: item.trim() } : this.principal(item.trim());
       if ((found.kind !== 'person' && found.kind !== 'group') ||
           !found.dn) {
         log.debug("Leaving Agents.takeOperators(). Not a person.");
@@ -1216,7 +1241,7 @@ class Agents {
   keepOperators(form: Json, current: string[]): CapOk | CapNo {
     const { log } = this.deps;
     log.debug("Entering Agents.keepOperators().");
-    const read = this.takeOperators(form);
+    const read = this.takeOperators(form, current);
     if (!read.ok) {
       log.debug("Leaving Agents.keepOperators(). Rejected.");
       return read;
@@ -1336,9 +1361,14 @@ class Agents {
       log.debug("Leaving Agents.namedPerson(). Rejected.");
       return { ok: false, result: refused };
     }
+    // The one who is stored may be sent back, also one who is not in the
+    // directory any more: an update that does not change them is not the act
+    // that names one.
+    if (!required && current && text.trim() === current) {
+      log.debug("Leaving Agents.namedPerson(). The one who is stored.");
+      return { ok: true, dn: current };
+    }
     const found = this.principal(text.trim());
-    // The one who is stored may be sent back: an update that does not change
-    // the sponsor is not the act that names one.
     if (which === 'sponsor' && found.kind !== 'agent' &&
         found.dn !== current && !governance.stands(found.dn)) {
       const refused = this.refuse(code, NOT_PERSON[which]);
@@ -1599,6 +1629,13 @@ class Agents {
       return cred.kind === OUTSIDE;
     }).map(function (cred: Cred): string {
       return Agents.slotOf(SUBJECT_SLOT, String(cred.subject));
+    })).concat(bundle.credentials.filter(function (cred: Cred): boolean {
+      return STANDING.indexOf(cred.status) >= 0 &&
+        (cred.kind === 'oauth-client' || cred.kind === OUTSIDE);
+    }).map(function (cred: Cred): string {
+      return Agents.slotOf(RUNS_SLOT, cred.kind === OUTSIDE
+        ? Agents.platformRef(cred.issuer, cred.tenant)
+        : Agents.clientRef(cred.ref));
     })).concat(this.stewardsOf(held).map(function (dn: string): string {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     })).concat(governance.filedUnder(held).map(function (one): string {
@@ -1743,7 +1780,7 @@ class Agents {
    *   is no such agent
    */
   stewards(id: string): { id: string, owner: string[], operator: string[],
-      deputy: string[], state: string[] } | null {
+      deputy: string[], sponsor: string[], state: string[] } | null {
     const { log } = this.deps;
     log.debug("Entering Agents.stewards().");
     const held = this.one(String(id || ''));
@@ -1751,6 +1788,7 @@ class Agents {
     return held ? { id: held.identifier, owner: [held.owner].filter(Boolean),
       operator: held.operators.slice(),
       deputy: [held.governance.deputy].filter(Boolean),
+      sponsor: [held.sponsor].filter(Boolean),
       state: [held.lifecycle] } : null;
   }
 
@@ -1924,6 +1962,105 @@ class Agents {
   }
 
   /**
+   * A page of the agents that wait for somebody (#3271), from the
+   * directory's index: only the page's entries are read.
+   *
+   * @param word - a word of `AgentGovernance.WAITING`
+   * @param offset - the first one
+   * @param limit - the most to read, at least 1
+   * @returns the agents, and how many there are
+   */
+  waiting(word: string, offset: number, limit: number):
+      { rows: Held[], total: number } {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.waiting(). " + word);
+    const answer = credentials.agentStore('agentEntriesBySlot', [
+      Agents.slotOf('waiting', word), '\u0000',
+      (row: Json): Json => this.recordedSlots(row), limit, offset]);
+    if (!answer) {
+      const problem = new Error(REGISTER_UNREADABLE);
+      this.deps.errorCodes.mark(problem, UNREADABLE_CODE);
+      log.debug("Leaving Agents.waiting(). Not known.");
+      throw problem;
+    }
+    const rows = answer.rows.map((row: Json) => this.heldOf(row))
+      .filter((held: Held | null) => !!held) as Held[];
+    log.debug("Leaving Agents.waiting(). " + answer.total);
+    return { rows: rows, total: Number(answer.total) || 0 };
+  }
+
+  /**
+   * What an agent that runs through an OAuth client is filed under.
+   *
+   * @param clientId - the client
+   * @returns the word, for `running()`
+   */
+  static clientRef(clientId: unknown): string {
+    // Asked of every entry the index files: no Entering/Leaving pair, which
+    // would drown the log.
+    return JSON.stringify(['client', String(clientId)]);
+  }
+
+  /**
+   * What an agent of an outside platform is filed under.
+   *
+   * @param issuer - the platform's issuer
+   * @param tenant - its tenant, or nothing
+   * @returns the word, for `running()`
+   */
+  static platformRef(issuer: unknown, tenant: unknown): string {
+    // Asked of every entry the index files: no Entering/Leaving pair, which
+    // would drown the log.
+    return JSON.stringify(['platform', String(issuer || ''),
+      String(tenant || '')]);
+  }
+
+  /**
+   * A page of the agents that run through one of these clients or platforms:
+   * those with a credential of it that is active, or suspended and so may be
+   * again. From the directory's index: only the page's entries are read. An
+   * agent that runs through two of them is counted for each.
+   *
+   * @param refs - words of `clientRef()` and `platformRef()`
+   * @param offset - the first one
+   * @param limit - the most to read, at least 1
+   * @returns the agents, and how many there are
+   */
+  running(refs: string[], offset: number, limit: number):
+      { rows: Json[], total: number } {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.running(). " + refs.length);
+    const rows: Json[] = [];
+    let skip = offset;
+    let total = 0;
+    refs.forEach((ref) => {
+      const room = limit - rows.length;
+      const answer = credentials.agentStore('agentEntriesBySlot', [
+        Agents.slotOf(RUNS_SLOT, ref), '\u0000',
+        (row: Json): Json => this.recordedSlots(row), Math.max(1, room),
+        skip]);
+      if (!answer) {
+        const problem = new Error(REGISTER_UNREADABLE);
+        this.deps.errorCodes.mark(problem, UNREADABLE_CODE);
+        log.debug("Leaving Agents.running(). Not known.");
+        throw problem;
+      }
+      answer.rows.slice(0, Math.max(0, room)).forEach((row: Json): void => {
+        const held = this.heldOf(row);
+        if (held) {
+          rows.push({ id: held.identifier, displayName: held.displayName,
+            lifecycle: this.effective(held, Date.now()) });
+        }
+      });
+      const here = Number(answer.total) || 0;
+      skip = Math.max(0, skip - here);
+      total += here;
+    });
+    log.debug("Leaving Agents.running(). " + total);
+    return { rows: rows, total: total };
+  }
+
+  /**
    * How many agents a platform registration made that are not at the end of
    * their lifecycle. Throws as `holders()` does.
    *
@@ -2054,6 +2191,10 @@ class Agents {
       approvalPolicy: String(concept.approvalPolicy || ''),
       unassessedRisk: String(concept.unassessedRisk || ''),
       compromised: String(concept.compromised || ''),
+      requestSchemas: Array.isArray(concept.requestSchemas) ?
+        concept.requestSchemas.slice() : [],
+      responseSchemas: Array.isArray(concept.responseSchemas) ?
+        concept.responseSchemas.slice() : [],
       governance: governance.fromConcept(concept)
     };
     if (row.bound) {
@@ -2100,6 +2241,25 @@ class Agents {
   }
 
   /**
+   * Adds versions of its schemas to an agent (#3267). `agent_schemas.ts`
+   * calls it, and nothing else adds one.
+   *
+   * @param id - the agent's id
+   * @param all - every value of the two attributes, the stored ones first
+   * @returns true when the directory stored them
+   */
+  addSchemas(id: string,
+      all: { requestSchemas: string[], responseSchemas: string[] }): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.addSchemas().");
+    const held = this.one(id);
+    const ok = !!held && require('./protected_fields').appending(
+      (): boolean => this.write(Object.assign({}, held, all)));
+    log.debug("Leaving Agents.addSchemas(). " + ok);
+    return ok;
+  }
+
+  /**
    * Replaces the entry with the concept's attributes.
    *
    * @param held - the agent
@@ -2109,8 +2269,16 @@ class Agents {
     const { log, credentials } = this.deps;
     log.debug("Entering Agents.write(). " + held.identifier);
     const before = this.counted(held.identifier);
+    // An act that waited holds the entry as it was. A schema version stored
+    // meanwhile is kept: nobody removes one (#3267).
+    const now = before ? this.one(held.identifier) : null;
+    const kept = now ? Object.assign({}, held, {
+      requestSchemas: Array.from(new Set(
+        now.requestSchemas.concat(held.requestSchemas))),
+      responseSchemas: Array.from(new Set(
+        now.responseSchemas.concat(held.responseSchemas))) }) : held;
     const ok = !!credentials.agentStore('writeAgentEntry',
-      [held.identifier, Agents.attributesOf(held), held.bound]);
+      [held.identifier, Agents.attributesOf(kept), held.bound]);
     if (ok && before && !before.counted) {
       // An entry an LDAP client added, changed here for the first time.
       require('./agent_metrics').met(held.identifier);
@@ -2583,9 +2751,44 @@ class Agents {
       log.debug("Leaving Agents.perform(). Risk of one nobody assessed.");
       return said;
     }
+    if (asked === 'registerSchema') {
+      // A promise: it is claimed across the cluster.
+      const added = this.registerSchema(held, form, actor);
+      log.debug("Leaving Agents.perform(). A schema.");
+      return added;
+    }
     const moved = this.move(held, asked, form, actor);
     log.debug("Leaving Agents.perform().");
     return moved;
+  }
+
+  /**
+   * Registers the next version of a schema of one operation (#3267). The
+   * policy has admitted a Security Administrator and nobody else.
+   *
+   * @param held - the agent
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns a promise of the result
+   */
+  private async registerSchema(held: Held, form: Json, actor: Caller):
+      Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering Agents.registerSchema().");
+    if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      const refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+      log.debug("Leaving Agents.registerSchema(). Ended.");
+      return refused;
+    }
+    const done = await require('./agent_schemas').register(held.identifier,
+      form, actor.name);
+    log.debug("Leaving Agents.registerSchema(). " + done.ok);
+    return done.ok !== true ? done : { ok: true,
+      message: 'Version ' + done.version + ' was registered, with the ' +
+        'digest ' + done.digest + '.',
+      agent: this.viewOf(this.one(held.identifier) || held) };
   }
 
   /**
@@ -2843,6 +3046,10 @@ class Agents {
     governed.value.review = governance.dated(
       governance.reviewOf(governed.value), Date.now());
     const id = stsCrypto.randomUuid();
+    // Version 1 of its schemas, in the write that makes it (#3267).
+    const { AgentSchemas } = require('./agent_schemas');
+    const schemas = AgentSchemas.values(
+      AgentSchemas.first('required', Date.now()));
     const held: Held = {
       identifier: id,
       dn: '',
@@ -2863,6 +3070,8 @@ class Agents {
       approvalPolicy: '',
       unassessedRisk: '',
       compromised: '',
+      requestSchemas: schemas.request,
+      responseSchemas: schemas.response,
       governance: governed.value
     };
     if (Agents.present(form, 'approvalPolicy') ||
@@ -3060,6 +3269,8 @@ class Agents {
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
+      requestSchemas: held.requestSchemas.slice(),
+      responseSchemas: held.responseSchemas.slice(),
       governance: governed.value
     };
     const changed = CHANGEABLE.filter(function (field): boolean {
@@ -3241,6 +3452,8 @@ class Agents {
       approvalPolicy: held.approvalPolicy,
       unassessedRisk: held.unassessedRisk,
       compromised: held.compromised,
+      requestSchemas: held.requestSchemas.slice(),
+      responseSchemas: held.responseSchemas.slice(),
       governance: held.governance
     };
     if (!this.write(next)) {
@@ -6301,8 +6514,13 @@ export = {
   one: slot.forward('one'),
   registered: slot.forward('registered'),
   act: slot.forward('act'),
+  addSchemas: slot.forward('addSchemas'),
   clientTokensAtStake: slot.forward('clientTokensAtStake'),
   agentsOf: slot.forward('agentsOf'),
+  waiting: slot.forward('waiting'),
+  running: slot.forward('running'),
+  clientRef: Agents.clientRef,
+  platformRef: Agents.platformRef,
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
@@ -6345,6 +6563,7 @@ export = {
   stewardedBy: slot.forward('stewardedBy'),
   write: slot.forward('write'),
   viewOf: slot.forward('viewOf'),
+  credentialViews: slot.forward('credentialViews'),
   stop: slot.forward('stop'),
   recordReassign: slot.forward('recordReassign'),
   reassigned: (raw: string, kind: string, actor: string, from: string,

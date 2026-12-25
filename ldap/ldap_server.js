@@ -13677,6 +13677,17 @@ function protectedLdapRefusal(req, operation, dn, before, after) {
 // ---------------------------------------------------------------------------
 function agentFieldRefusal(req, operation, dn, types) {
   log.debug('Entering agentFieldRefusal(). ' + operation + ' ' + dn);
+  // THE VERSIONS OF AN AGENT'S SCHEMAS (#3267) are nobody's to write, in
+  // every mode and whatever role: the register adds one, and none changes.
+  const versions = ProtectedFields.appendOnlyIn(types);
+  if (versions.length) {
+    log.debug('Leaving agentFieldRefusal(). Append-only.');
+    return ldapRefusal(req, 'STS-AGENT-0858', 'a ' + operation + ' of ' + dn +
+      ' writes ' + versions.join(', ') + ', which nobody may',
+      new ldap.InsufficientAccessRightsError(versions.join(', ') +
+        ' cannot be written. A new version is registered through the ' +
+        'management API'), dn);
+  }
   const named = SecurityOperations.agentAttributesIn(types);
   const boundDn = boundDnOf(req);
   if (!named.length || (boundDn && (boundDnHoldsRole(boundDn, 'security') ||
@@ -16915,7 +16926,7 @@ function countAgentSlot(cache, slot, by) {
 // client" is then not known. An unreadable entry that names something else
 // does not stop the other clients.
 // `limit` stops at that many rows.
-function agentEntriesBySlot(slot, text, describe, limit) {
+function agentEntriesBySlot(slot, text, describe, limit, offset) {
   log.debug('Entering agentEntriesBySlot().');
   const cache = agentIndexNow(describe);
   const rows = [];
@@ -16928,9 +16939,12 @@ function agentEntriesBySlot(slot, text, describe, limit) {
       return all.concat(Array.from(cache.bySlot.get(one) || []));
     }, []));
   }
+  let skipped = 0;
   for (const key of keys) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
-    if (stored) {
+    if (stored && skipped < (offset || 0)) {
+      skipped += 1;
+    } else if (stored) {
       rows.push(stored);
     }
     if (limit && rows.length >= limit) {
@@ -16947,7 +16961,8 @@ function agentEntriesBySlot(slot, text, describe, limit) {
     }
   });
   log.debug('Leaving agentEntriesBySlot(). ' + rows.length + '.');
-  return { rows: agentPartyRows(rows), unreadable: unreadable };
+  return { rows: agentPartyRows(rows), unreadable: unreadable,
+           total: keys.size };
 }
 
 const HOUR_MS_OF_INDEX = 60 * 60 * 1000;
@@ -17164,7 +17179,9 @@ function pageDelegationEntries(asked, offset, limit, now) {
     return identity ? delegationIdentities(identity)[0] || 'nobody' : '';
   };
   const page = delegationIndex().page(Object.assign({}, asked, {
-    party: one(asked.party), other: one(asked.other) }), offset, limit, now);
+    party: one(asked.party), other: one(asked.other),
+    among: asked.among ? asked.among.map(one) : undefined }),
+  offset, limit, now);
   log.debug('Leaving pageDelegationEntries(). ' + page.total + '.');
   return { entries: delegationEntriesAt(page.keys), total: page.total,
            more: page.more };
@@ -31710,12 +31727,16 @@ const DELEGATE_CANDIDATE_MIN = LdapProperties.DELEGATE_CANDIDATE_MIN;
  *
  * @param stored - the entry
  * @param selfKey - the asking person's normalised DN
+ * @param everybody - true to leave out only what is no person
  * @returns the reason, or ''
  */
-function delegateCandidateExclusion(stored, selfKey) {
+function delegateCandidateExclusion(stored, selfKey, everybody) {
   const attrs = (stored && stored.attributes) || {};
   if (!stored || !isPersonEntry(stored)) {
     return 'not a person';
+  }
+  if (everybody) {
+    return '';
   }
   if (selfKey && normalizeDn(stored.dn) === selfKey) {
     return 'themselves';
@@ -31761,14 +31782,16 @@ function delegateCandidateRow(stored) {
  * @param asked - how many it was asked for
  * @param cap - the most people shown
  * @param selfKey - the asking person's normalised DN
+ * @param everybody - `delegateCandidates()`'s
  * @returns `{ people, more }`, `people` not yet cut to the cap
  */
-function delegateCandidatesOfPage(rows, answered, asked, cap, selfKey) {
+function delegateCandidatesOfPage(rows, answered, asked, cap, selfKey,
+                                  everybody) {
   log.debug('Entering delegateCandidatesOfPage().');
   const people = [];
   (rows || []).forEach(function (row) {
     if (row && row.entry &&
-        !delegateCandidateExclusion(row.entry, selfKey)) {
+        !delegateCandidateExclusion(row.entry, selfKey, everybody)) {
       people.push(delegateCandidateRow(row.entry));
     }
   });
@@ -31784,7 +31807,8 @@ function delegateCandidatesOfPage(rows, answered, asked, cap, selfKey) {
  *
  * @param needle - the text the person typed; fewer than three characters
  *   finds nobody
- * @param options - `selfDn`, the asking person's DN; `cap`, at most ten
+ * @param options - `selfDn`, the asking person's DN; `cap`, at most ten;
+ *   `everybody`, for an administrator's search, which leaves nobody out
  * @returns a promise of `{ people: [{ uid, cn, dn }], more }`
  */
 async function delegateCandidates(needle, options) {
@@ -31809,7 +31833,7 @@ async function delegateCandidates(needle, options) {
     const page = await storeAsked(directoryWindow.uidContainsAsync(realmId,
       parent, wanted, asked));
     const read = delegateCandidatesOfPage(page.rows, page.asked, asked, cap,
-                                          selfKey);
+                                          selfKey, o.everybody === true);
     read.people.forEach(function (one) {
       kept.push(one);
     });
@@ -31820,7 +31844,8 @@ async function delegateCandidates(needle, options) {
         return;
       }
       const stored = storedPersonAt(row);
-      if (stored && !delegateCandidateExclusion(stored, selfKey)) {
+      if (stored && !delegateCandidateExclusion(stored, selfKey,
+                                                o.everybody === true)) {
         kept.push(delegateCandidateRow(stored));
       }
     });
@@ -31832,6 +31857,36 @@ async function delegateCandidates(needle, options) {
   log.debug('Leaving delegateCandidates(). ' + Math.min(cap, kept.length) +
             ' shown' + (more ? ', and more matched.' : '.'));
   return { people: kept.slice(0, cap), more: more };
+}
+
+/**
+ * The groups of this realm whose name contains `needle`, for the portal's
+ * field that takes a group (#3322): the same three characters and the same
+ * ten as `delegateCandidates()`. It reads the group index, which every
+ * process holds and a write to a group renews, and walks no directory.
+ *
+ * @param needle - the text the person typed
+ * @param keep - whether a group, by its DN, is offered at all
+ * @returns `{ groups: [{ cn, dn }], more }`, by name
+ */
+function groupCandidates(needle, keep) {
+  log.debug('Entering groupCandidates().');
+  const wanted = String(needle || '').trim().toLowerCase();
+  const kept = [];
+  if (wanted.length >= DELEGATE_CANDIDATE_MIN) {
+    groupIndexNow().byDn.forEach(function (group) {
+      if (String(group.cn || '').toLowerCase().indexOf(wanted) >= 0 &&
+          keep(String(group.dn))) {
+        kept.push({ cn: String(group.cn), dn: String(group.dn) });
+      }
+    });
+  }
+  kept.sort(function (a, b) {
+    return a.cn < b.cn ? -1 : (a.cn > b.cn ? 1 : 0);
+  });
+  log.debug('Leaving groupCandidates(). ' + kept.length);
+  return { groups: kept.slice(0, DELEGATE_CANDIDATE_CAP),
+           more: kept.length > DELEGATE_CANDIDATE_CAP };
 }
 
 /**
@@ -37637,6 +37692,7 @@ module.exports = {
   residentsPageAsync: residentsPageAsync,
   delegateCandidates: delegateCandidates,
   delegateCandidatesOfPage: delegateCandidatesOfPage,
+  groupCandidates: groupCandidates,
   DELEGATE_CANDIDATE_OVERFETCH: DELEGATE_CANDIDATE_OVERFETCH,
   DELEGATE_CANDIDATE_CAP: DELEGATE_CANDIDATE_CAP,
   DELEGATE_CANDIDATE_MIN: DELEGATE_CANDIDATE_MIN,

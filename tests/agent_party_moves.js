@@ -238,6 +238,34 @@ function main() {
       w.agents.principal(wants).kind === 'none',
     '3. who owns none of it, operates none of it and is not held',
     stewarded(newcomer) + ' ' + await held(newcomer, second));
+    // A form sends back what it was drawn with (#3256).
+    const sent = w.agents.list({ agent: second.kept }).agent;
+    const saved = w.agents.act('update', { id: second.kept,
+      purpose: 'saved again', owner: sent.owner, sponsor: sent.sponsor,
+      deputy: sent.deputy, operators: sent.operators }, 'agk');
+    note(saved.ok === true && saved.agent.purpose === 'saved again' &&
+      same(saved.agent.deputy, wants) &&
+      same([].concat(saved.agent.operators)[0], wants),
+    '3. another field is saved with them sent back, and they stay',
+    JSON.stringify(saved));
+    const whole = w.agents.list({ agent: second.owned }).agent;
+    const resaved = w.agents.act('update', { id: second.owned,
+      purpose: 'saved again', owner: whole.owner, sponsor: whole.sponsor },
+    'agk');
+    note(resaved.ok === false && same(w.agents.list({
+      agent: second.owned }).agent.owner, wants),
+    '3. an agent whose owner left is not changed until it has another one',
+    JSON.stringify(resaved));
+    const named = w.agents.act('update', { id: second.owned,
+      purpose: 'saved again', owner: newcomer, sponsor: whole.sponsor },
+    'agk');
+    note(named.ok === true && same(named.agent.owner, newcomer) &&
+      same(named.agent.sponsor, wants),
+    '3. with a new owner it is, and the sponsor who left stays',
+    JSON.stringify(named));
+    note(w.agents.act('update', { id: second.kept, owner: wants }, 'agk')
+      .ok === false,
+    '3. and somebody who left cannot be named where they were not');
 
     // --- 4.
     const groupDn = function (name) {
@@ -269,6 +297,8 @@ function main() {
     // --- 5.
     const fifth = w.person('fifth');
     const last = setting(fifth);
+    // The versions its delegation makes are stored after the grant.
+    await require(root + '/common/agent_schemas').ensure(last.urn);
     // As a register does, over an await: read, then written back.
     const stores = [['Agent', credentials.agentStore, last.owned],
       ['Agent', credentials.agentStore, last.kept],

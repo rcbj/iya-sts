@@ -9,6 +9,8 @@
   "overridesInForce": "整个服务中有 {n} 项运行时覆盖生效：",
   "resetAll": "全部重置",
   "noOverrides": "本服务中没有任何运行时覆盖生效：每个值都来自环境或两个 appconfig 文件之一。",
+  "realmSettings": "此领域有 {n} 项自己的设置。其中一些是在创建领域时设置的。每一项都在其所在的行中重置：",
+  "realmSettingsNone": "此领域自身没有设置任何值：每个值都是整个服务的值。",
   "resetAllHere": "<strong>“全部重置”只在这里，不在任何协议页面上</strong>，因为它会清除服务中的所有覆盖，而不只是下方的那些。如果从 Kerberos 页面就能影响到这么远，那它将是本控制台中唯一一个在按下的地方看不到影响范围的控件。",
   "whereEdited": "每项设置在哪里编辑",
   "wholeTable": "完整的表格，按组排列，顺序与 <code>config.js</code> 中声明的顺序一致。<em>页面</em>列是该组表单显示的位置；计数针对整个组，<em>已覆盖</em>表示其中当前有多少项存在生效的运行时覆盖。",
@@ -18,5 +20,8 @@
   "thOverridden": "已覆盖",
   "thPage": "页面",
   "pagesAnd": " 和 ",
-  "overJson": "完整表格的 JSON 形式——每一项设置，无论由哪个页面编辑——位于 <code>/admin/config?format=json</code> 和 <code>GET /admin-api/config</code>；这些页面上的四个操作是 <code>POST /admin-api/config/set</code>、<code>/set-many</code>、<code>/reset</code> 和 <code>/reset-all</code>。"
+  "overJson": "完整表格的 JSON 形式——每一项设置，无论由哪个页面编辑——位于 <code>/admin/config?format=json</code> 和 <code>GET /admin-api/config</code>；这些页面上的四个操作是 <code>POST /admin-api/config/set</code>、<code>/set-many</code>、<code>/reset</code> 和 <code>/reset-all</code>。",
+  "find": "查找设置",
+  "found": "找到 {n} 项设置。",
+  "foundMore": "找到 {n} 项设置；显示前 {shown} 项。"
 }

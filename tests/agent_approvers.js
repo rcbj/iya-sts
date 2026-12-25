@@ -189,7 +189,16 @@ async function cases(t) {
     'C. one that is passed on names no group of its own');
   t.equal(delegations.read(below).relationship.backupApproverGroup, null,
     'C. and stores none');
-  [alice.dn, 'apr-none-' + STAMP, app].forEach(function (one) {
+  const consoles = ['admin.readGroup', 'admin.writeGroup',
+                    'admin.securityGroup'].map(function (key) {
+    const name = require('../common/config').value(key);
+    ldap.createGroup(name, { members: [bob.name] });
+    return name;
+  });
+  t.check(consoles.every((one) => require('../common/agent_governance')
+    .groupDnOf(one)), 'fixture: the groups of the console roles are groups');
+  [alice.dn, 'apr-none-' + STAMP, app].concat(consoles, consoles.map((one) =>
+    'cn=' + one + ',' + ldap.groupsDn())).forEach(function (one) {
     t.equal(errorCodes.codeOf(delegations.grant({ delegator: alice.dn,
       delegate: next(), sponsor: alice.dn, expiresAt: FUTURE,
       backupApproverGroup: one, operations: ['read'] })), 'STS-AGENT-0706',

@@ -85,9 +85,11 @@ import HardwareTokensPage = require('./web_hardware_tokens');
 import RegistrationAdmin = require('./web_registration');
 import OpenPgpPage = require('./web_openpgp');
 import AgentsPage = require('./web_agents');
+import AgentTabs = require('./web_agent_tabs');
 import AgentGovernancePage = require('./web_agent_governance');
 import AgentDelegationsPage = require('./web_agent_delegations');
 import AgentHoldsPage = require('./web_agent_holds');
+import AgentHostsPage = require('./web_agent_hosts');
 import AgentPlatformsPage = require('./web_agent_platforms');
 import AgentStandingPage = require('./web_agent_standing');
 import AgentRiskPage = require('./web_agent_risk');
@@ -196,6 +198,10 @@ interface WebPage {
   // page's. `fragment`, when given, lands the section crumb on a tab; the
   // XACML pages name their tab as a crumb of its own instead (`upVia`).
   upTo?: { path: string; fragment?: string };
+  // A PAGE THAT IS A TAB OF ANOTHER ONE at an address of its own (#3272):
+  // the page whose tab bar it is drawn in, which the menu marks and the
+  // trail leads back to.
+  within?: string;
   // AND THE CRUMBS BETWEEN THAT SECTION AND THE LEAF (#1760): EVERY
   // DRILL-DOWN'S TRAIL NAMES THE TAB IT WAS OPENED FROM (rcbj, 2026-11-14).
   // A remote PEP's page is XACML › Remote PEPs › the PEP, and a route's
@@ -457,7 +463,11 @@ const PROTOCOL_TABS: Record<string, string[]> = {
   '/admin/audit-export': ['destinations', 'add', 'status', 'settings'],
   '/admin/error-codes': ['subsystems', 'codes'],
   '/admin/realms': ['realms', 'define', 'settings'],
-  '/admin/config': ['index', 'settings'],
+  // A tab per settings group `SETTING_HOMES` puts on the page (#3256), as
+  // `SettingsForms.tabOf()` names it.
+  '/admin/config': ['index', 'agents', 'global', 'key-material',
+                    'web-security', 'signing-algorithms', 'reporting',
+                    'transactions'],
   '/admin/mode': ['requirements', 'development', 'notyet', 'dualcontrol'],
   '/admin/persistence': ['settings'],
   '/admin/cluster': ['settings'],
@@ -748,25 +758,49 @@ const PAGES: WebPage[] = [
   { path: '/admin/devices', title: 'Devices',
     operation: '/admin-api/devices', render: DevicesPage.render },
   { path: '/admin/agents', title: 'Agents',
-    operation: '/admin-api/agents', render: AgentsPage.render },
+    operation: '/admin-api/agents',
+    render: AgentTabs.page('/admin/agents', AgentsPage.render) },
+  // DIRECTORY → AGENTS → NEW AGENT (#3256), reached from the list.
+  { path: '/admin/agents/new', title: 'New agent',
+    operation: '/admin-api/agents/new',
+    render: function (view: Json, ctx?: Json): string {
+      return AgentsPage.newBody(view, ctx || WebKit.context());
+    } },
+  { path: '/admin/agent-hosts', title: 'Agent hosts',
+    operation: '/admin-api/agent-hosts', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-hosts', AgentHostsPage.render) },
+  // DIRECTORY → AGENTS → HOSTS → NEW AGENT HOST (#3271), reached from the
+  // list, and from the page of an agent whose host nobody registered: the
+  // client and the name it brings fill the form.
+  { path: '/admin/agent-hosts/new', title: 'New agent host',
+    operation: '/admin-api/agent-hosts/new', ownParams: ['client', 'name'],
+    render: function (view: Json, ctx?: Json): string {
+      return AgentHostsPage.newBody(view, ctx || WebKit.context());
+    } },
   // Reached from the list: the record a named person signs (#3028).
   { path: '/admin/agent-accountability', title: 'Agent accountability',
-    operation: '/admin-api/agent-accountability',
-    render: AgentGovernancePage.render },
+    operation: '/admin-api/agent-accountability', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-accountability',
+                           AgentGovernancePage.render) },
   { path: '/admin/agent-delegations', title: 'Agent delegations',
-    operation: '/admin-api/agent-delegations',
-    render: AgentDelegationsPage.render },
+    operation: '/admin-api/agent-delegations', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-delegations',
+                           AgentDelegationsPage.render) },
   { path: '/admin/agent-holds', title: 'Agent holds',
-    operation: '/admin-api/agent-holds',
-    render: AgentHoldsPage.render },
+    operation: '/admin-api/agent-holds', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-holds',
+                           AgentHoldsPage.render) },
   { path: '/admin/agent-platforms', title: 'Agent platforms',
-    operation: '/admin-api/agent-platforms',
-    render: AgentPlatformsPage.render },
+    operation: '/admin-api/agent-platforms', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-platforms',
+                           AgentPlatformsPage.render) },
   { path: '/admin/agent-standing', title: 'Standing approvals',
-    operation: '/admin-api/agent-standing',
-    render: AgentStandingPage.render },
+    operation: '/admin-api/agent-standing', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-standing',
+                           AgentStandingPage.render) },
   { path: '/admin/agent-risk', title: 'Agent risk',
-    operation: '/admin-api/agent-risk', render: AgentRiskPage.render },
+    operation: '/admin-api/agent-risk', within: AgentTabs.HOME,
+    render: AgentTabs.page('/admin/agent-risk', AgentRiskPage.render) },
   // DIRECTORY → DEVICES → REGISTER A DEVICE (#1132), reached from the
   // list's Register tab.
   { path: '/admin/devices/new', title: 'Register a device',
@@ -2016,10 +2050,14 @@ class WebPages {
     const blocks = ['div', 'form', 'table', 'details', 'section', 'ul', 'ol',
                     'fieldset', 'nav', 'dl', 'p', 'aside'];
     // A block marked `data-outside-tabs` — the certificate details dialog —
-    // is drawn after the tabs, not inside whichever one it followed.
+    // is drawn after the tabs, not inside whichever one it followed. One
+    // marked `data-before-tabs` — the Configuration page's box that finds a
+    // setting in any of them (#3256) — is drawn above.
     const outside: string[] = [];
+    const above: string[] = [];
     let text = String(html || '');
-    let cut = /<([a-zA-Z0-9]+)\b[^>]*\bdata-outside-tabs\b[^>]*>/.exec(text);
+    const placed = /<([a-zA-Z0-9]+)\b[^>]*\bdata-(outside|before)-tabs\b[^>]*>/;
+    let cut = placed.exec(text);
     while (cut) {
       const inner = /<(\/?)([a-zA-Z0-9]+)\b[^>]*?(\/?)>/g;
       inner.lastIndex = cut.index;
@@ -2036,9 +2074,9 @@ class WebPages {
         }
         one = inner.exec(text);
       }
-      outside.push(text.slice(cut.index, end));
+      (cut[2] === 'before' ? above : outside).push(text.slice(cut.index, end));
       text = text.slice(0, cut.index) + text.slice(end);
-      cut = /<([a-zA-Z0-9]+)\b[^>]*\bdata-outside-tabs\b[^>]*>/.exec(text);
+      cut = placed.exec(text);
     }
     const tag = /<(\/?)([a-zA-Z0-9]+)\b[^>]*?(\/?)>/g;
     const sections: Json[] = [{ level: 0, tab: null, at: 0, start: 0 }];
@@ -2096,7 +2134,7 @@ class WebPages {
         ? '<span id="' + WebKit.esc(one.id) + '"></span>' : '') +
         text.slice(one.start, stop);
     });
-    return WebKit.tabbedPanels(slug + '-pages', [
+    return above.join('') + WebKit.tabbedPanels(slug + '-pages', [
       { id: slug + '-tab-metadata',
         label: t.text('consoleProtocolSettings.metadataHeading'),
         html: metadata }
@@ -2597,14 +2635,19 @@ class WebPages {
         'xacml-tab-metadata': WebPages.withEndpoints('', view, context.t),
         'xacml-tab-settings': XacmlPage.render(view, context),
         'xacml-tab-policies':
-          XacmlPage.policiesBody(context, view.xacmlPolicies),
-        'xacml-tab-editor': XacmlPage.editorBody(context, view.xacmlEditor),
-        'xacml-tab-peps': XacmlPage.pepsBody(context, view.xacmlPeps),
+          XacmlPage.policiesBody(context, view.xacmlPolicies,
+            view.state),
+        'xacml-tab-editor': XacmlPage.editorBody(context, view.xacmlEditor,
+            view.state),
+        'xacml-tab-peps': XacmlPage.pepsBody(context,
+          Object.assign({}, view.xacmlPeps, { state: view.state })),
         'xacml-tab-pep-clusters':
-          XacmlPage.clustersBody(context, view.xacmlPepClusters || {}),
-        'xacml-tab-decide': XacmlPage.decideBody(context, view.xacmlDecide),
+          XacmlPage.clustersBody(context, Object.assign({},
+            view.xacmlPepClusters, { state: view.state })),
+        'xacml-tab-decide': XacmlPage.decideBody(context, view.xacmlDecide,
+            view.state),
         'xacml-tab-authzen':
-          XacmlPage.authzenBody(context, view.xacmlAuthzen)
+          XacmlPage.authzenBody(context, view.xacmlAuthzen, view.state)
       };
       const rendered = XacmlPage.xacmlTabs(context.t).map(function (one) {
         return { id: one.id, label: one.label,

@@ -19,6 +19,7 @@
 //      deleted, or was refused for something else
 //   D  a claim store that cannot be asked refuses, under a code of its own
 //   E  a claim follows the client id when two copies of a host are merged
+//   F  a realm removed and made again under the same id starts with no claim
 // ===========================================================================
 
 const childProcess = require('child_process');
@@ -246,6 +247,45 @@ function merged(t) {
   log.debug("Leaving merged().");
 }
 
+// A realm made again under an earlier one's id is another realm.
+async function remade(t) {
+  log.debug("Entering remade().");
+  const realms = require('../common/realms');
+  const Hosts = require('../common/agent_hosts').constructor;
+  // The service's own rows, which go with the realm, and an owner that need
+  // not be in a directory.
+  const hosts = new Hosts({ party: Hosts.localStores().party });
+  const codeOf = require('../common/error_codes').codeOf;
+  const id = 'hosts-remade';
+  const create = function () {
+    return realms.run(realms.get(id), function () {
+      return hosts.createClaimed(ADMIN, body('kept-name'));
+    });
+  };
+  const made = realms.create({ id: id, name: id });
+  const first = await create();
+  const second = await create();
+  const since = realms.get(id).createdAt;
+  realms.remove(id);
+  while (Date.now() <= since) {
+    await new Promise(setImmediate);
+  }
+  const again = realms.create({ id: id, name: id });
+  try {
+    const then = await create();
+    const twice = await create();
+    t.check(made.ok && first.ok && codeOf(second) === TAKEN && again.ok &&
+            then.ok && codeOf(twice) === TAKEN,
+            'F. a realm made again under the same id may give the client to ' +
+            'a host, and to one only',
+            JSON.stringify([made.errors, first, codeOf(second), again.errors,
+                            codeOf(then), codeOf(twice)]));
+  } finally {
+    realms.remove(id);
+  }
+  log.debug("Leaving remade().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-host-client-'));
@@ -263,6 +303,7 @@ async function run(t) {
     await givenBack(t, children[0], children[1]);
     await unasked(t, children[0], dir);
     merged(t);
+    await remade(t);
   } finally {
     children.forEach(function (child) {
       child.kill();

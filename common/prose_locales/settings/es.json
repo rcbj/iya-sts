@@ -4255,6 +4255,14 @@
     "en": "e0322c6bd77e8642",
     "text": "Cuántas solicitudes de autenticación por canal secundario pueden esperar a una persona a la vez; las demás se rechazan con access_denied, para que ningún cliente pueda inundar la página de solicitudes de inicio de sesión de alguien."
   },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "CIBA avisa a la persona por correo"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "Si una persona recibe un correo electrónico, con un enlace a su página de solicitudes de inicio de sesión, cuando la espera una solicitud de autenticación por canal secundario (#3322). Requiere que el correo esté configurado. Desactivado de forma predeterminada. El portal de usuario que tenga abierto lo indica en cualquier caso, y la solicitud de aprobación de un agente se envía por correo sea cual sea este valor."
+  },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
     "text": "Tiempo de espera de notificación CIBA (ms)"
@@ -6084,8 +6092,8 @@
     "text": "Abierta hasta que inicie sesión el administrador inicial"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "SOLO SE RESPETA EN MODO DE DESARROLLO (2026-09-22, #103): el modo producto nunca abre la consola a nadie, diga lo que diga este ajuste — solo decide la lista de miembros, y hasta que el administrador inicial haya reclamado la consola sus roles solo se respetan desde un inicio de sesión con contraseña. En desarrollo, desde el 2026-09-13, en un servicio que sembró su administrador inicial (admin.bootstrapUsername): ACTIVADO, toda persona que haya iniciado sesión puede usar toda la consola HASTA que esa cuenta inicie sesión por primera vez en /admin, después de lo cual solo pueden los miembros de los dos grupos de rol; DESACTIVADO, solo los miembros desde el principio. Donde no se sembró ningún administrador inicial (un proceso que nunca ejecutó el paso de arranque) se aplica la regla anterior de abajo. La regla anterior: qué ocurre mientras NINGUNO de los dos grupos de rol tenga un solo miembro: ACTIVADO, cualquiera que inicie sesión tiene ambos roles y la consola lo indica en un aviso en cada página; DESACTIVADO, nadie puede entrar. En el momento en que se hace la PRIMERA concesión, la regla anterior aplica la lista de miembros. Con el administrador inicial sembrado, desactivar esto es seguro — esa cuenta es miembro de ambos roles. Si aun así queda bloqueado, /admin-api es la vía de regreso: POST /admin-api/rbac/grant con un token de acceso que lleve admin:write, o — si tampoco nadie puede obtener uno — adminApi.authRequired=false y después esa misma llamada (solo en desarrollo: en modo producto /admin-api queda protegido por la propia sesión y los roles de la consola)."
+    "en": "ff3299ae292f1d00",
+    "text": "SOLO SE RESPETA EN MODO DE DESARROLLO (2026-09-22, #103): el modo producto nunca abre la consola a nadie, diga lo que diga este ajuste — solo decide la lista de miembros, y hasta que el administrador inicial haya reclamado la consola sus roles solo se respetan desde un inicio de sesión con contraseña. En desarrollo, desde el 2026-09-13, en un servicio que sembró su administrador inicial (admin.bootstrapUsername): ACTIVADO, toda persona que haya iniciado sesión puede usar toda la consola HASTA que esa cuenta inicie sesión por primera vez en /admin, después de lo cual solo pueden los miembros de los grupos de rol; DESACTIVADO, solo los miembros desde el principio. Donde no se sembró ningún administrador inicial (un proceso que nunca ejecutó el paso de arranque) se aplica la regla anterior de abajo. La regla anterior: qué ocurre mientras NINGUNO de los grupos de rol tenga un solo miembro: ACTIVADO, cualquiera que inicie sesión tiene roles de administrador y la consola lo indica en un aviso en cada página; DESACTIVADO, nadie puede entrar. En el momento en que se hace la PRIMERA concesión, la regla anterior aplica la lista de miembros. Con el administrador inicial sembrado, desactivar esto es seguro — esa cuenta es miembro de los grupos de rol. Si aun así queda bloqueado, /admin-api es la vía de regreso: POST /admin-api/rbac/grant con un token de acceso que lleve admin:write, o — si tampoco nadie puede obtener uno — adminApi.authRequired=false y después esa misma llamada (solo en desarrollo: en modo producto /admin-api queda protegido por la propia sesión y los roles de la consola)."
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -9236,8 +9244,8 @@
     "text": "Los miembros pueden leer la lista de miembros de su grupo"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "En modo PRODUCTO, si una persona enlazada por LDAP puede leer member, uniqueMember y memberUid en un grupo del que es miembro. Una persona ve un grupo solo si pertenece a él, y entonces solo su cn, description y objectClass; activarlo habilita también la lista de miembros. ADVERTENCIA — en los grupos de roles de la consola (admin.readGroup, admin.writeGroup) esa lista nombra a todos los administradores, y en cualquier grupo nombra a personas que ldap.directoryReadableAttributes podría ocultar de otro modo. Los administradores leen todos los grupos completos. El desarrollo no autoriza ninguna lectura LDAP."
+    "en": "f8b91737c1352542",
+    "text": "En modo PRODUCTO, si una persona enlazada por LDAP puede leer member, uniqueMember y memberUid en un grupo del que es miembro. Una persona ve un grupo solo si pertenece a él, y entonces solo su cn, description y objectClass; activarlo habilita también la lista de miembros. ADVERTENCIA — en los grupos de roles de la consola (admin.readGroup, admin.writeGroup, admin.securityGroup) esa lista nombra a todos los administradores, y en cualquier grupo nombra a personas que ldap.directoryReadableAttributes podría ocultar de otro modo. Los administradores leen todos los grupos completos. El desarrollo no autoriza ninguna lectura LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9292,8 +9300,8 @@
     "text": "Rechazar escrituras SCIM de administradores"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "ACTIVADO de forma predeterminada: /scim/v2 rechaza, de cualquier llamante — incluido un Security Administrator — cualquier escritura de un grupo que confiera uno de los roles propios de este servicio en este dominio (los grupos de la consola admin.readGroup, admin.writeGroup y admin.securityGroup, los grupos nombrados por roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup y roles.pivKeyRecoveryGroup, y los grupos que enumeran los roles de SSF y de informes: una creación, una creación o un cambio de nombre que nombre uno de ellos, un PUT, un PATCH, una eliminación, también dentro de un Bulk) y cualquier cambio o eliminación del User de una persona que tenga aquí un rol de consola o sea el administrador de arranque del dominio, con 403 y un Error de SCIM. Las lecturas no cambian. Así, un cliente SCIM, sea cual sea su alcance, no puede convertir a nadie en administrador de este dominio ni cambiar a uno. DESACTIVADO, esas escrituras se permiten como antes de 1.2.0, y el grupo del Security Administrator y sus titulares siguen necesitando un llamante que tenga SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "ACTIVADO de forma predeterminada: /scim/v2 rechaza, de cualquier llamante — incluido un Security Administrator — cualquier escritura de un grupo que confiera uno de los roles propios de este servicio en este dominio (los grupos de la consola admin.readGroup, admin.writeGroup y admin.securityGroup, los grupos nombrados por roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup, roles.pivKeyRecoveryGroup y roles.agentSupervisorGroup, y los grupos que enumeran los roles de SSF y de informes: una creación, una creación o un cambio de nombre que nombre uno de ellos, un PUT, un PATCH, una eliminación, también dentro de un Bulk) y cualquier cambio o eliminación del User de una persona que tenga aquí un rol de consola o sea el administrador de arranque del dominio, con 403 y un Error de SCIM. Las lecturas no cambian. Así, un cliente SCIM, sea cual sea su alcance, no puede convertir a nadie en administrador de este dominio ni cambiar a uno. DESACTIVADO, esas escrituras se permiten como antes de 1.2.0, y el grupo del Security Administrator y sus titulares siguen necesitando un llamante que tenga SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11443,6 +11451,14 @@
     "en": "801616eea12559a5",
     "text": "El grupo del directorio cuyos miembros tienen el rol integrado PIV_KEY_RECOVERY (#1955), que la política de control de acceso exige, junto con Admin Write, para recuperar la clave piv-key-management en custodia de otra persona (piv.keyEscrow). Esa clave descifra el correo de la persona, por lo que nadie tiene el rol hasta que un administrador lo añade al grupo. Vacío no permite a nadie recuperar la clave de otra persona; el titular recupera la suya en el portal."
   },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "Grupo de supervisores de agentes"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "El grupo del directorio cuyos miembros son los supervisores de agentes de este realm (#3271), por ejemplo agent-supervisors. En el portal de usuario ponen y levantan retenciones, suspenden y reanudan un agente o una delegación, ponen un agente en cuarentena y lo liberan, y hacen la revisión periódica, según permita la política de control de acceso. No tienen acceso a la consola de administración. Se les avisa de las retenciones, de la cuarentena y de las revisiones pendientes en lugar de a los administradores. Vacío, el valor predeterminado, es nadie: los administradores hacen esto y reciben los avisos."
+  },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
     "text": "Grupo que concede el rol AUTHZEN_PEPS"
@@ -11672,8 +11688,8 @@
     "text": "Grupos en cuyo nombre nunca se actúa"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Grupos del directorio, por cn o DN, cuyos miembros nunca son objeto de delegación ni de suplantación, en ningún protocolo — la forma habitual de los Protected Users de Active Directory. Las listas de Admin Read y Admin Write de la consola están siempre protegidas además. Una persona o aplicación también puede protegerse en su propia entrada (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Grupos del directorio, por cn o DN, cuyos miembros nunca son objeto de delegación ni de suplantación, en ningún protocolo — la forma habitual de los Protected Users de Active Directory. Las listas de Admin Read, Admin Write y Security Administrator de la consola están siempre protegidas además. Una persona o aplicación también puede protegerse en su propia entrada (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -14519,6 +14535,14 @@
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },
+  "portalPages.agents|label": {
+    "en": "cf11093d1e95df31",
+    "text": "Mostrar Agentes"
+  },
+  "portalPages.agents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
   "portalPages.agentApprovals|label": {
     "en": "d45918efcd78f76d",
     "text": "Mostrar Aprobaciones de agentes"
@@ -14556,6 +14580,14 @@
     "text": "Mostrar Patrocinio de agentes"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "Mostrar Supervisión de agentes"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },

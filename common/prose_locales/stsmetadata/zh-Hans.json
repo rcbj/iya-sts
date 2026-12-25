@@ -2068,8 +2068,8 @@
     "text": "在嵌入式 LDAP 目录的 ou=users 下创建一个条目，并设置或签发所给定的凭据"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有两个例外：没有任何端点根据组作出任何决定，唯一会这样做的两个是 admin.readGroup 和 admin.writeGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
+    "en": "31ffd41030640803",
+    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有三个例外：没有任何端点根据组作出任何决定，唯一会这样做的三个是 admin.readGroup、admin.writeGroup 和 admin.securityGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",
@@ -2503,6 +2503,14 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028)。目录 → 代理 所显示的内容：本领域已登记的代理，每一个都是 ou=agents 下的独立条目，可分页并按子串、生命周期和所有者筛选。代理不是人、客户端、服务帐户或设备。一个 id 是一个代理。对应 GET /admin/agents。"
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "非规范（#3028）。此领域为其代理命名的操作，每个都附有其类别以及是否被禁止。对应 GET /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "非规范（#3256）。以 JSON 说明注册代理可以使用什么：创建的每个字段，以及缺少它时创建是否会被拒绝——所有者和发起人为必填，其余不是。它不注册任何内容：创建是 POST /admin-api/agents/create。对应 GET /admin/agents/new。"
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028)。为代理记录一个 OAuth 客户端会撤销多少有效的访问令牌和刷新令牌、涉及多少人，仅以数字表示。控制台在记录之前会以该记录操作所需的范围进行查询。它不更改任何内容。对应 POST /admin/agents。"
@@ -2636,36 +2644,40 @@
     "text": "为代理评分，或添加或移除遭入侵标记"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts.what": {
-    "en": "1faeaa42b3d7c5c3",
-    "text": "NON-SPEC (#3028)。该领域的代理所运行的主机及其会话计数器。?host= 为单个主机。对应 GET /admin/agent-hosts。"
+    "en": "6f69f3fa9335fec4",
+    "text": "NON-SPEC (#3028)。该领域的代理所运行的主机的一页，用 ?q= 查找，及其会话计数器。?host= 为单个主机，包括其活动会话和在其上运行的代理。对应 GET /admin/agent-hosts。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/new.what": {
+    "en": "df171627025103e5",
+    "text": "非规范（#3271）。以 JSON 说明创建代理主机可以使用什么：创建的每个字段，以及缺少它时创建是否会被拒绝——名称和一个所有者为必填，其余不是。它不创建任何内容：创建是 POST /admin-api/agent-hosts/create。对应 GET /admin/agent-hosts/new。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
-    "en": "8066bb7f1a105cfb",
-    "text": "NON-SPEC (#3028)。管理员指名所有者和运营者，每一个都是目录中的人员或组。对应 POST /admin/agent-hosts/create。"
+    "en": "3d1d2edd105ddd46",
+    "text": "NON-SPEC (#3028)。管理员指名所有者和运营者，每一个都是目录中的人员或组。对应 POST /admin/agent-hosts 和 POST /admin/agent-hosts/new。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
     "en": "d6db5246da585097",
     "text": "创建一个代理主机"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
-    "en": "13bc00f3046cfdee",
-    "text": "NON-SPEC (#3028)。不能移除最后一个所有者。对应 POST /admin/agent-hosts/update。"
+    "en": "b6984899871b6e8d",
+    "text": "NON-SPEC (#3028)。不能移除最后一个所有者。对应 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
     "en": "6f9a7fd8bb8a7509",
     "text": "更改一个代理主机"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
-    "en": "4c77b508534f4349",
-    "text": "NON-SPEC (#3028)。其会话和限制保留会随之删除，其代理因没有主机而被拒绝。对应 POST /admin/agent-hosts/delete。"
+    "en": "e141b0740ca60f1b",
+    "text": "NON-SPEC (#3028)。其会话和限制保留会随之删除，其代理因没有主机而被拒绝。对应 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
     "en": "b1fafd289b2cc1a0",
     "text": "删除一个代理主机"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "20ffb6ec9b42b0f9",
-    "text": "NON-SPEC (#3028)。已结束的会话仍计入唯一会话数。对应 POST /admin/agent-hosts/end-session。"
+    "en": "25a5ec9691b716ba",
+    "text": "NON-SPEC (#3028)。已结束的会话仍计入唯一会话数。对应 POST /admin/agent-hosts。"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",

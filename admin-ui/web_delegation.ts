@@ -416,6 +416,8 @@ class DelegationPage {
                     ? t.html('consoleDelegation.shapePerson')
                   : look.shape === 'application'
                     ? t.html('consoleDelegation.shapeApplication')
+                  : look.shape === 'agent'
+                    ? t.html('consoleDelegation.shapeAgent')
                     : look.shape) +
         (look.dashed
           ? '<br><span class="state-none" title="' +
@@ -904,6 +906,8 @@ class DelegationPage {
                     ? t.html('consoleDelegation.shapePerson')
                   : look.shape === 'application'
                     ? t.html('consoleDelegation.shapeApplication')
+                  : look.shape === 'agent'
+                    ? t.html('consoleDelegation.shapeAgent')
                     : look.shape) +
         (look.dashed
           ? '<br><span class="state-none" title="' +

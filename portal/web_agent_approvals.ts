@@ -72,14 +72,21 @@ class AgentApprovalPages {
    * @returns the HTML
    */
   static details(row: Json, t: Json): string {
-    const rows: Json[] = row.details || [];
-    return rows.length ? '<h4>' + t.html('portalAgents.approvals.details') +
-      '</h4><table class="agent-details">' +
-      rows.map(function (one: Json): string {
-        return '<tr><td><code>' + kit.esc(one.name) + '</code></td>' +
-          '<td data-detail="' + kit.esc(one.name) + '">' +
-          kit.esc(one.value) + '</td></tr>';
-      }).join('') + '</table>' : '';
+    const all: Json[] = row.details || [];
+    const table = function (rows: Json[], heading: string,
+        name: string): string {
+      return rows.length ? '<h4>' + t.html('portalAgents.approvals.' +
+        heading) + '</h4><table class="' + name + '">' +
+        rows.map(function (one: Json): string {
+          return '<tr><td><code>' + kit.esc(one.name) + '</code></td>' +
+            '<td data-detail="' + kit.esc(one.name) + '">' +
+            kit.esc(one.value) + '</td></tr>';
+        }).join('') + '</table>' : '';
+    };
+    return table(all.filter((one) => one.checked === true), 'details',
+                 'agent-details') +
+      table(all.filter((one) => one.checked !== true), 'detailsUnchecked',
+            'agent-details-unchecked');
   }
 
   /**
@@ -209,7 +216,8 @@ class AgentApprovalPages {
         { level: String(row.risk || '') })) +
       line('when', t.date(Date.parse(row.at))) +
       line('expires', t.date(Date.parse(row.expiresAt)))) +
-      group('claimed', line('transaction', row.transactionId) +
+      group('claimed', (row.message ? line('message', row.message) : '') +
+      line('transaction', row.transactionId) +
       (row.payee ? line('payee', row.payee) +
         line('amount', row.amount) + line('currency', row.currency) : '')) +
       AgentApprovalPages.details(row, t) +

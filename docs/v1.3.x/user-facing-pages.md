@@ -266,10 +266,12 @@ not drawn.
 | Connected claim sources | `/portal/claim-sources` |
 | Sign-in requests (CIBA) | `/portal/ciba` |
 | Access requests waiting for you as an approver, and approvals you gave that you can revoke (AuthZEN, #1180, #1203) | `/portal/access-requests` |
+| Agents, a page of tabs: the lists below (#3028) | `/portal/agents` |
 | Agent approvals: tasks waiting for you (#3028) | `/portal/agent-approvals` |
 | Agent notifications (#3028) | `/portal/agent-notifications` |
 | What agents may do for you: delegate to an agent, suspend, resume and revoke (#3028) | `/portal/agent-delegations`, `/portal/agent-delegations/delegation` |
 | Agent hosts you own or operate (#3028) | `/portal/agent-hosts`, `/portal/agent-hosts/host` |
+| Agents you are asked to sponsor, and those you are the deputy of (#3028) | `/portal/agent-sponsorships`, `/portal/agent-sponsorships/record` |
 | Workload evidence for an agent, from a mailed link (#3028) | `/portal/agent-evidence` |
 | Your devices | `/portal/devices` |
 | Your self-issued IDs | `/portal/self-issued` |
@@ -284,11 +286,24 @@ not drawn.
 | Resources I own: roles, groups, service accounts, applications | `/portal/owned/roles`, `/portal/owned/groups`, `/portal/owned/service-accounts`, `/portal/owned/applications` |
 | Sharing: what you share through User-Managed Access, and what others share with you ([User-Managed Access](uma.md#sharing-on-the-portal)) | `/portal/shared`, `/portal/shared-with-me` |
 
-### Agent approvals, notifications, delegations and hosts
+### Agents
 
-Five pages in **How I sign in**, beside sign-in requests and access
-requests. An approval here is not a CIBA sign-in request, and it is
-not an AuthZEN access request.
+**Agents** is one page in **Resources I own**, with a tab for each list below.
+Every tab has an address of its own, and the links in a mail open the right
+one. `/portal/agents` opens the first tab you have.
+
+- A tab with something waiting for you shows how many.
+- **Hosts** is there when you own or operate an agent host, and
+  **Sponsorships** when somebody asked you to sponsor an agent, when you are
+  the deputy of one, or when you sign the accountability record.
+  **Supervision** is there for an Agent Supervisor.
+- What you have typed on one tab is still there after a look at another. It is
+  kept in the open window only, and never a password.
+- An administrator can hide the page or one of its tabs, under **Portal pages**
+  ([Configuration](configuration.md#portal-pages)).
+
+An approval here is not a CIBA sign-in request, and it is not an AuthZEN access
+request. Those have pages of their own in **How I sign in**.
 
 #### Agent approvals
 
@@ -319,11 +334,17 @@ administrators see there what they were told too.
 #### Agent delegations
 
 `/portal/agent-delegations` lists what you have let agents do for you,
-twenty at a time, and has the form that lets another one. You name the agent
-by its id, the scopes, the audiences and the operations it may use, and for how
-many days, up to 365. A delegation that lists no operations is refused. You can
-also name resources, the agents it may pass the delegation on to, how many
-agents may act one after another, and whether each use needs your approval.
+twenty at a time, and has the form that lets another one. You pick the agent
+by its name, check what it may do and choose for how long. Nothing has to be
+typed: the choices are what the administrators of the realm have
+[set up](agent-delegation.md#what-the-portal-offers), and each says whether the
+agent does it without asking you.
+
+An agent that is not in the list is found by the id its owner gave you, folded
+below the list. On an agent's page, *Technical details* takes exact scopes,
+audiences, operations and resources, for a value that nobody set up. What is
+known is added there from a list. A delegation that lists no operations is
+refused.
 You can delegate only what you may do yourself, and what you lose the agent loses
 ([Agents](agents.md)). A person has at most 100 delegations active or
 suspended at once.
@@ -346,6 +367,24 @@ For the person a realm names as accountable, the page links to
 [accountability record](agent-governance.md#the-accountability-record), which
 they read and sign there.
 
+#### Agent supervision
+
+`/portal/agent-supervision` is shown to the realm's
+[Agent Supervisors](agent-governance.md#the-agent-supervisor) and to nobody
+else. It counts the agents in quarantine, the holds, the overdue reviews and
+the suspended agents, and lists one of them at a time, twenty to a page, with
+who did it, when and why. An agent is also found by its id, or by the username
+of its owner, deputy, operator or sponsor.
+
+A row opens `/portal/agent-supervision/agent`: the agent, its delegations and
+the agent hosts it runs on. When the agent was resumed and some of its
+credentials or delegations are still suspended, the page says which, and who
+can bring them back. It has a button for each act the access-control
+policy allows at that moment, and a field for the reason. The person a hold is
+for is found by typing part of their username. A review answers for
+the agent and for each delegation. An agent with more than 200 delegations is
+reviewed by an administrator.
+
 #### Agent hosts
 
 `/portal/agent-hosts` lists the agent hosts you own or operate,
@@ -355,8 +394,10 @@ twenty at a time.
 
 A name on that list opens `/portal/agent-hosts/host`, with the host's
 id in the query. An owner can change the operators, the other roles
-and the owners, except the last owner. An operator can change roles
-and cannot assign operators. Creating, deleting and renaming a host
+and the owners, except the last owner. To add somebody, type three letters or
+more of their username and choose them from the people found; a Remove button
+stands beside each name. The lists as the directory stores them are under
+*Technical details*. An operator changes nothing here. Creating, deleting and renaming a host
 are not done here. A security-administrator policy is not changed
 here.
 

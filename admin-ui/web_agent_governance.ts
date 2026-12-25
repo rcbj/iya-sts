@@ -18,6 +18,8 @@
 // THE DRILL SAYS WHAT IT DOES BEFORE ITS BUTTON: it stops a live agent.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
+import AgentPeople = require('./web_agent_people');
 
 type Json = any;
 
@@ -27,6 +29,11 @@ const LEVELS = ['', 'autonomous', 'semiAutonomous', 'supervised'];
 
 const LISTS = ['forbiddenOperations', 'forbiddenResources',
   'operationClasses', 'pauseConditions', 'pauseRules'];
+
+// Those of them that name something, which is searched for. The other two are
+// sentences and rules, in the words `agent_pause_rules.ts` gives.
+const NAMED = ['forbiddenOperations', 'forbiddenResources',
+  'operationClasses'];
 
 const RECORD = '/admin/agent-accountability';
 
@@ -94,7 +101,7 @@ class AgentGovernancePage {
     const review = agent.review || {};
     const last = review.last;
     const drill = agent.lastDrill;
-    return '<table class="grid"><caption>' + word('heading') +
+    return '<div class="wide"><table class="grid"><caption>' + word('heading') +
       '</caption><tbody>' +
       row(word('validFrom'), agent.validFrom) +
       '<tr><th>' + word('autonomyLevel') + '</th><td>' +
@@ -119,7 +126,7 @@ class AgentGovernancePage {
           (drill.longestMs === null || drill.longestMs === undefined ? ''
             : '<br>' + word('drillLongest',
               { count: Number(drill.longestMs) })) : '—') +
-      '</td></tr></tbody></table>';
+      '</td></tr></tbody></table></div>';
   }
 
   /**
@@ -128,9 +135,12 @@ class AgentGovernancePage {
    * @param t - the translator
    * @param agent - the agent's view
    * @param live - its live delegations, which a review answers for
-   * @returns the HTML
+   * @param state - optional; the page's state after a search
+   * @returns `change`, `offer`, `quarantine`, `review` and `drill`, each as
+   *   HTML
    */
-  static forms(t: Json, agent: Json, live: Json[]): string {
+  static forms(t: Json, agent: Json, live: Json[],
+               state?: Json): Record<string, string> {
     const word = (name: string, args?: Json): string =>
       AgentGovernancePage.word(t, name, args);
     const esc = WebKit.esc;
@@ -138,8 +148,18 @@ class AgentGovernancePage {
     const input = AgentGovernancePage.input;
     const form = AgentGovernancePage.form;
     const text = 'type="text" size="32" maxlength="1024"';
-    const level = String(agent.autonomyLevel || '');
-    const rules = input('validFrom', word('validFrom'), agent.validFrom,
+    const finds = (state || {}).finds;
+    const offered = AgentPeople.draftOf(state, 'askSponsor', 'offer');
+    const button = t.html('consoleAgents.update');
+    // What the form held when a search was pressed, or else the agent's.
+    const now = AgentPeople.draftOf(state, 'update', NAMED[0]) ||
+      Object.assign({}, agent,
+                    { reviewEveryDays: (agent.review || {}).everyDays });
+    const level = String(now.autonomyLevel || '');
+    const texts = (name: string): string[] => ([] as unknown[])
+      .concat(now[name] || []).map(String).filter(Boolean);
+    const rules = AgentPeople.defaultButton(button) +
+      input('validFrom', word('validFrom'), now.validFrom,
       'type="text" size="32" maxlength="64"') +
       '<div class="formrow"><label for="agents-gov-level">' +
       word('autonomyLevel') + '</label><select id="agents-gov-level" ' +
@@ -147,17 +167,21 @@ class AgentGovernancePage {
         esc(one) + '"' + (one === level ? ' selected' : '') + '>' +
         (one ? word('level', { value: one }) : word('noLevel')) +
         '</option>').join('') + '</select></div>' +
-      input('deputy', word('deputy'), agent.deputy, text) +
       input('reviewEveryDays', word('everyDays'),
-        (agent.review || {}).everyDays || 0,
+        now.reviewEveryDays || 0,
         'type="number" min="0" max="3650"') +
-      ['operators'].concat(LISTS).map((name) =>
+      '<div class="fg">' + NAMED.map((name) => AgentPeople.cell(t, name,
+        word(name), texts(name), PAGE, finds, '')).join('') + '</div>' +
+      LISTS.filter((name) => NAMED.indexOf(name) < 0).map((name) =>
         '<fieldset><legend>' + word(name) + '</legend>' +
-        (agent[name] || []).concat(['', '']).map((value: string) =>
+        texts(name).concat(['', '']).map((value: string) =>
           '<input type="text" name="' + name + '" size="32" ' +
           'maxlength="1024" aria-label="' + word(name) + '" value="' +
           esc(value) + '">').join(' ') + '</fieldset>').join('');
-    const reason = input('reason', t.html('consoleAgents.reason'), '', text);
+    const reason = (act: string): string => '<div class="formrow"><label ' +
+      'for="agents-gov-reason">' + t.html('consoleAgents.reason') +
+      '</label>' + ReasonField.control(act, t, { id: 'agents-gov-reason',
+                                                 max: 1024 }) + '</div>';
     const answers = live.map((one) => '<div class="formrow"><label for="' +
       'agents-gov-' + esc(one.id) + '"><code>' + esc(one.id) + '</code> ' +
       esc(one.delegator) + ': ' + esc((one.operations || []).join(', ')) +
@@ -166,19 +190,23 @@ class AgentGovernancePage {
         '<option value="' + esc(JSON.stringify({ id: one.id,
           answer: answer })) + '">' + word('answer', { value: answer }) +
         '</option>').join('') + '</select></div>').join('');
-    return WebKit.frame('<h3>' + word('change') + '</h3>' +
+    return { change: WebKit.frame('<h3>' + word('change') + '</h3>' +
       WebKit.note(word('changeNote')) + form(id, 'update', rules,
-        t.html('consoleAgents.update'))) +
-      WebKit.frame('<h3>' + word('sponsorOffer') + '</h3>' +
+        button)),
+      offer: WebKit.frame('<h3>' + word('sponsorOffer') + '</h3>' +
         WebKit.note(word('askNote')) + form(id, 'askSponsor',
-          input('sponsor', t.html('consoleAgents.sponsor'), '', text),
-          word('ask'))) +
-      WebKit.frame('<h3>' + word('quarantine') + '</h3>' +
+          AgentPeople.defaultButton(word('ask')) + '<div class="fg">' +
+          AgentPeople.cell(t, 'offer', t.html('consoleAgents.sponsor'),
+            offered ? AgentPeople.held(offered, 'offer') : '', PAGE, finds) +
+          '</div>', word('ask'))),
+      quarantine: WebKit.frame('<h3>' + word('quarantine') + '</h3>' +
         WebKit.note(word('quarantineNote')) +
         (agent.lifecycle === 'quarantined'
-          ? form(id, 'releaseQuarantine', reason, word('release'))
-          : form(id, 'quarantine', reason, word('quarantine'), true))) +
-      WebKit.frame('<h3>' + word('review') + '</h3>' +
+          ? form(id, 'releaseQuarantine', reason('releaseQuarantine'),
+                 word('release'))
+          : form(id, 'quarantine', reason('quarantine'),
+                 word('quarantine'), true))),
+      review: WebKit.frame('<h3>' + word('review') + '</h3>' +
         WebKit.note(word('reviewNote')) + form(id, 'review', answers +
           '<div class="formrow"><label for="agents-gov-answer">' +
           word('agentAnswer') + '</label><select id="agents-gov-answer" ' +
@@ -186,11 +214,11 @@ class AgentGovernancePage {
             '<option value="' + answer + '">' + word('answer',
               { value: answer }) + '</option>').join('') +
           '</select></div>' + input('note', word('note'), '', text),
-        word('record'))) +
-      WebKit.frame('<h3>' + word('drill') + '</h3>' +
+        word('record'))),
+      drill: WebKit.frame('<h3>' + word('drill') + '</h3>' +
         WebKit.warn(word('drillWarning')) + form(id, 'runDrill',
           input('seconds', word('seconds'), 5,
-                'type="number" min="0" max="30"'), word('runDrill'), true));
+                'type="number" min="0" max="30"'), word('runDrill'), true)) };
   }
 
   /**
@@ -266,13 +294,14 @@ class AgentGovernancePage {
       }) : word('unverifiable')) : word('unsigned')) + '</p><p>' + (check
         ? word('checked', { value: String(check.state || '') })
         : '<a href="' + RECORD + '?check=true">' + word('check') + '</a>') +
-      '</p>') + WebKit.frame(nav.head + '<table class="grid"><caption>' +
+      '</p>') + WebKit.frame(nav.head + '<div class="wide">' +
+      '<table class="grid"><caption>' +
       word('recordHeading') + '</caption><thead><tr>' +
       heads.map((one) => '<th>' + one + '</th>').join('') +
       '</tr></thead><tbody>' + (rows.length ? rows.map((row) =>
         AgentGovernancePage.recordRow(t, row)).join('') : '<tr><td ' +
         'colspan="' + heads.length + '">' + t.html('consoleAgents.empty') +
-        '</td></tr>') + '</tbody></table>' + nav.foot);
+        '</td></tr>') + '</tbody></table></div>' + nav.foot);
   }
 }
 

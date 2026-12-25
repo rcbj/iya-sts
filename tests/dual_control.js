@@ -41,6 +41,7 @@
 //   L. Run now of a job a held act queues is held as that act is (#3174);
 //      `dual_control_scheduler_jobs.js` asks it of every job there is
 //   M. revoking the certificate of a key the realm signs with is held
+//   N. a new member of the Agent Supervisors' group is held (#3271)
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -623,6 +624,22 @@ async function run(t) {
             JSON.stringify(cases.map(function (one) {
               return [one[0], revokes(one[0])];
             })));
+
+    // N. A new Agent Supervisor (#3271) is one, whatever the group is called.
+    const supervisor = 'roles.agentSupervisorGroup';
+    const joins = function (group) {
+      return !!signs.heldRowFor({ operationId: 'addGroupMember',
+        body: { group: group, member: 'somebody' } });
+    };
+    const unnamed = joins('dc-watchers');
+    config.setOverride(supervisor, 'dc-watchers');
+    const named = [joins('dc-watchers'), joins('DC-Watchers'),
+                   joins(ldap.groupDnFor('dc-watchers')), joins('dc-staff')];
+    config.clearOverride(supervisor);
+    t.equal(JSON.stringify([unnamed, named]),
+            JSON.stringify([false, [true, true, true, false]]),
+            'N. a new member of the Agent Supervisors\' group is held, by ' +
+            'its name or its DN, once the realm names that group');
 
     // M2. A PKI act is held where its scope belongs, the service's own
     // branches by the default realm.

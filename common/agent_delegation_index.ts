@@ -93,6 +93,8 @@ interface Asked {
   parent: string;
   /** `active`, `suspended`, `expired` or `revoked`, as it is now. */
   state: string;
+  /** Several identities, one of which the row names on any side. */
+  among?: string[];
 }
 
 /** One page of keys, newest first. */
@@ -475,12 +477,18 @@ class AgentDelegationIndex {
       also = swap ? asked.party : asked.other;
     } else if (asked.parent) {
       from = { keys: this.find('parent', asked.parent), more: false };
+    } else if (asked.among) {
+      const each = asked.among.map((one) => this.naming(one));
+      from = { keys: Array.from(new Set(each.flatMap((one) => one.keys))),
+               more: each.some((one) => one.more) };
     }
+    const among = asked.among ? new Set(asked.among) : null;
     const match = from.keys.filter((key) => {
       const row = this.kept.get(key) as Kept;
       const names = this.filed.get(key) as Filed;
       return (!asked.parent || names.parent === asked.parent) &&
         (!also || SIDES.some((by) => names[by] === also)) &&
+        (!among || SIDES.some((by) => among.has(names[by]))) &&
         (!asked.state ||
           AgentDelegationIndex.stateOf(row, now) === asked.state);
     }).sort((a, b) => (this.orderOf(a) > this.orderOf(b) ? -1 : 1));

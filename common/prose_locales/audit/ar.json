@@ -1235,6 +1235,10 @@
     "en": "da16afa846a0e7c2",
     "text": "رُوجع وكيل وتفويضاته"
   },
+  "audit.actions.agent.supervision.label": {
+    "en": "c0c8722253dfdf26",
+    "text": "اتخذ مشرف وكلاء إجراءً"
+  },
   "audit.actions.agent.review.due.label": {
     "en": "9987cd5fe2b4f5e7",
     "text": "حان موعد مراجعة وكيل"
@@ -1367,6 +1371,22 @@
     "en": "a019830625c566dd",
     "text": "رُفع حجز وكيل"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "خُزّنت إصدارات من مخططات وكيل"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "لم تُخزَّن إصدارات من مخططات وكيل"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "فُحصت معاملة وكيل وفق مخططاته"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "لم تذكر معاملة وكيل السبب، وسُجّل ذلك"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "طلب وكيل من شخص الموافقة على معاملة"
@@ -1442,6 +1462,14 @@
   "audit.actions.agent.risk.administration.refused.label": {
     "en": "7ef03eba412a7ce4",
     "text": "رُفضت كتابة في مخاطر وكيل"
+  },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "بحث شخص عن شخص آخر ليسميه في صفحة وكيل"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "بحث شخص عن مجموعة تُسأل بدلاً منه"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

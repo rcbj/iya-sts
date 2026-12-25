@@ -121,6 +121,9 @@ function world(over) {
     covers: function () {
       return !w.outside;
     },
+    schemas: function () {
+      return require('./tools/agent_schemas_open');
+    },
     sessions: function () {
       return {
         get: function (id) {
@@ -294,21 +297,19 @@ function told(t, w, transaction, step) {
     mail.html.indexOf('Helper &gt; ' + AGENT) >= 0,
   step + ' it names who acts for them, and whom that went through', all);
   const secret = [w.rel, 'session-1'].concat(
-    [transaction.transaction_id, transaction.identifier, transaction.payee,
-     transaction.amount], transaction.actions.filter(function (one) {
-      // `pay` is part of ordinary words.
-      return one.length > 3;
-    }), Object.keys(transaction.details || {}).map(function (one) {
+    [transaction.transaction_id, transaction.payee, transaction.amount],
+    Object.keys(transaction.details || {}).map(function (one) {
       return transaction.details[one];
     })).filter(Boolean);
   const said = JSON.stringify(sent) + all;
   t.check(!secret.some(function (one) {
     return said.indexOf(one) >= 0;
-  }), step + ' and says nothing of the action', said);
-  t.check(!template.links.length && !/https?:|href/.test(all) &&
-    JSON.stringify(template.values) === '["user","agents"]' &&
-    Object.keys(sent.values).join() === 'user,agents',
-  step + ' nor leads anywhere', said);
+  }), step + ' and says nothing of the details', said);
+  t.check(template.linkOptional === true && !/https?:/.test(all) &&
+    JSON.stringify(sent.links) === '{"link":"/portal/agent-approvals"}' &&
+    JSON.stringify(template.values) === '["user","agents","asks"]' &&
+    Object.keys(sent.values).join() === 'user,agents,asks',
+  step + ' and leads to the page, where they sign in', said);
   log.debug('Leaving told().');
 }
 
@@ -742,8 +743,9 @@ async function actions(t) {
   const row = w.book.waitingFor('alice')[0];
   t.check(row.operation === 'delete_record' &&
     row.resource === ACTION.identifier && JSON.stringify(row.details) ===
-    JSON.stringify([{ name: 'name', value: ACTION.details.name },
-                    { name: 'reason', value: 'Copy' }]) &&
+    JSON.stringify([{ name: 'name', value: ACTION.details.name,
+                      checked: false },
+                    { name: 'reason', value: 'Copy', checked: false }]) &&
     !('payee' in row) && !('amount' in row) && !('currency' in row),
   'K. they see the operation, the resource and the details, and no payment',
   JSON.stringify(row));

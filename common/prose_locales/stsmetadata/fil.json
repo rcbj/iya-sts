@@ -2068,8 +2068,8 @@
     "text": "gumagawa ng entry sa ilalim ng ou=users sa embedded LDAP directory, at itinatakda o ini-issue ang credential na ibinigay dito"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "NON-SPEC. Bawat group sa embedded LDAP directory; ang ?group=<dn> ang drill-down. Ang process na walang directory ay sumasagot ng 200 na may directory:false at ang group na wala roon ay may found:false, dahil parehong sagot ang mga iyon at hindi error. WALANG IBINIBIGAY ANG GROUP DITO, na may dalawang eksepsiyon: walang endpoint na nagpapasya ng anuman batay sa group, at ang tanging dalawang gumagawa nito ay ang admin.readGroup at admin.writeGroup, na nagsasabi kung sino ang puwedeng gumamit ng console. PUWEDENG magdala ng isa ang token — naka-on bilang default ang groups.claim — at ang pagdadala ng katotohanan ay hindi pagkilos batay dito. Sinasalamin ang GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "NON-SPEC. Bawat group sa embedded LDAP directory; ang ?group=<dn> ang drill-down. Ang process na walang directory ay sumasagot ng 200 na may directory:false at ang group na wala roon ay may found:false, dahil parehong sagot ang mga iyon at hindi error. WALANG IBINIBIGAY ANG GROUP DITO, na may tatlong eksepsiyon: walang endpoint na nagpapasya ng anuman batay sa group, at ang tanging tatlong gumagawa nito ay ang admin.readGroup, admin.writeGroup at admin.securityGroup, na nagsasabi kung sino ang puwedeng gumamit ng console. PUWEDENG magdala ng isa ang token — naka-on bilang default ang groups.claim — at ang pagdadala ng katotohanan ay hindi pagkilos batay dito. Sinasalamin ang GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",
@@ -2503,6 +2503,14 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). Ang iginuguhit ng Directory → Mga ahente: ang mga ahenteng nirehistro ng realm na ito, bawat isa ay sariling entry sa ilalim ng ou=agents, naka-page at sinasala ayon sa isang substring, isang lifecycle at isang may-ari. Ang ahente ay hindi tao, kliyente, service account o device. Isang id ay isang ahente. Sinasalamin ang GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "HINDI SPEC (#3028). Ang mga operasyong pinangalanan ng realm na ito para sa mga ahente nito, bawat isa may klase at kung ipinagbabawal. Katumbas ng GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/new.what": {
+    "en": "e58ffd5c81572f2e",
+    "text": "HINDI SPEC (#3256). Kung ano ang maaaring ipangrehistro ng ahente, bilang JSON: bawat field ng paglikha at kung tatanggihan ito kapag wala — kailangan ang may-ari at ang sponsor, hindi ang iba. WALA ITONG NIREREHISTRO: ang paglikha ay POST /admin-api/agents/create. Katumbas ng GET /admin/agents/new."
+  },
   "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
     "en": "e22529cfa6bdf2fb",
     "text": "NON-SPEC (#3028). Ilang buhay na access token at refresh token ang mababawi kapag nagtala ng OAuth client para sa isang ahente, at sa ilang tao, bilang mga numero lang. Itinatanong ito ng console bago ito magtala ng isa, gamit ang scope na kailangan ng pagtatalang iyon. Wala itong binabago. Sinasalamin ang POST /admin/agents."
@@ -2636,36 +2644,40 @@
     "text": "nagbibigay ng score sa ahente, o naglalagay o nag-aalis ng marka ng pagkakompromiso"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts.what": {
-    "en": "1faeaa42b3d7c5c3",
-    "text": "NON-SPEC (#3028). Ang mga host na pinagtatakbuhan ng mga ahente ng realm na ito at ang mga counter ng session ng mga iyon. Isang host ang ?host=. Sinasalamin ang GET /admin/agent-hosts."
+    "en": "6f69f3fa9335fec4",
+    "text": "NON-SPEC (#3028). Isang pahina ng mga host na pinagtatakbuhan ng mga ahente ng realm na ito, na hinahanap sa ?q=, at ang mga counter ng session ng mga iyon. Isang host ang ?host=, kasama ang mga aktibong session nito at ang mga ahenteng tumatakbo rito. Sinasalamin ang GET /admin/agent-hosts."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/new.what": {
+    "en": "df171627025103e5",
+    "text": "HINDI SPEC (#3271). Kung ano ang maaaring ipanggawa ng host ng ahente, bilang JSON: bawat field ng paglikha at kung tatanggihan ito kapag wala — kailangan ang pangalan at isang may-ari, hindi ang iba. WALA ITONG NILILIKHA: ang paglikha ay POST /admin-api/agent-hosts/create. Katumbas ng GET /admin/agent-hosts/new."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
-    "en": "8066bb7f1a105cfb",
-    "text": "NON-SPEC (#3028). Pinapangalanan ng administrator ang mga may-ari at tagapagpatakbo, bawat isa ay tao o grupo sa directory. Sinasalamin ang POST /admin/agent-hosts/create."
+    "en": "3d1d2edd105ddd46",
+    "text": "NON-SPEC (#3028). Pinapangalanan ng administrator ang mga may-ari at tagapagpatakbo, bawat isa ay tao o grupo sa directory. Sinasalamin ang POST /admin/agent-hosts at POST /admin/agent-hosts/new."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
     "en": "d6db5246da585097",
     "text": "gumagawa ng host ng ahente"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
-    "en": "13bc00f3046cfdee",
-    "text": "NON-SPEC (#3028). Hindi maaalis ang huling may-ari. Sinasalamin ang POST /admin/agent-hosts/update."
+    "en": "b6984899871b6e8d",
+    "text": "NON-SPEC (#3028). Hindi maaalis ang huling may-ari. Sinasalamin ang POST /admin/agent-hosts."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
     "en": "6f9a7fd8bb8a7509",
     "text": "binabago ang isang host ng ahente"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
-    "en": "4c77b508534f4349",
-    "text": "NON-SPEC (#3028). Kasama nitong nawawala ang mga session at hold nito, at tinatanggihan ang mga ahente nito dahil walang host. Sinasalamin ang POST /admin/agent-hosts/delete."
+    "en": "e141b0740ca60f1b",
+    "text": "NON-SPEC (#3028). Kasama nitong nawawala ang mga session at hold nito, at tinatanggihan ang mga ahente nito dahil walang host. Sinasalamin ang POST /admin/agent-hosts."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
     "en": "b1fafd289b2cc1a0",
     "text": "binubura ang isang host ng ahente"
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
-    "en": "20ffb6ec9b42b0f9",
-    "text": "NON-SPEC (#3028). Kabilang pa rin sa bilang ng mga natatanging session ang session na natapos. Sinasalamin ang POST /admin/agent-hosts/end-session."
+    "en": "25a5ec9691b716ba",
+    "text": "NON-SPEC (#3028). Kabilang pa rin sa bilang ng mga natatanging session ang session na natapos. Sinasalamin ang POST /admin/agent-hosts."
   },
   "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
     "en": "4c86241f9f0d9b72",

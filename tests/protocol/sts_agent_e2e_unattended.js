@@ -289,7 +289,8 @@ async function withdrawn(s) {
   const type = 'agent_transaction';
   const close = await alone(s, { details: [{ type: type,
     transaction_id: 'close-' + s.stamp, actions: ['close'],
-    identifier: s.own.audience }] });
+    identifier: s.own.audience,
+    details: { reason: 'The month is over.' } }] });
   refusedAlone(s, 'closing the books waits for a person, with nobody there',
                close, 'authorization_pending');
   const shown = await alice.answer('', 'deny');

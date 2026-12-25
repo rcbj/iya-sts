@@ -26,7 +26,9 @@
 // nothing, and is bundled for a browser because `web_pages.ts` imports it.
 // ---------------------------------------------------------------------------
 import DocLinks = require('../common/web_doc_links');
+import AgentPeople = require('./web_agent_people');
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
@@ -35,7 +37,7 @@ const PAGE = '/admin/agent-delegations';
 const STATES = ['active', 'suspended', 'expired', 'revoked'];
 
 /**
- * Draws Directory → Agent delegations from its view.
+ * Draws Directory → Agents → Delegations from its view.
  */
 class AgentDelegationsPage {
   /**
@@ -97,13 +99,14 @@ class AgentDelegationsPage {
   static table(t: Json, caption: string, heads: string[], rows: string[],
                empty: string): string {
     const word = AgentDelegationsPage.word;
-    return '<table class="grid" id="delegation-' + caption + '"><caption>' +
+    return '<div class="wide">' +
+      '<table class="grid" id="delegation-' + caption + '"><caption>' +
       word(t, caption) + '</caption><thead><tr>' +
       heads.map(function (name: string): string {
         return '<th>' + word(t, 'head', { name: name }) + '</th>';
       }).join('') + '</tr></thead><tbody>' + (rows.join('') ||
         '<tr><td colspan="' + heads.length + '">' + word(t, empty) +
-        '</td></tr>') + '</tbody></table>';
+        '</td></tr>') + '</tbody></table></div>';
   }
 
   /**
@@ -165,7 +168,6 @@ class AgentDelegationsPage {
    * @returns the HTML
    */
   static list(t: Json, v: Json): string {
-    const esc = WebKit.esc;
     const word = AgentDelegationsPage.word;
     const filter = v.filter || {};
     const paging = Object.assign({ pages: 1, param: 'page', noun: '' },
@@ -178,19 +180,21 @@ class AgentDelegationsPage {
       }
     });
     const nav = WebKit.pageNavPair(PAGE, params, paging, t);
+    // What the filter held when a search was pressed, or else what was asked.
+    const state = v.state || {};
+    const now = AgentPeople.draftOf(state, '', 'agent') || filter;
     const field = function (name: string): string {
-      return '<label for="delegations-' + name + '">' +
-        word(t, 'filter.' + name) + '</label><input type="text" ' +
-        'id="delegations-' + name + '" name="' + name + '" size="36" ' +
-        'maxlength="1024" value="' + esc(filter[name] || '') + '">';
+      return AgentPeople.cell(t, name, word(t, 'filter.' + name), now[name],
+        PAGE, state.finds, '');
     };
     const options = [''].concat(STATES).map(function (one: string): string {
       return '<option value="' + one + '"' +
-        (one === String(filter.state || '') ? ' selected' : '') + '>' +
+        (one === String(now.state || '') ? ' selected' : '') + '>' +
         word(t, one ? 'state' : 'anyState', { state: one }) + '</option>';
     }).join('');
     const form = '<form method="get" action="' + PAGE + '">' +
-      '<div class="formrow">' + field('agent') + field('person') +
+      AgentPeople.defaultButton(word(t, 'apply')) + '<div class="fg">' +
+      field('agent') + field('person') + '</div><div class="formrow">' +
       '<label for="delegations-state">' + word(t, 'filter.state') +
       '</label><select id="delegations-state" name="state">' + options +
       '</select><button type="submit">' + word(t, 'apply') +
@@ -220,8 +224,9 @@ class AgentDelegationsPage {
       '<input type="hidden" name="action" value="' + action + '">' +
       '<input type="hidden" name="id" value="' + esc(id) + '">' +
       '<label for="' + input + '">' + word(t, 'reason') + '</label> ' +
-      '<input type="text" id="' + input + '" name="reason" size="32" ' +
-      'maxlength="1024"> <button type="submit"' +
+      ReasonField.control(action === 'revoke' ? 'withdraw' : action, t,
+                          { id: input, max: 1024 }) +
+      ' <button type="submit"' +
       (action === 'revoke' ? ' class="danger"' : '') + '>' +
       word(t, 'act', { act: action }) + '</button></form>';
   }
@@ -299,14 +304,15 @@ class AgentDelegationsPage {
       ['approval', word(t, 'approval', { value: String(row.approval) })],
       ['backup', esc(row.backupApproverGroup || '—')],
       ['classes', AgentDelegationsPage.texts(row.operationClasses)]];
-    return '<table class="grid" id="delegation-facts"><tbody>' +
+    return '<div class="wide">' +
+      '<table class="grid" id="delegation-facts"><tbody>' +
       cells.map(function (one): string {
         return '<tr><th>' + word(t, 'head', { name: one[0] }) + '</th><td>' +
           one[1] + '</td></tr>';
       }).join('') + '<tr><th>' + word(t, 'holds') + '</th><td>' +
       '<a href="/admin/agent-holds?delegation=' +
       esc(encodeURIComponent(String(row.id))) + '">' +
-      word(t, 'showHolds') + '</a></td></tr></tbody></table>';
+      word(t, 'showHolds') + '</a></td></tr></tbody></table></div>';
   }
 
   /**
@@ -367,7 +373,8 @@ class AgentDelegationsPage {
           word(t, 'change', { act: String(one.act) }),
           esc(one.actor || '—') + (one.through ? '<br>' +
             word(t, 'through', { door: String(one.through) }) : ''),
-          one.reason ? '<q>' + esc(one.reason) + '</q>' : '—']);
+          one.reason ? '<q>' + esc(ReasonField.said(one.reason, t)) + '</q>'
+            : '—']);
       }), 'empty');
   }
 
@@ -400,8 +407,9 @@ class AgentDelegationsPage {
         v.relationship.history || []))]];
     return '<p><a href="' + PAGE + '">' +
       t.html('console.nav.agent-delegations') + '</a></p>' +
-      WebKit.tabbedPanels('delegation-tabs', panels.map(function (one): Json {
-        // The label is text: tabbedPanels() escapes it.
+      WebKit.subTabbedPanels(t.text('console.nav.agent-delegations'),
+        panels.map(function (one): Json {
+        // The label is text: subTabbedPanels() escapes it.
         return { id: 'delegation-tab-' + one[0], html: one[1],
                  docs: DocLinks.forConsolePage(PAGE),
                  label: t.text('consoleAgentDelegations.tab',

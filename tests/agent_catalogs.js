@@ -51,7 +51,7 @@ const ABOUT = /agent/i;
 const SAME = {
   fr: ['Active', 'Agent', 'Agents', 'Agent / DN', 'Attestation',
        'Attestations', 'Description', 'Note', 'Notifications', 'Score',
-       'Session', 'Transaction',
+       'Session', 'Transaction', 'agents',
        '{count, plural, one {# agent} other {# agents}}'],
   es: ['no', 'No', 'Roles'],
   fil: ['Agent', 'Agent / DN', 'Digest', 'Resource', 'Score', 'Session',
@@ -96,6 +96,7 @@ const AGENT = {
 };
 const DELEGATION = {
   id: '1', agent: '2', agentName: '3', status: 'active', scopes: ['4'],
+  allows: ['14'], places: ['15'],
   audiences: ['5'], resources: ['6'], operations: ['7'], delegates: ['8'],
   depth: 1, approval: 'none', expiresAt: '9', notBefore: '', by: '1',
   byName: '2', mayResume: false,
@@ -103,6 +104,9 @@ const DELEGATION = {
             { at: '2', act: 'suspend', from: 'active', to: 'suspended',
               yours: false }]
 };
+const SUPERVISED = { kind: 'agent', id: '1', name: '2', state: 'suspended',
+  by: '', at: '3', reason: '4', owner: '5', sponsor: '6', reviewDue: '7',
+  seen: '8', purpose: '9' };
 const PLATFORM = { id: '1', name: '2', profile: 'wag', issuer: '3',
   tenantClaim: '4', tenantValue: '5', jwks: '6', jwksUri: '', sponsor: '7',
   scopes: ['8'], audiences: ['9'], operations: ['15'], host: '10',
@@ -164,6 +168,26 @@ const VIEWS = {
   '/portal/agent-delegations': [
     { kind: 'delegations', rows: [DELEGATION], depthLimit: 2,
       paging: PAGING },
+    { kind: 'delegations', rows: [], depthLimit: 2, offer: null,
+      agents: [{ id: '1', name: '2', purpose: '3' }] },
+    { kind: 'delegations', rows: [], depthLimit: 2,
+      agents: [{ id: '1', name: '2', purpose: '3' }],
+      offer: { agent: '4', name: '5', purpose: '6', sponsored: true,
+        permissions: [true, false].map((held) => ({ name: '7',
+          description: '8', descriptions: [], scopes: ['9'], at: ['10'],
+          held: held })), through: ['11'], groups: ['12'],
+        agents: [{ id: '14', name: '15', purpose: '16' }],
+        operations: [['read', false], ['reversible', null],
+          ['consequential', true]].map((one) => ({ name: '13',
+          class: one[0], asks: one[1] })) } },
+    { kind: 'delegations', rows: [], depthLimit: 1, agents: [],
+      offer: { agent: '4', name: '5', purpose: '5', sponsored: false,
+        permissions: [{ name: '7', description: '', descriptions: [],
+          scopes: ['9'], at: ['10'], held: true }], through: [],
+        agents: [], groups: [], operations: [] } },
+    { kind: 'delegations', rows: [], depthLimit: 1, agents: [],
+      offer: { agent: '4', name: '5', purpose: '', sponsored: false,
+        permissions: [], through: [], agents: [], groups: [], operations: [] } },
     { kind: 'delegations', rows: [], depthLimit: 2 }],
   '/portal/agent-delegations/delegation': [
     { kind: 'delegation', delegation: DELEGATION, onward: [DELEGATION],
@@ -202,17 +226,82 @@ const VIEWS = {
       }), paging: PAGING };
   }).concat([{ kind: 'accountability', record: null, check: null,
                rules: {}, rows: [] }]),
+  '/portal/agent-supervision': ['quarantined', 'held', 'overdue',
+    'suspended', 'found'].map(function (show) {
+    return { kind: 'supervision', show: show, find: '1',
+      waiting: ['quarantined', 'held', 'overdue', 'suspended'].map(
+        function (one) {
+          return { show: one, count: 2 };
+        }), paging: PAGING,
+      rows: show === 'held' ? [true, false].map(function (may) {
+        return { kind: 'hold', id: '1', name: '2', state: 'held', by: '3',
+          at: '4', reason: '5', host: '6', hostName: '7', mayRestore: may };
+      }) : [SUPERVISED] };
+  }).concat([{ kind: 'supervision', show: 'suspended', find: '',
+               waiting: [], rows: [], paging: PAGING }]),
+  '/portal/agent-supervision/agent': [true, false].map(function (may) {
+    return { kind: 'agent', agent: SUPERVISED, own: !may,
+      may: { suspend: may, resume: may, quarantine: may,
+             releaseQuarantine: may, review: may },
+      delegations: [{ id: '1', delegator: '2', status: 'active',
+        operations: ['3'], audiences: ['4'], seen: '5', maySuspend: may,
+        mayResume: false },
+      { id: '2', delegator: '3', status: 'suspended', operations: [],
+        audiences: [], seen: '6', maySuspend: false, mayResume: may }],
+      delegationsTotal: 2, hosts: [{ id: '1', name: '2', mayPlace: may }] };
+  }).concat([{ kind: 'agent', agent: SUPERVISED, own: false,
+               may: { review: true }, delegations: [], delegationsTotal: 201,
+               hosts: [] }]),
   '/portal/agent-evidence': [
     { kind: 'evidence', agent: '1', agentName: '2', token: '3',
       credentials: [{ id: '4', ref: '5' }], expiresAt: '6' },
     { kind: 'evidence', submitted: true },
     { kind: 'evidence', refused: '7' }],
+  '/admin/agents/new': [
+    { createFields: [{ name: 'owner', required: true },
+      { name: 'sponsor', required: true },
+      { name: 'displayName', required: false },
+      { name: 'purpose', required: false },
+      { name: 'description', required: false },
+      { name: 'operators', required: false },
+      { name: 'deputy', required: false },
+      { name: 'expiresAt', required: false }] }],
+  '/admin/agent-hosts/new': [
+    { createFields: [{ name: 'displayName', required: true },
+      { name: 'owners', required: true },
+      { name: 'operators', required: false },
+      { name: 'clientId', required: false },
+      { name: 'spiffeIds', required: false },
+      { name: 'roles', required: false }] }],
+  '/admin/agent-hosts': [
+    { ok: true, hosts: [[1, 2], [0, 2], [0, 0]].map(function (one) {
+      return Object.assign({ live: one[0], unique: one[1], clientId: '7' },
+                           HOST);
+    }), filter: { q: '1' }, paging: PAGING },
+    { ok: true, hosts: [], filter: { q: '' }, paging: PAGING },
+    { ok: false },
+    { ok: true, host: Object.assign({ live: 1, unique: 2, clientId: '7',
+      spiffeIds: ['8'] }, HOST), sessions: [{ id: '1', how: '2',
+      openedAt: '3', usedAt: '4' }], sessionsPaging: PAGING,
+    agents: [{ id: '1', displayName: '2', lifecycle: 'active' }],
+    agentsPaging: PAGING },
+    { ok: true, host: Object.assign({ live: 0, unique: 0 }, HOST),
+      sessions: [], sessionsPaging: PAGING, agents: null,
+      agentsPaging: null },
+    { ok: true, host: Object.assign({ live: 0, unique: 0 }, HOST),
+      sessions: [], sessionsPaging: PAGING, agents: [],
+      agentsPaging: PAGING }],
   '/admin/agents': [
     { found: true, agent: AGENT, liveDelegations: [{ id: '1',
       delegator: '2', status: 'active', operations: ['3'],
       audiences: ['4'] }], sessions: [{ id: '1', delegationId: '2',
       audience: '3', openedAt: '4', expiresAt: '5', endedAt: '6',
-      live: false }] },
+      live: false }], hosts: [{ credential: '1', kind: 'oauth-client',
+      ref: '2', hosts: [{ id: '3', displayName: '4' }] },
+    { credential: '5', kind: 'oauth-client', ref: '6', hosts: [] },
+    { credential: '7', kind: 'workload', ref: '8', hosts: [] }] },
+    { found: true, agent: AGENT, hosts: [] },
+    { found: true, agent: AGENT, hosts: null },
     { found: true, agent: Object.assign({}, AGENT,
       { credentials: [], attestations: [], sponsorOffer: null,
         lifecycle: 'quarantined', lastDrill: null, autonomyLevel: null,
@@ -351,7 +440,9 @@ function literals(html) {
   const out = shown.map(function (piece) {
     return piece.replace(/&[a-z0-9#]+;/gi, ' ').trim();
   }).filter(function (piece) {
-    return /\p{L}/u.test(piece) && IDENTIFIERS.indexOf(piece) < 0;
+    // A date and time as it is typed is no word.
+    return /\p{L}/u.test(piece) && !/^[\d-]+T[\d:]+Z$/.test(piece) &&
+      IDENTIFIERS.indexOf(piece) < 0;
   });
   log.debug("Leaving literals(). " + out.length);
   return out;
@@ -508,5 +599,7 @@ module.exports = {
   name: 'agent_catalogs',
   describe: 'every string about agents is translated in the nine ' +
             'languages, and no agent page draws an English literal (#3028)',
+  // Each agent page's views, for `agent_console_fields.js`.
+  VIEWS: VIEWS,
   run: run
 };

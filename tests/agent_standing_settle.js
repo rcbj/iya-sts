@@ -87,6 +87,9 @@ function world() {
           w.mails += 1;
         } };
       },
+      schemas: function () {
+        return require('./tools/agent_schemas_open');
+      },
       standing: function () {
         return engine;
       }

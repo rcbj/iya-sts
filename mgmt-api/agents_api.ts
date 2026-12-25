@@ -13,6 +13,8 @@
 //
 //   * `GET /admin-api/agents` — the register, paged, filtered by a
 //     substring, a lifecycle and an owner. `?agent=<id>` is one agent.
+//   * `GET /admin-api/agents/new` — what a create takes, for the console's
+//     create page (#3256).
 //   * `POST /admin-api/agents/clientTokens` — how many tokens recording an
 //     OAuth client for an agent would revoke, as numbers. The console asks
 //     it and warns; no other caller has to.
@@ -52,6 +54,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import CommonProperties = require('../common/properties');
+import CreateForms = require('../admin-core/create_forms');
 
 type Json = any;
 
@@ -65,6 +68,8 @@ interface AgentsApiDeps {
   // The register, lazily: it is asked when the routes are built and
   // inside a handler, not at this module's load.
   loadAgents(): Json;
+  // What the realm says of operations. Throws when it cannot be read.
+  operations(): Json;
 }
 
 // The refusals that are about WHO asked, which are audited, and those of
@@ -110,7 +115,8 @@ const OPERATION: Record<string, string> = {
   attestWorkload: 'attestWorkload',
   resolveCredential: 'resolveCredential',
   setApprovalPolicy: 'setAgentApprovalPolicy',
-  setUnassessedRisk: 'setAgentUnassessedRisk'
+  setUnassessedRisk: 'setAgentUnassessedRisk',
+  registerSchema: 'registerAgentSchema'
 };
 
 /**
@@ -182,6 +188,9 @@ class AgentsApi {
       },
       loadAgents: function (): Json {
         return require('../common/agents');
+      },
+      operations: function (): Json {
+        return require('../common/agent_operations').ofRealm();
       }
     };
   }
@@ -217,8 +226,9 @@ class AgentsApi {
 
   /**
    * The failure answer for a code. 0005 and 0830 are 404. 0006, 0373, 0727,
-   * 0831, 0850 and 0851 are 503. Every other refusal is 400. The code stays
-   * on the response; the JSON does not carry it.
+   * 0831, 0850, 0851 and 0853 are 503. 0856 is 409: trying again does not
+   * help. Every other refusal is 400. The code stays on the response; the
+   * JSON does not carry it.
    *
    * @param res - the response
    * @param code - the error code
@@ -235,8 +245,11 @@ class AgentsApi {
       this.sendJson(res, HttpStatus.NOT_FOUND, body);
     } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373' ||
         code === 'STS-AGENT-0727' || code === 'STS-AGENT-0831' ||
-        code === 'STS-AGENT-0850' || code === 'STS-AGENT-0851') {
+        code === 'STS-AGENT-0850' || code === 'STS-AGENT-0851' ||
+        code === 'STS-AGENT-0853') {
       this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
+    } else if (code === 'STS-AGENT-0856') {
+      this.sendJson(res, HttpStatus.CONFLICT, body);
     } else if (forbidden || FORBIDDEN.indexOf(code) >= 0) {
       this.sendJson(res, HttpStatus.FORBIDDEN, body);
     } else {
@@ -281,6 +294,40 @@ class AgentsApi {
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentsApi.note().");
+  }
+
+  /**
+   * One page of the operations the realm has named: the ones it gave a class
+   * and the ones it forbids. An operation is compared without its case, and
+   * one with two classes is listed with each.
+   *
+   * @param query - `q`, `page` and `per`
+   * @returns the answer
+   * @throws when the realm's lists cannot be read
+   */
+  operationsPage(query: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.operationsPage().");
+    const said = this.deps.operations();
+    const never = new Set<string>(said.forbidden.operations.map(
+      (one: string) => one.toLowerCase()));
+    const classed = new Set<string>(said.classes.map(
+      (one: Json) => one.operation.toLowerCase()));
+    const row = (operation: string, of: string): Json => ({
+      operation: operation, class: of,
+      forbidden: never.has(operation.toLowerCase()) });
+    const q = String(query.q || '').trim().toLowerCase();
+    const found = said.classes.map((one: Json) => row(one.operation, one.of))
+      .concat(said.forbidden.operations.filter((one: string) =>
+        !classed.has(one.toLowerCase())).map((one: string) => row(one, '')))
+      .filter((one: Json) => one.operation.toLowerCase().indexOf(q) >= 0)
+      .sort((a: Json, b: Json) => a.operation.localeCompare(b.operation));
+    const cut = this.deps.loadAgents().pageOf(query, found.length);
+    log.debug("Leaving AgentsApi.operationsPage(). " + found.length);
+    return { ok: true,
+      operations: found.slice(cut.offset, cut.offset + cut.perPage),
+      // The offset is this module's; JSON leaves out what is undefined.
+      paging: Object.assign(cut, { noun: '', offset: undefined }) };
   }
 
   /**
@@ -349,6 +396,10 @@ class AgentsApi {
                 found: true,
                 agent: view.agent,
                 liveDelegations: self.live(String(view.agent.id)),
+                schemas: require('../common/agent_schemas').view(
+                  self.deps.loadAgents().one(String(view.agent.id))),
+                hosts: require('../common/agent_question')
+                  .placesOf(String(view.agent.id)),
                 sessions: require('../common/agent_sessions')
                   .recentOf(String(view.agent.id), SESSIONS_MAX)
                   .map(require('./agent_sessions_api').actingIn)
@@ -414,8 +465,57 @@ class AgentsApi {
           });
         } },
 
+      { method: 'GET', path: BASE + '/agent-operations',
+        tag: 'Directory', operationId: 'getAgentOperations',
+        mirrors: 'GET /admin/agents',
+        parameters: [
+          { name: 'q', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 256 },
+            description: 'Only those with this text in their name, without ' +
+              'case.' },
+          { name: 'page', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1 },
+            description: 'Which page to return, clamped.' },
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1,
+              maximum: CommonProperties.AGENT_PAGE_MAX, examples: [50] },
+            description: 'Rows per page. Defaults to ' +
+              CommonProperties.AGENT_PAGE_DEFAULT + ' and is capped at ' +
+              CommonProperties.AGENT_PAGE_MAX + '.' }
+        ],
+        handler: function (req, res): void {
+          log.debug("Entering the management API agent operations endpoint.");
+          let page: Json = null;
+          try {
+            page = self.operationsPage(req.query || {});
+          } catch (e) {
+            log.error(codes.tag('STS-AGENT-0832') + 'agents: what the realm ' +
+              'says of operations could not be read: ' +
+              ((e && (e as Error).message) || e));
+          }
+          if (page) {
+            self.sendJson(res, HttpStatus.OK, page);
+          } else {
+            codes.mark(res, 'STS-AGENT-0832');
+            self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, { ok: false,
+              errors: ['The operations of this realm could not be read.'] });
+          }
+          log.debug("Leaving the management API agent operations endpoint.");
+        } },
+
+      { method: 'GET', path: BASE + '/agents/new',
+        tag: 'Directory', operationId: 'getNewAgentForm',
+        mirrors: 'GET /admin/agents/new',
+        handler: function (_req, res): void {
+          log.debug("Entering the management API new-agent endpoint.");
+          self.sendJson(res, HttpStatus.OK, {
+            createFields: CreateForms.fieldsOf('agents') });
+          log.debug("Leaving the management API new-agent endpoint.");
+        } },
+
       ApiRows.actions({ method: 'POST', route: BASE + '/agents/:action',
-        tag: 'Directory', mirrors: 'POST /admin/agents',
+        tag: 'Directory',
+        mirrors: 'POST /admin/agents and POST /admin/agents/new',
         handler: function (req, res): Promise<void> {
           log.debug("Entering the management API agents action.");
           const body = AgentsApi.withoutBlanks(parseBody(req) || {});
