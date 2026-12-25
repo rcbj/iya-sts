@@ -1598,6 +1598,11 @@ be re-used by the next certificate the same authority signs, and two
 certificates from one issuer sharing a serial are indistinguishable to anything
 that revokes, caches or pins by (issuer, serial).
 
+**A realm signs with its own branch**: its Intermediate, its Issuing CA, and any
+authority it issued under them or made self-signed. The service Root, and an
+authority directly under it, are offered in the default realm. The Root is
+imported there too, or from any realm by a service administrator.
+
 **Key Pair** — the algorithm, a PEM/JWK toggle, *Generate a key pair* on its
 own, the pair itself, the PKCS#10 request, the alternative key a hybrid
 certificate carries, and the export.

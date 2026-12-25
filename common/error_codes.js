@@ -5400,6 +5400,18 @@ const CODES = [
       'the list was changed; a write that failed is retried, and the next ' +
       'start looks again (#3228).',
     spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0341',
+    summary: 'A certificate asked for in a realm named the service Root, or ' +
+      'an authority directly under it, as its issuer. Those sign in the ' +
+      'default realm (#3269). Nothing was issued.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
+  { code: 'STS-PKI-0342',
+    summary: 'An imported service Root was asked for in the scope of a realm ' +
+      'or of the process branch. It is imported for the whole service ' +
+      '(#3269). Nothing was stored.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },

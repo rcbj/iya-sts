@@ -10061,6 +10061,15 @@ the PAGE; this is the module.
 require order is not a position. It requires `config`, `pki`, `error_codes`
 and the two vendored PKI modules; none of them requires it back.
 
+**A REALM'S LIST OF ISSUERS IS ITS OWN BRANCH AND ITS STORE (#3269).**
+`pki.issuers()` leaves out the Root, and any stored authority under it with no
+Intermediate between (`issuerIsTheRoots()`), except in the default realm.
+`issue()` refuses one that is named (`STS-PKI-0341`), `importCa()` refuses a
+Root for a realm's scope (`STS-PKI-0342`), and `admin_scope.ts` answers a
+realm's administrator 403 for both. The chain above a certificate still ends
+at the Root: `chainFor()` asks `pki.chainAuthorityFor()`, which answers a
+certificate and never a key. Do not ask `issuerFor()` for a chain.
+
 ### It is not `pki.js` and it is not the renderer
 
 `pki.js` builds the THREE TIERS and issues ONE kind of leaf, because that is

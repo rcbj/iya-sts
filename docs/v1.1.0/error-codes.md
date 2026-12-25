@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5843** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5845** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -58,7 +58,7 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 88
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 192
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 280
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 282
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
@@ -1120,6 +1120,8 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0338` | Revocations of certificates the Root issued were found on the row of a realm, where an earlier release kept one asked for without the service scope. No published list carries them. Each is named; a service administrator revokes it again on the Root's list if it should be revoked (#3228). | none (logged at start) |
 | `STS-PKI-0339` | Revocations of certificates the Root issued, which an earlier release kept on the default realm's row or the process branch's, were put on the Root's list at start, each with its own date and reason and an audit row (#3228). Not a failure. | none (logged at start) |
 | `STS-PKI-0340` | Putting the revocations an earlier release kept off the Root's list on it did not finish: the claims table or the store did not answer, or the write was not committed. The message says whether the list was changed; a write that failed is retried, and the next start looks again (#3228). | none (logged at start) |
+| `STS-PKI-0341` | A certificate asked for in a realm named the service Root, or an authority directly under it, as its issuer. Those sign in the default realm (#3269). Nothing was issued. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors}, or 403 to a realm's administrator (STS-ADMIN-0787) |
+| `STS-PKI-0342` | An imported service Root was asked for in the scope of a realm or of the process branch. It is imported for the whole service (#3269). Nothing was stored. | the caller's refusal: /admin-api HTTP 400 with {ok:false, errors}, or 403 to a realm's administrator (STS-ADMIN-0787) |
 
 ## STS-ENROLL
 
