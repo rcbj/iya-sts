@@ -350,6 +350,43 @@ async function drafts(t) {
   };
   const rbac = { action: 'create-from-template', template: 'rbac',
                  name: 'mine', p_adminRoles: 'one, two', p_readerRoles: 'r' };
+  const made = function (fields) {
+    log.debug('Entering made().');
+    Fields.foldRoles(fields);
+    const answers = {};
+    Object.keys(fields).filter((name) => /^p_/.test(name))
+      .forEach((name) => {
+        answers[name.slice(2)] = fields[name];
+      });
+    const policy = templates.build('rbac', answers, { name: 'x' }).policy;
+    log.debug('Leaving made().');
+    return [fields.xroles === undefined].concat(policy.rules.map((rule) => {
+      const match = rule.target[0][0][0];
+      return match.reference.attributeId + '=' + match.value.lexical;
+    }));
+  };
+  const chosen = (html) => (html.match(
+    /name="xroles" value="[a-z]*" checked/g) || []).join(' ');
+  const fresh = policies(undefined);
+  same(t, [chosen(fresh), boxes(fresh, 'p_adminRoles'),
+           boxes(fresh, 'p_roleAttribute')],
+       ['name="xroles" value="realm" checked', [], ['employeeType']],
+       'D. a new role-based policy compares the roles of the realm');
+  same(t, [made({ xroles: 'realm', p_roleAttribute: 'employeeType',
+                  p_adminRoles: 'readers', p_readerRoles: '' }),
+           made({ xroles: 'attribute', p_roleAttribute: 'employeeType',
+                  p_adminRoles: 'admin', p_readerRoles: '' }),
+           made({ p_adminRoles: 'x' })],
+       [[true, OWN + 'role=readers'], [true, 'employeeType=admin'],
+        [true, 'employeeType=x', 'employeeType=staff']],
+       'D. the attribute is what was chosen, no role is added that nobody ' +
+       'chose, and an API caller\'s answers are what they were');
+  const other = policies({ drafts: { ['create-from-template.rbac']: {
+    template: 'rbac', p_roleAttribute: 'title', p_adminRoles: 'chief' } } });
+  same(t, [chosen(other), boxes(other, 'p_roleAttribute'),
+           boxes(other, 'p_adminRoles')],
+       ['name="xroles" value="attribute" checked', ['title'], ['chief']],
+       'D. and another attribute is kept, with its values');
   let state = await press(Object.assign({ fgadd: 'xRoles.rbac.adminRoles|' +
     'readers' }, rbac));
   let html = policies(state);

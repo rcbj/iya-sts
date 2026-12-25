@@ -141,7 +141,7 @@ async function template(who, w) {
   const seen = await choose(who, token, ROLE, ROLE);
   const held = await valueOf(who, token, 'p_adminRoles');
   await who.press('the template', { form: formOf(token), button: OWN,
-    values: { name: POLICY, p_roleAttribute: ROLE_ID } });
+    values: { name: POLICY } });
   const problem = (await who.told()).error;
   w.tree = async () => {
     const got = await kit.call('GET', BASE + '/admin-api/xacml/editor?policy=' +
@@ -157,13 +157,33 @@ async function template(who, w) {
   });
   check('1. and the policy names both', function () {
     assert.strictEqual(problem, '');
-    // `staff` is the template's own, of its other list.
-    assert.deepStrictEqual(roles, [OUTSIDE, ROLE, 'staff']);
+    assert.deepStrictEqual(roles, [OUTSIDE, ROLE]);
   });
   check('6. the search leaves its tab open and the keyboard in it',
     function () {
       assert.deepStrictEqual([seen.open, seen.focus], [true, true]);
     });
+  await kit.admin(BASE, '/xacml/set-root', { name: POLICY });
+  const decided = async (subject) => (await kit.call('GET', BASE +
+    '/admin-api/xacml/decide?' + new URLSearchParams({ subject: subject,
+      action: 'DELETE', resource: ONE }))).json.decision;
+  const answers = [await decided(w.ann.username),
+                   await decided(w.admin.username)];
+  check('1. a holder of the role is permitted, and nobody else', function () {
+    assert.deepStrictEqual(answers, ['Permit', 'Deny']);
+  });
+  const shown = await who.open(PAGE + '#xacml-tab-policies').then(() =>
+    who.script(`const box = document.querySelector('[name=p_roleAttribute]');
+      const find = document.querySelector('[id="fgc-${token}"] .fg-find');
+      box.closest('details').open = true;
+      const seen = () => [box, find].map((one) =>
+        getComputedStyle(one).display !== 'none');
+      const first = seen();
+      document.querySelector('[name=xroles][value=attribute]').click();
+      return first.concat(seen());`));
+  check('1. another attribute is typed, with no search for roles', function () {
+    assert.deepStrictEqual(shown, [false, true, true, false]);
+  });
   log.debug('Leaving template().');
 }
 
@@ -324,6 +344,8 @@ async function main() {
                                   '.example.com'] } });
     }
     await kit.admin(BASE, '/roles/create-role', { role: ROLE });
+    await kit.admin(BASE, '/roles/add-member', { role: ROLE,
+      kind: 'user', member: w.ann.username });
     await template(w.admin, w);
     await editor(w.admin, w);
     await scope(w.admin, w);

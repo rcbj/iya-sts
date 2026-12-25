@@ -2631,7 +2631,11 @@ Listeners", the HTTPS listener that exists as the default, and "an arbitrary
   (rcbj, 2026-12-25; #3028), with the console's search: the templates'
   parameters, a Match's and an expression's literal, a PEP's entry and
   application, the AuthZEN caller and scope, and Try a decision. The table is
-  `admin-ui/web_xacml_fields.ts`. **A new template parameter, or a new
+  `admin-ui/web_xacml_fields.ts`. **The role-based template's form says what a role
+  is compared with** (`rolesFrom()`, `XacmlFields.foldRoles()`): the realm's
+  roles by default, else a named attribute with no search. An empty list is
+  sent as `,`, because `build()` takes its own default for an empty answer and
+  API callers rely on that. **A new template parameter, or a new
   attribute, that holds a person, group, application, role, agent, host,
   delegation or device owes a row there**; a new text box owes a search or its
   reason in `FREE` of `tests/xacml_console_fields.js`.

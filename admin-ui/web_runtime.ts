@@ -2766,6 +2766,7 @@ class ConsoleRuntime extends SpaClient {
     ConsoleRuntime.splitJoinedFields(data);
     const fields = ConsoleRuntime.foldChosenLists(
       ConsoleRuntime.fieldsOf(data));
+    XacmlFields.foldRoles(fields);
     const action = Array.isArray(fields.action) ? fields.action[0]
                                                 : String(fields.action || '');
     if (form && form.getAttribute &&

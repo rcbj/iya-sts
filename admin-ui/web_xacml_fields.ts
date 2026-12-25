@@ -158,6 +158,13 @@ const LISTS: Record<string, Json> = {
 const LISTED: Record<string, string> = { groups: 'groups',
   groupkeys: 'groups', usernames: 'people' };
 
+// What the role-based template compares a role with: the roles somebody holds
+// in the realm, which the decision point answers (`xacml_pip.ts`), or an
+// attribute the form names, whose values no list here has.
+const ROLES_FROM = 'xroles';
+const REALM_ROLES = 'realm';
+const NO_VALUES = ',';
+
 /**
  * The searched fields of Protocols → XACML.
  */
@@ -414,6 +421,43 @@ class XacmlFields {
   static listed(text: unknown): string[] {
     return String(text || '').split(/[,\n]/).map((one) => one.trim())
       .filter(Boolean);
+  }
+
+  /**
+   * What the role-based template's form holds, as its operation takes it. A
+   * list somebody left empty is sent as a list of nothing: an empty answer is
+   * the template's own default, which names roles nobody chose.
+   *
+   * @param fields - the form's fields, changed in place
+   * @returns nothing
+   */
+  static foldRoles(fields: Json): void {
+    const from = fields[ROLES_FROM];
+    if (from === undefined) {
+      return;
+    }
+    delete fields[ROLES_FROM];
+    if (from === REALM_ROLES) {
+      fields.p_roleAttribute = OWN + 'role';
+    }
+    ['p_adminRoles', 'p_readerRoles'].forEach((name) => {
+      if (fields[name] !== undefined && !XacmlFields.listed(fields[name])
+        .length) {
+        fields[name] = NO_VALUES;
+      }
+    });
+  }
+
+  /**
+   * Whether the role-based template's form compares with the realm's roles:
+   * a new one does.
+   *
+   * @param draft - the form as it was sent, or null
+   * @returns true where it does
+   */
+  static realmRoles(draft: Json): boolean {
+    return !draft || draft.p_roleAttribute === undefined ||
+      draft.p_roleAttribute === OWN + 'role';
   }
 }
 

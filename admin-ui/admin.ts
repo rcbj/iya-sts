@@ -4675,6 +4675,12 @@ class AdminConsole {
       '.fg-required-row>td:first-child label::after{content:" *";' +
       'color:#b00020}' +
       '.fg-cell.fg-solo{max-width:28rem;margin:.4em 0 .8em}' +
+      // The role-based template (`XacmlPage.rolesFrom()`): a role of the
+      // realm is searched for, and another attribute is named.
+      'form:has([name=xroles][value=realm]:checked) ' +
+      '[name=p_roleAttribute],' +
+      'form:has([name=xroles][value=attribute]:checked) ' +
+      '[id^="fgc-xRoles."] :is(.fg-find,.fg-hint){display:none}' +
       // A directory create form's email and password boxes (#1132) too.
       '.fg-cell input[type=text],.fg-cell input[type=number],' +
       '.fg-cell input[type=email],.fg-cell input[type=password],' +

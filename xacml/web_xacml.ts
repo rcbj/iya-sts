@@ -679,6 +679,34 @@ class XacmlPage {
   }
 
   /**
+   * Draws what the role-based template compares a role with: the realm's
+   * roles, or an attribute that is named. The stylesheet shows the attribute's
+   * box for the second alone, and the roles' searches for the first.
+   *
+   * @param t - the translator
+   * @param draft - the form as it was sent, or null
+   * @param dflt - the attribute the template names
+   * @returns the row
+   */
+  static rolesFrom(t: Json, draft: Json, dflt: string): string {
+    const realm = XacmlFields.realmRoles(draft);
+    const choice = (value: string, on: boolean, words: string): string =>
+      '<label class="fg-radio"><input type="radio" name="xroles" value="' +
+      value + '"' + (on ? ' checked' : '') + '>' + words + '</label> ';
+    const what = t.text('consoleXacml.template.rolesFrom');
+    return '<tr><td>' + kit.esc(what) + '</td><td><div role="radiogroup" ' +
+      'aria-label="' + kit.esc(what) + '">' +
+      choice('realm', realm, t.html('consoleXacml.template.realmRoles')) +
+      choice('attribute', !realm,
+             t.html('consoleXacml.template.otherAttribute')) + '</div>' +
+      '<input type="text" name="p_roleAttribute" size="40" value="' +
+      kit.esc(realm ? dflt : draft.p_roleAttribute) + '" aria-label="' +
+      kit.esc(t.text('consoleXacml.template.otherAttribute')) + '"></td>' +
+      '<td class="sub">' + t.html('consoleXacml.template.rolesHint') +
+      '</td></tr>';
+  }
+
+  /**
    * Draws XACML policies from its view.
    *
    * @param ctx - the render context (`WebKit.context()`)
@@ -757,8 +785,14 @@ class XacmlPage {
       const fields = one.parameters.map(function (parameter) {
         const name = 'p_' + parameter.name;
         const token = XacmlFields.ofParameter(one.id, parameter.name);
-        const value = draft && draft[name] !== undefined ? draft[name]
-          : parameter.dflt;
+        const ofRoles = one.id === 'rbac' && /Roles$/.test(parameter.name);
+        // The template's own two are values of `employeeType`.
+        const value = ofRoles
+          ? XacmlFields.listed((draft || {})[name]).join(', ')
+          : draft && draft[name] !== undefined ? draft[name] : parameter.dflt;
+        if (one.id === 'rbac' && parameter.name === 'roleAttribute') {
+          return self.rolesFrom(t, draft, parameter.dflt);
+        }
         return '<tr><td>' + (token ? '' : esc(parameter.label)) +
           '</td><td>' + (token
             ? self.searched(t, token, esc(parameter.label), value, PAGE, state)

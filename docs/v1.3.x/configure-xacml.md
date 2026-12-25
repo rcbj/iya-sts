@@ -96,12 +96,19 @@ people it created with `employeeType` `admin` and `staff`.
 1. On **Protocols → XACML**, open the **Policies** tab.
 2. Under **Create from a template**, open **Role-based (RBAC)**.
 3. Set **Name for the policy** to `rbac-under-test`, and fill in:
-   - **The subject attribute holding the role**: `employeeType`
+   - **What a role is compared with**: **Another attribute**, `employeeType`
    - **Roles that may do anything**: `admin`
    - **Roles limited to certain actions**: `staff`
    - **The actions those roles may perform**: `GET, HEAD`
 4. Click **Create**. The policy appears in the table, marked **(root)** if the
    repository was empty.
+
+**What a role is compared with** starts at **Roles held in this realm**: the
+roles of **Directory → Roles**, which the two lists then search for. Somebody
+who holds a chosen role, directly or through a group, is permitted. Choose
+**Another attribute** to compare with an attribute of the person's own entry,
+as this example does; its values are typed. A list that is left empty in the
+form names no role.
 
 **API:**
 ```bash
@@ -114,7 +121,8 @@ curl -sk "$BASE/admin-api/xacml/policies" -H "Authorization: Bearer $TOKEN" |
 ```
 
 Each parameter is sent as `p_<name>`; anything left out takes the template's
-default. `GET /admin-api/xacml/policies` lists the templates and their
+default. For the roles held in the realm, send `urn:sts:xacml:role` as
+`p_roleAttribute`. `GET /admin-api/xacml/policies` lists the templates and their
 parameters under `templates`.
 
 **The eight templates:**
