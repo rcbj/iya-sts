@@ -699,13 +699,16 @@ async function childBody() {
                         HttpStatus.SERVICE_UNAVAILABLE]) {
     const real = asker.authenticate;
     asker.authenticate = function (_req, res) {
-      res.status(status);
+      res.set('Retry-After', '37').status(status);
       return null;
     };
     r = await call({ http: as(alice) });
     asker.authenticate = real;
     t.check(r.grpc === undefined && r.ok === false && r.status === status,
             'L. a caller answered ' + status + ' there has a denial', brief(r));
+    t.check(r.headers.some((one) => one.header.key === 'retry-after' &&
+      one.header.value === '37'), 'L. and is told when to ask again',
+    brief(r));
   }
   // What decides about an agent, unable to.
   const verdicts = require(ROOT + '/xacml/agent_verdicts').AgentVerdicts
@@ -756,6 +759,100 @@ async function childBody() {
     t.check(r.ok === false && r.status === HttpStatus.SERVICE_UNAVAILABLE,
             'L. ' + name + ' about an agent: 503', brief(r));
   }
+  // Each register, unable to say what the question needs. Only this door's
+  // question is touched: the token's own standing is read before it.
+  const { AgentQuestion } = require(ROOT + '/common/agent_question');
+  const gather = AgentQuestion.prototype.gather;
+  const down = function () {
+    throw new Error('a register of the test is down');
+  };
+  const unread = function () {
+    return k.errorCodes.mark({ ok: false, errors: ['not read'] },
+                           'STS-AGENT-0330');
+  };
+  const registers = {
+    'the hosts threw': ['hosts', { hostForClient: down, hostsOfClient: down }],
+    'the holds threw': ['holds', { check: down }],
+    'the agents threw': ['agents', { lifecycleOf: down }],
+    'the evidence was not read': ['agents', { evidenceOf: () => null }],
+    'the risk was not read': ['risk', { evaluate: () => ({ ok: false }) }],
+    'the sessions threw': ['sessions', { stored: down }],
+    'the chain was not read': ['delegations', { chainOf: unread }]
+  };
+  for (const name of Object.keys(registers)) {
+    const [register, over] = registers[name];
+    let asked = 0;
+    AgentQuestion.prototype.gather = function (asking) {
+      if (asking.door !== 'authzen') {
+        return gather.call(this, asking);
+      }
+      asked += 1;
+      const self = Object.create(this);
+      self.deps = Object.assign({}, this.deps, { [register]: () =>
+        Object.assign(Object.create(this.deps[register]()), over) });
+      return gather.call(self, asking);
+    };
+    r = await call({ http: as(await agentToken(parties.free),
+                              tool('look')) });
+    AgentQuestion.prototype.gather = gather;
+    t.check(asked > 0 && r.ok === false &&
+      r.status === HttpStatus.SERVICE_UNAVAILABLE,
+            'L. ' + name + ' about an agent: 503', asked + brief(r));
+  }
+  // EVERY REASON A VERDICT CAN GIVE, and which of them are faults. A word
+  // that is new in agent_verdicts.ts fails here until it is in one of the
+  // two lists: the code of each is the one that file gives it for `act`.
+  const notNow = ['unknown', 'unreadable', 'risk-unknown'];
+  const decisions = ['undelegated', 'has-sponsor', 'unattended', 'not-sponsor',
+    'pause-risk', 'pause-refusals', 'pause-review', 'pause-drill', 'never',
+    'direction', 'cycle', 'expired', 'no-expiry', 'not-live', 'depth',
+    'named', 'approval-unknown', 'no-operations', 'widened', 'standing',
+    'sponsor', 'not-person', 'scope-lost', 'target-lost', 'not-held',
+    'not-delegate', 'other-client', 'uncovered', 'semantics', 'no-principal',
+    'no-host', 'held', 'lifecycle', 'restricted-delegator',
+    'inactive-delegator', 'attestation', 'session-other', 'session-ended',
+    'no-session', 'compromised', 'unassessed', 'answerable', 'approval',
+    'first-use-off', 'credential', 'oversized', 'value'];
+  const text = require('fs').readFileSync(
+    ROOT + '/xacml/agent_verdicts.js', 'utf8');
+  const words = [];
+  text.replace(/^ {2,4}'([a-z-]+)': \{\s*default:/gm, (_all, word) =>
+    words.push(word));
+  t.check(words.slice().sort().join() ===
+    notNow.concat(decisions).sort().join(),
+          'L. every reason of a verdict is a fault or a decision here',
+          words.join());
+  const Verdicts = require(ROOT + '/xacml/agent_verdicts').AgentVerdicts;
+  const ask = verdicts.ask;
+  // The realm's policy has one word and a code for each: there is none, it
+  // is disabled, it denied, no rule applies, an obligation nobody can carry
+  // out, a class that needs an approval or evidence. And: it does not load,
+  // it could not be evaluated.
+  const cases = notNow.map((one) => [one, '', true])
+    .concat(decisions.map((one) => [one, '', false]))
+    .concat(['0430', '0431', '0122', '0433', '0435', '0711', '0795'].map(
+      (one) => ['policy', 'STS-AGENT-' + one, false]))
+    .concat(['0432', '0434'].map(
+      (one) => ['policy', 'STS-AGENT-' + one, true]));
+  const wrong = [];
+  for (const [reason, code, fault] of cases) {
+    verdicts.ask = function (asked) {
+      return asked.action !== 'act' ? ask.call(this, asked)
+        : { ok: false, kept: [], dropped: [], advice: [],
+            policy: { name: '', id: '', revision: 0, digest: '' },
+            refused: { reason: reason, why: 'the test', approval: null,
+                       code: code || Verdicts.codeOf(reason, 'act') } };
+    };
+    r = await call({ http: as(await agentToken(parties.free),
+                              tool('look')) });
+    verdicts.ask = ask;
+    if (r.ok !== false || r.status !== (fault
+      ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.FORBIDDEN)) {
+      wrong.push(reason + ' ' + code + ' ' + r.status);
+    }
+  }
+  t.check(cases.length === 59 && !wrong.length, 'L. a fault is 503 and a ' +
+          'decision 403, for each reason', cases.length + ' ' + wrong.join());
   r = await call({ http: as(alice) });
   t.check(r.ok === true, 'L. and then it answers again', brief(r));
 
@@ -775,6 +872,30 @@ async function childBody() {
     CHECK + ',192.0.2.7', 'M. an unknown opaque token is refused, and ' +
     'counted for the gateway and for its client',
     brief(r) + misses.join());
+  // An address the gateway says is counted as one, in one spelling, and not
+  // past its limit; the limiter writes a line for each it is asked past it.
+  const handles = require(ROOT + '/oauth-oidc/opaque_access_token');
+  const counted = inRealm(function () {
+    const seen = [];
+    set('oauth2.accessTokenFormat', 'opaque');
+    web.attemptAndShare = function (_what, from) {
+      seen.push(from.socket.remoteAddress);
+      return share.apply(this, arguments);
+    };
+    ['', 'x'.repeat(5000), '192.0.2.7, 192.0.2.8', 'fe80::1%' +
+      'z'.repeat(5000), '2001:DB8:0:0::1', '2001:db8::1'].forEach((one) =>
+      handles.noteMissFrom(one));
+    const spelled = seen.splice(0).join();
+    for (let i = 0; i < 2000; i += 1) {
+      handles.noteMissFrom('192.0.2.9');
+    }
+    web.attemptAndShare = share;
+    set('oauth2.accessTokenFormat', 'jwt');
+    return { spelled: spelled, many: seen.length };
+  });
+  t.check(counted.spelled === '2001:db8::1,2001:db8::1' && counted.many > 0 &&
+    counted.many < 2000, 'M. only an address is counted, and up to its limit',
+          JSON.stringify(counted));
 
   // -- I ------------------------------------------------------------------
   t.check(!answers.some(function (one) {

@@ -9694,11 +9694,13 @@ class AdminActions {
     // removed with `add` and `remove`, as any value of the entry.
     if (action === 'add-mcp-gateway-rules') {
       const told = function (result: any): any {
-        log.debug("Leaving AdminActions.applicationsAction(). " + action +
-                  " " + (result.ok ? 'ok' : 'refused') + ".");
+        log.debug("Entering told().");
+        log.debug("Leaving told(). " + action + " " +
+                  (result.ok ? 'ok' : 'refused') + ".");
         return result;
       };
       const result = this.mcpGatewayRules(identifier, body);
+      log.debug("Leaving AdminActions.applicationsAction(). " + action);
       // A promise once something was written.
       return typeof result.then === 'function' ? result.then(told)
         : told(result);

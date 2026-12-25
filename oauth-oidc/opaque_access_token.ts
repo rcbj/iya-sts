@@ -84,6 +84,7 @@
 // FACADES over the instance the root builds (R2).
 // ---------------------------------------------------------------------------
 
+import net = require('net');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
@@ -114,7 +115,8 @@ interface OpaqueAccessTokenDeps {
                  attemptShared(what: string, req: Json,
                                identity?: unknown): Promise<Json>;
                  attemptAndShare(what: string, req: Json,
-                                 identity?: unknown): Json };
+                                 identity?: unknown): Json;
+                 blocked(what: string, req: Json): Json };
 }
 
 // 32 bytes is 256 bits. base64url of that is 43 characters, no padding,
@@ -494,6 +496,31 @@ class OpaqueAccessToken {
   }
 
   /**
+   * Counts one unknown handle for an address that a gateway says its client
+   * has. It refuses nothing. What is not an address is not counted, one
+   * address has one spelling, and one that is at its limit is not counted
+   * past it, so a gateway that repeats itself writes no line for each call.
+   *
+   * @param address - the address, as the gateway wrote it
+   */
+  noteMissFrom(address: string): void {
+    const { log, websecurity } = this.deps;
+    log.debug("Entering OpaqueAccessToken.noteMissFrom().");
+    // One with a zone is this link's alone, and the zone has any length.
+    const kind = String(address).indexOf('%') < 0 ? net.isIP(address) : 0;
+    if (!kind || !this.issuesOpaque()) {
+      log.debug("Leaving OpaqueAccessToken.noteMissFrom(). Not counted.");
+      return;
+    }
+    const from = { headers: {}, socket: { remoteAddress: kind === 4 ? address
+      : new URL('http://[' + address + ']').hostname.slice(1, -1) } };
+    if (!websecurity.blocked(BUCKET, from)) {
+      websecurity.attemptAndShare(BUCKET, from);
+    }
+    log.debug("Leaving OpaqueAccessToken.noteMissFrom().");
+  }
+
+  /**
    * `noteMiss()` counted in the window EVERY NODE shares (#2903), for a door
    * that can wait for it: introspection, revocation and the management
    * API's gate. `noteMiss()` answers from this process's buckets, because
@@ -756,6 +783,7 @@ export = {
   lookup: slot.forward('lookup'),
   resolve: slot.forward('resolve'),
   noteMiss: slot.forward('noteMiss'),
+  noteMissFrom: slot.forward('noteMissFrom'),
   noteMissShared: slot.forward('noteMissShared'),
   mint: slot.forward('mint'),
   jtiOf: slot.forward('jtiOf'),

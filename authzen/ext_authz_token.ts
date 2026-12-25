@@ -188,12 +188,11 @@ class ExtAuthzToken {
       const found = this.deps.oauth().opaque.resolve(token, req);
       claims = found && found.kind === 'active' ? found.claims : null;
       // Everybody behind a gateway has its address, so a miss is counted for
-      // the address it says its client has as well. Nothing is refused for
-      // that but another miss, so a gateway that says a wrong one locks
-      // nobody out.
-      if (found && !claims && found.kind !== 'inactive' && address) {
-        this.deps.oauth().opaque.noteMiss({ headers: {},
-          socket: { remoteAddress: address } });
+      // the address it says its client has as well, up to the gateway's own
+      // limit. Nothing is refused for that but another miss, so a gateway
+      // that says a wrong one locks nobody out.
+      if (found && found.kind === 'unknown') {
+        this.deps.oauth().opaque.noteMissFrom(address);
       }
       opaque = true;
     } else {

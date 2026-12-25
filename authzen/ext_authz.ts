@@ -128,6 +128,8 @@ interface Denial {
   // Said to the client as well: it names no value.
   tell?: boolean;
   approval?: { action: string, resource: string };
+  // Seconds, as the AuthZEN door said them.
+  retryAfter?: string;
 }
 
 /** What this door is built from. */
@@ -430,6 +432,7 @@ class ExtAuthz {
     }
     log.debug("Leaving ExtAuthz.fault().");
   }
+
   // Answers no.
   private deny(res: Json, denial: Denial): void {
     log.debug("Entering ExtAuthz.deny(). " + denial.said);
@@ -444,6 +447,9 @@ class ExtAuthz {
     if (status === HttpStatus.UNAUTHORIZED) {
       headers.push(['www-authenticate', said === 'invalid_token'
         ? 'Bearer error="invalid_token"' : 'Bearer']);
+    }
+    if (denial.retryAfter) {
+      headers.push(['retry-after', denial.retryAfter]);
     }
     const body: Json = { error: said, message: SAID[said] +
       (said === 'request_refused'
@@ -475,11 +481,18 @@ class ExtAuthz {
     log.debug("Entering ExtAuthz.callerOf().");
     const { errorCodes } = this.deps;
     const written: Json = { statusCode: HttpStatus.OK, locals: {} };
-    ['set', 'setHeader', 'type', 'send'].forEach(function (name) {
+    let retryAfter = '';
+    ['type', 'send'].forEach(function (name) {
       written[name] = function (): Json {
         return written;
       };
     });
+    written.set = written.setHeader = function (name: unknown,
+        value: unknown): Json {
+      retryAfter = String(name).toLowerCase() === 'retry-after' &&
+        /^\d{1,9}$/.test(String(value)) ? String(value) : retryAfter;
+      return written;
+    };
     written.status = function (status: number): Json {
       written.statusCode = status;
       return written;
@@ -497,8 +510,9 @@ class ExtAuthz {
       } else {
         // error-code: none — as above.
         errorCodes.mark(res, code);
-        this.deny(res, { said: status === HttpStatus.TOO_MANY_REQUESTS
-          ? 'too_many_requests' : 'temporarily_unavailable' });
+        this.deny(res, { retryAfter: retryAfter,
+          said: status === HttpStatus.TOO_MANY_REQUESTS
+            ? 'too_many_requests' : 'temporarily_unavailable' });
       }
     }
     log.debug("Leaving ExtAuthz.callerOf(). " + !!caller);

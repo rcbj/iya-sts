@@ -1487,7 +1487,8 @@ user's page.
   could not ask. So whatever is about the checked REQUEST is a
   `denied_response`, 503 included, and only what is about the GATEWAY is a gRPC
   error. Do not turn a problem with a request into one. A caller that could not
-  be admitted for now (429, 503) is a denial as well.
+  be admitted for now (429, 503) is a denial as well, with the door's
+  `Retry-After`.
 * **A REQUEST THAT CAN BE READ TWO WAYS IS REFUSED** (`ext_authz_request.ts`):
   the server behind the gateway reads the same bytes with another parser. A
   member twice, a batch, an escape, a case that is a more specific rule's. No

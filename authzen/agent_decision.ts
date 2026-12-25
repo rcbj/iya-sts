@@ -78,6 +78,18 @@ interface Verdict {
   policy: ReturnType<typeof verdicts.ask>['policy'];
 }
 
+// WHAT IS A FAULT AND NOT AN ANSWER. A door that says which of the two it was
+// answers these with "not now"; every other refusal is a decision. The words
+// are the reasons of `agent_verdicts.ts`, which gives one code to a word or
+// to a policy that did not load or could not be evaluated, and the last two
+// codes are the registers' own for "it could not be read".
+const FAULT_REASONS: ReadonlyArray<string> = Object.freeze(['unknown',
+  'unreadable', 'risk-unknown']);
+const UNREADABLE = 'STS-AGENT-0442';
+const FAULT_CODES: ReadonlyArray<string> = Object.freeze([UNREADABLE,
+  'STS-AGENT-0432', 'STS-AGENT-0434', 'STS-AGENT-0436', 'STS-AGENT-0330',
+  'STS-AGENT-0350']);
+
 const URN = 'urn:uuid:';
 
 const CLIENT_URN = 'urn:sts:client:';
@@ -216,10 +228,10 @@ class AgentDecision {
     log.debug("Entering AgentDecision.clientOf().");
     const agents = this.deps.agents();
     const owner = agents.agentForOauthClient(client);
-    const stopped = !!owner && owner.ok === true && !owner.agentId &&
-      !!agents.oauthClientBlock(client);
-    log.debug("Leaving AgentDecision.clientOf(). " + stopped);
-    return stopped ? { ok: false } : owner;
+    const stopped = !!owner && owner.ok === true && !owner.agentId
+      ? agents.oauthClientBlock(client) : null;
+    log.debug("Leaving AgentDecision.clientOf(). " + !!stopped);
+    return stopped || owner;
   }
 
   /**
@@ -270,6 +282,10 @@ class AgentDecision {
     const named = held ? null : this.credentialOf(text, type);
     if (named || (!held && !urn && !party && !person)) {
       const owner = named || this.clientOf(text);
+      if (owner && owner.ok !== true && AgentDecision.faulty({
+        code: this.deps.errorCodes.codeOf(owner) })) {
+        throw new Refusal(UNREADABLE, 'the agents could not be read');
+      }
       if (!owner || owner.ok !== true) {
         throw new Refusal('STS-AGENT-0446', 'the credential is not in ' +
           'use, or belongs to more than one agent');
@@ -367,23 +383,27 @@ class AgentDecision {
     log.debug("Entering AgentDecision.onlyCovering().");
     const listed = this.deps.delegations().delegatorsOf(URN + uuid);
     if (!listed || listed.ok !== true) {
-      throw new Refusal('STS-AGENT-0442',
+      throw new Refusal(UNREADABLE,
         'the delegations of the agent could not be read');
     }
     const asks = this.deps.verdicts;
     let found = '';
+    let unsure = '';
     (listed.relationships || []).forEach(function (row: Json): void {
       const id = String(row.id);
       if (row.status !== 'active') {
         return;
       }
       const about = question.gather({ relationshipId: id, only: 'chain' });
-      if (about.reason === 'unreadable') {
-        throw new Refusal('STS-AGENT-0442', String(about.why));
+      if (about.ok !== true && AgentDecision.faulty(about)) {
+        throw new Refusal(UNREADABLE, String(about.why));
       }
-      if (asks.ask({ action: asks.ACTION.STAND, about: about,
+      const stands = asks.ask({ action: asks.ACTION.STAND, about: about,
         questions: [{ operation: facts.operation,
-                      resource: facts.resource }] }).ok !== true) {
+                      resource: facts.resource }] });
+      if (stands.ok !== true) {
+        unsure = unsure || (AgentDecision.faulty(stands.refused)
+          ? String(stands.refused.why) : '');
         return;
       }
       if (found) {
@@ -392,6 +412,9 @@ class AgentDecision {
       }
       found = id;
     });
+    if (!found && unsure) {
+      throw new Refusal(UNREADABLE, unsure);
+    }
     if (!found) {
       throw new Refusal('STS-AGENT-0124', 'no live delegation to the agent ' +
         'covers the request');
@@ -461,6 +484,10 @@ class AgentDecision {
     const uuid = String(held.identifier).toLowerCase();
     const id = this.namedIn(named) || this.onlyCovering(uuid, facts);
     const read = this.deps.delegations().read(id);
+    if (read && read.ok !== true && AgentDecision.faulty({
+      code: this.deps.errorCodes.codeOf(read) })) {
+      throw new Refusal(UNREADABLE, 'the delegation could not be read');
+    }
     if (!read || read.ok !== true) {
       throw new Refusal('STS-AGENT-0439', 'the delegation named is not a ' +
         'live delegation to this agent');
@@ -489,8 +516,8 @@ class AgentDecision {
           // The question named a session, so that is what is not the agent's.
           code: verdict.refused.reason === 'not-delegate' && named.session &&
             !named.delegation ? 'STS-AGENT-0440' : verdict.refused.code,
-          undecided: verdict.refused.reason === 'unknown' ||
-            verdict.refused.code === 'STS-AGENT-0434',
+          undecided: AgentDecision.faulty(verdict.refused) ||
+            (about.ok !== true && about.reason === 'attestation'),
           why: verdict.refused.why, policy: verdict.policy };
     const missing = verdict.ok ? null : verdict.refused.approval;
     const approval = missing && this.deps.verdicts.ask({
@@ -534,10 +561,26 @@ class AgentDecision {
     return out;
   }
 
+  /**
+   * Whether a refusal is a fault: nothing was decided. The evidence of the
+   * agent has one word for "it is not current", which is the policy's, and
+   * "it could not be read", so `ask()` tells those two apart.
+   *
+   * @param refused - its `reason` and its `code`
+   * @returns whether it is one
+   */
+  private static faulty(refused: { reason?: string, code?: string }):
+      boolean {
+    helpers.log.debug("Entering AgentDecision.faulty().");
+    helpers.log.debug("Leaving AgentDecision.faulty().");
+    return FAULT_REASONS.indexOf(String(refused.reason || '')) >= 0 ||
+      FAULT_CODES.indexOf(String(refused.code || '')) >= 0;
+  }
+
   // A refusal made before a policy was asked.
   private static refused(code: string, why: string): Verdict {
     return { permit: false, code: code, why: why,
-             undecided: code === 'STS-AGENT-0442',
+             undecided: AgentDecision.faulty({ code: code }),
              policy: { name: '', id: '', revision: 0, digest: '' } };
   }
 
