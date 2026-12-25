@@ -488,6 +488,13 @@ What it holds to:
 - **One call is one request**, however often it is sent and with whatever
   state, also at two nodes. Nobody is told twice. A call that was denied is not
   asked about again while its request is kept.
+- **The token does not name the approved operation.** The `operations` claim of
+  an agent's token lists what the agent runs without asking. After an approval
+  it is the gateway that lets the call through, on Iya-STS's answer, and a
+  token the gateway then exchanges has the same list as before. An MCP server
+  that reads `operations` as the limit of what may be called refuses the
+  approved call. Behind such a gateway, leave that question to the gateway,
+  and take calls from the gateway only.
 - The [limits on waiting requests](agent-approvals.md) apply.
 - The realm's policy and the agent's delegation decide that a call waits, and
   they are asked again when the approval is used. A delegation that was revoked
