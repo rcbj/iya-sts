@@ -19330,6 +19330,16 @@ const SETTINGS = [
                  'decided by the same policies. The gateway authenticates ' +
                  'as an AuthZEN caller does. Off, the method answers ' +
                  'UNIMPLEMENTED.' },
+  { key: 'authzen.extAuthzHoldCalls', group: 'AuthZEN',
+    label: 'Let a call that needs an approval wait',
+    env: 'STS_AUTHZEN_EXT_AUTHZ_HOLD_CALLS', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'When on, an agent\'s tool call that a gateway asks about ' +
+                 'and that a person has to approve is not refused: the ' +
+                 'person is asked, and the agent is told to send the call ' +
+                 'again (MCP 2026-07-28, "input required"). The approval ' +
+                 'is good for that call alone, once. An agent that speaks ' +
+                 'an older version of MCP is refused as before.' },
   { key: 'authzen.extAuthzMaxMessageBytes', group: 'AuthZEN',
     label: 'Largest external authorization check (bytes)',
     env: 'STS_AUTHZEN_EXT_AUTHZ_MAX_MESSAGE_BYTES', type: 'int',

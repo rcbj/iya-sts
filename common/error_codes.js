@@ -27834,6 +27834,17 @@ const CODES = [
       'directory does not hold. Nothing was stored. In a service of several ' +
       'cells, name a person in the cell they are homed in (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0920',
+    summary: 'A call was sent again with the state of one that waits for a ' +
+      'person, and no request of that agent, session and call waits ' +
+      '(#3328). The state is wrong, belongs to another call or ' +
+      'caller, or its request is gone.',
+    spec: 'the gateway answers its client 403' },
+  { code: 'STS-AGENT-0921',
+    summary: 'Whether a call that waits for a person was approved could ' +
+      'not be read, or what the other nodes wrote could not be, so ' +
+      'the call was refused and nobody was asked (#3328).',
+    spec: 'the gateway answers its client 503' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

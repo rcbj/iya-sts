@@ -667,6 +667,8 @@ class CommonProperties {
 
   /** The most rows a full agent register drops at one write (#3028). */
   static readonly AGENT_STORE_BATCH = 100;
+  // common/agent_approvals.ts: how many states of one waiting call are good.
+  static readonly AGENT_CALL_TICKETS = 8;
   // common/request_headers.ts and others
   static readonly MAX_NAME_SAID = 128;
   // common/request_phases.js and others

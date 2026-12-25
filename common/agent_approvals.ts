@@ -52,6 +52,7 @@ import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import stsCrypto = require('./crypto');
 import config = require('./config');
+import CommonProperties = require('./properties');
 import AgentStore = require('./agent_store');
 import AgentApprovers = require('./agent_approvers');
 import claims = require('../cluster/cluster_claims');
@@ -154,6 +155,10 @@ interface Asked extends Bound {
   hostId?: string;
   /** The request named no session, so this service chose the one it has. */
   sessionChosen?: boolean;
+  /** A call that waits (`agent_held_calls.ts`): what tells it from others,
+   *  and the state its caller was given. */
+  call?: string;
+  ticket?: string;
   /** Says why nobody may be asked for this, or null. */
   mayAsk?(): Json;
   /** Says why the agent may not act now, or null. Read, never awaited. */
@@ -184,14 +189,23 @@ interface ApprovalRow extends Bound {
   hostId: string;
   /** The standing approval this was a run of, or ''. */
   standingId: string;
+  /** The call that waits for it, and the newest states its caller was given,
+   *  each its time and its hash. */
+  call?: string;
+  tickets?: string[];
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
+
+const TICKETS = CommonProperties.AGENT_CALL_TICKETS;
 
 const APPROVAL_ROWS = {
   persist: 'agents.approvals',
   indexBy: function (row: ApprovalRow): string[] {
     const keys = ['id:' + row.id, 'hash:' + row.hash];
+    if (row.call) {
+      keys.push('call:' + row.call);
+    }
     if (row.state === 'pending') {
       keys.push('pending', 'pending:' + row.relationshipId);
     }
@@ -210,6 +224,10 @@ const APPROVAL_ROWS = {
     } else if (mine.id !== theirs.id) {
       // Two nodes wrote the first request at once. One of them stays.
       out = mine.id < theirs.id ? mine : theirs;
+    }
+    if (mine.id === theirs.id && (mine.tickets || theirs.tickets)) {
+      out = Object.assign({}, out, { tickets: AgentStore.union(
+        mine.tickets || [], theirs.tickets || []).sort().slice(-TICKETS) });
     }
     if (mine.id === theirs.id && out.state === 'pending') {
       out = Object.assign({}, out, {
@@ -632,6 +650,43 @@ class AgentApprovals {
   }
 
   /**
+   * The newest request made for a call that waits.
+   *
+   * @param call - what tells the call from others
+   * @returns the request's row, or null
+   */
+  forCall(call: string): ApprovalRow | null {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.forCall().");
+    const rows = store.keys('call:' + call).map(function (key) {
+      return store.get(key);
+    }).filter(function (row): row is ApprovalRow {
+      return !!row;
+    }).sort(function (a, b) {
+      return b.askedAt - a.askedAt || (a.id < b.id ? -1 : 1);
+    });
+    log.debug("Leaving AgentApprovals.forCall(). " + rows.length);
+    return rows[0] || null;
+  }
+
+  /**
+   * Records another state that the caller of a waiting call was given. The
+   * newest are kept.
+   *
+   * @param key - the request's key
+   * @param ticket - the state's time and hash
+   */
+  addTicket(key: string, ticket: string): void {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.addTicket().");
+    store.change(key, function (copy) {
+      copy.tickets = (copy.tickets || []).concat([ticket]).sort()
+        .slice(-TICKETS);
+    });
+    log.debug("Leaving AgentApprovals.addTicket().");
+  }
+
+  /**
    * The session a person was asked in about a transaction. An agent whose
    * first calls arrive together opens one in each process, and is asked for
    * in one of them: the next call about that transaction belongs there.
@@ -935,6 +990,10 @@ class AgentApprovals {
       state: 'pending', answeredBy: '', answeredAt: 0, amr: [], goodUntil: 0,
       hostId: asked.hostId || '', standingId: ''
     };
+    if (asked.call) {
+      row.call = asked.call;
+      row.tickets = asked.ticket ? [asked.ticket] : [];
+    }
     store.put(key, row);
     this.record(row, 'agent.approval.requested', asked.agentId, 'success',
       'An agent asked for the approval of one transaction.');
@@ -1097,6 +1156,10 @@ class AgentApprovals {
       goodUntil: at + setting('agents.approvedTokenLifetimeS') * 1000,
       hostId: asked.hostId || '', standingId: id
     };
+    if (asked.call) {
+      row.call = asked.call;
+      row.tickets = asked.ticket ? [asked.ticket] : [];
+    }
     store.put(key, row);
     standing.ran(id, asked);
     this.record(row, 'agent.approval.spent', row.agentId, 'success',

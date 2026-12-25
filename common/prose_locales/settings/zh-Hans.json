@@ -9791,6 +9791,14 @@
     "en": "b64cf448640f6909",
     "text": "开启后，主监听器应答 gRPC 方法 envoy.service.auth.v3.Authorization/Check，Envoy 和其他网关会为其收到的每个请求调用该方法。每次检查成为一次 AuthZEN 评估，由应用的网关规则（appExtAuthzRule）命名，并由相同的策略决定。网关的身份验证方式与 AuthZEN 调用方相同。关闭时，该方法应答 UNIMPLEMENTED。"
   },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "让需要批准的调用等待"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "开启后，网关询问的、须由人员批准的代理工具调用不会被拒绝：系统会询问该人员，并告知代理重新发送该调用（MCP 2026-07-28，“input required”）。批准仅对该调用有效，且只能使用一次。使用较旧 MCP 版本的代理仍会像以前一样被拒绝。"
+  },
   "authzen.extAuthzMaxMessageBytes|label": {
     "en": "22e427dd61ab9cec",
     "text": "最大的外部授权检查（字节）"

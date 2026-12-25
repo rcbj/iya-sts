@@ -45,6 +45,12 @@ interface Message {
   tool: string;
   // The arguments of a call.
   args: Record<string, unknown>;
+  // Its id, null for a notification.
+  id: string | number | null;
+  // The version of MCP it says it speaks (2026-07-28 or later), or ''.
+  version: string;
+  // The `requestState` a call came with, or ''.
+  state: string;
 }
 
 /** The request, read, or why it is refused. */
@@ -70,11 +76,16 @@ const OTHERWISE = Object.freeze(['x-http-method-override', 'x-http-method',
   'x-original-method', 'x-original-uri', 'x-forwarded-method',
   'x-forwarded-uri', 'x-forwarded-prefix']);
 
+const PAYMENT = Object.freeze(['payee', 'amount', 'currency']);
+
 const PARTIAL = 'x-envoy-auth-partial-body';
 
 const ENVELOPE = Object.freeze(['jsonrpc', 'id', 'method', 'params']);
 
-const PARAMS = Object.freeze(['name', 'arguments', '_meta']);
+const PARAMS = Object.freeze(['name', 'arguments', '_meta', 'requestState',
+                              'inputResponses']);
+
+const VERSION = 'io.modelcontextprotocol/protocolVersion';
 
 const FORM_TYPE = /^application\/x-www-form-urlencoded\s*(;|$)/i;
 
@@ -344,7 +355,25 @@ class ExtAuthzRequest {
     log.debug("Leaving ExtAuthzRequest.messageOf(). " + (why || 'Read.'));
     return why ? { why: why } : { message: { method: body.method,
       tool: call ? params.name : '',
-      args: (call && params.arguments) || {} } };
+      args: (call && params.arguments) || {},
+      id: id === undefined ? null : id,
+      version: ExtAuthzRequest.versionOf(params, headers),
+      state: call && typeof params.requestState === 'string'
+        ? params.requestState : '' } };
+  }
+
+  // The version of MCP that a request says it speaks, or ''. From 2026-07-28
+  // on each request says it twice, in `_meta` and in a header, and the two
+  // are the same. A gateway that takes the header away leaves none.
+  private static versionOf(params: any, headers: Record<string, string>):
+      string {
+    log.debug("Entering ExtAuthzRequest.versionOf().");
+    const meta = params._meta;
+    const said = meta && typeof meta === 'object' ? meta[VERSION] : undefined;
+    const out = typeof said === 'string' &&
+      said === headers['mcp-protocol-version'] ? said : '';
+    log.debug("Leaving ExtAuthzRequest.versionOf(). " + out);
+    return out;
   }
 
   // A name without its case. Both ways: some letters have only one.
@@ -401,6 +430,30 @@ class ExtAuthzRequest {
   }
 
   /**
+   * What a person is asked to approve of a call. Everything `isApproved()`
+   * holds the call to is in it.
+   *
+   * @param action - the operation
+   * @param resource - the resource
+   * @param args - the call's arguments
+   * @returns an `agent_transaction` without an id
+   */
+  static transactionOf(action: string, resource: string,
+      args: Record<string, unknown>): any {
+    log.debug("Entering ExtAuthzRequest.transactionOf().");
+    const paid: Record<string, string> = {};
+    const details: Record<string, string> = Object.create(null);
+    Object.keys(args).forEach(function (name) {
+      const given = args[name];
+      (PAYMENT.indexOf(name) >= 0 ? paid : details)[name] =
+        typeof given === 'string' ? given : JSON.stringify(given);
+    });
+    log.debug("Leaving ExtAuthzRequest.transactionOf().");
+    return Object.assign({ actions: [action], identifier: resource }, paid,
+      Object.keys(details).length ? { details: details } : {});
+  }
+
+  /**
    * Whether a call is the one a person approved: everything they were shown
    * is an argument of the same value, and there is no argument they were not
    * shown.
@@ -414,7 +467,7 @@ class ExtAuthzRequest {
     log.debug("Entering ExtAuthzRequest.isApproved().");
     const shown: Record<string, string> = Object.assign(Object.create(null),
       transaction.details || {});
-    ['payee', 'amount', 'currency'].forEach(function (name) {
+    PAYMENT.forEach(function (name) {
       if (transaction[name] !== undefined) {
         shown[name] = transaction[name];
       }
