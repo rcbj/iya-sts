@@ -11011,6 +11011,7 @@ attributeSources.setDirectory({
 if (typeof roles.setDirectory === 'function') {
   roles.setDirectory({
     allRoles: allRoles,
+    roleEntry: roleEntry,
     writeRole: writeRole,
     deleteRole: deleteRole,
     // A role's owners (#604) are resolved as a service account's are.
@@ -12033,7 +12034,10 @@ function boundDnHoldsRealmRole(boundDn, role) {
 //     person's) on an add or a modify — an LDAP modify is an explicit change,
 //     so the console grids' "posted but unchanged" case does not arise;
 //   * the entry of a person who HOLDS the role, unless it is the bound DN's
-//     own (which the self-write rule below already narrows).
+//     own (which the self-write rule below already narrows);
+//   * what an application that holds it authenticates with (#3283): a modify
+//     of one of those attributes, and an add, a rename or a delete of its
+//     entry.
 //
 // A bound DN holding the role passes — Admin Write or not — and one that
 // does not is refused (STS-LDAP-0203), whatever else it holds. Product mode
@@ -12092,6 +12096,23 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
   if (named.length) {
     log.debug('Leaving securityNeedOf(). A policy reference.');
     return 'it writes ' + named.join(', ') + ', which names a policy';
+  }
+  if (isUnder(dn, applicationsDn()) && target !== normalizeDn(
+      applicationsDn()) && (operation !== 'modify' ||
+      types.some(function (type) {
+        return SecurityOperations.isApplicationCredential(type);
+      }))) {
+    const application = ['appidentifier', 'oauthclientid', 'cn'].reduce(
+      function (all, type) {
+        return all.concat((held && held.attributes[type]) || [],
+                          (changedValues && changedValues[type]) || []);
+      }, SecurityOperations.rdnNames(dn, 'cn'));
+    if (roles.holdsConsoleRole('application', application,
+        { role: SecurityOperations.REGISTER_ROLE })) {
+      log.debug('Leaving securityNeedOf(). A holder\'s credential.');
+      return 'it writes what an application that holds the Security ' +
+             'Administrator\'s role authenticates with';
+    }
   }
   if (operation !== 'add' && boundDn && normalizeDn(boundDn) !== target) {
     const stored = getEntry(dn);

@@ -188,17 +188,21 @@ class Krb5Delegation {
   /**
    * Says whether nobody may act for this principal — its entry's own flag,
    * or a protected group (Active Directory's NOT_DELEGATED and Protected
-   * Users). The KDC then gives it no forwardable ticket.
+   * Users) or a console role (#3283). The KDC then gives it no forwardable
+   * ticket.
    *
    * @param name - the principal's name components
    * @param realm - its realm
+   * @param signIn - true for the ticket of the principal's own sign-in: a
+   *   service that is protected by its console role alone keeps a forwardable
+   *   one, which it needs to act for users
    * @returns true when protected
    */
-  isProtected(name: string[], realm: string): boolean {
+  isProtected(name: string[], realm: string, signIn?: boolean): boolean {
     log.debug("Entering Krb5Delegation.isProtected().");
     this.ensureSeeded();
-    const out = !!delegationPolicy.subjectProtected(this.partyName(name,
-                                                                   realm));
+    const out = !!delegationPolicy.subjectProtected(
+      this.partyName(name, realm), signIn === true);
     log.debug("Leaving Krb5Delegation.isProtected(). " + out);
     return out;
   }
@@ -558,8 +562,8 @@ export = {
   verifyS4uX509User: Krb5Delegation.verifyS4uX509User,
   replyS4uX509User: Krb5Delegation.replyS4uX509User,
   ensureSeeded: (): void => instance.ensureSeeded(),
-  isProtected: (name: string[], realm: string): boolean =>
-    instance.isProtected(name, realm),
+  isProtected: (name: string[], realm: string, signIn?: boolean): boolean =>
+    instance.isProtected(name, realm, signIn),
   trustedForDelegation: (name: string[], realm: string): boolean =>
     instance.trustedForDelegation(name, realm),
   relationship: (front: string[], back: string[], realm: string,
