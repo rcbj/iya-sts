@@ -1,0 +1,6 @@
+sts_admin_console
+sts_portal_sessions
+sts_portal_totp
+sts_portal_certificates
+sts_report_query
+sts_report_sources
