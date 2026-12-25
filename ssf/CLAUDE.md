@@ -631,7 +631,12 @@ while the store cannot be read nothing behind it could be acted on either. The
 log says so once when it begins and once when it ends, in each process that
 ran the poll meanwhile. A row that is read and will not open is not waited
 for, nor is an act that threw: the event is recorded as failed and
-acknowledged, with an ERROR under `STS-SSF-0111`. A SET pushed to a surface is
+acknowledged, with an ERROR under `STS-SSF-0111`, once per change of what
+stopped it rather than per event, and ended by an info line once the surface
+has acted for `ACT_FAILURE_QUIET_MS` without a failure. **A read that answers
+as many rows as one question does (`BY_INDEX_LIMIT`) is unread too**: there
+may be more. What it answered is ended, and the SET is taken again until the
+rows under that value are fewer, as they expire. A SET pushed to a surface is
 recorded as failed at once: nothing would send it again.
 
 **The same holds for a signal that waits to be DECIDED on** (`owed_signals.ts`,

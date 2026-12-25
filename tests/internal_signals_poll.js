@@ -267,7 +267,8 @@ function child() {
                                             longestSetMs: 8500 });
     const below = receivers.reportPollFigures(quiet);
     const above = receivers.reportPollFigures(busy);
-    note(below === '' && /spent 9300 ms on its own steps/.test(above) && /acting on them 8000 ms/.test(above) &&
+    note(below === '' && /spent 9300 ms on its own steps/.test(above) &&
+         /acting on them 8000 ms/.test(above) &&
          /the longest SET 8500 ms \(admin-console in realm default\)/
            .test(above) && /waited 40 ms on 2 poll request/.test(above),
          'P6b. a run whose own steps took under a second says nothing; one ' +

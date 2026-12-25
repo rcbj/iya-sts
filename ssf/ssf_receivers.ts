@@ -300,6 +300,9 @@ const recordedSinceTrim = new Map<string, number>();
 // failing every second is logged when it starts failing and when it stops,
 // and not between (#771). This process's own; never persisted.
 const pollOutcomes = new Map<string, string>();
+// The same for an event taken and not acted on (STS-SSF-0111): what stopped
+// the last one, and when. Every event's own row and audit row say it failed.
+const actFailures = new Map<string, { why: string; at: number }>();
 
 // ---------------------------------------------------------------------------
 // WHERE ONE RUN OF THE INTERNAL POLL SPENT ITS THREAD (#2614, second part,
@@ -2076,6 +2079,7 @@ class SsfReceivers {
         if (!failures.length) {
           out.push({ event: short, reaction: reaction, ended: sessions.count,
                      revoked: tokens.count });
+          this.sayActedOn(surface);
           continue;
         }
         const failed = failures.map(function (e: Loose): string {
@@ -2087,10 +2091,10 @@ class SsfReceivers {
           unread = unread || short + ' (' + entry.jti + '): ' + failed;
           continue;
         }
-        log.error(errorCodes.tag('STS-SSF-0111') + 'ssf: the ' +
-                  surface.label + ' could not act on ' + short + ' (' +
-                  entry.jti + '), and the event is not taken again: ' +
-                  failed);
+        this.sayNotActedOn(surface, short + ' (' + entry.jti + ')', failed,
+                           failures.every(function (e: Loose): boolean {
+                             return !!e.unopened;
+                           }));
         out.push({ event: short, reaction: reaction, failed: true,
                    ended: sessions.count, revoked: tokens.count });
       }
@@ -2127,6 +2131,41 @@ class SsfReceivers {
     return { reactions: out,
              pending: Object.keys(pending).length ? pending : null,
              why: why };
+  }
+
+  // An event a surface took and could not act on, in the log once per change
+  // of what stopped it: how many rows will not open is not such a change.
+  private sayNotActedOn(surface: Loose, event: string, failed: string,
+                        unopened: boolean): void {
+    const { log, realms, errorCodes } = this.deps;
+    log.debug("Entering SsfReceivers.sayNotActedOn(). " + surface.id);
+    const key = realms.currentId() + '|' + surface.id;
+    const why = unopened ? 'rows that will not open' : failed;
+    const was = actFailures.get(key);
+    actFailures.set(key, { why: why, at: Date.now() });
+    if (!was || was.why !== why) {
+      log.error(errorCodes.tag('STS-SSF-0111') + 'ssf: the ' +
+                surface.label + ' could not act on ' + event + ' in the "' +
+                realms.currentId() + '" realm, and the event is not taken ' +
+                'again: ' + failed + '. Each such event is recorded as ' +
+                'failed; this is logged again only when the outcome ' +
+                'changes.');
+    }
+    log.debug("Leaving SsfReceivers.sayNotActedOn().");
+  }
+
+  // The other half: said once no event has failed for a while.
+  private sayActedOn(surface: Loose): void {
+    const { log, realms } = this.deps;
+    log.debug("Entering SsfReceivers.sayActedOn(). " + surface.id);
+    const key = realms.currentId() + '|' + surface.id;
+    const was = actFailures.get(key);
+    if (was && Date.now() - was.at >= SsfProperties.ACT_FAILURE_QUIET_MS) {
+      actFailures.delete(key);
+      log.info('ssf: the ' + surface.label + ' is acting on its events in ' +
+               'the "' + realms.currentId() + '" realm again.');
+    }
+    log.debug("Leaving SsfReceivers.sayActedOn().");
   }
 
   // What the policy permits for one event at one surface. A process that

@@ -40,6 +40,10 @@ class SsfProperties {
   static readonly INBOX_KEEP_MS = 30 * 24 * 3600 * 1000;
   // ssf/ssf_receivers.ts
   static readonly INBOX_TRIM_EVERY = 50;
+  // ssf/ssf_receivers.ts: a surface acts on its events again once it has
+  // done so this long without a failure. An event that fails may be one in
+  // many, and each change is a line in the log.
+  static readonly ACT_FAILURE_QUIET_MS = 10 * 60 * 1000;
   // ssf/ssf_receivers.ts: a run of the internal poll whose own steps took
   // this long says where at info (#2614)
   static readonly POLL_REPORT_MS = 1000;

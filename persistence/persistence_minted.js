@@ -5062,7 +5062,8 @@ function onDemandCountEstimateAsync(handle, realmId) {
  *   and is what is read without one)
  * @param {{ also?: string, strict?: boolean }} [options] - `also`, a second
  *   index value the rows are filed under as well; `strict` rejects where a
- *   row will not open, with `unopened` and the `rows` that did
+ *   row will not open, with `unopened` and the `rows` that did, and where
+ *   more may be filed than one question answers, with the `rows` it did
  * @returns a promise of `[{ key, value }]`
  */
 async function onDemandByIndexAsync(handle, realmId, value, limit, options) {
@@ -5087,6 +5088,13 @@ async function onDemandByIndexAsync(handle, realmId, value, limit, options) {
   await loopSlices.eachInTime(rows || [],
     rowOpener(handle, false, out, realmId));
   const unopened = (rows || []).length - out.length;
+  if (asked.strict && !limit &&
+      (rows || []).length >= PersistenceProperties.BY_INDEX_LIMIT) {
+    log.debug("Leaving onDemandByIndexAsync(). A full page; thrown.");
+    throw Object.assign(unreadable(handle, 'an index value files ' +
+                                   'at least as many rows as are read at ' +
+                                   'once'), { rows: out });
+  }
   if (asked.strict && unopened) {
     log.debug("Leaving onDemandByIndexAsync(). Unopened; thrown.");
     throw Object.assign(unreadable(handle, unopened + ' row(s) under the ' +

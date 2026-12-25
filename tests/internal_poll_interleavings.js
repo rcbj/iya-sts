@@ -31,7 +31,9 @@
 //   I7. it stays queued for as long as that lasts, hours included, said
 //       once in the log when it begins and once when it ends;
 //   I8. a row that will not open is not waited for: the rest is revoked, and
-//       the event is recorded as failed;
+//       the event is recorded as failed; two such events are one line in the
+//       log, and one more when the surface has acted for a while since; more
+//       rows than one read answers leave the SET queued;
 //   I9. what was ended could not be written down: nothing is acknowledged
 //       (a node that dies there leaves the SETs queued), and the next run,
 //       having nothing left to revoke, acknowledges;
@@ -492,14 +494,43 @@ function child() {
     const sealed = person('ipi-sealed');
     const opens = store(tokenOf(sealed));
     const set8 = changed(sealed);
+    const again8 = changed(sealed);
+    const said8 = [];
+    ['error', 'info'].forEach(function (level) {
+      helpers.log[level] = function (line) {
+        if (/could not act on|is acting on its events/.test(String(line))) {
+          said8.push(level + ' ' + String(line).slice(0, 14));
+        }
+        return real7[level].apply(helpers.log, arguments);
+      };
+    });
+    let sealedRows = 0;
     before = async function (one, rows) {
       if (one.key === 's:' + sealed.sub) {
-        throw Object.assign(new Error('1 row will not open'),
-                            { unopened: 1, rows: rows });
+        sealedRows++;
+        throw Object.assign(new Error(sealedRows + ' row(s) will not open'),
+                            { unopened: sealedRows, rows: rows });
       }
     };
     await receivers.pollAll();
     before = null;
+    // An act that works at once ends nothing in the log; one later does.
+    for (const minutes of [0, 11]) {
+      changed(first);
+      Date.now = function () {
+        return clock() + minutes * 60 * 1000;
+      };
+      await receivers.pollAll();
+      said8.push('after ' + minutes);
+    }
+    Date.now = clock;
+    helpers.log.error = real7.error;
+    helpers.log.info = real7.info;
+    note(sealedRows === 2 && (entryOf(again8) || { reactions: [{}] })
+      .reactions[0].failed === true && said8.join() ===
+        'error [STS-SSF-0111],after 0,info ssf: the Admin,after 11',
+         'I8. two events that fail alike are one line, and the end of it ' +
+         'is one more', JSON.stringify([sealedRows, said8]));
     const eight = entryOf(set8);
     note(stats.isRevoked(opens) && queued().indexOf(set8) < 0 && !!eight &&
          eight.reactions[0].failed === true && eight.reactions[0]
@@ -507,6 +538,22 @@ function child() {
          'I8. a row that will not open is not waited for: the rest is ' +
          'revoked and the event recorded as failed',
          JSON.stringify(eight && eight.reactions));
+
+    // As the reader rejects when it answered as many as it reads at once.
+    await settle();
+    const many = store(tokenOf(sealed));
+    const setMany = changed(sealed);
+    before = async function (one, rows) {
+      if (one.key === 's:' + sealed.sub) {
+        throw Object.assign(new Error('there may be more'), { rows: rows });
+      }
+    };
+    await receivers.pollAll();
+    before = null;
+    note(stats.isRevoked(many) && queued().indexOf(setMany) >= 0 &&
+         !entryOf(setMany),
+         'I8. more rows than one read answers: what was read is revoked and ' +
+         'the SET stays queued', String(queued().indexOf(setMany)));
 
     // --- I9 ------------------------------------------------------------
     await settle();

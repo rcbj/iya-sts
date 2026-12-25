@@ -333,6 +333,32 @@ function child() {
          strict.rows[0].key === BOB,
          'B3. asked strictly, that row makes it reject, with the rows that ' +
          'opened', String(strict && strict.message));
+    // A full page: there may be more, so a strict caller is not told these
+    // are all of them.
+    const LIMIT = require(ROOT + '/persistence/minted_queries')
+      .BY_INDEX_LIMIT;
+    const whole = [];
+    while (whole.length < LIMIT - 1) {
+      whole.push(pooledRows[0]);
+    }
+    pooledRows = whole;
+    const short = await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 0,
+                                                    { strict: true });
+    whole.push(pooledRows[0]);
+    let full = null;
+    try {
+      await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 0,
+                                        { also: 'two', strict: true });
+    } catch (e) {
+      full = e;
+    }
+    const plain = await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 0);
+    note(short.length === LIMIT - 1 && !!full && !full.unopened &&
+         full.rows.length === LIMIT && plain.length === LIMIT,
+         'B4. as many rows as one question answers are not all of them to a ' +
+         'strict caller: it rejects as unread, with those rows',
+         JSON.stringify([short.length, String(full && full.message),
+                         plain.length]));
     nodeFs.rmSync(dir, { recursive: true, force: true });
   })().catch(function (e) {
     note(false, 'the child threw', (e && e.stack) || e);

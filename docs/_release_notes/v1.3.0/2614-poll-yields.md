@@ -19,4 +19,5 @@ of the application that received the event.
   nothing. The log carries `STS-SSF-0176` when that begins. A stream holds
   `ssf.maxQueuedEvents` events; past that the oldest is dropped, as before.
 * An event that fails for another reason is recorded as failed, as before, and
-  is now logged as an error, with `STS-SSF-0111`.
+  is now logged as an error, with `STS-SSF-0111`, once for as long as the
+  reason stays the same.
