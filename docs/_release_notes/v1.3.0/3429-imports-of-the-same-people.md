@@ -2,7 +2,7 @@
 title: "Two bulk imports of the same people report them as present"
 kind: fixed
 issue: 3429
-backport: "1.2.x, 1.1.x"
+backport: "1.2.x"
 ---
 When two bulk imports of files that share people ran at the same time, an
 import could report a person the other had just imported as a username
