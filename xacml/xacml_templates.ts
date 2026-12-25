@@ -85,6 +85,9 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import model = require('./xacml_model');
+// The access-control rules about AI agents (#3028), a leaf over the model.
+import AgentAdminRules = require('./agent_admin_rules');
+import AgentClassRule = require('./agent_class_rule');
 // THE SHARED VOCABULARY (#306): the identifiers a remote PEP must spell the
 // same way live with the one request builder, which that container copies;
 // the ones below that it needs are taken from there.
@@ -1077,6 +1080,113 @@ const RISK_RESPONSE = {
 };
 
 // ---------------------------------------------------------------------------
+// WHAT AN AGENT'S ACTION IS, TO A POLICY (#3028). The facts the
+// `agent-authorization` policy is asked about, each read from this service's
+// own registers when the question is asked and never from the request
+// (`xacml/agent_boundary.ts`).
+// ---------------------------------------------------------------------------
+/**
+ * The attribute identifiers of an agent, its delegation and its execution
+ * session. The first five are the subject's, the rest the environment's.
+ */
+const AGENT_ATTRIBUTE = {
+  // Who owns the agent and who answers for it, as the register names them.
+  OWNER: 'urn:sts:xacml:agent:owner',
+  SPONSOR: 'urn:sts:xacml:agent:sponsor',
+  // `active` or `restricted`: an agent in any other state is refused before
+  // a policy is asked.
+  LIFECYCLE: 'urn:sts:xacml:agent:lifecycle',
+  // What the agent says it can do: a description, and never a grant.
+  CAPABILITY: 'urn:sts:xacml:agent:capability',
+  // The SPIFFE IDs of its usable workload credentials.
+  WORKLOAD: 'urn:sts:xacml:agent:workload',
+  // The delegation being decided, who granted it, and the person or
+  // application its chain begins with.
+  DELEGATION: 'urn:sts:xacml:agent:delegation',
+  DELEGATOR: 'urn:sts:xacml:agent:delegator',
+  PRINCIPAL: 'urn:sts:xacml:agent:principal',
+  // How many delegations stand between that principal and this agent: 1 for
+  // an agent they delegated to themselves. An integer.
+  DEPTH: 'urn:sts:xacml:agent:delegation-depth',
+  // The execution session, and the agent hosts the agent's clients run on.
+  SESSION: 'urn:sts:xacml:agent:session',
+  HOST: 'urn:sts:xacml:agent:host',
+  // `LOW` or `HIGH`.
+  RISK: 'urn:sts:xacml:agent:risk-level',
+  // `not-required`, or `approved` when the delegation asks for an approval
+  // and this transaction has one. One without it never reaches a policy.
+  APPROVAL: 'urn:sts:xacml:agent:approval',
+  // What is asked: `issue`, `renew`, `use`, `act`, `open-session`. The
+  // action's, beside its action-id, which is the operation where there is
+  // one. Then the scope and the audience asked about, where there is one.
+  ACTION: 'urn:sts:xacml:agent:action',
+  SCOPE: 'urn:sts:xacml:agent:scope',
+  AUDIENCE: 'urn:sts:xacml:agent:audience',
+  // The door: its protocol (`oauth`, `gnap`, `ws-trust`, `authzen`,
+  // `oid4vc`) and its grant type.
+  DOOR: 'urn:sts:xacml:agent:door',
+  GRANT: 'urn:sts:xacml:agent:grant',
+  // What the principal is (`person`, `application`, `group`, `agent`), and
+  // the approval the delegation asks for: `none`, `ciba` or `webauthn`.
+  PRINCIPAL_KIND: 'urn:sts:xacml:agent:principal-kind',
+  APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind',
+  // Whether the agent acts on a delegation with nobody present. A boolean.
+  NOBODY_PRESENT: 'urn:sts:xacml:agent:nobody-present',
+  // The classes of the operation asked about, `unclassified` where the realm
+  // gave it none; and what is asked for beside what a person approved, each
+  // "operation <name>" or "resource <value>".
+  OPERATION_CLASS: AgentClassRule.ATTRIBUTE.CLASS,
+  ASKS_FOR: AgentClassRule.ATTRIBUTE.ASKS_FOR,
+  APPROVED_FOR: AgentClassRule.ATTRIBUTE.APPROVED,
+  // OF A STANDING APPROVAL, for `let-repeat` and `repeat` only. The days and
+  // the runs a person asked for, or the day and the number of this run, each
+  // counted from 1; who chose them (`policy`, `person`, `administrator`);
+  // and whether the agent's last request failed in a way that is new.
+  REPEAT_DAYS: 'urn:sts:xacml:agent:repeat-days',
+  REPEAT_RUNS: 'urn:sts:xacml:agent:repeat-runs',
+  REPEAT_CHOSEN_BY: 'urn:sts:xacml:agent:repeat-chosen-by',
+  REPEAT_NEW_ERROR: 'urn:sts:xacml:agent:repeat-new-error'
+};
+
+/**
+ * What a policy says of a standing approval beside its decision, as advice:
+ * the most days and runs a person may be offered, with a Permit, and the
+ * reason it ends for good (`error`, `risk`), with a Deny. Advice, because an
+ * obligation this service cannot carry out refuses.
+ */
+const AGENT_REPEAT_ADVICE = {
+  LIMITS: 'urn:sts:xacml:advice:agent-repeat-limits',
+  ENDS: 'urn:sts:xacml:advice:agent-repeat-ends',
+  DAYS: 'urn:sts:xacml:agent:repeat-most-days',
+  RUNS: 'urn:sts:xacml:agent:repeat-most-runs',
+  REASON: 'urn:sts:xacml:agent:repeat-ends-by'
+};
+
+/**
+ * What only the `transaction-token-issuance` policy is asked about (#3028).
+ * The scope asked for is `AGENT_ATTRIBUTE.SCOPE`, as many as there are.
+ */
+const TRANSACTION_TOKEN_ATTRIBUTE = {
+  // The host of the client that asks, which may be a gateway: the agent runs
+  // on `AGENT_ATTRIBUTE.HOST`.
+  CLIENT_HOST: 'urn:sts:xacml:transaction-token:client-host',
+  // How the client came by the subject token: `issued-to`, `addressed-to`,
+  // `self-signed`, `transaction` for one that is replaced, or `none`.
+  RELATION: 'urn:sts:xacml:transaction-token:subject-token-relation',
+  // The scopes the subject token has.
+  SUBJECT_SCOPE: 'urn:sts:xacml:transaction-token:subject-token-scope',
+  // `live` or `ended`, where a person's own token names a sign-on session.
+  SIGN_ON: 'urn:sts:xacml:transaction-token:sign-on-session',
+  // Which replacement of the transaction this would be. 0 for a new one.
+  REPLACEMENT: 'urn:sts:xacml:transaction-token:replacement',
+  // The other issuer the work began at. Absent for work that began here.
+  ORIGIN_ISSUER: 'urn:sts:xacml:transaction-token:origin-issuer',
+  // The obligation of a Deny, and the word it carries.
+  REFUSAL: 'urn:sts:xacml:obligation:transaction-token-refusal',
+  REASON: 'urn:sts:xacml:transaction-token:reason'
+};
+
+// ---------------------------------------------------------------------------
 // WHAT A RECEIVED SIGNAL IS, TO A POLICY (#62, 2026-09-22) — the environment
 // the `signal-response` policy is asked about when this service's own console
 // or portal RECEIVES a Security Event Token on its stream and it verified.
@@ -1147,7 +1257,13 @@ const SIGNAL_RESPONSE = {
   // for a `session-revoked`, what was issued on the sessions that partner
   // started. Sessions are other reactions' business. `ssf.signalsRevokeGrants`
   // turns the reaction off whatever this permits.
-  REVOKE_GRANTS: 'signal-revoke-grants'
+  REVOKE_GRANTS: 'signal-revoke-grants',
+  // AN AI AGENT WHOSE RUNTIME IS REPORTED COMPROMISED (#3028): suspend it,
+  // as an administrator would. The event names an agent and no person.
+  SUSPEND_AGENT: 'signal-suspend-agent',
+  // A partner's level of risk for an AI agent (#3028), as evidence: it can
+  // raise the agent's level here and never lower it.
+  SCORE_AGENT: 'signal-score-agent'
 };
 
 // ---------------------------------------------------------------------------
@@ -4136,7 +4252,8 @@ const TEMPLATES: TemplateRow[] = [
            'partner started, revoke the person\'s GNAP and OAuth grants ' +
            'and tokens, and block its sign-ins of the person, and a ' +
            'signals-only partner\'s are recorded — except a device\'s ' +
-           'compliance, which is set.',
+           'compliance, which is set, and an AI agent reported ' +
+           'compromised, which is suspended.',
     what: 'Produces Permit rules under deny-unless-permit, one per ' +
           'reaction and list. The embedded PEP asks once per reaction with ' +
           'the received event\'s short name, namespace, receiving surface, ' +
@@ -4230,7 +4347,20 @@ const TEMPLATES: TemplateRow[] = [
         dflt: 'device-compliance-change', type: 'string',
         help: 'From any federation relationship: the device the subject ' +
               'names is marked as the partner says (#164). Empty builds no ' +
-              'such rule.' }
+              'such rule.' },
+      { name: 'agentCompromiseEvents',
+        label: 'Events that suspend an AI agent',
+        dflt: 'agent-runtime-compromised', type: 'string',
+        help: 'From any federation relationship: the agent the subject ' +
+              'names is suspended. agent-runtime-compromised is the only ' +
+              'one received. Empty builds no such rule.' },
+      { name: 'agentRiskEvents',
+        label: 'Events that raise the risk of an AI agent',
+        dflt: 'risk-level-change', type: 'string',
+        help: 'From any federation relationship: the level counts as one ' +
+              'more assessment of the agent the subject names. It can raise ' +
+              'the agent\'s level and never lowers it. Empty builds no such ' +
+              'rule.' }
     ],
     build: function (answers, options) {
       log.debug('Entering buildSignalResponse().');
@@ -4260,6 +4390,9 @@ const TEMPLATES: TemplateRow[] = [
       const onlyEnable = listed('signalsOnlyEnableEvents', 'account-enabled');
       const devices = listed('deviceComplianceEvents',
                              'device-compliance-change');
+      const agents = listed('agentCompromiseEvents',
+                            'agent-runtime-compromised');
+      const agentRisk = listed('agentRiskEvents', 'risk-level-change');
       const env = model.CATEGORY.ENVIRONMENT;
       const bagOf = function (values: string[]): any {
         log.debug("Entering bagOf().");
@@ -4368,6 +4501,11 @@ const TEMPLATES: TemplateRow[] = [
       add('device-compliance', 'From a federation partner, set the ' +
           'device\'s compliance', devices,
           [actionIs(SIGNAL_RESPONSE.SET_DEVICE_COMPLIANCE), fromPartner]);
+      add('suspend-agent', 'From a federation partner, suspend the AI agent',
+          agents, [actionIs(SIGNAL_RESPONSE.SUSPEND_AGENT), fromPartner]);
+      add('score-agent', 'From a federation partner, raise the risk of the ' +
+          'AI agent', agentRisk,
+          [actionIs(SIGNAL_RESPONSE.SCORE_AGENT), fromPartner]);
       log.debug('Leaving buildSignalResponse(). ' + rules.length +
                 ' rule(s).');
       return {
@@ -4381,6 +4519,494 @@ const TEMPLATES: TemplateRow[] = [
                      'reaction. ' + rules.length + ' rule(s) permit one; ' +
                      'anything no rule permits does not happen.',
         combiningAlgId: model.RULE_ALG.DENY_UNLESS_PERMIT,
+        target: null,
+        variables: {},
+        rules: rules,
+        obligations: [], advice: []
+      };
+    }
+  },
+  {
+    // -----------------------------------------------------------------------
+    // WHAT AN AGENT MAY DO WITH ITS DELEGATION (#3028).
+    //
+    // The delegation has already covered the operation and the resource when
+    // this is asked, so a rule here only takes away. DENY-OVERRIDES: a rule
+    // that refuses wins over every rule that permits, whatever the order.
+    //
+    // EVERY FACT IS A REQUIRED DESIGNATOR. An absent one is an Indeterminate,
+    // which the enforcement point refuses, where an empty bag would make a
+    // Deny rule quietly not match.
+    // -----------------------------------------------------------------------
+    id: 'agent-authorization',
+    label: 'Agent authorization (AI agents)',
+    blurb: 'What an AI agent may do with a delegation it holds. The ' +
+           'delegation says which operations and resources; this policy can ' +
+           'only take some of them away, by risk, by how far the ' +
+           'delegation has been passed on, or by operation.',
+    what: 'Produces one Permit rule for an agent in the lifecycle states ' +
+          'given, and a Deny rule for each answer below that names ' +
+          'something, under deny-overrides. The entry that decides is ' +
+          'the one named agent-authorization.',
+    parameters: [
+      { name: 'lifecycles', label: 'Lifecycle states permitted',
+        dflt: 'active, restricted', type: 'string',
+        help: 'Comma separated. An agent in any state but active and ' +
+              'restricted is refused whatever this says.' },
+      { name: 'refuseRisk', label: 'Risk levels refused', dflt: 'HIGH',
+        type: 'string',
+        help: 'Comma separated: LOW, MEDIUM, HIGH. What an agent nobody ' +
+              'assessed counts as is agents.unassessedRisk. "none" builds ' +
+              'no such rule.' },
+      { name: 'endSessionRisk', label: 'Risk levels that end a session',
+        dflt: 'none', type: 'string',
+        help: 'Comma separated: LOW, MEDIUM, HIGH. When the risk of an ' +
+              'agent is assessed at one of these, its execution sessions ' +
+              'end, with every token issued in them, and it is refused as ' +
+              'above. "none" ends no session.' },
+      { name: 'maximumDepth', label: 'Most delegations in a chain',
+        dflt: '', type: 'string',
+        help: 'A whole number. 1 permits only an agent the person ' +
+              'delegated to themselves. Empty leaves the bound to the ' +
+              'delegations.' },
+      { name: 'deniedOperations', label: 'Operations no agent may do',
+        dflt: '', type: 'string',
+        help: 'Comma separated operation names, as a delegation spells ' +
+              'them. Empty builds no such rule.' },
+      AgentClassRule.PARAMETER, AgentClassRule.EVIDENCE_PARAMETER
+    ],
+    build: function (answers, options) {
+      log.debug('Entering buildAgentAuthorization().');
+      const given = answers || {};
+      const listed = function (name: string, dflt: string): string[] {
+        log.debug("Entering listed(). " + name);
+        log.debug("Leaving listed().");
+        return B.listOf(given[name] === undefined ? dflt : given[name]);
+      };
+      const subject = model.CATEGORY.ACCESS_SUBJECT;
+      const env = model.CATEGORY.ENVIRONMENT;
+      const rules: any[] = [];
+      const rule = function (slug: string, effect: string,
+                             description: string, condition: any): void {
+        log.debug("Entering rule(). " + slug);
+        rules.push({ id: options.idBase + ':rule:' + slug, effect: effect,
+                     description: description, target: null,
+                     condition: condition, obligations: [], advice: [] });
+        log.debug("Leaving rule().");
+      };
+      const oneOf = function (category: string, id: string,
+                              values: string[]): any {
+        log.debug("Entering oneOf().");
+        log.debug("Leaving oneOf().");
+        return B.apply(F1 + 'string-at-least-one-member-of', [
+          B.requiredDesignator(category, id, TYPE.STRING),
+          B.apply(F1 + 'string-bag', values.map(function (one) {
+            return B.value(TYPE.STRING, one);
+          }))]);
+      };
+      // `continue` asks whether a live session goes on. A rule that refuses
+      // what an agent asks for is not one that ends what it is doing, so
+      // only the rule that names sessions answers it. An older question
+      // names no action, and is not that one.
+      const asking = function (condition: any): any {
+        log.debug("Entering asking().");
+        log.debug("Leaving asking().");
+        return B.apply(F1 + 'and', [
+          B.apply(F1 + 'not', [B.apply(
+            F1 + 'string-at-least-one-member-of', [
+              B.designator(model.CATEGORY.ACTION, AGENT_ATTRIBUTE.ACTION,
+                           TYPE.STRING),
+              B.apply(F1 + 'string-bag',
+                      [B.value(TYPE.STRING, 'continue')])])]), condition]);
+      };
+      const denied = listed('deniedOperations', '');
+      if (denied.length) {
+        rule('denied-operation', model.EFFECT.DENY, 'No agent may do ' +
+             denied.join(', ') + '.', asking(
+          oneOf(model.CATEGORY.ACTION, model.ATTRIBUTE.ACTION_ID, denied)));
+      }
+      // The word, because an empty answer is the default (`build()`).
+      const levels = function (name: string, dflt: string): string[] {
+        log.debug("Entering levels(). " + name);
+        log.debug("Leaving levels().");
+        return listed(name, dflt).filter((one) => one !== 'none');
+      };
+      const ending = levels('endSessionRisk', 'none');
+      if (ending.length) {
+        rule('end-session', model.EFFECT.DENY, 'End the sessions of an ' +
+             'agent whose risk is ' + ending.join(' or ') + ', and refuse ' +
+             'it.', oneOf(env, AGENT_ATTRIBUTE.RISK, ending));
+      }
+      const risks = levels('refuseRisk', 'HIGH');
+      if (risks.length) {
+        rule('risk', model.EFFECT.DENY, 'Refuse an agent whose risk is ' +
+             risks.join(' or ') + '.', asking(
+          oneOf(env, AGENT_ATTRIBUTE.RISK, risks)));
+      }
+      const depth = String(given.maximumDepth === undefined ? ''
+        : given.maximumDepth).trim();
+      if (depth) {
+        // Not a number: the engine cannot read the literal, so every
+        // question is an Indeterminate and is refused.
+        rule('depth', model.EFFECT.DENY, 'Refuse a chain of more than ' +
+             depth + ' delegation(s).', asking(
+          B.apply(F1 + 'integer-greater-than', [
+            B.apply(F1 + 'integer-one-and-only', [
+              B.requiredDesignator(env, AGENT_ATTRIBUTE.DEPTH,
+                                   TYPE.INTEGER)]),
+            B.value(TYPE.INTEGER, depth)])));
+      }
+      // Before the rule that asks a person: no approval makes up for it.
+      const proven = levels(AgentClassRule.EVIDENCE_PARAMETER.name,
+                            AgentClassRule.EVIDENCE_PARAMETER.dflt);
+      if (proven.length) {
+        rules.push(AgentClassRule.evidence(B, proven, options.idBase));
+      }
+      rules.push(AgentClassRule.rule(B, listed(
+        AgentClassRule.PARAMETER.name, AgentClassRule.PARAMETER.dflt),
+      options.idBase));
+      const states = listed('lifecycles', 'active, restricted');
+      rule('delegated', model.EFFECT.PERMIT, 'Permit what the delegation ' +
+           'covers to an agent that is ' + states.join(' or ') + '.',
+           oneOf(subject, AGENT_ATTRIBUTE.LIFECYCLE, states));
+      log.debug('Leaving buildAgentAuthorization(). ' + rules.length +
+                ' rule(s).');
+      return {
+        kind: 'Policy',
+        id: options.idBase,
+        version: '1.0',
+        description: 'THE AGENT AUTHORIZATION POLICY. Asked for every ' +
+                     'action of an AI agent that its delegation already ' +
+                     'covers. It can refuse one of those actions and can ' +
+                     'never add one. Deleting or disabling it refuses ' +
+                     'every agent.',
+        combiningAlgId: model.RULE_ALG.DENY_OVERRIDES,
+        target: null,
+        variables: {},
+        rules: rules,
+        obligations: [], advice: []
+      };
+    }
+  },
+  {
+    // -----------------------------------------------------------------------
+    // WHAT A PERSON MAY LET AN AGENT REPEAT (#3028).
+    //
+    // Asked beside the realm's agent authorization policy, and both have to
+    // permit. NOTHING SEEDS IT, so a realm that made no entry named
+    // agent-approval has no standing approval. The limits are advice of the
+    // Permit, and `common/agent_standing.ts` uses no Permit without them.
+    //
+    // DENY-OVERRIDES, WITH THE TWO RULES THAT END ONE FIRST: the engine stops
+    // at the first Deny, and theirs is the one that says why.
+    // -----------------------------------------------------------------------
+    id: 'agent-approval',
+    label: 'Standing approvals (AI agents)',
+    blurb: 'Whether a person who approves an agent\'s action may let the ' +
+           'agent repeat it, for how long and how often, and what ends that.',
+    what: 'Produces a Deny rule for each limit below and one Permit rule, ' +
+          'under deny-overrides, for the actions let-repeat and repeat. The ' +
+          'entry named agent-approval covers every agent that names no ' +
+          'other. With no such entry nothing may be repeated.',
+    parameters: [
+      { name: 'personChooses', label: 'The person chooses the schedule',
+        dflt: 'no', type: 'string',
+        help: 'yes or no. yes: up to the limits below. no: they get exactly ' +
+              'those limits.' },
+      { name: 'administratorChooses',
+        label: 'An administrator may shorten a schedule', dflt: 'no',
+        type: 'string',
+        help: 'yes or no. Nobody can lengthen one, and an administrator can ' +
+              'revoke one either way.' },
+      { name: 'maxDays', label: 'Most days', dflt: '90', type: 'string',
+        help: 'From 1 to 366, counted from the day the person approved. ' +
+              'Anything else allows no standing approval.' },
+      { name: 'maxRuns', label: 'Most runs', dflt: '100', type: 'string',
+        help: 'From 1 to 1000. The action the person approved is the first. ' +
+              'Anything else allows no standing approval.' },
+      { name: 'endOnNewError', label: 'End it on a new kind of error',
+        dflt: 'yes', type: 'string',
+        help: 'yes or no. yes: it ends when a request under its delegation ' +
+              'is refused for a reason not seen before.' },
+      { name: 'endAtRisk', label: 'Risk level that ends it', dflt: 'HIGH',
+        type: 'string',
+        help: 'HIGH, or MEDIUM for MEDIUM and HIGH. An unknown level gives ' +
+              'no run.' }
+    ],
+    build: function (answers, options) {
+      log.debug("Entering buildAgentApproval().");
+      const given = answers || {};
+      const env = model.CATEGORY.ENVIRONMENT;
+      const repeating = ['let-repeat', 'repeat'];
+      const rules: any[] = [];
+      const rule = function (slug: string, effect: string,
+                             description: string, condition: any,
+                             advice?: any): void {
+        log.debug("Entering rule().");
+        rules.push({ id: options.idBase + ':rule:' + slug, effect: effect,
+                     description: description, target: null,
+                     condition: condition, obligations: [],
+                     advice: advice ? [advice] : [] });
+        log.debug("Leaving rule().");
+      };
+      const says = function (id: string, effect: string,
+                             values: Array<[string, string, string]>): any {
+        log.debug("Entering says().");
+        log.debug("Leaving says().");
+        return { id: id, on: effect, assignments: values.map(
+          function (one) {
+            return { attributeId: one[0], category: null, issuer: null,
+                     expression: B.value(one[1], one[2]) };
+          }) };
+      };
+      const oneOf = function (category: string, id: string,
+                              values: string[]): any {
+        log.debug("Entering oneOf().");
+        log.debug("Leaving oneOf().");
+        return B.apply(F1 + 'string-at-least-one-member-of', [
+          B.requiredDesignator(category, id, TYPE.STRING),
+          B.apply(F1 + 'string-bag', values.map(function (one) {
+            return B.value(TYPE.STRING, one);
+          }))]);
+      };
+      const doing = function (...acts: string[]): any {
+        log.debug("Entering doing().");
+        log.debug("Leaving doing().");
+        return oneOf(model.CATEGORY.ACTION, AGENT_ATTRIBUTE.ACTION, acts);
+      };
+      const ends = function (reason: string): any {
+        log.debug("Entering ends().");
+        log.debug("Leaving ends().");
+        return says(AGENT_REPEAT_ADVICE.ENDS, model.EFFECT.DENY,
+          [[AGENT_REPEAT_ADVICE.REASON, TYPE.STRING, reason]]);
+      };
+      const above = function (id: string, most: string): any {
+        log.debug("Entering above().");
+        log.debug("Leaving above().");
+        // Not a number: the engine cannot read the literal, so every
+        // question is an Indeterminate and is refused.
+        return B.apply(F1 + 'and', [doing(...repeating),
+          B.apply(F1 + 'integer-greater-than', [
+            B.apply(F1 + 'integer-one-and-only', [
+              B.requiredDesignator(env, id, TYPE.INTEGER)]),
+            B.value(TYPE.INTEGER, most)])]);
+      };
+      const days = String(given.maxDays === undefined ? '90'
+        : given.maxDays).trim();
+      const runs = String(given.maxRuns === undefined ? '100'
+        : given.maxRuns).trim();
+      if (B.yes(given.endOnNewError, true)) {
+        rule('new-error', model.EFFECT.DENY, 'End it when a request fails ' +
+             'in a way it had not failed before.',
+             B.apply(F1 + 'and', [doing('repeat'),
+               B.apply(F1 + 'boolean-one-and-only', [
+                 B.requiredDesignator(env, AGENT_ATTRIBUTE.REPEAT_NEW_ERROR,
+                                      TYPE.BOOLEAN)])]), ends('error'));
+      }
+      // A level that is neither is the stricter one.
+      const risky = String(given.endAtRisk === undefined ? 'HIGH'
+        : given.endAtRisk).trim().toUpperCase() === 'HIGH' ? ['HIGH']
+        : ['MEDIUM', 'HIGH'];
+      rule('risk', model.EFFECT.DENY, 'End it when the risk of the agent is ' +
+           risky.join(' or ') + '.', B.apply(F1 + 'and', [
+             doing(...repeating), oneOf(env, AGENT_ATTRIBUTE.RISK, risky)]),
+           ends('risk'));
+      [['person', given.personChooses, 'The person does not choose the ' +
+          'schedule.'],
+       ['administrator', given.administratorChooses, 'An administrator ' +
+          'does not choose the schedule.']].forEach(function (one) {
+        // Only a plain yes loosens: a typing error keeps the rule.
+        if (!/^(yes|true|on|y|1)$/i.test(String(one[1] || '').trim())) {
+          rule(one[0] + '-chooses', model.EFFECT.DENY, one[2],
+               B.apply(F1 + 'and', [doing('let-repeat'),
+                 oneOf(env, AGENT_ATTRIBUTE.REPEAT_CHOSEN_BY, [one[0]])]));
+        }
+      });
+      rule('days', model.EFFECT.DENY, 'No more than ' + days + ' day(s).',
+           above(AGENT_ATTRIBUTE.REPEAT_DAYS, days));
+      rule('runs', model.EFFECT.DENY, 'No more than ' + runs + ' run(s).',
+           above(AGENT_ATTRIBUTE.REPEAT_RUNS, runs));
+      rule('repeat', model.EFFECT.PERMIT, 'Permit a person to let an agent ' +
+           'repeat what they approved, and the agent to repeat it, at a ' +
+           'risk level that is known.', B.apply(F1 + 'and', [
+             doing(...repeating),
+             oneOf(env, AGENT_ATTRIBUTE.RISK, ['LOW', 'MEDIUM'])]),
+           says(AGENT_REPEAT_ADVICE.LIMITS, model.EFFECT.PERMIT, [
+             [AGENT_REPEAT_ADVICE.DAYS, TYPE.INTEGER, days],
+             [AGENT_REPEAT_ADVICE.RUNS, TYPE.INTEGER, runs]]));
+      log.debug("Leaving buildAgentApproval(). " + rules.length +
+                ' rule(s).');
+      return {
+        kind: 'Policy',
+        id: options.idBase,
+        version: '1.0',
+        description: 'WHAT A PERSON MAY LET AN AGENT REPEAT. Asked when a ' +
+                     'person approves an agent\'s action, and before every ' +
+                     'run. Its limits hold for the standing approvals ' +
+                     'already given. Deleting or disabling it stops them ' +
+                     'all.',
+        combiningAlgId: model.RULE_ALG.DENY_OVERRIDES,
+        target: null,
+        variables: {},
+        rules: rules,
+        obligations: [], advice: []
+      };
+    }
+  },
+  {
+    // -----------------------------------------------------------------------
+    // WHO MAY BE ISSUED A TRANSACTION TOKEN (#3028, section 22).
+    //
+    // Only what no other policy decides: whose token it is made from, the
+    // words of its scope, how often one is replaced, and which clients ask.
+    // What an agent's delegation covers and what must stand behind it is
+    // `agent_verdicts.ts`'s question, asked beside this one.
+    //
+    // Built in: with no entry named transaction-token-issuance in the realm,
+    // the default answers decide. They permit a client bound to an agent
+    // host and nobody else, so a realm that binds none issues none.
+    // -----------------------------------------------------------------------
+    id: 'transaction-token-issuance',
+    label: 'Transaction Token issuance',
+    blurb: 'Which clients this service issues a Transaction Token to. By ' +
+           'default, only a client that is bound to an agent host.',
+    what: 'Produces Deny rules for another client\'s token, a scope beyond ' +
+          'the subject token\'s, an ended sign-on session, one ' +
+          'replacement too many and an outside issuer that is not named, ' +
+          'then a Permit rule for a client bound to an ' +
+          'agent host and one for the clients named. The first rule that ' +
+          'applies decides, and the last denies. The entry that decides is ' +
+          'the one named transaction-token-issuance.',
+    parameters: [
+      { name: 'boundClients', label: 'Clients bound to an agent host',
+        dflt: 'yes', type: 'string',
+        help: '"yes" permits a client that an administrator bound to an ' +
+              'agent host. Anything else builds no such rule.' },
+      { name: 'clients', label: 'Other clients permitted', dflt: '',
+        type: 'string',
+        help: 'Comma separated client ids. Empty names none.' },
+      { name: 'maximumReplacements', label: 'Most replacements',
+        dflt: '8', type: 'string',
+        help: 'How often one transaction\'s token may be replaced by a ' +
+              'later one. 0 allows none. This service never makes more ' +
+              'than 32.' },
+      { name: 'outsideIssuers', label: 'Outside issuers', dflt: 'any',
+        type: 'string',
+        help: 'Comma separated issuers. Work that began at another issuer ' +
+              'is given a token only when that issuer is named. "any", or ' +
+              'an empty field, is every issuer whose assertions this realm ' +
+              'accepted, and "none" is none.' }
+    ],
+    build: function (answers, options) {
+      log.debug('Entering buildTransactionTokenIssuance().');
+      const given = answers || {};
+      const text = function (name: string, dflt: string): string {
+        log.debug("Entering text(). " + name);
+        log.debug("Leaving text().");
+        return String(given[name] === undefined ? dflt : given[name]).trim();
+      };
+      const env = model.CATEGORY.ENVIRONMENT;
+      const subject = model.CATEGORY.ACCESS_SUBJECT;
+      const resource = model.CATEGORY.RESOURCE;
+      const rules: any[] = [];
+      // A Deny rule has a reason, as the agent boundary's have.
+      const rule = function (slug: string, effect: string,
+                             description: string, condition: any): void {
+        log.debug("Entering rule(). " + slug);
+        rules.push({ id: options.idBase + ':rule:' + slug, effect: effect,
+                     description: description, target: null,
+                     condition: condition, advice: [],
+                     obligations: effect === model.EFFECT.DENY ? [{
+                       id: TRANSACTION_TOKEN_ATTRIBUTE.REFUSAL,
+                       on: effect, assignments: [{
+                         attributeId: TRANSACTION_TOKEN_ATTRIBUTE.REASON,
+                         category: null, issuer: null,
+                         expression: B.value(TYPE.STRING, slug) }] }] : [] });
+        log.debug("Leaving rule().");
+      };
+      const bag = function (category: string, id: string): any {
+        log.debug("Entering bag().");
+        log.debug("Leaving bag().");
+        return B.designator(category, id, TYPE.STRING);
+      };
+      const words = function (values: string[]): any {
+        log.debug("Entering words().");
+        log.debug("Leaving words().");
+        return B.apply(F1 + 'string-bag', values.map(function (one) {
+          return B.value(TYPE.STRING, one);
+        }));
+      };
+      const beyond = function (some: any, all: any): any {
+        log.debug("Entering beyond().");
+        log.debug("Leaving beyond().");
+        return B.apply(F1 + 'not', [B.apply(F1 + 'string-subset',
+                                            [some, all])]);
+      };
+      const none = function (some: any): any {
+        log.debug("Entering none().");
+        log.debug("Leaving none().");
+        return B.apply(F1 + 'integer-equal', [
+          B.apply(F1 + 'string-bag-size', [some]),
+          B.value(TYPE.INTEGER, '0')]);
+      };
+      rule('relation', model.EFFECT.DENY, 'The subject token was issued to ' +
+           'the client, is addressed to it or is signed by it, or is a ' +
+           'Transaction Token.', beyond(
+        B.requiredDesignator(env, TRANSACTION_TOKEN_ATTRIBUTE.RELATION,
+                             TYPE.STRING),
+        words(['issued-to', 'addressed-to', 'self-signed', 'transaction'])));
+      const wanted = bag(resource, AGENT_ATTRIBUTE.SCOPE);
+      rule('scope', model.EFFECT.DENY, 'A scope is named, and none that the ' +
+           'subject token does not have.', B.apply(F1 + 'or', [none(wanted),
+        beyond(wanted, bag(resource,
+                           TRANSACTION_TOKEN_ATTRIBUTE.SUBJECT_SCOPE))]));
+      rule('sign-on', model.EFFECT.DENY, 'The sign-on session a person\'s ' +
+           'own token names is live.', beyond(
+        bag(env, TRANSACTION_TOKEN_ATTRIBUTE.SIGN_ON), words(['live'])));
+      const most = text('maximumReplacements', '8');
+      // Not a number: the engine cannot read the literal, so every request
+      // is an Indeterminate and is refused.
+      rule('replacements', model.EFFECT.DENY, 'One is replaced at most ' +
+           most + ' time(s).', B.apply(F1 + 'integer-greater-than', [
+             B.apply(F1 + 'integer-one-and-only', [
+               B.requiredDesignator(env,
+                 TRANSACTION_TOKEN_ATTRIBUTE.REPLACEMENT, TYPE.INTEGER)]),
+             B.value(TYPE.INTEGER, most)]));
+      // An empty answer is the default's (`build()`), so none has a word.
+      const outside = text('outsideIssuers', 'any');
+      if (outside.toLowerCase() !== 'any') {
+        // Absent for work that began here, which is beyond no list.
+        rule('origin', model.EFFECT.DENY, 'Work that began at another ' +
+             'issuer began at one of: ' + outside + '.', beyond(
+          bag(env, TRANSACTION_TOKEN_ATTRIBUTE.ORIGIN_ISSUER),
+          words(B.listOf(outside))));
+      }
+      if (text('boundClients', 'yes').toLowerCase() === 'yes') {
+        // An absent host is an ordinary client, and no error.
+        rule('bound', model.EFFECT.PERMIT, 'Permit a client that is bound ' +
+             'to an agent host.', B.apply(F1 + 'not', [none(
+               bag(subject, TRANSACTION_TOKEN_ATTRIBUTE.CLIENT_HOST))]));
+      }
+      const clients = B.listOf(text('clients', ''));
+      if (clients.length) {
+        rule('named', model.EFFECT.PERMIT, 'Permit ' + clients.join(', ') +
+             '.', B.apply(F1 + 'string-at-least-one-member-of', [
+               B.requiredDesignator(subject, model.ATTRIBUTE.SUBJECT_ID,
+                                    TYPE.STRING), words(clients)]));
+      }
+      rule('client', model.EFFECT.DENY, 'Refuse every other client.', null);
+      log.debug('Leaving buildTransactionTokenIssuance(). ' + rules.length +
+                ' rule(s).');
+      return {
+        kind: 'Policy',
+        id: options.idBase,
+        version: '1.0',
+        description: 'WHO MAY BE ISSUED A TRANSACTION TOKEN. Asked for ' +
+                     'every request for one, a replacement included, after ' +
+                     'the client authenticated and its subject token was ' +
+                     'verified. Disabling this entry refuses every client. ' +
+                     'Deleting it brings back the built-in one.',
+        combiningAlgId: model.RULE_ALG.FIRST_APPLICABLE,
         target: null,
         variables: {},
         rules: rules,
@@ -4448,7 +5074,8 @@ const TEMPLATES: TemplateRow[] = [
           'policy rather than a change to this one or to any handler. Since ' +
           '#607 there is such a second rule: an OWNER holding OWNER_READ or ' +
           'OWNER_WRITE may administer, through the management API, a role, ' +
-          'group, service account or application they own, within the ' +
+          'group, service account or application they own, or an agent ' +
+          'they own or operate, within the ' +
           'actions listed for its kind, never one closed to its owners and ' +
           'never removing its last owner. Since #1030 a third rule decides ' +
           'the report API\'s rows: a report administrator reaches any ' +
@@ -4458,7 +5085,10 @@ const TEMPLATES: TemplateRow[] = [
           '#2126 a report over a source for administrators (auditEvents, ' +
           'authActivity, credentialHolders, and any listed below) is ' +
           'permitted, by both rules, only to a subject holding ' +
-          'REPORT_ADMIN.',
+          'REPORT_ADMIN. Since #3028 the administration of an AI agent, ' +
+          'and of its hosts, holds, delegations, sessions, evidence links ' +
+          'and standing approvals, is decided by rules of its own: one ' +
+          'Permit, and a Deny for each reason to refuse.',
     parameters: [
       { name: 'permitOwner',
         label: 'Permit a subject to act on a resource they own',
@@ -4536,6 +5166,24 @@ const TEMPLATES: TemplateRow[] = [
               'application\'s UMA document (#1195). The four that write ' +
               'attributes are held to the next list. Never create or ' +
               'forget, and never reveal-secret.' },
+      { name: 'ownerAgentActions',
+        label: 'What an owner or an operator may do to an agent',
+        dflt: AgentAdminRules.DEFAULTS.agent,
+        type: 'list',
+        help: 'Comma- or newline-separated: `read`, or the actions of POST ' +
+              '/admin-api/agents/{action} (#3028). An agent\'s operators ' +
+              'reach it by this rule too, and what an operator may not ' +
+              'change is a list of its own, below. Never create.' },
+      { name: 'ownerAgentHostActions',
+        label: 'What an owner or an operator may do on an agent host',
+        dflt: AgentAdminRules.DEFAULTS.host, type: 'list',
+        help: 'Comma- or newline-separated: `read`, the actions of POST ' +
+              '/admin-api/agent-holds/{action} (#3028) — hold every agent ' +
+              'acting for one person on that host, and lift that ' +
+              'hold (`restore`) — and `update`, which changes the host ' +
+              'in the user portal. The person held cannot lift the hold, ' +
+              'whatever is listed ' +
+              'here.' },
       { name: 'ownerApplicationAttributes',
         label: 'The application attributes an owner may write',
         dflt: 'appName, description, appHomePageUrl, appCorsOrigin, ' +
@@ -4622,7 +5270,7 @@ const TEMPLATES: TemplateRow[] = [
               'decision, whatever role they hold. A separation-of-duties ' +
               'rule of your own is a further Deny rule over the same ' +
               'facts.' }
-    ],
+    ].concat(AgentAdminRules.PARAMETERS),
     build: function (answers, options) {
       log.debug('Entering buildAccessControl().');
       const given = answers || {};
@@ -4763,10 +5411,14 @@ const TEMPLATES: TemplateRow[] = [
       // required would otherwise let its holder approve their own request,
       // round the fourth rule's self-approval refusal. A conjunct, so every
       // other resource is decided exactly as before.
-      conjuncts.push(B.apply(F1 + 'not', [B.apply(F1 + 'string-is-in', [
-        B.value(TYPE.STRING, 'authzen-access-request'),
+      // NOR THE ADMINISTRATION OF AN AGENT (#3028), whose own rules decide.
+      conjuncts.push(B.apply(F1 + 'not', [B.apply(F3 + 'any-of-any', [
+        { kind: 'function', functionId: F1 + 'string-equal' },
         B.designator(model.CATEGORY.RESOURCE, model.ATTRIBUTE.RESOURCE_ID,
-                     TYPE.STRING)])]));
+                     TYPE.STRING),
+        B.apply(F1 + 'string-bag', [
+          B.value(TYPE.STRING, 'authzen-access-request'),
+          B.value(TYPE.STRING, AgentAdminRules.RESOURCE)])])]));
       // A REPORT SOURCE FOR ADMINISTRATORS (#2126, ASVS 5.0.0 8.2.3): a
       // question carrying an administrators' source — the catalog's mark,
       // `report-admin-source`, or a source this realm's policy lists in
@@ -4860,6 +5512,8 @@ const TEMPLATES: TemplateRow[] = [
           'read, set, add, remove, update-fields, add-owner, remove-owner, ' +
           'regenerate-secret, rotate-secret, add-secret, remove-secret, ' +
           'owner-share, owner-unshare, owner-approve, owner-refuse')
+        // An agent and an agent host are not here (#3028): their own rules
+        // decide, `xacml/agent_admin_rules.ts`.
       };
       // #1296: the token response types an application may use are an
       // owner's to enable (rcbj's decision), within what the realm allows —
@@ -5164,6 +5818,8 @@ const TEMPLATES: TemplateRow[] = [
                          'AuthZEN access request names to decide it, and ' +
                          'the first rule never permits that resource'
                        : '') +
+                     '. The rules about AI agents (#3028) decide who may ' +
+                     'administer one and who may answer its approvals' +
                      '. Everything else is denied: the combining algorithm ' +
                      'is deny-unless-permit, so an access decision does not ' +
                      'depend on a PEP\'s bias.',
@@ -5188,7 +5844,10 @@ const TEMPLATES: TemplateRow[] = [
           obligations: [], advice: []
         }].concat(permitOwnerAdministration ? [ownerRule] : [])
           .concat(permitReportSharing ? [reportRule] : [])
-          .concat(permitApproval ? [approvalRule] : []),
+          .concat(permitApproval ? [approvalRule] : [])
+          // The rules about AI agents (#3028), each targeted at its own
+          // resource.
+          .concat(AgentAdminRules.build(B, given, options.idBase)),
         obligations: [], advice: []
       };
     }
@@ -5863,6 +6522,14 @@ class XacmlTemplates {
    */
   static readonly SIGNAL_RESPONSE = SIGNAL_RESPONSE;
   /**
+   * The attribute identifiers of an agent and its delegation (#3028).
+   */
+  static readonly AGENT_ATTRIBUTE = AGENT_ATTRIBUTE;
+
+  /** What a policy says of a standing approval beside its decision. */
+  static readonly AGENT_REPEAT_ADVICE = AGENT_REPEAT_ADVICE;
+  static readonly TRANSACTION_TOKEN_ATTRIBUTE = TRANSACTION_TOKEN_ATTRIBUTE;
+  /**
    * The template table.
    */
   static readonly TEMPLATES = TEMPLATES;
@@ -6032,6 +6699,9 @@ export = {
   RISK_RESPONSE: XacmlTemplates.RISK_RESPONSE,
   SIGNAL_ATTRIBUTE: XacmlTemplates.SIGNAL_ATTRIBUTE,
   SIGNAL_RESPONSE: XacmlTemplates.SIGNAL_RESPONSE,
+  AGENT_ATTRIBUTE: XacmlTemplates.AGENT_ATTRIBUTE,
+  AGENT_REPEAT_ADVICE: XacmlTemplates.AGENT_REPEAT_ADVICE,
+  TRANSACTION_TOKEN_ATTRIBUTE: XacmlTemplates.TRANSACTION_TOKEN_ATTRIBUTE,
   TEMPLATES: XacmlTemplates.TEMPLATES,
   lookup: slot.forward('lookup'),
   build: slot.forward('build'),

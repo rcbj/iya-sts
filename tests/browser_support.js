@@ -707,15 +707,8 @@ async function checkPageState(t) {
   };
   await PortalRuntime.prototype.leaveForStepUp.call(fake, 'account:manage',
                                                     '');
-  const reportText = fs.readFileSync(path.join(ROOT, 'report',
-    'web_report_pages.ts'), 'utf8');
-  const at = reportText.indexOf('async leaveForStepUp(');
-  const body = reportText.slice(at, at + 600);
-  t.check(order.join() === 'save,leave' &&
-          body.indexOf('WebPageState.save(') > 0 &&
-          body.indexOf('WebPageState.save(') <
-            body.indexOf('this.beginSignIn(') &&
-          typeof ReportRuntime.prototype.restorePageState === 'function',
+  await ReportRuntime.prototype.leaveForStepUp.call(fake, 'report:use', '');
+  t.check(order.join() === 'save,leave,save,leave',
           'G4. the portal and the reports application keep the page\'s ' +
           'choices before they leave for permission', order.join());
   log.debug("Leaving checkPageState().");

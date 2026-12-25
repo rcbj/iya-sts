@@ -11,4 +11,4 @@ reports application keep the checkboxes and lists a person had set, and put
 them back afterwards. They were found again by the place of the form on the
 page, so after the list had changed, a choice could appear in another form. A
 choice is now put back only in the same form, with the same hidden id and the
-same other fields. The page says how many could not be put back.
+same other fields. The page says when some could not be put back.

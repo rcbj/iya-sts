@@ -419,6 +419,10 @@
     "en": "c7a460440d529bfc",
     "text": "full：第 2 節定義的每個成員，外加真正經過簽署的 signed_metadata。在 well-known 路徑上提供，也在附加簽發者路徑元件的位置提供。"
   },
+  "stsmetadata.specs.txn-tokens.coverage": {
+    "en": "6e55b4e84ff73ca6",
+    "text": "partial：在權杖端點，為經過驗證且該領域政策允許的用戶端簽發和取代，依據是本領域的存取權杖或 Transaction Token。重新整理權杖、ID Token、SAML 宣告和 unsigned_json 不被接受為主體。信任網域是該領域的簽發者。"
+  },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
     "text": "partial：授權類型在權杖端點被接受，主體權杖成為所簽發權杖中的身分。簽發原則決定誰可以代表誰、以何種身分行事（#186）：依優先順序決定的語意（本服務的 exchange_semantics 參數、行為者與主體的預設值、delegation.defaultSemantics）、各方允許的語意、主體對該應用程式的權限、S 與 R 之間的 appAllowedToDelegateTo／appAllowedToActOnBehalfOf、受保護主體、may_act，以及恰好一個已註冊的對象——在產品模式下為 invalid_request 或 invalid_target（第 2.2.2 節），在開發模式下則記錄。`act` 可巢狀（第 4.1 節）；`may_act`（第 4.4 節）由該人自己的 stsMayAct 簽發，並在每種模式下遵循；產品模式會拒絕擴大 subject_token 範圍的交換。「自 #130 起會讀取權杖類型」（第 2.1 節）：subject_token_type 為必要，actor_token_type 在且僅在送出 actor_token 時必要，每一個都必須是 access_token、refresh_token、id_token 或 jwt，而此領域驗證過的權杖必須「就是」其宣告的類型——否則各自以 invalid_request 拒絕；OpenID Connect Native SSO 的裝置秘密行為者則是其自己的設定檔。尚缺：存取權杖與重新整理權杖以外的 requested_token_type 會以存取權杖回應，且不交換 SAML 斷言。"
@@ -892,8 +896,8 @@
     "text": "每一項「已啟用」的原則以及哪一項是根原則，外加一個正好涵蓋這些位元組的同步權杖；?since=<token> 會回應 304。拉取就是契約——遠端 PEP 依自己的間隔輪詢此端點，並以自己的引擎複本在本機評估，因為每個請求都詢問的 PEP 就等於在每個存取決策前多一道網路跳轉的 /xacml/pdp。需要 REMOTE_PEPS——這是與上方四個端點所需的 XACML_USER「不同」的角色，也是不同的群組，因為這個端點發布的是本服務用來強制執行自身存取的文件。「已停用」的原則會被略去，而不是附帶旗標傳送，因為載入它的 PEP 會強制執行一項本服務並未執行的原則。"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "該領域的 AuthZEN 屬性目錄——sts-authzen-api 上 authzenAttribute 的各列，依 POST /access/v1/evaluation 的讀取方式讀取——以及會改變對應或答覆的 AuthZEN 設定，外加其自己的同步權杖；?since=<token> 回覆 304。由 xacml-pep 容器與政策一同拉取，其邊緣 PDP 正是以這些列答覆 AuthZEN，因此同一請求在兩處以同一種方式對應。與政策拉取一樣需要 REMOTE_PEPS。這是新增的：/xacml/pep/policies 維持不變。fgaApplications 列出實施細粒度授權的應用程式，並計入同步權杖：邊緣 PDP 不自行判定關於其中某個應用程式的評估，而是將其轉送到此領域的 POST /access/v1/evaluation（#564）。"
+    "en": "549c79d777d3ed5f",
+    "text": "該領域的 AuthZEN 屬性目錄——sts-authzen-api 上 authzenAttribute 的各列，依 POST /access/v1/evaluation 的讀取方式讀取——以及會改變對應或答覆的 AuthZEN 設定，外加其自己的同步權杖；?since=<token> 回覆 304。由 xacml-pep 容器與政策一同拉取，其邊緣 PDP 正是以這些列答覆 AuthZEN，因此同一請求在兩處以同一種方式對應。與政策拉取一樣需要 REMOTE_PEPS。這是新增的：/xacml/pep/policies 維持不變。fgaApplications 列出實施細粒度授權的應用程式，並計入同步權杖：邊緣 PDP 不自行判定關於其中某個應用程式的評估，而是將其轉送到此領域的 POST /access/v1/evaluation（#564）。agentSubjects 對可能是 AI 代理程式的主體有同樣的作用（#3028）。"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -1292,8 +1296,8 @@
     "text": "RFC 7643 第 5 節。支援篩選、排序、PATCH 與 bulk；ETag 與 changePassword「不」支援，並明確公告為不支援，而非半套實作——建立在一秒精度時間戳記上的版本會是用戶端信任卻錯誤的並行控制，而且此處不檢查任何密碼，因此也沒有密碼可以變更。文件「就是」伺服器：端點讀取限制的同一個物件建立了它，因此它不可能公告與實際強制執行不同的頁面大小或 bulk 限制——而建立每個 WWW-Authenticate 挑戰的同一張表也建立了 authenticationSchemes，因此關閉的機制會同時從兩處消失。所發布的七種機制中有「三種」在 RFC 7643 第 5 節中沒有標準的 `type`（用戶端憑證、cookie 與 HOBA，三者皆由 RFC 7644 第 2 節指名），它們攜帶自己誠實的類型，而不是被略去。除非 scim.authDiscovery 另有設定，否則「無需認證資訊即可讀取」：這是用戶端得知有哪些機制的地方。"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User 與 Group，以及各自的結構描述與端點（RFC 7643 第 6 節）——在 User 上還有以 schemaExtension 表示的企業擴充，因為該擴充在此是「宣告」的，而不只是對應而已。"
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User 與 Group，以及各自的結構描述與端點（RFC 7643 第 6 節）——在 User 上還有以 schemaExtension 表示的企業擴充，因為該擴充在此是「宣告」的，而不只是對應而已。在 scim.agents 開啟時，還包括 Agent。"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -1346,6 +1350,26 @@
   "stsmetadata.endpoints./scim/v2/Groups/:id.effect": {
     "en": "590332223e3866ae",
     "text": "PUT 與 PATCH 會改寫群組項目；DELETE 會將其移除"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.what": {
+    "en": "bb9a58ae0f952c72",
+    "text": "預設關閉（scim.agents）：501。透過 SCIM 提供的代理程式登錄，所用動作與 /admin-api/agents 相同。列出除讀取範圍外還需要 ADMIN_READ 或 ADMIN_WRITE，建立除寫入範圍外還需要 ADMIN_WRITE。名稱取自 draft-wzdk-scim-agent-resource-00，這是一份已過期的個人草案；不聲稱符合該草案。scim.agentGovernance 依相同條件加入 draft-kushwaha-scim-agent-governance-00 的擴充。"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.effect": {
+    "en": "9cdde9ce077fb5ad",
+    "text": "POST 註冊一個代理程式，並在 active 為 true 時將其啟用"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/.search.what": {
+    "en": "c960a7077b4dd5ff",
+    "text": "第 3.4.3 節，用於代理程式。隨 scim.agents 一同關閉。"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.what": {
+    "en": "c09e31d1bc4ec992",
+    "text": "供管理員或該代理程式的擁有者或操作者使用。代理程式會被拒絕，無論其用戶端持有什麼。active: false 表示暫停，active: true 表示啟用或恢復，但沒有任何動作會解除限制或使已結束的代理程式復活。PUT 不會改動本服務自有擴充中它未提及的內容。"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.effect": {
+    "en": "6a13b3e26d2fda66",
+    "text": "PUT 和 PATCH 更新該代理程式，active 改變其生命週期；DELETE 將其終止"
   },
   "stsmetadata.endpoints./scim/v2/.search.what": {
     "en": "1507f0a2e16f557f",
@@ -2466,6 +2490,210 @@
   "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
+  },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028)。目錄 → 代理程式 所顯示的內容：此領域已登記的代理程式，每一個都是 ou=agents 下的獨立項目，可分頁並依子字串、生命週期和擁有者篩選。代理程式不是人、用戶端、服務帳戶或裝置。一個 id 是一個代理程式。對應 GET /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
+    "en": "e22529cfa6bdf2fb",
+    "text": "NON-SPEC (#3028)。為代理程式記錄一個 OAuth 用戶端會撤銷多少有效的存取權杖和重新整理權杖、涉及多少人，僅以數字表示。主控台在記錄之前會以該記錄動作所需的範圍進行查詢。它不變更任何內容。對應 POST /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "6c547e41c3a89202",
+    "text": "NON-SPEC (#3028)。create 以 pending 開始一個代理程式。update 變更其名稱、用途、描述、開始時間、到期時間、自主等級、擁有者、副手、操作者或發起人。activate、suspend、resume、restrict、unrestrict、quarantine、releaseQuarantine、expire、revoke 和 terminate 推進生命週期，其中每個會停止代理程式的動作也會變更憑證。askSponsor 請某人接任其發起人。review 記錄審查者對該代理程式及每項有效委派的意見，並予以執行。runDrill 暫停該代理程式，測量每個入口多久之後開始拒絕，然後恢復該代理程式。issueCredential、rotateCredential、activateCredential、suspendCredential 和 revokeCredential 記錄一項參照。attestWorkload 儲存一個摘要。resolveCredential 指出一項仍然有效的參照所繫結的代理程式。憑證不授予任何權限。這裡沒有任何動作會變更權杖。對應 POST /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "登記一個代理程式、推進其生命週期，或記錄一項憑證"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.what": {
+    "en": "ca1e5961d790ec0f",
+    "text": "NON-SPEC (#3028)。一頁委派，即所指名的代理程式和人員的委派，或該領域中最新的委派，並處於所要求的狀態。帶 relationship 時為單一委派：其限制、狀態、歷史、上層鏈、由其轉授的委派、開啟的工作階段以及核准。對應 GET /admin/agent-delegations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.effect": {
+    "en": "eeeb80a0fb82c7ae",
+    "text": "列出某個代理程式或某人的委派，或讀取其中一項"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.what": {
+    "en": "c491100cf1e49c4e",
+    "text": "NON-SPEC (#3028)。grant 記錄代理程式代表誰行事、受哪些限制、用於哪些操作以及截至何時。下層委派不能超出其上層的範圍。unattended 允許代理程式在無人在場時執行，且只有其發起人可以授予。complete 為儲存時未列出任何操作的委派列出操作，在此之前該委派得不到任何權杖。撤銷上層委派會一併撤銷依賴於它的委派。suspend、resume 和 revoke 接受一個寫入歷史的原因。這裡沒有任何動作會簽發權杖。對應 POST /admin/agent-delegations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.effect": {
+    "en": "9d813eda2daecef9",
+    "text": "授予、暫停、恢復、補全或撤銷一項委派"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.what": {
+    "en": "8d45c284241c4ea5",
+    "text": "NON-SPEC (#3028)。每項註冊：簽發者、所適用的授權類型、其金鑰、發起人和限制。對應 GET /admin/agent-platforms。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.effect": {
+    "en": "4e95b28fa2e158d9",
+    "text": "列出其代理程式宣告可由該領域兌換的平台"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.what": {
+    "en": "119f6bb8f1b4488f",
+    "text": "NON-SPEC (#3028)。僅限安全管理員。註冊只表明信任誰，並不授權任何事項：已兌換的授權仍需要一項有效的委派。對應 POST /admin/agent-platforms。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.effect": {
+    "en": "a53b42c34a9fb180",
+    "text": "註冊、變更、暫停或移除一個代理程式平台"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.what": {
+    "en": "23f209785da5f959",
+    "text": "NON-SPEC (#3028)。工作階段會指明開啟它所針對的代理程式、委派和對象、它是否有效、它所延續的工作階段，以及代理程式在其中出示的工作負載憑證。已結束的工作階段在一段時間內仍可讀取。對應 GET /admin/agent-sessions。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.effect": {
+    "en": "759d3d4f8d5228b6",
+    "text": "列出該領域的代理程式執行工作階段，或讀取其中一個"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.what": {
+    "en": "885ecf4c7b324dd9",
+    "text": "NON-SPEC (#3028)。工作階段不授予任何權限：每次簽發時仍會讀取委派。對應 POST /admin/agent-sessions/open。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.effect": {
+    "en": "2c3f111fd21352d7",
+    "text": "為代理程式開啟一個執行工作階段"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.what": {
+    "en": "4835e74547c4fc5b",
+    "text": "NON-SPEC (#3028)。委派以及該代理程式的其他工作階段維持不變。對應 POST /admin/agent-sessions/terminate。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.effect": {
+    "en": "5fb5eac9209277bf",
+    "text": "結束一個執行工作階段"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.what": {
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028)。依 ID 查詢的一項決定，或某個代理程式、某個工作階段或該領域的最新決定：所問的問題、委派、工作階段、事實、政策及其修訂版本和摘要，以及原因。每項決定保留 agents.decisionRetentionDays 天，未設定時為 30 天。對應 GET /admin/agent-decisions。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
+    "en": "439ee77e85f2649d",
+    "text": "讀取代理程式獲准或被拒絕的原因"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.what": {
+    "en": "651bf85b7bbc9465",
+    "text": "NON-SPEC (#3028)。該領域的每個代理程式一列：其用途、可及範圍、相關人員、限制、上次演練和上次審查，以及每一列是否仍與負責人所簽署的內容一致。對應 GET /admin/agent-accountability。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.effect": {
+    "en": "190b02c8d8d81f9d",
+    "text": "讀取誰對每個代理程式負責，以及是否已簽署"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.what": {
+    "en": "fb806ba6b0661b35",
+    "text": "draft-sharif-agent-audit-trail-12，一份個人 Internet-Draft（#3028）。JSON Lines：每筆記錄都載明前一筆記錄的摘要，並用該領域的金鑰簽章。該鏈在匯出時產生。預設關閉（agents.auditTrailExport）。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.effect": {
+    "en": "9cb2a33c605be78d",
+    "text": "匯出所保存的關於某個代理程式或工作階段的內容"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing.what": {
+    "en": "b238fe2c513b378a",
+    "text": "NON-SPEC (#3028)。人員允許代理程式重複執行的內容，最新的在前。此處不授予任何長期核准：它來自本人在使用者入口網站中的核准。對應 GET /admin/agent-standing。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "d50f55521016a1c1",
+    "text": "NON-SPEC (#3028)。該代理程式的下一次要求會詢問本人。對應 POST /admin/agent-standing。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "5974910c2d02bd09",
+    "text": "永久結束一項長期核准"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.what": {
+    "en": "1fe7b3ce876d7d31",
+    "text": "NON-SPEC (#3028)。在審查之後進行。已撤銷的仍為已撤銷。對應 POST /admin/agent-standing。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": {
+    "en": "6bd8f90d5d335475",
+    "text": "恢復一項因錯誤或風險而結束的核准"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": {
+    "en": "ceb9277d2d11d3e6",
+    "text": "NON-SPEC (#3028)。僅限 agent-approval 政策允許管理員選擇的情況，且絕不會超過本人所核准的期限。對應 POST /admin/agent-standing。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": {
+    "en": "383a48ba526c5041",
+    "text": "減少一項核准的天數或執行次數"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk.what": {
+    "en": "809f0ffb72cd5428",
+    "text": "NON-SPEC (#3028)。某個代理程式的風險等級、是否被標記為已遭入侵，以及其所依據的評估。未指名代理程式時，傳回被標記的代理程式。對應 GET /admin/agent-risk。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.what": {
+    "en": "c05f8bf33804b37f",
+    "text": "NON-SPEC (#3028)。給出的是分數，絕不是等級：等級會改變什麼由代理程式授權政策規定。被標記的代理程式會被暫停並在各處遭到拒絕，只有安全管理員可以移除標記。對應 POST /admin/agent-risk。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.effect": {
+    "en": "b23929f9a63c8ffa",
+    "text": "為代理程式評分，或加上或移除遭入侵標記"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts.what": {
+    "en": "1faeaa42b3d7c5c3",
+    "text": "NON-SPEC (#3028)。該領域的代理程式所執行的主機及其工作階段計數器。?host= 為單一主機。對應 GET /admin/agent-hosts。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
+    "en": "8066bb7f1a105cfb",
+    "text": "NON-SPEC (#3028)。管理員指名擁有者和操作者，每一個都是目錄中的人員或群組。對應 POST /admin/agent-hosts/create。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
+    "en": "d6db5246da585097",
+    "text": "建立一個代理程式主機"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
+    "en": "13bc00f3046cfdee",
+    "text": "NON-SPEC (#3028)。不能移除最後一個擁有者。對應 POST /admin/agent-hosts/update。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
+    "en": "6f9a7fd8bb8a7509",
+    "text": "變更一個代理程式主機"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
+    "en": "4c77b508534f4349",
+    "text": "NON-SPEC (#3028)。其工作階段和限制保留會隨之刪除，其代理程式因沒有主機而被拒絕。對應 POST /admin/agent-hosts/delete。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
+    "en": "b1fafd289b2cc1a0",
+    "text": "刪除一個代理程式主機"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028)。已結束的工作階段仍計入唯一工作階段數。對應 POST /admin/agent-hosts/end-session。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
+    "en": "4c86241f9f0d9b72",
+    "text": "結束一個代理程式主機工作階段"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds.what": {
+    "en": "06d124b32d185ee4",
+    "text": "NON-SPEC (#3028)。該領域代理程式主機上限制保留的一頁，仍在生效的在前，可依 ?host=、?agent=、?delegation=、?platform=、?person= 和 ?state= 篩選。一項限制保留針對一部主機上的一個人。對應 GET /admin/agent-holds。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.what": {
+    "en": "1689b34e66b4f11e",
+    "text": "NON-SPEC (#3028)。在每個處理程序中停止在一部代理程式主機上代表某人行事的代理程式，並通知該人員和每位管理員。對應 POST /admin/agent-holds。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.effect": {
+    "en": "b6c4b5f76c26a6fb",
+    "text": "設定一項限制保留"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
+    "en": "05047c9791bb689d",
+    "text": "NON-SPEC (#3028)。一次性解除一項限制保留，並保留其下的長期核准。對應 POST /admin/agent-holds。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
+    "en": "d6db07fc2dee78d4",
+    "text": "解除一項限制保留"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/check.what": {
+    "en": "9853cc0b8187fc0f",
+    "text": "NON-SPEC (#3028)。代理程式是否可以在某部主機上繼續。沒有主機即為拒絕。主控台沒有對應的頁面：由閘道或指令碼查詢。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
+    "en": "d9a8168017bfd06e",
+    "text": "NON-SPEC (#3028)。透過電子郵件將一次性連結傳送到目錄中所保存的地址，收件人為該代理程式的擁有者、某位操作者或某位管理員。對應 POST /admin/agent-evidence/offer。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
+    "en": "b5203db9e56c00d7",
+    "text": "透過電子郵件傳送一個工作負載證據連結"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",

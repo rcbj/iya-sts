@@ -114,6 +114,9 @@ function childMain() {
                                   name: 'device signals ' + RUN }).realm;
     await realms.run(realm, async function () {
       await pki.ensureScope(realms.currentId());
+      // As a request to the realm has them made before anything is signed;
+      // `drain()` allows for a signature, not for a new realm's keys.
+      await helpers.prepareKeySet(realms.currentId());
       const ALICE = 'dsig-alice-' + RUN;
       const BOB = 'dsig-bob-' + RUN;
       const HOST = 'dsig-host-' + RUN;

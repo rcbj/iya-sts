@@ -1899,6 +1899,7 @@ services:
       - XACML_PEP_PROXY_URL=${XACML_PEP_PROXY_URL:-http://xacml-pep:9180}
       - XACML_PEP_PROXY_HTTPS_URL=${XACML_PEP_PROXY_HTTPS_URL:-}
       - XACML_PEP_UPSTREAM_URL=${XACML_PEP_UPSTREAM_URL-http://companion:9700}
+      - STS_COMPANION_URL=${STS_COMPANION_URL-http://companion:9700}
       # ---------------------------------------------------------------------
       # WHERE THE SERVICE DIALS BACK INTO THIS CONTAINER (2026-09-12).
       # `sts_gnap_core` runs a listener in the job and has the authorization

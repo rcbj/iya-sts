@@ -221,6 +221,7 @@ const OAuthModel = require('../oauth-oidc/oauth_model');
 // oauthLocalizedClientMetadata. A library; it requires helpers and, lazily,
 // i18n. It requires nothing that requires this file.
 const LocalizedText = require('./localized_text');
+const ProtectedFields = require('./protected_fields');
 
 // ---------------------------------------------------------------------------
 // THE KINDS. One per way an application can present itself to this service.
@@ -2495,7 +2496,10 @@ function writeOauthConfidential(identifier) {
   const changed = recordOauthConfidential(record);
   if (changed) {
     record.lastAt = record.lastAt || Date.now();
-    save(record);
+    if (!save(record)) {
+      log.debug("Leaving writeOauthConfidential(). It was not stored.");
+      return notStored(identifier);
+    }
     audit.audit({
       action: 'application.update', actor: '', protocol: 'console',
       channel: 'internal', target: String(identifier),
@@ -7372,8 +7376,15 @@ function gnapMtlsTrustProblem(attribute, value) {
 // ---------------------------------------------------------------------------
 /**
  * The RFC 9396 authorization details types this service defines itself.
+ * `agent_transaction` (#3028) is the action an agent asks a person to
+ * approve, read by `agent_approvals.ts` and taken only in a token exchange.
  */
-const AUTHORIZATION_DETAILS_BUILT_IN = ['openid_credential'];
+const AUTHORIZATION_DETAILS_BUILT_IN = ['openid_credential',
+                                        'agent_transaction'];
+/**
+ * The built-in type a realm advertises only while an agent could use it.
+ */
+const AGENT_DETAILS_TYPE = 'agent_transaction';
 
 // THE DEFINITION'S MEMBERS ARE THE MODEL'S (#1579): `models/gnap/gnap.tsp`'s
 // `AccessTypeDefinition`, each with its citation, in the order a refusal
@@ -9483,6 +9494,35 @@ function save(record, how) {
   return written;
 }
 
+// WHAT AN ACT ANSWERS WHEN save() STORED NOTHING (#3028): the policy's own
+// refusal where it refused the writer this entry, and otherwise that the
+// directory would not take it. An act that ends here records no success.
+/**
+ * The policy's refusal of the write in progress, with its own code.
+ *
+ * @returns the refusal, or null where the policy refused nothing
+ */
+function refusedWrite() {
+  log.debug("Entering refusedWrite().");
+  const writing = ProtectedFields.principal();
+  log.debug("Leaving refusedWrite().");
+  return (writing && writing.refused && writing.refused.answer) || null;
+}
+
+/**
+ * The refusal of an act whose write was not stored.
+ *
+ * @param identifier - the application
+ * @returns `ok: false` with `errors`, carrying its code
+ */
+function notStored(identifier) {
+  log.debug("Entering notStored().");
+  log.debug("Leaving notStored().");
+  return refusedWrite() || errorCodes.mark({ ok: false, errors: [
+    'The directory would not write "' + identifier + '". Nothing was ' +
+    'changed.'] }, 'STS-REG-0020');
+}
+
 // ---------------------------------------------------------------------------
 // AN APPLICATION'S CREDENTIALS CHANGED, SAID OVER CAEP (#221 P5).
 //
@@ -10822,7 +10862,7 @@ function applyRegistrationFields(record, registration, statement, options) {
  * @param registration - the registration document
  * @param options - `softwareStatement` (`software_statement.resolve()`'s
  *   account of it) and `federation` (an OpenID Federation registration)
- * @returns the record, or null when refused
+ * @returns the record, or null when it was refused or not stored
  */
 function register(clientId, registration, options) {
   log.debug("Entering register(). client_id=" + clientId);
@@ -10886,11 +10926,21 @@ function register(clientId, registration, options) {
                           (options || {}).softwareStatement,
                           { created: !loaded.known || sightingOnly });
   const how = {};
-  const written = save(record, how);
-  if (how.refused) {
-    // NOT STORED BECAUSE IT MAY NOT BE (#3279), unlike a full container
-    // below: the caller answers that nothing was registered.
-    log.debug("Leaving register(). The directory refused the entry.");
+  if (!save(record, how)) {
+    if (how.refused) {
+      // NOT STORED BECAUSE IT MAY NOT BE (#3279): the refusal has its own
+      // audit row and code, and the caller answers that nothing was
+      // registered.
+      log.debug("Leaving register(). The directory refused the entry.");
+      return null;
+    }
+    // NOT STORED IS NOT REGISTERED (#3028): no success row, and the endpoint
+    // answers that it could not be.
+    log.warn(errorCodes.tag(store() ? 'STS-REG-0020' : 'STS-REG-0002') +
+             'applications: client "' + clientId + '" was not registered: ' +
+             'there is no directory (see store()), or it would not take the ' +
+             'entry.');
+    log.debug("Leaving register(). It was not stored.");
     return null;
   }
   audit.audit({
@@ -10902,16 +10952,8 @@ function register(clientId, registration, options) {
                         : 'RFC 7591'),
     detail: { identifier: String(clientId), registered: true,
               redirectUris: (registration.redirect_uris || []).length,
-              storedInDirectory: written }
+              storedInDirectory: true }
   });
-  if (!written) {
-    log.warn(errorCodes.tag(store() ? 'STS-REG-0020' : 'STS-REG-0002') +
-             'applications: client "' + clientId + '" was registered but ' +
-             'could not be stored — there is no directory (see store()) or ' +
-             'it is full. The response to the client is still correct; the ' +
-             'RFC 7592 management operations on it will answer 404, because ' +
-             'the directory is where they read from.');
-  }
   log.debug("Leaving register().");
   return record;
 }
@@ -10922,8 +10964,8 @@ function register(clientId, registration, options) {
  * @param clientId - the client id
  * @param registration - the new registration document
  * @param options - as for `register()`
- * @returns the record, or null when the client is unknown or the document is
- *   refused
+ * @returns the record, or null when the client is unknown, the document is
+ *   refused or the entry was not stored
  */
 function updateRegistration(clientId, registration, options) {
   log.debug("Entering updateRegistration(). client_id=" + clientId);
@@ -10952,7 +10994,10 @@ function updateRegistration(clientId, registration, options) {
   if (registration.client_name) record.name = String(registration.client_name);
   applyRegistrationFields(record, registration,
                           (options || {}).softwareStatement);
-  save(record);
+  if (!save(record)) {
+    log.debug("Leaving updateRegistration(). It was not stored.");
+    return null;
+  }
   log.debug("Leaving updateRegistration().");
   return record;
 }
@@ -11007,7 +11052,10 @@ function forgetRegistration(clientId) {
   recordOauthConfidential(record);
   noteDescription(record, 'its RFC 7592 registration was deleted');
   record.lastAt = Date.now();
-  save(record);
+  if (!save(record)) {
+    log.debug("Leaving forgetRegistration(). It was not stored.");
+    return false;
+  }
   log.debug("Leaving forgetRegistration(). The registration is gone; the " +
             "entry stays.");
   return true;
@@ -12093,7 +12141,8 @@ function createApplication(detail) {
     }
     log.debug("Leaving createApplication(). The container would not take it.");
     log.debug("Leaving createApplication().");
-    return errorCodes.mark({ ok: false, errors: ['The ou=applications ' +
+    return refusedWrite() ||
+      errorCodes.mark({ ok: false, errors: ['The ou=applications ' +
                                  'container is full (applications.max) or ' +
                                  'the directory is. Nothing was ' +
                                  'created.'] }, 'STS-REG-0020');
@@ -13295,10 +13344,14 @@ function updateApplication(identifier, change) {
   }
   record.lastAt = record.lastAt || Date.now();
   const how = { actor: asked.actor || '' };
-  if (!save(record, how) && how.refused) {
-    log.debug("Leaving updateApplication(). The directory refused it.");
-    return errorCodes.mark({ ok: false, errors: how.refused.errors },
-                           errorCodes.codeOf(how.refused));
+  if (!save(record, how)) {
+    if (how.refused) {
+      log.debug("Leaving updateApplication(). The directory refused it.");
+      return errorCodes.mark({ ok: false, errors: how.refused.errors },
+                             errorCodes.codeOf(how.refused));
+    }
+    log.debug("Leaving updateApplication(). It was not stored.");
+    return notStored(identifier);
   }
   // The ATTRIBUTE is named and the value is not, because two of the editable
   // attributes are credentials. That is the same rule every LDAP row in this
@@ -14266,8 +14319,13 @@ function sweepClientSecretOf(row, at, out) {
           clientSecretRecordsOf(loaded.record.fields).filter(function (one) {
             return gone.indexOf(one.id) < 0;
           }));
-        save(loaded.record);
-        out.cleared.push(row.identifier);
+        if (save(loaded.record)) {
+          out.cleared.push(row.identifier);
+        } else {
+          log.error(errorCodes.tag('STS-REG-0020') + 'applications: the ' +
+                    'expired client secrets of "' + row.identifier + '" ' +
+                    'were not removed: the directory would not write it.');
+        }
       } catch (e) {
         // The expired secrets stay until a later sweep can seal what is
         // left: they authenticate nothing meanwhile, being expired.
@@ -14398,7 +14456,10 @@ function finishClientSecretWrite(identifier, record, opts, detail, summary) {
     }
   }
   record.lastAt = record.lastAt || Date.now();
-  save(record, { actor: opts.actor || '' });
+  if (!save(record, { actor: opts.actor || '' })) {
+    log.debug("Leaving finishClientSecretWrite(). It was not stored.");
+    return { refused: notStored(identifier) };
+  }
   audit.audit({
     action: 'application.update', actor: opts.actor || '',
     protocol: 'console', channel: 'internal', target: String(identifier),
@@ -14542,6 +14603,10 @@ function addClientSecret(identifier, options) {
   const written = finishClientSecretWrite(identifier, record, opts,
     { mode: 'add', secretId: added.id, expiresAt: added.expiresAt },
     'a client secret was added (' + added.id + ')');
+  if (written.refused) {
+    log.debug("Leaving addClientSecret(). It was not stored.");
+    return written.refused;
+  }
   log.debug("Leaving addClientSecret().");
   return { ok: true, changed: true, clientSecret: secret, secretId: added.id,
            expiresAt: added.expiresAt,
@@ -14598,9 +14663,13 @@ function removeClientSecret(identifier, options) {
     log.debug("Leaving removeClientSecret(). It would not seal.");
     return sealRefusal(e);
   }
-  finishClientSecretWrite(identifier, record, opts,
+  const written = finishClientSecretWrite(identifier, record, opts,
     { mode: 'remove', secretId: wanted },
     'a client secret was removed (' + wanted + ')');
+  if (written.refused) {
+    log.debug("Leaving removeClientSecret(). It was not stored.");
+    return written.refused;
+  }
   log.debug("Leaving removeClientSecret().");
   return { ok: true, changed: true, left: left.length,
            application: viewAfterWrite(identifier, record),
@@ -14715,6 +14784,10 @@ function regenerateClientSecret(identifier, options) {
       secretId: added.id, overlapUntil: overlapUntil },
     'the client secret was ' + (keeps ? 'rotated'
       : replaced ? 'regenerated' : 'generated'));
+  if (written.refused) {
+    log.debug("Leaving regenerateClientSecret(). It was not stored.");
+    return written.refused;
+  }
   log.debug("Leaving regenerateClientSecret().");
   return { ok: true, changed: true, replaced: replaced, clientSecret: secret,
            secretId: added.id, expiresAt: added.expiresAt,
@@ -14802,12 +14875,20 @@ function adoptPinnedSecret() {
     log.debug("Leaving adoptPinnedSecret(). It would not seal.");
     return false;
   }
-  finishClientSecretWrite('sts-api-client', record, { actor: 'startup' },
+  const written = finishClientSecretWrite('sts-api-client', record,
+    { actor: 'startup' },
     { mode: 'adopt-pinned', secretId: added.id,
       overlapUntil: kept.length ? (at + overlapS) * 1000 : 0 },
     'the adminApi.clientSecret value was adopted as a new client secret' +
     (kept.length ? ', and the ' + kept.length + ' it replaces go on ' +
                    'authenticating for oauth2.clientSecretOverlapS' : ''));
+  if (written.refused) {
+    log.error(errorCodes.tag('STS-REG-0020') + 'applications: the ' +
+              'adminApi.clientSecret value was not stored on ' +
+              '"sts-api-client".');
+    log.debug("Leaving adoptPinnedSecret(). It was not stored.");
+    return false;
+  }
   log.debug("Leaving adoptPinnedSecret(). Adopted.");
   return true;
 }
@@ -14911,7 +14992,10 @@ function saveObservedAddressChange(identifier, found, record, verb, what,
                                    actor) {
   log.debug("Entering saveObservedAddressChange().");
   record.lastAt = record.lastAt || Date.now();
-  save(record);
+  if (!save(record)) {
+    log.debug("Leaving saveObservedAddressChange(). It was not stored.");
+    return notStored(identifier);
+  }
   audit.audit({
     action: 'application.update', actor: actor || '', protocol: 'console',
     channel: 'internal', target: String(identifier),
@@ -15176,7 +15260,8 @@ function replaceSamlMetadataFields(identifier, replacements, options) {
   if (!save(record) && store()) {
     log.debug("Leaving replaceSamlMetadataFields(). The entry would not " +
               "take it.");
-    return errorCodes.mark({ ok: false, errors: ['The application entry ' +
+    return refusedWrite() ||
+      errorCodes.mark({ ok: false, errors: ['The application entry ' +
                              'would not take the consumed metadata.'] },
                            'STS-REG-0162');
   }
@@ -15288,7 +15373,8 @@ function consumeWsFedMetadataFields(identifier, found, options) {
   if (!save(record) && store()) {
     log.debug("Leaving consumeWsFedMetadataFields(). The entry would not " +
               "take it.");
-    return errorCodes.mark({ ok: false, errors: ['The application entry ' +
+    return refusedWrite() ||
+      errorCodes.mark({ ok: false, errors: ['The application entry ' +
                              'would not take the consumed metadata.'] },
                            'STS-REG-0162');
   }
@@ -15345,7 +15431,10 @@ function observedCertificateRequest(identifier, verb) {
 function saveObservedCertificateChange(identifier, record, verb, what, actor) {
   log.debug("Entering saveObservedCertificateChange().");
   record.lastAt = record.lastAt || Date.now();
-  save(record);
+  if (!save(record)) {
+    log.debug("Leaving saveObservedCertificateChange(). It was not stored.");
+    return notStored(identifier);
+  }
   audit.audit({
     action: 'application.update', actor: actor || '', protocol: 'console',
     channel: 'internal', target: String(identifier),
@@ -15516,7 +15605,8 @@ function deleteApplication(identifier, options) {
   const gone = backing.deleteApplication(String(identifier));
   if (!gone) {
     log.debug("Leaving deleteApplication().");
-    return errorCodes.mark({ ok: false, errors: ['The directory would not ' +
+    return refusedWrite() ||
+      errorCodes.mark({ ok: false, errors: ['The directory would not ' +
                                                  'delete ' +
                                                  '"' + identifier + '".'] },
                            'STS-REG-0022');
@@ -15726,7 +15816,8 @@ function setWstrustDecryptionKey(identifier, pair, options) {
   }
   if (!save(record, { actor: opts.actor || '' })) {
     log.debug("Leaving setWstrustDecryptionKey(). The directory refused it.");
-    return errorCodes.mark({ ok: false, errors: ['The directory would not ' +
+    return refusedWrite() ||
+      errorCodes.mark({ ok: false, errors: ['The directory would not ' +
       'write the WS-Trust decryption key pair on "' + identifier + '".'] },
       'STS-REG-0372');
   }
@@ -17739,7 +17830,8 @@ function addOwner(identifier, owner) {
   record.fields.appOwner = values.concat([resolved.dn]);
   if (!save(record, { quiet: true })) {
     log.debug("Leaving addOwner(). Not written.");
-    return errorCodes.mark({ ok: false, errors: ['The owner could not be ' +
+    return refusedWrite() ||
+      errorCodes.mark({ ok: false, errors: ['The owner could not be ' +
              'written onto ' + record.identifier + '.'] }, 'STS-REG-0358');
   }
   log.debug("Leaving addOwner(). Added.");
@@ -17781,7 +17873,8 @@ function removeOwner(identifier, owner) {
   record.fields.appOwner = kept;
   if (!save(record, { quiet: true })) {
     log.debug("Leaving removeOwner(). Not written.");
-    return errorCodes.mark({ ok: false, errors: ['The owners could not be ' +
+    return refusedWrite() ||
+      errorCodes.mark({ ok: false, errors: ['The owners could not be ' +
              'written onto ' + record.identifier + '.'] }, 'STS-REG-0358');
   }
   log.debug("Leaving removeOwner(). Removed.");
@@ -17924,7 +18017,8 @@ function setOwnerProtected(identifier, flag) {
   record.fields.stsOwnerProtected = wanted ? ['TRUE'] : [];
   if (!save(record, { quiet: true })) {
     log.debug("Leaving setOwnerProtected(). Not written.");
-    return errorCodes.mark({ ok: false, errors: ['The mark could not be ' +
+    return refusedWrite() ||
+      errorCodes.mark({ ok: false, errors: ['The mark could not be ' +
              'written onto ' + record.identifier + '.'] }, 'STS-REG-0358');
   }
   log.debug("Leaving setOwnerProtected(). Written.");
@@ -20902,8 +20996,12 @@ function fgaHook(which, identifier, actor, policy) {
     return;
   }
   try {
-    const answer = fgaLifecycle[which](String(identifier), actor || '',
-                                       policy || '');
+    // A consequence of the application's own write, so the directory's:
+    // whoever may write no policy may still create and delete one.
+    const answer = ProtectedFields.asDirectory(function () {
+      return fgaLifecycle[which](String(identifier), actor || '',
+                                 policy || '');
+    });
     if (answer && answer.ok === false) {
       log.warn(errorCodes.tag('STS-FGA-0010') +
                'applications: "' + identifier + '" was ' + which + ', and ' +
@@ -21065,7 +21163,8 @@ function setFgaState(identifier, change, options) {
   }
   if (!save(record, { actor: opts.actor || '' })) {
     log.debug("Leaving setFgaState(). The directory refused it.");
-    return errorCodes.mark({ ok: false, errors: ['The directory would not ' +
+    return refusedWrite() ||
+      errorCodes.mark({ ok: false, errors: ['The directory would not ' +
       'write ' + touched.join(' and ') + ' on "' + identifier + '".'] },
       'STS-FGA-0012');
   }
@@ -21134,6 +21233,7 @@ function prose() {
  * @namespace
  */
 module.exports = {
+  notStored: notStored,
   // #2634: what an AKP key in didPublicKeyJwk may name, for
   // `tests/hybrid_surfaces.js`.
   DID_AKP_ALGS: DID_AKP_ALGS,
@@ -21314,6 +21414,7 @@ module.exports = {
   // RFC 9396 — what an entry may say about authorization_details, and the
   // definition reader `oauth-oidc/authorization_details.ts` uses.
   AUTHORIZATION_DETAILS_BUILT_IN: AUTHORIZATION_DETAILS_BUILT_IN,
+  AGENT_DETAILS_TYPE: AGENT_DETAILS_TYPE,
   authorizationDetailsTypeOf: authorizationDetailsTypeOf,
   ACCESS_TYPE_INTERACTIONS: ACCESS_TYPE_INTERACTIONS,
   INTROSPECTION_RESERVED: INTROSPECTION_RESERVED,

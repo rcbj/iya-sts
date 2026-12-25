@@ -356,7 +356,10 @@ class PortalWallet {
       log.debug("Caught in PortalWallet.view(): " + ((e && e.message) || e));
       supported = {};
     }
-    const rows = configs.vciConfigIds().map(function (id: string): Json {
+    // A person's own: an agent's credential (#3028) is asked for by name.
+    const rows = configs.vciConfigIds().filter(function (id: string) {
+      return !configs.vciAgentKindOf(id);
+    }).map(function (id: string): Json {
       // OpenID4VCI 1.0 section 12.2.4 puts `display` in a configuration's
       // `credential_metadata`; read there, and at the top for an older
       // shape.
@@ -559,7 +562,8 @@ class PortalWallet {
       return ctx.refuse(res, 400, 'STS-PORTAL-0592', why,
                         { view: this.view(req, caller, body.page) });
     }
-    if (loadConfigs().vciConfigIds().indexOf(configurationId) < 0) {
+    if (loadConfigs().vciConfigIds().indexOf(configurationId) < 0 ||
+        loadConfigs().vciAgentKindOf(configurationId)) {
       const why = 'This issuer offers no credential configuration "' +
         configurationId + '". GET /account-api/credentials/offerable lists ' +
         'the ones it does.';

@@ -626,6 +626,30 @@ interface AdminApiDeps {
   loadRegistrationApi(): typeof import('./registration_api');
   // Directory → OpenPGP keys' operations (#1955 P6).
   loadOpenPgpApi(): typeof import('./openpgp_api');
+  // Directory → Agents' operations (#3028).
+  loadAgentsApi(): typeof import('./agents_api');
+  // Directory → Agent delegations' operations (#3028).
+  loadAgentDelegationsApi(): typeof import('./agent_delegations_api');
+  // Directory → the platforms whose agent assertions are redeemed (#3028).
+  loadAgentPlatformsApi(): typeof import('./agent_platforms_api');
+  // Directory → Agent sessions' operations (#3028). The module
+  // exports a route table when it has one. A missing table is no
+  // rows, so building this API does not throw.
+  loadAgentSessionsApi(): typeof import('./agent_sessions_api') & {
+    ROUTES?: any[];
+  };
+  // Directory → why an agent was permitted or refused (#3028).
+  loadAgentDecisionsApi(): typeof import('./agent_decisions_api');
+  loadAgentAccountabilityApi():
+    typeof import('./agent_accountability_api');
+  // Directory → standing approval (#3028).
+  loadAgentStandingApi(): typeof import('./agent_standing_api');
+  loadAgentRiskApi(): typeof import('./agent_risk_api');
+  // Directory → agent hosts, their holds, and the workload-evidence
+  // link (#3028).
+  loadAgentHostsApi(): typeof import('./agent_hosts_api');
+  loadAgentHoldsApi(): typeof import('./agent_holds_api');
+  loadAgentEvidenceApi(): typeof import('./agent_evidence_api');
   // Monitoring → Audit export's operations (#641).
   loadAuditExportApi(): typeof import('./audit_export_api');
   // Server configuration → Sign-in appearance's operations (#717).
@@ -960,6 +984,39 @@ class AdminApi {
       },
       loadOpenPgpApi: function () {
         return require('./openpgp_api');
+      },
+      loadAgentsApi: function () {
+        return require('./agents_api');
+      },
+      loadAgentDelegationsApi: function () {
+        return require('./agent_delegations_api');
+      },
+      loadAgentPlatformsApi: function () {
+        return require('./agent_platforms_api');
+      },
+      loadAgentSessionsApi: function () {
+        return require('./agent_sessions_api');
+      },
+      loadAgentDecisionsApi: function () {
+        return require('./agent_decisions_api');
+      },
+      loadAgentAccountabilityApi: function () {
+        return require('./agent_accountability_api');
+      },
+      loadAgentStandingApi: function () {
+        return require('./agent_standing_api');
+      },
+      loadAgentRiskApi: function () {
+        return require('./agent_risk_api');
+      },
+      loadAgentHostsApi: function () {
+        return require('./agent_hosts_api');
+      },
+      loadAgentHoldsApi: function () {
+        return require('./agent_holds_api');
+      },
+      loadAgentEvidenceApi: function () {
+        return require('./agent_evidence_api');
       },
       loadAuditExportApi: function () {
         return require('./audit_export_api');
@@ -1676,7 +1733,15 @@ class AdminApi {
     // action built around the refusal, the caller is told it was not
     // allowed, and why, as every other refusal of this gate is — a 403.
     const principal = ProtectedFields.principal();
-    if (principal && principal.refused && status >= HttpStatus.BAD_REQUEST &&
+    // A refusal with its own code (#3028) is said whatever the action made
+    // of it: the entry was not written.
+    const own = principal && principal.refused && principal.refused.answer;
+    if (own && status !== HttpStatus.INTERNAL_SERVER_ERROR) {
+      errorCodes.mark(res, errorCodes.codeOf(own));
+      status = HttpStatus.FORBIDDEN;
+      body = { error: 'forbidden', errors: own.errors };
+    } else if (principal && principal.refused &&
+        status >= HttpStatus.BAD_REQUEST &&
         status < HttpStatus.INTERNAL_SERVER_ERROR) {
       errorCodes.mark(res, 'STS-API-0152');
       status = HttpStatus.FORBIDDEN;
@@ -1749,6 +1814,10 @@ class AdminApi {
     // AN ACT'S ANSWER CARRIES NO ERROR CODE (#1355), though it may hand back a
     // row the page's GET carries one on: only that page draws it.
     body = ResponseModelKit.actAnswer(res, body);
+    if (status === HttpStatus.OK && res.locals &&
+        COMPRESSED.has(res.locals.proseRoute)) {
+      ShellDocument.compressDocument(res.req, res);
+    }
     res.status(status).type('application/json').set('Cache-Control', 'no-store')
        .send(JSON.stringify(body, null, 2));
     log.debug("Leaving AdminApi.sendJson().");
@@ -3514,6 +3583,12 @@ class AdminApi {
             loadPasskeyReportApi, loadPostLoginActivitiesApi,
             loadHardwareTokensApi, loadRegistrationApi,
             loadOpenPgpApi,
+            loadAgentsApi,
+            loadAgentDelegationsApi, loadAgentPlatformsApi,
+            loadAgentSessionsApi, loadAgentDecisionsApi,
+            loadAgentAccountabilityApi, loadAgentStandingApi,
+            loadAgentRiskApi, loadAgentHostsApi,
+            loadAgentHoldsApi, loadAgentEvidenceApi,
             loadAuditExportApi, loadBrandingApi,
             loadConditionalAccessApi,
             loadScimClientsApi,
@@ -3775,11 +3850,6 @@ class AdminApi {
           // THE MANAGEMENT OPERATIONS ALONE (#454): the console's own are
           // described by `GET /admin-api/console/openapi.json`, so what an
           // integrator reads here is what they can rely on.
-          // COMPRESSED where the caller accepts it: about 7 MB as JSON, which
-          // the console fetches before it sends a form, and which Chrome
-          // sometimes stopped delivering part-way over HTTP/2 (run
-          // 44544256231). It carries no secret, so BREACH has nothing to read.
-          ShellDocument.compressDocument(req, res);
           self.sendJson(res, 200,
                         spec.buildSpec(self.routesOfKind('management'),
                                        self.specOptions(req)));
@@ -5618,13 +5688,21 @@ class AdminApi {
       // administrator's own preferredLanguage, written through the person
       // editor as the portal's and the sign-in screen's choosers write it,
       // and the console's catalogs in the new language answered so the page
-      // is drawn again without a second request. An empty `lang` removes the
+      // is drawn again without a second request, or with `catalogs=files` the
+      // names of their files, which the console asks for: megabytes in an
+      // answer that cannot be compressed. An empty `lang` removes the
       // preference and follows the browser. It needs the console role
       // alone (the gate's frame list): it changes nothing but the caller's
       // own entry. A refused tag is English, as every refusal is.
       { method: 'POST', path: BASE + '/console/language', kind: 'console',
         tag: 'Service',
         operationId: 'setConsoleLanguage',
+        parameters: [
+          { name: 'catalogs', in: 'query', required: false,
+            description: 'files: name the static catalog files instead of ' +
+                         'carrying the catalogs.',
+            schema: { type: 'string', enum: ['files'] } }
+        ],
         mirrors: 'GET /admin',
         handler: function (req, res) {
           log.debug("Entering the console language endpoint.");
@@ -9116,7 +9194,11 @@ class AdminApi {
           // rejection is a defect here rather than something a request can
           // cause — so it is a 500 naming the message rather than an unhandled
           // rejection that hangs the request.
-          Promise.resolve(adminActions.xacmlAction(self.withAction(req, body)))
+          Promise.resolve(adminActions.xacmlAction(self.withAction(req, body),
+            // What the gate held to admin:security. With no gate, as for
+            // every other act, nobody is asked.
+            { security: !self.tokenRequired() ||
+                        !!(res.locals && res.locals.securityChange) }))
             .then(function (result) {
               if (!result.ok) {
                 errorCodes.mark(res,
@@ -12087,6 +12169,43 @@ class AdminApi {
       // and mail encryption, and the portal's seven acts for them
       // (`mgmt-api/openpgp_api.ts`).
       ...loadOpenPgpApi().ROUTES,
+      // DIRECTORY → AGENTS (#3028): the register and its lifecycle acts
+      // (`mgmt-api/agents_api.ts`). An agent is not a person.
+      ...loadAgentsApi().ROUTES,
+      // DIRECTORY → AGENT DELEGATIONS (#3028): one relationship, and
+      // grant, suspend, resume and revoke
+      // (`mgmt-api/agent_delegations_api.ts`). A relationship is not
+      // authority.
+      ...loadAgentDelegationsApi().ROUTES,
+      // DIRECTORY → AGENT PLATFORMS (#3028): the outside issuers whose agent
+      // assertions this realm redeems. Every write is a Security
+      // Administrator's (`mgmt-api/agent_platforms_api.ts`).
+      ...loadAgentPlatformsApi().ROUTES,
+      // DIRECTORY → AGENT SESSIONS (#3028): the retained sessions,
+      // open and terminate (`mgmt-api/agent_sessions_api.ts`). Ending
+      // one session does not end its delegation. No route table is
+      // no rows, so a missing ROUTES does not stop the start.
+      ...(loadAgentSessionsApi().ROUTES || []),
+      // DIRECTORY → AGENT DECISIONS (#3028): why an agent was permitted or
+      // refused, read only (`mgmt-api/agent_decisions_api.ts`).
+      ...loadAgentDecisionsApi().ROUTES,
+      // DIRECTORY → AGENT ACCOUNTABILITY (#3028): the signed record, and
+      // one agent's audit trail for somebody else to check, read only
+      // (`mgmt-api/agent_accountability_api.ts`).
+      ...loadAgentAccountabilityApi().ROUTES,
+      // DIRECTORY → STANDING APPROVALS (#3028): the list, revoking,
+      // restoring and shortening one (`mgmt-api/agent_standing_api.ts`).
+      ...(loadAgentStandingApi().ROUTES || []),
+      // DIRECTORY → AGENT RISK (#3028): how an agent stands, a person's own
+      // assessment, and the compromise mark (`mgmt-api/agent_risk_api.ts`).
+      ...loadAgentRiskApi().ROUTES,
+      // DIRECTORY → AGENT HOSTS (#3028): the hosts agents run on, the
+      // holds on them, and the workload-evidence link
+      // (`mgmt-api/agent_hosts_api.ts`, `agent_holds_api.ts`,
+      // `agent_evidence_api.ts`).
+      ...loadAgentHostsApi().ROUTES,
+      ...loadAgentHoldsApi().ROUTES,
+      ...loadAgentEvidenceApi().ROUTES,
       // MONITORING → AUDIT EXPORT (#641): the destinations and their six
       // acts (`mgmt-api/audit_export_api.ts`).
       ...loadAuditExportApi().ROUTES,
@@ -12231,8 +12350,6 @@ class AdminApi {
         mirrors: 'GET /admin/sts-metadata',
         handler: function (req, res) {
           log.debug("Entering the console OpenAPI document endpoint.");
-          // Compressed, as the management document is, and for its reason.
-          ShellDocument.compressDocument(req, res);
           self.sendJson(res, 200,
                         spec.buildSpec(self.routesOfKind('console'),
                                        Object.assign(self.specOptions(req),
@@ -12898,6 +13015,189 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
+  // AN OWNER'S QUESTION ABOUT AN AGENT OR AN AGENT HOST (#3028).
+  // ---------------------------------------------------------------------------
+  /**
+   * Asks the access-control policy whether somebody with an owner's token
+   * may do one thing to one agent, or to the holds on one agent host.
+   *
+   * @param owned - what `ownedOperationOf()` read off the request
+   * @param effective - the subject and the roles the decision is made on
+   * @param claims - the verified claims
+   * @param tokenRealm - the realm that issued the token
+   * @returns the answer, in the access gate's shape
+   */
+  agentOwnerDecision(owned: any, effective: any, claims: any,
+      tokenRealm: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.agentOwnerDecision().");
+    const administration = require('../common/agent_administration');
+    const { AgentAdministration } = administration;
+    const application = effective.subject.kind === 'application';
+    const caller = administration.describe({
+      name: effective.subject.name,
+      kind: application ? 'application' : 'person',
+      sub: claims.sub, clientId: claims.client_id, realm: tokenRealm,
+      parties: AgentAdministration.partiesOf(claims),
+      delegated: AgentAdministration.delegated(claims),
+      standing: AgentAdministration.standingOf(effective.roles, application)
+    });
+    const kind = owned.kind === 'agent' ? 'agent' : 'agent-hold';
+    const facts = administration.objectFacts(caller, kind, owned.id);
+    const refused = administration.decide({ kind: kind, id: owned.id,
+      act: owned.action, caller: caller, relations: facts.relations,
+      state: facts.state });
+    log.debug("Leaving AdminApi.agentOwnerDecision(). " + !refused);
+    // error-code: none — carries the refusal's own to the gate
+    return { code: refused ? this.deps.errorCodes.codeOf(refused) : '',
+             allowed: !refused, decision: refused ? 'Deny' : 'Permit',
+             why: refused ? refused.errors.join(' ') : '', policy: null };
+  }
+
+  // ---------------------------------------------------------------------------
+  // AN AGENT AND WHO ANSWERS FOR IT (#3028, rcbj 2026-12-23). The resources
+  // whose acts write a person, a group or an application, and the members of
+  // a body that name one. It is asked before the act: some issue a key or a
+  // certificate before they write the entry. An application is asked about
+  // again where it is written, so an act that names one another way is
+  // refused there (`ProtectedFields.applicationRefusal()`).
+  // ---------------------------------------------------------------------------
+  /**
+   * The entries one request of the management API names, by kind.
+   *
+   * @param path - its path under the API's base
+   * @param body - its parsed body
+   * @returns the names of people, groups and applications
+   */
+  private entriesNamed(path: string, body: any): Record<string, string[]> {
+    const { log, rbac, config } = this.deps;
+    log.debug("Entering AdminApi.entriesNamed().");
+    const out: Record<string, string[]> = { person: [], group: [],
+      application: [] };
+    const add = function (kind: string, ...members: string[]): void {
+      members.forEach(function (one) {
+        const text = String(body[one] == null ? '' : body[one]).trim();
+        if (text) {
+          out[kind].push(text);
+        }
+      });
+    };
+    // A role that belongs to an application is named with it.
+    const ofRole = function (name: unknown): void {
+      const text = String(name == null ? '' : name);
+      const cut = text.lastIndexOf('@');
+      if (cut >= 0) {
+        out.application.push(text.slice(cut + 1).trim());
+      }
+    };
+    const at = path.split('/')[1];
+    const act = path.slice(path.lastIndexOf('/') + 1);
+    if (['users', 'mfa', 'registration', 'hardware-tokens', 'openpgp',
+      'kerberos', 'claim-providers'].indexOf(at) >= 0) {
+      add('person', 'user', 'username');
+    }
+    if (at === 'users' && act === 'import-ldif') {
+      const file = body.file || {};
+      out.person.push(String(personLdif.usernameOf(
+        String(body.ldif || '').trim() ? body.ldif : (file.text || '')) ||
+        '').trim());
+    }
+    if (at === 'groups') {
+      add('group', 'group', 'displayName');
+    }
+    if (at === 'rbac') {
+      const role = rbac.roleFor(body.role);
+      out.group.push(role ? String(config.value(role.setting) || '') : '');
+    }
+    if (['applications', 'saml2', 'saml11', 'wsfed', 'uma', 'permissions',
+      'kerberos', 'xacml', 'secret-destinations', 'scim',
+      'roles'].indexOf(at) >= 0) {
+      add('application', 'application', 'client', 'identifier');
+    }
+    if (at === 'permissions') {
+      add('application', 'resource');
+    }
+    if (at === 'secret-destinations' || at === 'scim') {
+      add('application', 'id');
+    }
+    if (at === 'roles') {
+      ofRole(body.role);
+      if (body.kind === 'application') {
+        add('application', 'member');
+      }
+    }
+    // The four that say which kind they name.
+    const kind = String((at === 'pki' ? body.target : body.kind) ||
+      'application').trim();
+    if (['est', 'acme', 'scep', 'pki'].indexOf(at) >= 0) {
+      add(kind === 'person' ? 'person' : 'application', 'identifier');
+    }
+    if (at === 'ownership') {
+      if (kind === 'role') {
+        ofRole(body.name);
+      } else {
+        add(kind === 'service-account' ? 'person'
+          : (kind === 'group' ? 'group' : 'application'), 'name');
+      }
+    }
+    log.debug("Leaving AdminApi.entriesNamed().");
+    return out;
+  }
+
+  /**
+   * Asks the access-control policy whether an agent may write what a
+   * request names.
+   *
+   * @param req - the request, inside the gate
+   * @param path - its path under the API's base
+   * @param caller - the caller the gate verified
+   * @param claims - the verified claims
+   * @returns the refusal, or null; a caller that is no agent is not refused
+   */
+  stewardRefusalOf(req: any, path: string, caller: any, claims: any): any {
+    const { log, parseBody } = this.deps;
+    log.debug("Entering AdminApi.stewardRefusalOf().");
+    const ldap = require('../ldap/ldap_server');
+    const stewards = require('../common/agent_stewards');
+    const named = this.entriesNamed(path, parseBody(req) || {});
+    const actor = this.agentActorOf(caller, claims);
+    const last = path.slice(path.lastIndexOf('/') + 1);
+    const act = last === 'create' || last === 'import-ldif' ? 'create' :
+      (last === 'delete' || last === 'forget' ? 'delete' : 'update');
+    let refused: any = null;
+    named.person.filter(Boolean).forEach(function (name) {
+      refused = refused || stewards.refusal({ actor: actor, act: act,
+        kind: 'directory-person', door: 'admin-api',
+        dn: String(ldap.groupsOfUser(name).dn || name) });
+    });
+    named.group.filter(Boolean).forEach(function (name) {
+      refused = refused || stewards.refusal({ actor: actor, act: act,
+        kind: 'directory-group', door: 'admin-api',
+        dn: /=/.test(name) ? name : ldap.groupDnFor(name) });
+    });
+    named.application.filter(Boolean).forEach(function (name) {
+      refused = refused || stewards.applicationRefusal({ actor: actor,
+        act: act, name: name, door: 'admin-api' });
+    });
+    // And what limits every agent, before the act is begun (#3028).
+    refused = refused || require('../common/agent_limits').routeRefusal(
+      actor, path, parseBody(req) || {});
+    log.debug("Leaving AdminApi.stewardRefusalOf(). " + !!refused);
+    return refused;
+  }
+
+  // The caller as `Agents.actorIsAgent()` takes one.
+  private agentActorOf(caller: any, claims: any): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.agentActorOf().");
+    const { AgentAdministration } = require('../common/agent_administration');
+    log.debug("Leaving AdminApi.agentActorOf().");
+    return { name: caller.name, kind: caller.kind, sub: caller.sub,
+      clientId: caller.clientId, realm: caller.realm,
+      parties: AgentAdministration.partiesOf(claims) };
+  }
+
+  // ---------------------------------------------------------------------------
   // A WRITE ONLY A SECURITY ADMINISTRATOR MAY MAKE (#645): asked of
   // `common/security_operations.ts` with the console operation this request
   // mirrors and what it reads of the realm the request is about. Null for a
@@ -12984,6 +13284,11 @@ class AdminApi {
         log.debug("Entering fieldsCoveredBy().");
         log.debug("Leaving fieldsCoveredBy().");
         return adminActions.fieldsCoveredBy(given);
+      },
+      changesStanding: function (given) {
+        log.debug("Entering changesStanding().");
+        log.debug("Leaving changesStanding().");
+        return adminActions.xacmlChangesStanding(given);
       },
       // A named realm's `reset-all` clears that realm's values only.
       resetAllClears: function (setting) {
@@ -13365,7 +13670,7 @@ class AdminApi {
       res.append('Set-Cookie', PageLocale.cookieLine(tag));
     }
     this.sendJson(res, HttpStatus.OK, { ok: true, locale: this
-      .consoleLocale(req, res) });
+      .consoleLocale(req, res, (req.query || {}).catalogs === 'files') });
     log.debug("Leaving AdminApi.consoleSetLanguage(). " + (tag || 'removed'));
   }
 
@@ -13907,6 +14212,15 @@ class AdminApi {
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });
         }
+        // AN AGENT WORKS IN ONE REALM (#3028): its token is none here.
+        if (standing === 'elsewhere') {
+          errorCodes.mark(res, 'STS-API-0155');
+          res.set('WWW-Authenticate',
+                  'Bearer error="invalid_token", scope="' + scopesWanted + '"');
+          return self.sendJson(res, 401, { error: 'invalid_token', errors: [
+            'That access token was issued to an agent of another realm. An ' +
+            'agent works in its own realm only.'] });
+        }
         // AND A TOKEN WHOSE SIGN-ON SESSION HAS ENDED (#446, 2026-10-05).
         // `invalid_token`, as for a revoked one: to the caller it is the
         // same fact, a credential that stopped being one, and the code says
@@ -14172,10 +14486,14 @@ class AdminApi {
             'This access token carries ' + ownerScope + ' and not ' +
             scopesWanted + ', so it is an OWNER\'s token, and an owner\'s ' +
             'token reaches only the operations on one role, group, service ' +
-            'account or application it names — GET ' + BASE + '/roles?role=, ' +
-            '/groups?group=, /applications?application= or ' +
-            '/service-accounts?account=, and POST ' + BASE + '/roles/{action}, ' +
-            '/groups/{action}, /applications/{action} or /users/{action} ' +
+            'account, application, agent or agent host it names — GET ' +
+            BASE +
+            '/roles?role=, /groups?group=, /applications?application=, ' +
+            '/service-accounts?account=, /agents?agent= or ' +
+            '/agent-holds?host=, and POST ' + BASE +
+            '/roles/{action}, /groups/{action}, /applications/{action}, ' +
+            '/users/{action}, /agents/{action} or ' +
+            '/agent-holds/{place|restore} ' +
             'naming the object' + (owned ? ', in the realm that issued the ' +
             'token' : '') + '. A list is not one: what you own is ' +
             '/account-api/owned/{kind}. ' + req.method + ' ' +
@@ -14220,7 +14538,8 @@ class AdminApi {
             (ownerPath
               ? 'An owner\'s scope is authorized by owning something in ' +
                 'the realm that issued the token: be named an owner of a ' +
-                'role, group, service account or application there'
+                'role, group, service account or application there, or an ' +
+                'owner or operator of an agent or an agent host'
               : neededScope === 'xacml:pep-audit'
               // #1827: the remote PEPs' group, not a configured role.
               ? 'Put the PEP\'s entry in the group roles.remotePepGroup ' +
@@ -14371,7 +14690,14 @@ class AdminApi {
           requiredRole: req.method === 'GET' ? 'OWNER_READ' : 'OWNER_WRITE',
           person: String(effective.subject.name || '')
         } : null;
-        const policy = accessGate.check({
+        // AN AGENT AND AN AGENT HOST HAVE RULES OF THEIR OWN (#3028): who
+        // the caller is to it, and whether its owner can still act, are
+        // facts of the question, and the policy says what each is worth.
+        const agentQuestion = !!owned &&
+          (owned.kind === 'agent' || owned.kind === 'agent-host');
+        const policy = agentQuestion
+          ? self.agentOwnerDecision(owned, effective, claims, tokenRealm)
+          : accessGate.check({
           resource: accessGate.RESOURCE.MANAGEMENT_API,
           action: req.method === 'GET' || readingPost
             ? accessGate.ACTION.READ : accessGate.ACTION.WRITE,
@@ -14389,6 +14715,13 @@ class AdminApi {
                      sessionId: null },
           context: { method: req.method, path: req.originalUrl || req.url }
         });
+        if (!policy.allowed && ownedObject &&
+            policy.code === 'STS-AGENT-0700') {
+          // It is theirs, and its quarantine is what refuses them.
+          errorCodes.mark(res, 'STS-AGENT-0700');
+          return self.sendJson(res, 403, { error: 'forbidden',
+                                           errors: [policy.why] });
+        }
         if (!policy.allowed && ownedObject) {
           log.info('admin-api: the access policy\'s owner rule refused ' +
                    req.method + ' ' + (req.originalUrl || req.url) + ' for ' +
@@ -14496,6 +14829,18 @@ class AdminApi {
         // its token is the session, so the caller this gate verified is
         // who they are asked about.
         req.adminApiCaller = res.locals.apiCaller;
+        // AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028), here as over
+        // SCIM: see stewardRefusalOf().
+        const steward = req.method === 'GET' || readingPost ? null
+          : self.stewardRefusalOf(req, path, res.locals.apiCaller, claims);
+        if (steward) {
+          log.info('admin-api: refusing an agent ' + path + ': it is who ' +
+                   'answers for it, or what limits it.');
+          errorCodes.mark(res, errorCodes.codeOf(steward));
+          // error-code: none — the policy's code, marked above
+          return self.sendJson(res, 403, { error: 'forbidden',
+                                           errors: steward.errors });
+        }
         // THE CLAIMS THE DECISION WAS MADE ON, for `GET /admin-api/me`'s
         // `holds` (#2168): asked there only, never on every request.
         res.locals.apiTokenClaims = claims;
@@ -14635,6 +14980,10 @@ class AdminApi {
     return {
       door: 'admin-api',
       who: String(caller.name || ''),
+      applicationRefusal: require('../common/agent_stewards')
+        .applicationGuard(this.agentActorOf(caller, claims), 'admin-api'),
+      limits: require('../common/agent_limits')
+        .guard(this.agentActorOf(caller, claims)),
       holdsAdminWrite: function (): boolean {
         if (scopes.indexOf('admin:write') < 0) {
           return false;
@@ -15071,7 +15420,92 @@ class AdminApi {
         });
       });
     });
+    // AGENT SESSIONS (#3028). The table spread carries these once the
+    // module exports ROUTES. Until it does, its registerRoutes mounts
+    // the handlers, and that call has to follow the gate, which
+    // registerGate() has already installed. Rows already in the table
+    // are not registered a second time.
+    const sessionApi = this.deps.loadAgentSessionsApi();
+    const sessionRows = sessionApi && sessionApi.ROUTES;
+    if (!sessionRows && sessionApi &&
+        typeof sessionApi.registerRoutes === 'function') {
+      sessionApi.registerRoutes(app);
+    }
+    this.registerUnknownActions(app);
     log.debug("Leaving AdminApi.registerRoutes().");
+  }
+
+  // -------------------------------------------------------------------------
+  // AN UNKNOWN ACTION OF A RESOURCE WHOSE ACTIONS ARE EACH A ROUTE (#3028).
+  // `/users/:action` reaches one handler, which refuses an action it does
+  // not know by naming those it does. `/agent-hosts/create` and its siblings
+  // are a row each, so an unknown one matched nothing and was Express's 404,
+  // which tells a caller nothing. The same refusal is made here from the
+  // table, so a resource added later has it with nothing to remember.
+  //
+  // Middleware and not a route: it adds no operation, so there is nothing
+  // for the document or `sts_metadata.ts` to describe. It is behind the gate
+  // like every row, and passes on what is not its own.
+  // -------------------------------------------------------------------------
+  /**
+   * The actions of each resource whose POST operations have fixed paths.
+   *
+   * @returns the action names, by the resource's path
+   */
+  fixedActions(): Map<string, string[]> {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.fixedActions().");
+    const out = new Map<string, string[]>();
+    const patterns = new Set<string>();
+    ROUTES.forEach(function (entry) {
+      if (entry.method !== 'POST') {
+        return;
+      }
+      const path = String(entry.route || entry.path);
+      const at = path.lastIndexOf('/');
+      const resource = path.slice(0, at);
+      if (path.slice(at + 1).indexOf(':') === 0) {
+        patterns.add(resource);
+      } else if (resource.length > BASE.length) {
+        out.set(resource, (out.get(resource) || []).concat(
+          path.slice(at + 1)));
+      }
+    });
+    // A pattern's own handler already answers for its resource.
+    patterns.forEach(function (resource) {
+      out.delete(resource);
+    });
+    log.debug("Leaving AdminApi.fixedActions(). " + out.size);
+    return out;
+  }
+
+  /**
+   * Refuses an unknown action of a resource with fixed paths, naming the
+   * actions it has.
+   *
+   * @param app - the express app
+   */
+  registerUnknownActions(app: RouteApp): void {
+    const { log, errorCodes } = this.deps;
+    const self = this;
+    log.debug("Entering AdminApi.registerUnknownActions().");
+    const fixed = this.fixedActions();
+    app.use(function (req, res, next) {
+      const path = String(req.path || '');
+      const at = path.lastIndexOf('/');
+      const known = req.method === 'POST' && at > 0
+        ? fixed.get(path.slice(0, at)) : undefined;
+      const asked = path.slice(at + 1);
+      if (!known || !asked || known.indexOf(asked) >= 0) {
+        next();
+        return;
+      }
+      errorCodes.mark(res, 'STS-API-0130');
+      self.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: [
+        'Unknown action "' + asked.slice(0, 64) + '". The actions are: ' +
+        known.join(', ') + '.'] });
+    });
+    log.debug("Leaving AdminApi.registerUnknownActions(). " + fixed.size);
   }
 }
 
@@ -15134,6 +15568,33 @@ const VERSION = APP_VERSION.version;
  * The management API's base path.
  */
 const BASE = '/admin-api';
+
+// ---------------------------------------------------------------------------
+// THE ANSWERS SENT COMPRESSED, where the caller accepts it. Over HTTP/2,
+// Chrome sometimes stopped delivering a body of several megabytes to the page
+// part-way (run 44544256231), and the page then waited for ever: the console's
+// forms on the OpenAPI document, its *Account API* page on that API's (#3028).
+// Every GET here was asked for its size over a directory of 5000 people. Of
+// what a page loads, all that is over 1 MB is in the list, but for one.
+//
+// AN ANSWER IS HERE BECAUSE OF WHAT IS IN IT, never because of its size alone:
+// BREACH reads a secret that is compressed beside text a caller chose.
+//
+//   * the three API documents hold no secret, and `/account-api/openapi.json`
+//     gives the account API's to anybody;
+//   * the endpoint list describes this service's own routes;
+//   * the configuration has every sensitive value masked before it is an
+//     answer (`ConfigDump.maskGroups()`), and only an administrator writes
+//     what is beside it.
+//
+// LEFT OUT: `/delegation/user`, 1.3 MB there, which lists people. Their names
+// are theirs to choose and the rest of the list is not for them to read.
+// ---------------------------------------------------------------------------
+const COMPRESSED = new Set([BASE + '/openapi.json',
+                            BASE + '/console/openapi.json',
+                            BASE + '/account-api', BASE + '/config',
+                            BASE + '/sts-metadata']);
+
 // The device compliance feed's path below BASE (#164 phase 3): the one
 // operation whose token carries device:compliance rather than an admin scope.
 const DEVICE_COMPLIANCE_PATH = '/device-compliance';
@@ -15230,6 +15691,42 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
                protocols: a.protocols, fields: fields,
                owners: (a.page && a.page.owners) || [],
                maxOwners: a.page && a.page.maxOwners };
+    } },
+  // ONE AGENT (#3028), for its owner and its operators. `create` names no
+  // agent and so is no owner's operation: registering is an administrator's.
+  { method: 'GET', kind: 'agent', path: '/agents',
+    target: function target(query) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(query.agent || '');
+    },
+    project: function project(answer) {
+      log.debug("Entering project().");
+      log.debug("Leaving project().");
+      return { found: !!(answer && answer.found),
+               agent: (answer && answer.agent) || null };
+    } },
+  { method: 'POST', kind: 'agent', pattern: /^\/agents\/([a-zA-Z]+)$/,
+    target: function target(query, body) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(body.id || '');
+    } },
+  // THE HOLDS ON ONE AGENT HOST (#3028), for its owners and its operators.
+  // A restore names the hold, so its host is read from the hold as stored
+  // and never from the body.
+  { method: 'GET', kind: 'agent-host', path: '/agent-holds',
+    target: function target(query) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(query.host || '');
+    } },
+  { method: 'POST', kind: 'agent-host',
+    pattern: /^\/agent-holds\/(place|restore)$/,
+    target: function target(query, body) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return require('./agent_holds_api').hostOf(body);
     } },
   { method: 'GET', kind: 'service-account', path: '/service-accounts',
     target: function target(query) {

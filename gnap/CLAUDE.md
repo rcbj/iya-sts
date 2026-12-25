@@ -1812,6 +1812,39 @@ post-quantum JOSE algorithms was refused by every proofing method, although
 algorithm, both as a `jwk` and as a `cert`, ML-DSA-65 over `mtls`, and the
 refusals.
 
+## An agent's client and a person's approval (#3028)
+
+**The person is stopped before the page is drawn** (rcbj, 2026-12-23), as at
+the authorization endpoint: `approverRefusal()` asks
+`AgentRenewal.personRefusal()` first, so the page, its view, the answer, a
+remembered approval and an absent owner's answer on the portal all ask it
+(`STS-AGENT-0398`). The grant goes on waiting, as it does for a person who is
+not the owner. `release()` still asks, because a delegation can end in
+between.
+
+**What a resource owner approves on the page is not a delegation.** Where the
+client is an agent's own credential, `release()` asks `projectPerson()`: the
+grant is projected on the owner's stored delegation as a derivation from
+their token would be, at every release, and is refused without one. A grant
+approved by a standing approval goes through it too. Subject information is
+not released to an agent, because its assertions name no agent. A user
+assertion with no interaction is refused outright (`STS-AGENT-0355`).
+
+**`act` names an agent's client as the agent**, `urn:uuid:`, where any other
+client is `urn:sts:client:` (#526): `actorChainFor()` is told which clients
+are agents' and still counts and compares by client. RFC 9635 defines no
+`act`, and RFC 9767 leaves an introspection answer's other members to the
+server. 
+**A right is asked for by its parts (2026-12-23)**, because a delegation has
+no word for a whole RFC 9635 access right: each `action`, and a right written
+as a string, is a scope; each `location` is an address the delegation lists as
+an audience or a resource. A right is kept only when all of them are. `type`,
+`identifier`, `datatypes` and `privileges` are not limited by a delegation.
+A register that cannot be read refuses, and never makes an agent a person.
+
+**Introspection returns the rights the delegation still passes on**,
+and `active: false` when there are none; the stored token is unchanged.
+
 ## What a proof, a location and a token are matched by
 
 * **A JWS key proof is remembered by its signature, not by its text**

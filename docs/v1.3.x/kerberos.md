@@ -284,7 +284,11 @@ the Kerberos Token Profile 1.1's form: an AP-REQ, bare or GSS-wrapped. See
   forwarded to it, never the user's own ticket to the middle tier.
 * **Issued**, it is sealed by this KDC for the subject and the target's SPN,
   with the PAC every ticket of the realm carries. A delegation names who
-  acted in `S4U_DELEGATION_INFO`. The ticket does not claim
+  acted in `S4U_DELEGATION_INFO`: a Kerberos service by `SPN@REALM`, any other
+  application by its registered identifier. **An [agent](agents.md) is named by
+  the application of its OAuth client**, in the same way. An agent with no
+  OAuth client has no such name, and is written as `urn:uuid:` and its id,
+  which is how this service names it everywhere else. The ticket does not claim
   pre-authentication, because the KDC did not run an AS exchange for it. A
   target in another Kerberos realm is reached through the
   [trusts](#kerberos-trusts), through the KDCs of this service's own trust

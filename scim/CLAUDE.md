@@ -386,6 +386,83 @@ into the LDAP directory, entry for entry, with **no store of its own**.
 
 ---
 
+## AN AGENT DOES NOT ADMINISTER THE REGISTER (#3028)
+
+There is no Agent resource. A User is a person under `ou=users`
+(`isPersonEntry`), and a Group create is `cn=<name>,ou=groups`. Neither
+names an entry whose immediate parent RDN is exactly `ou=agents`.
+`ou=agentsmith`, `ou=secret-agents`, and a later `ou=agents` are not
+that RDN. A child of `ou=agents,ou=spiffe` has it.
+
+`Scim.agentRegisterRefusal()` is asked where a DN is written or deleted:
+the User ingress before `writePerson`, the Group ingress before
+`writeGroupEntry`, and both degress handlers. Any other parent is not
+this question, so a person write, including `active: false`, is
+unchanged. An agent caller of such an entry is 403, `STS-AGENT-0004`,
+"An agent does not administer the register." The code is marked and is
+not in the JSON.
+
+The caller is judged by `Agents.actorIsAgent()`, the function
+`/admin-api/agents` asks, and never by a copy of it here: the copy missed
+the agent a delegated token acts for. `scim_auth.ts` carries the three
+claims `Agents.partiesOf()` reads (`iss`, `act`, `sts_agent`) beside the
+principal, so a token whose subject is a person is still an agent's.
+`tests/agent_scim.js`, `tests/protocol/sts_agent_scim.js`.
+
+**An agent does write people and groups, and none that answer for it** (rcbj,
+2026-12-23). `stewardRefusal()` is asked in the four User and Group handlers,
+before the first thing they write, so a Bulk and a create are covered. It is
+`common/agent_stewards.ts` that gathers the facts and the access-control
+policy that answers. `tests/agent_answers_for.js`,
+`tests/agent_own_client.js`. The same question carries whether the entry gives
+or holds rights (`common/agent_limits.ts`), and `writePrincipal()` carries
+`limits` for what a write reaches below the entry it names.
+
+---
+
+## THE AGENT RESOURCE (#3028, section 20): `scim_agents.ts`
+
+Off by default (`scim.agents`). `/Agents` is a second DOOR to the register,
+never a second register: every write is `Agents.act()`, so its guards, its
+lifecycle table and its audit rows (`protocol` SCIM, from the principal's door)
+are the ones `/admin-api/agents` has. It is why a `/Users` or `/Groups` write
+of an agent entry stays refused, the section above.
+
+* **`scim:write` is not the authorization; the embedded PDP's answer is.**
+  `callerFor()` states who asks, as `common/agent_administration.ts` describes
+  them, and the realm's access policy decides by the rules `/admin-api` is
+  decided by: ADMIN_WRITE, or an owner or operator by exact DN. It is asked
+  here before the agent is looked up, and by the register about what the
+  write changes. A console reader's read is the management API's question.
+  Only an
+  administrator creates or lists. **Nothing but a Permit permits**, so with
+  `xacml.enforceAccess` off or the policy disabled `/Agents` refuses everybody,
+  administrators included: the console is where that is put right. The register
+  refuses an agent whatever it holds.
+* **DELETE terminates**, and a terminated agent is 404: the entry is the
+  record of what the agent was.
+* **A PATCH acts on what it changed.** The library reads the resource, edits
+  it and writes it whole, so the read is kept as a snapshot and only the
+  difference becomes an act. Without it a rename would also be a sponsor
+  change, which an operator may not make.
+* **`externalId` is out of the published schema** because the register has no
+  place for it (#206's rule).
+* The names are `draft-wzdk-scim-agent-resource-00`'s, an expired individual
+  draft (checked 2026-12-23). No conformance is claimed.
+* **The governance extension (#3028, section 23) is `scim_agent_governance.ts`**,
+  off by default (`scim.agentGovernance`). It only names the act a written state
+  asks for; `scim_agents.ts` makes it, so the PDP and the register decide. No
+  state written lifts a restriction. The reason alone tells apart lifecycles
+  that share a state, and a PATCH carries the old reason along, so a reason
+  counts only where it differs from the one read. A DELETE records its own
+  reason, which is how a deleted agent stays 404 while a terminated one is
+  shown as archived. `tests/agent_scim_governance.js`.
+
+`tests/agent_scim_resource.js`,
+`tests/protocol/sts_agent_scim_resource.js`.
+
+---
+
 ## THE LAST SECURITY ADMINISTRATOR (#3072, rcbj 2026-12-19)
 
 A Group write through `SecurityRoster.writeWithClaim()`, so a removal from

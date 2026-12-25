@@ -23,6 +23,54 @@
     "en": "09aece75f51ba3f5",
     "text": "将每项为第二位管理员而暂缓、且已过截止时间的管理员操作（#2166）改为已过期并写入其审计行，将运行期间其节点停止的操作以失败结束，并在已完成的操作完成一周后将其删除。读取本身会应用截止时间，因此已过期的操作在两次运行之间绝不会被执行。"
   },
+  "sched.jobs.agents.approvals.title": {
+    "en": "8426877414387e93",
+    "text": "代理审批请求"
+  },
+  "sched.jobs.agents.approvals.describe": {
+    "en": "55c0a4bb4a750a17",
+    "text": "将首位批准人未答复的交易转给其后备组，记录已过期的请求，并删除超过保留期的请求（#3028）。"
+  },
+  "sched.jobs.agents.decisions-retention.title": {
+    "en": "019658998147deeb",
+    "text": "代理决定的保留"
+  },
+  "sched.jobs.agents.decisions-retention.describe": {
+    "en": "1a89dfab544fb15e",
+    "text": "删除超过保留期的有关代理的已记录决定（#3028）。"
+  },
+  "sched.jobs.agents.host-counters.title": {
+    "en": "ba09446bc9434693",
+    "text": "代理主机计数器的保留"
+  },
+  "sched.jobs.agents.host-counters.describe": {
+    "en": "31c0d7ed8e53b52e",
+    "text": "在每个进程中，针对每个领域：移除本进程自己的计数器行，即已删除的代理主机以及不再保留的主机会话的计数器行（#3028）。"
+  },
+  "sched.jobs.agents.pause.title": {
+    "en": "f1481bbfe47132b1",
+    "text": "代理暂停规则"
+  },
+  "sched.jobs.agents.pause.describe": {
+    "en": "c25b841b3267abe3",
+    "text": "暂停或隔离每个已满足其某项暂停规则的代理（#3028）。"
+  },
+  "sched.jobs.agents.records-retention.title": {
+    "en": "4a557bafe03e271b",
+    "text": "代理会话的保留"
+  },
+  "sched.jobs.agents.records-retention.describe": {
+    "en": "6e987717a0736280",
+    "text": "记录随其委托、代理或时限而结束的代理执行会话，并删除超过保留期的已结束会话、交换绑定、关联行、通知和已被取代的风险评估（#3028）。"
+  },
+  "sched.jobs.agents.reviews.title": {
+    "en": "5f2e1d38f83ccf33",
+    "text": "代理审查"
+  },
+  "sched.jobs.agents.reviews.describe": {
+    "en": "5d2a6fa6da169458",
+    "text": "在代理的审查到期前两周提醒与其相关的人员，并报告逾期的审查（#3028）。"
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "属性源：定时刷新"

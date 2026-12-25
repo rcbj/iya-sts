@@ -87,6 +87,8 @@ import errorCodes = require('../common/error_codes');
 import roles = require('../common/roles');
 import applications = require('../common/applications');
 import templates = require('./xacml_templates');
+// The access-control rules about AI agents (#3028).
+import AgentAdminRules = require('./agent_admin_rules');
 // THE ONE REQUEST BUILDER (#306).
 import xacmlRequest = require('./xacml_request');
 const { AuthorizationRequest } = xacmlRequest;
@@ -107,6 +109,8 @@ interface AccessQuestion {
   subject?: any;
   requiredRoles?: unknown[];
   requiredAllRoles?: unknown[];
+  // A dry run, as the issuance PEP's: neither audited nor counted.
+  preview?: boolean;
   // The object an owner would administer (#607): `common/access_gate.ts`.
   ownedObject?: {
     kind: string; id: string; action: string; requiredRole: string;
@@ -125,6 +129,16 @@ interface AccessQuestion {
     action: string; resource: string; resourceType: string;
     application: string; eligible: boolean; door: string;
     approverIdentity: string[];
+  } | null;
+  // What somebody would do about an AI agent (#3028):
+  // `common/access_gate.ts`.
+  agentObject?: {
+    kind: string; id: string; acts: string[]; attributes: string[];
+    standing: string[]; caller: string[]; identity: string[];
+    relations: string[]; state: string[]; door: string;
+    ownersAfter?: string[]; addressee?: string[]; approval?: string;
+    signIn?: { age: number | null; limit: number; classes: string[] };
+    depth?: { asked: number; limit: number };
   } | null;
   sshPrincipal?: string;
   sshPrincipalKind?: string;
@@ -475,9 +489,69 @@ class XacmlAccessPep {
                  (ask.approverIdentity || []).map(String))
         .environment(ATTRIBUTE.APPROVER_DOOR, [String(ask.door || '')]);
     }
+    if (asked.agentObject) {
+      this.agentFacts(req, asked.agentObject);
+    }
     req.category(model.CATEGORY.ENVIRONMENT);
     log.debug("Leaving XacmlAccessPep.buildRequest().");
     return req.build();
+  }
+
+  // THE QUESTION ABOUT AN AI AGENT (#3028), on top of what every question
+  // sends. A list that is empty sends no attribute, and the rules read that
+  // as the fact not holding. An owner count, a sign-in and a depth are sent only
+  // when the caller gave them.
+  private agentFacts(req: any, about: any): void {
+    const { log, model } = this.deps;
+    log.debug("Entering XacmlAccessPep.agentFacts().");
+    const A = AgentAdminRules.ATTRIBUTE;
+    req.resource(ATTRIBUTE.OBJECT_KIND, [about.kind])
+      .resource(ATTRIBUTE.OBJECT_ID, [about.id])
+      .resource(ATTRIBUTE.OBJECT_ATTRIBUTE, about.attributes)
+      .action(ATTRIBUTE.ADMIN_ACTION, about.acts)
+      .subject(A.STANDING, about.standing)
+      .subject(A.CALLER, about.caller)
+      .subject(A.IDENTITY, about.identity)
+      .subject(A.RELATION, about.relations)
+      .resource(A.STATE, about.state)
+      .resource(A.ADDRESSEE, about.addressee || [])
+      .resource(A.APPROVAL, [about.approval || ''])
+      .environment(A.DOOR, [about.door]);
+    if (about.ownersAfter) {
+      req.resource(A.OWNER_AFTER, about.ownersAfter)
+        .resource(A.OWNER_COUNT, [about.ownersAfter.length],
+                  model.TYPE.INTEGER);
+    }
+    if (about.signIn) {
+      req.environment(A.SIGN_IN_AGE_LIMIT, [about.signIn.limit],
+                      model.TYPE.INTEGER)
+        .environment(A.SIGN_IN_AGE,
+                     about.signIn.age === null ? [] : [about.signIn.age],
+                     model.TYPE.INTEGER)
+        .environment(A.SIGN_IN_CLASS, about.signIn.classes);
+    }
+    if (about.depth) {
+      req.environment(A.DEPTH_LIMIT, [about.depth.limit],
+                      model.TYPE.INTEGER)
+        .environment(A.DEPTH, [about.depth.asked], model.TYPE.INTEGER);
+    }
+    log.debug("Leaving XacmlAccessPep.agentFacts().");
+  }
+
+  // THE REASON A RULE ABOUT AN AGENT GAVE, or '' (#3028): the first rule
+  // that denied, in the policy's order.
+  private static reasonIn(answer: any): string {
+    helpers.log.debug("Entering XacmlAccessPep.reasonIn().");
+    const given = ((answer && answer.advice) || []).filter(
+      function (one: any): boolean {
+        return one.id === AgentAdminRules.ADVICE;
+      })[0];
+    const said = ((given && given.assignments) || []).filter(
+      function (one: any): boolean {
+        return one.attributeId === AgentAdminRules.ATTRIBUTE.REASON;
+      })[0];
+    helpers.log.debug("Leaving XacmlAccessPep.reasonIn().");
+    return said ? String(said.value) : '';
   }
 
   // -------------------------------------------------------------------------
@@ -490,23 +564,30 @@ class XacmlAccessPep {
   // argument is about — every request to a gated surface in this service
   // comes through here.
   // -------------------------------------------------------------------------
-  private allowed(why: string, answer?: any): AccessAnswer {
+  private allowed(asked: AccessQuestion, why: string,
+      answer?: any): AccessAnswer {
     const { log, monitor } = this.deps;
     log.debug("Entering XacmlAccessPep.allowed().");
     const decision = answer ? answer.decision : 'NotApplicable';
-    monitor.record('access', { decision: decision, allowed: true });
+    if (!asked.preview) {
+      monitor.record('access', { decision: decision, allowed: true });
+    }
     log.debug("Leaving XacmlAccessPep.allowed().");
     return { allowed: true, decision: decision,
              why: why, policy: answer ? answer.policyId : null };
   }
 
-  private refused(why: string, decision: string, answer: any): AccessAnswer {
+  private refused(asked: AccessQuestion, why: string, decision: string,
+      answer: any): AccessAnswer {
     const { log, monitor } = this.deps;
     log.debug("Entering XacmlAccessPep.refused().");
-    monitor.record('access', { decision: decision, allowed: false });
+    if (!asked.preview) {
+      monitor.record('access', { decision: decision, allowed: false });
+    }
     log.debug("Leaving XacmlAccessPep.refused().");
     return { allowed: false, decision: decision, why: why,
-             policy: answer ? answer.policyId : null };
+             policy: answer ? answer.policyId : null,
+             reason: XacmlAccessPep.reasonIn(answer) };
   }
 
   // -------------------------------------------------------------------------
@@ -532,8 +613,8 @@ class XacmlAccessPep {
     if (config.value('xacml.enabled') === false) {
       log.debug('Leaving XacmlAccessPep.decide(). The XACML family is ' +
                 'switched off.');
-      return this.allowed('xacml.enabled is off, so no policy is evaluated ' +
-                          'at all.');
+      return this.allowed(asked, 'xacml.enabled is off, so no policy is ' +
+                          'evaluated at all.');
     }
 
     const subject = asked.subject || {};
@@ -601,23 +682,44 @@ class XacmlAccessPep {
                 'existed. The roles the console and SCIM already enforce are ' +
                 'unaffected — this is the POLICY layer above them.');
       log.debug("Leaving XacmlAccessPep.decide().");
-      return this.allowed('No access policy is loaded: ' + loaded.why);
+      return this.allowed(asked, 'No access policy is loaded: ' +
+                          loaded.why);
     }
 
     const request = this.buildRequest(asked, held, required);
-    const answer = pdp.evaluate(loaded.policy, request, {
-      repository: store.repository(),
-      // THE SAME PIP THE PUBLIC ENDPOINT USES — see the same note in
-      // xacml_role_pep.ts. A decision made here against a different attribute
-      // source from the one `/xacml/pdp` and `/admin/xacml/decide` use would
-      // be a decision nobody could reproduce on the page built to reproduce
-      // it.
-      resolver: pip.resolverFor(request)
-    });
+    const evaluate = function (policy: any): any {
+      log.debug('Entering evaluate().');
+      log.debug('Leaving evaluate().');
+      return pdp.evaluate(policy, request, {
+        repository: store.repository(),
+        // THE SAME PIP THE PUBLIC ENDPOINT USES — see the same note in
+        // xacml_role_pep.ts. A decision made here against a different
+        // attribute source from the one `/xacml/pdp` and
+        // `/admin/xacml/decide` use would be a decision nobody could
+        // reproduce on the page built to reproduce it.
+        resolver: pip.resolverFor(request)
+      });
+    };
+    // A STORED POLICY FROM BEFORE THE RULES ABOUT AGENTS (#3028) does not
+    // hold them, and its first rule would permit what they refuse. So the
+    // built-in rules are asked as well, and both have to permit. One that
+    // holds them decides alone, so an administrator can still change them.
+    // Every other question is one evaluation, as it was.
+    let answer: any = null;
+    if (asked.agentObject && !loaded.builtIn &&
+        !AgentAdminRules.heldBy(loaded.policy)) {
+      const own = this.builtInPolicy();
+      answer = own.policy ? evaluate(own.policy)
+        : { decision: model.DECISION.INDETERMINATE,
+            status: { message: own.why } };
+    }
+    if (!answer || answer.decision === model.DECISION.PERMIT) {
+      answer = evaluate(loaded.policy);
+    }
 
     if (answer.decision === model.DECISION.PERMIT) {
       log.debug('Leaving XacmlAccessPep.decide(). Permit.');
-      return this.allowed('The access policy permitted it.', answer);
+      return this.allowed(asked, 'The access policy permitted it.', answer);
     }
 
     // The three refusals mean different things to whoever has to fix one, so
@@ -667,15 +769,17 @@ class XacmlAccessPep {
     // draws, and the ordinary one: an audit log is of things that were
     // refused, changed or issued.
     // -----------------------------------------------------------------------
-    audit.audit({
-      action: 'xacml.access.refused',
-      errorCode: refusalCode,
-      actor: subject.label || subject.name || '',
-      protocol: 'XACML',
-      detail: answer.decision + ' for ' + what + ': ' + why
-    });
+    if (!asked.preview) {
+      audit.audit({
+        action: 'xacml.access.refused',
+        errorCode: refusalCode,
+        actor: subject.label || subject.name || '',
+        protocol: 'XACML',
+        detail: answer.decision + ' for ' + what + ': ' + why
+      });
+    }
     log.debug('Leaving XacmlAccessPep.decide(). Refused: ' + answer.decision);
-    return this.refused(why, answer.decision, answer);
+    return this.refused(asked, why, answer.decision, answer);
   }
 
   // -------------------------------------------------------------------------

@@ -542,6 +542,9 @@ function childMain() {
           directory: function () {
             return { setRegistrationFacts: function () {
               return { ok: true };
+            }, securityRosterClosingRefusal: function () {
+              // Not a holder of the Security Administrator role (#3345).
+              return null;
             } };
           }
         }));

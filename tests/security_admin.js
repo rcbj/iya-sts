@@ -32,6 +32,8 @@
 
 delete process.env.CONFIG_FILE;
 
+const fs = require('fs');
+const path = require('path');
 const nodeCrypto = require('crypto');
 const realms = require('../common/realms');
 const ldap = require('../ldap/ldap_server');
@@ -84,6 +86,9 @@ function hooks() {
     groupValues: function (group, attribute) {
       return group === GROUP && /^stspasswordpolicy$/i.test(attribute)
         ? [NAMED] : [];
+    },
+    changesStanding: function (body) {
+      return body.action === 'delete' && body.name === 'agent-approval';
     },
     fieldsCoveredBy: function (body) {
       return Object.keys(body || {}).filter(function (key) {
@@ -153,6 +158,30 @@ function classifier(t) {
           'B3. a GET is never one');
   t.equal(kindOf('POST', '/admin/policies', 'no-such-action'), null,
           'B4. an action no kind answers is not one');
+  t.equal(kindOf('POST', '/admin/agent-standing', 'revoke'), null,
+          'B5. revoking an agent\'s standing approval is Admin Write\'s ' +
+          '(#3028)');
+  t.equal(kindOf('POST', '/admin/agent-platforms', 'register'), 'platform',
+          'B6. registering an agent platform is one (#3028)');
+  t.equal(kindOf('GET', '/admin/agent-platforms', ''), null,
+          'B7. and reading the registrations is not');
+  t.equal(kindOf('POST', '/admin/agent-risk', 'clearCompromise'), 'risk',
+          'B7a. taking the compromise mark off an agent is one (#3028)');
+  t.equal(kindOf('POST', '/admin/agent-risk', 'compromise'), null,
+          'B7b. and putting it on is not');
+  // A page `classify()` knows and PATHS does not is never asked about, so its
+  // changes were Admin Write's at the API: `/admin/agent-risk` was one.
+  const known = (fs.readFileSync(path.join(__dirname, '..', 'common',
+    'security_operations.js'), 'utf8').match(/case ['"]\/admin\/[^'"]+/g) ||
+    []).map(function (one) {
+    return one.slice(6);
+  });
+  t.check(known.length > 10 && known.every(function (one) {
+    return SecurityOperations.PATHS.indexOf(one) >= 0;
+  }), 'B7c. every page the classifier knows is one it is asked about',
+          known.filter(function (one) {
+            return SecurityOperations.PATHS.indexOf(one) < 0;
+          }).join(', '));
   // EVERY KIND, so a kind registered tomorrow is covered with no edit.
   const uncovered = PolicyKinds.list().filter(function (kind) {
     return kindOf('POST', '/admin/policies',
@@ -200,6 +229,27 @@ function classifier(t) {
   }), null, 'B8f. a reset of everything where it is not set');
   t.equal(all(undefined), 'role',
           'B8g. a reset of everything where nothing says');
+  // What an agent nobody assessed counts as (#3028), by every write of it.
+  const RISK = 'agents.unassessedRisk';
+  [['/admin/config', 'set', { key: RISK, value: 'LOW' }],
+   ['/admin/config', 'reset', { key: RISK }],
+   ['/admin/config', 'reset', { reset: RISK }],
+   ['/admin/config', 'set-many', { 'admin.writeGroup': 'x', [RISK]: 'LOW' }],
+   ['/admin/config', 'set', { key: 'admin.writeGroup', value: 'x',
+                              reset: RISK }],
+   ['/admin/realms', 'set', { id: 'r', key: RISK, value: 'LOW' }],
+   ['/admin/realms', 'unset', { id: 'r', key: RISK }],
+   ['/admin/realms', 'create', { id: 'r', overrides: { [RISK]: 'LOW' } }],
+   ['/admin/agents', 'setUnassessedRisk', { id: 'a', risk: 'LOW' }]
+  ].forEach(function (row) {
+    t.equal(kindOf('POST', row[0], row[1], row[2]), 'risk',
+            'B8h. ' + row[0] + ' ' + row[1] + ' ' + JSON.stringify(row[2]));
+  });
+  t.equal(all(function (setting) {
+    return setting === RISK;
+  }), 'risk', 'B8i. a reset of everything that would clear it');
+  t.equal(kindOf('POST', '/admin/agents', 'update', { id: 'a' }), null,
+          'B8j. another act on an agent is Admin Write\'s');
   t.equal(kindOf('POST', '/admin/rbac', 'grant',
                  { username: 'x', role: 'security' }), 'role',
           'B9. a roster grant of the role');
@@ -335,6 +385,11 @@ function classifier(t) {
           'B40. giving another application its name is, by a Set or a file');
   t.equal(kindOf('POST', '/admin/xacml', 'save-policy', {}), null,
           'B32. an XACML policy stays Admin Write\'s (rcbj\'s decision)');
+  t.equal(kindOf('POST', '/admin/xacml', 'delete', { name: 'agent-approval' }),
+          'standing', 'B33. but one that decides standing approvals (#3028)');
+  t.equal(kindOf('POST', '/admin/xacml/authzen', 'delete',
+                 { name: 'agent-approval' }), null,
+          'B34. and AuthZEN\'s acts are not XACML\'s');
   log.debug("Leaving classifier().");
 }
 

@@ -934,17 +934,24 @@ class AuthorizationDetails {
 
   // The realm's `authorization_details_types_supported`: the built-in type and
   // every declared one, sorted so two processes publish the same document.
+  // `agent_transaction` (#3028) comes last, and only in a realm where an
+  // agent has an OAuth client, so a realm with no agents publishes what it did.
   /**
    * Returns the realm's `authorization_details_types_supported`: the built-in
-   * type and every declared one, sorted.
+   * type and every declared one, sorted, then an agent's where the realm has
+   * an agent that could use it.
    *
    * @returns the type names
    */
   typesSupported(): string[] {
     const { log, applications } = this.deps;
     log.debug("Entering AuthorizationDetails.typesSupported().");
+    const last = applications.AGENT_DETAILS_TYPE;
     const out = this.unique(applications.AUTHORIZATION_DETAILS_BUILT_IN
-      .concat(Object.keys(this.declaredTypes()))).sort();
+      .concat(Object.keys(this.declaredTypes()))).filter(function (one) {
+      return one !== last;
+    }).sort().concat(require('../common/agents').anyClient()
+      ? [last] : []);
     log.debug("Leaving AuthorizationDetails.typesSupported(). " + out.length +
               " type(s).");
     return out;

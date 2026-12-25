@@ -16,7 +16,7 @@
   "fed.protocols.oauth2.label": "OAuth 2.0",
   "fed.protocols.oauth2.what": "The authorization code flow with NO ID Token — the attributes come off the access token where it is a JWT, and off a configured userinfo-shaped endpoint otherwise. It is a distinct protocol here rather than OIDC with a flag because what identifies the person is a different artifact, and getting that wrong is the whole of what goes wrong when people use OAuth 2.0 for authentication.",
   "fed.protocols.ssf.label": "Shared Signals only",
-  "fed.protocols.ssf.what": "A transmitter that signs nobody in here — a device manager, an endpoint agent, an HR system — sending CAEP and RISC events about people and devices this realm knows. What its events lead to is the signal-response policy's decision, and by default that is recorded and nothing more, except a device's compliance.",
+  "fed.protocols.ssf.what": "A transmitter that signs nobody in here — a device manager, an endpoint agent, an HR system — sending CAEP and RISC events about people and devices this realm knows. What its events lead to is the signal-response policy's decision, and by default that is recorded and nothing more, except a device's compliance and an AI agent reported compromised.",
   "fed.mechanisms.password.label": "Username and password",
   "fed.mechanisms.password.what": "This service's own sign-in screen: a username and a password, the password verified in product mode and not in development mode. The ordinary case, and what an unset mechanism falls through to once nothing else has an opinion.",
   "fed.mechanisms.password-mfa.label": "Username and password, with MFA",

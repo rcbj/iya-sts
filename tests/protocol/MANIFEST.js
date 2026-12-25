@@ -221,6 +221,10 @@ const JOBS = [
   // ordinary write. `local: true`: the role and the gate are ours. It grants
   // the role to a person of its own and takes it back.
   { file: 'sts_security_admin.js',       browser: false },
+  // The last Security Administrator of a realm does not close their own
+  // account on the portal (#3345), one after another and two at once. A
+  // realm of its own. `local: true`: the roster and the page are ours.
+  { file: 'sts_last_security_administrator.js', browser: false },
   // HOW MANY REALMS ONE CLUSTER MAY HOLD (#368): the create past
   // realms.maxCount is refused (through /admin-api and the console),
   // lowering the cap removes nothing, and a write of the cap from inside
@@ -256,6 +260,217 @@ const JOBS = [
   // are ours. The people and the client it creates are deleted, and the
   // settings are put back.
   { file: 'registration.js',             browser: false, local: true },
+  // AN AGENT IS A DIRECTORY ENTRY (#3028). Create starts pending, the
+  // owner and the sponsor are people, and an explicit act is the only
+  // way the lifecycle moves. `local: true`: the register and the
+  // management API are ours. The realm is removed.
+  { file: 'sts_agent_identity.js',       browser: false, local: true },
+  // A DELEGATION RELATIONSHIP (#3028). An administrator grants,
+  // suspends, resumes, revokes and reads one relationship. One
+  // direction is not the other, and a child cannot widen. Revoking
+  // the parent stores the child revoked. `local: true`: the routes
+  // are ours. The realm is removed.
+  { file: 'sts_agent_delegation.js',     browser: false, local: true },
+  // THE CONSOLE'S PAGE OF THOSE (#3028), in Chrome: the list and its filter,
+  // one delegation, and suspend, resume and revoke with a reason, as an
+  // administrator of the realm, as one who only reads, and as another realm's
+  // administrator, who finds none of them. `local: true`: the page is ours.
+  // Two realms, which the runner removes when it passed.
+  { file: 'sts_agent_delegations_console.js', browser: true, local: true,
+    timeoutMs: 600000 },
+  // WHAT RECORDING A CLIENT WILL REVOKE (#3028), in Chrome: the console says
+  // how many tokens and for how many people, and asks; declined, accepted,
+  // none, a rotation, and a count that could not be had. `local: true`: the
+  // page is ours. Two realms, one in development mode and one in product,
+  // which the runner removes when it passed.
+  { file: 'sts_agent_client_tokens_console.js', browser: true, local: true,
+    timeoutMs: 600000 },
+  // AND THE ONE OF THE RESTRICTION HOLDS (#3028, section 14), in Chrome:
+  // from an agent and from a delegation to the holds where it runs, placed
+  // and restored with a reason, by whoever may and offered to nobody else.
+  // One realm, which the runner removes when it passed.
+  { file: 'sts_agent_holds_console.js',  browser: true, local: true,
+    timeoutMs: 600000 },
+  // AN ACT THAT A SIGN-IN INTERRUPTS (#3028), in Chrome: the session ends
+  // elsewhere, and the console and the reports application say what was not
+  // sent, with a choice back in its own form and in no other. One realm,
+  // which the runner removes when it passed.
+  { file: 'sts_sign_in_interrupted.js',  browser: true, local: true,
+    timeoutMs: 600000 },
+  // AN EXECUTION SESSION (#3028). Terminating one leaves another
+  // that names the same delegation live, and the ended row stays
+  // readable. A missing id is refused. `local: true`: the routes
+  // are ours. The realms are removed.
+  { file: 'sts_agent_session.js',        browser: false, local: true },
+  // SHARED SIGNALS ABOUT AGENTS (#3028). Two applications receive on poll
+  // streams: every event type from its own door reaches the one concerned
+  // and never the other, 150 events all arrive, a partner's signed
+  // compromise suspends the agent, and a realm that tells nobody refuses it
+  // all the same. `local: true`: the types are ours. It listens as the
+  // partner. The realms are removed.
+  { file: 'sts_agent_signals.js',        browser: false, local: true },
+  // A STANDING APPROVAL (#3028, section 13): given only with a person's own
+  // approval under a policy that allows it, a hundred runs at eight at a
+  // time, and what is outside its limits asks. Holds, a new kind of error,
+  // a review, a shorter schedule, a revocation. The activity deletes files;
+  // one step is a payment. `local: true`: the operations are ours. The realm
+  // is removed.
+  { file: 'sts_agent_standing.js',       browser: false, local: true },
+  // ONE TRANSACTION AN AGENT NAMES, APPROVED BY THE PERSON (#3028, section
+  // 12): asked at the token exchange, answered in the portal, spent once of
+  // eight at once. Each changed value, a replay, a denial, a withdrawal, a
+  // hold, an ended delegation and an expiry issue nothing. A passkey where
+  // the delegation says so, and the delegation's backup approver group after
+  // half the time.
+  // It waits a minute. `local: true`: the register is ours. The realm is
+  // removed.
+  { file: 'sts_agent_approval.js',       browser: false, local: true },
+  // ONE APPROVAL AND MANY EXCHANGES AT ONCE (#3028), at the nodes
+  // STS_TEST_NODE_URLS names or at the one there is: one is issued, over and
+  // over, and the audit log says that two processes were asked. `local:
+  // true`: the register is ours. The realm is removed.
+  { file: 'sts_agent_approval_nodes.js', browser: false, local: true },
+  // WHO IS MAILED THAT A REQUEST WAITS (#3028), read in the suite's mail
+  // catcher: the person, then the backup group in its turn, once each, with
+  // no link and no token. It skips itself without MAILPIT_API_URL. `local:
+  // true`: the register is ours. The realm is removed.
+  { file: 'sts_agent_approval_mail.js',  browser: false, local: true },
+  // WHO ANSWERS FOR AN AGENT AND WHAT STOPS IT (#3028, section 23): its
+  // start, quarantine, the deputy while the owner is away, one person as the
+  // sponsor, and who takes over from a sponsor who leaves, each seen at the
+  // token exchange, client credentials, introspection and AuthZEN.
+  // `local: true`: the register is ours. The realm is removed.
+  { file: 'sts_agent_governance.js',     browser: false, local: true },
+  // THE SAME TWO OVER GNAP (#3028, sections 12 and 13): one grant, whose
+  // client asks for one action after another on it (RFC 9635 section 5.3).
+  // Approved and denied in the portal, repeated inside a standing approval,
+  // pending again outside it, and a derived grant (RFC 9767). `local: true`:
+  // the right and the register are ours. The realm is removed.
+  { file: 'sts_agent_gnap_approval.js',  browser: false, local: true },
+  // TRANSACTION TOKENS (#3028, section 22): issued to a client bound to an
+  // agent host or named by policy, replaced eight times at the most, and
+  // refused at every door as anything else. The lab's gateway and tool run
+  // on sockets of the job's own. It waits twelve seconds for one to expire.
+  // `local: true`: the token and its rules are ours. The realm is removed.
+  { file: 'sts_agent_txn_token.js',      browser: false, local: true },
+  // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate
+  // fingerprint or a SPIFFE ID is a reference. A live reference is
+  // unique. Suspending, expiring, revoking or terminating the agent
+  // changes those credentials. Nothing confers authority, and no token
+  // changes. `local: true`: the register is ours. The realm is removed.
+  { file: 'sts_agent_credentials.js',    browser: false, local: true },
+  // AN AGENT HOST AND A HOLD (#3028). An agent's token exchange is
+  // refused with no host, issued on one, refused while the person is
+  // held there and issued again once restored. The body supplies no
+  // host list, no session and no addressee's role. `local: true`: the
+  // routes are ours. The realm is removed.
+  { file: 'sts_agent_host.js',           browser: false, local: true },
+  // A HOST'S SESSIONS AND THE AGENT METRICS (#3028). A host's client opens
+  // a session by authenticating and no request body does; what it does is
+  // counted in the session and the realm, unique and present apart; and
+  // who configures a host from the portal. `local: true`: the register and
+  // the metrics are ours. The realm is removed.
+  { file: 'sts_agent_host_metrics.js',   browser: false, local: true },
+  // A WORKLOAD ATTESTATION (#3028). The bytes are hashed and not stored.
+  // The same digest is refused on every agent. A person records one from an
+  // emailed link too, read from Mailpit. `local: true`: the register is
+  // ours. The realm is removed.
+  { file: 'sts_agent_workload.js',       browser: false, local: true },
+  // AN AGENT'S JWT-SVID AT A TOKEN EXCHANGE (#3028). Its own workload is
+  // accepted; another agent's, an expired one and a revoked one are not,
+  // and with no delegation nothing is issued. `local: true`: the register
+  // is ours. The default realm, where the Workload API's socket is.
+  { file: 'sts_agent_svid.js',           browser: false, local: true },
+  // ACTS ON ONE AGENT AT ONCE (#3028): whatever was accepted is stored, and
+  // a suspend or a revoke among them stands. `local: true`: ours.
+  { file: 'sts_agent_races.js',          browser: false, local: true },
+  // AN AGENT AND THE REGISTER OVER SCIM (#3028): a delegated token whose
+  // subject is a person is refused an entry under ou=agents, and that
+  // person's own token is not. `local: true`: ours.
+  { file: 'sts_agent_scim.js',           browser: false, local: true },
+  // AN AGENT ASKING FOR A TOKEN (#3028, section 9), at the endpoint of
+  // each protocol: RFC 8693, a GNAP derivation and a WS-Trust request. No
+  // delegation, no token; with one, the overlap; and nothing once it is
+  // revoked or the credential suspended. `local: true`: the register, the
+  // relationships and the hosts are ours.
+  { file: 'sts_agent_token.js',          browser: false, local: true },
+  { file: 'sts_agent_gnap.js',           browser: false, local: true },
+  { file: 'sts_agent_wstrust.js',        browser: false, local: true },
+  // THE LONGEST CHAIN, AND A TOKEN AT ITS END (#3028, section 21): as many
+  // agents as a delegation may be deep, each exchanging the token of the one
+  // before it. The last token names them all, and one delegation revoked in
+  // the middle ends it. `local: true`: the relationships are ours. The realm
+  // is removed.
+  { file: 'sts_agent_longest_chain.js',  browser: false, local: true,
+    timeoutMs: 600000 },
+  // THE SCIM AGENT RESOURCE (#3028, section 20). Off by default. On, it is
+  // the register's own acts: scim:write alone changes nothing, the owner
+  // changes the one agent, and an agent holding ADMIN_WRITE changes neither
+  // itself nor its owner and sponsor. `local: true`: the resource and its
+  // rule are ours. The realm is removed.
+  { file: 'sts_agent_scim_resource.js',  browser: false, local: true },
+  // AN AGENT, WHO APPROVES FOR IT, AND ITS OWN CLIENT (#3028). An agent
+  // holding ADMIN_WRITE changes nobody who may approve what it asks for, nor
+  // its own OAuth client, the one of the agent above it, or the application
+  // that owns it: over /admin-api, SCIM and RFC 7592. `local: true`: the
+  // rule is ours. The realm is removed.
+  { file: 'sts_agent_own_client.js',     browser: false, local: true },
+  // AN AGENT AND WHAT LIMITS AGENTS (#3028). An agent holding ADMIN_WRITE
+  // changes over /admin-api no setting the agent rules read, no policy, not
+  // the role it holds or who administers, and undoes no revocation, whatever
+  // the realm's own policy says. `local: true`: the rule is ours. The realm
+  // is removed.
+  { file: 'sts_agent_limits.js',         browser: false, local: true },
+  // AN AGENT'S CREDENTIAL OVER OPENID4VCI AND OPENID4VP (#3028, section
+  // 20). Issued to the agent, its owner or an administrator; refused by the
+  // Verifier, and by the published status list, once the agent is suspended
+  // or revoked. `local: true`: the types are ours. The realm is removed.
+  { file: 'sts_agent_credential.js',     browser: false, local: true },
+  // AN ASSERTION ABOUT AN AGENT FROM ANOTHER ISSUER (#3028, section 20). With
+  // no platform registered none is accepted, and one about a person never
+  // names a local agent. `local: true`: the registration is ours. The realm
+  // is removed.
+  { file: 'sts_agent_platform.js',       browser: false, local: true },
+  { file: 'sts_agent_idjag.js',          browser: false, local: true },
+  // The same between two realms, one of which trusts the other's keys.
+  { file: 'sts_agent_federation.js',     browser: false, local: true },
+  // WHAT AN AGENT MAY DO, BY THE REALM'S POLICY (#3028): AuthZEN questions
+  // over mutual TLS, the policy edited between them, and each decision read
+  // back. In two realms of its own. `local: true`: the policy is ours.
+  { file: 'sts_agent_authz.js',          browser: false, local: true },
+  // AGENTS, A TOOL GATEWAY AND TOOLS (#3028, section 11), in the companion
+  // container: seven scripts over real tokens, each call decided by the
+  // realm. The second job reads one run back by any of its session ids.
+  // In a realm each. `local: true`: the lab is ours. They skip where
+  // STS_COMPANION_URL is unset, which is an AWS target's case.
+  { file: 'sts_agent_mcp.js',            browser: false, local: true },
+  { file: 'sts_agent_audit.js',          browser: false, local: true },
+  // EVERY DOOR ASKS THE SAME POLICIES ABOUT AN AGENT (#3028): one fact, or
+  // only the realm's policy, is changed and each door must answer alike. In a
+  // realm of its own. `local: true`: the policies are ours.
+  { file: 'sts_agent_policy.js',         browser: false, local: true },
+  // THE RISK OF AN AGENT (#3028, section 15): a score decides the next
+  // request and may end a session, as the realm's policy says, and a low one
+  // permits nothing. What an agent nobody assessed counts as, the compromise
+  // mark, this service's own scoring of refused credentials, and more
+  // assessments than are kept. In a realm of its own. `local: true`: the
+  // operations are ours.
+  { file: 'sts_agent_risk.js',           browser: false, local: true },
+  // THE SAME IN THE CONSOLE, IN CHROME: an administrator scores and marks an
+  // agent and is refused taking the mark off, a Security Administrator takes
+  // it off, and a person with no role sees nothing. `local: true`: the page
+  // is ours. The realm is removed.
+  { file: 'sts_agent_risk_console.js',   browser: true, local: true },
+  // WHAT TIME DOES TO AN AGENT (#3028): an emailed evidence link after its
+  // fifteen minutes, and an agent in quarantine counted against its
+  // platform's limit once its place is no longer held. In a service the job
+  // starts itself, in memory, whose clock it moves.
+  { file: 'sts_agent_moved_clock.js',    browser: false, local: true },
+  // WHO ADMINISTERS AN AGENT, BY THE REALM'S ACCESS-CONTROL POLICY (#3028):
+  // an owner, an operator, a stranger and an administrator ask the same
+  // thing before and after the policy is edited, and with none deciding.
+  // `local: true`: the policy is ours. The realm is removed.
+  { file: 'sts_agent_admin_policy.js',   browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets
@@ -1882,6 +2097,46 @@ const JOBS = [
     samlPeer: 'simplesamlphp', timeoutMs: 900000 },
   { file: 'sts_saml_interop_keycloak.js', browser: false,
     samlPeer: 'keycloak', timeoutMs: 1200000 },
+  // THE MCP GATEWAYS (#3028, section 19): four gateways nobody here wrote,
+  // unmodified, in front of tools, with this service issuing every token and
+  // making every decision. `agentGateway` is the exclusion `samlPeer` is,
+  // for the modes STS_TEST_AGENT_GATEWAYS_MODES names (none by default).
+  { file: 'sts_agent_gateway_agentgateway.js', browser: false, local: true,
+    agentGateway: 'agentgateway', timeoutMs: 600000 },
+  { file: 'sts_agent_gateway_contextforge.js', browser: false, local: true,
+    agentGateway: 'contextforge', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_bifrost.js', browser: false, local: true,
+    agentGateway: 'bifrost', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_obot.js', browser: false, local: true,
+    agentGateway: 'obot', timeoutMs: 900000 },
+  // THE USE CASES OF THE AGENT WHITE PAPER, END TO END (#3028): people on the
+  // real pages in a browser, agents, services and a model provider in the
+  // companion, and this service, over the companion's own gateway and each
+  // of the four above that the run has (agent_e2e_kit.js, LOCAL_HELPERS).
+  // The watchdog covers all five, one after another: a realm of its own
+  // each, and Obot and ContextForge a minute to start.
+  { file: 'sts_agent_e2e_read_only.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_unattended.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_retrieval.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_workload.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_discovery.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_withdrawn.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_legacy.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_hand_off.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_outside_agent.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_approval.js', browser: true, local: true,
+    timeoutMs: 1200000 },
+  { file: 'sts_agent_e2e_recurring.js', browser: true, local: true,
+    timeoutMs: 1200000 },
   // OPENID FEDERATION 1.1 (#132, 2026-09-23): the default realm a Trust
   // Anchor and a throwaway realm its subordinate — Entity Configurations,
   // fetch, list, resolve, Trust Marks, a registered subordinate and the
@@ -2140,6 +2395,9 @@ const JOBS = [
   // nothing at either (its modifyTimestamp held). STS_TEST_NODE_URLS names
   // the nodes.
   { file: 'sts_unit_atomicity.js', browser: false, local: true },
+  // #3251: a new realm's first keys asked for at every node at once: one set,
+  // the current and the next key of each algorithm together.
+  { file: 'sts_realm_first_keys.js', browser: false, local: true },
   // D12 (#444): the directory's socket rules in a product and a
   // development realm — binds and reads (directory_read_security,
   // directory_read_authorization), writes (directory_write_authorization),
@@ -2150,6 +2408,9 @@ const JOBS = [
   // #3279: with two-person approval on, LDAP and SCIM give nobody an
   // administrator role, in a development and a product realm.
   { file: 'sts_dual_control_directory.js', browser: false, local: true },
+  // A policy, a group and a person each deleted, made again under the name
+  // and changed at once (#3327): over several workers and nodes.
+  { file: 'sts_directory_made_again.js', browser: false, local: true },
   // D12 (#444): a group by hand and its members, SCIM Bulk deletes in one
   // batch, a product realm's seed and LDAPS policy, and a DN longer than
   // MariaDB's key refused at the door (only on a MariaDB store).
@@ -3764,6 +4025,47 @@ const LOCAL_HELPERS = [
   // original grant, the register and the optional capture. It takes the
   // protocol-independent half from token_exchange_chain_kit.js.
   'gnap_chain_kit.js',
+  // WHAT THE THREE AGENT ISSUANCE JOBS SHARE (#3028): an agent with a client
+  // credential, its host and a person's delegation, over /admin-api.
+  'agent_job_kit.js',
+  // AN AGENT AT A REAL TOKEN EXCHANGE (#3028), for the agent jobs about
+  // something else: a person, a web application, and agents that hold a
+  // delegation. Not a job.
+  'agent_exchange_kit.js',
+  // A SERVICE AN AGENT JOB STARTS ITSELF, WITH A CLOCK IT MOVES (#3028). Not
+  // a job.
+  'agent_own_service_kit.js',
+  // THE PEOPLE OF AN AGENT SCENARIO (#3028): each a browser of their own on
+  // the portal or the console. Not a job.
+  'agent_e2e_people.js',
+  // THE COMPANION'S AGENT LAB, SET UP FOR A REALM (#3028): its clients with
+  // the keys the lab made, their delegations and the tools. Not a job.
+  'agent_lab_kit.js',
+  'agent_trail_verifier.js',
+  // The doors an agent is stopped at, for the governance job. Not a job.
+  'agent_stop_door_kit.js',
+  // THE SCIM AND THE CREDENTIAL JOB'S REALM (#3028): its people, their
+  // tokens, and applications with a secret. Not a job.
+  'agent_door_kit.js',
+  // #3028, section 19: a realm set up for one real MCP gateway, and the tool
+  // servers behind it.
+  'agent_gateway_kit.js',
+  'agent_gateway_tools.js',
+  // THE USE CASES' KIT (#3028): one scenario over every gateway and the check
+  // that page, token, tool and audit log agree; the gateways and what each
+  // cannot do; the realm with its people, agents and services; a person on
+  // the pages; what the two modes answer differently; and the run as one
+  // readable page.
+  'agent_e2e_kit.js',
+  'agent_e2e_gateways.js',
+  'agent_e2e_world.js',
+  'agent_e2e_people.js',
+  'agent_e2e_front.js',
+  'agent_e2e_program.js',
+  'agent_e2e_modes.js',
+  'agent_e2e_report.js',
+  // A workload's JWT-SVID from the Workload API, as a workload asks.
+  'agent_svid_kit.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain

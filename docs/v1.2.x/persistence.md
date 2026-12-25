@@ -660,6 +660,11 @@ at all:
   `KRB_ERR_GENERIC` (60), logged `STS-STORE-0183`. Correct the value and
   send the request again. Another operation writing at the same moment
   still commits.
+* **A change of an entry that another process has just deleted**, or deleted
+  and made again, is not stored. The operation is put back and answered
+  `503` with `Retry-After`, LDAP `unavailable` (52), logged
+  `STS-STORE-0216`. Sent again, it meets the entry that is there now, or
+  none.
 * **A transient store failure** (a lost connection, a lock timeout, a
   deadlock the database could not resolve) is answered `503` with
   `Retry-After`, as described above, and the rows are retried.
