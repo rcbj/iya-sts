@@ -11175,19 +11175,22 @@ function registrationOf(clientId) {
     }
   }
   const fields = record.fields;
-  // The PRIMARY secret and its expiry — RFC 7591 publishes one.
+  // THE CREDENTIALS COME FROM THEIR ATTRIBUTES AND FROM NOWHERE ELSE (#3283):
+  // the PRIMARY secret and its expiry (RFC 7591 publishes one), and the
+  // registration access token. Every registration writes the attributes, so
+  // what the document alone says of either is nothing this service issued,
+  // or something since taken away; its place is dropped with it.
   const primarySecret = primaryClientSecretOf(fields);
-  if (primarySecret) {
-    document.client_secret = primarySecret.secret;
-    document.client_secret_expires_at = primarySecret.expiresAt;
-  }
-  if (fields.appRegistrationAccessToken !== undefined) {
-    document.registration_access_token = registrationAccessTokenOf(fields);
-  }
-  // A place kept for a credential the entry no longer has.
-  ['client_secret', 'registration_access_token'].forEach(function (member) {
-    if (document[member] === null) {
+  const credentials = {
+    client_secret: primarySecret ? primarySecret.secret : '',
+    client_secret_expires_at: primarySecret ? primarySecret.expiresAt : '',
+    registration_access_token: registrationAccessTokenOf(fields)
+  };
+  Object.keys(credentials).forEach(function (member) {
+    if (credentials[member] === '') {
       delete document[member];
+    } else {
+      document[member] = credentials[member];
     }
   });
   if (fields.oauthRedirectUri) document.redirect_uris =
