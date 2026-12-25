@@ -725,8 +725,8 @@ async function partDelegate() {
   const bobAttrs = await valuesOf(R_DELEG, BOB, "stsProvisionedBy");
   assert.deepStrictEqual(bobAttrs, []);
   const usersDn = String(aliceMade.dn).replace(/^[^,]+,/, "");
-  const ldapUrl = process.env.STS_LDAPS_URL || ("ldaps://localhost:" +
-    (process.env.STS_LDAPS_PORT || 636));
+  const ldapUrl = process.env.STS_LDAPS_URL || ("ldaps://" +
+    new URL(base).hostname + ":" + (process.env.STS_LDAPS_PORT || 636));
   const defaultCount = async function () {
     log.debug("Entering defaultCount().");
     const r = await send("GET", base + "/admin-api/audit?per=500&code=" +
@@ -736,7 +736,12 @@ async function partDelegate() {
   };
   const c76 = await codeCount(R_DELEG, "STS-LDAP-0076") +
     await defaultCount();
-  const added = await ldapAdd(ldapUrl, aliceMade.dn,
+  // Somebody who may write the directory in product too, where anybody else
+  // is refused for that before the attribute is looked at.
+  const writer = await person(R_DELEG, TOKEN + "-writer");
+  await ok(api + "/rbac/grant", { username: TOKEN + "-writer",
+    role: "write" }, "granted Admin Write");
+  const added = await ldapAdd(ldapUrl, writer.dn,
     "uid=" + TOKEN + "-ldapforged," + usersDn,
     { objectClass: ["inetOrgPerson"], uid: TOKEN + "-ldapforged",
       cn: "Forged", sn: "Forged", stsProvisionedBy: "federation:x" });
@@ -752,7 +757,7 @@ async function partDelegate() {
   check("B10. an LDAP add naming stsProvisionedBy is refused " +
         "(STS-LDAP-0076), and no entry is made", function () {
     assert.strictEqual(added.ok, false, JSON.stringify(added));
-    assert.ok(n76 > c76, c76 + " -> " + n76);
+    assert.ok(n76 > c76, c76 + " -> " + n76 + " " + added.error);
     assert.ok(!/stsprovisionedby/i.test(ldapThere.raw),
               ldapThere.raw.slice(0, 300));
   });
