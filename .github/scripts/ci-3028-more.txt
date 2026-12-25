@@ -1,0 +1,15 @@
+sts_dual_control_directory
+sts_last_security_administrator
+sts_admin_device_requirement
+sts_browser_devices
+sts_delegation_policy
+sts_delegation_facts
+sts_kerberos_delegation
+sts_kerberos_chain_delegation
+sts_token_exchange_rules
+sts_token_exchange_chain_delegation
+sts_wstrust_chain_delegation
+sts_gnap_delegation
+sts_second_factor_doors
+sts_oidc_registration
+sts_admin_api_operations
