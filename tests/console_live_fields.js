@@ -63,9 +63,9 @@ function setting(key, text) {
 function pages() {
   log.debug('Entering pages().');
   const stream = (id) => ({ stream_id: id, status: 'enabled',
-    iss: 'https://sts.example/ssf', subjects: [], queue: [], history: [],
+    iss: 'https://sts.example/ssf', subjects: [], queue: [], log: [],
     events_requested: [], events_delivered: [], events_supported: [],
-    delivery: {}, deadLetters: [], counts: {} });
+    delivery: {}, deadLetters: [], counters: {}, aud: [] });
   log.debug('Leaving pages().');
   return {
     claims: ClaimsPage.claimPreviewForm('/admin/claims', 'ann',
