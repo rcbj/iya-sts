@@ -1063,7 +1063,6 @@ function childMain() {
       'person may no longer use', shutApi);
 
     // --- 7. An approval asked for over CIBA (#3322).
-    const approvals = require(ROOT_DIR + '/common/agent_approvals');
     const ciba7 = agentOf('ciba7');
     const row7 = delegate(ciba7, { approval: 'ciba' });
     const detail7 = function (id, extra) {

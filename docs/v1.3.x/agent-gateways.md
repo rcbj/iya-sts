@@ -80,6 +80,13 @@ call again once it is approved, and none does. A call that needs an approval is
 refused, and nobody is asked. An operation that needs an
 [approval](agent-approvals.md) needs a gateway that does both.
 
+**A gateway that asks by [external
+authorization](external-authorization.md) instead can.** Iya-STS then asks the
+person itself, and the agent sends
+[the same call again](external-authorization.md#a-call-that-waits). That was
+tested with agentgateway and Envoy, with an agent that speaks MCP 2026-07-28
+and holds its own token for the tool server.
+
 Three of them also stand in front of other agents, and all four in front of a
 model provider. What each does there, as tested:
 
@@ -142,7 +149,8 @@ HTTP service. A listing is permitted or refused as a whole, so it can show a
 tool that the agent may not call.
 
 External authorization is only the question. The agent either holds a token
-for each tool server itself, and then a call can wait for a person's approval,
+for each tool server itself, and then a call can
+[wait for a person's approval](external-authorization.md#a-call-that-waits),
 or the gateway also
 [exchanges the token](external-authorization.md#with-token-exchange), as
 agentgateway can.

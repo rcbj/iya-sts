@@ -424,6 +424,79 @@ open an MCP session with. Use an approval by
 [risk](agent-governance.md#what-an-agent-may-do-alone), or a delegation for
 reading and another for the calls that need an approval.
 
+### A call that waits
+
+With `authzen.extAuthzHoldCalls` on, the agent does not have to ask for a
+token first. It sends the call, the person is asked, and the agent sends the
+same call again once they have answered. It is off by default.
+
+**The gateway holds nothing.** It passes on what Iya-STS answers, and needs no
+setting for this. The waiting is a retry by the agent's MCP client:
+
+1. The agent calls the tool with its ordinary token, and the policy says that
+   a person has to approve that call.
+2. Iya-STS makes the request for the approval. The person is told
+   [the way they always are](agent-approvals.md), and sees the operation, the
+   tool and every argument.
+3. The agent gets HTTP 200 with a result that is not the tool's:
+
+   ```json
+   {"jsonrpc": "2.0", "id": 7,
+    "result": {"resultType": "input_required",
+               "requestState": "sts-hold.kR3v..."}}
+   ```
+
+   Nothing has reached the MCP server.
+4. The client sends the same call again with that `requestState`. While nobody
+   has answered, it gets the same answer. Once the person has approved, the
+   policy is asked again, and the call goes through, once. If they denied it,
+   or it ran out, the answer is 403 `not_approved`.
+
+**This is part of MCP.** The answer is an `InputRequiredResult` of the MCP
+specification, version 2026-07-28, *Multi Round-Trip Requests*
+(`basic/patterns/mrtr`). That version is the current one and not a draft. The
+page relies on these sentences of it:
+
+- "Servers **MUST** include at least one of `inputRequests` or `requestState`
+  in every `InputRequiredResult` response." Iya-STS sends `requestState`
+  alone: there is no question for the agent.
+- Without `inputRequests`, "the client **MAY** retry the original request
+  immediately". The specification names no interval, so a client that waits a
+  few seconds between two tries is a better one.
+- "If an `InputRequiredResult` contains the `requestState` field, the client
+  **MUST** echo back the exact value of that field when retrying the original
+  request."
+
+**Only a client that says it speaks that version is answered this way.** It
+says so twice, in the header `MCP-Protocol-Version` and in the body's `_meta`,
+and both have to say `2026-07-28`. Any other client could take the answer for
+the tool's result, so it gets `approval_required` as before. So does one whose
+gateway drops the header.
+
+What it holds to:
+
+- **The approval is for that call.** The agent, its session, the delegation,
+  the token's scopes and audiences, the operation, the tool and the exact
+  arguments are what the person approved. Any other call is another request.
+- **`requestState` permits nothing.** Iya-STS keeps a hash of it. Somebody who
+  has it and is not the agent with the same call gets what a wrong value gets.
+- **One call is one request**, however often it is sent and with whatever
+  state, also at two nodes. Nobody is told twice. A call that was denied is not
+  asked about again while its request is kept.
+- The [limits on waiting requests](agent-approvals.md) apply.
+- The realm's policy and the agent's delegation decide that a call waits, and
+  they are asked again when the approval is used. A delegation that was revoked
+  meanwhile stops the call.
+
+Give the operation a [class](agent-governance.md#what-an-agent-may-do-alone)
+of its own to have only some calls wait: a gateway rule that names the tool
+`pay` with the action `payroll.pay`, and `payroll.pay=consequential`. The
+agent's token then comes without waiting, and only that tool's calls ask
+somebody.
+
+A tool that answers `input_required` itself sends a state of its own. The next
+round is then another call for Iya-STS, and needs another approval.
+
 ## Answers
 
 | Status | `error` | When |
@@ -432,6 +505,7 @@ reading and another for the calls that need an approval.
 | 401 | `invalid_token` | the token is not good for this application, or no longer stands |
 | 403 | `access_denied` | the policy or the delegation refused it, or an approval was used or does not count here |
 | 403 | `approval_required` | a person has to approve it first |
+| 403 | `not_approved` | a call that waited was denied, ran out, was used, or is not the one that was approved |
 | 403 | `request_refused` | no rule is for it, or it could be read in two ways |
 | 503 | `temporarily_unavailable` | it could not be established; try again |
 
@@ -451,6 +525,7 @@ With only one there, it names none.
 | Setting | Environment variable | Default | What it does |
 |---|---|---|---|
 | `authzen.extAuthz` | `STS_AUTHZEN_EXT_AUTHZ` | `false` | The gRPC method answers |
+| `authzen.extAuthzHoldCalls` | `STS_AUTHZEN_EXT_AUTHZ_HOLD_CALLS` | `false` | [A call that waits](#a-call-that-waits) |
 | `authzen.extAuthzMaxMessageBytes` | `STS_AUTHZEN_EXT_AUTHZ_MAX_MESSAGE_BYTES` | `1048576` | The largest check that is read (4096–5242880). Keep it above the gateway's own limit for the body |
 
 The [AuthZEN settings](authzen.md#configuration) apply too:

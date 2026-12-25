@@ -1498,6 +1498,20 @@ user's page.
   `appAuthzenApplication` is, and audited as `application.update`.
   `add-mcp-gateway-rules` writes the eight of an MCP server, and
   `xacml_templates.ts`'s `mcp-server` is the policy for them.
+* **A CALL CAN WAIT FOR A PERSON (#3328, `authzen.extAuthzHoldCalls`, off).**
+  The policy's obligation decides that it needs one, never this door. `wait()`
+  hands the call to `common/agent_held_calls.ts`, which finds or makes the one
+  request for it, and the answer is a `denied_response` of status 200 whose
+  body is MCP 2026-07-28's `InputRequiredResult` with `requestState` alone.
+  The gateway passes it on and holds nothing. When the call comes again and
+  was approved, the approval is spent on it and the policies are asked ONCE
+  MORE with that transaction, so nothing the first question missed is skipped.
+  - **Only to a client that names the version in its header and its body**
+    (`canWait()`): an older one would take a 200 for the tool's result.
+  - **Only for a token that names no transaction**, of an agent with a
+    delegation and a session. One that names one has asked by itself.
+  - **The state is compared and never trusted**: the request is found by a
+    digest of the call. `common/CLAUDE.md` argues the rest.
 * **THE TOKEN IS VERIFIED HERE, AS A RESOURCE SERVER WOULD**, addressed to the
   application and asked for its standing. `context.sts_agent` is filled from
   the verified claims only.
