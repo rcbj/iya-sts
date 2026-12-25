@@ -1090,17 +1090,17 @@ const gnapCells = new GnapCells();
 const channelForOps = require('../common/cell_channel');
 channelForOps.registerOp('gnap-locate', function (body: any) {
   return gnapCells.locate(body);
-});
+}, { reads: true });
 channelForOps.registerOp('gnap-surrender-grant', function (body: any) {
   return gnapCells.surrender(body);
-});
+}, { reads: true });
 channelForOps.registerOp('gnap-grant-moved', function (body: any) {
   return gnapCells.moved(body);
 });
 channelForOps.registerOp('gnap-return-grant',
   function (body: any, ctx: any) {
     return gnapCells.returnGrant(body, String((ctx && ctx.peer) || ''));
-  });
+  }, { reads: true });
 
 // The pull as a remote act (#1590 Q5): see pull(). The bundle is sealed in
 // the intent row under the process's durable key-encryption key where it

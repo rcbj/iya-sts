@@ -1477,9 +1477,10 @@ so must `admin-ui/admin.ts`.
    5.5's `essential`: enforcing it means demanding a proof this grant has no
    parameter to carry.
 
-   **`PROTOCOL_CLAIMS` IS TWELVE NAMES AND IT IS A LIST RATHER THAN A
+   **`PROTOCOL_CLAIMS` IS TWELVE NAMES, WITH THE SEVEN THAT STATE AN AGENT'S
+   DELEGATION (#3028), AND IT IS A LIST RATHER THAN A
    BEHAVIOUR.** What an assertion carries beyond the profile's own claims is
-   copied onto the issued token (§3 claim 8) and the twelve are stripped first —
+   copied onto the issued token (§3 claim 8) and those are stripped first —
    an `exp` copied off an assertion would be a token lifetime chosen by whoever
    signed it. `accessToken()` puts them UNDER the protocol's own claims and OVER
    the console's configured ones: the protocol always wins, and an assertion is
@@ -7092,7 +7093,9 @@ transaction. An execution session that has ended refuses, and the same class
 answers introspection and every door a derived token comes back to (`ended()`).
 **A token has what its delegator still holds**: introspection and this
 service's own resource endpoints read the scope claim through
-`AgentRenewal.use()`, and a token with no scope left, or for no API left, has ended. RFC 7662
+`AgentRenewal.use()`. A token with no scope left has ended, and so has one
+for an API that is no longer passed on: it names all of its audiences wherever
+it is presented, so it is never good for some of them. RFC 7662
 section 2.2 lets the answer differ from the token. A permission is matched
 under its bare name only on a token for its own API.
 
@@ -7149,3 +7152,44 @@ still the chain of deriving clients, each agent's own client named as the agent
 audience or a resource the delegation no longer passes on is refused rather
 than narrowed (`AgentRenewal`, `STS-AGENT-0352`), so a client learns that it
 lost something.
+
+## A register that cannot be read (2026-12-24)
+
+"Could not be read" is never "there is none" here, on two sides.
+
+* **A refresh reads what its token rests on once, strictly**
+  (`restsOn()`, `admin_stats.restsOnOrThrow()`): the sign-on session and
+  whether it was authenticated, before anything is spent. Unread is 503
+  `temporarily_unavailable` (`STS-OAUTH-1034`). **An exchange asks it of a
+  token this realm issued, and only an agent's exchange is refused** where it
+  cannot be read (`STS-AGENT-0871`), before an approval is spent. A `sid` in
+  another issuer's token is not looked at.
+* **A revocation by index reads strictly** (`admin_stats.js`'s
+  `recordsUnder()`): what can be read is revoked, then it throws an error with
+  `unread` and `revoked`, so no caller takes the count as done. `/oauth2/revoke`
+  answers 503 (`STS-OAUTH-1035`, RFC 7009 section 2.2.1), the console's
+  revocation of a subject is refused (`STS-ADMIN-1139`), and a change of
+  authorization, a sign-out and a withdrawal of consent leave the rest to the
+  `oauth2.authorization-revocation` job, and so do a compromised device, a
+  signal a hosted surface received and a withdrawn signing key, whose
+  sessions are ended with the tokens as they can be read.
+* **What was left is a change of its own** in the job's store, with a time
+  before which it is not tried again, under a key that is not its `id`. A node
+  of an earlier release looks a change up by its `id`, so it leaves these
+  alone in a rolling upgrade, where it would have counted a unit it does not
+  know as done.
+* **A person whose subject the directory could not say is not done either**
+  (`helpers.subjectForNameOrThrow()`): their tokens filed under it alone would
+  be missed.
+* **A write the store refuses gives up only in the act** (`STS-OAUTH-1025`):
+  there is no row to come back to. The job keeps the slice under its cursor
+  with a wait (`keepSlice()`), holds up the rest of that change and goes on
+  to the others.
+* **No log line per failure**: an act's own row or answer says it, and a run
+  of the job says once how many it could not do.
+* **What still counts what it could read**: the family of a replayed code or
+  refresh token and of a refresh refused for its consent, where the family's
+  own mark is what refuses it; and an index key holding more than
+  `BY_INDEX_LIMIT` rows, which answers the first of them.
+
+`tests/unread_revocation.js`.

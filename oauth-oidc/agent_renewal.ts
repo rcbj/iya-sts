@@ -157,10 +157,14 @@ class AgentRenewal {
   /**
    * What an agent's token is good for now. The policies are asked about each
    * scope and each address it carries, at every use. It has ended when they
-   * keep none of its scopes, or none of its addresses.
+   * keep none of its scopes, or not every audience it is for: the token names
+   * them all wherever it is presented, so it cannot be good for some. A
+   * GNAP token's rights are narrowed one by one instead, and a refresh token
+   * (`renews`) may still be renewed for the audiences that are left.
    *
    * @param claims - the verified token's claims, or a GNAP token's record:
-   *   `relationshipId`, `sessionId`, `sts_agent`, `scope`, `aud`, `access`
+   *   `relationshipId`, `sessionId`, `sts_agent`, `scope`, `aud`, `access`;
+   *   and `renews`, true for what a refresh token was issued on
    * @returns the code of the refusal or '', and what is left
    */
   static use(claims: Json): Use {
@@ -187,6 +191,7 @@ class AgentRenewal {
       // A GNAP token's `aud` is its resource servers' names, and what a
       // delegation lists is where its rights are.
       const targets = rights.targets.length ? rights.targets : audiences;
+      const whole = !rights.targets.length && body.renews !== true;
       const got = verdicts.mayUse({ agentId: agentId,
         relationshipId: relationshipId,
         sessionId: String(body.sessionId || ''), door: 'use',
@@ -201,7 +206,8 @@ class AgentRenewal {
       };
       const lost = got.dropped.filter((one: Json) =>
         ['scope', 'target', 'operation'].some((kind) =>
-          one.question[kind] !== undefined && !left(kind).length))[0];
+          one.question[kind] !== undefined && (!left(kind).length ||
+            (kind === 'target' && whole))))[0];
       const kept = left('scope');
       if (!got.ok || lost) {
         out.code = String((lost || got.refused).code);

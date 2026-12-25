@@ -453,6 +453,22 @@ function subjectForName(name) {
   }
 }
 
+/**
+ * `subjectForName()` for a caller that must tell nobody from a directory that
+ * could not be read.
+ *
+ * @param name - the person's name
+ * @returns the subject, or `''` where the name is nobody's; throws where the
+ *   directory could not be read
+ */
+function subjectForNameOrThrow(name) {
+  log.debug("Entering subjectForNameOrThrow().");
+  const sub = subjectResolver && name
+    ? String(subjectResolver.subjectFor(String(name)) || '') : '';
+  log.debug("Leaving subjectForNameOrThrow().");
+  return sub;
+}
+
 // ---------------------------------------------------------------------------
 // WHICH PERSON A NAME IS (#3215). THREE QUESTIONS, THREE FUNCTIONS, and a
 // caller picks the one it is asking:
@@ -12416,6 +12432,7 @@ module.exports = {
   setSubjectResolver: setSubjectResolver,
   hasSubjectResolver: hasSubjectResolver,
   subjectForName: subjectForName,
+  subjectForNameOrThrow: subjectForNameOrThrow,
   personKeyOf: personKeyOf,
   principalNameOf: principalNameOf,
   signInNameOf: signInNameOf,

@@ -3689,6 +3689,26 @@ function sharedListenerWait(fingerprint, budgetMs, replacedRoot) {
   return wait;
 }
 
+// How many announcements of a worker's writes this process has heard, for
+// `writesHeard()`. A worker that is gone counts as one: it may have committed
+// something it could no longer announce.
+let workerWritesHeard = 0;
+
+/**
+ * Tells whether this process's workers wrote something since an earlier call,
+ * without asking the store: the same number means that they did not.
+ *
+ * @returns the number, or null where that is not known here: in a worker,
+ *   with the announcements off, or while an answered write is not announced
+ */
+function writesHeard() {
+  log.debug("Entering writesHeard().");
+  const known = !IS_REQUEST_WORKER && finishedTickets.size === 0 &&
+    (!frontWithWorkers() || readYourWrite());
+  log.debug("Leaving writesHeard(). " + known);
+  return known ? workerWritesHeard : null;
+}
+
 /**
  * Hands a worker's answer on at once, or — where it is marked
  * LISTENER_ROOT_HEADER — once this process's listener presents a chain under
@@ -3759,6 +3779,7 @@ function receiveCommitted(entry, committed) {
   // `sts_global_logout` investigation: a sign-out answered by that worker read
   // a session store missing a sign-in another worker had committed.
   if ((committed || {}).wrote) {
+    workerWritesHeard++;
     const wasCurrent = entry.generation >= generation;
     generation++;
     if (wasCurrent) {
@@ -5170,6 +5191,7 @@ function recoverFromGiveUp(pool) {
 function reap(entry, code, reason) {
   log.debug('Entering reap(). pid=' + entry.pid);
   workers = workers.filter(function (one) { return one !== entry; });
+  workerWritesHeard++;
   // THE CLUSTER RUNS IT WAS RUNNING FAIL NOW (#408), under their own code,
   // rather than waiting out their time limits for an answer nothing will
   // send. Their claims lapse as any run's does.
@@ -10526,6 +10548,7 @@ module.exports = {
   size: size,
   // Whether app.js's realm middleware catches up on an unknown realm here.
   frontWithWorkers: frontWithWorkers,
+  writesHeard: writesHeard,
   start: start,
   confirmCoordination: confirmCoordination,
   stop: stop,

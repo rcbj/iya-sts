@@ -517,21 +517,27 @@ function childMain() {
       return as(renewing.client, { grant_type: 'refresh_token',
         refresh_token: next });
     };
-    for (const [what, ask] of [['a refresh', renew],
-      ['an exchange by an agent', function () {
+    for (const [what, code, ask] of [['a refresh', 'STS-OAUTH-1034', renew],
+      ['an exchange by an agent', 'STS-AGENT-0871', function () {
         return exchange(renewing.client, 'access_token');
       }]]) {
-      const told = coded('STS-AGENT-0871');
+      const told = coded(code);
       const unread = await away(ask);
       note(refusedAs(unread, HttpStatus.SERVICE_UNAVAILABLE,
                      'temporarily_unavailable') &&
-        coded('STS-AGENT-0871') === told + 1,
+        coded(code) === told + 1,
       '3. ' + what + ' whose token cannot be looked up is refused, to be ' +
         'asked again', brief(unread));
       const later = await ask();
       note(later.status === HttpStatus.OK, '3. and ' + what + ' with the ' +
         'same token is answered once it can be', brief(later));
     }
+    // No agent is a party to it, and it is answered as it always was.
+    const plainly = await away(function () {
+      return swap({ subject_token: alice.json.access_token });
+    });
+    note(plainly.status === HttpStatus.OK, '3. an exchange between two ' +
+      'ordinary parties does not ask, and is answered', brief(plainly));
     delegations.revoke(relationship);
     const gone = await as(renewing.client, { grant_type: 'refresh_token',
       refresh_token: next });

@@ -3387,6 +3387,11 @@ const CODES = [
       'deleted here, because that cell did not finish the hand-over: the ' +
       'flow that sent it did not restart here (#1590).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-CELL-0229',
+    summary: 'An operation another cell asked was not answered: this process ' +
+      'could not read in time what its own cell had stored. The other cell ' +
+      'refuses what depends on it, or asks again.',
+    spec: '' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +
@@ -13757,8 +13762,10 @@ const CODES = [
     summary: 'The outstanding tokens carrying an authorization that was ' +
       'taken away (a role, a role or group membership, a delegated ' +
       'permission, an allowed scope) could not all be revoked ' +
-      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change ' +
-      'stands; the tokens not revoked are accepted until they expire.',
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2), or not all ' +
+      'read. The change stands, and the oauth2.authorization-revocation job ' +
+      'tries the rest again until it is done; the audit row it then writes ' +
+      'says so.',
     spec: 'none (recorded only)' },
   { code: 'STS-OAUTH-1023',
     summary: 'A slice of the tokens to revoke after a large authorization ' +
@@ -13774,11 +13781,12 @@ const CODES = [
       'revocation goes when its token expires. Raise the setting.',
     spec: 'none — logged, at most once a minute per process' },
   { code: 'STS-OAUTH-1025',
-    summary: 'The subjects left after the first slice of a large ' +
-      'authorization change could not be written down for the ' +
-      'oauth2.authorization-revocation job (#2321): their tokens are not ' +
-      'revoked and are accepted until they expire. The change stands; ' +
-      'the audit row of the change carries this code.',
+    summary: 'Subjects whose tokens are still to be revoked could not be ' +
+      'written down in the store (#2321). The change stands, and its audit ' +
+      'row carries this code. Where the oauth2.authorization-revocation job ' +
+      'met it, they are not written down yet and the job tries them again. ' +
+      'Where the change itself met it, nothing is kept to try from: what it ' +
+      'did not revoke is accepted until it expires.',
     spec: 'none (recorded only)' },
   { code: 'STS-OAUTH-1026',
     summary: 'A chunk of subjects a pending authorization change names was ' +
@@ -13835,7 +13843,18 @@ const CODES = [
       'fails closed: nothing is recorded, and the person may try again.',
     spec: 'none — the portal answers HTTP 503 with Retry-After under ' +
       'this code; the console test control (STS-ADMIN-0813) refuses' },
-  // STS-OAUTH-1034 through STS-OAUTH-1055 were numbered for the
+  { code: 'STS-OAUTH-1034',
+    summary: 'A refresh was refused for now because the token register, ' +
+      'which says what the refresh token rests on, could not be read. ' +
+      'Nothing was spent or issued, and the same refresh token works once ' +
+      'the store answers.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1035',
+    summary: 'Not every token of the grant could be read at the revocation ' +
+      'endpoint. Those that could be read are revoked, and the client sends ' +
+      'its request again.',
+    spec: 'RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable' },
+  // STS-OAUTH-1036 through STS-OAUTH-1055 were numbered for the
   // identity-assertion and workload grants of #3028 and dropped
   // before they shipped. Those numbers are not reused.
   { code: 'STS-SAML-0001',
@@ -26657,9 +26676,9 @@ const CODES = [
   { code: 'STS-AGENT-0395',
     summary: 'A token issued to an agent was answered as inactive, because ' +
       'its delegation, its agent or its execution session has ended, or ' +
-      'the delegator has lost every scope or API it is for; or a token that ' +
-      'names no agent was presented, and its client has become an agent\'s ' +
-      'since it was issued (#3028).',
+      'the delegator has lost every scope, or an API, it is for; or a ' +
+      'token that names no agent was presented, and its client has become ' +
+      'an agent\'s since it was issued (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0396',
     summary: 'A request named an execution session that is not a string, or ' +
@@ -27208,9 +27227,9 @@ const CODES = [
       'be fetched (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0621',
-    summary: 'An identity assertion authorization grant was refused ' +
-      'because it was issued to another client, or its own did not ' +
-      'authenticate (#3028).',
+    summary: 'An agent platform\'s assertion was refused because the ' +
+      'client that presented it did not authenticate, or it was issued to ' +
+      'another client (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0622',
     summary: 'An identity assertion authorization grant was refused ' +
@@ -34609,6 +34628,11 @@ const CODES = [
       'administrators decide the two, so nothing was changed; send them ' +
       'apart (#3174).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1139',
+    summary: 'Revoking every token of a subject was not finished, because ' +
+      'not every token could be read. Those that could be are revoked, and ' +
+      'the answer says how many; do it again.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
   { code: 'STS-ADMIN-1140',
     summary: 'An approved administrator act was not run: the administrator ' +
       'role, group or members it concerns changed after it was asked for, ' +

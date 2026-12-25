@@ -174,6 +174,8 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
   'no-host': { default: 'STS-AGENT-0215' },
   'held': { default: 'STS-AGENT-0223', use: 'STS-AGENT-0223' },
   'lifecycle': { default: 'STS-AGENT-0302' },
+  'restricted-delegator': { default: 'STS-AGENT-0160' },
+  'inactive-delegator': { default: 'STS-AGENT-0302' },
   'attestation': { default: 'STS-AGENT-0372' },
   'session-other': { default: 'STS-AGENT-0394', act: 'STS-AGENT-0440',
                      renew: 'STS-AGENT-0352' },
@@ -409,6 +411,7 @@ class AgentVerdicts {
     env(FACT.SEMANTICS, facts.semantics);
     env(FACT.ALLOWED_SEMANTICS, facts.allowedSemantics);
     env(FACT.LIFECYCLES, facts.lifecycles || []);
+    env(FACT.DELEGATOR_LIFECYCLE, one(facts.delegatorLifecycle || undefined));
     env(FACT.HOLDS, one(facts.holds), TYPE.INTEGER);
     env(FACT.HOSTS, one(facts.hostCount), TYPE.INTEGER);
     env(FACT.ATTESTATION, one(facts.attestation));
