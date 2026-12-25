@@ -4601,6 +4601,9 @@ issue ask through `common/agent_issuance.ts`, a renewal and a use through
   is spent; `agent_standing.ts` when a standing one would cover a run. A kind
   that is missing or not known refuses. `APPROVALS` is the one order, and
   `strongest()` only tells a person what is asked of them.
+  The boundary is built from the code in each process and is never read from
+  a realm's stored policies, so an older or edited one changes nothing here
+  (`tests/agent_approval_policy.js`, D).
 * **A permitted use is not recorded**, because it is asked at every request;
   every other answer is in `agent_explanations.ts`.
 
