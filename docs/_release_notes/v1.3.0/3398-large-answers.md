@@ -2,6 +2,7 @@
 title: "Pages of the console ask for less"
 kind: fixed
 issue: 3398
+pr: 3439
 backport: "1.2.x, 1.1.x"
 ---
 Three pages of the console no longer wait for answers of a megabyte or more:
