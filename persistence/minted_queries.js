@@ -25,7 +25,9 @@
 //   minted.byIndex  the rows filed under one index key of an `indexBy`
 //                   store (`sts_minted_index`, schema version 24): what a
 //                   walk of the whole store used to find, such as every
-//                   refresh token of one family.
+//                   refresh token of one family. At most `limit` of
+//                   them, in key column order after a cursor (#2614), so
+//                   that a caller which needs them all asks again.
 //   minted.newest   the live rows of one store in one realm with the
 //                   highest sort value first (2026-10-22, #820): what a
 //                   console list of the newest of a store shows, asked on
@@ -54,7 +56,7 @@ const READ = 'SELECT body FROM sts_minted WHERE handle = $1 AND realm = $2 ' +
 const BY_INDEX = 'SELECT m.key, m.key_sealed, m.body FROM sts_minted_index i ' +
   'JOIN sts_minted m ON m.handle = i.handle AND m.realm = i.realm AND ' +
   'm.key = i.key WHERE i.handle = $1 AND i.realm = $2 AND i.index_key = $3 ' +
-  'AND m.body <> $4 ORDER BY m.key LIMIT $5';
+  'AND i.key > $6 AND m.body <> $4 ORDER BY i.key LIMIT $5';
 
 // THE ROWS UNDER TWO INDEX KEYS AT ONCE (#2614): one person's tokens of one
 // client, where the person alone may hold thousands. It walks the FIRST
@@ -70,7 +72,7 @@ const BY_INDEX_BOTH = 'SELECT m.key, m.key_sealed, m.body FROM ' +
   '(SELECT y.key, y.key_sealed, y.body FROM sts_minted y WHERE ' +
   'y.handle = i.handle AND y.realm = i.realm AND y.key = i.key AND ' +
   'y.body <> $4 LIMIT 1) m WHERE i.handle = $1 AND i.realm = $2 AND ' +
-  'i.index_key = $3 ORDER BY i.key LIMIT $5';
+  'i.index_key = $3 AND i.key > $7 ORDER BY i.key LIMIT $5';
 
 const PAGE = 'SELECT key, key_sealed, body FROM sts_minted WHERE handle = $1 ' +
   'AND realm = $2 AND key > $3 AND body <> $4 AND (expires_at IS NULL OR ' +
@@ -156,8 +158,8 @@ const MARIADB = {
   'minted.byIndex': 'SELECT m.`key`, m.key_sealed, m.body FROM ' +
     'sts_minted_index i JOIN sts_minted m ON m.handle = i.handle AND ' +
     'm.realm = i.realm AND m.`key` = i.`key` WHERE i.handle = $1 AND ' +
-    'i.realm = $2 AND i.index_key = $3 AND m.body <> $4 ORDER BY m.`key` ' +
-    'LIMIT $5',
+    'i.realm = $2 AND i.index_key = $3 AND i.`key` > $6 AND ' +
+    'm.body <> $4 ORDER BY i.`key` LIMIT $5',
   // STRAIGHT_JOIN keeps the order the tables are written in, which is what
   // the LATERALs do for PostgreSQL.
   'minted.byIndexBoth': 'SELECT STRAIGHT_JOIN m.`key`, m.key_sealed, ' +
@@ -165,8 +167,8 @@ const MARIADB = {
     'x.handle = i.handle AND x.realm = i.realm AND x.index_key = $6 AND ' +
     'x.`key` = i.`key` JOIN sts_minted m ON m.handle = i.handle AND ' +
     'm.realm = i.realm AND m.`key` = i.`key` WHERE i.handle = $1 AND ' +
-    'i.realm = $2 AND i.index_key = $3 AND m.body <> $4 ' +
-    'ORDER BY i.`key` LIMIT $5',
+    'i.realm = $2 AND i.index_key = $3 AND i.`key` > $7 AND ' +
+    'm.body <> $4 ORDER BY i.`key` LIMIT $5',
   'minted.page': 'SELECT `key`, key_sealed, body FROM sts_minted WHERE ' +
     'handle = $1 AND realm = $2 AND `key` > $3 AND body <> $4 AND ' +
     '(expires_at IS NULL OR expires_at > $5) ORDER BY `key` LIMIT $6',
@@ -236,8 +238,8 @@ const BY_INDEX_LIMIT = PersistenceProperties.BY_INDEX_LIMIT;
  *   `minted.byIndexBoth`, `minted.newest`, `minted.count` or
  *   `minted.estimate`
  * @param {unknown[]} args - `[handle, realm, key]`,
- *   `[handle, realm, indexKey, limit?]`,
- *   `[handle, realm, indexKey, secondIndexKey, limit?]`,
+ *   `[handle, realm, indexKey, limit?, after?]`,
+ *   `[handle, realm, indexKey, secondIndexKey, limit?, after?]`,
  *   `[handle, realm, now, limit]`,
  *   `[handle, realm, now]` or `[handle, realm]`
  * @param {string} [engine] - 'mariadb' for MariaDB's spelling; anything
@@ -298,7 +300,8 @@ function buildPostgres(name, args) {
                                       String(a[2]), TOMBSTONE,
                                       Math.max(1, Math.min(BY_INDEX_LIMIT,
                                         Math.floor(Number(a[3]) ||
-                                                   BY_INDEX_LIMIT)))] };
+                                                   BY_INDEX_LIMIT))),
+                                      String(a[4] || '')] };
   }
   if (name === 'minted.byIndexBoth') {
     log.debug("Leaving buildPostgres().");
@@ -308,7 +311,8 @@ function buildPostgres(name, args) {
                                              Math.min(BY_INDEX_LIMIT,
                                                Math.floor(Number(a[4]) ||
                                                  BY_INDEX_LIMIT))),
-                                           String(a[3])] };
+                                           String(a[3]),
+                                           String(a[5] || '')] };
   }
   log.debug("Leaving buildPostgres().");
   throw new Error('minted_queries: unknown query "' + name + '"');

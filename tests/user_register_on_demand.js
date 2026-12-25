@@ -312,53 +312,52 @@ function child() {
                     body: sealed(blank(BOB, 4, 3000)) },
                   { key: foreignName, keySealed: '',
                     body: 'not a sealed body' }];
-    const lenient = await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 5,
-                                                      { also: 'two' });
-    let strict = null;
-    try {
-      await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 0,
-                                        { strict: true });
-    } catch (e) {
-      strict = e;
-    }
-    note(lenient.length === 1 && lenient[0].key === BOB &&
+    const PAGE = require(ROOT + '/persistence/minted_queries').PAGE_LIMIT;
+    const lenient = await minted.onDemandIndexPageAsync(HANDLE, REALM, 'one',
+      { also: 'two', after: 'cursor' });
+    note(lenient.rows.length === 1 && lenient.rows[0].key === BOB &&
+         lenient.unopened === 1 && lenient.next === '' &&
          pooled[0].name === 'minted.byIndexBoth' &&
-         pooled[0].args.length === 5 && pooled[0].args[2] !==
-           pooled[0].args[3] && pooled[0].args[4] === 5 &&
-         pooled[1].name === 'minted.byIndex',
+         pooled[0].args.length === 6 && pooled[0].args[2] !==
+           pooled[0].args[3] && pooled[0].args[4] === PAGE &&
+         pooled[0].args[5] === 'cursor',
          'B3. two index values are asked of the store as one question, by ' +
-         'their digests; a row that will not open is left out',
-         JSON.stringify([lenient.length, pooled]));
-    note(!!strict && strict.unopened === 1 && strict.rows.length === 1 &&
-         strict.rows[0].key === BOB,
-         'B3. asked strictly, that row makes it reject, with the rows that ' +
-         'opened', String(strict && strict.message));
-    // A full page: there may be more, so a strict caller is not told these
-    // are all of them.
+         'their digests and after the cursor; a row that will not open is ' +
+         'counted', JSON.stringify([lenient, pooled]));
+    // A full page says where the next one begins; a full answer to the
+    // synchronous question is not all of them to a strict caller.
     const LIMIT = require(ROOT + '/persistence/minted_queries')
       .BY_INDEX_LIMIT;
-    const whole = [];
-    while (whole.length < LIMIT - 1) {
-      whole.push(pooledRows[0]);
-    }
-    pooledRows = whole;
-    const short = await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 0,
-                                                    { strict: true });
-    whole.push(pooledRows[0]);
+    const many = function (count) {
+      const out = [];
+      while (out.length < count) {
+        out.push(pooledRows[0]);
+      }
+      return out;
+    };
+    pooledRows = many(PAGE);
+    const page = await minted.onDemandIndexPageAsync(HANDLE, REALM, 'one', {});
+    const cursors = [];
+    minted.setDemandBridge({ query: function (name, args) {
+      cursors.push(String(args[4] || ''));
+      return many(cursors.length === 1 ? LIMIT : 1);
+    } });
     let full = null;
     try {
-      await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 0,
-                                        { also: 'two', strict: true });
+      minted.onDemandByIndex(HANDLE, REALM, BOB, true);
     } catch (e) {
       full = e;
     }
-    const plain = await minted.onDemandByIndexAsync(HANDLE, REALM, 'one', 0);
-    note(short.length === LIMIT - 1 && !!full && !full.unopened &&
-         full.rows.length === LIMIT && plain.length === LIMIT,
+    cursors.length = 0;
+    const every = minted.onDemandByIndex(HANDLE, REALM, BOB, true, true);
+    note(page.next === ownName && page.rows.length === PAGE && !!full &&
+         full.rows.length === LIMIT && every.length === LIMIT + 1 &&
+         cursors.join() === ',' + ownName,
          'B4. as many rows as one question answers are not all of them to a ' +
-         'strict caller: it rejects as unread, with those rows',
-         JSON.stringify([short.length, String(full && full.message),
-                         plain.length]));
+         'strict caller, who is told; asked for every one, the store is ' +
+         'asked again after the last',
+         JSON.stringify([page.next, String(full && full.message),
+                         every.length, cursors]));
     // Asked strictly, what could not be read is thrown.
     const strictly = function (answer) {
       minted.setDemandBridge(answer ? { query: answer } : null);

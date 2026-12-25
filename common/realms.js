@@ -3982,7 +3982,7 @@ class DemandMap extends Map {
  * @param {any} [options]
  * @returns {Map<any, any> & { realmMap: (id?: any) => Map<any, any>,
  *   dropHeld: (realmId: string, key: string) => boolean,
- *   lookup: (indexKey: string) => any[],
+ *   lookup: (indexKey: string, must?: boolean, every?: boolean) => any[],
  *   lookupOrThrow: (indexKey: string) => any[], onDemandLive: () => boolean,
  *   lookupEntries: (indexKey: string) =>
  *     { key: any, origin: string, own: boolean, value: any }[],
@@ -3993,9 +3993,12 @@ class DemandMap extends Map {
  *     { rows: { key: any, value: any }[], next: string },
  *   warm: (keys: any[]) => Promise<void>, peek: (k: any) => any,
  *   getOrThrow: (k: any) => any,
- *   lookupEntriesAsync: (indexKey: string, limit?: number,
- *     options?: { also?: string, strict?: boolean }) =>
+ *   lookupEntriesAsync: (indexKey: string, limit?: number) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
+ *   lookupPageAsync: (indexKey: string,
+ *     options?: { also?: string, after?: string }) =>
+ *     Promise<{ entries: { key: any, value: any }[], next: string,
+ *       unopened: number }>,
  *   newestAsync: (limit: number) =>
  *     Promise<{ key: any, value: any }[] | null>,
  *   countAsync: () => Promise<number | null>,
@@ -4510,7 +4513,7 @@ function map(options) {
     // (`options.indexBy`, #766); empty for a store that has no index. On
     // demand, the index's rows as well (#820): each kept as it is read, a
     // key held here as it is, and a delete not yet written left out.
-    lookup: function (indexKey, must) {
+    lookup: function (indexKey, must, every) {
       log.debug("Entering lookup().");
       const target = per();
       const held = heldUnder(target, indexKey);
@@ -4524,7 +4527,7 @@ function map(options) {
       let unread = null;
       try {
         rows = onDemandReader.byIndex(handleName, realmId, indexKey,
-                                      must === true) || [];
+                                      must === true, every === true) || [];
       } catch (e) {
         log.debug("Caught in lookup(): " + ((e && e.message) || e));
         if (must !== true) {
@@ -4564,8 +4567,12 @@ function map(options) {
       return Array.from(out);
     },
     // `lookup()` for a caller that acts on "there are none": an index that
-    // could not be read, or a row under it that will not open, throws. The
-    // error's `keys` are the ones that were read.
+    // could not be read, a row under it that will not open, or more rows
+    // than one question answers, throws. The error's `keys` are the ones
+    // that were read, and what is left is somebody's to read a page at a
+    // time (`lookupPageAsync()`). `lookup(key, must, true)` asks for every
+    // page itself, standing still for each: for a caller with nobody to
+    // leave the rest to.
     lookupOrThrow: function (indexKey) {
       log.debug("Entering lookupOrThrow().");
       log.debug("Leaving lookupOrThrow().");
@@ -4869,22 +4876,13 @@ function map(options) {
     // The ambient realm's records filed under one index key, as
     // `[{ key, value }]`, at most `limit` of them where one is given. A
     // store that cannot be asked rejects.
-    // `options.also` names a second index key the records are filed under as
-    // well (#2614), so one person's tokens of one client are read without
-    // the person's others. `options.strict` is for a caller that acts on
-    // "there are none": a row that will not open rejects too, and either
-    // failure carries the `entries` that were read, what is held included.
-    lookupEntriesAsync: async function (indexKey, limit, options) {
+    lookupEntriesAsync: async function (indexKey, limit) {
       log.debug("Entering lookupEntriesAsync().");
-      const asked = options || {};
-      const also = asked.also ? String(asked.also) : '';
       const target = per();
       const most = limit > 0 ? limit : Infinity;
       const out = new Map();
       heldUnder(target, indexKey).forEach(function (key) {
-        if (!also || heldAlso(target, key, also)) {
-          out.set(key, target.get(key));
-        }
+        out.set(key, target.get(key));
       });
       if (!demandOn() || typeof onDemandReader.byIndexAsync !== 'function') {
         log.debug("Leaving lookupEntriesAsync(). Held.");
@@ -4893,20 +4891,8 @@ function map(options) {
         }).slice(0, most);
       }
       const realmId = partitionId(currentId());
-      let rows = [];
-      let unread = null;
-      try {
-        rows = await onDemandReader.byIndexAsync(handleName, realmId,
-          indexKey, limit, { also: also, strict: asked.strict === true });
-      } catch (e) {
-        log.debug("Caught in lookupEntriesAsync(): " +
-                  ((e && e.message) || e));
-        if (asked.strict !== true) {
-          throw e;
-        }
-        unread = e;
-        rows = (e && e.rows) || [];
-      }
+      const rows = await onDemandReader.byIndexAsync(handleName, realmId,
+                                                     indexKey, limit);
       // ANOTHER PROCESS'S ROWS of a `merge: 'own'` store (#1001) are handed
       // over as they are, each with its origin, beside this process's; a
       // held row is the fresher only for THIS process's own row.
@@ -4926,13 +4912,63 @@ function map(options) {
       const entries = Array.from(out, function (e) {
         return { key: e[0], origin: '', own: true, value: e[1] };
       }).concat(foreign).slice(0, most);
-      if (unread) {
-        log.debug("Leaving lookupEntriesAsync(). Unread; thrown.");
-        throw Object.assign(unread, { entries: entries });
-      }
       log.debug("Leaving lookupEntriesAsync(). " + entries.length +
                 " row(s).");
       return entries;
+    },
+    // EVERY RECORD FILED UNDER ONE INDEX KEY, A PAGE AT A TIME (#2614), for a
+    // caller that acts on all of them and must not take the first of them
+    // for all. The store's rows come in the order of its key column after a
+    // cursor (`options.after`), so one already dealt with is passed once and
+    // never fills a page again. What this process holds comes with the first
+    // page. `options.also` names a second index key the records are filed
+    // under as well, so one person's tokens of one client are read without
+    // the person's others. Answers `{ entries, next, unopened }`: `next` is
+    // '' after the last page, `unopened` how many rows would not open. A
+    // store that cannot be asked rejects, with the `entries` held here.
+    lookupPageAsync: async function (indexKey, options) {
+      log.debug("Entering lookupPageAsync().");
+      const asked = options || {};
+      const also = asked.also ? String(asked.also) : '';
+      const after = String(asked.after || '');
+      const target = per();
+      const out = new Map();
+      if (!after) {
+        heldUnder(target, indexKey).forEach(function (key) {
+          if (!also || heldAlso(target, key, also)) {
+            out.set(key, target.get(key));
+          }
+        });
+      }
+      const entriesOf = function () {
+        return Array.from(out, function (e) {
+          return { key: e[0], value: e[1] };
+        });
+      };
+      if (!demandOn()) {
+        log.debug("Leaving lookupPageAsync(). Held.");
+        return { entries: entriesOf(), next: '', unopened: 0 };
+      }
+      const realmId = partitionId(currentId());
+      let page = null;
+      try {
+        page = await onDemandReader.indexPageAsync(handleName, realmId,
+          indexKey, { also: also, after: after });
+      } catch (e) {
+        log.debug("Caught in lookupPageAsync(): " + ((e && e.message) || e));
+        throw Object.assign(e, { entries: entriesOf() });
+      }
+      page.rows.forEach(function (row) {
+        // A held row is the fresher, and one deleted here is gone.
+        if (target.has(row.key)) {
+          out.set(row.key, target.get(row.key));
+        } else if (!onDemandReader.journalled(handleName, realmId, row.key)) {
+          out.set(row.key, row.value);
+        }
+      });
+      log.debug("Leaving lookupPageAsync(). " + out.size + " row(s).");
+      return { entries: entriesOf(), next: page.next,
+               unopened: page.unopened };
     },
     // The newest rows of the ambient realm, highest `sortBy` first, as
     // `[{ key, value }]`: the store's newest `limit` and every held row

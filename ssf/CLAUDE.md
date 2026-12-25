@@ -633,10 +633,10 @@ ran the poll meanwhile. A row that is read and will not open is not waited
 for, nor is an act that threw: the event is recorded as failed and
 acknowledged, with an ERROR under `STS-SSF-0111`, once per change of what
 stopped it rather than per event, and ended by an info line once the surface
-has acted for `ACT_FAILURE_QUIET_MS` without a failure. **A read that answers
-as many rows as one question does (`BY_INDEX_LIMIT`) is unread too**: there
-may be more. What it answered is ended, and the SET is taken again until the
-rows under that value are fewer, as they expire.
+has acted for `ACT_FAILURE_QUIET_MS` without a failure. **However many
+tokens there are, one poll ends them all**: they are read a page at a time
+from a cursor (`oauth-oidc/CLAUDE.md`, *More tokens than one question
+answers*).
 
 **What nothing would send again goes to the job that revokes what an act could
 not** (`oauth2.authorization-revocation`, #3258, `oauth-oidc/CLAUDE.md`): what

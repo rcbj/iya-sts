@@ -32,7 +32,9 @@
 //   F. (that job) the tokens of a compromised device, of a received signal
 //      and of a withdrawn signing key: what could be read at once, with the
 //      sessions of the last, and the rest by the job. What is left is under a
-//      key that a node of an earlier release does not find.
+//      key that a node of an earlier release does not find;
+//   G. (that job) more tokens than one question answers: signed out
+//      everywhere, and a signing key withdrawn.
 //
 // In a child process, for the stack's reason.
 // ===========================================================================
@@ -55,6 +57,9 @@ const API_BASE = 'https://api.ur.example/';
 const PERMISSION = API_BASE + 'write';
 const TOKENS = 'admin_stats.tokens';
 const STORES = [TOKENS, 'oauth2_bcp.refreshTokens', 'oauth2_bcp.grantTokens'];
+// Rows a page of the stand-in answers; its synchronous question answers all
+// but where `fail.full` says how many.
+const PAGE = 3;
 const HAS_JOB = fs.existsSync(path.join(__dirname, '..', 'oauth-oidc',
                                         'authorization_revocation.js'));
 
@@ -112,7 +117,7 @@ function request(port, jar, method, at, form, headers) {
 function standIn(realms) {
   log.debug("Entering standIn().");
   const stored = {};
-  const fail = { index: false, rows: false, unopened: '' };
+  const fail = { index: false, rows: false, unopened: '', full: 0 };
   const asked = { reads: [], indexes: [] };
   const shutOut = function (key) {
     return typeof fail.unopened === 'function' ? fail.unopened(key)
@@ -180,23 +185,36 @@ function standIn(realms) {
       if (strict && shut) {
         throw unread({ rows: rows, unopened: 1 });
       }
+      if (fail.full && rows.length >= fail.full) {
+        if (strict) {
+          throw unread({ rows: rows.slice(0, fail.full) });
+        }
+        return rows.slice(0, fail.full);
+      }
       return rows;
     },
-    // Asked by the acts that can wait, under two keys at once (#2614).
-    byIndexAsync: async function (handle, realmId, indexKey, limit, how) {
-      const declared = realms.handleFor(handle);
-      const both = function (rows) {
-        return rows.filter(function (row) {
-          return !how.also || (declared.lookupsOf(row.value, row.key) || [])
-            .indexOf(how.also) >= 0;
-        });
-      };
-      try {
-        return both(this.byIndex(handle, realmId, indexKey, how.strict));
-      } catch (e) {
-        log.debug("Caught in byIndexAsync(): " + ((e && e.message) || e));
-        throw Object.assign(e, { rows: both(e.rows || []) });
+    // Asked by the job and the acts that can wait, a page at a time (#2614).
+    indexPageAsync: async function (handle, realmId, indexKey, how) {
+      asked.indexes.push(indexKey);
+      if (fails(fail.index, indexKey)) {
+        throw unread();
       }
+      const declared = realms.handleFor(handle);
+      const page = Array.from(stored[handle].keys()).sort()
+        .filter(function (key) {
+          const under = declared.lookupsOf(stored[handle].get(key), key) || [];
+          return key > how.after && under.indexOf(indexKey) >= 0 &&
+            (!how.also || under.indexOf(how.also) >= 0);
+        }).slice(0, PAGE);
+      const opened = page.filter(function (key) {
+        return !shutOut(key);
+      });
+      return { unopened: page.length - opened.length,
+               next: page.length < PAGE ? '' : page[page.length - 1],
+               rows: opened.map(function (key) {
+                 return { key: key, value:
+                   JSON.parse(JSON.stringify(stored[handle].get(key))) };
+               }) };
     },
     journalled: function () {
       return false;
@@ -310,6 +328,7 @@ async function sections(check) {
     store.fail.index = false;
     store.fail.rows = false;
     store.fail.unopened = '';
+    store.fail.full = 0;
     later(6000);
   };
 
@@ -359,8 +378,8 @@ async function sections(check) {
   store.fail.unopened = claimsOf(carol[0].access_token).jti;
   let act = null;
   try {
-    act = actions.tokenAction({ action: 'revoke-subject',
-                                subject: 'ur-carol' });
+    act = await actions.tokenAction({ action: 'revoke-subject',
+                                      subject: 'ur-carol' });
   } catch (e) {
     log.debug("Caught in sections(): " + ((e && e.message) || e));
     act = { ok: null, errors: [String((e && e.message) || e)] };
@@ -372,8 +391,8 @@ async function sections(check) {
         'C1. revoking a subject says it is not finished; what could be read ' +
         'is revoked', JSON.stringify(act));
   answers();
-  act = actions.tokenAction({ action: 'revoke-subject',
-                              subject: 'ur-carol' });
+  act = await actions.tokenAction({ action: 'revoke-subject',
+                                    subject: 'ur-carol' });
   check(act.ok === true && !(await active(carol[0].access_token)),
         'C2. and done again it is finished', JSON.stringify(act));
 
@@ -711,6 +730,52 @@ async function others(check, on) {
   on.revocation.revocationLeft({ change: 'nothing', target: 'x', units: [] });
   check(on.revocation.pendingIn('') === 0, 'F10. nothing left, nothing kept',
         on.revocation.pendingIn(''));
+
+  // --- G. more than one question answers
+  await on.answers();
+  const many = [];
+  for (let i = 0; i < 9; i++) {
+    many.push(await on.password('ur-bob'));
+  }
+  const live = async function (answers) {
+    let count = 0;
+    for (const one of answers) {
+      count += (await on.active(one.access_token) ? 1 : 0) +
+        (await on.active(one.refresh_token) ? 1 : 0);
+    }
+    return count;
+  };
+  on.store.settle();
+  on.store.fail.full = 4;
+  const logout = require('../logout/logout');
+  const out = logout.terminate('ur-bob', [], { channel: 'test' });
+  const rest = await live(many);
+  const since = await on.password('ur-bob');
+  const owed = on.revocation.pendingIn('');
+  on.store.settle();
+  const sixth = await on.revocation.drain('');
+  check(out.ok && rest > 0 && owed === 1 && sixth.finished === 1 &&
+        sixth.revoked >= rest && (await live(many)) === 0 &&
+        (await live([since])) === 2 && /background job/.test(out.message),
+        'G1. signed out everywhere, a person\'s tokens beyond the ones read ' +
+        'are revoked by the job, and none issued since',
+        JSON.stringify([rest, owed, sixth, out.message]));
+  const keyed = [];
+  for (let i = 0; i < 6; i++) {
+    keyed.push(await on.password('ur-erin'));
+  }
+  const kid2 = JSON.parse(Buffer.from(keyed[0].access_token.split('.')[0],
+                                      'base64url').toString('utf8')).kid;
+  on.store.settle();
+  rotation.withdrawSigner(on.realms.DEFAULT_ID, 'oauth', kid2, {});
+  const signed = await live(keyed);
+  const due = on.revocation.pendingIn('');
+  on.store.settle();
+  const seventh = await on.revocation.drain('');
+  check(signed > 0 && due === 1 && seventh.finished === 1 &&
+        (await live(keyed)) === 0,
+        'G2. as are those of a withdrawn signing key',
+        JSON.stringify([signed, due, seventh]));
   log.debug("Leaving others().");
 }
 
@@ -741,7 +806,7 @@ function run(t) {
   rows.forEach(function (row) {
     t.check(row.ok, row.what, row.detail);
   });
-  t.equal(rows.length, HAS_JOB ? 28 : 9, 'every assertion of the child ran');
+  t.equal(rows.length, HAS_JOB ? 30 : 9, 'every assertion of the child ran');
   if (!rows.length) {
     t.log.info(String(child.stderr || child.stdout).slice(-2000));
   }

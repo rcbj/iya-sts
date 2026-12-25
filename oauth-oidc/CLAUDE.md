@@ -7032,7 +7032,28 @@ source scan quotes verbatim stays in that file.
   of the job says once how many it could not do.
 * **What still counts what it could read**: the family of a replayed code or
   refresh token and of a refresh refused for its consent, where the family's
-  own mark is what refuses it; and an index key holding more than
-  `BY_INDEX_LIMIT` rows, which answers the first of them.
+  own mark is what refuses it.
 
-`tests/unread_revocation.js`.
+**More tokens than one question answers (#2614).** A revoked token stays filed
+until it expires, so a second question without a cursor would answer the same
+rows again.
+
+* **Whoever can wait reads on to the end**: `admin_stats.revokeUnderAsync()`
+  (a received signal, the console's revocation of a subject) walks page after
+  page (`walkFiled()`) and answers once all are revoked.
+* **An act that cannot wait asks once**, revokes what it got, and takes a full
+  answer for "not all read": the job does the rest. A global sign-out leaves
+  one too (`logout/logout.ts`), for what was issued before it began, by the
+  person's name and by their subject: the entry that joins the two may be gone
+  when the job runs.
+* **The job walks too, about `ROWS_PER_SLICE` records in one run of one
+  change**, so that one subject does not hold up a realm. What is left of the
+  chunk takes its place, each unit with where it had come to, and the claim's
+  value counts such steps, so each is done by one node. No wait is added: the
+  next run goes on. A walk that could not read everything says so at its end
+  and is tried again from the beginning, as before.
+* **The records of one refresh family are all read at once**, synchronously:
+  the answer to `/oauth2/revoke` depends on it, and nobody would read the rest
+  later.
+
+`tests/unread_revocation.js`, `tests/revocation_beyond_a_page.js`.

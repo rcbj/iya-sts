@@ -3420,18 +3420,19 @@ function familyForIssuance(jti, parentJti, parentFamily) {
 
 // The records a store files under a family, `[jti, record]` each. With
 // `unreadOut` the store is read strictly and what could not be is put there.
+// EVERY one, however many (#2614): nobody reads the rest of a family later.
 function recordsOfFamily(store, familyId, unreadOut) {
   log.debug("Entering recordsOfFamily().");
   let jtis = [];
   if (!unreadOut) {
-    jtis = store.lookup(familyId);
+    jtis = store.lookup(familyId, false, true);
     log.debug("Leaving recordsOfFamily().");
     return jtis.map(function (jti) {
       return [jti, store.get(jti)];
     });
   }
   try {
-    jtis = store.lookupOrThrow(familyId);
+    jtis = store.lookup(familyId, true, true);
   } catch (e) {
     log.debug("Caught in recordsOfFamily(): " + ((e && e.message) || e));
     unreadOut.push(e);

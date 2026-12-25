@@ -41,12 +41,10 @@
 //   D15. what is held is found through an index of it, built at the first
 //        question and kept through a write, a delete (as an eviction is)
 //        and an edit in place, without walking what is held again (#2614);
-//   D16. `lookupEntriesAsync()` narrows by a second index key, held rows
-//        and the store's alike;
-//   D17. asked strictly, what could not be read rejects with the entries
-//        that were; asked otherwise, a failed read still rejects bare.
-//
-// In a child process: it installs a stand-in reader in `common/realms.js`.
+//   D16. `lookupPageAsync()` narrows by a second index key, held rows and
+//        stored ones;
+//   D17. a page that could not be read rejects, the first with what is held;
+//   D18. page after page, every row filed under a key is answered (#2614).
 // ===========================================================================
 
 const fs = require('fs');
@@ -72,6 +70,7 @@ function child() {
     const stored = new Map([['far-1', { family: 'f', n: 1 }],
                             ['far-2', { family: 'f', n: 2 }],
                             ['gone', { family: 'f', n: 3 }]]);
+    const paged = new Map();
     const pending = new Set();
     const asked = [];
     let active = true;
@@ -97,20 +96,27 @@ function child() {
           return { key: e[0], value: e[1] };
         });
       },
-      byIndexAsync: async function (handle, realmId, indexKey, limit, how) {
+      byIndexAsync: async function (handle, realmId, indexKey, limit) {
         asked.push('indexAsync:' + indexKey + ':' + limit);
-        if (handle === 'test.ods.held') {
-          asked.push('also:' + ((how && how.also) || ''));
-          if (failing) {
-            throw new Error('unread');
-          }
-          return [];
-        }
         return Array.from(stored.entries()).filter(function (e) {
           return e[1].family === indexKey;
         }).slice(0, limit).map(function (e) {
           return { key: e[0], value: e[1] };
         });
+      },
+      // Two rows a page, in key order.
+      indexPageAsync: async function (handle, realmId, indexKey, how) {
+        asked.push('page:' + indexKey + ':' + how.also + ':' + how.after);
+        if (failing) {
+          throw new Error('unread');
+        }
+        const rows = Array.from(paged.entries()).filter(function (e) {
+          return e[1].keys.indexOf(indexKey) >= 0 && e[0] > how.after;
+        }).slice(0, 2).map(function (e) {
+          return { key: e[0], value: e[1] };
+        });
+        return { rows: rows, unopened: 0,
+                 next: rows.length < 2 ? '' : rows[1].key };
       },
       readMany: function (handle, realmId, keys) {
         asked.push('many:' + keys.slice().sort().join('+'));
@@ -195,7 +201,7 @@ function child() {
       held15.set('h' + i, { keys: ['all', i % 2 ? 'odd' : 'even', 'n' + i] });
     }
     const keysUnder = async function (key, also) {
-      return (await held15.lookupEntriesAsync(key, 0, { also: also }))
+      return (await held15.lookupPageAsync(key, { also: also })).entries
         .map(function (one) {
           return one.key;
         }).sort().join();
@@ -217,25 +223,45 @@ function child() {
          JSON.stringify([built, found, walked, now15]));
     note(await keysUnder('odd', 'n11') === 'h11' &&
          await keysUnder('odd', 'n12') === '' &&
-         asked.indexOf('also:n11') >= 0,
+         asked.indexOf('page:odd:n11:') >= 0,
          'D16. a second index key narrows what is held, and is asked of the ' +
          'store', JSON.stringify(asked.slice(-4)));
     failing = true;
     const failed17 = [];
-    for (const strict of [true, false]) {
+    for (const after of ['', 'h0']) {
       try {
-        await held15.lookupEntriesAsync('n11', 0, { strict: strict });
+        await held15.lookupPageAsync('n11', { after: after });
         failed17.push('answered');
       } catch (e) {
         failed17.push(e.entries ? e.entries.map(function (one) {
           return one.key;
-        }).join() : 'bare');
+        }).join() || 'none' : 'bare');
       }
     }
     failing = false;
-    note(failed17.join() === 'h11,bare',
-         'D17. a strict lookup that could not be read rejects with what is ' +
-         'held; any other rejects as it did', failed17.join());
+    // Five stored rows: one held in a newer state, one deleted here.
+    ['z1', 'z2', 'z3', 'z4', 'z5'].forEach(function (k) {
+      paged.set(k, { keys: ['zed'], n: 'stored' });
+    });
+    held15.set('z4', { keys: ['zed'], n: 'held' });
+    pending.add('z3');
+    const pages = [];
+    let after18 = '';
+    do {
+      const page = await held15.lookupPageAsync('zed', { after: after18 });
+      pages.push(page.entries.map(function (one) {
+        return one.key + '=' + one.value.n;
+      }).join('+'));
+      after18 = page.next;
+    } while (after18 && pages.length < 9);
+    pending.delete('z3');
+    note(pages.join('|') === 'z4=held+z1=stored+z2=stored|z4=held|z5=stored',
+         'D18. every row filed under a key is answered a page at a time: ' +
+         'what is held with the first, the held value of a row the store ' +
+         'has too, and none deleted here', JSON.stringify(pages));
+    note(failed17.join() === 'h11,none',
+         'D17. a page that could not be read rejects, the first with what ' +
+         'is held', failed17.join());
 
     asked.length = 0;
     const first = store.get('never');

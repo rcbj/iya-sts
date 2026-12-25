@@ -231,6 +231,17 @@
 // every mode: a sign-out, a withdrawal of consent, a compromised device, a
 // received signal, a withdrawn signing key.
 //
+// **AND A SUBJECT MAY HOLD MORE TOKENS THAN ONE QUESTION ANSWERS (#2614).** A
+// revoked token stays filed until it expires, so asking again would answer
+// the same ones for ever. The act asks once; more than that is "not read", and
+// the job's. The job reads asynchronously, page after page from a cursor
+// (`admin_stats.js`, `walkFiled()`), so every row is passed once. A slice
+// stops after about `ROWS_PER_SLICE` rows, for the realm's other changes: its
+// chunk is written again with the units not done, each with where it had come
+// to (`from`) and `walked` one more, under the same cursor, and the next run
+// goes on there on whichever node. A unit that could not read everything
+// starts from the beginning when it is tried again.
+//
 // **A NODE OF AN EARLIER RELEASE LEAVES THOSE ALONE.** It knows neither the
 // wait nor the units that name an act, and would count a unit it cannot carry
 // out as done. It asks the store for a row by the row's `id`; one that is
@@ -289,6 +300,10 @@ const CHANGE_MARGIN_MS = OauthOidcProperties.CHANGE_MARGIN_MS;
 // realm-wide re-decision: 20 pages of 500, 10 000 records a run, 2 000 a
 // second at the job's 5 s. A larger register is walked over several runs.
 const SCAN_PAGES_PER_RUN = OauthOidcProperties.SCAN_PAGES_PER_RUN;
+
+// About how many token records one slice reads before it leaves the rest to
+// the next run.
+const ROWS_PER_SLICE = OauthOidcProperties.ROWS_PER_SLICE;
 
 // How old a chunk with no header must be before the job removes it: a
 // header is written just after its chunks, so a younger one may be another
@@ -366,8 +381,19 @@ interface Unit {
   // sessions of what is read by then end too (`signing_rotation.ts`).
   signer?: { unit: string; kid: string; compromised: boolean;
              requestedBy: string };
+  // A sign-out everywhere: every token the person held at that instant.
+  everything?: boolean;
   // CAEP's initiating entity, where it is not the administrator's act.
   entity?: string;
+  // Where the job had come to in this unit's tokens (`walkFiled()`).
+  from?: Json;
+}
+
+// How far one unit was done: `next` is where the next run goes on.
+interface Walked {
+  revoked: number;
+  rows: number;
+  next: Json;
 }
 
 // What a chunk row holds: a slice's units, or the units that failed, to be
@@ -379,6 +405,8 @@ interface Chunk {
   units: Unit[];
   tries?: number;
   notBefore?: number;
+  // How many runs stopped inside it with more to read.
+  walked?: number;
 }
 
 // What `token_redecision.ts` hands `redecisionStarted()`.
@@ -448,6 +476,13 @@ interface AuthorizationRevocationDeps {
                  predicate?: (record: Json) => boolean): number;
     revokeFiledUnder(keys: string[], predicate: (record: Json) => boolean,
                      via: string, how: Json): number;
+    revokeHeldByAsync(name: string, kinds: string[], via: string, how: Json,
+                      predicate: (record: Json) => boolean,
+                      walk: Json): Promise<Walked>;
+    revokeFiledUnderAsync(keys: string[],
+                          predicate: (record: Json) => boolean, via: string,
+                          how: Json, walk: Json): Promise<Walked>;
+    REVOCABLE_KINDS: string[];
     carriedKey(kind: string, client: string, value: string): string;
     applicationOfToken(record: Json): string;
     revoke(jti: string, via: string, how: Json, exp?: number): boolean;
@@ -466,7 +501,8 @@ interface AuthorizationRevocationDeps {
   isBoundTo(record: Json, keys: Json): boolean;
   signalTokens(signal: Json): { keys: string[]; unread: unknown;
                                 test: (record: Json) => boolean };
-  withdrawSigner(realm: string, signer: Json): Json;
+  withdrawSignerRest(realm: string, signer: Json, walk: Json):
+    Promise<Walked>;
   // The pending stores, the slice claims, the scheduler, a row id, the
   // clock.
   rows: PendingStore;
@@ -477,6 +513,8 @@ interface AuthorizationRevocationDeps {
   now(): number;
   // How many subjects one step revokes; `SLICE` but for a test.
   slice: number;
+  // And about how many token records; `ROWS_PER_SLICE` but for a test.
+  rowsPerSlice: number;
 }
 
 // Trimmed, unique without regard to case, as first spelt. Called once per
@@ -1053,6 +1091,12 @@ class AuthorizationRevocation {
         return authn.endsWithSession(record, signOut.session, signOut.access);
       };
     }
+    if (unit.everything) {
+      log.debug("Leaving AuthorizationRevocation.predicateOf(). All held.");
+      return function (record: Json): boolean {
+        return Number(record.issuedAt || 0) <= before;
+      };
+    }
     log.debug("Leaving AuthorizationRevocation.predicateOf().");
     return function (record: Json): boolean {
       if (KINDS.indexOf(String(record.kind)) < 0) {
@@ -1122,25 +1166,15 @@ class AuthorizationRevocation {
   }
 
   // One subject's tokens: a person's through the person's index rows, a
-  // client's through the rows of what was taken.
+  // client's through the rows of what was taken. For the act itself, which
+  // cannot wait; the acts that hand their own units over never come here.
   private revokeUnit(unit: Unit, before: number, via: string,
                      how: Json): number {
     const { log, stats: register } = this.deps;
     log.debug("Entering AuthorizationRevocation.revokeUnit().");
     const predicate = this.predicateOf(unit, before);
     let count = 0;
-    if (unit.signer) {
-      const done = this.deps.withdrawSigner(this.deps.realms.currentId(),
-                                            unit.signer);
-      count = Number(done && done.tokensRevoked) || 0;
-      if (done && done.unread) {
-        log.debug("Leaving AuthorizationRevocation.revokeUnit(). Unread.");
-        throw Object.assign(new Error('not every token the key signed could ' +
-          'be read'), { revoked: count });
-      }
-    } else if (unit.signal) {
-      count = this.revokeSignalled(unit.signal, before, via, how);
-    } else if (unit.index && unit.index.length) {
+    if (unit.index && unit.index.length) {
       count = register.revokeFiledUnder(unit.index, predicate, via, how);
     } else if (unit.person) {
       count = register.revokeHeldBy(unit.person, KINDS, via, how, predicate);
@@ -1152,26 +1186,75 @@ class AuthorizationRevocation {
     return count;
   }
 
+  // The same for the job: a page at a time from where the unit had come to,
+  // for about `rows` rows.
+  private async walkUnit(unit: Unit, before: number, via: string, how: Json,
+                         rows: number): Promise<Walked> {
+    const { log, stats: register } = this.deps;
+    log.debug("Entering AuthorizationRevocation.walkUnit().");
+    const walk = { from: unit.from || null, rows: rows };
+    let done: Walked = { revoked: 0, rows: 0, next: null };
+    if (unit.signer) {
+      done = await this.deps.withdrawSignerRest(
+        this.deps.realms.currentId(), unit.signer, walk);
+    } else if (unit.signal) {
+      done = await this.walkSignalled(unit.signal, before, via, how, walk);
+    } else {
+      const predicate = this.predicateOf(unit, before);
+      if (unit.index && unit.index.length) {
+        done = await register.revokeFiledUnderAsync(unit.index, predicate,
+                                                    via, how, walk);
+      } else if (unit.person) {
+        done = await register.revokeHeldByAsync(unit.person,
+          unit.everything ? register.REVOCABLE_KINDS : KINDS, via, how,
+          predicate, walk);
+      } else if (unit.client) {
+        done = await register.revokeFiledUnderAsync(this.keysOf(unit),
+                                                    predicate, via, how,
+                                                    walk);
+      }
+    }
+    log.debug("Leaving AuthorizationRevocation.walkUnit(). " + done.revoked);
+    return done;
+  }
+
   // The tokens a received signal names, looked for anew: the directory may
   // not have said whose address it is before.
-  private revokeSignalled(signal: Json, before: number, via: string,
-                          how: Json): number {
+  private async walkSignalled(signal: Json, before: number, via: string,
+                              how: Json, walk: Json): Promise<Walked> {
     const { log, stats: register } = this.deps;
-    log.debug("Entering AuthorizationRevocation.revokeSignalled().");
+    log.debug("Entering AuthorizationRevocation.walkSignalled().");
     const picked = this.deps.signalTokens(signal);
-    const count = picked.keys.length
-      ? register.revokeFiledUnder(picked.keys, function (record: Json) {
+    const done = await register.revokeFiledUnderAsync(picked.keys,
+      function (record: Json) {
         // Held to when the signal was acted on, whatever it says of itself.
         return Number(record.issuedAt || 0) < before + CHANGE_MARGIN_MS &&
                picked.test(record);
-      }, via, how) : 0;
-    if (picked.unread) {
-      log.debug("Leaving AuthorizationRevocation.revokeSignalled(). Unread.");
+      }, via, how, walk);
+    if (picked.unread && !done.next) {
+      log.debug("Leaving AuthorizationRevocation.walkSignalled(). Unread.");
       throw Object.assign(new Error('not every person the signal names could ' +
-        'be looked up'), { revoked: count });
+        'be looked up'), { revoked: done.revoked, rows: done.rows });
     }
-    log.debug("Leaving AuthorizationRevocation.revokeSignalled(). " + count);
-    return count;
+    log.debug("Leaving AuthorizationRevocation.walkSignalled(). " +
+              done.revoked);
+    return done;
+  }
+
+  // What a unit's revocations say of themselves: a re-decision is the
+  // policy's act, a taking away the administrator's, and what another act
+  // left is that act's.
+  private saidOf(unit: Unit, why: string): { via: string; how: Json } {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.saidOf().");
+    const via = unit.redecide
+      ? 'a policy that now refuses it (' + why + ')'
+      : (unit.signOut || unit.bound || unit.signal || unit.signer ||
+         unit.everything
+        ? why : 'an authorization taken away (' + why + ')');
+    log.debug("Leaving AuthorizationRevocation.saidOf().");
+    return { via: via, how: { initiatingEntity: unit.entity ||
+      (unit.redecide ? 'policy' : 'admin') } };
   }
 
   // A slice of units, each revoked on its own: the others go on where one
@@ -1186,16 +1269,9 @@ class AuthorizationRevocation {
     let revoked = 0;
     const left: Unit[] = [];
     units.forEach(function (unit) {
-      // A re-decision is the policy's act; a taking away the
-      // administrator's.
-      const via = unit.redecide
-        ? 'a policy that now refuses it (' + why + ')'
-        : (unit.signOut || unit.bound || unit.signal || unit.signer
-          ? why : 'an authorization taken away (' + why + ')');
-      const how = { initiatingEntity: unit.entity ||
-                      (unit.redecide ? 'policy' : 'admin') };
+      const said = self.saidOf(unit, why);
       try {
-        revoked += self.revokeUnit(unit, before, via, how);
+        revoked += self.revokeUnit(unit, before, said.via, said.how);
       } catch (e: any) {
         log.debug("Caught in AuthorizationRevocation.revokeSlice(): " +
                   ((e && e.message) || e));
@@ -1207,6 +1283,44 @@ class AuthorizationRevocation {
     log.debug("Leaving AuthorizationRevocation.revokeSlice(). " + revoked +
               " revoked, " + left.length + " subject(s) left.");
     return { revoked: revoked, left: left };
+  }
+
+  // The job's slice. `more` is the units it stopped in or before, for the
+  // next run to go on with.
+  private async walkSlice(units: Unit[], before: number, why: string):
+      Promise<{ revoked: number; left: Unit[]; more: Unit[] }> {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.walkSlice(). " +
+              units.length);
+    const out = { revoked: 0, left: [] as Unit[], more: [] as Unit[] };
+    let rows = this.deps.rowsPerSlice;
+    for (const unit of units) {
+      if (rows <= 0) {
+        out.more.push(unit);
+        continue;
+      }
+      const said = this.saidOf(unit, why);
+      try {
+        const done = await this.walkUnit(unit, before, said.via, said.how,
+                                         rows);
+        out.revoked += done.revoked;
+        rows -= done.rows;
+        if (done.next) {
+          out.more.push(Object.assign({}, unit, { from: done.next }));
+        }
+      } catch (e: any) {
+        log.debug("Caught in AuthorizationRevocation.walkSlice(): " +
+                  ((e && e.message) || e));
+        // What could be read of the subject's was revoked.
+        out.revoked += Number(e && e.revoked) || 0;
+        rows -= Number(e && e.rows) || 1;
+        out.left.push(Object.assign({}, unit, { from: undefined }));
+      }
+    }
+    log.debug("Leaving AuthorizationRevocation.walkSlice(). " + out.revoked +
+              " revoked, " + out.left.length + " subject(s) left, " +
+              out.more.length + " not done.");
+    return out;
   }
 
   // The chunk that has failed units done again: `tries` of them so far.
@@ -1549,9 +1663,11 @@ class AuthorizationRevocation {
         break;
       }
       const before = Number(due && due.tries) || 0;
+      const walked = Number(due && due.walked) || 0;
       const claimed = await this.deps.claims().claim({
         scope: SLICE_SCOPE, value: id + '|' + cursor +
-          (before ? '|' + before : ''),
+          (before || walked ? '|' + before : '') +
+          (walked ? '|' + walked : ''),
         ttlMs: SLICE_CLAIM_MS, realm: realm });
       if (!claimed || !claimed.ok) {
         if (claimed && claimed.reason === 'used') {
@@ -1569,7 +1685,7 @@ class AuthorizationRevocation {
       }
       const chunk = chunkStore.get(id + '#' + cursor);
       const missing = !(chunk && Array.isArray(chunk.units));
-      if (!missing && (Number(chunk.tries) || 0) !== before) {
+      if (!missing && !this.isAt(chunk, before, walked)) {
         // Tried by another run since it was read, and waiting again.
         out.waiting++;
         break;
@@ -1585,17 +1701,19 @@ class AuthorizationRevocation {
                   'its subjects keep their tokens until they expire.');
       }
       const units: Unit[] = missing ? [] : chunk.units;
-      const slice = realmTable.run(realm, function () {
-        return self.revokeSlice(units, Number(row.createdAt),
-                                row.why || row.change);
-      }) as { revoked: number; left: Unit[] };
+      const slice = await (realmTable.run(realm, function () {
+        return self.walkSlice(units, Number(row.createdAt),
+                              row.why || row.change);
+      }) as Promise<{ revoked: number; left: Unit[]; more: Unit[] }>);
       out.slices++;
       out.revoked += slice.revoked;
       run.left += slice.left.length;
       // COMPARE AND SET: written only while the cursor is still where
       // this slice began.
       const now: PendingRow | undefined = store.get(id);
-      if (!now || Number(now.cursor) !== cursor) {
+      if (!now || Number(now.cursor) !== cursor ||
+          (!missing && !this.isAt(chunkStore.get(id + '#' + cursor), before,
+                                  walked))) {
         log.debug("AuthorizationRevocation.drain(): the cursor of " + id +
                   " moved under this slice; leaving it to its mover.");
         break;
@@ -1628,6 +1746,19 @@ class AuthorizationRevocation {
           break;
         }
       }
+      if (slice.more.length) {
+        // Not done with this chunk: what is left of it takes its place, and
+        // the next run goes on. The header first, so a node that dies here
+        // leaves the chunk as it was, to be walked again.
+        store.set(id, Object.assign({}, now, { chunks: chunks,
+                                               revoked: revoked,
+                                               failed: failed }));
+        chunkStore.set(id + '#' + cursor, { id: id,
+          createdAt: this.deps.now(), units: slice.more, tries: before,
+          walked: walked + 1 });
+        out.waiting++;
+        break;
+      }
       // The header before the chunk: a chunk without one is swept, and a
       // header naming a chunk that is gone would be a subject missed.
       if (next >= chunks) {
@@ -1650,12 +1781,23 @@ class AuthorizationRevocation {
     return true;
   }
 
+  // Whether a chunk is still the one a run read: not tried, nor gone on
+  // with, by another meanwhile.
+  private isAt(chunk: Chunk | undefined, tries: number,
+               walked: number): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.isAt().");
+    log.debug("Leaving AuthorizationRevocation.isAt().");
+    return !!chunk && (Number(chunk.tries) || 0) === tries &&
+      (Number(chunk.walked) || 0) === walked;
+  }
+
   // A slice whose rest the store would not take: its change's row says so,
   // and it stays under the cursor, with only what is left of it and a wait
   // where the store takes that. Where it does not, the slice is as it was and
   // waits for its claim to lapse; what of it is revoked is not revoked again.
   private keepSlice(realm: string, id: string, row: PendingRow,
-                    slice: { revoked: number; left: Unit[] },
+                    slice: { revoked: number; left: Unit[]; more: Unit[] },
                     tries: number): void {
     const { log, realms: realmTable } = this.deps;
     log.debug("Entering AuthorizationRevocation.keepSlice(). " + id);
@@ -1668,7 +1810,7 @@ class AuthorizationRevocation {
       this.deps.rows.realmMap(realm).set(id, Object.assign({}, row, {
         revoked: Number(row.revoked || 0) + slice.revoked }));
       this.deps.chunks.realmMap(realm).set(id + '#' + Number(row.cursor),
-        this.retryChunk(id, slice.left, tries));
+        this.retryChunk(id, slice.left.concat(slice.more), tries));
     } catch (e: any) {
       log.debug("Caught in AuthorizationRevocation.keepSlice(): " +
                 ((e && e.message) || e));
@@ -1815,15 +1957,18 @@ class AuthorizationRevocation {
       signalTokens: function (signal: Json): Json {
         return require('../ssf/ssf_receivers').surfaceTokens(signal);
       },
-      withdrawSigner: function (realm: string, signer: Json): Json {
-        return require('../common/signing_rotation').withdrawSigner(realm,
-          signer.unit, signer.kid, { compromised: signer.compromised,
-            requestedBy: signer.requestedBy, again: true });
+      withdrawSignerRest: function (realm: string, signer: Json,
+                                    walk: Json): Promise<Walked> {
+        return require('../common/signing_rotation').withdrawSignerRest(
+          realm, signer.unit, signer.kid, {
+            compromised: signer.compromised,
+            requestedBy: signer.requestedBy }, walk);
       },
       now: function (): number {
         return Date.now();
       },
-      slice: SLICE
+      slice: SLICE,
+      rowsPerSlice: ROWS_PER_SLICE
     };
   }
 

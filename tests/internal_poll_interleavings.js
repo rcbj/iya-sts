@@ -107,6 +107,7 @@ function child() {
     const stored = new Map();
     const asked = [];
     let before = null;
+    let pageRows = 500;
     const under = function (indexKey, also) {
       const out = [];
       stored.forEach(function (value, key) {
@@ -146,19 +147,26 @@ function child() {
         asked.push({ sync: true, key: indexKey });
         return under(indexKey);
       },
-      byIndexAsync: async function (handle, realmId, indexKey, limit, how) {
-        const one = { sync: false, key: indexKey,
-                      also: String((how && how.also) || '') };
+      indexPageAsync: async function (handle, realmId, indexKey, how) {
+        const one = { sync: false, key: indexKey, also: how.also,
+                      after: how.after };
         asked.push(one);
-        const rows = under(indexKey, one.also);
+        const rows = under(indexKey, one.also).filter(function (row) {
+          return row.key > how.after;
+        }).sort(function (a, b) {
+          return a.key < b.key ? -1 : 1;
+        }).slice(0, pageRows);
         await new Promise(function (resolve) {
           setImmediate(resolve);
         });
+        const page = { rows: rows, unopened: 0,
+                       next: rows.length < pageRows ? ''
+                         : rows[pageRows - 1].key };
         if (before) {
-          await before(one, rows);
+          await before(one, page);
         }
         one.rows = rows.length;
-        return rows;
+        return page;
       },
       journalled: function (handle, realmId, key) {
         return handle === HANDLE && pending.has(key);
@@ -322,12 +330,12 @@ function child() {
     const early = store(tokenOf(late));
     changed(late);
     let since = null;
-    before = async function (one, rows) {
+    before = async function (one, page) {
       if (one.key === 's:' + late.sub && !since) {
         since = tokenOf(late, { issuedAt: Date.now() + 2000 });
         store(since);
         // Answered as a read that began after it would be.
-        rows.push({ key: since.jti, value: Object.assign({}, since) });
+        page.rows.push({ key: since.jti, value: Object.assign({}, since) });
       }
     };
     await receivers.pollAll();
@@ -505,11 +513,10 @@ function child() {
       };
     });
     let sealedRows = 0;
-    before = async function (one, rows) {
+    before = async function (one, page) {
       if (one.key === 's:' + sealed.sub) {
         sealedRows++;
-        throw Object.assign(new Error(sealedRows + ' row(s) will not open'),
-                            { unopened: sealedRows, rows: rows });
+        page.unopened = sealedRows;
       }
     };
     await receivers.pollAll();
@@ -539,21 +546,35 @@ function child() {
          'revoked and the event recorded as failed',
          JSON.stringify(eight && eight.reactions));
 
-    // As the reader rejects when it answered as many as it reads at once.
+    // More than two pages, and the store gone after the first.
     await settle();
-    const many = store(tokenOf(sealed));
+    pageRows = 3;
+    const many = [];
+    for (let i = 0; i < 8; i++) {
+      many.push(store(tokenOf(sealed)));
+    }
+    const ended = function () {
+      return many.filter(function (jti) {
+        return stats.isRevoked(jti);
+      }).length;
+    };
     const setMany = changed(sealed);
-    before = async function (one, rows) {
-      if (one.key === 's:' + sealed.sub) {
-        throw Object.assign(new Error('there may be more'), { rows: rows });
+    before = async function (one) {
+      if (one.after) {
+        throw new Error('the store does not answer');
       }
     };
     await receivers.pollAll();
     before = null;
-    note(stats.isRevoked(many) && queued().indexOf(setMany) >= 0 &&
-         !entryOf(setMany),
-         'I8. more rows than one read answers: what was read is revoked and ' +
-         'the SET stays queued', String(queued().indexOf(setMany)));
+    const part = [ended(), queued().indexOf(setMany) >= 0,
+                  !!entryOf(setMany)];
+    await receivers.pollAll();
+    pageRows = 500;
+    note(part[0] > 0 && part[0] < 8 && part[1] && !part[2] &&
+         ended() === 8 && queued().indexOf(setMany) < 0,
+         'I8. more rows than one read answers, and the next cannot be read: ' +
+         'what was read is revoked, the SET stays queued, and the next poll ' +
+         'revokes them all', JSON.stringify([part, ended()]));
 
     // --- I9 ------------------------------------------------------------
     await settle();
