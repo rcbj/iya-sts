@@ -237,37 +237,23 @@ async function families() {
             "STS-SAML-0061", c, HttpStatus.FORBIDDEN);
     const q = query(authn(P, spF), key, "SAMLRequest", "rs-" + i);
     const redirect = await K.send(K.rb(P) + "/saml2/sso?" + q);
-    if (q.length > 16000) {
-      // PINNED, WHERE THE WIRE DIFFERS: an SLH-DSA signature (17 088 bytes)
-      // does not fit a request line node's HTTP parser takes (16 KiB of
-      // headers), so the Redirect binding cannot carry it at all — the
-      // listener answers 431 before the service reads anything. The
-      // in-process file calls the handler and never meets the limit.
-      K.check(row[0] + ": a Redirect-binding request this long (" +
-              q.length + " octets) is refused by the listener, 431",
-              function () {
-                assert.strictEqual(redirect.status, 431, K.shown(redirect));
-              });
-      K.check(row[0] + ": and so its tampered twin never reaches a verifier",
-              function () {
-                assert.ok(!K.toSignIn(redirect));
-              });
-    } else {
-      f = await fieldsOf(P, spF);
-      K.check(row[0] + ": a Redirect-binding AuthnRequest is VERIFIED",
-              function () {
-                assert.ok(K.toSignIn(redirect), K.shown(redirect));
-                assert.strictEqual(String(f.samlAuthnRequestVerification ||
-                  "").indexOf("verified redirect " + row[1]), 0,
-                JSON.stringify(f.samlAuthnRequestVerification));
-              });
-      c = await coded(P, "STS-SAML-0061", function () {
-        return K.send(K.rb(P) + "/saml2/sso?" + q.replace(
-          "RelayState=rs-" + i, "RelayState=rX-" + i));
-      });
-      refused(row[0] + ": a tampered Redirect request is REFUSED, 403", c,
-              HttpStatus.FORBIDDEN);
-    }
+    // SLH-DSA INCLUDED: its signature alone is 17 088 bytes, past the 16 KiB
+    // of headers node's parser stops at by itself, and within the 64 KiB
+    // the service takes (`http.maxHeaderBytes`, #3235).
+    f = await fieldsOf(P, spF);
+    K.check(row[0] + ": a Redirect-binding AuthnRequest is VERIFIED",
+            function () {
+              assert.ok(K.toSignIn(redirect), K.shown(redirect));
+              assert.strictEqual(String(f.samlAuthnRequestVerification ||
+                "").indexOf("verified redirect " + row[1]), 0,
+              JSON.stringify(f.samlAuthnRequestVerification));
+            });
+    c = await coded(P, "STS-SAML-0061", function () {
+      return K.send(K.rb(P) + "/saml2/sso?" + q.replace(
+        "RelayState=rs-" + i, "RelayState=rX-" + i));
+    });
+    refused(row[0] + ": a tampered Redirect request is REFUSED, 403", c,
+            HttpStatus.FORBIDDEN);
     const anchored = await sp(P, "md-" + slug(row[0]));
     await K.ok(K.rb(P) + "/admin-api/saml2/set-metadata-signing-certificate",
                { sp: anchored, value: key.cert.b64 },
