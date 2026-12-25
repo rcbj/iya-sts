@@ -542,8 +542,8 @@ async function sectionsIn(t, mode) {
                                               secOwnerAdded]));
     const ownerToken = function (subject) {
       return api.writePrincipalFor({ locals: { apiCaller: {
-        kind: 'person', name: subject, scopes: ['owner:read',
-                                                'owner:write'] } } },
+        kind: 'person', name: subject, realm: realmId,
+        scopes: ['owner:read', 'owner:write'] } } },
         { sub: subject }, realmId);
     };
     const holdsUser = function (name, user) {

@@ -244,6 +244,11 @@ accepts a token that realm's own `sts-api-client` was issued, with
 the realm's issuer and audience, and refuses that token the same service-wide
 operations the console refuses the realm's administrators.
 
+A default-realm administrator who works in another realm is a person of the
+default realm. A policy of the realm can name them by their own subject, the
+`urn:uuid:` value in their access token's `sub`. In that realm's audit log,
+`actorRealm` in a row's detail says which realm such an administrator is of.
+
 ### Separated — SPIFFE, by ADDRESS
 
 SPIFFE is separated per realm, and the discriminator is neither a path nor a name but the **endpoint address**.

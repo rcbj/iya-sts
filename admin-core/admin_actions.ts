@@ -764,6 +764,7 @@ const MFA_ACTIONS = ['clear-totp', 'clear-key', 'clear-email-factor',
 // The shortest statement of how a person's identity was verified (#1504).
 // The number is `AdminCoreProperties.MIN_EVIDENCE_LENGTH`.
 import AdminCoreProperties = require('./properties');
+import CallerIdentity = require('../common/caller_identity');
 const MIN_EVIDENCE_LENGTH = AdminCoreProperties.MIN_EVIDENCE_LENGTH;
 
 // BUILT FROM THE SWITCH BELOW RATHER THAN TYPED, for the reason
@@ -4370,7 +4371,7 @@ class AdminActions {
       const { serviceAccounts } = this.deps;
       const adding = action === 'add-service-account-owner';
       const owner = String(body.owner == null ? '' : body.owner).trim();
-      const caller = { caller: ctx.admin ? ctx.admin.username : '' };
+      const caller = { caller: CallerIdentity.nameHere(ctx.admin) };
       const result: any = adding
         ? serviceAccounts.addOwner(who, owner, caller)
         : serviceAccounts.removeOwner(who, owner, caller);
@@ -4496,7 +4497,7 @@ class AdminActions {
       owners: body.owners,
       destination: body.destination,
       secretName: body.secretName
-    }, { caller: ctx.admin ? ctx.admin.username : '' });
+    }, { caller: CallerIdentity.nameHere(ctx.admin) });
     const ownersOf = function (account) {
       log.debug("Entering ownersOf().");
       log.debug("Leaving ownersOf().");
@@ -4705,7 +4706,7 @@ class AdminActions {
   // the act would leave, as the bootstrap administrator's rule is.
   // ---------------------------------------------------------------------------
   private deletePersonAction(body: any, ctx: any) {
-    const { log, auditLog, realms, errorCodes } = this.deps;
+    const { log, auditLog, errorCodes } = this.deps;
     log.debug("Entering AdminActions.deletePersonAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
@@ -4756,11 +4757,8 @@ class AdminActions {
     // both console roles, and would otherwise be told it is the last holder.
     const seeded = ldap.isBootstrapAdministratorEntry(stored);
     // THEMSELVES: the token's person, in the realm the token was issued in.
-    // A default-realm administrator acting in a trust realm is never the
-    // trust realm's namesake.
     const admin = ctx.admin;
-    const sameRealm = !!admin && (!admin.realm ||
-                                  String(admin.realm) === realms.currentId());
+    const sameRealm = CallerIdentity.isHere(admin);
     if (!seeded && sameRealm &&
         ((subject && String(admin.sub || '').toLowerCase() === subject) ||
          String(admin.username || '').toLowerCase() ===
