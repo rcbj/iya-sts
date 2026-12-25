@@ -8511,24 +8511,38 @@ concurrent first requests to those realms on B (`cluster/CLAUDE.md`, *A node's
 thread and its lifetime*, has the numbers either side of the fix).
 `service_state.ts`'s cold-start settle had the same loop over every realm.
 
-* **`helpers.prepareKeySet(realmId)`** generates the four RSA pairs with
+* **`helpers.prepareKeySet(realmId)`** generates every key pair of the set with
   `crypto.generateKeyPair` — libuv's threads, never this one — and hands them
   to the factory through `prepared`; `makeStsKeys(made)` assembles the set
   either way, so there is ONE assembly and the two doors cannot disagree about
   its shape (`crypto.selfSignedRsaCertificate()` takes `rsaPrivateKeyPem`).
-  The six curve keys, the secret and the certificate signature stay on the
-  thread: tens of milliseconds. **The factory's order is untouched** — stored,
-  a sibling's, then generated — and a prepared set the factory does not use is
-  dropped. It never rejects: a failure is `STS-CORE-0092` and the read
-  generates on the thread as before.
+  The secret and the certificate signature stay on the thread: tens of
+  milliseconds (the curve pairs did too until #3251). **The factory's order is
+  untouched** — stored, a sibling's, then generated — and a prepared set the
+  factory does not use is dropped. It never rejects: a failure is
+  `STS-CORE-0092` and the read generates on the thread as before.
+* **A reader waits for the next keys and not for their certificates** (#3251).
+  Current and next are published together (#1392), so a JWKS waits for the
+  mint. It waited for a certificate of each next key too, with no limit, which
+  is longer than the ten seconds a client gives. `scheduleNextGenerations()`
+  leaves the certification in flight; a signature whose use case asks for a
+  certificate waits for it, within `CERTIFICATE_WAIT_MS`. So the first JWKS of
+  a realm may name a next key without its `x5c`.
 * **`prepareKeySets(ids)`** runs them one after another with a `setImmediate`
   between realms: one realm's four generations fill the default thread pool,
   which DNS, the file system and scrypt share.
 * **Callers**: the middleware in `app.js` below the cluster barrier (the
   request's realm — after the first request a map lookup), the realm list and
-  drill-down on both admin surfaces, and `settleSigningKeys()`. A read reached
-  another way — an LDAP bind, a KDC exchange, a background sweep — still
-  generates on the thread, one realm.
+  drill-down on both admin surfaces, and `settleSigningKeys()`. **And every
+  signer that can wait** (`keySetInTheMaking()`, #3251): the first signature in
+  a new realm need not come from a request to it. The create of a product realm
+  gives its administrator a password, and that event is signed in the new realm
+  while the middleware had prepared the realm that was asked. **ONE PATH IS
+  LEFT**: a synchronous signer or read that is the first in a new realm and
+  comes another way — an LDAP bind, a KDC exchange, a background sweep — still
+  generates on the thread. It costs that process one key set, once per realm:
+  1.2 s on a GitHub runner, 2.4 s on a loaded laptop, in which it answers
+  nobody. The two key renewal jobs came that way and skip such a realm now.
 * **Node's own asynchronous door**: RSA and EC generation is node's OpenSSL
   with an asynchronous door of its own, on libuv's thread pool, which costs no
   IPC and no child — the door the post-quantum keys use too since #363. 3aa's
@@ -20079,6 +20093,11 @@ Three jobs, the module deciding WHEN and the key's owner what a renewal IS,
 store of kid → instant), because neither kind of key records when it was
 made and a stored row is never changed. So the first run after an upgrade
 rotates nothing. `tests/key_renewal.js` A, D and E hold it.
+
+**THE LAST TWO MAKE NO REALM ITS FIRST KEYS** (#3251): they ask
+`helpers.keySetIfMade()`, as the signing rotation does, and a realm with no
+set waits for their next turn. `.of()` made the whole set on the event loop
+for a realm created a moment before. `tests/realm_first_key_read.js` E.
 
 ## `claim_locales.ts`: A STORED LANGUAGE OF EIGHT CLAIMS (#1328)
 
