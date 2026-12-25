@@ -24,10 +24,10 @@
 //      issues two different token sets;
 //   b. in RFC 9700 mode (a second realm), the code's replay at B also
 //      revokes the refresh token A issued for it (RFC 9700 4.14.2);
-//   c. one refresh token sent to A and B at once in RFC 9700 mode: one 200
-//      and one `invalid_grant` (STS-OAUTH-0516 on the realm's audit), and
-//      the winner's new refresh token refused afterwards, its family
-//      revoked (STS-OAUTH-0517);
+//   c. one refresh token sent to A and B at once in RFC 9700 mode: at most
+//      one 200, the replay `invalid_grant` (STS-OAUTH-0516 on the realm's
+//      audit), and the winner, or its new refresh token afterwards, refused
+//      because the replay revoked the family (STS-OAUTH-0517 or -0214);
 //   d. a PAR request_uri whose authorization completed at A is refused at
 //      B's authorization endpoint (it is spent when the code is issued: a
 //      second visit before that starts a sign-in again);
@@ -475,6 +475,7 @@ async function refreshes() {
   assert.strictEqual(issued.status, 200, issued.raw.slice(0, 300));
   const before516 = await codeCount(BCP, "STS-OAUTH-0516");
   const before517 = await codeCount(BCP, "STS-OAUTH-0517");
+  const before214 = await codeCount(BCP, "STS-OAUTH-0214");
   const pair = await Promise.all([
     refresh(NODE_A, BCP, issued.body.refresh_token),
     refresh(NODE_B, BCP, issued.body.refresh_token)]);
@@ -484,29 +485,36 @@ async function refreshes() {
   const loser = pair.filter(function (r) {
     return r.status !== 200;
   })[0];
-  check("c. one 200 and one invalid_grant", function () {
-    assert.ok(winner && loser, JSON.stringify(pair.map(function (r) {
-      return r.status + " " + r.raw.slice(0, 120);
-    })));
-    assert.strictEqual(loser.body.error, "invalid_grant", loser.raw);
+  // The replay revokes the family, and may do so before the first use has
+  // asked whether it is revoked (STS-OAUTH-0517): then neither has a token,
+  // which is what the first would have been left with anyway.
+  check("c. at most one 200, and every other answer is invalid_grant",
+        function () {
+    assert.ok(loser, "the token was redeemed twice");
+    pair.forEach(function (r) {
+      assert.ok(r === winner || r.body.error === "invalid_grant", r.raw);
+    });
   });
   const saw516 = await sawCode(BCP, "STS-OAUTH-0516", before516);
   check("c. the second redemption is a replay (STS-OAUTH-0516)", function () {
     assert.ok(saw516, "no STS-OAUTH-0516 row");
   });
-  let late = null;
-  for (let i = 0; i < 20; i += 1) {
+  let late = winner ? null : loser;
+  for (let i = 0; winner && i < 20; i += 1) {
     late = await refresh(NODE_B, BCP, winner.body.refresh_token);
     if (late.status !== 200) {
       break;
     }
     await sleep(250);
   }
-  const saw517 = await sawCode(BCP, "STS-OAUTH-0517", before517);
+  // By its family's id, or by its own where the replay already knew of it.
+  const revoked = await codeCount(BCP, "STS-OAUTH-0214") > before214 ||
+    await sawCode(BCP, "STS-OAUTH-0517", before517) ||
+    await codeCount(BCP, "STS-OAUTH-0214") > before214;
   check("c. the winner's new refresh token is refused afterwards, its " +
-        "family revoked (STS-OAUTH-0517)", function () {
+        "family revoked (STS-OAUTH-0517 or -0214)", function () {
     assert.strictEqual(late.status, 400, late.raw.slice(0, 300));
-    assert.ok(saw517, "no STS-OAUTH-0517 row");
+    assert.ok(revoked, "no STS-OAUTH-0517 or STS-OAUTH-0214 row");
   });
   log.debug("Leaving refreshes().");
 }
