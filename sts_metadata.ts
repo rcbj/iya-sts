@@ -13013,7 +13013,7 @@ class StsMetadata {
     const { log, config, authorizationServers } = this.deps;
     log.debug("Entering StsMetadata.pageJson().");
     const report = this.describeEndpoints();
-    const json: any = Object.assign({}, this.metadataJson(base, report), {
+    const json = Object.assign({}, this.metadataJson(base, report), {
       rows: report.rows,
       https: !!config.value('global.https'),
       rfc9700: !!config.value('oauth2.rfc9700'),
@@ -13024,7 +13024,7 @@ class StsMetadata {
       groupOrder: GROUP_ORDER
     });
     if (shown) {
-      delete json.endpoints;
+      Reflect.deleteProperty(json, 'endpoints');
     }
     log.debug("Leaving StsMetadata.pageJson(). " + report.rows.length +
               " endpoint(s).");

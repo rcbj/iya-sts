@@ -2814,6 +2814,7 @@ Scope: `admin:console`.
 | `groupsPage` | query | integer |  | Which page of `groups` to return, clamped as `page` is. |
 | `groupGrantsPage` | query | integer |  | Which page of `groupGrants` to return, clamped as `page` is. |
 | `groupPermissionsPage` | query | integer |  | Which page of `groupPermissions` to return, clamped as `page` is. |
+| `rows` | query | one of `all`, `shown` |  | `shown` answers in `users` only the people the console draws: the 20 that match `userq` from `userfrom`, and none once `user` names somebody. The default is `all`, every identity known. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
@@ -3386,7 +3387,7 @@ As `image/svg+xml`.
 
 **Set the language the console is drawn in, for yourself**
 
-Writes the signed-in person's own `preferredLanguage` (RFC 2798), or removes it when `lang` is empty, and answers the console's catalogs in the language now in force. A tag no catalog answers is refused (400, STS-I18N-0008).
+Writes the signed-in person's own `preferredLanguage` (RFC 2798), or removes it when `lang` is empty, and answers the console's catalogs in the language now in force. With catalogs=files, the language member names the static catalog files rather than carrying the catalogs. A tag no catalog answers is refused (400, STS-I18N-0008).
 
 **Mirrors** `GET /admin` on the admin console.
 
@@ -3396,6 +3397,7 @@ Scope: `admin:console`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `catalogs` | query | one of `files` |  | files: name the static catalog files instead of carrying the catalogs. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
