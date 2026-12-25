@@ -557,7 +557,7 @@ function notePass(req, began, answer, shared) {
   const early = pass.caughtUp && pass.byPullStartedAt > 0 && bound > 0 &&
     pass.byPullStartedAt < bound;
   const what = req ? req.method + ' ' +
-    String(req.originalUrl || req.url || '').split('?')[0] : 'an operation';
+    require('../common/audit').requestPath(req) : 'an operation';
   if (!pass.coordinating) {
     passLine('quiet', 'cluster barrier pass: ' + what + ' on ' +
              nodeLabel() + ', ' + poolTicketText(req) + ', was served ' +
@@ -967,7 +967,7 @@ function unitName(req) {
   log.debug("Entering unitName().");
   log.debug("Leaving unitName().");
   return req ? String(req.method || '') + ' ' +
-    String(req.originalUrl || req.url || '').split('?')[0] : 'a request';
+    require('../common/audit').requestPath(req) : 'a request';
 }
 
 // Ends a unit and counts a rollback. Never throws.
@@ -1210,7 +1210,7 @@ function holdUntilCommitted(res, arrival, req) {
         // and ahead of a transient failure beside it: retrying cannot bring
         // the dropped value back.
         const which = res.req ? res.req.method + ' ' +
-          String(res.req.originalUrl || res.req.url || '').split('?')[0]
+          require('../common/audit').requestPath(res.req)
           : '';
         log.error(errorCodes.tag('STS-STORE-0183') + 'persistence: ' +
                   (which || 'a response') + ' wrote a value the store can ' +
@@ -1224,7 +1224,7 @@ function holdUntilCommitted(res, arrival, req) {
       if (!failed.length) {
         stats.checkRefusals += 1;
         const what = res.req ? res.req.method + ' ' +
-          String(res.req.originalUrl || res.req.url || '').split('?')[0]
+          require('../common/audit').requestPath(res.req)
           : '';
         log.error(errorCodes.tag('STS-CLUSTER-0166') + 'persistence: ' +
                   (what || 'a response') + ' committed, and a check it ' +
@@ -1239,7 +1239,7 @@ function holdUntilCommitted(res, arrival, req) {
       endUnit(unit, 'commit');
       stats.commitFailures += 1;
       const url = res.req ? res.req.method + ' ' +
-        String(res.req.originalUrl || res.req.url || '').split('?')[0] : '';
+        require('../common/audit').requestPath(res.req) : '';
       log.error(errorCodes.tag('STS-STORE-0066') + 'persistence: ' +
                 (url || 'a response') + ' changed the store and the commit ' +
                 'of that change failed (' + failed.join('; ') + '); it is ' +
@@ -1888,9 +1888,10 @@ function middleware() {
         stats.gaveUp += 1;
         notePass(req, began, answer, shared);
         log.warn(errorCodes.tag('STS-CLUSTER-0018') + 'cluster barrier: ' +
-                 req.method + ' ' + String(req.originalUrl || req.url)
-                   .split('?')[0] + ' is served before this node caught up ' +
-                 'with the others (' + JSON.stringify(answer) + '); ' +
+                 req.method + ' ' +
+                 require('../common/audit').requestPath(req) +
+                 ' is served before this node caught up with the ' +
+                 'others (' + JSON.stringify(answer) + '); ' +
                  describePass(req) + '.');
       } else {
         notePass(req, began, answer, shared);

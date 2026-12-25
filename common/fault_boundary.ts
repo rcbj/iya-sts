@@ -261,8 +261,7 @@ class FaultBoundary {
     log.debug("Entering FaultBoundary.pathOf().");
     let path = '';
     try {
-      path = require('./audit').redactedPath(
-        String(req && (req.originalUrl || req.url) || '').split('?')[0]);
+      path = require('./audit').requestPath(req);
     } catch (e) {
       log.debug("Caught in FaultBoundary.pathOf(): " +
                 ((e && (e as Error).message) || e));

@@ -693,7 +693,7 @@ function preflight() {
 function loggedPathOf(req) {
   log.debug("Entering loggedPathOf().");
   log.debug("Leaving loggedPathOf().");
-  return require('./audit').redactedPath(String(req.path || ''));
+  return require('./audit').requestPath(req);
 }
 
 // Every other request, BELOW the body parsers. It never refuses anything: an
