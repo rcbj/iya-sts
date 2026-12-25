@@ -301,6 +301,17 @@ function reportPiecedDriver(): boolean {
   return pieced;
 }
 
+// The data key a report is sealed under is stored before the report is
+// (#3344, STS-KEYS-0301).
+async function reportKeysStored(): Promise<void> {
+  log.debug("Entering reportKeysStored().");
+  const keystore = require('../common/keystore');
+  if (typeof keystore.settleDeks === 'function') {
+    await keystore.settleDeks();
+  }
+  log.debug("Leaving reportKeysStored().");
+}
+
 function reportNotSealed(): Error {
   log.debug("Entering reportNotSealed().");
   log.error(errorCodes.tag('STS-REPORT-0042') +
@@ -347,6 +358,10 @@ async function reportPutArtifactFile(jobId: string,
       const sealed = reportSealPiece(jobId, seq, piece);
       if (!sealed) {
         throw reportNotSealed();
+      }
+      if (seq === 0) {
+        // The first seal is what may have made the key (#3344).
+        await reportKeysStored();
       }
       seq += 1;
       yield sealed;
@@ -463,8 +478,10 @@ function reportPutArtifact(jobId: string, bytes: Buffer, sha256: string,
       return Promise.reject(reportNotSealed());
     }
     row.bytes = sealed;
-    out = Promise.resolve(driver.putReportArtifact(row)).then(function ():
-        void {
+    const into = driver;
+    out = reportKeysStored().then(function (): Promise<unknown> {
+      return Promise.resolve(into.putReportArtifact(row));
+    }).then(function (): void {
       log.debug("Leaving reportPutArtifact(). Stored.");
     });
   } else {

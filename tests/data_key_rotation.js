@@ -41,6 +41,9 @@
 //      counted again in that pass; while the directory's data-key index is
 //      being built, nothing is counted or destroyed; a zero counted before
 //      the key was superseded does not skip a pass.
+//   L. (#3344) with the store refusing the row of a new key, `settleDeks()`
+//      rejects (STS-KEYS-0301) at every wait until the row lands; then it
+//      passes, and a restart opens what was sealed.
 //   I. `keys.directoryCipher=aes-256-siv` seals the directory's classes with
 //      AES-256-SIV and nothing else; changing it back makes the class due a
 //      rotation, and the re-encryption moves the value to AES-256-GCM.
@@ -515,6 +518,7 @@ function childMain() {
       deps.keystore = function () {
         return {
           settleDeks: function () { return Promise.resolve(); },
+          awaitDekRows: function () { return Promise.resolve(); },
           settleAll: function () { return Promise.resolve(); },
           resealOwnRows: function () { return 0; },
           supersededDeks: function () {
@@ -563,6 +567,7 @@ function childMain() {
       deps.keystore = function () {
         return {
           settleDeks: function () { return Promise.resolve(); },
+          awaitDekRows: function () { return Promise.resolve(); },
           settleAll: function () { return Promise.resolve(); },
           resealOwnRows: function () { return 0; },
           supersededDeks: function () { return []; },
@@ -601,6 +606,71 @@ function childMain() {
          'K6. the job comes back in five minutes while the index is ' +
          'incomplete, and hourly once it is',
          JSON.stringify({ hourly: hourly, soon: soon }));
+
+    // ---------------------------------------------------------------- L
+    // THE KEY BEFORE WHAT IT SEALS (#3344).
+    const errorCodes = require(ROOT + '/common/error_codes');
+    const settled = function () {
+      return keystore.settleDeks().then(function () {
+        return '';
+      }, function (e) {
+        return errorCodes.codeOf(e) || e.message;
+      });
+    };
+    const merging = store.mergeKeys;
+    let refusedToo = '';
+    store.mergeKeys = function (key, text, merge) {
+      return key === 'dek:service:unstored' || key === refusedToo
+        ? Promise.reject(new Error('refused by the test'))
+        : merging(key, text, merge);
+    };
+    const lSealed = keystore.seal('lambda', 'minted-rows', undefined,
+                                { realm: 'unstored' });
+    const l1 = await settled();
+    const l2 = await settled();
+    note(!!lSealed && l1 === 'STS-KEYS-0301' && l2 === 'STS-KEYS-0301' &&
+         !rows.has('dek:service:unstored'),
+         'L1. a new key whose row the store refuses fails every wait for ' +
+         'it, so nothing sealed under it is written',
+         JSON.stringify([!!lSealed, l1, l2]));
+    // A REAL WRITER: a used assertion is refused while its key is not
+    // stored, and recorded once the key is.
+    refusedToo = 'dek:service:default';
+    const used = require(ROOT + '/common/used_assertions');
+    const recorded = [];
+    used.ensurePurgeJob({ register: function () {},
+                          job: function () { return true; } });
+    await used.setStore({
+      claimUsedAssertion: function (row) {
+        recorded.push(row);
+        return Promise.resolve({ claimed: true, live: recorded.length });
+      },
+      settleUsedAssertion: function () { return Promise.resolve(true); },
+      listUsedAssertions: function () { return Promise.resolve([]); },
+      purgeUsedAssertions: function () { return Promise.resolve(0); },
+      removeUsedAssertions: function () { return Promise.resolve(0); }
+    }, 'postgres');
+    const present = function () {
+      return used.claim({ format: 'jwt', use: 'client-authentication',
+        issuer: 'gateway', identifier: 'l-1', clientId: 'gateway',
+        subject: 'gateway', expiresAt: Date.now() + 120000 });
+    };
+    const refusedClaim = await present();
+    const recordedBefore = recorded.length;
+    store.mergeKeys = merging;
+    const takenClaim = await present();
+    note(!refusedClaim.ok && refusedClaim.reason === 'store' &&
+         recordedBefore === 0 && takenClaim.ok && recorded.length === 1 &&
+         keystore.open(recorded[0].issuer, 'used-assertion') === 'gateway',
+         'L1b. a used assertion is not recorded while its key is not ' +
+         'stored, and is once it is',
+         JSON.stringify([refusedClaim, recordedBefore, takenClaim]));
+    const l3 = await settled();
+    note(l3 === '' && rows.has('dek:service:unstored'),
+         'L2. the next wait writes the key\'s row first, and passes', l3);
+    await restart();
+    note(keystore.open(lSealed, 'minted-rows') === 'lambda',
+         'L3. and a restart opens the value');
 
     // ---------------------------------------------------------------- G
     const deps = rotation.DataKeyRotation.defaultDeps();

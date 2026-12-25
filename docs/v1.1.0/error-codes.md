@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5843** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5844** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 34
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 88
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 192
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 193
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 280
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
@@ -831,6 +831,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0267` | An XML signature was not checked: its ds:Signature carries an element that is no part of a signature or a key. | refusal by the calling protocol |
 | `STS-KEYS-0275` | A signature in a weak algorithm other than SHA-1 (an XML SignatureMethod or DigestMethod in RIPEMD-160, SHA-224 or SHA3-224) was refused in product mode before any cryptography, because the surface's accept list (saml.acceptedSignatureAlgorithms, saml.acceptedDigestAlgorithms) does not name it. Development mode accepts it (#2584, #3037). | the caller's refusal, as for a method it does not verify |
 | `STS-KEYS-0276` | A warning, said once per process and algorithm: product mode accepted an XML signature in a weak algorithm (RIPEMD-160, SHA-224, SHA3-224) because saml.acceptedSignatureAlgorithms or saml.acceptedDigestAlgorithms names it (#2584, #3037). | none — the signature is accepted; the operator should remove the weak algorithm from the list |
+| `STS-KEYS-0301` | Something sealed under a new data key was not written, because the key's own row could not be (STS-KEYS-0093 says why). What was to be written is kept, and is tried again after the key row, so nothing is stored that a restart could not open (#3344). | HTTP 503 where a response waited for the write |
 
 ## STS-PKI
 
