@@ -94,6 +94,9 @@ async function childExpress() {
   app.get('/rejects', async function () {
     throw new Error('the secret detail');
   });
+  app.get('/authn-api/pending/:id', async function () {
+    throw new Error('of a pending sign-in');
+  });
   app.get('/answered-then-rejects', async function (req, res) {
     res.send('kept');
     throw new Error('after the answer');
@@ -128,6 +131,7 @@ async function childExpress() {
   const results = {
     guarded: guarded,
     rejects: await get(port, '/rejects'),
+    pending: await get(port, '/authn-api/pending/the-capability?q=1'),
     answered: await get(port, '/answered-then-rejects'),
     nextThen: await get(port, '/next-then-rejects'),
     throws: await get(port, '/throws'),
@@ -220,13 +224,18 @@ async function run(t) {
   const exLines = r.lines || [];
   t.check(exLines.filter(function (l) {
     return l.indexOf('STS-CORE-0143') >= 0;
-  }).length === 4,
-          'each of the four rejections is logged under STS-CORE-0143',
+  }).length === 5,
+          'each of the five rejections is logged under STS-CORE-0143',
           exLines.join('\n').slice(0, 800));
   t.check(exLines.some(function (l) {
     return l.indexOf('the secret detail') >= 0 &&
            l.indexOf('GET /rejects') >= 0;
   }), 'the log line names the route and carries the error');
+  t.check(exLines.some(function (l) {
+    return l.indexOf('/authn-api/pending/(redacted)') >= 0;
+  }) && exLines.join('\n').indexOf('the-capability') < 0,
+          'and a pending sign-in\'s id in the path is not written',
+          exLines.join('\n').slice(0, 800));
 
   const bare = await new Promise(function (resolve) {
     const child = childProcess.spawn(process.execPath,

@@ -863,7 +863,8 @@ class CellChannel {
   private dial(cellId: string, method: string, path: string,
                headers: Record<string, any>,
                send: (request: any) => void): Promise<any> {
-    log.debug("Entering CellChannel.dial(). " + cellId + " " + path);
+    log.debug("Entering CellChannel.dial(). " + cellId + " " +
+              require('./audit').loggedPath(path));
     const self = this;
     const peer = cells.get(cellId);
     if (!peer || peer.self || !peer.url) {
@@ -1086,7 +1087,7 @@ class CellChannel {
     }
     this.counters.relayedOut += 1;
     log.info('cells: a request for ' + String(req.method) + ' ' +
-             String(req.originalUrl || req.url).split('?')[0] + ' is ' +
+             require('./audit').requestPath(req) + ' is ' +
              'relayed to cell "' + cellId + '" (' + (o.reason || 'owner') +
              ').');
     log.debug("Leaving CellChannel.relay().");
