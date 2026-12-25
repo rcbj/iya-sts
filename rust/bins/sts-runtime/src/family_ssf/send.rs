@@ -12,9 +12,9 @@
 //! **NOTHING IS PUSHED BEFORE WHAT IT TELLS OF IS KEPT.** Inside a unit of
 //! work the push starts once that is committed, and never where it is not;
 //! outside one it waits for the writes before it. So an operation that
-//! raised an event answers before the event is delivered, the management
-//! API's acts too ([`report`]): they hold the API's one-at-a-time lock, and
-//! a receiver may take as long as it likes.
+//! raised an event answers before the event is delivered. Only an event sent
+//! by hand is waited for ([`Here::came_of`]): what became of it is what was
+//! asked, and nothing is held while the receiver takes its time.
 //!
 //! What a push came to is written as nobody's, as Node writes it: it is true
 //! whatever becomes of the operation that raised the event.
@@ -50,6 +50,7 @@ use tokio::sync::{oneshot, Notify};
 
 use super::here::Here;
 use super::stores::Object;
+use crate::let_go::while_nothing_is_held;
 
 /// One request out of this service.
 pub(super) trait Outbound: Send + Sync {
@@ -279,6 +280,30 @@ fn report(placed: &Placed, set: &BuiltSet) -> Json {
     out
 }
 
+// The report of a push that has been made (`pushEntry()`).
+fn made(mut out: Json, result: &PushResult) -> Json {
+    out["ok"] = json!(result.ok);
+    out["delivered"] = json!(result.ok);
+    if !result.ok {
+        out["deadLettered"] = json!(true);
+        out["err"] = json!(result.err);
+    }
+    out["status"] = json!(result.status);
+    out["why"] = json!(result.why);
+    out
+}
+
+/// A push that is on its way: what it came to, once it has and its stream
+/// is settled. Nothing where it was not made.
+pub(super) struct UnderWay(oneshot::Receiver<Option<PushResult>>);
+
+/// What is said of an event as long as its push is on its way, and the push.
+#[must_use = "a report is said by Here::came_of"]
+pub(super) struct Reported {
+    report: Json,
+    push: Option<UnderWay>,
+}
+
 /// The slot of one push, given back however the push ends.
 struct Slot<'a>(&'a Here);
 
@@ -309,34 +334,106 @@ impl Here {
         event: &Event,
     ) -> Result<Sent, TransmitRefusal> {
         let done = self.put(runtime, record, event)?;
-        self.pushing(runtime, &done.placed);
+        drop(self.pushing(runtime, Some(&done.placed), None));
         Ok(done)
     }
 
-    /// The same, with what the management API answers of it.
+    /// The same, for [`Here::came_of`] to say what became of it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn transmit_reported(
         &self,
         runtime: &Handle,
         record: &Object,
         event: &Event,
-    ) -> Json {
-        match self.transmit(runtime, record, event) {
-            Ok(done) => report(&done.placed, &done.set),
-            Err(no) => refused(&no),
+    ) -> Reported {
+        match self.put(runtime, record, event) {
+            Ok(done) => Reported {
+                report: report(&done.placed, &done.set),
+                push: self.pushing(runtime, Some(&done.placed), None),
+            },
+            Err(no) => Reported {
+                report: refused(&no),
+                push: None,
+            },
         }
     }
 
-    // The push an event is owed, begun once the event is kept.
-    fn pushing(&self, runtime: &Handle, placed: &Placed) {
-        if let Placed::Push(job) = placed {
-            let (job, kept) = (job.as_ref().clone(), unit::inside());
-            self.after(runtime, OF_ITSELF, move |me| async move {
-                if me.push_one(job, kept).await.is_none() {
-                    tracing::debug!("ssf: a push was not made, or settled.");
-                }
-            });
+    /// `now: true`, `writeScope.outside('ssf.push')`: waits for the pushes
+    /// of what was sent by hand, and says what became of each. What the
+    /// operation wrote is committed first, and neither the registers nor a
+    /// unit of work is held meanwhile, so what was read before is old.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn came_of(&self, runtime: &Handle, all: Vec<Reported>) -> Vec<Json> {
+        if all.iter().all(|one| one.push.is_none()) {
+            return all.into_iter().map(|one| one.report).collect();
         }
+        let (reports, pushes): (Vec<Json>, Vec<_>) =
+            all.into_iter().map(|one| (one.report, one.push)).unzip();
+        let wait = || {
+            runtime.block_on(async {
+                let mut came = Vec::new();
+                for push in pushes {
+                    came.push(match push {
+                        // A sender that is gone sent nothing.
+                        Some(UnderWay(push)) => Some(push.await.ok().flatten()),
+                        None => None,
+                    });
+                }
+                came
+            })
+        };
+        let came = while_nothing_is_held(runtime, wait);
+        self.shared.door.refresh();
+        match came {
+            Ok(came) => reports
+                .into_iter()
+                .zip(came)
+                .map(|(report, came)| match came {
+                    None => report,
+                    Some(Some(result)) => made(report, &result),
+                    Some(None) => refused(&not_stored()),
+                })
+                .collect(),
+            Err(no) => {
+                tracing::warn!(
+                    "{}ssf: a Security Event Token was not pushed, because \
+                     what was written before it could not be committed: {no}",
+                    tag(codes::STS_SSF_0168)
+                );
+                reports.iter().map(|_| refused(&not_stored())).collect()
+            }
+        }
+    }
+
+    // The push an event is owed, begun once the event is kept, and then, one
+    // after another, those of what its stream held (`drainHeld()`).
+    fn pushing(
+        &self,
+        runtime: &Handle,
+        placed: Option<&Placed>,
+        held: Option<(Receiver, String)>,
+    ) -> Option<UnderWay> {
+        let job = match placed {
+            Some(Placed::Push(job)) => Some(job.as_ref().clone()),
+            _ => None,
+        };
+        if job.is_none() && held.is_none() {
+            return None;
+        }
+        let kept = unit::inside();
+        let (tell, told) = oneshot::channel();
+        self.after(runtime, OF_ITSELF, move |me| async move {
+            let result = match job {
+                Some(job) => me.push_one(job, kept).await,
+                None => None,
+            };
+            if let Some((owner, id)) = held {
+                me.drain(&owner, &id, kept).await;
+            }
+            // Most are waited for by nobody.
+            drop(tell.send(result));
+        });
+        Some(UnderWay(told))
     }
 
     /// Starts a task for what this operation raised once the operation is
@@ -433,46 +530,44 @@ impl Here {
         to: NewStatus<'_>,
     ) -> Result<Changed, StreamRefusal> {
         let (changed, _) = self.change_to(runtime, record, to)?;
-        if let Some(Ok(placed)) = &changed.announced {
-            self.pushing(runtime, placed);
-        }
-        self.drain_after(runtime, &changed)?;
+        drop(self.announcing(runtime, &changed)?);
         Ok(changed)
     }
 
-    /// The same, with the announcement's report, `null` where there was
-    /// none.
+    /// The same, with the announcement's report for [`Here::came_of`],
+    /// `null` where there was none.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn change_status_reported(
         &self,
         runtime: &Handle,
         record: &Object,
         to: NewStatus<'_>,
-    ) -> Result<(Changed, Json), StreamRefusal> {
+    ) -> Result<(Changed, Reported), StreamRefusal> {
         let (changed, set) = self.change_to(runtime, record, to)?;
         let report = match (&changed.announced, &set) {
-            (Some(Ok(placed)), Some(set)) => {
-                self.pushing(runtime, placed);
-                report(placed, set)
-            }
+            (Some(Ok(placed)), Some(set)) => report(placed, set),
             (Some(Err(no)), _) => refused(no),
             _ => Json::Null,
         };
-        self.drain_after(runtime, &changed)?;
-        Ok((changed, report))
+        let push = self.announcing(runtime, &changed)?;
+        Ok((changed, Reported { report, push }))
     }
 
-    fn drain_after(
+    // The receiver is told of the change before it is sent what was held.
+    fn announcing(
         &self,
         runtime: &Handle,
         changed: &Changed,
-    ) -> Result<(), StreamRefusal> {
-        if changed.drain {
+    ) -> Result<Option<UnderWay>, StreamRefusal> {
+        let held = if changed.drain {
             let id = changed.record["stream_id"].as_str().unwrap_or("");
             let owner = self.owner_of(&changed.record).map_err(not_changed)?;
-            self.drain(runtime, &owner, id);
-        }
-        Ok(())
+            Some((owner, id.to_string()))
+        } else {
+            None
+        };
+        let placed = changed.announced.as_ref().and_then(|of| of.as_ref().ok());
+        Ok(self.pushing(runtime, placed, held))
     }
 
     // The change, its announcement placed and nothing pushed yet.
@@ -570,39 +665,34 @@ impl Here {
 
     // `drainHeld()`: what an enabled push stream held is pushed in its
     // order, one after another.
-    fn drain(&self, runtime: &Handle, owner: &Receiver, id: &str) {
-        let (owner, id) = (owner.clone(), id.to_string());
-        let mut kept = unit::inside();
-        self.after(runtime, OF_ITSELF, move |me| async move {
-            loop {
-                let next = {
-                    let (here, owner, id) =
-                        (me.clone(), owner.clone(), id.clone());
-                    me.apart(move |_| {
-                        streams::change(here.stores.as_ref(), &id, |unit| {
-                            transmit::next_held(here.world(), &owner, unit)
-                        })
+    async fn drain(&self, owner: &Receiver, id: &str, mut kept: bool) {
+        loop {
+            let (here, owner, id) =
+                (self.clone(), owner.clone(), id.to_string());
+            let next = self
+                .apart(move |_| {
+                    streams::change(here.stores.as_ref(), &id, |unit| {
+                        transmit::next_held(here.world(), &owner, unit)
                     })
-                    .await
-                };
-                match next {
-                    Some(Ok(Some(job))) => {
-                        if me.push_one(job, kept).await.is_none() {
-                            return;
-                        }
-                        kept = false;
-                    }
-                    Some(Err(e)) => {
-                        tracing::warn!(
-                            "{}ssf: a held event was not read: {e}",
-                            tag(codes::STS_SSF_0168)
-                        );
+                })
+                .await;
+            match next {
+                Some(Ok(Some(job))) => {
+                    if self.push_one(job, kept).await.is_none() {
                         return;
                     }
-                    Some(Ok(None)) | None => return,
+                    kept = false;
                 }
+                Some(Err(e)) => {
+                    tracing::warn!(
+                        "{}ssf: a held event was not read: {e}",
+                        tag(codes::STS_SSF_0168)
+                    );
+                    return;
+                }
+                Some(Ok(None)) | None => return,
             }
-        });
+        }
     }
 
     /// Runs `work` on the blocking pool, in the realm and the unit of work
