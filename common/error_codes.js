@@ -3380,6 +3380,11 @@ const CODES = [
       'deleted here, because that cell did not finish the hand-over: the ' +
       'flow that sent it did not restart here (#1590).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-CELL-0229',
+    summary: 'An operation another cell asked was not answered: this process ' +
+      'could not read in time what its own cell had stored. The other cell ' +
+      'refuses what depends on it, or asks again.',
+    spec: '' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +
@@ -3399,7 +3404,8 @@ const CODES = [
     summary: 'A manual run was refused: no job by that id is registered.',
     spec: '' },
   { code: 'STS-SCHED-0005',
-    summary: 'A manual run was refused: the job runs on its schedule only.',
+    summary: 'A manual run was refused: the job runs on its schedule only, ' +
+      'or is asked for through its owner\'s own act, which the refusal names.',
     spec: '' },
   { code: 'STS-SCHED-0006',
     summary: 'A manual run was refused: the job is off (its setting, ' +
@@ -3490,6 +3496,10 @@ const CODES = [
       'scheduled run until it ends or its slot does, after which the next ' +
       'slot is due.',
     spec: '' },
+  { code: 'STS-SCHED-0025',
+    summary: 'A run asked for by hand was refused: as many runs of the job ' +
+      'as it allows are already waiting in the realm (#1651).',
+    spec: '/admin-api HTTP 503 with Retry-After and {ok:false, errors}' },
   { code: 'STS-KEYS-0001',
     summary: 'The artifact logger handed to an XML encryption threw and was ' +
       'ignored.',
@@ -4485,7 +4495,7 @@ const CODES = [
     summary: 'The PKCS#11 token offers no mechanism this service wraps a ' +
       'data key with for this key (CKM_AES_GCM, CKM_AES_KEY_WRAP_PAD, ' +
       'CKM_YUBICO_AES_CCM_WRAP), or not the one keys.pkcs11Mechanism ' +
-      'names (#1955).',
+      'names (#1955), or what it offers could not be read (#2794).',
     spec: '' },
   { code: 'STS-KEYS-0205',
     summary: 'The PKCS#11 location or PIN is wrong: the location is not an ' +
@@ -4550,7 +4560,9 @@ const CODES = [
       'PKCS#11 module for longer than the bound (a worker stopped while it ' +
       'held it, or the module hung in C_Finalize or C_Initialize): the ' +
       'thread waiting for it takes it over and initialises the module ' +
-      'again itself (#1955).',
+      'again itself (#1955). Or a call of another thread stayed inside the ' +
+      'module past its bound while one waited to initialise it again (a ' +
+      'module that never answers): it is no longer waited for (#2794).',
     spec: '' },
   { code: 'STS-KEYS-0214',
     summary: 'A call to the OpenBao or Vault secret store still failed after ' +
@@ -6764,6 +6776,11 @@ const CODES = [
       'was refused rather than made over other anchors.',
     spec: 'an internal reason; the attestation or the decision asked for ' +
       'is refused under its own code' },
+  { code: 'STS-PKI-0337',
+    summary: 'A scheduled run of a certificate authority build was stopped ' +
+      'before the new branch was kept, because it had timed out or another ' +
+      'node had taken it over (#1651); nothing was changed.',
+    spec: '' },
   { code: 'STS-PKI-0338',
     summary: 'Revocations of certificates the Root issued were found on the ' +
       'row of a realm, where an earlier release kept one asked for without ' +
@@ -6796,6 +6813,11 @@ const CODES = [
       '(#3269). Nothing was stored.',
     spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
       'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
+  { code: 'STS-PKI-0343',
+    summary: 'GET /admin-api/pki/run named a run this realm does not have: ' +
+      'an unknown id, another realm\'s run or another job\'s, or one the ' +
+      'run history has since removed (#1651).',
+    spec: '/admin-api HTTP 404 with {ok:false, errors}' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -13745,8 +13767,10 @@ const CODES = [
     summary: 'The outstanding tokens carrying an authorization that was ' +
       'taken away (a role, a role or group membership, a delegated ' +
       'permission, an allowed scope) could not all be revoked ' +
-      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change ' +
-      'stands; the tokens not revoked are accepted until they expire.',
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2), or not all ' +
+      'read. The change stands, and the oauth2.authorization-revocation job ' +
+      'tries the rest again until it is done; the audit row it then writes ' +
+      'says so.',
     spec: 'none (recorded only)' },
   { code: 'STS-OAUTH-1023',
     summary: 'A slice of the tokens to revoke after a large authorization ' +
@@ -13762,11 +13786,12 @@ const CODES = [
       'revocation goes when its token expires. Raise the setting.',
     spec: 'none — logged, at most once a minute per process' },
   { code: 'STS-OAUTH-1025',
-    summary: 'The subjects left after the first slice of a large ' +
-      'authorization change could not be written down for the ' +
-      'oauth2.authorization-revocation job (#2321): their tokens are not ' +
-      'revoked and are accepted until they expire. The change stands; ' +
-      'the audit row of the change carries this code.',
+    summary: 'Subjects whose tokens are still to be revoked could not be ' +
+      'written down in the store (#2321). The change stands, and its audit ' +
+      'row carries this code. Where the oauth2.authorization-revocation job ' +
+      'met it, they are not written down yet and the job tries them again. ' +
+      'Where the change itself met it, nothing is kept to try from: what it ' +
+      'did not revoke is accepted until it expires.',
     spec: 'none (recorded only)' },
   { code: 'STS-OAUTH-1026',
     summary: 'A chunk of subjects a pending authorization change names was ' +
@@ -13823,6 +13848,17 @@ const CODES = [
       'fails closed: nothing is recorded, and the person may try again.',
     spec: 'none — the portal answers HTTP 503 with Retry-After under ' +
       'this code; the console test control (STS-ADMIN-0813) refuses' },
+  { code: 'STS-OAUTH-1034',
+    summary: 'A refresh was refused for now because the token register, ' +
+      'which says what the refresh token rests on, could not be read. ' +
+      'Nothing was spent or issued, and the same refresh token works once ' +
+      'the store answers.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1035',
+    summary: 'Not every token of the grant could be read at the revocation ' +
+      'endpoint. Those that could be read are revoked, and the client sends ' +
+      'its request again.',
+    spec: 'RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -15044,6 +15080,13 @@ const CODES = [
       'the request (#1917).',
     spec: 'SOAP Fault wsse:FailedCheck (HTTP 500), WS-Security 1.1 ' +
       'section 12' },
+  { code: 'STS-WSTRUST-0088',
+    summary: 'A JWT presented as a WS-Trust requester\'s credential names a ' +
+      'key (cnf) the request did not prove: the connection was not made ' +
+      'with the client certificate it is bound to, or it is bound to a key ' +
+      'a SOAP request cannot prove.',
+    spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
+      'section 11' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +
@@ -28701,6 +28744,21 @@ const CODES = [
       'request: this service issued the client certificate, and its holder ' +
       'has no entry in the realm or no longer lists the certificate.',
     spec: 'HTTP 403 access_denied (PIPError XML on /xacml/pip)' },
+  { code: 'STS-XACML-0363',
+    summary: 'The issuance gate refused in product because a fact its ' +
+      'decision rests on could not be read: the risk, the registered ' +
+      'device, the application\'s protocols or the registration status.',
+    spec: 'the token is not issued' },
+  { code: 'STS-XACML-0364',
+    summary: 'The passkey profile that says whether an application requires ' +
+      'a device-bound session could not be read. Product takes it as ' +
+      'required, development as not required.',
+    spec: '' },
+  { code: 'STS-XACML-0365',
+    summary: 'Whether dynamic roles are on for an application could not be ' +
+      'read. Product still asks for a required role and development does ' +
+      'not; neither carries a stored choice into a token.',
+    spec: '' },
 
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
@@ -32689,6 +32747,11 @@ const CODES = [
       'administrators decide the two, so nothing was changed; send them ' +
       'apart (#3174).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1139',
+    summary: 'Revoking every token of a subject was not finished, because ' +
+      'not every token could be read. Those that could be are revoked, and ' +
+      'the answer says how many; do it again.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

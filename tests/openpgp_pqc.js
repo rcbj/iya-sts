@@ -491,6 +491,26 @@ function checkAppended(t, leaf) {
   t.check(!double.ok && double.reason === 'several',
           '9n. a cleartext carrying two signatures is refused',
           JSON.stringify([double.reason, double.why]));
+  // Each half of the proof wrong in turn, signed over the text with and
+  // without its final line end: the Ed25519 half is the first 64 octets of
+  // the parameters, the ML-DSA half the rest, which end the packet.
+  const withLf = signature(leaf, primary, 0x01, text + '\n',
+                           { created: now - 5 });
+  [['without a final line end', one], ['with one', withLf]]
+    .forEach(function (form) {
+      const whole = leaf.verifyCleartext(armor([form[1]]), base.key);
+      t.check(whole.ok && whole.eddsa !== false,
+              '9o. a proof signed ' + form[0] + ' verifies by both halves',
+              JSON.stringify([whole.reason, whole.why]));
+      [['ML-DSA', 1], ['Ed25519', 3309 + 1]].forEach(function (half) {
+        const changed = Buffer.from(form[1]);
+        changed[changed.length - half[1]] ^= 0x01;
+        const wrong = leaf.verifyCleartext(armor([changed]), base.key);
+        t.check(!wrong.ok && wrong.reason === 'bad-signature',
+                '9p. and is refused with its ' + half[0] + ' half wrong',
+                JSON.stringify([form[0], wrong.ok, wrong.reason, wrong.why]));
+      });
+    });
   log.debug("Leaving checkAppended().");
 }
 

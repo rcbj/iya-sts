@@ -803,6 +803,10 @@ scheduler.register({
   // or everyMs: () => n, or cron: '0 3 * * *' (UTC, croner), or manualOnly
   off: (realmId) => '',               // why it is off now, or ''
   manual: true,                       // may an administrator Run now
+  askedAt: '/admin/pki',              // manualOnly: only its owner queues it
+  maxQueued: 5,                       // runs by hand that may wait, per realm
+  keepsAnswer: true,                  // the row keeps the result's `answer`
+  exclusiveRealm: (realm, params) => 'default', // whose hold a run takes
   unconfirmed: (params) => null,      // what Run now lacks: { errorCode, why }
   runParams: ['units'],               // the params Run now may send; else none
   timeoutS: 600,                      // default scheduler.runTimeoutS
@@ -1112,6 +1116,16 @@ come back once — a keyed digest has no prefix a query can filter on — and th
 history walk deletes them from the rows it holds. Startup was not
 re-measured on 8081.
 
+**A WHOLE ANSWER GOES BEFORE ITS ROW (#1651).** An on-demand run's row carries
+no expiry, so every front process restores and holds the last
+`scheduler.runHistoryCount` of them for good. A `keepsAnswer` job's row also
+holds what the run answered, which for a certificate authority is a chain with
+its signatures. The answer is for the caller that polls, so
+`scheduler.history` takes it off all but the newest ten runs of a job in a
+realm (`ANSWERS_KEPT`), and off every run an hour after it ended
+(`ANSWER_KEPT_MS`). The row stays. The change log carries only keys, so a
+large answer costs it nothing.
+
 **A REMOVED REALM'S JOBS GO WITH IT (#338).** A realm job is registered ONCE
 and runs in every realm `realms.list()` names (`realmIdsFor()`), so there is
 no per-realm registration to undo: a realm that leaves the list — in the
@@ -1339,6 +1353,7 @@ row's body runs on a request worker except those marked **front**:
 | `signing.rotate` | cluster, realm; hourly, deciding per unit from the NEXT key's age | `common/signing_rotation.ts` (#42) |
 | `signing.retire` | cluster, realm; hourly | `common/signing_rotation.ts` (#42) |
 | `signing.rotate-now` | cluster, realm; manual only, ON in every mode — what `/admin/keys` and `POST /admin-api/keys/rotate` queue, and what revoking a realm's live signing certificate queues (#1392): the published next key signs, the revoked certificate stays published through the grace, and a new next key is minted. Revoking the next certificate replaces that next key | `common/signing_rotation.ts` (#48, #1392) |
+| `pki.hierarchy-now` | cluster, realm; manual only, ON in every mode — a `build`, `build-scope` or `recertify` sent with `async` (#1651), at most five waiting per realm (`maxQueued`). **Only its owner queues it** (`askedAt`): Run now would pass by two-person approval and a realm administrator's reach. Owner `admin-ui/pki_admin.ts` |
 | `krb5.krbtgt-rotate` | cluster, realm; hourly, deciding per realm from the krbtgt key's own age (`krb5.krbtgtRotationIntervalDays`, 180) and never while the version the last rotation kept is inside its window; off in development and with `krb5.retainedKeyVersions` 0; makes a product realm's first key | `kerberos/krb5_krbtgt_rotation.ts` (#169), `kerberos/CLAUDE.md` |
 | `saml.xml-rsa-grandfather` | cluster, realm; every five minutes until each generation's configuration and people records are made, off where minted state does not persist — records the RSA keys under 3072 bits, a 2048-bit pass and then a 3072-bit pass (the second also stored `jwks` and `assertion_jwks`), that the realm's configuration holds (global tier) and, per cell, its people's stored certificates (cell tier, paged from a cursor under a two-minute budget); one record per step under a claim (#2404, #2461) | `common/xml_rsa_grandfathered.js`, `common/CLAUDE.md` |
 | `krb5.keytab-export-backfill` | cluster, realm; every five minutes until done, off with a development KDC — marks the people whose keytab exported before 1.2.0 still holds their current kvno, from the realm's retained `krb5.keytab.person` audit rows, a hundred a slice, and records the audit horizon (#2404) | `kerberos/krb5_keytab_backfill.js`, `kerberos/CLAUDE.md` |

@@ -3591,6 +3591,19 @@ async function buildScopeNow(scopeId, opts, checked) {
   const existing = rawRowFor(id) || {};
   const label = kind === 'process' ? 'the process'
                                    : ('the "' + (id || 'default') + '" realm');
+  // A RUN OF THE SCHEDULER'S BUILDS ONCE (#1651). Its id is saved in the row
+  // with the branch it built, in one write, so a second attempt of a run
+  // whose node stopped after that write finds the build made and does not
+  // make another: that would orphan everything the first had re-issued.
+  // Asked here, under the claim and with the row just read again.
+  const buildId = String((opts && opts.buildId) || '');
+  if (buildId && (existing.builds || []).indexOf(buildId) >= 0) {
+    log.info('pki: ' + label + '\'s branch was already built by run ' +
+             buildId + '; this attempt of it builds nothing.');
+    log.debug('Leaving buildScope(). This run has built it.');
+    return { ok: true, chain: describeChain(rawChainFor(id)),
+             scope: describeScope(id) };
+  }
   const named = kind === 'process' ? 'Process' : (id || 'default');
 
   // THE INTERMEDIATE. Kept where it was imported, unless this call says
@@ -3666,6 +3679,16 @@ async function buildScopeNow(scopeId, opts, checked) {
     }
   }
 
+  // **THE LAST QUESTION BEFORE ANYTHING IS CHANGED** (#1651): a run that has
+  // timed out, or that another node has taken over, stops here. Nothing below
+  // awaits until the row is saved.
+  if (opts && opts.mayCommit && !(await opts.mayCommit())) {
+    log.debug('Leaving buildScope(). The run no longer owns the act.');
+    return errorCodes.mark({ ok: false,
+             errors: ['The run was stopped, or taken over by another node, ' +
+                      'before the new branch was kept. Nothing was changed.'] },
+                           'STS-PKI-0337');
+  }
   // **THE BRANCH BEING REPLACED IS SUPERSEDED.** Everything under the old
   // Intermediate chains to an authority that is about to stop existing, so the
   // Intermediate goes on the ROOT's list and each old Issuing CA on the old
@@ -3707,6 +3730,10 @@ async function buildScopeNow(scopeId, opts, checked) {
     // would be counting certificates that no longer have an issuer.
     issuedCount: 0
   });
+  if (buildId) {
+    // Ten is more than a realm may have waiting (`maxQueued`).
+    row.builds = (row.builds || []).concat([buildId]).slice(-10);
+  }
   // THE COMPATIBILITY SHAPE IS NOT STORED. `tiers` is composed on the way out
   // by `rawChainFor()` — the Root lives in the service row and one copy of a
   // private key is the whole of `pki.js`'s placement argument.
@@ -19919,6 +19946,7 @@ module.exports = {
   ensureRoot: ensureRoot,
   buildsSettled: buildsSettled,
   buildScope: buildScope,
+  scopeBuildChecks: scopeBuildChecks,
   repairBranch: repairBranch,
   listenerRootReplaced: listenerRootReplaced,
   ensureScope: ensureScope,

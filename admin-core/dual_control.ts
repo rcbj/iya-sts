@@ -1426,7 +1426,8 @@ class DualControl {
     const by = row.decidedBy ? ' by ' + row.decidedBy : '';
     const how: Record<string, string> = {
       approved: 'was already approved' + by + ' and is being run',
-      done: 'was already approved' + by + ' and has run',
+      done: 'was already approved' + by + (row.outcome && row.outcome.run
+        ? ' and was queued as run ' + row.outcome.run : ' and has run'),
       failed: 'was already approved' + by + ' and did not complete (' +
               String(row.reason || 'it failed') + ')',
       refused: 'was already refused' + by,
@@ -1760,6 +1761,7 @@ class DualControl {
     const outcome = self.recordOutcome(row, answer, caller, '');
     log.debug("Leaving DualControl.approve(). " + outcome.status);
     return { ok: outcome.ok, status: outcome.status, body: answer.body || {},
+             queued: outcome.queued,
              recorded: outcome.code, approval: self.viewOf(outcome.ended) };
   }
 
@@ -1780,7 +1782,13 @@ class DualControl {
     // (`persistence.atomicUnits`): with them off nothing is rolled back.
     const undone = failed && !late && writeScope.atomicUnits();
     const code = ok ? '' : (undone ? 'STS-ADMIN-0988' : 'STS-ADMIN-0980');
-    let said = ok ? 'ran' + late
+    // AN ACT THAT ANSWERED BEFORE IT RAN (#1651): it is a run of the
+    // scheduler's now, and the request says so and names it. What becomes of
+    // it is the run's to record, whose row names this request in turn.
+    const queued = ok && answer.body.accepted === true
+      ? String(answer.body.runId || '') : '';
+    let said = queued ? 'was queued as run ' + queued + late
+      : ok ? 'ran' + late
       : (failed ? (undone ? 'failed when it ran, and what it changed was ' +
                             'undone'
                           : 'failed' + (late || ' when it ran') + '; what ' +
@@ -1789,6 +1797,9 @@ class DualControl {
     row.outcome = { status: status, ok: ok,
                     errors: ok ? [] : [].concat((answer.body &&
                                                  answer.body.errors) || []) };
+    if (queued) {
+      row.outcome.run = queued;
+    }
     // ONLY OVER A ROW STILL `approved`: one the job or a rolled-back
     // approval has ended keeps its record, and this outcome is the audit
     // log's alone.
@@ -1816,7 +1827,8 @@ class DualControl {
       audit.audit(entry);
     });
     log.debug("Leaving DualControl.recordOutcome().");
-    return { ok: ok, status: status, ended: ended, code: code };
+    return { ok: ok, status: status, ended: ended, code: code,
+             queued: queued };
   }
 
   /**

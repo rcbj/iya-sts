@@ -591,6 +591,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Förnyar roten, sedan varje mellanliggande CA, sedan varje utfärdande CA inom dess framförhållning (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) med samma nyckel och subjekt, så allt den signerat verifieras fortfarande. En förnyad rot publiceras bredvid den den ersätter tills den går ut. En importerad CA förnyas av operatören."
   },
+  "sched.jobs.pki.hierarchy-now.title": {
+    "en": "36462b9b489f6bd8",
+    "text": "Ombyggnad av certifikatutfärdaren, för hand"
+  },
+  "sched.jobs.pki.hierarchy-now.describe": {
+    "en": "d19ae5a61740246e",
+    "text": "Bygger sfärens certifikatutfärdare eller en gren, eller förnyar certifikaten under en utfärdande CA, för en begäran som bad att inte vänta."
+  },
   "sched.jobs.pki.hsm-key-destroy.title": {
     "en": "aa2a4e974e6865f9",
     "text": "Förstörelse av ersatta CA-nycklar i HSM:en"
