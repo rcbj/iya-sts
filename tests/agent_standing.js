@@ -283,6 +283,12 @@ async function activityCases(t) {
       'B. nor does one given as ' + given + ' cover any');
   }
   w.store.put(id, held);
+  // Made of a request that does not say what it was given as.
+  const silent = world();
+  const unsaid = asking({ given: '' });
+  silent.engine.grant(unsaid, silent.engine.terms(unsaid), 'stand-alice');
+  t.equal(await silent.engine.covering(another()), '',
+    'B. nor one made of an approval that does not say what it was given as');
   t.equal(await w.engine.covering(another()), id, 'B. which ended nothing');
   w.policy = null;
   t.equal(await w.engine.covering(another()), '',

@@ -2745,9 +2745,9 @@ class AgentDelegations {
       next.expiresAt = String(form.expiresAt);
     }
     if (sent('approval')) {
-      const order = require('../xacml/agent_boundary').APPROVALS;
-      good = good && order.indexOf(form.approval) >=
-        order.indexOf(row.approval);
+      // Whether it is no weaker is the policy's to say.
+      good = good && require('../xacml/agent_verdicts').acceptsApproval(
+        String(form.approval), [row.approval]).ok === true;
       next.approval = String(form.approval);
     }
     if (sent('unattended') && form.unattended !==

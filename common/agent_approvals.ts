@@ -190,7 +190,7 @@ interface ApprovalRow extends Bound {
   hostId: string;
   /** The standing approval this was a run of, or ''. */
   standingId: string;
-  /** The kind it was approved as, which is `approval` where it is absent. */
+  /** The kind it was approved as. One that says none is good for nothing. */
   given?: string;
 }
 

@@ -4596,11 +4596,13 @@ issue ask through `common/agent_issuance.ts`, a renewal and a use through
   asks about exactly that.
 * **HOW STRONG AN APPROVAL IS is the rule `approval-strength`** (#3404), under
   the action `accept-approval`: the kind it was given as, against every kind
-  asked for (the request's and the delegation's own). `common/agent_approvals.ts`
-  asks it when an answer is recorded, a decision rests on an approval and one
-  is spent; `agent_standing.ts` when a standing one would cover a run. A kind
-  that is missing or not known refuses. `APPROVALS` is the one order, and
-  `strongest()` only tells a person what is asked of them.
+  asked for (the request's and the delegation's own).
+  `common/agent_approvals.ts` asks it when an answer is recorded, a decision
+  rests on an approval and one is spent; `agent_standing.ts` when a standing
+  one would cover a run; `agent_delegations.ts` when a review changes what a
+  delegation asks for. A kind that is missing or not known refuses.
+  `APPROVALS` is the one order, and `strongest()` only tells a person what is
+  asked of them.
   The boundary is built from the code in each process and is never read from
   a realm's stored policies, so an older or edited one changes nothing here
   (`tests/agent_approval_policy.js`, D).

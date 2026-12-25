@@ -678,6 +678,34 @@ function held(t) {
   log.debug('Leaving held().');
 }
 
+// A review may ask for a stronger approval and never for a weaker one.
+function reviewed(t) {
+  log.debug('Entering reviewed().');
+  const kinds = ['none', 'ciba', 'webauthn'];
+  // What is stored, what the review names, and whether it stands.
+  const cases = kinds.flatMap((was, i) => kinds.map((then, j) =>
+    [was, then, j >= i])).concat([['', 'none', false],
+    ['a word', 'webauthn', false], ['a word', 'a word', false],
+    ['none', 'a word', false]]);
+  cases.forEach(function (one) {
+    const made = engine();
+    const id = grant(made.eng, { approval: 'none' }).relationship.id;
+    const row = made.store.api.read(id);
+    made.store.api.write(Object.assign({}, row, { approval: one[0] }));
+    const said = made.eng.narrow(id, { approval: one[1] });
+    const what = '9a. "' + one[1] + '" in the place of "' + one[0] + '"';
+    if (one[2]) {
+      t.check(said.ok === true && said.relationship.approval === one[1],
+        what + ' stands', JSON.stringify(said));
+      return;
+    }
+    t.check(said.ok === false && codeOf(said) === WIDEN_CODE &&
+      made.store.api.read(id).approval === one[0], what + ' is refused',
+    JSON.stringify(said));
+  });
+  log.debug('Leaving reviewed().');
+}
+
 // A register that cannot be read is not one without the delegation: that
 // answer would tell a caller there is nothing left to end.
 async function unreadable(t) {
@@ -1219,6 +1247,7 @@ async function run(t) {
   expiry(t);
   intersection(t);
   held(t);
+  reviewed(t);
   policyHook(t);
   await unreadable(t);
   longLists(t);

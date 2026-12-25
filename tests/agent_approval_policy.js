@@ -15,7 +15,8 @@
 //      policy decides it
 //   B  a fact the policy reads changes the answer
 //   C  an agent has the policy it names, and none where that one is gone
-//   D  how strong an approval is does not depend on what a realm stores
+//   D  how strong an approval is does not depend on what a realm stores. It
+//      guards that behavior: it passed before the rule was the policy's, too
 //   E  who names an agent's policy, and that it is a security change
 //   F  a realm advertises `agent_transaction` once an agent has a client
 // ===========================================================================
@@ -160,6 +161,8 @@ async function strength(t, k) {
   const permits = Object.assign({}, older, {
     rules: older.rules.slice(-1) });
   const named = function (policy, id) {
+    log.debug('Entering named().');
+    log.debug('Leaving named().');
     return k.xml.writePolicy(Object.assign({}, policy, { id: id }));
   };
   const own = older.id;
@@ -183,6 +186,8 @@ async function strength(t, k) {
       return k.store.read(one[0]).document;
     });
     const settle = function (id, kind) {
+      log.debug('Entering settle().');
+      log.debug('Leaving settle().');
       return approvals.settle({ agentId: w.agent.urn,
         relationshipId: w.relationship, sessionId: w.session,
         scopes: ['openid'], audiences: [world.RESOURCE],
@@ -205,9 +210,15 @@ async function strength(t, k) {
     t.equal(JSON.stringify(cases[what].map(function (one) {
       return k.store.read(one[0]).document;
     })), JSON.stringify(before), 'D. ' + what + ': which rewrote nothing');
+    // The next case begins from the realm as it was made.
+    cases[what].forEach(function (one) {
+      if (one[0] !== k.policy.POLICY_NAME) {
+        world.must(k.store.remove(one[0], { security: true }), 'remove');
+      }
+    });
+    world.must(k.store.write(k.policy.POLICY_NAME, authz.document,
+      { enabled: true, isRoot: false, security: true }), 'policy');
   }
-  world.must(k.store.write(k.policy.POLICY_NAME, authz.document,
-    { enabled: true, isRoot: false, security: true }), 'policy');
   log.debug('Leaving strength().');
 }
 
