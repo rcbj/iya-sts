@@ -22,6 +22,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
+use sts_authzen::caller::{Caller, Who};
+use sts_authzen::search::Kind;
+use sts_authzen::service::Evaluator;
+use sts_core::errors::codes;
+use sts_core::log::tag;
 use sts_credentials::credentials::Credentials;
 use sts_directory::entries::Field;
 use sts_directory::entry::EntryExt as _;
@@ -34,20 +39,25 @@ use sts_report::people::{self, Facts, Issued, Mechanism, MECHANISMS};
 use sts_report::projections;
 use sts_report::properties::{CANDIDATE_CAP, GROUP_MEMBERS_MAX, PAGE};
 use sts_report::query::Plan;
+use sts_report::refusal::Refusal;
 use sts_report::rows::{Row, Rows};
 use sts_report::runs::{Control, Halt};
 
 use super::ports::{is_windowed, Here};
 use crate::admin_api::groups::Groups;
+use crate::family_attribute_sources::register::sources_of;
+use crate::family_authzen::Authzen;
 use crate::family_policy::SignInPolicies;
 
 type Read = Result<(), Halt>;
 
+/// The application a search is asked for: this one.
+const APPLICATION: &str = "sts-report";
+
 /// Reads the plan's source.
 ///
 /// Refused as not available, for having nothing behind them here: the
-/// metrics of the service, the attribute sources, the progress of the
-/// post-login activities, and the three searches of AuthZEN.
+/// metrics of the service, and the progress of the post-login activities.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn read(
     here: &Here,
@@ -59,12 +69,15 @@ pub(super) fn read(
     if is_windowed(settings) {
         narrow::anchored(plan)?;
     }
-    narrow::authzen_inputs(plan)?;
+    let asked = narrow::authzen_inputs(plan)?;
     let mut offer = Offer {
         rows,
         control,
         n: 0,
     };
+    if let Some(asked) = asked {
+        return searched(here, plan, &asked, &mut offer);
+    }
     match plan.source.as_str() {
         "users" => users(here, plan, &mut offer),
         "credentialHolders" => holders(here, plan, &mut offer),
@@ -76,6 +89,12 @@ pub(super) fn read(
             use crate::family_federation::{record_of, relationships};
             let all = relationships(&here.shared);
             offer.all(all.iter().map(|entry| relationship(&record_of(entry))))
+        }
+        "attributeSources" => {
+            let all = sources_of(here.shared.door.dir());
+            offer.all(all.iter().map(|one| {
+                projections::attribute_source(&json!(one.members()))
+            }))
         }
         "authMechanisms" => offer.all(mechanisms(here).into_iter()),
         "auditEvents" => {
@@ -102,6 +121,104 @@ pub(super) fn read(
         }
         other => Err(narrow::not_available(other).into()),
     }
+}
+
+/// `reportReadAuthzen()`: one AuthZEN search (#1176), asked as the report's
+/// owner of the realm's policies, and a row for each entity they permit.
+///
+/// The caller is a name, and in this realm the name of an owner who lives in
+/// another is somebody else's, so theirs is refused.
+#[tracing::instrument(level = "debug", skip_all)]
+fn searched(
+    here: &Here,
+    plan: &Plan,
+    asked: &Row,
+    offer: &mut Offer<'_, '_, '_>,
+) -> Read {
+    let settings = &here.shared.deps.settings;
+    let refused = |error: &str, why: String| -> Read {
+        let no = Refusal::new(codes::STS_REPORT_0055, error, why);
+        Err(no.logged().into())
+    };
+    if !settings.value_of("authzen.searchEnabled").as_bool() {
+        let why = "The AuthZEN search APIs are off in this realm \
+                   (authzen.searchEnabled).";
+        return refused("unavailable", why.to_string());
+    }
+    let (owner, lives) = (&offer.control.owner, &offer.control.owner_realm);
+    let is_elsewhere =
+        !lives.is_empty() && *lives != sts_core::realm::current_id();
+    if owner.is_empty() || is_elsewhere {
+        let who = if owner.is_empty() {
+            "unknown"
+        } else {
+            "of another realm"
+        };
+        let why = format!(
+            "An AuthZEN search runs as the report's owner, who has to be a \
+             person of this realm; this report's owner is {who}."
+        );
+        return refused("forbidden", why);
+    }
+    let (kind, found) = match plan.source.as_str() {
+        "authzenSubjects" => (Kind::Subject, "subjectId"),
+        "authzenResources" => (Kind::Resource, "resourceId"),
+        _ => (Kind::Action, "action"),
+    };
+    // As large a page as there are candidates: a report pages its own rows.
+    let most = settings.value_of("authzen.searchMaxCandidates").as_int();
+    let mut body = json!({
+        "subject": { "type": asked["subjectType"] },
+        "resource": { "type": asked["resourceType"] },
+        "page": { "limit": most },
+    });
+    if let Some(id) = asked.get("subjectId").filter(|_| kind != Kind::Subject) {
+        body["subject"]["id"] = id.clone();
+    }
+    if let Some(id) = asked.get("resourceId").filter(|_| kind != Kind::Resource)
+    {
+        body["resource"]["id"] = id.clone();
+    }
+    if let Some(name) = asked.get("action").filter(|_| kind != Kind::Action) {
+        body["action"] = json!({ "name": name });
+    }
+    let caller = Caller {
+        who: Who::Entry { dn: owner.clone() },
+        door: "report",
+        iss: String::new(),
+        act: None,
+        embedded_in: None,
+    };
+    let authzen = Authzen::over(here.shared.clone());
+    let answer = Evaluator::new(&authzen, &caller, "")
+        .search_for(kind, &body, APPLICATION, "report")
+        .map_err(|no| {
+            let error = match no.status {
+                501 => "unavailable",
+                _ => "invalid_query",
+            };
+            Refusal::new(no.code, error, no.message)
+        })?;
+    let member = if kind == Kind::Action { "name" } else { "id" };
+    let results = answer["results"].as_array();
+    offer.all(results.into_iter().flatten().map(|one| {
+        // Every field of the source: what was asked, and what was found.
+        let mut row = asked.clone();
+        row.insert(found.to_string(), one[member].clone());
+        row
+    }))?;
+    if answer["context"]["incomplete"] == json!(true) {
+        tracing::warn!(
+            "{}report: the {} search of {} was incomplete; {}",
+            tag(codes::STS_AUTHZEN_0045),
+            kind.name(),
+            plan.source,
+            answer["context"]["reason_admin"]["en"]
+                .as_str()
+                .unwrap_or("")
+        );
+    }
+    Ok(())
 }
 
 /// Where the rows go, asking now and then whether to go on.

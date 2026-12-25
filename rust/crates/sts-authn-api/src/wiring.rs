@@ -1818,6 +1818,7 @@ impl SignInStack {
                 session_management: parts.session_management.clone(),
                 risk: parts.risk,
                 claims: None,
+                shared_claims: Some(parts.claims.clone()),
                 clock: Arc::new(authn_ports::SystemClock),
             },
             &parts.lifecycle,

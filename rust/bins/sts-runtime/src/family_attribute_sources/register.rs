@@ -6,8 +6,6 @@
 //! `writeAttributeSourceEntry()`, `attributeSourcePeoplePage()`,
 //! `applySourcedAttributes()`).
 
-use std::collections::BinaryHeap;
-
 use sts_attribute_sources::definition::DATA;
 use sts_attribute_sources::pool::Row;
 use sts_attribute_sources::{person, Source, Unread};
@@ -15,7 +13,6 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::{realm, time};
 use sts_directory::{Attributes, Directory, DirectoryModel, Entry, EntryExt};
-use sts_ldap::service_dn::normalize_dn;
 
 use super::AttributeSources;
 use crate::admin_api::LiveDir;
@@ -272,8 +269,7 @@ impl AttributeSources {
     /// normalised DN they are filed under, and where the page after them
     /// starts, if there is one.
     ///
-    /// A WALK OVER THE REALM'S ENTRIES, once a page and never for a request:
-    /// what is kept of it is the page. Nothing is sorted whole.
+    /// What is read of the directory is the page.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn page(
         &self,
@@ -281,28 +277,15 @@ impl AttributeSources {
         most: usize,
     ) -> (Vec<String>, Option<String>) {
         let found = self.shared.door.read(|tree, r| {
-            let users = normalize_dn(Some(&tree.users_dn(r)));
-            let under = format!(",{users}");
-            let mut first: BinaryHeap<&str> = BinaryHeap::new();
-            for (key, _) in &tree.realms()[r].entries {
-                if key <= after || !key.ends_with(&under) {
-                    continue;
-                }
-                // One more than the page, which says that there is more.
-                if first.len() <= most {
-                    first.push(key);
-                } else if first.peek().is_some_and(|last| key < *last) {
-                    first.pop();
-                    first.push(key);
-                }
-            }
-            let mut keys = first.into_sorted_vec();
+            // One more than the page, which says that there is more.
+            let entries = &tree.realms()[r].entries;
+            let mut keys = entries.people(after, most.saturating_add(1));
             let more = keys.len() > most;
             keys.truncate(most);
-            let next = keys.last().filter(|_| more).map(|k| k.to_string());
+            let next = keys.last().filter(|_| more).cloned();
             let names = keys
-                .into_iter()
-                .filter_map(|key| tree.get(r, key))
+                .iter()
+                .filter_map(|key| entries.get(key))
                 .filter(|entry| tree.is_person_dn(r, &entry.dn))
                 .map(Directory::person_name_of)
                 .filter(|name| !name.is_empty())

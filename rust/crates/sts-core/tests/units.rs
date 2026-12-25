@@ -203,6 +203,63 @@ async fn a_failure_leaves_no_trace() {
     assert_eq!(noted.len(), 3);
 }
 
+/// What is written under a claim: the store refuses the first of two, and
+/// nobody ever saw it, whatever the switch says.
+async fn stored_first(on: bool, blocking: bool) {
+    let w = world(on);
+    w.units.commit_through(Flaky::new(2));
+    let map = w.store("a.one");
+    let ends = Arc::new(AtomicUsize::new(0));
+    for n in 1..=2_u64 {
+        let key = format!("k{n}");
+        let (own, other, count) = (map.clone(), map.clone(), ends.clone());
+        let work = {
+            let key = key.clone();
+            move || {
+                own.set(&key, json!(n));
+                let done = count.clone();
+                unit::after_commit(move || {
+                    done.fetch_add(1, Ordering::Relaxed);
+                });
+                unit::compensate(move || async move {
+                    count.fetch_add(10, Ordering::Relaxed);
+                    Ok(())
+                });
+                assert!(unit::inside() && own.has(&key));
+                std::thread::scope(|s| {
+                    let early = s.spawn(|| other.has(&key));
+                    assert!(!early.join().unwrap(), "seen before it is stored");
+                });
+            }
+        };
+        let units = w.units.clone();
+        let end = if blocking {
+            let rt = tokio::runtime::Handle::current();
+            let run =
+                move || units.run_stored_blocking(&rt, "write", work, always);
+            tokio::task::spawn_blocking(run).await.unwrap()
+        } else {
+            units.run_stored("write", async { work() }, always).await
+        };
+        assert_eq!(committed(&end), n == 1, "{end:?}");
+        assert_eq!(map.has(&key), n == 1);
+    }
+    assert_eq!(
+        ends.load(Ordering::Relaxed),
+        11,
+        "each ended in its own way"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_must_be_stored_first_is_a_unit_whatever_the_switch_says() {
+    for on in [false, true] {
+        for blocking in [false, true] {
+            stored_first(on, blocking).await;
+        }
+    }
+}
+
 /// Two operations that each read a row, wait for each other, and write what
 /// they made of it.
 async fn two_over_one_key(

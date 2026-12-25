@@ -178,7 +178,7 @@ impl Quota {
             tracing::debug!("risk: old upload counts were not purged: {e}");
         }
         match tables.spend(&rows).await {
-            Ok(Spent::All) => Ok(lease),
+            Ok(Spent::All(_)) => Ok(lease),
             Ok(Spent::Over(row)) => {
                 let person = row < lease.periods.len();
                 let refused = Quota::over(person, limits, lease.bytes);
@@ -226,7 +226,7 @@ impl Quota {
         }
         let rows = self.rows(lease, &missing, None);
         let spent = self.store.datasets().spend(&rows).await;
-        if !matches!(spent, Ok(Spent::All)) {
+        if !matches!(spent, Ok(Spent::All(_))) {
             tracing::warn!(
                 "risk: an upload's place was not renewed: {spent:?}"
             );

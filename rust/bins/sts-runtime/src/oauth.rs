@@ -2176,7 +2176,9 @@ impl OAuthStack {
             ..sts_authn::ports::Request::default()
         };
         session_request.accounts.lock().response_open = true;
-        self.sessions.spend_account_ticket(&mut session_request);
+        self.sessions
+            .spend_account_ticket(&mut session_request)
+            .await;
         let query = session_request
             .url
             .split_once('?')
@@ -2278,7 +2280,9 @@ impl OAuthStack {
             ..sts_authn::ports::Request::default()
         };
         session_request.accounts.lock().response_open = true;
-        self.sessions.spend_account_ticket(&mut session_request);
+        self.sessions
+            .spend_account_ticket(&mut session_request)
+            .await;
         let query = session_request
             .url
             .split_once('?')

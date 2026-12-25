@@ -43,7 +43,6 @@ use sts_registers::people::encode_uri_component;
 use tokio::runtime::Handle;
 
 use super::finish::LINK_COOKIE;
-use super::people::Alone;
 use super::ports::{relationship, Persons, Rules};
 use super::wire::Arrived;
 use super::{failed, Federation, Step, Turn, Turns};
@@ -140,13 +139,14 @@ impl Federation {
         self.drop_links(rt, username, (id, ""), other)
     }
 
-    /// Keeps whoever else would take a way in of this person away waiting.
+    /// Keeps whoever else would take a way in of this person away waiting,
+    /// until the operation it is asked in has ended.
     #[tracing::instrument(level = "debug", skip(self, rt))]
     pub(crate) fn ways_in_of(
         &self,
         rt: &Handle,
         username: &str,
-    ) -> Result<Alone, String> {
+    ) -> Result<(), String> {
         // A relationship's id has no space in it, so this is none's.
         self.alone(rt, &format!("person {}", username.to_lowercase()))
     }
@@ -168,10 +168,26 @@ impl Federation {
         (id, subject): (&str, &str),
         other: &dyn Fn() -> bool,
     ) -> Result<(), Kept> {
-        let _turn = self.shared.door.turn();
-        let alone = self
-            .ways_in_of(rt, username)
-            .map_err(|why| Kept::Failed(codes::STS_FED_0109, why))?;
+        let failed = |why| Kept::Failed(codes::STS_FED_0109, why);
+        self.shared.stored(
+            rt,
+            "a provider disconnected",
+            || {
+                let _turn = self.shared.door.turn();
+                self.ways_in_of(rt, username).map_err(failed)?;
+                self.drop_links_alone(username, (id, subject), other)
+            },
+            |_| false,
+            |refusal| failed(refusal.to_string()),
+        )
+    }
+
+    fn drop_links_alone(
+        &self,
+        username: &str,
+        (id, subject): (&str, &str),
+        other: &dyn Fn() -> bool,
+    ) -> Result<(), Kept> {
         let is_meant = |value: &str| {
             subject.is_empty()
                 || links::parse(value).is_some_and(|one| one.subject == subject)
@@ -190,7 +206,6 @@ impl Federation {
             self.relink(Turns::Held, username, value, false)
                 .map_err(|(code, why)| Kept::Failed(code, why))?;
         }
-        drop(alone);
         Ok(())
     }
 
@@ -340,48 +355,11 @@ impl Turn<'_> {
                  from has ended. Sign in again and connect from there.",
             ));
         }
-        // Nobody else, at any node, is linked through this relationship
-        // until this is decided and written.
-        let _turn = self.fed.shared.door.turn();
-        let alone = self.alone(record)?;
-        let refused = self.may_connect(record, &who);
-        if let Some((code, why)) = refused {
-            return Ok(self.not_connected(asked, code, why));
+        let alone =
+            |me: &mut Self| me.connected_alone(record, result, asked, &who);
+        if let Some(no) = self.stored("a provider connected", alone)? {
+            return Ok(no);
         }
-        let stable = links::stable_subject(record, &result.asserted());
-        if let Some(most) = self.over_the_limit(record, &who, &stable.subject) {
-            let noun = if most == 1 { "identity" } else { "identities" };
-            let why = format!(
-                "This account may link at most {most} {noun} from one \
-                 provider."
-            );
-            self.deps().audit.audit(&json!({
-                "action": "registration.link", "actor": who,
-                "errorCode": codes::STS_SREG_0019.as_str(),
-                "outcome": "refused", "protocol": "Registration",
-                "channel": "https", "target": record.id(), "summary": why,
-                "detail": { "relationship": record.id(), "limit": most },
-            }));
-            return Ok(self.not_connected(asked, codes::STS_SREG_0019, &why));
-        }
-        let written = match stable.link.as_str() {
-            "" => Err(stable.why.clone()),
-            link => self
-                .fed
-                .relink(Turns::Held, &who, link, true)
-                .map_err(|(_, why)| why),
-        };
-        if let Err(why) = written {
-            let code = codes::STS_FED_0182;
-            self.refused_connection(record, &who, Refusal { code, why: &why });
-            return Ok(self.not_connected(
-                asked,
-                code,
-                "The provider was not connected: that account at the \
-                 provider is already connected to somebody here.",
-            ));
-        }
-        drop(alone);
         let name = record.label();
         self.deps().audit.audit(&json!({
             "category": "portal", "action": "federation.connected",
@@ -397,6 +375,62 @@ impl Turn<'_> {
             record.id()
         );
         Ok(self.back(asked, "done", name))
+    }
+
+    // The link given, or the page that says why it is not.
+    fn connected_alone(
+        &mut self,
+        record: &Record,
+        result: &SignIn,
+        asked: &Json,
+        who: &str,
+    ) -> Step<Option<Response>> {
+        // Nobody else, at any node, is linked through this relationship
+        // until this is decided and written.
+        let _turn = self.fed.shared.door.turn();
+        self.alone(record)?;
+        let refused = self.may_connect(record, who);
+        if let Some((code, why)) = refused {
+            return Ok(Some(self.not_connected(asked, code, why)));
+        }
+        let stable = links::stable_subject(record, &result.asserted());
+        if let Some(most) = self.over_the_limit(record, who, &stable.subject) {
+            let noun = if most == 1 { "identity" } else { "identities" };
+            let why = format!(
+                "This account may link at most {most} {noun} from one \
+                 provider."
+            );
+            self.deps().audit.audit(&json!({
+                "action": "registration.link", "actor": who,
+                "errorCode": codes::STS_SREG_0019.as_str(),
+                "outcome": "refused", "protocol": "Registration",
+                "channel": "https", "target": record.id(), "summary": why,
+                "detail": { "relationship": record.id(), "limit": most },
+            }));
+            return Ok(Some(self.not_connected(
+                asked,
+                codes::STS_SREG_0019,
+                &why,
+            )));
+        }
+        let written = match stable.link.as_str() {
+            "" => Err(stable.why.clone()),
+            link => self
+                .fed
+                .relink(Turns::Held, who, link, true)
+                .map_err(|(_, why)| why),
+        };
+        if let Err(why) = written {
+            let code = codes::STS_FED_0182;
+            self.refused_connection(record, who, Refusal { code, why: &why });
+            return Ok(Some(self.not_connected(
+                asked,
+                code,
+                "The provider was not connected: that account at the \
+                 provider is already connected to somebody here.",
+            )));
+        }
+        Ok(None)
     }
 
     // `finishRegistration()` where there is no registration to finish: an

@@ -355,6 +355,7 @@ fn proc(url: &str, dir: &std::path::Path, now: f64) -> Proc {
             session_management: None,
             risk: None,
             claims: None,
+            shared_claims: None,
             clock: p,
         },
         &lifecycle,

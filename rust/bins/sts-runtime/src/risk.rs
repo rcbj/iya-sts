@@ -81,6 +81,8 @@ struct Around {
 
 /// Risk, one for the process.
 pub(crate) struct Risk {
+    /// Its tables, and the totals other families spend in.
+    pub store: Arc<RiskStore>,
     pub datasets: Arc<Datasets>,
     pub engine: Arc<Engine>,
     pub failures: Arc<Failures>,
@@ -485,6 +487,7 @@ impl Risk {
             gone.forget_realm(realm);
         }));
         let risk = Arc::new(Risk {
+            store,
             datasets,
             engine,
             failures,
