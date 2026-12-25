@@ -87,7 +87,7 @@ const CAPABILITIES = {
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: true, unattended: true,
                   retrieves: false, approves: false,
-                  checksKey: false, hearsSignals: false, rereadsAtModel: false,
+                  checksKey: true, hearsSignals: false, rereadsAtModel: false,
                   asksOtherwise: false, keepsGrant: true },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
@@ -704,7 +704,7 @@ function shortenedList(w, at, enforcement) {
   // but its sponsor is the subject.
   const body = '{"subject": {"type": "agent", "id": ' +
     'has(jwt.act) ? jwt.act.sub : jwt.sub}, "action": {"name": "list"}, ' +
-    '"context": {"application": ' + literal(w.gatewayClient) +
+    '"context": {"application": ' + literal(w.gatewayApi) +
     ', "sts_agent": {"session": jwt.sessionId, ' +
     '"delegation": jwt.relationshipId}}, "evaluations": [' +
     tools.map(function (tool) {
@@ -754,8 +754,11 @@ function agentgatewayConfiguration(w) {
       prefixMode: 'never', failureMode: 'failClosed',
       policies: {
         // The token stays on the request, since external authorization
-        // reads it there.
-        jwtAuth: Object.assign(jwt(w.audience), { preserveToken: true }),
+        // reads it there. It may be one that is bound to a key, which is
+        // sent under another word: Iya-STS then asks for the key's proof.
+        jwtAuth: Object.assign(jwt(w.audience), { preserveToken: true,
+          location: { expression: 'request.headers["authorization"]' +
+            '.regexReplace("(?i)^(bearer|dpop) +", "")' } }),
         extAuthz: list ? { conditional: [list.asks, extAuthz] } : extAuthz,
         ...(list ? { mcpAuthorization: { rules: list.rules } } : {}) },
       endpoints: services(w).map(function (service) {
@@ -884,7 +887,7 @@ const agentgateway = {
       '/.well-known/agent-card.json' };
   },
   proofs: { retrieves: readsNothing, approves: neverWaits,
-    checksKey: anybodyHolds, hearsSignals: hearsNothing,
+    hearsSignals: hearsNothing,
     rereadsAtModel: modelGoesOn, asksOtherwise: noOther }
 };
 

@@ -634,7 +634,11 @@ class ExtAuthz {
     const named = ExtAuthzRules.named(held.rules, asked);
     if (!named.rule || (read.query && !named.rule.query)) {
       log.debug("Leaving ExtAuthz.judge(). No question.");
-      return { said: 'request_refused', code: 'STS-AUTHZEN-0194', tell: true,
+      // A tool that nothing is known of is refused as one the policy refuses,
+      // or an agent could learn which tools there are that it is not shown.
+      // The audit row has the reason.
+      return { said: asked.tool ? 'access_denied' : 'request_refused',
+        code: 'STS-AUTHZEN-0194', tell: !asked.tool,
         why: named.rule ? 'a query, where the rule allows none'
           : (named.why === 'case' ? 'letter case that is not the rule\'s'
             : 'no gateway rule is for it') };

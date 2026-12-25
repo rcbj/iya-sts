@@ -4247,6 +4247,8 @@ other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
   An agent of another organization has `identity` from `w.signInAt()`, and
   `outbound` sends its requests by the companion's outbound gateway, whose
   arrivals are at `outbound:<name>-<service>`.
+  agentgateway checks no key: asked by external authorization, Iya-STS does
+  (#3334), which is why it has the capability.
 * **PRODUCT SETTINGS THAT ARE NOT GUESSED.** ContextForge hands a peer its own
   token only when `AUTH_HEADER_NAME` moves its caller's elsewhere, and still
   takes what it exchanges from `Authorization`: a caller of a tool sends it in

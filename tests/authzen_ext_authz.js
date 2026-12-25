@@ -424,6 +424,12 @@ async function childBody() {
   r = await call({ http: as(alice, tool('remove')) });
   t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
     'E. and one it does not', brief(r));
+  const hidden = JSON.stringify(r.raw);
+  for (const name of ['nowhere', 'REMOVE']) {
+    r = await call({ http: as(alice, tool(name)) });
+    t.check(JSON.stringify(r.raw) === hidden, 'E. a tool there is no rule ' +
+      'for is refused in the same words: ' + name, brief(r));
+  }
 
   // -- F ------------------------------------------------------------------
   // A value that no door here writes, as another tool may leave one.
