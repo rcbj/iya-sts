@@ -30,6 +30,10 @@ same for everybody, no secret) come from `/web/locales/console-all/<tag>.json?v=
 compressed and cached at the edge, where an API answer could be neither (BREACH).
 A file that cannot be had falls back to the plain `GET /admin-api/console`, which
 still carries them, so a page is never drawn in bare keys.
+**The language chooser asks for them the same way** (#3271, 2026-12-24):
+`POST /admin-api/console/language?catalogs=files`. Its answer carried them until
+then, 3.8 MB for Arabic, and on a busy machine was not read to its end: the page
+stayed in the old language and said nothing.
 ## A SENSITIVE VALUE IS DRAWN MASKED, AND SHOWING SOMEBODY ELSE'S IS AUDITED (ASVS 5.0.0 14.2.6, 2026-11-30)
 
 **No page masks by hand.** The runtime reads `masking` off `GET

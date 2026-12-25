@@ -415,6 +415,36 @@ function childMain() {
            'peak ' + peak + ', catalog files ' + catalogFiles);
     }
 
+    // --- 6y. another language takes its catalogs from the files too -------
+    {
+      let answered = null;
+      let files = 0;
+      const listening = async function (url, init) {
+        const res = await fetch(url, init);
+        if (String(url).indexOf('/admin-api/console/language') >= 0) {
+          answered = await res.clone().text();
+        }
+        files += String(url).indexOf('/web/locales/console-all/') >= 0 ? 1 : 0;
+        return res;
+      };
+      const chosen = makeEnv('/admin', '', listening);
+      runtime = new ConsoleRuntime(chosen.env);
+      await signedIn(runtime);
+      await runtime.route();
+      files = 0;
+      await runtime.setLanguage('ar-EG');
+      note(answered && answered.length < 20000 && files >= 1 &&
+           runtime.t.dir === 'rtl' &&
+           Object.keys(runtime.shell.locale.catalogs.ar).length > 1000,
+           '6y. a language chosen is drawn from the static files, and the ' +
+           'answer to the choice carries no catalog',
+           String(answered && answered.length) + ' characters, ' + files +
+           ' file(s), ' + runtime.t.lang);
+      await runtime.setLanguage('');
+      note(runtime.t.dir === 'ltr', '6y. and the browser\'s again',
+           runtime.t.lang);
+    }
+
     // --- 7. a tab survives the drawing and the act ---
     const seven = makeEnv('/admin/users', '');
     seven.env.location.hash = '#tab-config';
