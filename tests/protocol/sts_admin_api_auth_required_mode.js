@@ -335,12 +335,10 @@ async function sections(ctx) {
     assert.ok(refused.length > 0, "no STS-API-0001 row");
   });
 
-  // The person signs in while their realm is still in development (product
-  // requires a second factor of everybody, which a scripted sign-in does
-  // not hold), and the realm is switched to product behind them.
+  // The person signed in while their realm was in development, and the realm
+  // is switched to product behind them.
   const switchBase = ctx.switchBase;
-  const writer = await consoleSignIn.signInToTheConsole(switchBase, WRITER,
-    log, { grant: "write" });
+  const writer = ctx.writer;
   await ok(switchBase + "/admin-api/config/set",
            { key: "global.mode", value: "product" },
            "switched " + SWITCHED + " to product behind the session");
@@ -489,6 +487,13 @@ async function test() {
   await ok(ctx.prodBase + "/admin-api/config/set",
            { key: "global.mode", value: "product" },
            "switched " + PROD + " to product");
+  // Signed in while their realm is still in development (product requires a
+  // second factor of everybody, which a scripted sign-in does not hold), and
+  // BEFORE section 1 turns the gate off: a role is granted by a caller who
+  // holds Admin Write in every mode (#2971), and with the gate off a caller
+  // is nobody.
+  ctx.writer = await consoleSignIn.signInToTheConsole(ctx.switchBase, WRITER,
+    log, { grant: "write" });
   try {
     await sections(ctx);
     await serviceTokenInRealm(ctx);

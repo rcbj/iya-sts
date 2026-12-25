@@ -937,9 +937,11 @@ async function writes(dns) {
       });
     const afterEscalation = await search(admin, dns[PERSON],
                                          { scope: "base" });
-    check("PRODUCT: and no memberOf value landed on the entry", function () {
+    check("PRODUCT: and no memberOf value landed on the entry, which names " +
+          "only the group it was put in", function () {
       assert.deepStrictEqual(valuesOf(entryFor(afterEscalation, dns[PERSON]),
-                                      "memberOf"), []);
+                                      "memberOf").map(lower),
+                             [lower(dns.inGroup)]);
     });
     const own = await modify(person, dns[PERSON],
       [["replace", "telephoneNumber", "+1 555 0101"],

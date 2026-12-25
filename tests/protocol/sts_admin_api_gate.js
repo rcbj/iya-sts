@@ -692,15 +692,13 @@ async function sectionE(ctx) {
   log.debug("Leaving sectionE().");
 }
 
-// The ids of the sign-on sessions a realm holds now, the newest first.
+// The ids of the sign-on sessions a realm holds now.
 async function sessionIds(realmBase) {
   log.debug("Entering sessionIds().");
   const r = await call("GET", realmBase + "/admin-api/sessions");
   assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
   log.debug("Leaving sessionIds().");
-  return (r.json.sessions || []).slice().sort(function (a, b) {
-    return b.startedAt - a.startedAt;
-  }).map(function (row) {
+  return (r.json.sessions || []).map(function (row) {
     return row.sid || row.id;
   });
 }
@@ -709,11 +707,16 @@ async function sectionF(ctx) {
   log.debug("Entering sectionF().");
   log.info("=== F. a token dies with its sign-on session ===");
   const fBase = ctx.fBase;
-  const first = await consoleSignIn.signInToTheConsole(fBase, SESSIONS,
-                                                       log, { grant: "write" });
-  // THE CONSOLE'S SESSION IS THE NEWEST. In product the person has an older
-  // one too, left when they chose their own password (`own_password.js`).
-  const ofFirst = await sessionIds(fBase);
+  // A SIGN-IN BEFORE THE TWO THAT ARE ASKED ABOUT makes the person, which in
+  // product leaves a session of its own (they choose their password at the
+  // screen, `own_password.js`). After it each sign-in adds exactly one.
+  await consoleSignIn.signInToTheConsole(fBase, SESSIONS, log,
+                                         { grant: "write" });
+  const older = await sessionIds(fBase);
+  const first = await consoleSignIn.signInToTheConsole(fBase, SESSIONS, log);
+  const ofFirst = (await sessionIds(fBase)).filter(function (id) {
+    return older.indexOf(id) < 0;
+  });
   const second = await consoleSignIn.signInToTheConsole(fBase, SESSIONS,
                                                         log);
   const ofBoth = await sessionIds(fBase);
@@ -721,13 +724,14 @@ async function sectionF(ctx) {
   check("F1. a token issued on a live session is accepted, and the second " +
         "sign-in added a session of its own", function () {
     assert.strictEqual(live.status, HttpStatus.OK, live.text.slice(0, 300));
-    assert.ok(ofFirst.length >= 1, JSON.stringify(ofFirst));
-    assert.deepStrictEqual(ofBoth.slice(1), ofFirst);
+    assert.strictEqual(ofFirst.length, 1, JSON.stringify(ofFirst));
+    assert.strictEqual(ofBoth.length, older.length + 2,
+                       JSON.stringify(ofBoth));
   });
   // /logout's selective sign-out of the FIRST session alone: a sign-out
   // with no selection ends every session the person holds and disowns
   // their tokens, which is a different refusal (STS-API-0122).
-  const out = await authnSignin.signOut(fBase, { select: ofFirst.slice(0, 1) },
+  const out = await authnSignin.signOut(fBase, { select: ofFirst },
                                         { cookie: first.cookie });
   const left = await sessionIds(fBase);
   check("F2. the selective sign-out ends that session and only it",
@@ -737,9 +741,9 @@ async function sectionF(ctx) {
     assert.ok(out.json && out.json.ok === true &&
               out.json.scope === "selected",
               JSON.stringify(out.json || {}).slice(0, 300));
-    assert.deepStrictEqual(left, ofBoth.filter(function (id) {
+    assert.deepStrictEqual(left.slice().sort(), ofBoth.filter(function (id) {
       return id !== ofFirst[0];
-    }));
+    }).sort());
   });
   const dead = await first.api("GET", "/admin-api/me");
   const coded = await codeRows(fBase, "STS-API-0126");
