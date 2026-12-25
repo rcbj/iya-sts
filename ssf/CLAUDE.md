@@ -3580,10 +3580,12 @@ needs beyond it:
 * **A partner's events about one person are answered in the order they
   happened**, so an `account-enabled` waits behind the `account-disabled`
   before it (#3263). Two pushed at once arrive in any order at any worker, so
-  the tokens are asked: the event's own time where every waiting one states
-  it, else `iat`, else arrival (`owed_signals.ts`, `inOrder()`). A worker's
-  count orders only what that worker kept. The surfaces' reactions only end things, so their rows name no subject
-  and wait for nobody.
+  the tokens are asked: each row has one time of its own, the event's where it
+  states one, else its `iat`, then arrival (`owed_signals.ts`, `timeOf()`). It
+  was decided per group until the review of #3340, and a third event that
+  stated no time could turn two others round between runs. A worker's count
+  orders only what that worker kept. The surfaces' reactions only end things,
+  so their rows name no subject and wait for nobody.
 * **The page's row** says `not decided yet` until the answer replaces it.
 * The job is `ssf.owed-signals`, every minute; STS-SSF-0173 says once per
   receiver and reason that something is still owed, and STS-SSF-0175 that one

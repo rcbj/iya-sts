@@ -231,6 +231,16 @@ function childMain() {
          'B10. where nothing says, each worker\'s own stay in the order it ' +
          'kept them, and no count is held against another worker\'s',
          S(apart));
+    cannot = ['p-disabled', 'q-enabled'];
+    const undecided = await takenOf([
+      { jti: 'p-disabled', at: 0, iat: 200, when: 100 },
+      { jti: 'q-enabled', at: 1, iat: 150, when: 150 }]);
+    cannot = [];
+    const turned = await takenOf([{ jti: 'r-other', at: 0, iat: 160 }]);
+    note(undecided === S([]) &&
+         turned === S(['p-disabled', 'q-enabled', 'r-other']),
+         'B11. a third that does not say when does not turn round two that ' +
+         'do', S([undecided, turned]));
     took.length = 0;
     keep('b9', ['bea']);
     clock += (SsfProperties.PARTNER_SET_MAX_AGE_S + 1) * 1000;

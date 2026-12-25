@@ -36,14 +36,15 @@
 //
 //   Arrival alone does not say it (#3263): a transmitter that pushes two at
 //   once, or sends one again that failed, delivers them in any order, to any
-//   worker of any node. So the events are asked first (`inOrder()`): when
-//   each happened, if EVERY waiting one about the subject says so; else when
-//   each token was issued (`iat`, which RFC 8417 requires). All or none,
-//   because pairs compared by different rules can go round in a circle. Then
-//   the time of arrival, and within a millisecond the count of the worker
-//   that kept them, which orders that worker's own and nobody else's. Two
-//   of one second and one millisecond at two workers have no order anybody
-//   knows; every process takes them the same way round.
+//   worker of any node. So each row has ONE time of its own (`timeOf()`):
+//   when its event happened, if it says so, else when its token was issued
+//   (`iat`, which RFC 8417 requires). It depends on that row alone, so what
+//   else is waiting never changes which of two comes first, from one run to
+//   the next. Where two times are the same: the time of arrival, and within
+//   a millisecond the count of the worker that kept them, which orders that
+//   worker's own and nobody else's. Two of one time and one millisecond at
+//   two workers have no order anybody knows; every process takes them the
+//   same way round.
 // * **EACH REACTION ONCE**: a second claim, per event and reaction, taken
 //   before the act and kept. The lock alone is not enough, because the next
 //   holder may not have applied the last one's deletes yet. A reaction whose
@@ -241,7 +242,7 @@ class OwedSignals {
     return rows.length;
   }
 
-  // One receiver's rows, in the order they arrived.
+  // One receiver's rows, in no order: `inOrder()` is for whoever needs one.
   private rowsOf(receiver: string): Json[] {
     const { log } = this.deps;
     log.debug("Entering OwedSignals.rowsOf(). " + receiver);
@@ -251,19 +252,21 @@ class OwedSignals {
         rows.push(row);
       }
     });
-    rows.sort(OwedSignals.byArrival);
     log.debug("Leaving OwedSignals.rowsOf(). " + rows.length);
     return rows;
+  }
+
+  // Which of two texts sorts first, by code unit, so that every process says
+  // the same. A hot path (a comparison of a sort): no debug pair.
+  private static byText(x: string, y: string): number {
+    return x < y ? -1 : x > y ? 1 : 0;
   }
 
   // Which of two arrived first; the same answer in every process. A hot path
   // (a comparison of a sort): no debug pair.
   private static byArrival(a: Json, b: Json): number {
-    const byText = function (x: string, y: string): number {
-      return x < y ? -1 : x > y ? 1 : 0;
-    };
-    return a.at - b.at || byText(a.by || '', b.by || '') ||
-      (a.seq || 0) - (b.seq || 0) || byText(a.jti, b.jti);
+    return a.at - b.at || OwedSignals.byText(a.by || '', b.by || '') ||
+      (a.seq || 0) - (b.seq || 0) || OwedSignals.byText(a.jti, b.jti);
   }
 
   // When a row's token was issued, in seconds, or 0 where it does not say. A
@@ -273,12 +276,13 @@ class OwedSignals {
     return Number.isFinite(iat) && iat > 0 ? iat : 0;
   }
 
-  // When a row's event happened, in seconds, as its token says: its events'
-  // `event_timestamp` where they agree, else the token's `toe` (RFC 8417
-  // section 2.2). 0 where it does not say, and where it says a second after
-  // the token's own issue, which cannot be: a clock or a unit is wrong. A hot
-  // path (every row of a run): no debug pair.
-  private static happenedAt(row: Json): number {
+  // The one time a row is ordered by, in seconds, from its own token alone:
+  // when its event happened, if it says so (its events' `event_timestamp`
+  // where they agree, else the token's `toe`, RFC 8417 section 2.2), else when
+  // the token was issued. A time a second after the token's own issue is not
+  // used: a clock or a unit is wrong. A hot path (every row of a run): no
+  // debug pair.
+  private static timeOf(row: Json): number {
     const events = (row.claims && row.claims.events) || {};
     const stated = Object.keys(events).map(function (uri: string): number {
       return Number(events[uri] && events[uri].event_timestamp);
@@ -287,75 +291,26 @@ class OwedSignals {
       return one > 0 && one === stated[0];
     });
     const at = agreed ? stated[0] : Number(row.claims && row.claims.toe);
-    return at > 0 && Math.floor(at) <= OwedSignals.issuedAt(row) ? at : 0;
+    const issued = OwedSignals.issuedAt(row);
+    return at > 0 && Math.floor(at) <= issued ? at : issued;
   }
 
-  // One receiver's rows, given as they arrived, in the order to answer them:
-  // those about one subject among themselves (IN THE ORDER THEY HAPPENED, at
-  // the top), in the places they hold, so that no subject waits for another.
+  // Rows in the order to answer them (IN THE ORDER THEY HAPPENED, at the
+  // top). Each is timed by itself, so any two stand the same way round
+  // whatever else waits.
   private inOrder(rows: Json[]): Json[] {
     const { log } = this.deps;
     log.debug("Entering OwedSignals.inOrder().");
-    // Rows that share a subject, directly or through a third, are one group.
-    const parent = rows.map(function (_row: Json, i: number): number {
-      return i;
+    const timed = rows.map(function (row: Json): Json {
+      return { row: row, time: OwedSignals.timeOf(row) };
     });
-    const rootOf = function (i: number): number {
-      let at = i;
-      while (parent[at] !== at) {
-        parent[at] = parent[parent[at]];
-        at = parent[at];
-      }
-      return at;
-    };
-    const firstAbout = new Map<string, number>();
-    rows.forEach(function (row: Json, i: number): void {
-      row.about.forEach(function (one: string): void {
-        const first = firstAbout.get(one);
-        if (first === undefined) {
-          firstAbout.set(one, i);
-        } else {
-          parent[rootOf(i)] = rootOf(first);
-        }
-      });
+    timed.sort(function (a: Json, b: Json): number {
+      return a.time - b.time || OwedSignals.byArrival(a.row, b.row);
     });
-    const groups = new Map<number, number[]>();
-    rows.forEach(function (_row: Json, i: number): void {
-      const root = rootOf(i);
-      const group = groups.get(root);
-      if (group) {
-        group.push(i);
-      } else {
-        groups.set(root, [i]);
-      }
+    log.debug("Leaving OwedSignals.inOrder(). " + timed.length);
+    return timed.map(function (one: Json): Json {
+      return one.row;
     });
-    const out = rows.slice();
-    groups.forEach(function (places: number[]): void {
-      if (places.length < 2) {
-        return;
-      }
-      const timed = places.map(function (i: number): Json {
-        return { row: rows[i], happened: OwedSignals.happenedAt(rows[i]),
-                 issued: OwedSignals.issuedAt(rows[i]) };
-      });
-      const allSay = function (what: string): boolean {
-        return timed.every(function (one: Json): boolean {
-          return one[what] > 0;
-        });
-      };
-      const happened = allSay('happened');
-      const issued = allSay('issued');
-      timed.sort(function (a: Json, b: Json): number {
-        return (happened ? a.happened - b.happened : 0) ||
-          (issued ? a.issued - b.issued : 0) ||
-          OwedSignals.byArrival(a.row, b.row);
-      });
-      places.forEach(function (place: number, i: number): void {
-        out[place] = timed[i].row;
-      });
-    });
-    log.debug("Leaving OwedSignals.inOrder(). " + groups.size);
-    return out;
   }
 
   /**
