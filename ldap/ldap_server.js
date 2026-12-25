@@ -11804,6 +11804,12 @@ function groupsOfUser(key) {
   out.dn = located.dn;
   out.entryFound = !!located.stored;
   const personDn = normalizeDn(located.dn);
+  if (!personDn) {
+    // A subject no entry here has. A group may hold an empty member value,
+    // the placeholder of one that must have a member, and it is nobody's.
+    log.debug('Leaving groupsOfUser(). The subject names nobody here.');
+    return out;
+  }
 
   const index = groupIndexNow();
   // Keyed on the normalised group DN, so a projection's group that a group

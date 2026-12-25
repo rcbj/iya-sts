@@ -148,6 +148,7 @@ import serverProse = require('../common/server_prose');
 // picture the console draws (#1768). A library; it registers nothing.
 import pictureSvg = require('../admin-ui/picture_svg');
 import PageLocale = require('../common/page_locale');
+import CallerIdentity = require('../common/caller_identity');
 import oidcRp = require('../common/oidc_rp');
 import lingeringClose = require('../common/lingering_close');
 // A service account's owner bound, which the document states (#600). A
@@ -4894,8 +4895,11 @@ class AdminApi {
           // (development's adminApi.authRequired) there is none, and the
           // body's `name` stands in, as the heartbeat's does without a
           // certificate.
-          const pep = self.callerNameOf(res) ||
-            (self.tokenRequired() ? '' : String((body && body.name) || ''));
+          // A PEP is registered in one realm, and its name is looked up as
+          // one of this realm's only when it is of this realm.
+          const caller = (res.locals && res.locals.apiCaller) || null;
+          const pep = caller ? CallerIdentity.nameHere(caller)
+            : (self.tokenRequired() ? '' : String((body && body.name) || ''));
           const PepAudit = require('../xacml/pep_audit');
           const answer = PepAudit.record(body, pep, {
             log: log,
@@ -13271,15 +13275,21 @@ class AdminApi {
       application: String(oidcRp.SURFACES.admin.clientId),
       username: caller && caller.kind === 'person' ? String(caller.name) : ''
     };
-    const out = asFiles ? PageLocale.consoleLanguage(req, page)
-      : PageLocale.consoleData(req, page);
+    // In the CALLER'S OWN realm: what they chose and what their groups'
+    // locale profile says are on their entry there, whichever realm the
+    // console is showing.
+    const out = CallerIdentity.inOwnRealm(caller, function () {
+      return asFiles ? PageLocale.consoleLanguage(req, page)
+        : PageLocale.consoleData(req, page);
+    });
     log.debug("Leaving AdminApi.consoleLocale(). " + out.negotiated.locale);
     return out;
   }
 
   /**
    * Handles `POST /admin-api/console/language`: writes or removes the
-   * caller's own preferredLanguage and answers the console's language data.
+   * caller's own preferredLanguage, on their entry in the realm that issued
+   * their token, and answers the console's language data.
    *
    * @param req - the request
    * @param res - the response
@@ -13309,17 +13319,20 @@ class AdminApi {
     }
     const who = String(caller.name);
     const editor = require('../ldap/person_editor');
-    const current = String(require('../common/locale_policy')
-      .preferredLanguageOf(who) || '');
-    const written = tag
-      ? editor.update(who, { attribute: 'preferredLanguage', mode: 'set',
-                             value: tag },
-                      { actor: who, via: 'the admin console' })
-      : (current
+    const written = CallerIdentity.inOwnRealm(caller, function () {
+      if (tag) {
+        return editor.update(who, { attribute: 'preferredLanguage',
+                                    mode: 'set', value: tag },
+                             { actor: who, via: 'the admin console' });
+      }
+      const current = String(require('../common/locale_policy')
+        .preferredLanguageOf(who) || '');
+      return current
         ? editor.update(who, { attribute: 'preferredLanguage',
                                mode: 'remove', value: current },
                         { actor: who, via: 'the admin console' })
-        : { ok: true });
+        : { ok: true };
+    });
     if (!written || !written.ok) {
       errorCodes.mark(res, errorCodes.codeOf(written) || 'STS-I18N-0009');
       this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
@@ -13427,8 +13440,11 @@ class AdminApi {
       holds: this.heldAdminRoles(res, roles),
       expiresAt: caller ? caller.expiresAt : null,
       // The account menu's picture (#719): this realm's copy, a person's only.
+      // And of somebody of this realm only: another realm's address is not
+      // served under this one.
       photo: caller && caller.kind === 'person'
-        ? require('../common/profile_photo').pathFor(String(caller.name)) : '',
+        ? require('../common/profile_photo')
+          .pathFor(CallerIdentity.nameHere(caller)) : '',
       mode: mode.current(),
       readGroup: config.value('admin.readGroup'),
       writeGroup: config.value('admin.writeGroup'),
@@ -14623,10 +14639,9 @@ class AdminApi {
         if (scopes.indexOf('owner:write') < 0 || caller.kind !== 'person') {
           return false;
         }
-        return AdminApi.ownerMayChangeRoleMembers(String(caller.name || ''),
-                                                  dn, fields) ||
-          AdminApi.ownerMayChangeGroupMembers(String(caller.name || ''),
-                                              dn, fields);
+        const owner = CallerIdentity.nameHere(caller);
+        return AdminApi.ownerMayChangeRoleMembers(owner, dn, fields) ||
+          AdminApi.ownerMayChangeGroupMembers(owner, dn, fields);
       }
     };
   }
