@@ -309,9 +309,9 @@ async function statements() {
         'unapproved_software_statement')(stranger),
       stranger.text.slice(0, 300));
     });
-  const usual = await kit.call('POST', BASE + '/oauth2/register', {
-    client_name: 'No agent', grant_types: ['client_credentials'],
-    token_endpoint_auth_method: 'client_secret_post' });
+  // With a trusted statement, because product mode registers no client
+  // without one.
+  const usual = await register(undefined);
   job.check('7. a registration that describes no agent makes none',
     function () {
       assert.strictEqual(usual.status, HttpStatus.CREATED,
