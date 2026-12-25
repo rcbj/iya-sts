@@ -238,8 +238,7 @@ class FaultBoundary {
     }
     result.then(undefined, function (err: unknown) {
       const where = 'an Express handler for ' + String(req && req.method) +
-        ' ' + String(req && (req.originalUrl || req.url) || '')
-        .split('?')[0];
+        ' ' + FaultBoundary.pathOf(req, log);
       FaultBoundary.contain('expressHandler', 'STS-CORE-0143', err,
                             where, log);
       if (watched.called || (res && res.headersSent)) {
@@ -253,6 +252,23 @@ class FaultBoundary {
       plain.status = HttpStatus.INTERNAL_SERVER_ERROR;
       next(plain);
     });
+  }
+
+  // A request's path as a log line may carry it: without its query, and with
+  // a pending sign-in's id in it replaced (`audit.js`, `redactedPath()`). It
+  // may not throw either, so a path that cannot be redacted is not written.
+  private static pathOf(req: any, log: FaultLog): string {
+    log.debug("Entering FaultBoundary.pathOf().");
+    let path = '';
+    try {
+      path = require('./audit').requestPath(req);
+    } catch (e) {
+      log.debug("Caught in FaultBoundary.pathOf(): " +
+                ((e && (e as Error).message) || e));
+      path = '(a path that could not be redacted)';
+    }
+    log.debug("Leaving FaultBoundary.pathOf().");
+    return path;
   }
 
   // THE ONE PLACE A CONTAINED FAULT IS WRITTEN DOWN, and it may not throw:
