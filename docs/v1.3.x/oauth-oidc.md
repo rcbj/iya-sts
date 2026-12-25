@@ -644,8 +644,8 @@ agreed each application may ask for. Whichever door is used:
   refresh grant refuses it (`invalid_grant`) when a consent it stood on was
   withdrawn at or after that instant. Consenting again does not revive it.
 * **A renewal is refused while the token register cannot be read**: HTTP 503
-  `temporarily_unavailable`. Nothing is spent, and the same refresh token
-  works when it is presented again later.
+  `temporarily_unavailable` with a `Retry-After`. Nothing is spent, and the
+  same refresh token works when it is presented again later.
 * **The refresh grant re-checks consent at every refresh**, in both modes,
   against the directory. That makes it hold on every node, including for a
   token the withdrawal's revocation never saw.
@@ -2223,7 +2223,7 @@ since [#102](https://github.com/rcbj/iya-sts/issues/102) it follows section 2.1:
   Revoking an access token revokes that token alone.
 * **503 `temporarily_unavailable` means it is not finished** (section 2.2.1):
   not every token of the grant could be read. The token presented is revoked
-  all the same. Send the request again.
+  all the same. Send the request again after the time in `Retry-After`.
 
 `revocation_endpoint_auth_methods_supported` is the same list as
 introspection's, `none` included.

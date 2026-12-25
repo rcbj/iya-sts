@@ -7004,7 +7004,8 @@ source scan quotes verbatim stays in that file.
 * **A refresh reads what its token rests on once, strictly**
   (`restsOn()`, `admin_stats.restsOnOrThrow()`): the sign-on session and
   whether it was authenticated, before anything is spent. Unread is 503
-  `temporarily_unavailable` (`STS-OAUTH-1034`).
+  `temporarily_unavailable` (`STS-OAUTH-1034`), with a `Retry-After` that
+  `oauthError()` adds to every such answer that names no time of its own.
 * **A revocation by index reads strictly** (`admin_stats.js`'s
   `recordsUnder()`): what can be read is revoked, then it throws an error with
   `unread` and `revoked`, so no caller takes the count as done. `/oauth2/revoke`

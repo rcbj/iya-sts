@@ -98,6 +98,7 @@ function request(port, jar, method, at, form, headers) {
           log.debug("Caught in request(): " + ((e && e.message) || e));
         }
         resolve({ status: res.statusCode, text: text, json: json || {},
+                  retryAfter: String(res.headers['retry-after'] || ''),
                   location: String(res.headers.location || '') });
       });
     });
@@ -308,6 +309,8 @@ async function sections(check) {
         !down.json.access_token && !/STS-/.test(down.text),
         'A1. a renewal is refused while the register cannot be read',
         said(down));
+  check(down.retryAfter === '5', 'A1. and says when to ask again',
+        down.retryAfter);
   answers();
   store.settle();
   const up = await refresh(first.refresh_token);
@@ -318,6 +321,8 @@ async function sections(check) {
         stats.sessionIdOfJti(claimsOf(up.json.access_token).jti) === session,
         'A2. the same refresh token works once the store answers, and what ' +
         'it buys is of the same sign-on session', said(up));
+  check(up.retryAfter === '', 'A2. and an answer that is good says nothing ' +
+        'of asking again', up.retryAfter);
   check(read.length === 1, 'A3. an ordinary renewal reads the register once',
         read.join(' | '));
 
@@ -331,6 +336,8 @@ async function sections(check) {
         !(await active(bob.refresh_token)),
         'B1. the revocation endpoint answers 503 while the grant\'s tokens ' +
         'cannot be read, the token presented revoked', said(early));
+  check(early.retryAfter === '5', 'B1. and when to ask again',
+        early.retryAfter);
   answers();
   const done = await post('/oauth2/revoke', { token: bob.refresh_token });
   check(done.status === HttpStatus.OK && !(await active(bob.access_token)),
