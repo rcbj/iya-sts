@@ -722,9 +722,10 @@ class HardwareTokensApi {
    * @param actor - the token's subject
    * @param body - the request body
    * @param roles - the roles the caller's token carries
+   * @param caller - the caller the gate verified, or null
    */
   pivAct(res: Json, action: string, actor: string, body: Json,
-         roles: string[]): void {
+         roles: string[], caller: Json): void {
     const { log, errorCodes: codes } = this.deps;
     const self = this;
     log.debug("Entering HardwareTokensApi.pivAct(). " + action);
@@ -739,6 +740,7 @@ class HardwareTokensApi {
                       attestationPem: String(body.attestationIssuer || ''),
                       via: 'api:piv' })
         : piv.recover({ username: username, actor: actor, door: 'admin-api',
+                        caller: caller || null,
                         serialHex: String(body.serial || ''),
                         roles: roles });
     }).then(function (done: Json): void {
@@ -771,6 +773,14 @@ class HardwareTokensApi {
       }
       log.debug("Leaving HardwareTokensApi.pivAct(). Done.");
     }, function (e: any): void {
+      if (codes.codeOf(e) === 'STS-CORE-0195') {
+        codes.mark(res, 'STS-CORE-0195');
+        self.sendJson(res, HttpStatus.FORBIDDEN, { ok: false,
+                                                   errors: [e.message] });
+        log.debug("Leaving HardwareTokensApi.pivAct(). Whose caller is not " +
+                  "known.");
+        return;
+      }
       log.error(codes.tag('STS-PIV-0016') + 'the ' + action + ' act ' +
                 'failed: ' + ((e && e.stack) || e));
       codes.mark(res, 'STS-PIV-0016');
@@ -933,7 +943,7 @@ class HardwareTokensApi {
           if (action !== 'lost') {
             self.pivAct(res, action, actor, body,
                         (caller && Array.isArray(caller.roles))
-                          ? caller.roles : []);
+                          ? caller.roles : [], caller);
             log.debug("Leaving the management API hardware tokens " +
                       "action. A PIV act.");
             return;
