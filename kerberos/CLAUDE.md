@@ -1797,6 +1797,29 @@ logged only when the filing name and the principal still differ after
 `toLowerCase`, and the state stays `unknown`. A case-only difference of the
 real principal logs nothing.
 
+**Kerberos keys are kept only under a person's own username, as the directory
+spells it (#3419).** `keyName()` picks it, for a derivation and for a keytab, and
+`personKeys()` answers for it; `tests/kerberos_own_username.js` is the test.
+
+**Kerberos tickets are only under a person's own username too** (#3419):
+`krb5_principals.js`'s `ticketNameRefusal()` asks the directory whose the
+client's name is (`nameStanding()`), at the TGS and a renewal, for S4U2Proxy's
+evidence, for a user-to-user ticket and at the acceptor. A new place that takes
+a ticket asks it as well. The ticket is held to the person's entry too
+(`isHolders()`): by the RID in its PAC, or without a PAC by when it was issued.
+A realm that is served here is asked in its own context, whichever realm the
+ticket came to. A service, a principal of a realm that is not served here and a
+name with no person's record are not asked about.
+
+**A directory that cannot be read refuses with KDC_ERR_SVC_UNAVAILABLE (29)**,
+recorded as `STS-KRB-0272`, here and in `accountRefusal()`, which asks whether
+an account is disabled: a client that nothing is known about is not called
+revoked or unknown.
+
+**A principal's record merges in the store** (`mergeRecords()`, the store's
+`mergeRow`, so a compare and set): the copy with the entry's present RID stays,
+the sign-outs are the later of both.
+
 **THE PROBLEM WAS STRUCTURAL.** A person's password is a scrypt hash on their entry, and
 RFC 3961 string-to-key needs the plaintext. So the keys are derived at the two moments
 `common/credentials.ts` holds one — a password SET, and a password VERIFIED — and stored,

@@ -427,6 +427,15 @@ const DROP_OWN =
 // space of its own, apart from the cluster's single-key JOIN_LOCK.
 const LOCK = 'SELECT pg_advisory_xact_lock(629, hashtext($1))';
 
+// THE FIRST LOOK IS ONE SNAPSHOT (#3429). `classify()` asks for the DNs and
+// for the names in statements of their own, and under READ COMMITTED each
+// sees what was committed when IT began: another import of the same people
+// that committed between them had its person absent by DN and there by name,
+// so a person who was PRESENT was reported as a username somebody else holds
+// (STS-LDAP-0160) and the run exited 3. The look under the lock needs none:
+// no other import commits while the lock is held.
+const BEGIN_LOOK = 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY';
+
 // The insert. $2 the origin. `ON CONFLICT` and the count of what it returned
 // are the last word on the DN.
 const INSERT =
@@ -443,7 +452,8 @@ const INSERT =
 
 /**
  * Which of a batch's candidates are present (their DN is there) and which
- * propose a name another entry holds, asked in three statements.
+ * propose a name another entry holds, asked in three statements, which the
+ * caller holds to one state of the store: a snapshot, or the import lock.
  *
  * @param db - a client inside the batch's transaction
  * @param realmId - the realm
@@ -926,7 +936,7 @@ async function importFile(options) {
       // per row as one comparison, and on a table of tens of thousands it
       // chose a parallel scan doing thousands of jsonb containments a row
       // (4 s a batch at 50,000 entries). Local to each transaction.
-      await client.query('BEGIN');
+      await client.query(BEGIN_LOOK);
       await client.query('SET LOCAL enable_seqscan = off');
       const looked = await sortOut(client, fresh);
       await client.query('COMMIT');

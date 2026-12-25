@@ -172,6 +172,7 @@ const mode = require('../common/mode');
 // /KdcProxy the code is marked on the response instead, which is ONE row.
 const audit = require('../common/audit');
 const errorCodes = require('../common/error_codes');
+const logInterval = require('../common/log_interval');
 const asn1 = require('./krb5_asn1.js');
 const msgs = require('./krb5_messages.js');
 // Every Kerberos encryption, checksum, string-to-key and random key is a
@@ -663,10 +664,25 @@ function claimsForTicket(opts) {
     return null;
   }
   const context = { username: String(opts.username || '') };
-  let base;
+  // Claims are only a person's under their own username (#3419): what a
+  // ticket carries already stays, and nothing is read under another spelling.
+  let theirs = true;
+  try {
+    theirs = !principals.isOtherSpelling(context.username);
+  } catch (e) {
+    const more = logInterval.due('STS-KRB-0202');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-KRB-0202') + 'krb5: the PAC claims for ' +
+                context.username + ' could not be read (' +
+                ((e && e.message) || e) + '); the ticket is issued without ' +
+                'them.' + more);
+    }
+    theirs = false;
+  }
+  let base = [];
   if (opts.carried) {
     base = opts.carried;
-  } else {
+  } else if (theirs) {
     try {
       base = codecClaimsOf(stats.kerberosPacClaims(context));
     } catch (e) {
@@ -677,7 +693,7 @@ function claimsForTicket(opts) {
     }
   }
   let own = [];
-  if (!opts.isTgt && opts.spn) {
+  if (theirs && !opts.isTgt && opts.spn) {
     try {
       own = codecClaimsOf(stats.kerberosApplicationPacClaims(opts.spn,
                                                              context));
@@ -1540,15 +1556,16 @@ async function crossRealmSelf(ctx, forUser, intent, x509) {
 
   // 2. THE USER'S REALM.
   if (userRealm === ours) {
-    if (typeof principals.personDisabled === 'function' &&
-        principals.personDisabled(forUser.userName.name, ours)) {
+    const account = principals.accountRefusal(forUser.userName.name, ours);
+    if (account) {
       log.debug("Leaving crossRealmSelf(). The named account is disabled.");
-      return refuseS4u(intent, 18, {
-        errorCode: 'STS-KRB-0129',
+      return refuseS4u(intent, account.code, {
+        // error-code: none — the code is the refusal's own, STS-KRB-0129 or 0272
+        errorCode: account.errorCode,
         crealm: ticketPart.crealm, cname: ticketPart.cname,
         realm: ours, sname: body.sname,
-        eText: 'S4U2Self named ' + userName + '@' + ours + ', whose ' +
-               'account is disabled'
+        eText: 'S4U2Self named ' + userName + '@' + ours + ': ' +
+               account.eText
       });
     }
     const user = principals.findOrCreateUser(forUser.userName.name, ours);
@@ -2027,16 +2044,18 @@ async function resolveS4u(ctx) {
     // impersonates somebody who does not exist.
     // A DISABLED ACCOUNT CANNOT BE IMPERSONATED (2026-09-17) either: an
     // S4U2Self ticket is a ticket FOR that person.
-    if (typeof principals.personDisabled === 'function' &&
-        principals.personDisabled(forUser.userName.name, forUser.userRealm)) {
+    const account = principals.accountRefusal(forUser.userName.name,
+                                              forUser.userRealm);
+    if (account) {
       log.debug("Leaving resolveS4u(). The named account is disabled.");
-      return refuseS4u(intent, 18, {
-        errorCode: 'STS-KRB-0129',
+      return refuseS4u(intent, account.code, {
+        // error-code: none — the code is the refusal's own, STS-KRB-0129 or 0272
+        errorCode: account.errorCode,
         crealm: ticketPart.crealm, cname: ticketPart.cname,
         realm: ctx.answeringRealm,
         sname: body.sname,
         eText: 'S4U2Self named ' + forUser.userName.name.join('/') + '@' +
-               forUser.userRealm + ', whose account is disabled'
+               forUser.userRealm + ': ' + account.eText
       });
     }
     const user = principals.findOrCreateUser(forUser.userName.name,
@@ -2314,6 +2333,18 @@ async function resolveS4u(ctx) {
   // requester's sign-outs and never to the user's, so a front end went on
   // acting for somebody who had signed out until the evidence expired. After
   // the evidence verified, so nobody learns of a sign-out by forging a name.
+  // The evidence names its user by their own username too.
+  const evidenceMisnamed = principals.ticketNameRefusal(evidencePart);
+  if (evidenceMisnamed) {
+    log.debug("Leaving resolveS4u(). The evidence's client name.");
+    return refuseS4u(intent, evidenceMisnamed.code, {
+      // error-code: none — the code is the refusal's own, STS-KRB-0103 or 0272
+      errorCode: evidenceMisnamed.errorCode,
+      crealm: ticketPart.crealm, cname: ticketPart.cname,
+      realm: ctx.answeringRealm, sname: body.sname,
+      eText: 'the evidence ticket: ' + evidenceMisnamed.eText
+    });
+  }
   const evidenceSignedOut = principals.signedOutSinceIssue(evidencePart);
   if (evidenceSignedOut) {
     log.info('krb5: REFUSING S4U2Proxy — ' + intent.initial.presented +
@@ -3525,15 +3556,16 @@ async function answerAsReq(request, fast) {
   // which in development mode would create the principal. RFC 4120's
   // KDC_ERR_CLIENT_REVOKED (18), the code the `locked` fixture below already
   // answers with.
-  if (typeof principals.personDisabled === 'function' &&
-      principals.personDisabled(body.cname.name, asRealm)) {
-    log.info('krb5: ' + body.cname.name.join('/') + '@' + asRealm + ' is ' +
-             'disabled; the AS-REQ is refused.');
-    log.debug("Leaving answerAsReq(). Disabled.");
-    return errorReply(18, {
-      errorCode: 'STS-KRB-0129',
+  const account = principals.accountRefusal(body.cname.name, asRealm);
+  if (account) {
+    log.info('krb5: ' + body.cname.name.join('/') + '@' + asRealm + ': ' +
+             account.eText + '; the AS-REQ is refused.');
+    log.debug("Leaving answerAsReq(). The account.");
+    return errorReply(account.code, {
+      // error-code: none — the code is the refusal's own, STS-KRB-0129 or 0272
+      errorCode: account.errorCode,
       crealm: body.realm, cname: body.cname, sname: body.sname,
-      eText: 'the account is disabled'
+      eText: account.eText
     });
   }
   let lookup = principals.lookupUser(body.cname.name, asRealm);
@@ -4427,6 +4459,13 @@ async function userToUserKey(body, answeringRealm) {
                       'ticket was issued to ' + part.cname.name.join('/') +
                       '@' + part.crealm);
   }
+  const misnamed = principals.ticketNameRefusal(part);
+  if (misnamed) {
+    log.debug('Leaving userToUserKey(). The client\'s name.');
+    // error-code: none — the code is the refusal's own, STS-KRB-0103 or 0272
+    return { refusal: { code: misnamed.code, errorCode: misnamed.errorCode,
+                        eText: 'the additional ticket: ' + misnamed.eText } };
+  }
   if (!principals.etypePermitted(part.key.etype)) {
     log.debug('Leaving userToUserKey(). Withheld enctype.');
     return refuse(14, 'the additional ticket\'s session key is ' +
@@ -4832,6 +4871,17 @@ async function answerTgsReq(request, state) {
                '(this one stays refused, renewed or not)'
       });
     }
+  }
+  // AND ITS CLIENT IS STILL A PERSON'S OWN USERNAME (#3419): asked for every
+  // ticket and every renewal. See krb5_principals.js's ticketNameRefusal().
+  const misnamed = principals.ticketNameRefusal(ticketPart);
+  if (misnamed) {
+    log.debug("Leaving answerTgsReq(). The client's name.");
+    return errorReply(misnamed.code, {
+      // error-code: none — the code is the refusal's own, STS-KRB-0103 or 0272
+      errorCode: misnamed.errorCode,
+      crealm: ticketPart.crealm, cname: ticketPart.cname, realm: ourRealm(),
+      sname: body.sname, eText: misnamed.eText });
   }
   const authSkew = Math.abs(at.getTime() - authenticator.ctime.getTime()) /
                    1000;
@@ -7308,7 +7358,12 @@ async function mintTicket(spec) {
   }
   let client = null;
   if (clientRealm === answeringRealm) {
-    if (principals.personDisabled(clientName.name, clientRealm)) {
+    const account = principals.accountRefusal(clientName.name, clientRealm);
+    if (account && account.errorCode === 'STS-KRB-0272') {
+      log.debug('Leaving mintTicket(). The directory cannot be read.');
+      return refuse('STS-KRB-0272', account.eText);
+    }
+    if (account) {
       log.debug('Leaving mintTicket(). A disabled subject.');
       return refuse('STS-KRB-0246', clientName.name.join('/') + '@' +
                     clientRealm + ' is disabled');
