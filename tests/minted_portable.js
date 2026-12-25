@@ -835,6 +835,7 @@ async function contracts(t, label, url, engine, sql) {
     // ---- two drivers, overlapping keys, at once --------------------------
     const flushes = [];
     let failed = 0;
+    const reasons = [];
     const racer = function (driver, n) {
       const ups = [];
       const dels = [];
@@ -854,18 +855,32 @@ async function contracts(t, label, url, engine, sql) {
       return driver.saveMinted(ups, dels).catch(function (e) {
         log.debug("Caught in racer(): " + ((e && e.message) || e));
         failed++;
+        reasons.push(((e && e.code) || '') + ' ' + ((e && e.message) || e));
       });
     };
-    for (let n = 0; n < 24; n++) {
-      flushes.push(racer(n % 2 ? a : b, n));
-    }
+    // FOUR AT A TIME A DRIVER, as many as its pool holds (`POOL_FLOOR`), so a
+    // flush never waits for a connection: the wait has a limit of its own
+    // (`persistence.poolWaitMs`), and each deadlock keeps connections for the
+    // second PostgreSQL takes to find it (#3425). The service sends at most
+    // two minted flushes at once from one process.
+    const LANES = require('../persistence/properties').POOL_FLOOR;
+    [b, a].forEach(function (driver, odd) {
+      for (let lane = 0; lane < LANES; lane++) {
+        flushes.push((async function () {
+          for (let n = odd + 2 * lane; n < 24; n += 2 * LANES) {
+            await racer(driver, n);
+          }
+        })());
+      }
+    });
     await Promise.all(flushes);
     const raced = await sql('SELECT count(*) AS n FROM sts_minted WHERE ' +
                             'handle IN (\'test.race\', \'test.plain\')');
     t.check(failed === 0 && Number(raced.rows[0].n) > 0,
-            label + '15. TWENTY-FOUR CONCURRENT FLUSHES FROM TWO DRIVERS ' +
-            'OVER OVERLAPPING KEYS ALL COMMIT (a deadlock is run again)',
-            failed + ' failed, ' + raced.rows[0].n + ' row(s)');
+            label + '15. TWENTY-FOUR FLUSHES FROM TWO DRIVERS, EIGHT AT ' +
+            'ONCE, OVER OVERLAPPING KEYS ALL COMMIT (a deadlock is run again)',
+            failed + ' failed, ' + raced.rows[0].n + ' row(s)' +
+            (failed ? ': ' + reasons.join('; ') : ''));
     const purged = await a.purgeMinted(future);
     t.check(purged > 0, label + '16. purgeMinted removes every row written ' +
             'before the instant', String(purged));
