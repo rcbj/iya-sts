@@ -23,15 +23,21 @@
 //       every password write here — makes no walk of the realm's
 //       sessions (ending one still asks for its children, which is the
 //       sign-out's own cost, once per session ended);
-//   S3. a session made after the first call is filed and found by the next.
+//   S3. a session made after the first call is filed and found by the next;
+//   S4. with the session window on, the sessions are asked for off the event
+//       loop, and ended (#2614);
+//   S5. one that could not be read, or would not open, makes the call reject
+//       and say which, having ended the others.
 //
-// In process, development mode, the session store in memory (no window).
+// In process, development mode, the session store in memory; for S4 and S5
+// the window is said to be on, over a stand-in for the store's answers.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const realms = require('../common/realms');
 const authn = require('../authn/authn');
+const sessionWindow = require('../authn/session_window');
 
 const log = require('bunyan').createLogger({ name: 'surface_session_signals',
   level: process.env.LOG_LEVEL || 'info' });
@@ -58,7 +64,7 @@ function surface(id, who, rp) {
 }
 
 // The number of times a Map at least `min` long is walked while `fn` runs.
-function walksDuring(min, fn) {
+async function walksDuring(min, fn) {
   log.debug("Entering walksDuring().");
   const real = Map.prototype.forEach;
   let walks = 0;
@@ -69,7 +75,7 @@ function walksDuring(min, fn) {
     return real.apply(this, arguments);
   };
   try {
-    const answer = fn();
+    const answer = await fn();
     log.debug("Leaving walksDuring().");
     return { walks: walks, answer: answer };
   } finally {
@@ -77,7 +83,93 @@ function walksDuring(min, fn) {
   }
 }
 
-function run(t) {
+// S4, S5 (#2614): WITH THE SESSION WINDOW ON, the sessions this process does
+// not hold are read from the store, asynchronously. One that cannot be read
+// is not "none": what was read is ended, and the call then rejects.
+async function windowed(t, about) {
+  log.debug("Entering windowed().");
+  const who = { username: 'pe-a-' + STAMP, sub: '' };
+  const rows = {};
+  ['far-1', 'far-2', 'far-lost'].forEach(function (id) {
+    rows['d-' + id] = surface(id + '-' + STAMP, who.username, 'portal');
+  });
+  const active = sessionWindow.active;
+  const names = [];
+  let lost = '';
+  sessionWindow.active = function () {
+    return true;
+  };
+  sessionWindow.offerAsyncQuery(async function (name, args) {
+    names.push(name);
+    if (name === 'session.surface') {
+      return Object.keys(rows);
+    }
+    if (args[1] === 'd-far-lost' && lost === 'unread') {
+      throw Object.assign(new Error('the store went away'),
+                          { noBridge: true });
+    }
+    if (args[1] === 'd-far-lost' && lost === 'sealed') {
+      return { body: 'not a sealed body' };
+    }
+    return rows[args[1]] ? { session: rows[args[1]] } : null;
+  });
+  const end = async function () {
+    log.debug("Entering end().");
+    let out = null;
+    try {
+      out = { ended: await realms.run(realms.get(realms.DEFAULT_ID),
+        function () {
+          return authn.endRelyingPartySessions('portal', realms.DEFAULT_ID,
+            about, 'a test signal', 'policy');
+        }) };
+    } catch (e) {
+      log.debug("Caught in end(): " + ((e && e.message) || e));
+      out = { ended: e.ended, unread: e.unread, unopened: e.unopened,
+              message: e.message };
+    }
+    log.debug("Leaving end().");
+    return out;
+  };
+  const held = authn.sessions.realmMap(realms.DEFAULT_ID);
+  const hold = function () {
+    // As a warm() leaves them: held, once they were found.
+    Object.keys(rows).forEach(function (digest) {
+      held.set(rows[digest].id, rows[digest]);
+    });
+  };
+  try {
+    hold();
+    lost = 'unread';
+    const unread = await end();
+    hold();
+    lost = 'sealed';
+    const sealed = await end();
+    hold();
+    lost = '';
+    const whole = await end();
+    t.check(whole.ended === 3 && names.indexOf('session.surface') >= 0 &&
+            names.indexOf('session.read') >= 0,
+            'S4. the window\'s sessions are found by asynchronous questions ' +
+            'and ended', JSON.stringify([whole, names.slice(0, 4)]));
+    t.check(unread.unread === true && !unread.unopened &&
+            unread.ended >= 2,
+            'S5. a session that could not be read makes the call reject, ' +
+            'having ended the others', JSON.stringify(unread));
+    t.check(sealed.unread === true && sealed.unopened === 1 &&
+            sealed.ended >= 2,
+            'S5. and one that will not open says it is that',
+            JSON.stringify(sealed));
+  } finally {
+    sessionWindow.active = active;
+    sessionWindow.offerAsyncQuery(null);
+    Object.keys(rows).forEach(function (digest) {
+      held.delete(rows[digest].id);
+    });
+  }
+  log.debug("Leaving windowed().");
+}
+
+async function run(t) {
   log.debug("Entering run().");
   const store = authn.sessions.realmMap(realms.DEFAULT_ID);
   const made = [];
@@ -101,7 +193,7 @@ function run(t) {
     const about = function (user) {
       return user && user.username === 'pe-a-' + STAMP;
     };
-    const nobody = walksDuring(1000, function () {
+    const nobody = await walksDuring(1000, function () {
       return realms.run(realms.get(realms.DEFAULT_ID), function () {
         return authn.endRelyingPartySessions('portal', realms.DEFAULT_ID,
           function () {
@@ -109,7 +201,7 @@ function run(t) {
           }, 'a test signal', 'policy');
       });
     });
-    const first = walksDuring(1000, function () {
+    const first = await walksDuring(1000, function () {
       return realms.run(realms.get(realms.DEFAULT_ID), function () {
         return authn.endRelyingPartySessions('portal', realms.DEFAULT_ID,
           about, 'a test signal', 'policy');
@@ -132,13 +224,14 @@ function run(t) {
             'of the realm\'s 2,000-odd sessions',
             JSON.stringify({ ended: nobody.answer, walks: nobody.walks }));
     put(surface('portal-a-late-' + STAMP, 'pe-a-' + STAMP, 'portal'));
-    const second = realms.run(realms.get(realms.DEFAULT_ID), function () {
+    const second = await realms.run(realms.get(realms.DEFAULT_ID), function () {
       return authn.endRelyingPartySessions('portal', realms.DEFAULT_ID,
         about, 'a test signal', 'policy');
     });
     t.check(second === 1 && left('portal-a-late-') === 0,
             'S3. a session made after the first call is filed and ended by ' +
             'the next', String(second));
+    await windowed(t, about);
   } finally {
     // Tidied up: this store is module-wide (tests/CLAUDE.md).
     made.forEach(function (id) {

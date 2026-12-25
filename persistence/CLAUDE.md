@@ -1098,7 +1098,13 @@ was not in the log. So `SyncQuery.query()` tells `thread_activity.ts`
 and STS-STORE-0192 ends with the window's count, total and the five kinds
 that waited longest. Reads that add up to the block were the database;
 reads that do not leave computation, which `ssf/CLAUDE.md`'s per-run line
-of the poll then splits by step.
+of the poll then splits by step. **It was both, and is fixed (2026-12-24)**:
+`ssf/CLAUDE.md`, *The poll held a request worker for up to 28 s*. A wait
+counted here includes no unsealing: the rows a `minted.byIndex` answers are
+opened after it, two AES decryptions each, and the asynchronous door
+(`onDemandByIndexAsync()`) opens them a slice at a time
+(`loop_slices.eachInTime()`). `minted.byIndexBoth` answers the rows filed
+under two keys, walking the first key's: give it the narrower one first.
 
 ### IT BINDS NOTHING, AND IT STILL GOES FIRST — THE ORDERING IS A DEPENDENCY
 
@@ -4705,6 +4711,9 @@ memory mode, development, and every in-process test.
   something in asks `getOrThrow()`, and one that acts on "there are none"
   asks the index with `lookupOrThrow()`: a failed query and a row that will
   not open throw there, with what was read on the error (`keys`).
+* **What is over the bound because it waits to be written is not walked again
+  at every write** (`demandTrim()`, #3413): once a quarter more is held, or a
+  second later. Walked at each, many writes in one turn cost their square.
 * **An indexed store is not on demand until its index is COMPLETE.** A row
   stored before schema version 24 has no index row, so a lookup would miss
   it — a revoked family's older tokens among them. Until the store's
@@ -4770,6 +4779,26 @@ memory mode, development, and every in-process test.
   callback answering `false` ends `scanAsync()`'s walk (#1110): the reports
   application's `postLoginProgress` source stops at its limit or its time
   budget without paging the rest of the store.
+
+**WHAT AN ON-DEMAND STORE HOLDS IS INDEXED, FROM THE FIRST QUESTION ASKED OF
+IT (#2614, 2026-12-24).** `lookup()` and its kin answer the store's rows and
+the held ones, and found the held ones by walking the whole cache: 70 ms a
+question over 20,000 tokens. `DemandMap` (`common/realms.js`) files what is
+held once a lookup asks, and keeps that through every write and eviction. A
+store still held WHOLE is walked as before (#823). `tests/on_demand_store.js`,
+D15.
+
+**A CALLER THAT ACTS ON EVERY ROW OF AN INDEX KEY WALKS IT FROM A CURSOR TO THE
+END (#3413).** `minted.byIndex` and `minted.byIndexBoth` answer in the order of
+the key column, a range of the index table's own primary key, and take the last
+key read as the cursor, so each row is passed once, whatever is added
+meanwhile. The bodies are sealed, so the store cannot leave out rows by what
+is in them. `lookupPageAsync()` (`common/realms.js`) is that for a realm's
+map: records, `next`, and how many rows would not open; `also` names a second
+index key. The synchronous `lookup()` is strict where it is asked to be
+(`lookupOrThrow()`): it throws unless it read them all, and `lookup(key, must,
+true)` reads to the end itself.
+`tests/on_demand_store.js` D16 to D18, `tests/minted_portable.js` 7a and 7b.
 
 **A PER-ORIGIN STORE ON DEMAND (#1001, 2026-10-27).** `admin_stats.users`
 is the first store that is both `merge: 'own'` and `onDemand`, and the reader

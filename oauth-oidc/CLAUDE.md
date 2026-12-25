@@ -7173,7 +7173,9 @@ lost something.
   authorization, a sign-out and a withdrawal of consent leave the rest to the
   `oauth2.authorization-revocation` job, and so do a compromised device, a
   signal a hosted surface received and a withdrawn signing key, whose
-  sessions are ended with the tokens as they can be read.
+  sessions are ended with the tokens as they can be read. A signal the
+  surface COLLECTED stays queued instead (`ssf/CLAUDE.md`, #2614), and only a
+  row of it that will not open is left to the job.
 * **What was left is a change of its own** in the job's store, with a time
   before which it is not tried again, under a key that is not its `id`. A node
   of an earlier release looks a change up by its `id`, so it leaves these
@@ -7190,7 +7192,27 @@ lost something.
   of the job says once how many it could not do.
 * **What still counts what it could read**: the family of a replayed code or
   refresh token and of a refresh refused for its consent, where the family's
-  own mark is what refuses it; and an index key holding more than
-  `BY_INDEX_LIMIT` rows, which answers the first of them.
+  own mark is what refuses it.
 
-`tests/unread_revocation.js`.
+**A revocation covers every token it names (#3413).** A caller that acts on
+the records of an index key walks them from a cursor to the end, and passes
+each once.
+
+* **Whoever can wait does it in the act**: `admin_stats.revokeUnderAsync()` (a
+  received signal, the console's revocation of a subject) answers once all are
+  revoked.
+* **An act that cannot wait revokes what it read** and leaves the rest to the
+  job. A global sign-out leaves a unit too (`logout/logout.ts`), for what was
+  issued before it began, by the person's name and by their subject: the entry
+  that joins the two may be gone when the job runs.
+* **The job walks as well (`walkFiled()`), about `ROWS_PER_SLICE` records in
+  one run of one change**, so that one subject does not hold up a realm. What
+  is left of the chunk takes its place, each unit with where it had come to,
+  and the claim's value counts such steps, so each is done by one node. No
+  wait is added: the next run goes on. A walk that could not read everything
+  says so at its end and is tried again from the beginning, as before.
+* **The records of one refresh family are read to the end at once**,
+  synchronously: the answer to `/oauth2/revoke` depends on it. So are a
+  client's before it becomes an agent's (`clientBound()`), all or none.
+
+`tests/unread_revocation.js`, `tests/revocation_covers_every_token.js`.

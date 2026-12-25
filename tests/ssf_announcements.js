@@ -205,9 +205,9 @@ function childMain() {
          'D1. a tab\'s first ask is answered `now` and no announcement',
          JSON.stringify(first));
     await sleep(5);
-    announce(['admin-console', 'user-portal'], 'Back in five minutes.');
-    announce(['user-portal'], 'For the portal only.');
-    announce(['admin-console'], 'Tampered with.', true);
+    await announce(['admin-console', 'user-portal'], 'Back in five minutes.');
+    await announce(['user-portal'], 'For the portal only.');
+    await announce(['admin-console'], 'Tampered with.', true);
     const second = receivers.announcementsFor('admin-console', first.now);
     const texts = second.announcements.map(function (a) {
       return a.message;

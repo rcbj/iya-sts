@@ -319,7 +319,7 @@ function childMain() {
            'own, with no person', JSON.stringify(bearers.map(function (b) {
              return [b.application, b.username];
            })));
-      note(!stats.holdsLiveIssuance(APP, ''),
+      note(!await stats.holdsLiveIssuance(APP, ''),
            'C2. and is no person\'s live issuance of the same name');
       from = mark();
       signals.claimsFanOut({ protocol: 'Applications',

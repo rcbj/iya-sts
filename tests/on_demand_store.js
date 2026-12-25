@@ -37,7 +37,16 @@
 //   D13. a `merge: 'own'` store's `lookup()` never answers, or holds,
 //        another process's row (#1001);
 //   D14. its `lookupEntries()` answers every origin's row with whose it is,
-//        and caches only this process's.
+//        and caches only this process's;
+//   D15. what is held is found through an index of it, built at the first
+//        question and kept through a write, a delete (as an eviction is)
+//        and an edit in place, without walking what is held again (#2614);
+//   D16. `lookupPageAsync()` narrows by a second index key, held rows and
+//        stored ones;
+//   D17. a read that fails rejects, the first with what is held;
+//   D18. every row filed under a key is answered, from a cursor (#3413).
+//   D19. rows over the bound that wait to be written are not walked again at
+//        every write (#3413).
 //
 // In a child process: it installs a stand-in reader in `common/realms.js`.
 // ===========================================================================
@@ -65,6 +74,7 @@ function child() {
     const stored = new Map([['far-1', { family: 'f', n: 1 }],
                             ['far-2', { family: 'f', n: 2 }],
                             ['gone', { family: 'f', n: 3 }]]);
+    const paged = new Map();
     const pending = new Set();
     const asked = [];
     let active = true;
@@ -97,6 +107,20 @@ function child() {
         }).slice(0, limit).map(function (e) {
           return { key: e[0], value: e[1] };
         });
+      },
+      // In key order, from a cursor.
+      indexPageAsync: async function (handle, realmId, indexKey, how) {
+        asked.push('page:' + indexKey + ':' + how.also + ':' + how.after);
+        if (failing) {
+          throw new Error('unread');
+        }
+        const rows = Array.from(paged.entries()).filter(function (e) {
+          return e[1].keys.indexOf(indexKey) >= 0 && e[0] > how.after;
+        }).slice(0, 2).map(function (e) {
+          return { key: e[0], value: e[1] };
+        });
+        return { rows: rows, unopened: 0,
+                 next: rows.length < 2 ? '' : rows[1].key };
       },
       readMany: function (handle, realmId, keys) {
         asked.push('many:' + keys.slice().sort().join('+'));
@@ -168,6 +192,80 @@ function child() {
          asked.indexOf('index:f') >= 0 && store.realmMap().has('far-2'),
          'D4. lookup() answers the index\'s rows, leaves out a pending ' +
          'delete, and holds what it read', JSON.stringify(family));
+
+    // --- D15, D16, D17 --------------------------------------------------
+    let filings = 0;
+    const held15 = realms.map({ persist: 'test.ods.held',
+      onDemand: { maxEntries: 200 },
+      indexBy: function (value) {
+        filings++;
+        return value ? value.keys : [];
+      } });
+    for (let i = 0; i < 150; i++) {
+      held15.set('h' + i, { keys: ['all', i % 2 ? 'odd' : 'even', 'n' + i] });
+    }
+    const keysUnder = async function (key, also) {
+      return (await held15.lookupPageAsync(key, { also: also })).entries
+        .map(function (one) {
+          return one.key;
+        }).sort().join();
+    };
+    const built = await keysUnder('n7');
+    filings = 0;
+    const found = await keysUnder('n8');
+    const walked = filings;
+    held15.set('h8', { keys: ['moved'] });
+    held15.delete('h9');
+    const edited = held15.get('h10');
+    edited.keys = ['elsewhere'];
+    const now15 = [await keysUnder('n8'), await keysUnder('moved'),
+                   await keysUnder('n9'), await keysUnder('n10')];
+    note(built === 'h7' && found === 'h8' && walked <= 3 &&
+         now15.join('|') === '|h8||',
+         'D15. a held row is found through an index of what is held: no ' +
+         'walk, and a rewrite, a delete and an edit in place are seen',
+         JSON.stringify([built, found, walked, now15]));
+    note(await keysUnder('odd', 'n11') === 'h11' &&
+         await keysUnder('odd', 'n12') === '' &&
+         asked.indexOf('page:odd:n11:') >= 0,
+         'D16. a second index key narrows what is held, and is asked of the ' +
+         'store', JSON.stringify(asked.slice(-4)));
+    failing = true;
+    const failed17 = [];
+    for (const after of ['', 'h0']) {
+      try {
+        await held15.lookupPageAsync('n11', { after: after });
+        failed17.push('answered');
+      } catch (e) {
+        failed17.push(e.entries ? e.entries.map(function (one) {
+          return one.key;
+        }).join() || 'none' : 'bare');
+      }
+    }
+    failing = false;
+    // Five stored rows: one held in a newer state, one deleted here.
+    ['z1', 'z2', 'z3', 'z4', 'z5'].forEach(function (k) {
+      paged.set(k, { keys: ['zed'], n: 'stored' });
+    });
+    held15.set('z4', { keys: ['zed'], n: 'held' });
+    pending.add('z3');
+    const pages = [];
+    let after18 = '';
+    do {
+      const page = await held15.lookupPageAsync('zed', { after: after18 });
+      pages.push(page.entries.map(function (one) {
+        return one.key + '=' + one.value.n;
+      }).join('+'));
+      after18 = page.next;
+    } while (after18 && pages.length < 9);
+    pending.delete('z3');
+    note(pages.join('|') === 'z4=held+z1=stored+z2=stored|z4=held|z5=stored',
+         'D18. every row filed under a key is answered, from a cursor: ' +
+         'what is held with the first, the held value of a row the store ' +
+         'has too, and none deleted here', JSON.stringify(pages));
+    note(failed17.join() === 'h11,none',
+         'D17. a read that fails rejects, the first with what ' +
+         'is held', failed17.join());
 
     asked.length = 0;
     const first = store.get('never');
@@ -345,6 +443,41 @@ function child() {
          'D14. lookupEntries() answers both rows with whose each is, and ' +
          'caches only this process\'s',
          JSON.stringify(entries));
+
+    // --- D19 ------------------------------------------------------------
+    const WAITING = 3000;
+    let journalAsked = 0;
+    realms.setOnDemandReader({
+      active: function () {
+        return true;
+      },
+      read: function () {
+        return { present: false };
+      },
+      journalled: function (handle, realmId, key) {
+        journalAsked++;
+        return pending.has(key);
+      }
+    });
+    const busy = realms.map({ persist: 'test.ods.busy',
+                              onDemand: { maxEntries: 100 } });
+    for (let i = 0; i < WAITING; i++) {
+      pending.add('w' + i);
+    }
+    for (let i = 0; i < WAITING; i++) {
+      busy.set('w' + i, { n: i });
+    }
+    const journalWalked = journalAsked;
+    const kept = busy.realmMap().size;
+    pending.clear();
+    for (let i = 0; i < WAITING; i++) {
+      busy.set('x' + i, { n: i });
+    }
+    note(kept === WAITING && journalWalked < 20 * WAITING &&
+         busy.realmMap().size === 100,
+         'D19. rows that wait to be written are all held without being ' +
+         'walked at every write, and the bound holds again once they are',
+         JSON.stringify([kept, journalWalked, busy.realmMap().size]));
   })().catch(function (e) {
     note(false, 'the child threw', (e && e.stack) || e);
   }).then(function () {

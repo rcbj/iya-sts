@@ -376,7 +376,8 @@ function childMain() {
     const ssfEvents = require(ROOT_DIR + '/ssf/ssf_events');
     receivers.seedStreams();
     const reportStream = receivers.streamFor(receivers.REPORT);
-    const delivered = reportStream ? receivers.acceptPolled(receivers.REPORT,
+    const delivered = reportStream
+      ? await receivers.acceptPolled(receivers.REPORT,
       ssfEvents.signSetSync(ssfEvents.buildSet({
         uri: ssfEvents.CAEP_PREFIX + 'session-established',
         issuer: reportStream.iss, audience: 'sts-report',

@@ -320,17 +320,24 @@ class OwedSignals {
    * @param row - the row
    * @param uri - the event type
    * @param reaction - the reaction
-   * @returns a promise of `{ mine }`, with `handle` when it is this caller's
-   * and `why` when the claims could not be asked
+   * @returns a promise of `{ mine }`, with `key`, which names the reaction,
+   * and `handle` when it is this caller's, and `why` when the claims could
+   * not be asked
    */
   async claim(row: Json, uri: string, reaction: string): Promise<Json> {
     const { log, clusterClaims } = this.deps;
     log.debug("Entering OwedSignals.claim(). " + reaction);
+    const key = uri + '|' + reaction;
+    if ((row.begun || []).indexOf(key) >= 0) {
+      // Claimed by an earlier run that could not finish it nor give it back.
+      log.debug("Leaving OwedSignals.claim(). Begun before.");
+      return { mine: true, key: key, handle: null };
+    }
     const got: Json = await clusterClaims.claim({ scope: REACTION,
       value: [row.receiver, row.jti, uri, reaction].join('|'),
       ttlMs: SsfProperties.PARTNER_SET_KEEP_MS });
     log.debug("Leaving OwedSignals.claim(). " + got.ok);
-    return got.ok ? { mine: true, handle: got.handle }
+    return got.ok ? { mine: true, key: key, handle: got.handle }
       : { mine: false, why: got.reason === 'used' ? '' :
           'the claim store could not be asked (' +
           (got.why || 'no reason given') + ')' };
@@ -340,13 +347,14 @@ class OwedSignals {
    * Gives a claimed reaction back, because nothing of it was done.
    *
    * @param claimed - what `claim()` answered
-   * @returns a promise of nothing
+   * @returns a promise of false when the store did not take it back
    */
-  async giveBack(claimed: Json): Promise<void> {
+  async giveBack(claimed: Json): Promise<boolean> {
     const { log, clusterClaims } = this.deps;
     log.debug("Entering OwedSignals.giveBack().");
-    await clusterClaims.release(claimed.handle);
-    log.debug("Leaving OwedSignals.giveBack().");
+    const released = await clusterClaims.release(claimed.handle);
+    log.debug("Leaving OwedSignals.giveBack(). " + released);
+    return released === true;
   }
 
   /**
@@ -354,7 +362,8 @@ class OwedSignals {
    *
    * @param receiver - the receiver
    * @param act - decides on one row and takes what is permitted; answers
-   * `{ pending, why }`, `pending` what is still undecided, null for nothing.
+   * `{ pending, why, begun }`, `pending` what is still undecided, null for
+   * nothing, and `begun` the keys of the claims that could not be given back.
    * Its second argument is the run's own map, for what the policy said to a
    * question another row asks as well
    * @returns a promise of `{ answered, owed }`
@@ -452,7 +461,8 @@ class OwedSignals {
       return null;
     }
     const now_ = Object.assign({}, row, { pending: left.pending,
-                                          why: String(left.why || '') });
+                                          why: String(left.why || '') },
+      left.begun && left.begun.length ? { begun: left.begun } : {});
     if (JSON.stringify(now_) !== JSON.stringify(row)) {
       owed.set(key, now_);
     }

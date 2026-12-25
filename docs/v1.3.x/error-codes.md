@@ -4796,6 +4796,7 @@ Raised from: ssf/.
 | `STS-SSF-0173` | Signals this service received are still to be decided on: the signal-response policy, what the person holds or the cluster's claim store could not be read. They are answered in the order they happened, and the ssf.owed-signals job asks again every minute. | none (logged) |
 | `STS-SSF-0174` | A received signal nobody could decide on was not accepted, because as many as are kept for one receiver are waiting already. The transmitter is asked to send it again, or keeps it for the next poll. Put the signal-response policy right. | HTTP 503 with Retry-After; a poll neither acknowledges nor refuses it |
 | `STS-SSF-0175` | A received signal waited longer to be decided on than this service remembers the reactions it took, and was given up. Nothing more is done about it. | none (logged) |
+| `STS-SSF-0176` | The internal poll left a Security Event Token on its stream, not acknowledged: the sessions and tokens it ends could not all be read, or what was ended could not be written to the store (#2614). What could be read was ended. Each run begins with it until it can be done. A stream holds ssf.maxQueuedEvents meanwhile, and past that its oldest event is dropped. | none — logged once when it begins, by each process that meets it |
 
 ## STS-RISK
 

@@ -1,0 +1,23 @@
+---
+title: "Collecting Shared Signals no longer holds up other requests"
+kind: fixed
+issue: 2614
+pr: 3331
+---
+
+The admin console, the user portal and the reports application collect the
+security events of their streams in a background job. Where a person held many
+tokens, one batch of events about that person could stop a process from
+answering anything else for a while. The job now lets other
+work run between events and while it acts on one, and it reads only the tokens
+of the application that received the event.
+
+* An event is acknowledged only once what it ended is written to the store. If
+  the node stops before that, the event is collected and acted on again.
+* When the store cannot say which sessions and tokens an event ends, the event
+  stays on its stream until it can. The log carries `STS-SSF-0176` when that
+  begins. A stream holds `ssf.maxQueuedEvents` events; past that the oldest is
+  dropped, as before.
+* An event that fails for another reason is recorded as failed, as before, and
+  is now logged as an error, with `STS-SSF-0111`, once until the application
+  acts on its events again.

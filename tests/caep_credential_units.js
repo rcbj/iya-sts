@@ -55,7 +55,7 @@ const FIXTURE_PEM =
   '6w==\n' +
   '-----END CERTIFICATE-----\n';
 
-function childMain() {
+async function childMain() {
   const ROOT = process.env.CCU_ROOT;
   const OUT = process.env.CCU_OUT;
   const PEM = process.env.CCU_PEM;
@@ -166,12 +166,12 @@ function childMain() {
     helpers.signJwt({ iss: 'https://sts.example', sub: 'urn:uuid:f-live',
       aud: 'c', typ: 'Bearer', jti: 'ccu-live', username: 'f-live',
       iat: now, exp: now + 300 }, {});
-    note(stats.holdsLiveIssuance('f-live', ''),
+    note(await stats.holdsLiveIssuance('f-live', ''),
          'F. a valid access token naming the person counts');
-    note(!stats.holdsLiveIssuance('f-nobody', 'urn:uuid:f-nobody'),
+    note(!await stats.holdsLiveIssuance('f-nobody', 'urn:uuid:f-nobody'),
          'F. somebody else\'s does not');
     stats.revoke('ccu-live', 'caep_credential_units');
-    note(!stats.holdsLiveIssuance('f-live', ''),
+    note(!await stats.holdsLiveIssuance('f-live', ''),
          'F. and a revoked one does not');
   } catch (e) {
     note(false, 'the test itself threw', e && e.stack);
