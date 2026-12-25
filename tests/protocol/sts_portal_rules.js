@@ -524,7 +524,8 @@ function ldapAdd(url, bindDn, dn, entry) {
   return new Promise(function (resolve) {
     const client = ldapjs.createClient({ url: url, reconnect: false,
       timeout: 15000, connectTimeout: 10000,
-      tlsOptions: { rejectUnauthorized: true, servername: new URL(url).hostname } });
+      tlsOptions: { rejectUnauthorized: true,
+                    servername: new URL(url).hostname } });
     client.on("error", function (e) {
       // ldapjs emits on the client as well as calling back; the operation in
       // flight reports it.
