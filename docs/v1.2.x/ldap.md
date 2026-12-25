@@ -537,7 +537,7 @@ provisioning client must.
 
 The bind rate limit uses `security.rateLimitPerIdentity`,
 `security.rateLimitPerAddress` and `security.rateLimitWindowS`. The console's
-two role groups are named by the `admin.*` settings, and the XACML groups by
+role groups are named by the `admin.*` settings, and the XACML groups by
 `roles.remotePepGroup` and `roles.xacmlUserGroup`.
 
 This table is a copy of the rows in the service's settings table. The live

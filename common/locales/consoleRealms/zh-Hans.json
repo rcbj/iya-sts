@@ -32,7 +32,7 @@
   "separated": "分隔方式",
   "whatThatMeans": "含义",
   "separatedBy": "{how, select, path {按路径} dn {按 DN} name {按名称} socket {按套接字} other {按 {how}}}",
-  "caveatIssues": "<strong>领域分隔的是本服务颁发的内容，而不是它认识谁。</strong>每个领域都有自己的签名密钥，因此在一个领域中签发的令牌无法用另一个领域的 JWKS 验证——这正是领域的意义，而非副作用。每个领域也有自己的目录——在 <code>dc=&lt;id&gt;</code> 下有自己的 <code>ou=users</code>、<code>ou=groups</code> 和 <code>ou=applications</code>——因此也有<strong>自己的管理员</strong>：该目录中的两个角色组管理该领域且仅限于该领域，而默认领域的两个组管理所有领域。新领域会预置一个同时拥有这两个角色的 <code>admin</code> 账户。本页底部的表格完整列出了哪些内容以何种方式分隔。",
+  "caveatIssues": "<strong>领域分隔的是本服务颁发的内容，而不是它认识谁。</strong>每个领域都有自己的签名密钥，因此在一个领域中签发的令牌无法用另一个领域的 JWKS 验证——这正是领域的意义，而非副作用。每个领域也有自己的目录——在 <code>dc=&lt;id&gt;</code> 下有自己的 <code>ou=users</code>、<code>ou=groups</code> 和 <code>ou=applications</code>——因此也有<strong>自己的管理员</strong>：该目录中的角色组管理该领域且仅限于该领域，而默认领域的组管理所有领域。新领域会预置一个同时拥有 Admin Read 和 Admin Write 的 <code>admin</code> 账户。本页底部的表格完整列出了哪些内容以何种方式分隔。",
   "persistsBack": "<strong>在此定义的领域重启后会恢复。</strong>本进程以 <code>persistence.mode={mode}</code> 运行，因此领域行——名称、描述和各领域的设置——以及每个领域自己的目录都会被保存，并在下次启动时恢复。不会恢复的是密钥：每个领域的签名密钥在每次启动时都会重新生成，与默认领域相同，因此今天在此领域中签发的令牌明天将无法验证。请参阅",
   "persistence": "持久化",
   "notPersistedHead": "<strong>此进程中的任何内容都不会持久化。</strong>领域保存在内存中，随进程一起消失，它们签名所用的密钥也一样。如果希望它们恢复，请在启动您的堆栈的脚本中通过 <code>POST /admin-api/realms</code> 定义它们——或者打开",

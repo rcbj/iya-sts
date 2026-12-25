@@ -1298,7 +1298,7 @@ Three behaviours are the directory being consistent with itself:
   so a script that adds on every run does not fail on its second.
 
 Removing a member is an `ldapmodify`, a SCIM `PATCH`, or **Admin roles** for
-the two role groups; deleting a group is an `ldapdelete` or a SCIM `DELETE`.
+the console's role groups; deleting a group is an `ldapdelete` or a SCIM `DELETE`.
 
 **Owners.** A group's page has two tabs: **Group**, which is everything
 described above, and **Owners**. A group's owners are its `owner` values
