@@ -269,10 +269,17 @@ async function claimConsole() {
     client_id: "sts-report", redirect_uri: RB + "/report/callback",
     scope: "openid", code_challenge: pkce.challenge,
     code_challenge_method: "S256", state: "claim-" + STAMP });
+  // The shell first, as a browser opens the application: serving it registers
+  // the realm's `/report/callback` on the seeded client (report_signin.js).
+  const shell = await fetch(RB + "/report?realm=default");
+  assert.strictEqual(shell.status, HttpStatus.OK, "GET " + RB + "/report " +
+                     "should answer the application's shell");
   const at = await fetch(RB + "/oauth2/authorize?" + query.toString(),
                          { redirect: "manual" });
   const where = new URL(String(at.headers.get("location") || ""),
                         RB + "/").toString();
+  assert.ok(/[?&#]authn=/.test(where), "the report application's request " +
+            "should reach the sign-in screen: " + at.status + " " + where);
   const NEW = "Claim-" + STAMP + "-Aa1!-console";
   let answer = await authnSignin.signIn(RB, where,
     { action: "login", username: "admin", password: "anything" }, {});

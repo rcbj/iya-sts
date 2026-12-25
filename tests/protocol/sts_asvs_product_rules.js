@@ -88,6 +88,15 @@ const SECRET = "a-long-enough-client-secret-" + K.rand(12);
 const REDIRECT = "https://rp.pl.example/cb";
 const PASS = "A-long-enough-probe-passphrase-" + K.rand(6);
 const FLOOR = 35;
+const AS_INSTALLED = {
+  "oauth2.allowUndeclaredGrants": false,
+  "oauth2.allowConfidentialWithoutPkce": false,
+  "scep.allowInProduct": false,
+  "crypto.allowCbcJwe": false,
+  "crypto.allowLegacyHashes": false,
+  "authn.allowOptionalSecondFactor": false,
+  "security.allowUnscopedPeople": false
+};
 
 let DEV;
 let PROD;
@@ -227,7 +236,7 @@ async function grants() {
     assert.ok(!noResponseTypes(itAny), K.shown(itAny));
   });
   await K.unset(PROD, "oauth2.emptyResponseModesMeanAny");
-  await K.unset(PROD, "oauth2.allowUndeclaredGrants");
+  await K.set(PROD, "oauth2.allowUndeclaredGrants", false);
   log.debug("Leaving grants().");
 }
 
@@ -253,7 +262,7 @@ async function scep() {
   check("C3. until an operator opts in", function () {
     assert.ok(open.status !== HttpStatus.SERVICE_UNAVAILABLE, K.shown(open));
   });
-  await K.unset(PROD, "scep.allowInProduct");
+  await K.set(PROD, "scep.allowInProduct", false);
   log.debug("Leaving scep().");
 }
 
@@ -287,7 +296,7 @@ async function jwe() {
         return /CBC/.test(one);
       }), String(open.id_token_encryption_enc_values_supported));
   });
-  await K.unset(PROD, "crypto.allowCbcJwe");
+  await K.set(PROD, "crypto.allowCbcJwe", false);
   log.debug("Leaving jwe().");
 }
 
@@ -381,7 +390,7 @@ async function roles() {
   log.info("=== F. a second factor for everybody ===");
   // The role check stays lifted, so what is asked here is the second
   // factor alone.
-  await K.unset(PROD, "authn.allowOptionalSecondFactor");
+  await K.set(PROD, "authn.allowOptionalSecondFactor", false);
   const own = await scimRead(reader, PASS);
   const made = await K.send(K.rb(PROD) +
     "/admin-api/users/create-app-password", { json: { user: reader,
@@ -400,7 +409,7 @@ async function roles() {
   check("F3. and works there with no second factor", function () {
     assert.strictEqual(viaApp.status, HttpStatus.OK, K.shown(viaApp));
   });
-  await K.unset(PROD, "security.allowUnscopedPeople");
+  await K.set(PROD, "security.allowUnscopedPeople", false);
   log.debug("Leaving roles().");
 }
 
@@ -494,10 +503,10 @@ async function defaults() {
         function () {
     assert.strictEqual(p["ldap.plainListener"], false);
   });
-  check("I2. product: a 30-minute idle timeout and RSA-3072 keys",
+  check("I2. product: a 30-minute idle timeout and P-384 keys (#2529)",
         function () {
     assert.strictEqual(Number(p["authn.sessionIdleTimeoutS"]), 1800);
-    assert.strictEqual(p["pki.keyAlgorithm"], "rsa-3072");
+    assert.strictEqual(p["pki.keyAlgorithm"], "ec-p384");
   });
   check("I3. product caps a refresh chain at 30 days; development has no " +
         "cap", function () {
@@ -569,7 +578,10 @@ async function modePage() {
 async function test() {
   log.debug("Entering test().");
   DEV = await K.realm("asvsdev", "development");
-  PROD = await K.realm("asvsprod", "product");
+  // The test stack lifts these for the jobs that need them lifted
+  // (docker-compose-run-tests.yml), so the realm is given what an install
+  // has: each is off by default in product.
+  PROD = await K.realm("asvsprod", "product", AS_INSTALLED);
   for (const realm of [DEV, PROD]) {
     await K.app(realm, CLIENT, { oauthClientId: [CLIENT],
       oauthClientSecret: SECRET, oauthRedirectUri: [REDIRECT],

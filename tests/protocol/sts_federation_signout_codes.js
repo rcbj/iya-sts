@@ -455,7 +455,7 @@ async function backChannel(w) {
     assert.ok(signed.r.status < HttpStatus.BAD_REQUEST, K.shown(signed.r));
   });
   assert.ok(await liveIn(w, signed.b), "the federated session is not live");
-  const rogue = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const rogue = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   const cases = [
     ["B1. no logout_token", {}, "STS-FED-0127"],
     ["B2. an encrypted (five-part) token that does not decrypt",

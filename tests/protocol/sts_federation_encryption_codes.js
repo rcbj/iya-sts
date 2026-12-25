@@ -232,7 +232,7 @@ async function world(mode) {
       mail: w.person + "@" + w.SP + ".example.net" } }, "created the person");
   w.signer = await S.credential("fec partner " + K.STAMP);
   w.stranger = await S.credential("fec stranger " + K.STAMP);
-  w.oidcKey = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  w.oidcKey = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   const jwk = Object.assign(w.oidcKey.publicKey.export({ format: "jwk" }),
                             { kid: "fec-sig", alg: "RS256", use: "sig" });
   await relationship(w, "fec-saml", "saml2", ISSUER, {

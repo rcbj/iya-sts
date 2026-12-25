@@ -207,6 +207,16 @@ async function sections(ctx) {
   const devBase = ctx.devBase;
   const prodBase = ctx.prodBase;
 
+  // The person signs in while their realm is still in development (product
+  // requires a second factor of everybody, which a scripted sign-in does
+  // not hold), and the realm is switched to product behind them in section 3.
+  // Before the token requirement is turned off, because a console role is a
+  // protected field, which a caller nobody authenticated may not change
+  // (#2971, asked in 1e).
+  const switchBase = ctx.switchBase;
+  const writer = await consoleSignIn.signInToTheConsole(switchBase, WRITER,
+    log, { grant: "write" });
+
   log.info("=== 1. the control: development with the setting off ===");
   await ok(base + "/admin-api/config/set",
            { key: "adminApi.authRequired", value: "false" },
@@ -224,6 +234,14 @@ async function sections(ctx) {
     assert.ok(!me.json.caller, JSON.stringify(me.json.caller));
     assert.strictEqual(me.json.read, true);
     assert.strictEqual(me.json.write, true);
+  });
+  const granted = await call("POST", switchBase + "/admin-api/rbac/grant",
+                             null, { username: WRITER, role: "security" });
+  check("1e. and still may not change a protected field: a console role is " +
+        "granted only by a principal holding one (#2971)", function () {
+    assert.strictEqual(granted.status, HttpStatus.FORBIDDEN,
+                       granted.text.slice(0, 300));
+    assert.ok(/protected field/.test(errorsOf(granted)), errorsOf(granted));
   });
   // THE DOCUMENT WITH THE GATE OFF (tests/admin_api_document_security.js):
   // the open API described exactly, which only a job that may turn the gate
@@ -290,12 +308,6 @@ async function sections(ctx) {
     assert.ok(refused.length > 0, "no STS-API-0001 row");
   });
 
-  // The person signs in while their realm is still in development (product
-  // requires a second factor of everybody, which a scripted sign-in does
-  // not hold), and the realm is switched to product behind them.
-  const switchBase = ctx.switchBase;
-  const writer = await consoleSignIn.signInToTheConsole(switchBase, WRITER,
-    log, { grant: "write" });
   await ok(switchBase + "/admin-api/config/set",
            { key: "global.mode", value: "product" },
            "switched " + SWITCHED + " to product behind the session");

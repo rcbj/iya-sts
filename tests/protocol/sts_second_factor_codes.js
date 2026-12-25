@@ -105,6 +105,9 @@ const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "")
 const PASSWORD = "Sfc-" + STAMP + "-Correct.Horse.42";
 const WRONG = PASSWORD + "-wrong";
 const DOORS = ["ldap", "wstrust", "scim", "ssf", "est"];
+// What the API lists: the five this job drives, and the remote PEP's
+// reverse proxy (#1760), whose callers hold a client certificate.
+const LISTED = DOORS.concat(["xacml-pep"]);
 const AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
@@ -570,14 +573,14 @@ async function test() {
   }
   doorsOf[ALL] = await factorsOf(EVERY, ALL);
   check("setup: the API says the four people's password is refused at all " +
-        "five doors and the plain person's at none", function () {
+        "six doors and the plain person's at none", function () {
     [FLAGGED, TOTP, KEYED].forEach(function (who) {
       assert.deepStrictEqual(doorsOf[who].body.passwordOnlyDoors.refused,
-                             DOORS, who + ": " +
+                             LISTED, who + ": " +
                              doorsOf[who].raw.slice(0, 300));
     });
     assert.deepStrictEqual(doorsOf[ALL].body.passwordOnlyDoors.refused,
-                           DOORS, doorsOf[ALL].raw.slice(0, 300));
+                           LISTED, doorsOf[ALL].raw.slice(0, 300));
     assert.deepStrictEqual(doorsOf[PLAIN].body.passwordOnlyDoors.refused,
                            [], doorsOf[PLAIN].raw.slice(0, 300));
   });

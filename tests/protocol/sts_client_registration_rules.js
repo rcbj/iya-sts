@@ -223,9 +223,9 @@ async function statements() {
   await realm(SS, "development");
   const R = rb(SS);
   const REG = R + "/oauth2/register";
-  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   const other = nodeCrypto.generateKeyPairSync("rsa",
-                                               { modulusLength: 2048 });
+                                               { modulusLength: 3072 });
   const jwk = Object.assign(pair.publicKey.export({ format: "jwk" }),
                             { kid: "crs-kid", use: "sig", alg: "RS256" });
   await ok(R + "/admin-api/applications/create", { identifier: PUBLISHER,

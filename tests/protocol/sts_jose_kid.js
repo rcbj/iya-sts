@@ -254,6 +254,16 @@ async function prepare(realm) {
   log.debug("Leaving prepare().");
 }
 
+// RS256, AS BEFORE #2529: the checks from B1 on are about the kid's FORMAT
+// and are written around the RSA key, keys[0], which a new install signs only
+// ID Tokens with by default (B0).
+async function signWithRsa(realm) {
+  log.debug("Entering signWithRsa(). " + realm);
+  await setting(realm, "oauth2.accessTokenSigningAlg", "RS256");
+  await setting(realm, "oauth2.signedMetadataAlgorithm", "RS256");
+  log.debug("Leaving signWithRsa().");
+}
+
 async function issue(realm, clientId) {
   log.debug("Entering issue(). " + realm + " " + clientId);
   const r = await send(base + "/realm/" + realm + "/oauth2/token", {
@@ -303,6 +313,23 @@ async function test() {
   });
 
   log.info("=== B. by default ===");
+  const asInstalled = await issue(REALM);
+  const installedKeys = await jwks(REALM);
+  check("B0. a new install signs an access token with its P-384 key and an " +
+        "ID Token with its RSA key, each under that key's internal kid",
+        function () {
+    const p384 = installedKeys.filter(function (k) {
+      return k.crv === "P-384" && k.use !== "enc";
+    })[0];
+    assert.ok(p384 && !isUri(p384.kid), JSON.stringify(p384));
+    assert.strictEqual(headerOf(asInstalled.access_token).alg, "ES384");
+    assert.strictEqual(headerOf(asInstalled.access_token).kid, p384.kid);
+    assert.ok(verifiesWithJwk(asInstalled.access_token, p384));
+    assert.strictEqual(headerOf(asInstalled.id_token).alg, "RS256");
+    assert.strictEqual(headerOf(asInstalled.id_token).kid,
+                       installedKeys[0].kid);
+  });
+  await signWithRsa(REALM);
   let tokens = await issue(REALM);
   const before = tokens.access_token;
   let keys = await jwks(REALM);
@@ -454,6 +481,7 @@ async function test() {
 
   log.info("=== E. one realm ===");
   await prepare(OTHER);
+  await signWithRsa(OTHER);
   await setting(OTHER, "keys.kidFormat", "jwk-thumbprint-uri");
   const otherKeys = await jwks(OTHER);
   const otherTokens = await issue(OTHER);

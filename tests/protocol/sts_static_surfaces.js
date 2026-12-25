@@ -472,7 +472,14 @@ function footerProblems(text, version, build) {
   if (f.indexOf("© " + years + " Iya CyberSecurity Solutions, LLC.") < 0) {
     out.push("copyright with " + year);
   }
-  if (f.indexOf("data-sts-footer-version=\"" + version + "\"") < 0 ||
+  if (version === null) {
+    // Product: the exact build is kept to administrators (#2142).
+    if (f.indexOf("data-sts-footer-version=\"\"") < 0 ||
+        f.indexOf("data-sts-footer-build=\"\"") < 0 ||
+        /class="sts-footer-version"/.test(f) || /\b\d{14}\b/.test(f)) {
+      out.push("a version or a build line in product");
+    }
+  } else if (f.indexOf("data-sts-footer-version=\"" + version + "\"") < 0 ||
       unescape(f).indexOf("title=\"" + build + "\"") < 0 ||
       f.indexOf(version + "</div></footer>") < 0) {
     out.push("version " + version + " and its build line");
@@ -563,9 +570,10 @@ async function sectionErrorPage() {
                                                                portal)));
     assert.ok(plain.raw.indexOf("<script") < 0);
   });
-  check("it carries one footer, below its diagnostics", function () {
-    assert.deepStrictEqual(footerProblems(plain.raw, view.version,
-                                          view.build), []);
+  check("it carries one footer, below its diagnostics, with no version and " +
+        "no build line in product (#2142)", function () {
+    assert.deepStrictEqual(footerProblems(plain.raw, null, null), []);
+    assert.ok(plain.raw.indexOf(view.version) < 0, "the page names the build");
     assert.ok(plain.raw.indexOf("</section><footer class=\"sts-footer\"") >
               0);
   });

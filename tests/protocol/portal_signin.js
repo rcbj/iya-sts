@@ -662,5 +662,30 @@ async function signInToThePortal(base, user, log2, options) {
   };
 }
 
+/**
+ * Registers `base`'s own `/portal/callback` on the realm's portal client, as
+ * an administrator does. A PRODUCT realm is taught no address by the request
+ * that arrives at it (`oidcRp.ensureRedirectUri()`), and one in a stack
+ * whose service is in development has none registered, so a job that signs a
+ * person in to such a realm's portal calls this once, before the first
+ * sign-in.
+ *
+ * @param {string} base - the realm's base URL
+ * @returns {Promise<void>}
+ */
+async function registerCallback(base) {
+  log.debug("Entering registerCallback().");
+  const r = await fetch(base + "/admin-api/applications/add", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ application: "sts-user-portal",
+                           attribute: "oauthRedirectUri",
+                           value: base + "/portal/callback" }) });
+  const text = await r.text();
+  assert.strictEqual(r.status, HttpStatus.OK, "registering the portal's " +
+    "callback at " + base + ": " + text.slice(0, 300));
+  log.debug("Leaving registerCallback().");
+}
+
 module.exports = { signInToThePortal: signInToThePortal, nobody: nobody,
+                   registerCallback: registerCallback,
                    operationsOf: operationsOf, portalBundle: portalBundle };

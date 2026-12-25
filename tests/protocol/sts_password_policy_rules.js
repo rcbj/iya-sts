@@ -419,13 +419,18 @@ async function defaults() {
       .slice(0, 300));
     assert.strictEqual(fewEmoji.body.reason, "password-policy");
   });
-  const breached = await setPassword(PROD, who, "Abcdefghijk1");
-  check("A. a password long enough but on the breach list is refused as " +
-        "breached, not as a policy failure", function () {
-    assert.strictEqual(breached.status, HttpStatus.BAD_REQUEST, breached.raw
-      .slice(0, 300));
-    assert.strictEqual(breached.body.reason, "breached");
-  });
+  // On the service's own bundled list (#3040), in lower case, so the answer
+  // needs no range API, which a test stack may not reach. The list is matched
+  // whatever the case.
+  for (const listed of ["scandinavian", "Scandinavian"]) {
+    const breached = await setPassword(PROD, who, listed);
+    check("A. a password long enough but on the breach list (" + listed +
+          ") is refused as breached, not as a policy failure", function () {
+      assert.strictEqual(breached.status, HttpStatus.BAD_REQUEST, breached.raw
+        .slice(0, 300));
+      assert.strictEqual(breached.body.reason, "breached");
+    });
+  }
 
   log.info("=== B. the history, and a generated password ===");
   const hist = names.usernameFor("pwp-b");

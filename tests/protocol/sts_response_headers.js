@@ -384,13 +384,33 @@ async function sectionQualys() {
                          "same-origin");
     });
   }
+  // Since #2181 every response names both: CORP `same-site` where the route
+  // names none, and COOP `same-origin` on an HTML document, except one a
+  // relying party may open in a popup of its own, which COOP would sever.
   const front = await send(base + "/realm/" + DEV + "/");
-  check("a surface not asked to be isolated (the front door) answers neither",
-        function () {
+  check("a surface with no isolation of its own (the front door) answers " +
+        "COOP same-origin and CORP same-site", function () {
     assert.strictEqual(front.status, HttpStatus.OK);
-    assert.strictEqual(front.headers.get("cross-origin-opener-policy"), null);
+    assert.strictEqual(front.headers.get("cross-origin-opener-policy"),
+                       "same-origin");
     assert.strictEqual(front.headers.get("cross-origin-resource-policy"),
+                       "same-site");
+  });
+  const popup = await send(base + "/realm/" + DEV + "/authn/login");
+  check("a sign-in page, which a relying party may show in a popup, " +
+        "answers CORP same-site and no COOP", function () {
+    assert.ok(/^text\/html/.test(header(popup, "content-type")),
+              popup.status + " " + header(popup, "content-type"));
+    assert.strictEqual(popup.headers.get("cross-origin-opener-policy"), null);
+    assert.strictEqual(popup.headers.get("cross-origin-resource-policy"),
+                       "same-site");
+  });
+  check("JSON, which is no document, answers CORP same-site and no COOP",
+        function () {
+    assert.strictEqual(health.headers.get("cross-origin-opener-policy"),
                        null);
+    assert.strictEqual(health.headers.get("cross-origin-resource-policy"),
+                       "same-site");
   });
   const probes = [
     [DEV, "/account-api/locale?%22%3E%3Cscript%3Ealert(81)%3C/script%3E=",

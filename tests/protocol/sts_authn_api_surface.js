@@ -805,8 +805,13 @@ async function sectionSteps(rb, app) {
   const oldScript = await send(base + "/authn/webauthn.js");
   check("F11. the old step form POST and /authn/webauthn.js are gone",
         function () {
-    assert.strictEqual(oldPost.status, HttpStatus.NOT_FOUND, String(oldPost
-      .status));
+    // 405 and not 404: /authn/totp is still the shell a GET is served, and a
+    // method a route does not list is refused with Allow (STS-HTTP-0037,
+    // 2026-11-29).
+    const allow = String(oldPost.headers.get("allow"));
+    assert.strictEqual(oldPost.status, HttpStatus.METHOD_NOT_ALLOWED,
+                       String(oldPost.status));
+    assert.ok(/\bGET\b/.test(allow) && !/\bPOST\b/.test(allow), allow);
     assert.strictEqual(oldScript.status, HttpStatus.NOT_FOUND, String(oldScript
       .status));
   });

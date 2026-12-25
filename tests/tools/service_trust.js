@@ -293,7 +293,7 @@ function isUntrusted(error) {
   const code = String((error && error.code) || '');
   log.debug('Leaving isUntrusted().');
   return UNTRUSTED.test(code) &&
-    !/^ERR_SSL_TLSV1_ALERT|^ERR_SSL_SSLV3_ALERT/.test(code);
+    !/^ERR_SSL_(?:TLSV1|TLSV13|SSLV3)_ALERT/.test(code);
 }
 
 /**

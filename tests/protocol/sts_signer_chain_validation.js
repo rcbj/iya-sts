@@ -164,7 +164,10 @@ function jws(header, claims, keyPem) {
   log.debug("Entering jws().");
   const input = b64u(JSON.stringify(header)) + "." +
                 b64u(JSON.stringify(claims));
-  const sig = nodeCrypto.sign("sha256", Buffer.from(input), keyPem);
+  const sig = header.alg === "ES384"
+    ? nodeCrypto.sign("sha384", Buffer.from(input),
+                      { key: keyPem, dsaEncoding: "ieee-p1363" })
+    : nodeCrypto.sign("sha256", Buffer.from(input), keyPem);
   log.debug("Leaving jws().");
   return input + "." + sig.toString("base64url");
 }
@@ -194,7 +197,7 @@ function grant(realmId, assertion) {
 // keyCertSign, notBefore, notAfter, publicKey (another key than its own).
 function makeCert(opts) {
   log.debug("Entering makeCert(). " + opts.cn);
-  const keys = forge.pki.rsa.generateKeyPair(2048);
+  const keys = forge.pki.rsa.generateKeyPair(3072);
   const c = forge.pki.createCertificate();
   c.publicKey = opts.publicKey || keys.publicKey;
   c.serialNumber = "01" + nodeCrypto.randomBytes(8).toString("hex");
@@ -281,17 +284,35 @@ async function prepare(realmId) {
   await ok(api(realmId) + "/applications/create", { identifier: "scv-app",
     name: "scv-app", protocols: ["oauth2"],
     fields: { oauthClientId: ["scv-app"] } }, "registered scv-app");
-  const issued = await ok(api(realmId) + "/pki/issue",
-                          { identifier: "scv-app" }, "issued a key pair");
-  const pk = (await ok(api(realmId) + "/applications/reveal-secret",
-    { application: "scv-app", secret: "oauthAssertionPrivateKey" },
-    "revealed the private key")).value;
-  const view = await send(api(realmId) + "/applications?application=scv-app");
-  const fields = (view.body.application || view.body).fields;
-  await ok(api(realmId) + "/applications/add", { application: "scv-app",
-    attribute: "oauthAssertionIssuer", value: ISS }, "declared the issuer");
+  // RSA by name: a new install issues EC P-384 (#2529, asked in 1b), and the
+  // certificates forged under this leaf are made with node-forge, which reads
+  // no other key.
+  const issued = await issuePair(realmId, "scv-app", ISS, "rsa-3072");
   log.debug("Leaving prepare().");
-  return { kid: issued.kid, privateKeyPem: pk,
+  return issued;
+}
+
+// A key pair `/admin-api/pki/issue` makes for `app`, which declares `iss`:
+// `{ kid, jwsAlg, privateKeyPem, jwks }`. No `keyAlg` is the service's
+// default.
+async function issuePair(realmId, app, iss, keyAlg) {
+  log.debug("Entering issuePair(). " + app);
+  const asked = { identifier: app };
+  if (keyAlg) {
+    asked.keyAlg = keyAlg;
+  }
+  const issued = await ok(api(realmId) + "/pki/issue", asked,
+                          "issued a key pair");
+  const pk = (await ok(api(realmId) + "/applications/reveal-secret",
+    { application: app, secret: "oauthAssertionPrivateKey" },
+    "revealed the private key")).value;
+  const view = await send(api(realmId) + "/applications?application=" + app);
+  const fields = (view.body.application || view.body).fields;
+  await ok(api(realmId) + "/applications/add", { application: app,
+    attribute: "oauthAssertionIssuer", value: iss }, "declared the issuer");
+  log.debug("Leaving issuePair().");
+  return { jwsAlg: issued.jwsAlg,
+           kid: issued.kid, privateKeyPem: pk,
            jwks: JSON.parse(fields.oauthAssertionJwks) };
 }
 
@@ -311,6 +332,25 @@ async function test() {
     assert.strictEqual(byChain.status, HttpStatus.OK, byChain.raw.slice(0,
       300));
     assert.strictEqual(x5c.length, 4);
+  });
+
+  await ok(api(REALM) + "/applications/create", { identifier: "scv-ec",
+    name: "scv-ec", protocols: ["oauth2"],
+    fields: { oauthClientId: ["scv-ec"] } }, "registered scv-ec");
+  const EC_ISS = "scv-ec-iss-" + STAMP;
+  const ec = await issuePair(REALM, "scv-ec", EC_ISS);
+  const ecByKid = await grant(REALM, jws({ alg: "ES384", typ: "JWT",
+    kid: ec.kid }, claims(REALM, EC_ISS), ec.privateKeyPem));
+  const ecByChain = await grant(REALM, jws({ alg: "ES384", typ: "JWT",
+    x5c: ec.jwks.keys[0].x5c }, claims(REALM, EC_ISS), ec.privateKeyPem));
+  check("1b. the pair issued where no algorithm is named is EC P-384 " +
+        "(#2529), and verifies the same two ways", function () {
+    assert.strictEqual(ec.jwsAlg, "ES384");
+    assert.strictEqual(ec.jwks.keys[0].crv, "P-384");
+    assert.strictEqual(ecByKid.status, HttpStatus.OK, ecByKid.raw.slice(0,
+      300));
+    assert.strictEqual(ecByChain.status, HttpStatus.OK, ecByChain.raw.slice(0,
+      300));
   });
 
   log.info("=== 2. a certificate forged under the leaf ===");

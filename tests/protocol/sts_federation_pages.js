@@ -72,7 +72,11 @@ function policyOk(r) {
   log.debug("Entering policyOk().");
   const csp = String(r.headers.get("content-security-policy"));
   log.debug("Leaving policyOk().");
-  return /script-src[^;]*'self'/.test(csp) && /frame-ancestors/.test(csp);
+  // The script by its hash and the response's nonce, never by 'self'
+  // (#2402).
+  const scripts = (/script-src([^;]*)/.exec(csp) || [])[1] || "";
+  return /'nonce-[^']+'/.test(scripts) && /'sha384-[^']+'/.test(scripts) &&
+    !/'self'|'unsafe-inline'/.test(scripts) && /frame-ancestors/.test(csp);
 }
 
 function rel(id, body) {

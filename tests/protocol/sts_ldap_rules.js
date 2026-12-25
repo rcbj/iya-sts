@@ -89,6 +89,7 @@ const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -528,10 +529,17 @@ async function setUp(realm, mode) {
   for (const who of [PERSON, OTHER, ADMIN]) {
     const made = await ok(api + "/users/create", {
       username: who, invent: false, credential: "password",
-      password: PASSWORD,
+      password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: "LR " + who, givenName: "LR", sn: who,
                     mail: who + "@lr.test", telephoneNumber: PHONE } },
       "created " + who + " in " + realm);
+    // Their own: one an administrator typed is temporary in product, and no
+    // LDAP bind takes it (#2160).
+    await ownPassword.ownPassword(realmBase(realm), who, PASSWORD,
+      function (one, value) {
+        return call("POST", api + "/users/set-password",
+                    { user: one, password: value });
+      });
     dns[who] = String(made.dn);
   }
   const where = await call("GET", api + "/groups");

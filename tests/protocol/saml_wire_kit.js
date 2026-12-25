@@ -54,7 +54,7 @@ function samlKit(K) {
   log.debug("Entering samlKit().");
 
   // A self-signed certificate for a service provider: `alg` rsa (the
-  // default, RSA 2048) or ec (P-256), made with the X.509 engine this
+  // default, RSA 3072) or ec (P-256), made with the X.509 engine this
   // repository ships, as `sts_certificate_holder_rename.js` makes its CSR.
   async function credential(cn, alg) {
     log.debug("Entering credential(). " + cn);
@@ -62,7 +62,7 @@ function samlKit(K) {
                                    "x509.js"));
     const pair = alg === "ec"
       ? nodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" })
-      : nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+      : nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
     const privatePem = pair.privateKey.export({ type: "pkcs8",
                                                 format: "pem" });
     const publicPem = pair.publicKey.export({ type: "spki", format: "pem" });

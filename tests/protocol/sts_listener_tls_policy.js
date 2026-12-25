@@ -129,7 +129,7 @@ function sleep(ms) {
 // A self-signed client certificate nothing trusts: a "stranger's".
 function stranger() {
   log.debug("Entering stranger().");
-  const pair = forge.pki.rsa.generateKeyPair(2048);
+  const pair = forge.pki.rsa.generateKeyPair(3072);
   const cert = forge.pki.createCertificate();
   cert.publicKey = pair.publicKey;
   cert.serialNumber = "0" + crypto.randomBytes(8).toString("hex");

@@ -55,6 +55,7 @@ const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -288,10 +289,17 @@ async function setupRealm(id, mode) {
     value: "urn:sts:local,eidas" }, "configured two trust frameworks");
   for (const who of [ALICE, NOBODY]) {
     await ok(api + "/users/create", { username: who, invent: false,
-      credential: "password", password: PASSWORD,
+      credential: "password", password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: who, givenName: who === ALICE ? "Alice" : "Nobody",
                     sn: "Liddell", mail: who + "@ida.example.test" } },
       "created " + who + " in " + id);
+    // Their own: one an administrator typed is temporary in product (#2160).
+    await ownPassword.ownPassword(base + "/realm/" + id, who, PASSWORD,
+      function (one, value) {
+        return ok(api + "/users/set-password",
+                  { user: one, password: value },
+                  "set " + one + "'s password");
+      });
   }
   await ok(api + "/applications/create", { identifier: CLIENT, name: CLIENT,
     kind: "oauth2-client", protocols: ["oauth2", "oidc"],

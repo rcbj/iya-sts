@@ -33,7 +33,7 @@
 //         0180), an outside authority's certificate trusted through the
 //         truststore and stored on no entry (49, 0192), another realm's
 //         certificate held to this realm's DN (49, 0184) while it binds in
-//         its own, a person with no entry (49, 0187), a disabled person (49,
+//         its own, a deleted person (49, 0181), a disabled person (49,
 //         0188), a revoked certificate (49, 0181);
 //      A2b the outside certificate STORED on frank's entry binds as frank,
 //         with his `u:` authzId and not alice's (50, 0189); a renewed one
@@ -756,10 +756,13 @@ async function optional(dns, issued) {
         function () {
     assert.strictEqual(got.answer.status, 0, brief(got.answer));
   });
+  // The delete revokes the person's certificates (#1835), so the bind is
+  // refused on revocation before the entry is looked for. A person with no
+  // entry and a certificate still valid (STS-LDAP-0187) is one re-homed to
+  // another cell, which tests/ldap_sasl_external.js asks.
   await deletePerson(REALM, WHO.dave);
-  // With no entry there is no realm to record it in but the default one.
-  await refused("", "a person with no entry", issued.dave, 49,
-                "STS-LDAP-0187");
+  await refused(REALM, "a deleted person, whose certificate the delete " +
+                "revoked,", issued.dave, 49, "STS-LDAP-0181");
   await ok(api(REALM) + "/users/disable", { user: WHO.carol },
            "disabled carol");
   await refused(REALM, "a disabled person", issued.carol, 49,

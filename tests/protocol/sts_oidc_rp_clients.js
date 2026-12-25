@@ -23,7 +23,10 @@
 //      each carrying `Host: evil.example` and `X-Forwarded-Host:
 //      evil.example`, leave `sts-admin-console`, `sts-user-portal` and
 //      `sts-report` with exactly the redirect URIs they were seeded with —
-//      in either mode — and no seeded address names the invented host.
+//      in product, and in development where `global.publicBaseUrl` pins the
+//      address — and no seeded address names the invented host. A
+//      development service that pins none learns the address by design: it
+//      is marked observed, bounded, and refused once the realm is product.
 //   B. THE PROOF THE TOKENS ARE BOUND WITH, through the SERVER's verifier
 //      at `/oauth2/token` (oidc_rp_dpop.js section 2): a proof made for
 //      this token endpoint is accepted and binds the token to its key
@@ -168,6 +171,97 @@ async function redirectsOf(realm, id) {
   return (attributes.oauthRedirectUri || []).slice().sort();
 }
 
+async function settingOf(realm, key) {
+  log.debug("Entering settingOf(). " + key);
+  const r = await call("GET", rb(realm) + "/admin-api/config");
+  let found;
+  ((r.json && r.json.groups) || []).forEach(function (g) {
+    (g.settings || []).forEach(function (one) {
+      if (one.key === key) {
+        found = one;
+      }
+    });
+  });
+  assert.ok(found, "no " + key + " in " + realm + "'s settings: " + r.status);
+  log.debug("Leaving settingOf().");
+  return found.value;
+}
+
+// The marks of the addresses on a client's entry that a request taught it.
+async function observedOf(realm, id) {
+  log.debug("Entering observedOf(). " + id);
+  const r = await call("GET", rb(realm) + "/admin-api/applications?" +
+                       "application=" + id);
+  const attributes = (r.json && r.json.attributes) || {};
+  log.debug("Leaving observedOf().");
+  return (attributes.appReturnAddressObserved || []).join("\n");
+}
+
+// A DEVELOPMENT REALM WHOSE SERVICE PINS NO ADDRESS: an invented Host's
+// callback is learnt, marked OBSERVED, at most `oidcRp.maxRedirectUris` of
+// them, once each; and the realm put in product believes none of them.
+async function learntSection(realm, first, sweep, read) {
+  log.debug("Entering learntSection(). " + realm);
+  const cap = Number(await settingOf(realm, "oidcRp.maxRedirectUris"));
+  const marks = {};
+  for (const id of CLIENTS) {
+    marks[id] = await observedOf(realm, id);
+  }
+  const invented = {};
+  check("A. (development, no pinned address) a callback learnt from the " +
+        "invented Host is marked observed, and nothing else is on the " +
+        "entries but this service's own", function () {
+    CLIENTS.forEach(function (id) {
+      assert.ok(first[id].length >= 1 && first[id].length <= cap,
+                id + ": " + JSON.stringify(first[id]));
+      invented[id] = first[id].filter(function (uri) {
+        return new URL(uri).hostname === "evil.example";
+      });
+      first[id].forEach(function (uri) {
+        assert.ok(invented[id].indexOf(uri) >= 0 ||
+                  uri.indexOf(rb(realm) + "/") === 0, id + ": " + uri);
+      });
+      invented[id].forEach(function (uri) {
+        assert.ok(marks[id].indexOf(uri) >= 0, id + ": " + uri +
+                  " is not marked observed: " + marks[id]);
+      });
+    });
+  });
+  await call("GET", rb(realm) + "/admin", undefined, { Accept: "text/html" });
+  const honest = await read();
+  await sweep();
+  const after = await read();
+  check("A. (development, no pinned address) a second forged sweep changes " +
+        "nothing", function () {
+    CLIENTS.forEach(function (id) {
+      assert.deepStrictEqual(after[id], honest[id], id);
+      assert.ok(after[id].length <= cap, id + ": " + after[id].length);
+    });
+  });
+  await setting(realm, "global.mode", "product");
+  const answers = [];
+  for (const id of CLIENTS) {
+    for (const uri of invented[id]) {
+      const r = await fetch(rb(realm) + "/oauth2/authorize?" +
+        new URLSearchParams({ client_id: id, response_type: "code",
+          redirect_uri: uri, scope: "openid", state: "s", nonce: "n",
+          code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          code_challenge_method: "S256" }), { redirect: "manual" });
+      answers.push({ uri: uri, status: r.status,
+                     location: String(r.headers.get("location") || "") });
+    }
+  }
+  await setting(realm, "global.mode", "development");
+  check("A. and the same realm in product refuses every one of them at the " +
+        "authorization endpoint, sending the browser nowhere", function () {
+    answers.forEach(function (a) {
+      assert.strictEqual(a.status, HttpStatus.BAD_REQUEST, JSON.stringify(a));
+      assert.strictEqual(a.location, "", JSON.stringify(a));
+    });
+  });
+  log.debug("Leaving learntSection().");
+}
+
 async function hostSection(realm, mode) {
   log.debug("Entering hostSection(). " + realm);
   log.info("=== A. an invented Host writes nothing (" + mode + ") ===");
@@ -202,6 +296,15 @@ async function hostSection(realm, mode) {
                 a.location);
     });
   });
+  // DEVELOPMENT WITH NO PINNED ADDRESS LEARNS the address a shell is asked
+  // for at, and an invented Host is one (`ensureRedirectUri()`), so what is
+  // asked there is what bounds it.
+  if (mode === "development" &&
+      !String(await settingOf(realm, "global.publicBaseUrl") || "")) {
+    await learntSection(realm, first, sweep, read);
+    log.debug("Leaving hostSection(). Learnt.");
+    return;
+  }
   check("A. (" + mode + ") and the three surfaces' clients carry redirect " +
         "URIs on this service's own address only — none learnt from the " +
         "invented Host", function () {

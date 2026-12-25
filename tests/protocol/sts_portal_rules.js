@@ -77,6 +77,7 @@ const nodeCrypto = require("crypto");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
+const ownPassword = require("./own_password.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -188,7 +189,9 @@ async function person(realm, username, attributes) {
   log.debug("Entering person(). " + username);
   const made = await ok(rb(realm) + "/admin-api/users/create", {
     username: username, invent: false, credential: "password",
-    password: PASSWORD,
+    // The product realm's person chooses PASSWORD themselves (#2160).
+    password: realm === R_ATTR ? ownPassword.temporaryFor(PASSWORD)
+                               : PASSWORD,
     attributes: Object.assign({ cn: "Person " + username, givenName: "Pr",
                                 sn: username, mail: username +
                                   "@pr.example.test" }, attributes || {}) },
@@ -391,6 +394,13 @@ async function partAttributes() {
 
   const who = "prat-ada-" + STAMP;
   await person(R_ATTR, who, { badgeColour: "blue" });
+  // Their own: one an administrator typed is temporary in product (#2160).
+  await ownPassword.ownPassword(rb(R_ATTR), who, PASSWORD,
+    function (one, value) {
+      return ok(api + "/users/set-password", { user: one, password: value },
+                "set " + one + "'s password");
+    });
+  await portal.registerCallback(rb(R_ATTR));
   const ada = await portal.signInToThePortal(rb(R_ATTR), who, log,
                                              { password: PASSWORD });
   const overview = viewOf(await ada.api("GET", "/account-api/overview"));
