@@ -320,7 +320,7 @@ function childMain() {
       });
 
       // ---------------------------------------------------------- applications
-      const admin = w.load('admin-core/admin_actions');
+      const adminActions = w.load('admin-core/admin_actions');
       const SECRET = 'olc-first-secret';
       const register = function (id, secret) {
         return applications.register(id, { client_name: 'Olc',
@@ -333,7 +333,7 @@ function childMain() {
         note(!!register(id, SECRET), 'fixture: ' + id + ' is registered');
         return id;
       };
-      const withdraw = (id) => admin.applicationsAction({
+      const withdraw = (id) => adminActions.applicationsAction({
         action: 'revoke-registration', application: id }, {}, {});
       const withdrawn = async function () {
         const id = dynamic();
