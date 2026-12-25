@@ -1,0 +1,1 @@
+single-node sts_realm_rules,sts_authzen_model_wire

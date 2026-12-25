@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# TEMPORARY (#3028): one job through the real launcher, on throwaway branches.
+name: One job, the launcher (temporary)
+on:
+  push:
+    branches: ['ci-launch/3028-**']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: .github/scripts/runner-host.sh free-disk
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Run it
+        env:
+          STS_TEST_CONFORMANCE_MODES: ""
+          STS_TEST_ATTACH_RUNNER_ONLY: "1"
+          STS_TEST_444: "on"
+        run: |
+          read -r MODE ONLY < .github/scripts/ci-launch.txt
+          [ -n "$MODE" ] && [ -n "$ONLY" ] || exit 2
+          set -o pipefail
+          ./run-tests.sh --modes="$MODE" --protocol=only --only="$ONLY" 2>&1 | tee run.log
+          skipped=$({ grep -aoE "SKIPPED: [A-Za-z0-9_]+" run.log || true; } | sed "s/SKIPPED: //" | sort -u | while read -r s; do for f in ${ONLY//,/ }; do case "$s" in *"$f"*) echo "$s";; esac; done; done)
+          [ -z "$skipped" ] || { echo "NOT TESTED, a job named by hand skipped itself:" $skipped; exit 1; }
