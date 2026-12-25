@@ -17026,6 +17026,21 @@ function assignOrDelete(stored, lowerName, value) {
   log.debug("Leaving assignOrDelete().");
 }
 
+// The user names an entry has of its own, as it spells them: the name it is
+// filed under where that is a `uid` or it carries none, then its other `uid`
+// values.
+function ownUserNamesOf(stored) {
+  log.debug('Entering ownUserNamesOf().');
+  const uids = (stored.attributes.uid || []).map(String);
+  const rdn = rdnPairs(splitRdns(stored.dn)[0] || '')[0];
+  const names = (!uids.length || (rdn && rdn.attribute === 'uid')
+    ? [usernameOfEntry(stored)] : []).concat(uids);
+  log.debug('Leaving ownUserNamesOf().');
+  return names.filter(function (one, i) {
+    return !!one && names.indexOf(one) === i;
+  });
+}
+
 if (typeof krb5PersonKeys.setDirectory === 'function') {
   krb5PersonKeys.setDirectory({
     readPerson: function (username) {
@@ -17038,6 +17053,7 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
       const stored = located.stored;
       log.debug('Leaving readPerson(). ' + stored.dn);
       return { dn: stored.dn, username: usernameOfEntry(stored),
+               names: ownUserNamesOf(stored),
                keys: firstValue(stored, 'stskrb5keys'),
                info: firstValue(stored, 'stskrb5keyinfo'),
                passwordHash: firstValue(stored, 'userpassword'),
@@ -17045,6 +17061,7 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
                // `krb5_person_keys.ts` answers `disabled` and the KDC
                // KDC_ERR_CLIENT_REVOKED (18).
                disabled: !!firstValue(stored, 'pwdaccountlockedtime'),
+               created: firstValue(stored, 'createtimestamp'),
                // The entry's entryUUID and its aliases (2026-11-16): the
                // KDC binds a person's RID to the entry, so a namesake gets
                // a SID of its own (`krb5_principals.js`).
