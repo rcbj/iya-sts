@@ -1,0 +1,1 @@
+single-node sts_admin_api_gate,sts_admin_api_auth_required_mode,sts_admin_api_reads
