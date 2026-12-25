@@ -2842,14 +2842,23 @@ function replaced(kind, id, what, takenAt) {
   log.debug("Leaving replaced().");
 }
 
+// A KEY HAS TWO RECORDS, one of each kind: a value that can never be stored
+// is not forgotten because a later change of the same key can be sent again,
+// and the later change's own request is still told. Asked once per key of a
+// record, so no Entering/Leaving pair: they would drown the log.
+function dropKey(key, again) {
+  return (again ? 'again' : 'lost') + '\u0000' + key;
+}
+
 function noteDrop(kind, id, what, takenAt, again) {
   log.debug("Entering noteDrop().");
   const now = Date.now();
   const key = kind + '\u0000' + id;
   const taken = typeof takenAt === 'number' ? takenAt : clock;
-  drops.delete(key);
-  drops.set(key, { at: now, taken: taken, what: String(what),
-                   again: again });
+  const at = dropKey(key, again);
+  drops.delete(at);
+  drops.set(at, { at: now, taken: taken, what: String(what),
+                  again: again });
   // Not to be sent again from under a held write: the store refused it.
   (frames.get(key) || []).forEach(function (frame) {
     if (frame.at === taken || frame.owed === 'out') {
@@ -2901,9 +2910,8 @@ function dropsOf(rec, again) {
     });
   } else {
     rec.ids.forEach(function (writeAt, key) {
-      const one = drops.get(key);
-      if (one && one.again === again && writeAt <= one.taken &&
-          one.taken > rec.seq) {
+      const one = drops.get(dropKey(key, again));
+      if (one && writeAt <= one.taken && one.taken > rec.seq) {
         seen.add(one.what);
       }
     });

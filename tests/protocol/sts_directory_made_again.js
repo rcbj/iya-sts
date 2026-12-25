@@ -261,7 +261,8 @@ async function people() {
       const attributes = (one.ldap && one.ldap.entry &&
                           one.ldap.entry.attributes) || {};
       return [String(one.subject), String(attributes.entryUUID),
-              String(attributes.title), String(attributes.telephoneNumber || ""),
+              String(attributes.title),
+              String(attributes.telephoneNumber || ""),
               [].concat(attributes.memberOf || []),
               String(attributes.stsEntryUuidAlias || "")];
     }, ["urn:uuid:" + uuidOf(made), uuidOf(made), "round " + i, "", [], ""]);
