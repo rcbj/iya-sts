@@ -18,7 +18,10 @@ use support::*;
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
+use std::sync::Arc;
+
 use serde_json::{json, Value as Json};
+use sts_core::realm::{self, Realm};
 use sts_crypto::keys::JwsKey;
 use sts_enroll::core::Entry;
 use sts_enroll::scep::pki_message;
@@ -96,6 +99,56 @@ impl Client {
             ))
             .await
             .unwrap()
+    }
+
+    /// `newAccount` with an External Account Binding.
+    async fn opens(
+        &mut self,
+        w: &World,
+        kid: &str,
+        secret: &str,
+    ) -> sts_enroll::http::Reply {
+        self.nonce(w).await;
+        let path = "/enroll/acme/new-account";
+        let url = format!("{BASE}{path}");
+        let protected = b64(json!({ "alg": "HS256", "kid": kid, "url": url })
+            .to_string()
+            .as_bytes());
+        let payload = b64(self.jwk.to_string().as_bytes());
+        let mac = sts_crypto::jws::sign_input(
+            "HS256",
+            &JwsKey::secret(URL_SAFE_NO_PAD.decode(secret).unwrap()),
+            format!("{protected}.{payload}").as_bytes(),
+        )
+        .unwrap();
+        let binding = json!({ "protected": protected, "payload": payload,
+                              "signature": b64(&mac) });
+        let asked = json!({ "externalAccountBinding": binding,
+                            "termsOfServiceAgreed": true });
+        let body = self.signed(path, Some(&asked), true);
+        let jose = [("content-type", "application/jose+json")];
+        let asked = req("POST", path, &jose, body);
+        w.acme.handle(&asked).await.unwrap()
+    }
+
+    /// The account's key becomes another's.
+    async fn changes_to(
+        &mut self,
+        w: &World,
+        new: &Client,
+    ) -> sts_enroll::http::Reply {
+        let path = "/enroll/acme/key-change";
+        let header = json!({ "alg": "ES256", "jwk": new.jwk,
+                             "url": format!("{BASE}{path}") });
+        let protected = b64(header.to_string().as_bytes());
+        let said = json!({ "account": self.kid, "oldKey": self.jwk });
+        let payload = b64(said.to_string().as_bytes());
+        let input = format!("{protected}.{payload}");
+        let made =
+            sts_crypto::jws::sign_input("ES256", &new.key, input.as_bytes());
+        let inner = json!({ "protected": protected, "payload": payload,
+                            "signature": b64(&made.unwrap()) });
+        self.post(w, path, Some(&inner)).await
     }
 }
 
@@ -181,30 +234,7 @@ async fn acme_end_to_end() {
         said[0]["credentialType"],
         "urn:iya:sts:credential-type:acme-eab-key"
     );
-    alice.nonce(&w).await;
-    let url = format!("{}/enroll/acme/new-account", BASE);
-    let protected = b64(json!({ "alg": "HS256", "kid": eab.kid, "url": url })
-        .to_string()
-        .as_bytes());
-    let payload = b64(alice.jwk.to_string().as_bytes());
-    let mac = sts_crypto::jws::sign_input(
-        "HS256",
-        &JwsKey::secret(URL_SAFE_NO_PAD.decode(&eab.hmac_key).unwrap()),
-        format!("{}.{}", protected, payload).as_bytes(),
-    )
-    .unwrap();
-    let binding = json!({ "protected": protected, "payload": payload, "signature": b64(&mac) });
-    let body = alice.signed("/enroll/acme/new-account", Some(&json!({ "externalAccountBinding": binding, "termsOfServiceAgreed": true })), true);
-    let r = w
-        .acme
-        .handle(&req(
-            "POST",
-            "/enroll/acme/new-account",
-            &[("content-type", "application/jose+json")],
-            body,
-        ))
-        .await
-        .unwrap();
+    let r = alice.opens(&w, &eab.kid, &eab.hmac_key).await;
     assert_eq!(r.status, 201, "{}", String::from_utf8_lossy(&r.body));
     alice.kid = Some(r.header("Location").unwrap().to_string());
     assert_eq!(json_of(&r)["status"], "valid");
@@ -356,22 +386,7 @@ async fn acme_end_to_end() {
     // A key change, and the old key refused after it.
     let mut new_key = Client::new();
     let account_url = alice.kid.clone().unwrap();
-    let inner_header = json!({ "alg": "ES256", "jwk": new_key.jwk, "url": format!("{}/enroll/acme/key-change", BASE) });
-    let inner_protected = b64(inner_header.to_string().as_bytes());
-    let inner_payload =
-        b64(json!({ "account": account_url, "oldKey": alice.jwk })
-            .to_string()
-            .as_bytes());
-    let inner_sig = sts_crypto::jws::sign_input(
-        "ES256",
-        &new_key.key,
-        format!("{}.{}", inner_protected, inner_payload).as_bytes(),
-    )
-    .unwrap();
-    let inner = json!({ "protected": inner_protected, "payload": inner_payload, "signature": b64(&inner_sig) });
-    let r = alice
-        .post(&w, "/enroll/acme/key-change", Some(&inner))
-        .await;
+    let r = alice.changes_to(&w, &new_key).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     let r = alice
         .post(&w, account_url.trim_start_matches(BASE), None)
@@ -385,6 +400,33 @@ async fn acme_end_to_end() {
         .post(&w, account_url.trim_start_matches(BASE), None)
         .await;
     assert_eq!(r.status, 200);
+}
+
+/// One key with an account in each of two realms, changed in both.
+#[tokio::test]
+async fn an_account_key_is_changed_in_each_realm() {
+    let w = world();
+    let (mut client, new) = (Client::new(), Client::new());
+    for id in ["one", "two"] {
+        let here = Arc::new(Realm {
+            id: id.to_string(),
+            name: id.to_string(),
+            builtin: false,
+            domain: format!("{id}.example"),
+            ..Realm::default_realm()
+        });
+        realm::run(here, async {
+            let holder = Entry::new("person", "alicew");
+            let eab = w.core.create_eab(&holder, None, "test").unwrap();
+            client.kid = None;
+            let made = client.opens(&w, &eab.kid, &eab.hmac_key).await;
+            assert_eq!(made.status, 201, "{id}: {}", json_of(&made));
+            client.kid = made.header("Location").map(str::to_string);
+            let changed = client.changes_to(&w, &new).await;
+            assert_eq!(changed.status, 200, "{id}: {}", json_of(&changed));
+        })
+        .await;
+    }
 }
 
 fn basic(user: &str, password: &str) -> String {

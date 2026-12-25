@@ -830,6 +830,17 @@ impl Families {
         each.find_map(|f| f.downcast_ref()).unwrap()
     }
 
+    /// The same, held as whoever serves with it holds it.
+    #[cfg(test)]
+    pub(crate) fn the_arc<T: Family>(&self) -> Arc<T> {
+        let any =
+            |f: &Arc<dyn Family>| -> Arc<dyn std::any::Any + Send + Sync> {
+                f.clone()
+            };
+        let mut each = self.all.iter().map(any);
+        each.find_map(|f| f.downcast().ok()).unwrap()
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn routes(&self) -> axum::Router {
         self.all

@@ -4,16 +4,25 @@
 //! What has been used of a grant's limits (`gnap/gnap_spend.ts`): one total
 //! for each grant, access type and identifier, counted across every token of
 //! the grant.
+//!
+//! The totals are rows every node spends in ([`SharedTotals`]), under one
+//! lock each, so operations at any number of nodes together stay within a
+//! limit. A row outlives no grant: [`SharedTotals::purge`] deletes it.
 
 use std::future::Future;
 
 use serde_json::Value as Json;
 use sts_core::errors::{codes, ErrorCode};
+use sts_core::log::tag;
+use sts_store::risk::budgets::{BudgetTables, Spend, Spent};
+use sts_store::{StoreError, StoreResult};
 
 use crate::js;
 use crate::limits::{self, Period};
 
 const DEFAULT_HOLD_S: i64 = 86_400;
+/// The rows' scope, as every node names it.
+pub const SCOPE: &str = "gnap.spend";
 
 /// An operation the limits do not allow.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +119,100 @@ pub fn take_back(held: &Totals, added: &Added) -> Option<Totals> {
             count: held.count - added.count,
             ..*held
         })
+}
+
+/// The totals of one realm, in the rows every node spends in.
+pub struct SharedTotals<'a> {
+    pub tables: &'a dyn BudgetTables,
+    pub realm: String,
+    /// A key as every node names it in the store: `(scope, key)`.
+    pub digest: &'a (dyn Fn(&str, &str) -> String + Send + Sync),
+}
+
+impl SharedTotals<'_> {
+    /// `None` for an amount no row can hold.
+    fn row(&self, added: &Added) -> Option<Spend> {
+        Some(Spend {
+            scope: SCOPE,
+            realm: self.realm.clone(),
+            key: (self.digest)(SCOPE, &added.key),
+            period: added.period,
+            amount: i64::try_from(added.amount).ok()?,
+            count: added.count,
+            limit: None,
+            expires_at: 0,
+        })
+    }
+
+    /// Deletes the totals of grants that have ended, of which no token can
+    /// be presented: how many.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn purge(&self) -> StoreResult<u64> {
+        self.tables.purge_budgets(SCOPE, &self.realm).await
+    }
+}
+
+fn not_counted(why: &StoreError) -> Unread {
+    tracing::error!(
+        "{}gnap: the store could not be asked to spend against a grant's \
+         limits: {why}. The operation is refused.",
+        tag(codes::STS_CLUSTER_0162)
+    );
+    Unread
+}
+
+impl Ledger for SharedTotals<'_> {
+    async fn add(&self, ask: &Ask) -> Result<Option<Totals>, Unread> {
+        let added = Added {
+            key: ask.key.clone(),
+            period: ask.period,
+            amount: ask.amount,
+            count: ask.count,
+        };
+        let Some(mut row) = self.row(&added) else {
+            // More than any row holds, so more than a limit allows it.
+            return Ok(None);
+        };
+        // A limit of more than a row holds is one no total can pass.
+        let most = ask
+            .limit_amount
+            .map_or(i64::MAX, |limit| i64::try_from(limit).unwrap_or(i64::MAX));
+        // A count is whole: of 2.5 operations, two are allowed.
+        let times = ask.limit_count.map_or(i64::MAX, |n| n.floor() as i64);
+        row.limit = Some((most, times));
+        row.expires_at = ask.expires_at.saturating_mul(1000);
+        let all = [row];
+        match self.tables.spend(&all).await {
+            Ok(Spent::All(came_to)) => {
+                let total = came_to.first().ok_or(Unread)?;
+                Ok(Some(Totals {
+                    period: ask.period,
+                    amount: i128::from(total.0),
+                    count: total.1,
+                    expires_at: ask.expires_at,
+                }))
+            }
+            Ok(Spent::Over(_)) => Ok(None),
+            Err(why) => Err(not_counted(&why)),
+        }
+    }
+
+    async fn take_back(&self, added: &Added) -> bool {
+        let Some(row) = self.row(added) else {
+            return false;
+        };
+        match self.tables.refund(&[row]).await {
+            Ok(done) => done == 1,
+            Err(why) => {
+                tracing::error!(
+                    "{}gnap: what was spent against a grant's limits could \
+                     not be handed back: {why}",
+                    tag(codes::STS_CLUSTER_0163)
+                );
+                false
+            }
+        }
+    }
 }
 
 /// `keyOf()`: what a total is kept under.

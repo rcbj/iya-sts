@@ -97,6 +97,7 @@ fn service(replay: &Arc<Replay>) -> Sessions {
             session_management: Some(r.clone()),
             risk: Some(r.clone()),
             claims: None,
+            shared_claims: None,
             clock: r.clone(),
         },
         &lifecycle,
@@ -184,7 +185,10 @@ fn run(step: &Value, s: &Sessions) -> (Value, Response) {
         "accountTicketFor" => json!({"target": s.account_ticket_for(
             &r, &text("target"), &input["hint"])}),
         "spendThenSessionOf" => {
-            s.spend_account_ticket(&mut r);
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            rt.block_on(s.spend_account_ticket(&mut r));
             json!({"url": r.url, "session": s.session_of(&r, false)})
         }
         "ticketedReturn" => {
