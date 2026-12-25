@@ -165,6 +165,7 @@ const ROWS = {
   federations: { id: 'f1', name: 'Partner' },
   groups: { dn: 'cn=Payers,dc=x', cn: 'Payers' },
   groupkeys: { dn: 'cn=Payers,dc=x', cn: 'Payers' },
+  groupnames: { dn: 'cn=Payers,dc=x', cn: 'Payers' },
   usernames: { key: 'ann', name: 'Ann Ames' },
   devices: { id: 'dev-1', label: 'Laptop' }
 };
@@ -179,6 +180,7 @@ const FOUND = {
   federations: ['f1', 'Partner'],
   groups: ['cn=Payers,dc=x', 'Payers'],
   groupkeys: ['cn=payers,dc=x', 'Payers'],
+  groupnames: ['Payers', ''],
   usernames: ['ann', 'Ann Ames'], devices: ['dev-1', 'Laptop']
 };
 

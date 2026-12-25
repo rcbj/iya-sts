@@ -794,10 +794,12 @@ function childMain() {
           const formaction = (/\bformaction="([^"]*)"/i.exec(b[0]) || [])[1];
           // A SEARCH IN A FORM names its page so that the form's own query
           // is not lost, and is answered on the page: nothing is posted.
-          const search = formaction && name && WebAnswersMod.isFieldSearch(
+          const pressed = { [name || '']:
+            (/\bvalue="([^"]*)"/i.exec(b[0]) || [])[1] || 'x' };
+          const search = formaction && name && (WebAnswersMod.isFieldSearch(
             new URL(formaction.replace(/&amp;/g, '&'),
-                    'https://sts.example').pathname,
-            { [name]: (/\bvalue="([^"]*)"/i.exec(b[0]) || [])[1] || 'x' });
+                    'https://sts.example').pathname, pressed) ||
+            WebAnswersMod.isLiveSearch(pressed));
           if (formaction && !search) {
             const fa = new URL(formaction.replace(/&amp;/g, '&'),
                                'https://sts.example');

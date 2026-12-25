@@ -235,6 +235,17 @@ class XacmlFields {
   }
 
   /**
+   * Whether a search is one of a field that is searched where it stands.
+   *
+   * @param token - the search's attribute
+   * @returns true for one of them
+   */
+  static isLive(token: string): boolean {
+    return Object.prototype.hasOwnProperty.call(LIVE,
+                                                String(token).split('.')[0]);
+  }
+
+  /**
    * The field of a value in a policy.
    *
    * @param place - `xMatch` or `xValue`

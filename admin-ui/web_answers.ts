@@ -474,6 +474,19 @@ class WebAnswers {
       XacmlFields.accepts(WebAnswers.fieldSearchOf(fields).attribute);
   }
 
+  /**
+   * Whether a press is a search of a field that is searched where it stands,
+   * on whatever page it is (`AgentPeople.live()`).
+   *
+   * @param fields - the form's fields, the submitter's among them
+   * @returns true for one of them
+   */
+  static isLiveSearch(fields: Json): boolean {
+    return (WebAnswers.has(fields, 'fgsearch') ||
+            WebAnswers.has(fields, 'fgadd')) &&
+      XacmlFields.isLive(WebAnswers.fieldSearchOf(fields).attribute);
+  }
+
   // `fgsearch` is `<attribute>` (Find: page one) or `<attribute>|<page>`
   // (Previous, Next); `fgadd` is `<attribute>|<value>`. An attribute name
   // holds no `|`, so the FIRST one splits and a value may hold more.

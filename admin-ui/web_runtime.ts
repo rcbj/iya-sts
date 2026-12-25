@@ -2803,8 +2803,7 @@ class ConsoleRuntime extends SpaClient {
     // operation's page of five, drawn under the box. It writes nothing.
     const live = this.liveCell(findIn && fields.fgsearch === findIn ? typedIn
       : submitter);
-    if (live && (fields.fgsearch !== undefined ||
-                 fields.fgadd !== undefined)) {
+    if (live && WebAnswers.isLiveSearch(fields)) {
       await this.searchInPlace(live, fields, target.pathname);
       return;
     }

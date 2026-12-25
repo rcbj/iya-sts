@@ -71,7 +71,7 @@ function pages() {
     claims: ClaimsPage.claimPreviewForm('/admin/claims', 'ann',
                                         { entryFound: true }, T),
     risc: CaepRiscPage.riscBody(writer, { installed: true, enabled: true,
-      accounts: [], catalogue: [] }, []),
+      accounts: [], catalogue: [], settings: { groups: [] } }, []),
     streams: SsfPage.ssfStreamCard(stream('one'), {}, T) +
       SsfPage.ssfStreamCard(stream('two'), {}, T),
     settings: SETTINGS.map((key) =>
@@ -306,6 +306,10 @@ function sent(t) {
     'fgfind.lSubject.one': 'ann', 'fgkind.lSubject.one': 'people',
     'fgpage.lSubject.one': '2' }), { action: 'transmit', subject: '{}' },
   'F. a form is sent without what was typed in a search');
+  same(t, [{ fgsearch: 'sAccess' }, { fgadd: 'lSubject.one|ann' },
+           { fgsearch: 'xSubject' }, { user: 'ann' }]
+    .map(WebAnswers.isLiveSearch), [true, true, false, false],
+  'F. and a press of these is told from another page\'s');
   log.debug('Leaving sent().');
 }
 
