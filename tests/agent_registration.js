@@ -357,22 +357,23 @@ function childMain() {
       // up, which it does after it has the claim.
       const reg = w.load('common/agent_registration');
       const lock = w.load('common/registration_lock');
-      const store = w.load('persistence/persistence');
-      const was = { clusterStore: store.clusterStore, syncNow: store.syncNow,
-                     make: reg.make };
+      const was = { persistence: lock.persistence, make: reg.make };
       let arrives = async () => ({ caughtUp: true });
-      store.clusterStore = () => true;
-      store.syncNow = () => arrives();
+      lock.persistence = () => ({ clusterStore: () => true,
+        syncNow: () => arrives(), commitThrough: async () => [] });
       const atBoth = () => byPublisher(described({ instance_id: 'i-nodes' }));
       try {
         // The other node is in the middle of it, and holds the claim.
         let finish = null;
-        const there = lock.withLock('realm', () => new Promise((done) => {
-          finish = done;
-        }), 'agents.registration');
-        while (!finish) {
-          await new Promise(setImmediate);
-        }
+        let there = null;
+        await new Promise(function (held) {
+          there = lock.withLock('realm', () => new Promise((done) => {
+            finish = done;
+            held();
+          }), 'agents.registration');
+          there.then(held);
+        });
+        w.must({ ok: !!finish }, 'the other node\'s claim');
         await refused('7. one that another node is making now', atBoth, 503,
           'temporarily_unavailable');
         finish({ ok: true });
@@ -385,18 +386,24 @@ function childMain() {
         const other = new AgentRegistration({
           withLock: (fn) => Promise.resolve(fn({ caughtUp: true })) });
         let parked = null;
+        let accepted = null;
+        const taken = new Promise((done) => {
+          accepted = done;
+        });
         reg.make = function (input) {
           return parked ? was.make.call(reg, input)
             : new Promise((done) => {
               parked = { input: input, done: done };
+              accepted();
             });
         };
         const theirs = atBoth();
-        while (!parked) {
-          await new Promise(setImmediate);
-        }
+        await Promise.race([taken, theirs]);
+        w.must({ ok: !!parked }, 'the other node\'s registration');
         arrives = async function () {
-          if (!parked.made) {
+          // What it does takes locks of its own, and they catch up too.
+          if (!parked.begun) {
+            parked.begun = true;
             parked.made = await other.make(parked.input);
           }
           return { caughtUp: true };
@@ -424,8 +431,7 @@ function childMain() {
         await refused('7. one at a node that did not catch up',
           () => byPublisher(described()), 503, 'temporarily_unavailable');
       } finally {
-        Object.assign(store, { clusterStore: was.clusterStore,
-                               syncNow: was.syncNow });
+        lock.persistence = was.persistence;
         reg.make = was.make;
       }
       server.close();
