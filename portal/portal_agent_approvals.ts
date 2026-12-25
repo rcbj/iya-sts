@@ -285,7 +285,8 @@ class PortalAgentApprovals {
     log.debug("Leaving PortalAgentApprovals.refused(). " + code);
     // error-code: none — the refusal's own code, read off it
     return ctx.refuse(res, OVER.indexOf(code) >= 0
-      ? HttpStatus.BAD_REQUEST : HttpStatus.FORBIDDEN, code,
+      ? HttpStatus.BAD_REQUEST : code === 'STS-AGENT-0519'
+        ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.FORBIDDEN, code,
     refusal.errors, extra);
   }
 

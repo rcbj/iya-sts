@@ -1313,7 +1313,9 @@ class AccountApi {
         return undefined;
       }
       // The audit row names who the token says this is (#1537).
-      res.locals.apiCaller = { name: (caller as Json).username };
+      // This API believes this realm's tokens only.
+      res.locals.apiCaller = { name: (caller as Json).username,
+                               realm: this.deps.realms.currentId() };
       if (op.recentAuth && !this.signedInRecently(caller)) {
         log.debug("Leaving AccountApi.run(). Sign in again.");
         return this.json(res, HttpStatus.OK, this.stepUpAnswer());

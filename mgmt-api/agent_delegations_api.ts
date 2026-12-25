@@ -502,8 +502,9 @@ class AgentDelegationsApi {
               "Reason.");
             return Promise.resolve();
           }
+          const actor = String(caller.name || '');
           return Promise.resolve().then(function (): Json {
-            return self.perform(action, body, caller.name, reason);
+            return self.perform(action, body, actor, reason);
           }).then(function (result: Json): void {
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;

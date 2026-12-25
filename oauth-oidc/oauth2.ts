@@ -26549,7 +26549,9 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.agentRegistrationRefusal(). " + act);
     const refused = require('../common/agent_stewards').applicationRefusal({
       actor: { name: '', kind: 'application', sub: '',
-        clientId: String(record.client_id), parties: [] },
+        clientId: String(record.client_id), parties: [],
+        // A registration access token is of the realm it is presented in.
+        realm: require('../common/realms').currentId() },
       name: String(record.client_id), act: act, door: 'registration' });
     if (!refused) {
       log.debug("Leaving OAuth2Server.agentRegistrationRefusal(). None.");

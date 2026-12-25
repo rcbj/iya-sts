@@ -909,6 +909,17 @@ header argues each. What a maintainer needs quickly:
   forge those facts. The Rust edge PDP does not reserve it (nor
   `supported_obligations`, a drift predating this); its catalogue arrives
   through this `parse()`, so no such row can reach it either.
+* **WHOSE REQUEST IT IS GOES BY THE ENTRY (2026-12-24).** The row records the
+  entry of the subject and of the requester where each is a person of the realm
+  (`subjectEntry`, `requesterEntry`), and `sameNames()` puts the recorded name
+  among the approver's exactly when the approver is that entry; an approver
+  whose entry cannot be read is taken for that person. A request
+  recorded without an entry is compared by name. A directory that cannot be
+  read makes no request: 503, `STS-AUTHZEN-0200`.
+  The person's list and ticket (`isSubject()`) and the status and cancellation
+  (`isRequester()`) ask the same entry, the subject index notes a task under
+  it as well as under the id, and somebody whose entry cannot be read has no
+  request.
 * **Who may decide is the access-control policy's**: resource
   `authzen-access-request`, action `approve-access-request`, the facts in
   `access_gate.ts`'s `accessRequestObject`. The built-in document's FOURTH

@@ -152,7 +152,9 @@ class AgentAssertion {
     let out: { code: string, sentence: string } | null = null;
     try {
       const agents = require('../common/agents');
-      if (agents.actorIsAgent({ name: '', sub: '', parties: parties })) {
+      if (agents.actorIsAgent({ name: '', kind: '', sub: '', clientId: '',
+        realm: require('../common/realms').currentId(),
+        parties: parties })) {
         out = { code: 'STS-AGENT-0601', sentence: NAMES_AGENT };
       } else if (input.clientId) {
         const owner = agents.agentForOauthClient(String(input.clientId));

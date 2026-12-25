@@ -303,6 +303,7 @@ Raised from: server.js, common/protocol_stack.ts, common/config.js, common/confi
 | `STS-CORE-0188` | A cloud provider SDK (AWS, Google or Azure) was not allowed to open a connection under the outbound policy: its host is neither one of that provider's own service domains nor in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). The SDK call fails, and its caller reports it. Recorded once per provider and host per process. | none — the SDK call fails |
 | `STS-CORE-0189` | The ECS task metadata endpoint was not read because ECS_CONTAINER_METADATA_URI_V4 does not name the ECS agent the way it may: plain http to an IP address that is not link-local or a cloud metadata address other than the agent's own 169.254.170.2 (#2481). The reader behaves as if the endpoint did not answer. | none — handled as an endpoint that did not answer |
 | `STS-CORE-0190` | An XML surface's <surface>.signatureAlgorithm names a composite (ML-DSA-65-ES384 or ML-DSA-87-ES384) and it could not sign with it: the surface's xmlComposites does not list it, the realm's XML signing key cannot be read to derive the composite from (a key in an HSM), or its certificate is still being made. The surface signs with saml.signatureAlgorithm instead; logged once per realm, surface and reason (#2696). | none — the document is signed with the realm-wide algorithm |
+| `STS-CORE-0195` | What is about a management API caller's own entry was not done, because the realm that issued their token is not known here: it was deleted while the request ran (common/caller_identity.ts, #539). | HTTP 403, error forbidden |
 
 ## STS-WORKER
 
@@ -5648,7 +5649,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its execution session, which could not be found or ended. The denial stands (#3028). | — |
 | `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the execution session without denying (#3028). | — |
 | `STS-AGENT-0518` | An act on an AI agent, or on what belongs to one, was refused because no access-control policy decided it: the policy is switched off, disabled, or could not be read. While that is so an administrator may still suspend, revoke and place a hold, and each of those is logged under this code (#3028). | HTTP 403 |
-| `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory could not say who was asking (#3028). | HTTP 403 |
+| `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory, or the register of agents, could not say who was asking. Nothing was changed, and the request can be sent again (#3028, #539). | HTTP 503 (500 over SCIM) |
 | `STS-AGENT-0520` | A person asked the user portal to create, delete, rename or bind an agent host, which an administrator does (#3028). | HTTP 403 |
 | `STS-AGENT-0521` | An agent, or a token issued to somebody acting for another person, asked to administer a delegation, a host, a session, a workload-evidence link or a standing approval (#3028). | HTTP 403 |
 | `STS-AGENT-0522` | Whether a person is held on an agent host could not be said, because the directory names nobody by what was given or could not be read, so the agent was refused (#3028). | — |
@@ -5811,6 +5812,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
+| `STS-AGENT-0875` | An act on an AI agent, or on what belongs to one, was refused because who was asking cannot be established in this realm: the realm that issued their token is not known here, the directory has no entry for them where the act needs one, or the register does not say which agent they are (#539). | HTTP 403 |
 
 ## STS-HWTOKEN
 
@@ -6742,6 +6744,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0171` | An access request's Shared Signals event could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again from this process. | logged; the event is not sent now and is tried again by the job |
 | `STS-AUTHZEN-0172` | An AuthZEN attribute catalogue row was refused because one of its members contains an operator error code. The row is returned on every page and answer that lists the catalogue, and a code is recorded rather than sent (#3020). | the write is refused; the sentence does not quote the value |
 | `STS-AUTHZEN-0173` | An AuthZEN caller's client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401, an error message |
+| `STS-AUTHZEN-0200` | An access request was not made, because the directory could not be read and so the entries it is about are not known (#539). Nothing was recorded; the same request can be sent again. | HTTP 503, application/problem+json; the hosted form's answer in the portal |
 
 ## STS-FGA
 

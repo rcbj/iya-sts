@@ -750,6 +750,8 @@ class AgentHosts {
     const { describe } = require('./agent_administration');
     const caller: Caller = describe({ name: dn || this.text(row.name),
       kind: 'person', sub: this.text(row.sub),
+      // This service's own act, in the realm it runs in.
+      realm: require('./realms').currentId(),
       standing: [row.administrator === true ? 'administrator' :
         'person'] });
     if (caller.kind === 'nobody' && dn) {

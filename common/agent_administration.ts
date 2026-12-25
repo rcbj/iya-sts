@@ -37,6 +37,7 @@ import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
 import accessGate = require('./access_gate');
+import CallerIdentity = require('./caller_identity');
 
 type Json = any;
 
@@ -49,7 +50,15 @@ interface Caller {
   // person, person-elsewhere, application, agent, delegated, nobody or
   // unreadable.
   kind: string;
+  // Of an unreadable one: the realm of their token is not known, so asking
+  // again changes nothing. Without it a register did not answer.
+  unknown?: boolean;
+  // The name they have in `realm`, for an audit row and a sentence. Whoever
+  // needs them as a person of this realm asks `CallerIdentity`.
   name: string;
+  // The realm that verified them, and the subject it knows them by.
+  realm: string;
+  sub: string;
   // The person's own DN in this realm, or ''.
   dn: string;
   // The compared form of that DN and of every group they are in.
@@ -107,6 +116,8 @@ const NO_POLICY: [string, string] = ['STS-AGENT-0518',
   'No access-control policy decided this, so it was refused.'];
 const UNREADABLE: [string, string] = ['STS-AGENT-0519',
   'Who is asking could not be read from the directory.'];
+const UNDECIDED: [string, string] = ['STS-AGENT-0875',
+  'Who is asking cannot be established in this realm.'];
 const NOT_AGENT: [string, string] = ['STS-AGENT-0521',
   'An agent does not do this, and nor does somebody acting for another ' +
   'person.'];
@@ -364,7 +375,7 @@ class AgentAdministration {
    * Describes a caller: what they are, and who they are in this realm.
    *
    * @param who - `{ name, kind, sub, clientId, realm, parties, delegated,
-   *   standing, door }`; no `realm` is the ambient one
+   *   standing, door }`; one with no `realm` is of none, and is refused
    * @returns the caller, `unreadable` where a register did not answer
    */
   describe(who: Json): Caller {
@@ -372,19 +383,23 @@ class AgentAdministration {
     log.debug("Entering AgentAdministration.describe().");
     const name = String(who.name || '').trim().slice(0, 256);
     const out: Caller = { standing: [].concat(who.standing || []),
-      kind: 'nobody', name: name, dn: '', keys: [],
+      kind: 'nobody', name: name,
+      realm: String(who.realm || ''),
+      sub: String(who.sub || ''), dn: '', keys: [],
       door: String(who.door || 'admin-api') };
     try {
-      if (this.deps.agents().actorIsAgent({ name: name,
-        sub: String(who.sub || ''), clientId: String(who.clientId || ''),
-        parties: who.parties || [] })) {
+      const actor = { name: name, sub: out.sub, realm: out.realm,
+        clientId: String(who.clientId || ''), parties: who.parties || [] };
+      const isAgent = (): boolean => this.deps.agents().actorIsAgent(actor);
+      // An agent of the caller's own realm is one in every realm.
+      if (isAgent() || (!CallerIdentity.isHere(out) &&
+                        CallerIdentity.inOwnRealm(out, isAgent))) {
         out.kind = 'agent';
       } else if (who.delegated === true) {
         out.kind = 'delegated';
       } else if (who.kind === 'application') {
         out.kind = 'application';
-      } else if (name && who.realm &&
-          String(who.realm) !== String(this.deps.realms.currentId())) {
+      } else if (name && !CallerIdentity.isHere(out)) {
         // `ada` of another realm is not this realm's `ada`.
         out.kind = 'person-elsewhere';
       } else if (name) {
@@ -401,6 +416,7 @@ class AgentAdministration {
       log.debug("Caught in AgentAdministration.describe(): " +
         ((e && (e as Error).message) || e));
       out.kind = 'unreadable';
+      out.unknown = this.deps.errorCodes.codeOf(e) === 'STS-CORE-0195';
     }
     log.debug("Leaving AgentAdministration.describe(). " + out.kind);
     return out;
@@ -469,14 +485,17 @@ class AgentAdministration {
     const said = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(String(
       headers.authorization || headers.Authorization || ''));
     if (!said) {
+      // Nobody was asked who they are: whoever it is, they ask here.
       const open = this.describe({ standing: ['open'],
+        realm: this.deps.realms.currentId(),
         name: (gate && gate.name) || '', kind: (gate && gate.kind) || '' });
       log.debug("Leaving AgentAdministration.fromManagement(). Open.");
       return open;
     }
     const known = this.verified(said[2]);
     if (!known) {
-      const none = this.describe({ standing: ['none'] });
+      const none = this.describe({ standing: ['none'],
+        realm: this.deps.realms.currentId() });
       log.debug("Leaving AgentAdministration.fromManagement(). Unverified.");
       return none;
     }
@@ -551,6 +570,8 @@ class AgentAdministration {
     const out = this.describe({ name: row.username, kind: 'person',
       sub: row.sub || (row.claims && row.claims.sub),
       clientId: row.clientId,
+      // `/account-api` takes only a token of the realm it answers in.
+      realm: this.deps.realms.currentId(),
       parties: AgentAdministration.partiesOf(row.claims),
       // In the portal nobody acts for the person, agent or not.
       delegated: row.delegated === true || !!(row.claims && row.claims.act) ||
@@ -701,7 +722,9 @@ class AgentAdministration {
         resource: accessGate.RESOURCE.AGENT_ADMINISTRATION,
         action: accessGate.ACTION.ADMINISTER_AGENT,
         preview: question.preview === true,
-        subject: { name: caller.name,
+        subject: { name: caller.kind === 'unreadable' ? ''
+                     : CallerIdentity.principal(caller),
+                   label: caller.name,
                    authenticated: caller.standing.indexOf('open') < 0 },
         agentObject: {
           kind: question.kind, id: String(question.id || ''),
@@ -774,7 +797,12 @@ class AgentAdministration {
   private refusalOf(question: Question, reason: string): [string, string] {
     const { log } = this.deps;
     log.debug("Entering AgentAdministration.refusalOf(). " + reason);
+    const { kind, unknown } = question.caller;
     const named = (question.codes || {})[reason] ||
+      // A register that did not answer may answer the next time. A caller
+      // who was read and still cannot be decided is refused.
+      (reason === 'unreadable-caller' && (kind !== 'unreadable' || unknown) &&
+        UNDECIDED) ||
       (question.kind === 'agent-host' && reason === 'administrator-only' &&
         HOST_ACTS[question.act]) ||
       (REFUSALS[question.kind] || {})[reason] || REFUSALS['*'][reason] ||

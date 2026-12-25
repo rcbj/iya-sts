@@ -70,10 +70,10 @@ interface AgentsApiDeps {
 // The refusals that are about WHO asked, which are audited, and those of
 // them that are a 403. The rest have always been a 400.
 const FORBIDDEN = Object.freeze(['STS-AGENT-0071', 'STS-AGENT-0514',
-  'STS-AGENT-0518', 'STS-AGENT-0519', 'STS-AGENT-0712',
+  'STS-AGENT-0518', 'STS-AGENT-0875', 'STS-AGENT-0712',
   'STS-AGENT-0720']);
 const NOT_THIS_ACTOR = Object.freeze(FORBIDDEN.concat(['STS-AGENT-0004',
-  'STS-AGENT-0064', 'STS-AGENT-0350', 'STS-AGENT-0370',
+  'STS-AGENT-0064', 'STS-AGENT-0519', 'STS-AGENT-0350', 'STS-AGENT-0370',
   'STS-AGENT-0371']));
 
 const QUARANTINE_CODE = 'STS-AGENT-0700';
@@ -216,9 +216,9 @@ class AgentsApi {
   }
 
   /**
-   * The failure answer for a code. 0005 and 0830 are 404. 0006, 0373, 0727,
-   * 0831, 0850 and 0851 are 503. Every other refusal is 400. The code stays
-   * on the response; the JSON does not carry it.
+   * The failure answer for a code. 0005 and 0830 are 404. 0006, 0373, 0519,
+   * 0727, 0831, 0850 and 0851 are 503. Every other refusal is 400. The code
+   * stays on the response; the JSON does not carry it.
    *
    * @param res - the response
    * @param code - the error code
@@ -234,6 +234,7 @@ class AgentsApi {
     if (code === 'STS-AGENT-0005' || code === 'STS-AGENT-0830') {
       this.sendJson(res, HttpStatus.NOT_FOUND, body);
     } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373' ||
+        code === 'STS-AGENT-0519' ||
         code === 'STS-AGENT-0727' || code === 'STS-AGENT-0831' ||
         code === 'STS-AGENT-0850' || code === 'STS-AGENT-0851') {
       this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
@@ -441,7 +442,8 @@ class AgentsApi {
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || 'STS-AGENT-0006';
               if (NOT_THIS_ACTOR.indexOf(code) >= 0) {
-                self.note(caller.name, action, code,
+                const actor = String(caller.name || '');
+                self.note(actor, action, code,
                   String((result.errors && result.errors[0]) || ''),
                   String(body.id || ''));
               }

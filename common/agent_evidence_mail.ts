@@ -541,6 +541,8 @@ class AgentEvidenceMail {
     logger.debug("Entering AgentEvidenceMail.callerOf().");
     const out = given && Array.isArray(given.standing) ? given :
       this.deps.administration().describe({ standing: [standing],
+        // This service's own act, in the realm it runs in.
+        realm: require('./realms').currentId(),
         name: typeof given === 'string' ? given : '', kind: 'person' });
     logger.debug("Leaving AgentEvidenceMail.callerOf().");
     return out;

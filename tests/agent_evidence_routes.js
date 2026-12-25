@@ -34,12 +34,16 @@ const api = require('../mgmt-api/agent_evidence_api');
 const portal = require('../portal/portal_agent_evidence');
 const page = require('../portal/web_agent_evidence');
 const mail = require('../common/mail');
+const realms = require('../common/realms');
 const { gated } = require('./tools/agent_callers');
 
 const log = require('bunyan').createLogger({
   name: 'agent-evidence-routes',
   level: process.env.LOG_LEVEL || 'info'
 });
+
+// Another realm, which there is: a caller of one there is not cannot be read.
+const ELSEWHERE = 'aer' + process.pid;
 
 const OFFER = '/admin-api/agent-evidence/offer';
 const PAGE = '/account-api/agent-evidence';
@@ -331,7 +335,7 @@ async function holders(t) {
   const barred = [
     ['the sponsor', asCaller(made.sponsor, ['owner:write'])],
     ['the owner\'s name in another realm', asCaller(made.owner,
-      ['owner:write'], { realm: 'elsewhere' })],
+      ['owner:write'], { realm: ELSEWHERE })],
     ['an application with the owner\'s name', asCaller(made.owner,
       ['owner:write'], { kind: 'application' })]
   ];
@@ -566,11 +570,11 @@ function drawn(t) {
   log.debug('Leaving drawn().');
 }
 
-async function run(t) {
-  log.debug('Entering run().');
+async function body(t) {
+  log.debug('Entering body().');
   if (typeof handler('POST', OFFER) !== 'function' || !people(t)) {
     t.check(false, 'the offer answers on its path, about an agent');
-    log.debug('Leaving run(). Nobody.');
+    log.debug('Leaving body(). Nobody.');
     return;
   }
   const send = mail.send;
@@ -595,6 +599,19 @@ async function run(t) {
     'sent=' + sent.length);
   } finally {
     mail.send = send;
+  }
+  log.debug('Leaving body().');
+}
+
+async function run(t) {
+  log.debug('Entering run().');
+  const made = realms.create({ id: ELSEWHERE, name: ELSEWHERE });
+  t.check(made.ok === true, 'fixture: another realm',
+    JSON.stringify(made.errors));
+  try {
+    await body(t);
+  } finally {
+    realms.remove(ELSEWHERE);
   }
   log.debug('Leaving run().');
 }

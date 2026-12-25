@@ -116,9 +116,10 @@ function childMain() {
       note(ready && rolesReady && id, '0. precondition: the entries',
         JSON.stringify([ready, rolesReady, made, groups]));
 
-      const AGENT = { name: id, kind: 'person', sub: '', clientId: '' };
+      const AGENT = { name: id, kind: 'person', sub: '', clientId: '',
+        realm: 'default' };
       const PERSON = { name: 'al-other', kind: 'person', sub: '',
-        clientId: '' };
+        clientId: '', realm: 'default' };
       const said = function (answer) {
         return answer ? errorCodes.codeOf(answer) : 'Permit';
       };
@@ -504,7 +505,8 @@ function childMain() {
           'spiffe', 'spiffe://x/y', policy.WRITES.trust)),
         said(over('rbac', { administers: fail }).entryRefusal({
           actor: AGENT, kind: 'directory-person', dn: dn.sponsor })),
-        said(limits.routeRefusal(Object.assign({ realm: 'al-gone' }, PERSON),
+        said(limits.routeRefusal(Object.assign({}, PERSON,
+          { realm: 'al-gone' }),
           '/config/set', free2)),
         evaluated(fail), evaluated(null), evaluated({}),
         evaluated({ decision: 'Indeterminate' }),
@@ -556,15 +558,18 @@ function childMain() {
 
       // E. ANOTHER REALM
       const elsewhere = realms.run(realms.get('al-realm'), function () {
-        const here = Object.assign({ realm: 'default' }, AGENT);
-        return [at('/config/set', { key: KEY }, here),
-          at('/config/set', { key: 'mail.fromName' }, here),
-          at('/config/set', { key: KEY }, Object.assign({
-            realm: 'default' }, PERSON))];
+        return [at('/config/set', { key: KEY }, AGENT),
+          at('/config/set', { key: 'mail.fromName' }, AGENT),
+          at('/config/set', { key: KEY }, PERSON)];
       });
       note(elsewhere.join() === [SETTING, 'Permit', 'Permit'].join(),
         'E1. an agent of the default realm is one in every realm',
         elsewhere.join());
+      const nowhere = said(limits.routeRefusal(Object.assign({}, PERSON,
+        { realm: '' }), '/config/set', { key: 'mail.fromName' }));
+      note(nowhere === UNKNOWN,
+        'E2. a caller that carries no realm is of none, and is refused',
+        nowhere);
 
       // F. NOTHING IS LEFT OUT
       const files = [];

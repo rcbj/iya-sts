@@ -143,7 +143,7 @@ class AgentStandingApi {
       log.debug("Leaving AgentStandingApi.act(). Not admitted.");
       return;
     }
-    const actor = caller.name;
+    const actor = String(caller.name || '');
     const standing = this.deps.loadStanding();
     let result: Json;
     if (action === 'revoke') {

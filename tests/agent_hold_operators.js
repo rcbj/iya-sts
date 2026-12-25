@@ -206,6 +206,7 @@ function policy(t, cast) {
         } }));
     const id = host === undefined ? cast.host : host;
     const caller = asker.describe({ name: name, kind: 'person',
+      realm: realms.currentId(),
       standing: administration.AgentAdministration.standingOf(
         roles || ['OWNER_READ', 'OWNER_WRITE'], false) });
     return asker.decide(Object.assign({ kind: 'agent-hold', id: id,

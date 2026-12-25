@@ -130,7 +130,7 @@ function delegated(t, w) {
   const person = "urn:uuid:11111111-1111-4111-8111-111111111111";
   const actorIsAgent = function (claims) {
     return agents.actorIsAgent({ name: w.alice, kind: "person", sub: person,
-      clientId: w.unbound,
+      clientId: w.unbound, realm: "default",
       parties: administration.AgentAdministration.partiesOf(claims) });
   };
   [

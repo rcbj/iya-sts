@@ -388,7 +388,7 @@ async function sectionsIn(t, mode) {
     const api = new adminApi.AdminApi(adminApi.AdminApi.defaultDeps());
     const asked = function (scopes) {
       return api.writePrincipalFor({ locals: { apiCaller: {
-        name: 'pf-adm-' + mode, scopes: scopes } } },
+        name: 'pf-adm-' + mode, realm: realmId, scopes: scopes } } },
         { sub: 'pf-adm-' + mode }, realmId);
     };
     t.check(!ProtectedFields.holds(asked(['owner:write'])) &&
@@ -417,7 +417,8 @@ async function sectionsIn(t, mode) {
             JSON.stringify(secGranted));
     const securityToken = function (scopes, subject) {
       return api.writePrincipalFor({ locals: { apiCaller: {
-        name: subject, scopes: scopes } } }, { sub: subject }, realmId);
+        name: subject, realm: realmId, scopes: scopes } } },
+        { sub: subject }, realmId);
     };
     const roleMembers = function (name, kind, member, holds) {
       const record = roles.read(name) || {};
@@ -542,8 +543,8 @@ async function sectionsIn(t, mode) {
                                               secOwnerAdded]));
     const ownerToken = function (subject) {
       return api.writePrincipalFor({ locals: { apiCaller: {
-        kind: 'person', name: subject, scopes: ['owner:read',
-                                                'owner:write'] } } },
+        kind: 'person', name: subject, realm: realmId,
+        scopes: ['owner:read', 'owner:write'] } } },
         { sub: subject }, realmId);
     };
     const holdsUser = function (name, user) {
@@ -695,9 +696,22 @@ async function sectionsIn(t, mode) {
             'Write adds another and removes one, each audited as who ' +
             'changed whom', JSON.stringify([addedFourth, removedFourth,
                                              grantRow.length]));
+    // Another realm, whose own Security Administrator is somebody else.
+    const ELSEWHERE = 'pf-elsewhere-' + mode;
+    const apart = realms.create({ id: ELSEWHERE, name: ELSEWHERE });
+    const theirs = realms.run(apart.realm, function () {
+      ldap.createUser('pf-theirs', { invent: false, origin: 'test',
+        attributes: { cn: 'pf-theirs', givenName: 'Test', sn: 'pf-theirs',
+                      mail: 'pf-theirs@example.test' } });
+      return adminRbac.grant('pf-theirs', 'security', { via: 'test',
+        actor: 'test', realm: ELSEWHERE });
+    });
+    t.check(apart.ok && !!theirs && theirs.ok === true, 'D19. precondition: (' +
+            mode + ') another realm with a Security Administrator of its own',
+            JSON.stringify([apart.errors, theirs]));
     const elsewhere = api.writePrincipalFor({ locals: { apiCaller: {
-      name: sec, scopes: ['admin:security'] } } }, { sub: sec },
-      'pf-elsewhere-' + mode);
+      name: sec, realm: ELSEWHERE, scopes: ['admin:security'] } } },
+      { sub: sec }, ELSEWHERE);
     const fromElsewhere = ProtectedFields.as(elsewhere, function () {
       return adminRbac.grant(other, 'security',
                              { via: 'api', actor: sec, realm: realmId });
@@ -708,6 +722,7 @@ async function sectionsIn(t, mode) {
             'D19. (' + mode + ') a token of another realm adds nobody to ' +
             'this realm\'s Security Administrators',
             JSON.stringify(fromElsewhere));
+    realms.remove(ELSEWHERE);
     const ownerOfRoster = grantAs(ownerToken(own), 'security');
     t.check(!!ownerOfRoster && ownerOfRoster.ok === false &&
             ownerOfRoster.reason === 'protected-field' &&

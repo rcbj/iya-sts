@@ -23,11 +23,15 @@ const hosts = require('../common/agent_hosts');
 const api = require('../mgmt-api/agent_hosts_api');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
+const realms = require('../common/realms');
 const { gated } = require('./tools/agent_callers');
 const writeScope = require('../persistence/write_scope');
 
 const log = require('bunyan').createLogger({ name: 'agent_hosts_routes',
   level: process.env.LOG_LEVEL || 'info' });
+
+// Another realm, which there is: a caller of one there is not cannot be read.
+const ELSEWHERE = 'ahr' + process.pid;
 
 const ALICE = 'cn=Alice,ou=people,dc=example,dc=com';
 const BOB = 'cn=Bob,ou=people,dc=example,dc=com';
@@ -123,7 +127,7 @@ function person(dn, extra) {
     sub: add.sub || '',
     administrator: add.administrator === true,
     groups: add.groups || [],
-    realm: add.realm || 'example'
+    realm: add.realm || ELSEWHERE
   };
   if (add.scopes) {
     caller.scopes = add.scopes;
@@ -545,8 +549,8 @@ async function claimed(t, store, table) {
   log.debug('Leaving claimed().');
 }
 
-async function run(t) {
-  log.debug('Entering run().');
+async function body(t) {
+  log.debug('Entering body().');
   t.log.info('=== 1. the route table is not a second list ===');
   routes(t);
   const store = fresh();
@@ -603,6 +607,19 @@ async function run(t) {
     'is the module\'s refusal');
   await deleted(t, store, made.table, id);
   await claimed(t, store, made.table);
+  log.debug('Leaving body().');
+}
+
+async function run(t) {
+  log.debug('Entering run().');
+  const made = realms.create({ id: ELSEWHERE, name: ELSEWHERE });
+  t.check(made.ok === true, 'fixture: another realm',
+    JSON.stringify(made.errors));
+  try {
+    await body(t);
+  } finally {
+    realms.remove(ELSEWHERE);
+  }
   log.debug('Leaving run().');
 }
 

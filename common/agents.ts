@@ -74,6 +74,7 @@
 import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import spiffeId = require('../spiffe/spiffe_id');
+import CallerIdentity = require('./caller_identity');
 import errorCodes = require('./error_codes');
 import DomainMap = require('./domain_map');
 import CommonProperties = require('./properties');
@@ -176,6 +177,9 @@ interface Actor {
   // calling, whoever the token's subject is. A pair is a party another
   // issuer named.
   parties?: (string | Pair)[];
+  // The realm that verified the credential. A caller of none ('') has no name
+  // anywhere (`common/caller_identity.ts`).
+  realm: string;
 }
 
 // Who asks for an act, as `agent_administration.ts` describes them.
@@ -2256,6 +2260,55 @@ class Agents {
     return out;
   }
 
+  // Whether a name is a SPIFFE ID in the trust domain of exactly one realm,
+  // which is the caller's own or the ambient one: a third realm's workload is
+  // not what the caller's realm verified.
+  private static oneRealms(party: string, realm: string): boolean {
+    helpers.log.debug("Entering Agents.oneRealms().");
+    const parsed = /^spiffe:/i.test(party) ? spiffeId.parse(party) : null;
+    const realms = require('./realms');
+    let holders: string[] = [];
+    if (parsed && parsed.ok) {
+      const authority = require('../spiffe/spiffe_ca');
+      holders = realms.list().map((row: Json): string => String(row.id))
+        .filter((id: string): boolean =>
+          authority.trustDomain(id) === parsed.trustDomain);
+    }
+    helpers.log.debug("Leaving Agents.oneRealms(). " + holders.length);
+    return holders.length === 1 &&
+      (holders[0] === realm || holders[0] === realms.currentId());
+  }
+
+  /**
+   * A caller by the names that mean them in the ambient realm. The username,
+   * the client ids and the distinguished names of another realm's caller are
+   * that realm's (`common/caller_identity.ts`). What is left of them here is
+   * `urn:uuid:`, the pair of an issuer and a subject, and a SPIFFE ID whose
+   * trust domain is their realm's or this one's, and no other's. Realms may
+   * share a trust domain on purpose (`spiffe.trustDomain`), and an ID in a
+   * shared one names a workload in each of them, so another realm's caller is
+   * nobody by it. A caller that carries no realm is of none, and is left the
+   * same.
+   *
+   * @param actor - the caller, with the `realm` that verified its credential
+   * @returns the caller itself when it is of the ambient realm
+   */
+  static actorHere(actor: Actor): Actor {
+    helpers.log.debug("Entering Agents.actorHere().");
+    if (CallerIdentity.isHere(actor)) {
+      helpers.log.debug("Leaving Agents.actorHere(). Of this realm.");
+      return actor;
+    }
+    const anywhere = (party: string | Pair): boolean =>
+      typeof party === 'object' || /^urn:uuid:/i.test(party) ||
+      Agents.oneRealms(party, String(actor.realm || ''));
+    const sub = String(actor.sub || '');
+    helpers.log.debug("Leaving Agents.actorHere(). Of another realm.");
+    return Object.assign({}, actor, { name: '', clientId: '',
+      sub: anywhere(sub) ? sub : '',
+      parties: (actor.parties || []).filter(anywhere) });
+  }
+
   /**
    * Whether this actor is an agent and therefore does not administer
    * the register.
@@ -2264,14 +2317,15 @@ class Agents {
    * acting for the person who owns it presents a token whose subject is
    * that person, and is an agent still. A client id is matched only as a
    * stored OAuth credential and is never read as an agent id. An empty
-   * name is nobody.
+   * name is nobody. It is asked of the ambient realm's agents.
    *
-   * @param actor - the token's subject, client and other parties
+   * @param given - the token's subject, client and other parties
    * @returns true when the act is refused
    */
-  actorIsAgent(actor: Actor): boolean {
+  actorIsAgent(given: Actor): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.actorIsAgent().");
+    const actor = Agents.actorHere(given);
     const named: (string | Pair)[] = [actor.name, actor.sub];
     const yes = named.concat(actor.parties || [])
       .some((party) => this.partyIsAgent(party)) ||
@@ -2304,12 +2358,13 @@ class Agents {
    * names: `actorIsAgent()`'s question, answered with which. An id read
    * out of a distinguished name may be no stored agent's.
    *
-   * @param actor - the token's subject, client and other parties
+   * @param given - the token's subject, client and other parties
    * @returns the ids, each once
    */
-  agentsOf(actor: Actor): string[] {
+  agentsOf(given: Actor): string[] {
     const { log } = this.deps;
     log.debug("Entering Agents.agentsOf().");
+    const actor = Agents.actorHere(given);
     const named: (string | Pair)[] = [actor.name, actor.sub];
     const ids = named.concat(actor.parties || [])
       .reduce((all: string[], party) =>
@@ -2450,6 +2505,9 @@ class Agents {
    * passes the caller it built; anything else is a caller inside this
    * service, whose standing is what it states.
    *
+   * A caller no door described is this service's own act, made in the realm
+   * it runs in, and is of that realm.
+   *
    * @param actorIn - a caller, `{ name, kind, sub, clientId, administrator,
    *   steward, platform }`, or a name. `platform` is the registration that
    *   is making the agent, and no door sends it
@@ -2468,6 +2526,7 @@ class Agents {
       name: row.name == null ? '' : String(row.name),
       kind: String(row.kind || 'person'),
       sub: row.sub, clientId: row.clientId, parties: row.parties,
+      realm: row.realm || require('./realms').currentId(),
       standing: row.administrator === true ? ['administrator'] :
         [row.steward === true ? 'owner' : 'internal'] });
     if (row.platform) {
@@ -3942,8 +4001,9 @@ class Agents {
       if (applications.isInternalIdentifier(identifier)) {
         state.push('client-internal');
       }
-      if (identifier &&
-          ownership.owns(caller.name, 'application', identifier)) {
+      const owner = CallerIdentity.nameHere(caller);
+      if (identifier && owner &&
+          ownership.owns(owner, 'application', identifier)) {
         state.push('client-owned');
       }
       if (identifier &&

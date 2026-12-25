@@ -583,14 +583,15 @@ class AgentHoldsApi {
         log.debug("Leaving AgentHoldsApi.perform(). Reason.");
         return;
       }
-      const result = await this.ask(action, body, caller.name);
+      const actor = String(caller.name || '');
+      const result = await this.ask(action, body, actor);
       if (!result || result.ok !== true) {
         this.sendStore(res, result);
         log.debug("Leaving AgentHoldsApi.perform(). Refused.");
         return;
       }
       if (action === 'place' || action === 'restore') {
-        this.recorded(caller.name, action, result.hold);
+        this.recorded(actor, action, result.hold);
       }
       this.sendJson(res, HttpStatus.OK, result);
       log.debug("Leaving AgentHoldsApi.perform().");

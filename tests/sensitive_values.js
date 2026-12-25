@@ -402,6 +402,12 @@ function sectionE(t, tag) {
   t.check(after === rows.length,
           'E5. and only the one reveal of another person was recorded',
           (audit.list().length - before) + ' row(s) since');
+  const unsaid = SensitiveValues.reveal({ entry: ada,
+    attribute: 'telephoneNumber' }, { actor: ada, via: 'api',
+                                      admin: { username: ada, sub: '' } });
+  t.check(unsaid.ok === true && unsaid.audited === true,
+          'E6. and the reveal of a caller that carries no realm is',
+          JSON.stringify(unsaid));
 
   // F.
   const editor = personEditor.editorFor(bob);
