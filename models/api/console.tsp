@@ -742,7 +742,7 @@ op `getConsoleShell`(`parameters/0/schema`: "files",
   #{
     `operationId`:"setConsoleLanguage",
     `summary`:"Set the language the console is drawn in, for yourself",
-    `description`:"Writes the signed-in person's own `preferredLanguage` (RFC 2798), or removes it when `lang` is empty, and answers the console's catalogs in the language now in force. A tag no catalog answers is refused (400, STS-I18N-0008).\n\n**Mirrors** `GET /admin` on the admin console.",
+    `description`:"Writes the signed-in person's own `preferredLanguage` (RFC 2798), or removes it when `lang` is empty, and answers the console's catalogs in the language now in force. With catalogs=files, the language member names the static catalog files rather than carrying the catalogs. A tag no catalog answers is refused (400, STS-I18N-0008).\n\n**Mirrors** `GET /admin` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -758,10 +758,20 @@ op `getConsoleShell`(`parameters/0/schema`: "files",
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"catalogs",
+        `in`:"query",
+        `required`:false,
+        `description`:"files: name the static catalog files instead of carrying the catalogs.",
+        `schema`:null
+      }
+    ],
     `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:console"]},#{`bearerAuth`:#[]}]
   })
-op `setConsoleLanguage`(@js(#{`$open`:true}) `requestBody/content/application~1json/schema`: {
+op `setConsoleLanguage`(`parameters/0/schema`: "files",
+  @js(#{`$open`:true}) `requestBody/content/application~1json/schema`: {
     @js(#{
       `description`:"A BCP 47 tag a catalog answers, such as `fr-CA`, or empty to follow the browser."
     }) `lang`?: string

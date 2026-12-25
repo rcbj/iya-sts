@@ -21412,9 +21412,19 @@ op `removeRealm`(@js(#{`examples`:#[#{`id`:"acme"}]}) `requestBody/content/appli
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`index` answers each setting in `groups` as its `key`, `editable` and `overridden` alone, which is what the console draws; the default is `all`, every setting described."
+      }
+    ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getConfig`(`responses/200/content/application~1json/schema`: `Config`,
+op `getConfig`(`parameters/0/schema`: "all" | "index",
+  `responses/200/content/application~1json/schema`: `Config`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
