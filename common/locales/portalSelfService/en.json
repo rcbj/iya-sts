@@ -56,6 +56,7 @@
   "say.signInAgainConnect": "Sign in again before you connect a provider.",
   "say.returnAddress": "That return address is not on this service.",
   "say.confirmDeletion": "Say confirm to ask for deletion.",
+  "say.lastSecurityAdministrator": "You are the last Security Administrator of this realm who can sign in, so your account was not closed. Ask for the role to be given to somebody else first.",
   "say.marketingWithdrawn": "Marketing consent was withdrawn.",
   "say.marketingAccepted": "Marketing consent was given.",
   "say.busy": "Another change to this account is being made. Try again.",

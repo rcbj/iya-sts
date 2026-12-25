@@ -1996,8 +1996,10 @@ function conferredBy(clientId) {
     log.debug('Leaving conferredBy(). No client.');
     return [];
   }
+  // A DYNAMIC role is held by whoever is eligible and selected it, so a client
+  // confers none, whatever `roleConferredBy` its entry was given.
   const out = all().filter(function (row) {
-    return (row.conferredBy || []).indexOf(wanted) >= 0;
+    return !isDynamic(row) && (row.conferredBy || []).indexOf(wanted) >= 0;
   }).map(function (row) {
     return row.name;
   });

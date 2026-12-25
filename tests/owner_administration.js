@@ -332,11 +332,13 @@ function protectedObjects(t) {
     accounts: {
       'svc-admin': { username: 'svc-admin', owners: [] },
       'svc-plain': { username: 'svc-plain', owners: [] },
+      'svc-recovery': { username: 'svc-recovery', owners: [] },
       'svc-marked': { username: 'svc-marked', owners: [],
                       ownerProtected: true }
     },
     held: { 'svc-admin': ['EVERYBODY', 'ADMIN_WRITE'],
-            'svc-plain': ['EVERYBODY', 'staff'] }
+            'svc-plain': ['EVERYBODY', 'staff'],
+            'svc-recovery': ['EVERYBODY', 'PIV_KEY_RECOVERY'] }
   };
   const o = ownershipOver(register);
   const closed = function (kind, name) {
@@ -370,6 +372,8 @@ function protectedObjects(t) {
           'C15. a service account holding a protected role is closed');
   t.check(!closed('service-account', 'svc-plain'),
           'C16. one holding an ordinary role is open');
+  t.check(closed('service-account', 'svc-recovery'),
+          'C16b. one holding PIV_KEY_RECOVERY is closed');
   t.check(closed('service-account', 'svc-marked'),
           'C17. a marked service account is closed');
   const broken = ownershipOver(Object.assign({}, register, {

@@ -49,6 +49,8 @@ const config = require('../common/config');
 const adminRbac = require('../admin-ui/admin_rbac');
 const errorCodes = require('../common/error_codes');
 const audit = require('../common/audit');
+const SecurityRoster = require('../common/security_roster');
+const credentials = require('../common/credentials');
 const ProtectedFields = require('../common/protected_fields');
 const scim = require('../scim/scim');
 const adminApi = require('../mgmt-api/admin_api');
@@ -851,6 +853,32 @@ async function sectionsIn(t, mode) {
             'D28. (' + mode + ') the last Security Administrator\'s own ' +
             'entry is not deleted, by the directory or over LDAP',
             JSON.stringify([lastPerson, said(lastByLdap)]));
+
+    // D29–D30. AND THE LAST ONE CLOSING THEIR OWN ACCOUNT (#3345): refused
+    // as a removal is, and with a second holder who can sign in the
+    // roster's claim is asked for first. A disabled holder does not count.
+    const lastName = onlyOne.length === 1 ? onlyOne[0].username : '';
+    const closing = ldap.securityRosterClosingRefusal(lastName);
+    t.check(!!closing && errorCodes.codeOf(closing) === 'STS-ADMIN-1135' &&
+            ldap.securityRosterClosingRefusal('pf-joe-' + mode) === null,
+            'D29. (' + mode + ') the last Security Administrator does not ' +
+            'close their own account, and nobody else is asked',
+            JSON.stringify([lastName, closing]));
+    adminRbac.grant(removedName, 'security',
+                    { via: 'test', actor: 'test', realm: realmId });
+    const beside = ldap.securityRosterClosingRefusal(lastName);
+    credentials.setAccountDisabled(removedName, true);
+    const besideDisabled = ldap.securityRosterClosingRefusal(lastName);
+    credentials.setAccountDisabled(removedName, false);
+    t.check(!!beside && beside.reason === 'security-roster-claim' &&
+            !!beside.claimKey &&
+            SecurityRoster.withClaim(beside.claimKey, function () {
+              return ldap.securityRosterClosingRefusal(lastName);
+            }) === null && !!besideDisabled &&
+            errorCodes.codeOf(besideDisabled) === 'STS-ADMIN-1135',
+            'D30. (' + mode + ') beside another holder the claim is asked ' +
+            'for, and a disabled one is not somebody who is left',
+            JSON.stringify([beside, besideDisabled]));
 
     t.log.info('=== E. (' + mode + ') the account API\'s principal ===');
     const account = new accountApi.AccountApi(

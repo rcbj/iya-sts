@@ -158,9 +158,9 @@ class AgentRenewal {
    * What an agent's token is good for now. The policies are asked about each
    * scope and each address it carries, at every use. It has ended when they
    * keep none of its scopes, or not every audience it is for: the token names
-   * them all wherever it is presented, so it cannot be good for some. A
-   * GNAP token's rights are narrowed one by one instead, and a refresh token
-   * (`renews`) may still be renewed for the audiences that are left.
+   * them all wherever it is presented, so it cannot be good for some. The
+   * rights of a GNAP token that say where they are good are narrowed one by
+   * one instead, and a refresh token (`renews`) may still be renewed for the audiences that are left.
    *
    * @param claims - the verified token's claims, or a GNAP token's record:
    *   `relationshipId`, `sessionId`, `sts_agent`, `scope`, `aud`, `access`;
@@ -191,6 +191,8 @@ class AgentRenewal {
       // A GNAP token's `aud` is its resource servers' names, and what a
       // delegation lists is where its rights are.
       const targets = rights.targets.length ? rights.targets : audiences;
+      // One whose rights name no place is for its `aud`, as any other token
+      // is, and needs all of it.
       const whole = !rights.targets.length && body.renews !== true;
       const got = verdicts.mayUse({ agentId: agentId,
         relationshipId: relationshipId,

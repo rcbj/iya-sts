@@ -710,10 +710,16 @@ class Ownership {
           const held = facts ? roles.rolesOf({
             kind: 'user', name: facts.username, authenticated: true
           }) : [];
+          // And the built-in roles held through a group a setting names:
+          // REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS, PIV_KEY_RECOVERY.
+          const throughGroup = roles.BUILT_IN.filter(function (row: Json) {
+            return !!row.groupSetting;
+          }).map(function (row: Json) {
+            return row.name;
+          });
           const closing = held.filter(function (role: string) {
             return protectedNames.indexOf(role) >= 0 ||
-                   role === 'REMOTE_PEPS' || role === 'XACML_USER' ||
-                   role === 'AUTHZEN_PEPS';
+                   throughGroup.indexOf(role) >= 0;
           });
           if (closing.length) {
             reasons.push('it holds ' + closing.join(', ') + ', which no ' +

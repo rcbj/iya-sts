@@ -299,9 +299,9 @@ async function outcomes(t, cap) {
     res.json({ pass: barrier.passOf(req),
                said: barrier.describePass(req) });
   });
-  app.get('/oauth2/authorize', function (req, res) {
-    realms.run(realms.DEFAULT_REALM, function () {
-      require('../authn/authn').spendAccountTicket(req);
+  app.get('/oauth2/authorize', async function (req, res) {
+    await realms.run(realms.DEFAULT_REALM, function () {
+      return require('../authn/authn').spendAccountTicket(req);
     });
     res.json({ ok: true });
   });

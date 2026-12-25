@@ -4837,6 +4837,8 @@ const AGENT_TOKEN_CLAIMS = [
   'situation', 'operations', 'sts_origin'
 ];
 
+// Several times a token, so no Entering/Leaving pair: the hot-path exception.
+// Its callers bracket it.
 /**
  * Takes the names only this service states about an agent off configured
  * claims, before the protocol's own are put over them.
@@ -4845,8 +4847,6 @@ const AGENT_TOKEN_CLAIMS = [
  * @returns the same object
  */
 function withoutAgentClaims(claims) {
-  // Several times a token, so no Entering/Leaving pair: the hot-path
-  // exception. Its callers bracket it.
   AGENT_TOKEN_CLAIMS.forEach(function (name) {
     if (Object.prototype.hasOwnProperty.call(claims, name)) {
       log.debug("withoutAgentClaims(): " + name + " is not configurable.");

@@ -406,6 +406,27 @@ function create(options) {
       });
       return answer([], v.length / columns.length);
     },
+    // The change log read back, as an applier reads it (#3327).
+    latestChangeSeq: function () {
+      return answer([{ seq: seq }]);
+    },
+    changeCeiling: function () {
+      return answer([{ seq: seq }]);
+    },
+    changesSince: function (tx, text, v) {
+      return answer(db.changes.filter(function (row) {
+        return row.seq > Number(v[0]);
+      }).slice(0, Number(v[1])));
+    },
+    changesThroughGroups: function (tx, text, v) {
+      return answer(db.changes.filter(function (row) {
+        return row.seq > Number(v[0]);
+      }));
+    },
+    'directory.readEntry': function (tx, text, v) {
+      const row = read(tx, 'entries', joined(v.slice(0, 2)));
+      return answer(row ? [row] : []);
+    },
     'directory.lock': async function (tx, text, v) {
       const found = [];
       for (const pair of rowsOf(v, 2)) {

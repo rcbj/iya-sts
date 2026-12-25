@@ -24,8 +24,9 @@
 //   B. on a clustered node, created, deleted and created again under the
 //      same name: a DIFFERENT value, so a different subject;
 //   C. two creates of one entry in two processes within the race window keep
-//      both values (the lower primary, the other an alias), so the race #46
-//      was about still yields one subject both nodes' tokens resolve to; a
+//      both values (the committed one, with the other as an alias), so the
+//      race #46 was about still yields one subject both nodes' tokens
+//      resolve to; a
 //      RE-CREATE long after is not merged;
 //   D. an entry that already carries a name-derived value (one created under
 //      #46's rule) keeps it through an overwrite: an existing person's
@@ -114,9 +115,15 @@ function run(t) {
       t.check(!!raced && raced.uuid === LOW &&
               raced.aliases.join(',') === HIGH,
               'C1. two creates of one entry in two processes keep both ' +
-              'values: the lower primary and the other an alias, so the ' +
+              'values: the committed one and the other as an alias, so the ' +
               'losing node\'s tokens still name the entry',
               JSON.stringify(raced));
+      const higher = ldap.mergeCreateRace(at(LOW, '20261116120000Z'),
+                                          at(HIGH, '20261116120010Z'));
+      t.check(!!higher && higher.uuid === HIGH &&
+              higher.aliases.join(',') === LOW,
+              'C1b. and the committed one stays when it is the higher value ' +
+              '(#3327)', JSON.stringify(higher));
       const recreated = ldap.mergeCreateRace(at(HIGH, '20261116120000Z'),
                                              at(LOW, '20261116130000Z'));
       t.check(recreated === null,

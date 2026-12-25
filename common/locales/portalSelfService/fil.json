@@ -56,6 +56,7 @@
   "say.signInAgainConnect": "Mag-sign in muli bago ka mag-connect ng provider.",
   "say.returnAddress": "Wala sa serbisyong ito ang return address na iyon.",
   "say.confirmDeletion": "Kumpirmahin para hilingin ang pagbura.",
+  "say.lastSecurityAdministrator": "Ikaw ang huling Security Administrator ng realm na ito na makakapag-sign in, kaya hindi isinara ang iyong account. Hilingin muna na ibigay ang tungkulin sa ibang tao.",
   "say.marketingWithdrawn": "Binawi ang pahintulot sa marketing.",
   "say.marketingAccepted": "Ibinigay ang pahintulot sa marketing.",
   "say.busy": "May ibang pagbabagong ginagawa sa account na ito. Subukan muli.",

@@ -548,7 +548,7 @@ class SettingsForms {
     // hidden `action` and two named submit buttons would submit the FIRST one
     // on Enter, a Reset, and leaving the name out does not change that: Enter
     // presses the first submit button, `formaction` and all. So
-    // `defaultButton()` comes first (#3256).
+    // `defaultButton()` comes first.
     //
     // `form-action` is deliberately absent from this service's CSP (see
     // `common/app.js`), so nothing here is relaxed to allow it.
@@ -613,6 +613,18 @@ class SettingsForms {
       '<td>' + input + '</td>' +
       '<td>' + provenance + '</td>' +
       '<td>' + reset + '</td></tr>';
+  }
+
+  /**
+   * The first button of a settings form: Enter in a box presses it, where it
+   * would press the first row's Reset.
+   *
+   * @param label - the form's Save, as HTML
+   * @returns the HTML
+   */
+  static defaultButton(label: string): string {
+    return '<button type="submit" class="default-submit" tabindex="-1" ' +
+      'aria-hidden="true">' + label + '</button>';
   }
 
   /**

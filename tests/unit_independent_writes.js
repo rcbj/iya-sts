@@ -77,6 +77,7 @@ const INDEPENDENT_STORES = {
   'oauth2_monitor.counters': 'attempt count',
   'admin_stats.nums': 'attempt count',
   'audit.nums': 'attempt count',
+  'caep.register': 'record of what was signed',
   'delegation.acts': 'record of what was made',
   'passkey_report.changes': 'attempt count',
   'federation.unmapped': 'record of what was asked',

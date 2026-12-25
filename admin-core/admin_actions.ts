@@ -12908,7 +12908,7 @@ class AdminActions {
     const resetKey = body && body.reset !== undefined
       ? String(body.reset || '').trim() : '';
     // The answer is the one of the action that was posted, whose model it is
-    // held to: `set-many` has no `key` (#3256).
+    // held to: `set-many` has no `key`.
     const ofSection = !!resetKey && String(body.action || '') === 'set-many';
     if (resetKey) {
       body = { action: 'reset', key: resetKey, from: body.from };

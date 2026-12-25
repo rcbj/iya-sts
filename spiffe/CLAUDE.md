@@ -539,7 +539,11 @@ are in since phase three).
   and whose attestor says `canReattest: false` is refused
   (`STS-SPIFFE-0083`) until an operator deletes it — SPIRE's rule for a join
   token and the trust-on-first-use cloud documents. `reattestable` in the
-  answer is the attestor's, no longer `type !== 'join_token'`.
+  answer is the attestor's, no longer `type !== 'join_token'`. ONCE ON EVERY
+  NODE: the call holds the agent's lock (`common/holder_lock.js`, scope
+  `spiffe.agent-attest`) from before it looks for the agent until what it
+  recorded has committed, and who comes second waits and catches up first.
+  Evidence that may be presented again takes no lock.
 * **A CHALLENGE IS A CONVERSATION ON THE SAME STREAM.** `spiffe_grpc.ts`'s
   `bidiStream()` hands the handler `conversation.challenge(message, ms)`,
   which writes `{ challenge }` and resolves with the client's NEXT message

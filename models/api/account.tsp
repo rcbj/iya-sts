@@ -7945,13 +7945,13 @@ op `postSelfServiceLinksStart`(
     `operationId`: "postSelfServiceDeletion",
     `tags`: #["Self-service"],
     `summary`: "Ask for your account to be deleted",
-    `description`: "Disables the account and records the request (#1395). The HTTP request does not delete the entry. Retention does, later.",
+    `description`: "Disables the account and records the request (#1395). The HTTP request does not delete the entry. Retention does, later. The realm's last Security Administrator who can sign in is refused with 409, and nothing is changed (#3345).",
     `responses`: #{
       `200`: #{`description`: "Deletion was requested.", `content`: #{`application/json`: #{`schema`: null}}},
       `400`: #{`description`: "confirm was not true.", `content`: #{`application/json`: #{`schema`: null}}},
       `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
       `403`: #{`description`: "Account deletion is off.", `content`: #{`application/json`: #{`schema`: null}}},
-      `409`: #{`description`: "The directory did not store the request.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the request, or the person is the last Security Administrator who can sign in.", `content`: #{`application/json`: #{`schema`: null}}},
       `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
     },
     `security`: #[#{`portal`: #["account:manage"]}],

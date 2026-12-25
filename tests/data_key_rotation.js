@@ -515,6 +515,7 @@ function childMain() {
       deps.keystore = function () {
         return {
           settleDeks: function () { return Promise.resolve(); },
+          awaitDekRows: function () { return Promise.resolve(); },
           settleAll: function () { return Promise.resolve(); },
           resealOwnRows: function () { return 0; },
           supersededDeks: function () {
@@ -563,6 +564,7 @@ function childMain() {
       deps.keystore = function () {
         return {
           settleDeks: function () { return Promise.resolve(); },
+          awaitDekRows: function () { return Promise.resolve(); },
           settleAll: function () { return Promise.resolve(); },
           resealOwnRows: function () { return 0; },
           supersededDeks: function () { return []; },

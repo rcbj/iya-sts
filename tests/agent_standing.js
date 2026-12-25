@@ -551,6 +551,59 @@ async function holdCases(t) {
   log.debug('Leaving holdCases().');
 }
 
+// Approvals of a delegation another one took the place of.
+async function goneCases(t) {
+  log.debug('Entering goneCases().');
+  const w = world();
+  const Delegations = require('../common/agent_delegations').AgentDelegations;
+  const rows = {};
+  let away = false;
+  const register = new Delegations({ list: () => Object.values(rows),
+    write: (row) => {
+      rows[row.id] = row;
+    }, delete: (id) => {
+      delete rows[id];
+    }, read: (id) => {
+      if (away) {
+        throw new Error('the store is away');
+      }
+      return rows[id] || null;
+    } });
+  // The fallback of a process with no directory.
+  const credentials = require('../common/credentials');
+  const installed = credentials.directoryInstalled;
+  const local = new Delegations();
+  let asked = register;
+  w.deps.gone = (id) => asked.isGone(id);
+  const engine = new Standing(Object.assign({ store: w.store }, w.deps));
+  const id = give(w).id;
+  rows['rel-1'] = { id: 'rel-1' };
+  await engine.sweep();
+  t.equal(w.store.get(id).state, 'active',
+    'K. the approval of a delegation that is there stays');
+  delete rows['rel-1'];
+  away = true;
+  await engine.sweep();
+  t.equal(w.store.get(id).state, 'active',
+    'K. nor does a register that cannot be read end one');
+  away = false;
+  asked = local;
+  credentials.directoryInstalled = () => null;
+  try {
+    await engine.sweep();
+  } finally {
+    credentials.directoryInstalled = installed;
+  }
+  t.equal(w.store.get(id).state, 'active',
+    'K. nor one that holds this process\'s delegations only');
+  asked = register;
+  await engine.sweep();
+  const row = w.store.get(id);
+  t.equal(row.state + ' ' + row.reason, 'ended delegation',
+    'K. it ends once its delegation is gone from the realm\'s register');
+  log.debug('Leaving goneCases().');
+}
+
 async function mergeCases(t) {
   log.debug('Entering mergeCases().');
   const w = world();
@@ -597,6 +650,7 @@ async function run(t) {
   shortenCases(t);
   await holdCases(t);
   await mergeCases(t);
+  await goneCases(t);
   log.debug('Leaving run().');
 }
 
