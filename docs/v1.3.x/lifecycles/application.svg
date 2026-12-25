@@ -6,7 +6,7 @@
      font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
      aria-labelledby="title desc">
   <title id="title">The lifecycle of an application</title>
-  <desc id="desc">Seen to Registered: register. Registered to Withdrawn: withdraw. Seen to Deleted: delete. Registered to Deleted: delete. Withdrawn to Deleted: delete.</desc>
+  <desc id="desc">Seen to Registered: register. Registered to Withdrawn: withdraw. Withdrawn to Registered: register. Seen to Deleted: delete. Registered to Deleted: delete. Withdrawn to Deleted: delete.</desc>
   <style>
     .box { fill: #ffffff; stroke: #33475b; stroke-width: 1.5; }
     .start { fill: #e8f0fb; stroke: #1f5fbf; stroke-width: 2; }
@@ -21,9 +21,12 @@
   <line class="line" x1="174.0" y1="80.0" x2="310.0" y2="80.0"/>
   <polygon class="head" points="310.0,80.0 301.0,84.5 301.0,75.5"/>
   <text class="act" x="242.0" y="73.0" text-anchor="middle">register</text>
-  <line class="line" x1="456.0" y1="80.0" x2="592.0" y2="80.0"/>
-  <polygon class="head" points="592.0,80.0 583.0,84.5 583.0,75.5"/>
-  <text class="act" x="524.0" y="73.0" text-anchor="middle">withdraw</text>
+  <line class="line" x1="456.0" y1="70.0" x2="592.0" y2="70.0"/>
+  <polygon class="head" points="592.0,70.0 583.0,74.5 583.0,65.5"/>
+  <text class="act" x="524.0" y="63.0" text-anchor="middle">withdraw</text>
+  <line class="line" x1="592.0" y1="90.0" x2="456.0" y2="90.0"/>
+  <polygon class="head" points="456.0,90.0 465.0,85.5 465.0,94.5"/>
+  <text class="act" x="524.0" y="106.0" text-anchor="middle">register</text>
   <line class="line" x1="151.0" y1="102.0" x2="333.0" y2="182.0"/>
   <polygon class="head" points="333.0,182.0 322.9,182.5 326.5,174.3"/>
   <text class="act" x="234.0" y="156.0" text-anchor="end">delete</text>

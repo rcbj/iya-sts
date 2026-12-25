@@ -6,7 +6,7 @@
      font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
      aria-labelledby="title desc">
   <title id="title">The lifecycle of a self-registration</title>
-  <desc id="desc">pending to pending-approval: verify. pending to pending-verification: approve. pending-approval to active: approve. pending-verification to active: verify. inactive to active: approve. pending-approval to rejected: reject. inactive to rejected: reject. pending and pending-verification can also be rejected.</desc>
+  <desc id="desc">pending to pending-approval: verify. pending to pending-verification: approve. pending to active: approve or verify. pending-approval to active: approve. pending-verification to active: verify. inactive to active: approve. pending-approval to rejected: reject. inactive to rejected: reject. pending is active at once when its other check was met before. pending and pending-verification can also be rejected.</desc>
   <style>
     .box { fill: #ffffff; stroke: #33475b; stroke-width: 1.5; }
     .start { fill: #e8f0fb; stroke: #1f5fbf; stroke-width: 2; }
@@ -24,6 +24,9 @@
   <line class="line" x1="101.0" y1="102.0" x2="101.0" y2="182.0"/>
   <polygon class="head" points="101.0,182.0 96.5,173.0 105.5,173.0"/>
   <text class="act" x="108.0" y="147.0" text-anchor="start">approve</text>
+  <line class="line" x1="153.5" y1="102.0" x2="335.5" y2="182.0"/>
+  <polygon class="head" points="335.5,182.0 325.4,182.5 329.0,174.3"/>
+  <text class="act" x="234.3" y="130.0" text-anchor="start">approve or verify</text>
   <line class="line" x1="383.0" y1="102.0" x2="383.0" y2="182.0"/>
   <polygon class="head" points="383.0,182.0 378.5,173.0 387.5,173.0"/>
   <text class="act" x="390.0" y="147.0" text-anchor="start">approve</text>
@@ -51,7 +54,7 @@
   <text class="name" x="665" y="209" text-anchor="middle">inactive</text>
   <rect class="end" x="592" y="58" width="146" height="44" rx="6"/>
   <text class="name" x="665" y="85" text-anchor="middle">rejected</text>
-  <text class="text" x="28" y="263">pending and pending-verification can also be rejected.</text>
+  <text class="text" x="28" y="263">pending is active at once when its other check was met before. pending and pending-verification can also be rejected.</text>
   <rect class="start" x="28" y="273" width="20" height="14" rx="3"/>
   <text class="text" x="55" y="285">can be the first state</text>
   <rect class="end" x="228" y="273" width="20" height="14" rx="3"/>

@@ -17,14 +17,18 @@
 // the committed SVGs to what is drawn here.
 //
 // A box's `at` is its place on a grid, [column, row]. A move's `from` and `to`
-// name boxes; `by` moves the line sideways, so that two moves between the same
-// boxes do not lie on each other, `at` moves its label along it, and `label` is
-// the act.
+// name boxes; `label` is the act, and "a or b" is a move either act makes.
+// `by` moves the line sideways, so that two moves between the same boxes do not
+// lie on each other, and `at` moves its label along it.
+// `more` lists the moves that are not drawn: the diagram's `note` says them,
+// the page's table has them, and the test holds them like the others.
 // `start` is where an object begins and `end` what it does not come back from.
 // ===========================================================================
 
 const fs = require('fs');
 const path = require('path');
+const log = require('bunyan').createLogger({ name: 'lifecycle_diagrams',
+  level: process.env.LOG_LEVEL || 'info' });
 
 const OUT = path.join(__dirname, '..', '..', 'docs', 'v1.3.x', 'lifecycles');
 
@@ -58,7 +62,14 @@ const DIAGRAMS = {
       { from: 'waiting', to: 'deleted', label: 'delete' },
       { from: 'enabled', to: 'deleted', label: 'delete' },
       { from: 'disabled', to: 'deleted', label: 'delete' }
-    ]
+    ],
+    more: [
+      { from: 'waiting', to: 'disabled', label: 'disable' },
+      { from: 'disabled', to: 'waiting', label: 'enable' },
+      { from: 'enabled', to: 'waiting', label: 'remove the password' }
+    ],
+    note: 'Not activated: without a credential. Such a person can also be ' +
+          'disabled, and enabled again.'
   },
   registration: {
     title: 'The lifecycle of a self-registration',
@@ -75,13 +86,20 @@ const DIAGRAMS = {
     moves: [
       { from: 'pending', to: 'pending-approval', label: 'verify' },
       { from: 'pending', to: 'pending-verification', label: 'approve' },
+      { from: 'pending', to: 'active', by: -1, at: 0.4,
+        label: 'approve or verify' },
       { from: 'pending-approval', to: 'active', label: 'approve' },
       { from: 'pending-verification', to: 'active', label: 'verify' },
       { from: 'inactive', to: 'active', label: 'approve' },
       { from: 'pending-approval', to: 'rejected', label: 'reject' },
       { from: 'inactive', to: 'rejected', label: 'reject' }
     ],
-    note: 'pending and pending-verification can also be rejected.'
+    more: [
+      { from: 'pending', to: 'rejected', label: 'reject' },
+      { from: 'pending-verification', to: 'rejected', label: 'reject' }
+    ],
+    note: 'pending is active at once when its other check was met before. ' +
+          'pending and pending-verification can also be rejected.'
   },
   application: {
     title: 'The lifecycle of an application',
@@ -93,7 +111,8 @@ const DIAGRAMS = {
     },
     moves: [
       { from: 'seen', to: 'registered', label: 'register' },
-      { from: 'registered', to: 'withdrawn', label: 'withdraw' },
+      { from: 'registered', to: 'withdrawn', by: -10, label: 'withdraw' },
+      { from: 'withdrawn', to: 'registered', by: -10, label: 'register' },
       { from: 'seen', to: 'deleted', label: 'delete' },
       { from: 'registered', to: 'deleted', label: 'delete' },
       { from: 'withdrawn', to: 'deleted', label: 'delete' }
@@ -127,7 +146,15 @@ const DIAGRAMS = {
       { from: 'expired', to: 'revoked', label: 'revoke' },
       { from: 'revoked', to: 'terminated', label: 'terminate' }
     ],
-    // Too many to draw: the page's table has them.
+    more: [
+      { from: 'active', to: 'quarantined', label: 'quarantine' },
+      { from: 'expired', to: 'terminated', label: 'terminate' }
+    ].concat(...['pending', 'active', 'restricted', 'suspended',
+                 'quarantined'].map(function (from) {
+      return [{ from: from, to: 'expired', label: 'expire' },
+              { from: from, to: 'revoked', label: 'revoke' },
+              { from: from, to: 'terminated', label: 'terminate' }];
+    })),
     note: 'active can also be quarantined. Every state above can be ' +
           'expired, revoked or terminated, and an expired agent terminated.'
   },
@@ -193,13 +220,14 @@ const DIAGRAMS = {
     boxes: {
       registered: { label: 'Registered', at: [0, 0], start: true },
       suspended: { label: 'Suspended', at: [1, 0] },
-      revoked: { label: 'Revoked', at: [0, 1], end: true }
+      revoked: { label: 'Revoked', at: [0, 1] }
     },
     moves: [
       { from: 'registered', to: 'suspended', by: -10, label: 'suspend' },
       { from: 'suspended', to: 'registered', by: -10,
         label: 'reinstate' },
-      { from: 'registered', to: 'revoked', label: 'revoke' },
+      { from: 'registered', to: 'revoked', by: -12, label: 'revoke' },
+      { from: 'revoked', to: 'registered', by: -12, label: 'register' },
       { from: 'suspended', to: 'revoked', label: 'revoke' }
     ]
   },
@@ -210,25 +238,31 @@ const DIAGRAMS = {
   }
 };
 
-// Runs from a command line and from a test, so it logs nothing.
 function esc(text) {
+  log.debug("Entering esc().");
+  log.debug("Leaving esc().");
   return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 }
 
 function middle(box) {
+  log.debug("Entering middle().");
+  log.debug("Leaving middle().");
   return { x: MARGIN + box.at[0] * COLUMN + WIDTH / 2,
            y: TOP + box.at[1] * ROW + HEIGHT / 2 };
 }
 
 // Where the line from a box's middle towards (dx, dy) leaves the box.
 function border(at, dx, dy) {
+  log.debug("Entering border().");
   const k = Math.min(dx ? WIDTH / 2 / Math.abs(dx) : Infinity,
                      dy ? HEIGHT / 2 / Math.abs(dy) : Infinity);
+  log.debug("Leaving border().");
   return { x: at.x + dx * k, y: at.y + dy * k };
 }
 
 function move(boxes, one) {
+  log.debug("Entering move(). " + one.from + " to " + one.to);
   const from = middle(boxes[one.from]);
   const to = middle(boxes[one.to]);
   const length = Math.hypot(to.x - from.x, to.y - from.y);
@@ -271,6 +305,7 @@ function move(boxes, one) {
     return (x2 + ux * p[0] - uy * p[1]).toFixed(1) + ',' +
       (y2 + uy * p[0] + ux * p[1]).toFixed(1);
   }).join(' ');
+  log.debug("Leaving move().");
   return '  <line class="line" x1="' + x1.toFixed(1) + '" y1="' +
     y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) +
     '"/>\n  <polygon class="head" points="' + head +
@@ -280,6 +315,7 @@ function move(boxes, one) {
 }
 
 function draw(name) {
+  log.debug("Entering draw(). " + name);
   const one = DIAGRAMS[name];
   const names = Object.keys(one.boxes);
   const columns = Math.max(...names.map((id) => one.boxes[id].at[0])) + 1;
@@ -291,6 +327,7 @@ function draw(name) {
     return one.boxes[each.from].label + ' to ' + one.boxes[each.to].label +
       ': ' + each.label;
   }).join('. ') + '.' + (one.note ? ' ' + one.note : '');
+  log.debug("Leaving draw().");
   return '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<!-- SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC ' +
     '-->\n<!-- SPDX-License-Identifier: BUSL-1.1 -->\n' +
@@ -329,10 +366,11 @@ function draw(name) {
     '  <rect class="start" x="' + MARGIN + '" y="' + (legend - 11) +
     '" width="20" height="14" rx="3"/>\n  <text class="text" x="' +
     (MARGIN + 27) + '" y="' + (legend + 1) + '">can be the first state' +
-    '</text>\n  <rect class="end" x="' + (MARGIN + 200) + '" y="' +
+    '</text>\n' + (!names.some((id) => one.boxes[id].end) ? ''
+    : '  <rect class="end" x="' + (MARGIN + 200) + '" y="' +
     (legend - 11) + '" width="20" height="14" rx="3"/>\n' +
     '  <text class="text" x="' + (MARGIN + 227) + '" y="' + (legend + 1) +
-    '">cannot be used again</text>\n</svg>\n';
+    '">cannot be used again</text>\n') + '</svg>\n';
 }
 
 module.exports = { DIAGRAMS: DIAGRAMS, OUT: OUT, draw: draw };
