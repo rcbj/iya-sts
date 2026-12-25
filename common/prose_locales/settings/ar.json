@@ -9236,8 +9236,8 @@
     "text": "يجوز للأعضاء قراءة قائمة أعضاء مجموعتهم"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "في وضع المنتج، ما إذا كان شخص مربوط عبر LDAP يجوز له قراءة member وuniqueMember وmemberUid في مجموعة هو عضو فيها. لا يرى الشخص مجموعة إلا إذا كان فيها، وعندئذٍ cn وdescription وobjectClass فقط؛ والتشغيل يُظهر قائمة الأعضاء أيضًا. تحذير — في مجموعات أدوار وحدة التحكم (admin.readGroup وadmin.writeGroup) تُسمّي تلك القائمة كل مسؤول، وفي أي مجموعة تُسمّي أشخاصًا قد تخفيهم ldap.directoryReadableAttributes لولا ذلك. يقرأ المسؤولون كل مجموعة كاملة. لا يُجيز وضع التطوير أي قراءة LDAP."
+    "en": "f8b91737c1352542",
+    "text": "في وضع المنتج، ما إذا كان شخص مربوط عبر LDAP يجوز له قراءة member وuniqueMember وmemberUid في مجموعة هو عضو فيها. لا يرى الشخص مجموعة إلا إذا كان فيها، وعندئذٍ cn وdescription وobjectClass فقط؛ والتشغيل يُظهر قائمة الأعضاء أيضًا. تحذير — في مجموعات أدوار وحدة التحكم (admin.readGroup وadmin.writeGroup وadmin.securityGroup) تُسمّي تلك القائمة كل مسؤول، وفي أي مجموعة تُسمّي أشخاصًا قد تخفيهم ldap.directoryReadableAttributes لولا ذلك. يقرأ المسؤولون كل مجموعة كاملة. لا يُجيز وضع التطوير أي قراءة LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9782,6 +9782,22 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "أكبر متن يقبله POST /access/v1/evaluations. فوقه تُرفض الدفعة كلها بـ 400 قبل قراءته. حد المتن الخاص بالخدمة (5 MB) هو السقف."
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "الإجابة عن عمليات فحص التفويض الخارجي من البوابة"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "عند التشغيل، يجيب المستمع الرئيسي عن طريقة gRPC المسماة envoy.service.auth.v3.Authorization/Check، التي يستدعيها Envoy وبوابات أخرى لكل طلب لديها. يصبح كل فحص تقييم AuthZEN واحدًا، تسميه قواعد البوابة الخاصة بالتطبيق (appExtAuthzRule)، وتقرره السياسات نفسها. تصادق البوابة على نفسها كما يفعل مستدعي AuthZEN. وعند الإيقاف تجيب الطريقة بـ UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "أكبر فحص تفويض خارجي (بايت)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "أكبر رسالة يمكن أن يكونها فحص البوابة. تحتوي على ترويسات الطلب المفحوص وعلى متنه إن أرسلته البوابة. إذا تجاوزت هذا الحد رُفض الفحص ولم يُقرأ، لذا اضبط حد المتن في البوابة نفسها دون هذه القيمة."
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -11656,8 +11672,8 @@
     "text": "مجموعات لا يُتصرَّف نيابة عنها أبدًا"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "مجموعات الدليل، بحسب cn أو DN، التي لا يُفوَّض أعضاؤها ولا يُنتحلون في أي بروتوكول — وهي الصورة الشائعة لمجموعة Protected Users في Active Directory. قائمتا Admin Read وAdmin Write في وحدة التحكم محميتان دائمًا بالإضافة إلى ذلك. يمكن أيضًا حماية شخص أو تطبيق في إدخاله (stsNotDelegated وappNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "مجموعات الدليل، بحسب cn أو DN، التي لا يُفوَّض أعضاؤها ولا يُنتحلون في أي بروتوكول — وهي الصورة الشائعة لمجموعة Protected Users في Active Directory. قوائم Admin Read وAdmin Write وSecurity Administrator في وحدة التحكم محمية دائمًا بالإضافة إلى ذلك. يمكن أيضًا حماية شخص أو تطبيق في إدخاله (stsNotDelegated وappNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",

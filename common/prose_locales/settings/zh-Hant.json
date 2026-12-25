@@ -9236,8 +9236,8 @@
     "text": "成員可讀取其群組的成員清單"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "在「產品」模式下，透過 LDAP 繫結的人員是否可讀取其所屬群組的 member、uniqueMember 與 memberUid。人員只有在身為成員時才看得到群組，而且只看得到其 cn、description 與 objectClass；開啟時也會顯示成員清單。警告——在主控台角色群組（admin.readGroup、admin.writeGroup）上，該清單會列出每位管理員；在任何群組上，它都會列出 ldap.directoryReadableAttributes 原本可能隱藏的人員。管理員可讀取每個群組的完整內容。開發模式不授權任何 LDAP 讀取。"
+    "en": "f8b91737c1352542",
+    "text": "在「產品」模式下，透過 LDAP 繫結的人員是否可讀取其所屬群組的 member、uniqueMember 與 memberUid。人員只有在身為成員時才看得到群組，而且只看得到其 cn、description 與 objectClass；開啟時也會顯示成員清單。警告——在主控台角色群組（admin.readGroup、admin.writeGroup、admin.securityGroup）上，該清單會列出每位管理員；在任何群組上，它都會列出 ldap.directoryReadableAttributes 原本可能隱藏的人員。管理員可讀取每個群組的完整內容。開發模式不授權任何 LDAP 讀取。"
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9782,6 +9782,22 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "POST /access/v1/evaluations 接受的最大請求本文。超過時，整批在讀取之前以 400 拒絕。服務本身的請求本文上限（5 MB）即為上限。"
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "回應閘道的外部授權檢查"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "開啟後，主接聽程式會回應 gRPC 方法 envoy.service.auth.v3.Authorization/Check，Envoy 和其他閘道會為其收到的每個要求呼叫該方法。每次檢查成為一次 AuthZEN 評估，由應用程式的閘道規則（appExtAuthzRule）命名，並由相同的原則決定。閘道的驗證方式與 AuthZEN 呼叫端相同。關閉時，該方法回應 UNIMPLEMENTED。"
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "最大的外部授權檢查（位元組）"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "閘道的一次檢查所允許的最大訊息。它包含受檢查要求的標頭，以及閘道傳送時的本文。超過此值時，檢查會被拒絕且不會被讀取，因此請將閘道本身的本文上限設得低於此值。"
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -11656,8 +11672,8 @@
     "text": "永不被代為行事的群組"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "以 cn 或 DN 指定的目錄群組，其成員在任何協定中都永遠不會被委派或模擬——這是 Active Directory 之 Protected Users 的常見形式。除此之外，主控台的 Admin Read 與 Admin Write 名冊一律受保護。人員或應用程式也可以在其自身項目上受保護（stsNotDelegated、appNotDelegated）。"
+    "en": "1f9c588c14793cc1",
+    "text": "以 cn 或 DN 指定的目錄群組，其成員在任何協定中都永遠不會被委派或模擬——這是 Active Directory 之 Protected Users 的常見形式。除此之外，主控台的 Admin Read、Admin Write 與 Security Administrator 名冊一律受保護。人員或應用程式也可以在其自身項目上受保護（stsNotDelegated、appNotDelegated）。"
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",

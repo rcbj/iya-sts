@@ -10940,9 +10940,19 @@ op `getIndex`(`responses/200/content/application~1json/schema`: `ApiIndex`,
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`shown` leaves out `endpoints`, whose paths `rows` lists too and which the console does not draw; the default is `all`, the whole answer."
+      }
+    ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getStsMetadata`(`responses/200/content/application~1json/schema`: {
+op `getStsMetadata`(`parameters/0/schema`: "all" | "shown",
+  `responses/200/content/application~1json/schema`: {
     `service`?: string;
     `version`?: string;
     `build`?: {
@@ -19711,7 +19721,7 @@ op `clearKerberosSignOut`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/c
   #{
     `operationId`:"getGroups",
     `summary`:"Every group in the embedded LDAP directory, or one in full",
-    `description`:"Without `group` it is the list. With it, one group: every attribute it holds, operational ones included, and every member resolved.\n\nTwo answers are easy to mistake for failures and are neither. A process with no directory loaded answers 200 with `directory: false`. A group that is not there answers 200 with `found: false`, because a client can delete or rename one through the protocol between one call and the next, and that is the interesting case rather than a routing problem.\n\nA GROUP HERE GRANTS NOTHING, with two exceptions: no endpoint in this service decides anything on a group, and the only two that do are `admin.readGroup` and `admin.writeGroup`, which say who may use the console. A token CAN carry one — `groups.claim` is on by default and puts the subject's groups in every access token, ID Token and SAML assertion — and carrying a fact is not acting on one.\n\n**Mirrors** `GET /admin/groups` on the admin console.",
+    `description`:"Without `group` it is the list. With it, one group: every attribute it holds, operational ones included, and every member resolved.\n\nTwo answers are easy to mistake for failures and are neither. A process with no directory loaded answers 200 with `directory: false`. A group that is not there answers 200 with `found: false`, because a client can delete or rename one through the protocol between one call and the next, and that is the interesting case rather than a routing problem.\n\nA GROUP HERE GRANTS NOTHING, with three exceptions: no endpoint in this service decides anything on a group, and the only three that do are `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`, which say who may use the console. A token CAN carry one — `groups.claim` is on by default and puts the subject's groups in every access token, ID Token and SAML assertion — and carrying a fact is not acting on one.\n\n**Mirrors** `GET /admin/groups` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -19804,7 +19814,7 @@ op `getGroups`(`parameters/0/schema`: string,
   #{
     `operationId`:"createGroup",
     `summary`:"Put a group in the directory",
-    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is REFUSED** (since 2026-11-10). The directory keeps group membership to entries that exist in both directions — a delete takes the entry's DN out of every group that listed it, and a create or add-member may not put in one that names nothing — and GET /admin-api/ldap/service says `referentialIntegrity: true`. /admin/groups still reports a dangling member an older store holds.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The two that do are `admin.readGroup` and `admin.writeGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those two ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
+    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is REFUSED** (since 2026-11-10). The directory keeps group membership to entries that exist in both directions — a delete takes the entry's DN out of every group that listed it, and a create or add-member may not put in one that names nothing — and GET /admin-api/ldap/service says `referentialIntegrity: true`. /admin/groups still reports a dangling member an older store holds.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The three that do are `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those three ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -19877,7 +19887,7 @@ op `getNewGroupForm`(`responses/200/content/application~1json/schema`: `NewGroup
   #{
     `operationId`:"addGroupMember",
     `summary`:"Put somebody in a group that already exists",
-    `description`:"One membership value onto one group. `group` is its `cn` or its whole DN; `member` is a user name or any DN.\n\n**IT IS IDEMPOTENT.** Adding somebody already listed answers `ok: true` with `changed: false` rather than an error, so a script that adds on every run does not fail on its second one. Membership is asked across `member`, `uniqueMember` and `memberUid` together, which is how /admin/groups and the groups claim ask it — an add that could not see a `memberUid` would write a second value for one membership.\n\n**It writes onto `member`** whatever else the entry carries, rather than extending whichever convention the group already uses: this service's groups claim, the console and RFC 4519 all read `member` first, and guessing which of three attributes was meant would be this operation deciding something the caller did not say.\n\n**It does not create the group as a side effect.** A typo in the name would then be a new group rather than an error. The PERSON's `memberOf` follows by itself: it is the directory's back-link of the groups that list them (#1622), no client may write it, and it grants nothing of its own.\n\n**Removing one is not here.** It is an `ldapmodify` or a SCIM `PATCH`, and POST /admin-api/rbac for the two groups that grant the console.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
+    `description`:"One membership value onto one group. `group` is its `cn` or its whole DN; `member` is a user name or any DN.\n\n**IT IS IDEMPOTENT.** Adding somebody already listed answers `ok: true` with `changed: false` rather than an error, so a script that adds on every run does not fail on its second one. Membership is asked across `member`, `uniqueMember` and `memberUid` together, which is how /admin/groups and the groups claim ask it — an add that could not see a `memberUid` would write a second value for one membership.\n\n**It writes onto `member`** whatever else the entry carries, rather than extending whichever convention the group already uses: this service's groups claim, the console and RFC 4519 all read `member` first, and guessing which of three attributes was meant would be this operation deciding something the caller did not say.\n\n**It does not create the group as a side effect.** A typo in the name would then be a new group rather than an error. The PERSON's `memberOf` follows by itself: it is the directory's back-link of the groups that list them (#1622), no client may write it, and it grants nothing of its own.\n\n**Removing one is not here.** It is an `ldapmodify` or a SCIM `PATCH`, and POST /admin-api/rbac for the groups of the administrator roles: Admin Read, Admin Write and Security Administrator.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -22493,9 +22503,19 @@ op `removeRealm`(@js(#{`examples`:#[#{`id`:"acme"}]}) `requestBody/content/appli
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`index` answers each setting in `groups` as its `key`, `editable` and `overridden` alone, which is what the console draws; the default is `all`, every setting described."
+      }
+    ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getConfig`(`responses/200/content/application~1json/schema`: `Config`,
+op `getConfig`(`parameters/0/schema`: "all" | "index",
+  `responses/200/content/application~1json/schema`: `Config`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -27863,7 +27883,7 @@ op `setApplicationAttribute`(@js(#{
   #{
     `operationId`:"addApplicationValue",
     `summary`:"Add a value to a multi-valued attribute",
-    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appExtAuthzRule`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -28984,6 +29004,44 @@ op `enableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) 
 op `disableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors98`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors98`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/applications/add-mcp-gateway-rules",
+  "post",
+  #{
+    `operationId`:"addApplicationMcpGatewayRules",
+    `summary`:"Add the gateway rules of an MCP server to an application",
+    `description`:"Adds eight values of `appExtAuthzRule` to an application, for a gateway that asks by external authorization (envoy.service.auth.v3) about an MCP server at one path: `initialize`, `notifications/initialized`, `notifications/cancelled`, `ping`, and GET and DELETE of the path are the action `mcp.connect` on the `mcp-server` named like the application; `tools/list` is `mcp.list` on it; and `tools/call` is `mcp.call` on the `tool` that is called. The rules permit nothing: create a policy from the template `mcp-server` for that. A rule that is there already is kept. Refused, with nothing written, when a rule of the application is for the same requests (`STS-AUTHZEN-0180`), or when other requests changed the application at the same time (`STS-AUTHZEN-0199`, which can be sent again). Requests for one application are done one after the other, so an answer can take up to 15 seconds longer. One rule is added and removed with `add` and `remove`.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `tags`:#["Applications"],
+    `responses`:#{
+      `200`:#{
+        `description`:"`changed` says whether a rule was added.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The act met another one and was undone. Nothing was added; send it again, after `Retry-After` seconds where the answer has that header.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `addApplicationMcpGatewayRules`(@js(#{`examples`:#[#{`application`:"files-mcp",`path`:"/mcp"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string;
+    @js(#{`maxLength`:512,`description`:"The path of the MCP server, as the gateway receives it. Left out, it is /mcp."}) `path`?: string
+  },
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors97`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors97`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -38562,6 +38620,13 @@ op `getDelegation`(`parameters/0/schema`: "krb5-s4u2self" | "krb5-s4u2proxy-clas
         `required`:false,
         `schema`:null,
         `description`:"Which page of `groupPermissions` to return, clamped as `page` is."
+      },
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`shown` answers in `users` only the people the console draws: the 20 that match `userq` from `userfrom`, and none once `user` names somebody. The default is `all`, every identity known."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
@@ -38592,6 +38657,7 @@ op `getDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema`: stri
   @js(#{`minimum`:1}) `parameters/23/schema`: integer,
   @js(#{`minimum`:1}) `parameters/24/schema`: integer,
   @js(#{`minimum`:1}) `parameters/25/schema`: integer,
+  `parameters/26/schema`: "all" | "shown",
   `responses/200/content/image~1svg+xml/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `user`?: get_admin_api_delegation_user_r200_application_json_user_h2903;
@@ -38631,6 +38697,7 @@ op `getDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema`: stri
       `chains`?: integer;
       `roles`?: WithInitialIntermediaryTarget
     })[];
+    @js(#{`description`:"Whether the register held every identity when this was answered. It is about the whole register: with `rows=shown`, `true` does not mean that `users` lists everybody."})
     `usersComplete`?: boolean;
     `drawing`?: WithWidthHeightFailed;
     `looks`?: `WithKeyNamesLabel`;

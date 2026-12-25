@@ -301,6 +301,7 @@ const audit = require('../common/audit');
 // Every refusal an LDAP handler answers, and every failure this module has on
 // its own, carries an STS-LDAP-* code — see common/error_codes.js. A leaf.
 const errorCodes = require('../common/error_codes');
+const logInterval = require('../common/log_interval');
 const cacheRegistry = require('../common/cache_registry');
 const AgentDelegationIndex = require('../common/agent_delegation_index');
 const AgentParty = require('../common/agent_party').AgentParty;
@@ -5925,6 +5926,279 @@ function securityRosterPersonRefusal(personDn) {
              'role to somebody else first.'] });
 }
 
+// ---------------------------------------------------------------------------
+// AN ADMINISTRATOR ROLE IS GIVEN ON THE CONSOLE WHILE TWO-PERSON APPROVAL IS
+// ON (#3279; rcbj, 2026-12-24, to the merger: "refuse LDAP and SCIM changes
+// that add role holders"). The console and `/admin-api` hold such an act for
+// a second administrator (`admin-core/dual_control.ts`). LDAP and SCIM have
+// nobody to answer "it waits" to, so they refuse it, whoever asks.
+//
+// ONE QUESTION, asked of the entry as it is and as the write would leave it,
+// so every shape of a change is one case: who is named as the holder of a
+// console role after it who was not before? Three kinds of entry answer.
+//
+//   * A GROUP: a member of one that `admin.readGroup`, `admin.writeGroup` or
+//     `admin.securityGroup` names — by a member added, by an add of the
+//     entry, or by the entry taking that name or becoming a group.
+//   * A CONSOLE ROLE'S OWN ENTRY under ou=roles: an application it lists, or
+//     a client that confers it.
+//   * THE ENTRY A ROLE NAMES ALREADY: one added at, or moved to, a DN such a
+//     group lists, or an application given an identifier such a role lists.
+//
+// What the entry gives NOW is read as `admin_rbac.ts` and `roles.js` read it;
+// what it would give is read of every name it holds, since the order of an
+// attribute's values is nobody's promise. Taking a member away, and a write
+// that leaves them as they are, are not this. A nested group gives its
+// members nothing here, so it is a member like another.
+// ---------------------------------------------------------------------------
+const TWO_PERSON_SETTING = 'admin.dualControl';
+const TWO_PERSON_WAITS = ' Two-person approval is on in this realm: make the ' +
+  'change on the console, where it is held for a second administrator.';
+
+// The settings whose group this is: `every` reads each of its names, and
+// without it only the one it is known by.
+function consoleGroupsOf(entry, every) {
+  log.debug('Entering consoleGroupsOf().');
+  if (!entry || !groupRuleFor(entry)) {
+    log.debug('Leaving consoleGroupsOf(). Not a group.');
+    return [];
+  }
+  const names = every
+    ? valuesOf(entry.attributes.cn)
+      .concat(SecurityOperations.rdnNames(entry.dn, 'cn'))
+    : [groupNameOf(entry)];
+  const out = roles.CONSOLE_GROUP_SETTINGS.filter(function (key) {
+    const cn = String(config.value(key) || '').trim();
+    return !!cn && (normalizeDn(entry.dn) === normalizeDn(groupDnFor(cn)) ||
+      names.some(function (one) {
+        return SecurityOperations.sameName(one, cn);
+      }));
+  });
+  log.debug('Leaving consoleGroupsOf(). ' + out.length);
+  return out;
+}
+
+// Who a group lists, each by the DN the group index files them under
+// (`buildGroupIndex()`), so one person listed another way is the same one.
+function membersByIndexKey(entry) {
+  log.debug('Entering membersByIndexKey().');
+  const out = new Set();
+  MEMBER_ATTRIBUTES.forEach(function (attribute) {
+    valuesOf(entry.attributes[attribute.name]).forEach(function (value) {
+      out.add(normalizeDn(attribute.holds === 'uid'
+        ? 'uid=' + value + ',' + usersDn() : String(value)));
+    });
+  });
+  log.debug('Leaving membersByIndexKey(). ' + out.size);
+  return out;
+}
+
+// The console roles this entry is the entry of, `every` as above.
+function consoleRolesOf(entry, every) {
+  log.debug('Entering consoleRolesOf().');
+  if (!entry || !isRoleEntry(entry)) {
+    log.debug('Leaving consoleRolesOf(). Not a role.');
+    return [];
+  }
+  const cns = valuesOf(entry.attributes.cn);
+  const rdn = SecurityOperations.rdnNames(entry.dn, 'cn');
+  const names = every ? cns.concat(rdn) : [cns.length ? cns[0] : rdn[0]];
+  const out = roles.CONSOLE_ROLES.filter(function (row) {
+    return normalizeDn(entry.dn) === normalizeDn(roleDn(row.name)) ||
+      names.some(function (one) {
+        return SecurityOperations.sameName(one, row.name);
+      });
+  }).map(function (row) {
+    return row.name;
+  });
+  log.debug('Leaving consoleRolesOf(). ' + out.length);
+  return out;
+}
+
+// The applications a role's entry names, as members or as conferring it.
+function roleClientKeysOf(entry) {
+  log.debug('Entering roleClientKeysOf().');
+  const out = new Set();
+  ['rolememberapplication', 'roleconferredby'].forEach(function (name) {
+    valuesOf(entry.attributes[name]).forEach(function (value) {
+      out.add(name + ' ' + String(value).trim().toLowerCase());
+    });
+  });
+  log.debug('Leaving roleClientKeysOf(). ' + out.size);
+  return out;
+}
+
+// The settings whose group lists this DN already.
+function consoleGroupsListing(dn) {
+  log.debug('Entering consoleGroupsListing().');
+  const index = groupIndexNow();
+  const out = [];
+  (index.byMember.get(normalizeDn(dn)) || NO_GROUPS)
+    .forEach(function (via, key) {
+      const group = index.byDn.get(key);
+      roles.CONSOLE_GROUP_SETTINGS.forEach(function (setting) {
+        const cn = String(config.value(setting) || '').trim();
+        if (cn && out.indexOf(setting) < 0 &&
+            (SecurityOperations.sameName(group.cn, cn) ||
+             key === normalizeDn(groupDnFor(cn)))) {
+          out.push(setting);
+        }
+      });
+    });
+  log.debug('Leaving consoleGroupsListing(). ' + out.length);
+  return out;
+}
+
+// The names a role can list an application by.
+function applicationKeysOf(entry) {
+  log.debug('Entering applicationKeysOf().');
+  const out = !entry || !isUnder(entry.dn, applicationsDn()) ? []
+    : valuesOf(entry.attributes.appidentifier)
+      .concat(valuesOf(entry.attributes.oauthclientid))
+      .map(function (value) {
+        return String(value).trim().toLowerCase();
+      });
+  log.debug('Leaving applicationKeysOf(). ' + out.length);
+  return out;
+}
+
+// The third of the kinds above by itself: '' or the sentence. `putEntry()`
+// asks it of every door, because an entry is made by more than an
+// administrator: a first sign-in, a registration.
+function entryNamedByRole(before, after) {
+  log.debug('Entering entryNamedByRole(). dn=' + after.dn);
+  if (config.value(TWO_PERSON_SETTING) !== true) {
+    log.debug('Leaving entryNamedByRole(). Two-person approval is off.');
+    return '';
+  }
+  const named = 'This change makes an entry that an administrator role ' +
+    'already names. Take that name off the role first, then give the role.' +
+    TWO_PERSON_WAITS;
+  if (!before || normalizeDn(before.dn) !== normalizeDn(after.dn)) {
+    const held = before ? consoleGroupsListing(before.dn) : [];
+    if (consoleGroupsListing(after.dn).some(function (one) {
+      return held.indexOf(one) < 0;
+    })) {
+      log.debug('Leaving entryNamedByRole(). A DN a group lists.');
+      return named;
+    }
+  }
+  const had = applicationKeysOf(before);
+  const gained = applicationKeysOf(after).filter(function (one) {
+    return had.indexOf(one) < 0;
+  });
+  if (gained.length && roles.CONSOLE_ROLES.some(function (row) {
+    const role = roleEntry(row.name);
+    const listed = role ? roleClientKeysOf(role) : new Set();
+    return gained.some(function (one) {
+      return listed.has('rolememberapplication ' + one) ||
+             listed.has('roleconferredby ' + one);
+    });
+  })) {
+    log.debug('Leaving entryNamedByRole(). An application a role lists.');
+    return named;
+  }
+  log.debug('Leaving entryNamedByRole(). It is not.');
+  return '';
+}
+
+/**
+ * Says why a write over LDAP or SCIM is refused while two-person approval is
+ * on in the ambient realm: it would give an administrator role to somebody
+ * who does not hold it. `''` when it would not, and when the setting is off.
+ *
+ * @param before - `{ dn, attributes }` as stored, or null for a new entry
+ * @param after - the same as the write would leave it, its attribute names
+ *   in lower case
+ * @returns the sentence for the caller, or ''
+ */
+function roleHolderAdded(before, after) {
+  log.debug('Entering roleHolderAdded(). dn=' + after.dn);
+  if (config.value(TWO_PERSON_SETTING) !== true) {
+    log.debug('Leaving roleHolderAdded(). Two-person approval is off.');
+    return '';
+  }
+  const added = function (gives, gave, keysOf) {
+    const now = gives.length ? Array.from(keysOf(after)) : [];
+    const was = before ? keysOf(before) : new Set();
+    return gives.some(function (one) {
+      const held = gave.indexOf(one) >= 0 ? was : new Set();
+      return now.some(function (key) {
+        return !held.has(key);
+      });
+    });
+  };
+  if (added(consoleGroupsOf(after, true), consoleGroupsOf(before, false),
+            membersByIndexKey)) {
+    log.debug('Leaving roleHolderAdded(). A group.');
+    return 'This change adds a member to an administrator role\'s group.' +
+           TWO_PERSON_WAITS;
+  }
+  if (added(consoleRolesOf(after, true), consoleRolesOf(before, false),
+            roleClientKeysOf)) {
+    log.debug('Leaving roleHolderAdded(). A role.');
+    return 'This change adds an application to an administrator role.' +
+           TWO_PERSON_WAITS;
+  }
+  const named = entryNamedByRole(before, after);
+  log.debug('Leaving roleHolderAdded(). ' + (named ? 'Named.' : 'Nobody.'));
+  return named;
+}
+
+// The same question at the socket: null, or the recorded LDAP error. 53
+// rather than 50, since no bind would be allowed it here.
+function roleHolderLdapRefusal(req, operation, before, after) {
+  log.debug('Entering roleHolderLdapRefusal(). ' + operation);
+  const why = roleHolderAdded(before, after);
+  if (!why) {
+    log.debug('Leaving roleHolderLdapRefusal(). Not one.');
+    return null;
+  }
+  const dn = before ? before.dn : after.dn;
+  log.debug('ldap: refusing a ' + operation + ' of ' + dn + ': ' + why);
+  log.debug('Leaving roleHolderLdapRefusal(). Refused.');
+  return ldapRefusal(req, 'STS-LDAP-0310', 'a ' + operation + ' of ' + dn +
+    ' would give an administrator role while two-person approval is on',
+    new ldap.UnwillingToPerformError(why), dn);
+}
+
+// Whether `putEntry()` asks that of this write: a person's or an
+// application's entry, by any door. NOT ASKED, on purpose: a seed, whose
+// applications the console roles are seeded with, and the bootstrap
+// administrator (`opts.byService`). An entry read from the store, replicated
+// or moved from another cell does not come through `putEntry()` at all: it
+// was made, and asked about, where it was first written.
+function asksWhetherNamed(previous, stored, opts) {
+  log.debug('Entering asksWhetherNamed().');
+  const seeded = !moduleLoaded || opts.byService === true ||
+    (!previous && stored.origin === 'seed');
+  const asks = !seeded && (isUnder(stored.dn, applicationsDn()) ||
+                           (!previous && isUnder(stored.dn, usersDn())));
+  log.debug('Leaving asksWhetherNamed(). ' + asks);
+  return asks;
+}
+
+// The refusal, with its audit row written here: the doors that make an entry
+// are many, and several tell their caller only that it was not made.
+function namedByRoleRefusal(stored, sentence, writer) {
+  log.debug('Entering namedByRoleRefusal(). dn=' + stored.dn);
+  log.debug(errorCodes.tag('STS-LDAP-0311') + 'ldap: not writing ' +
+            stored.dn + ': ' + sentence);
+  audit.audit({
+    action: 'entry.create', outcome: 'refused', errorCode: 'STS-LDAP-0311',
+    actor: (writer && writer.who) || '', protocol: 'LDAP',
+    channel: 'internal', target: String(stored.dn),
+    summary: 'an entry was not written: an administrator role already ' +
+             'names it, and two-person approval is on',
+    reason: sentence,
+    detail: { origin: String(stored.origin || '') }
+  });
+  log.debug('Leaving namedByRoleRefusal().');
+  return coded('STS-LDAP-0311', { ok: false, reason: 'named-by-role',
+                                  dn: String(stored.dn), attributes: {},
+                                  errors: [sentence] });
+}
+
 /**
  * The refusal of a person closing their OWN account when nobody else who can
  * sign in would hold the realm's Security Administrator role (#3345): the
@@ -6113,6 +6387,28 @@ function putEntry(dn, attributes, options) {
   if (protectedRefusal) {
     log.debug('Leaving putEntry(). Refused a protected field.');
     return protectedFieldRefusal(dn, protectedRefusal);
+  }
+  // AN ADMINISTRATOR ROLE GIVEN OVER SCIM (#3279): roleHolderAdded(). The
+  // LDAP handlers ask it themselves. Every other door holds a grant, and is
+  // asked here only about an entry a role names already.
+  const writer = ProtectedFields.principal();
+  const gives = writer && writer.door === 'scim'
+    ? roleHolderAdded(previous || null, stored) : '';
+  if (gives) {
+    // At debug: SCIM writes the audit row, which says it all.
+    log.debug(errorCodes.tag('STS-SCIM-0097') + 'ldap: refusing ' +
+              (writer.who || 'an unnamed SCIM caller') + ' a write of ' + dn +
+              ': ' + gives);
+    log.debug('Leaving putEntry(). It would give an administrator role.');
+    return coded('STS-SCIM-0097', { ok: false, reason: 'two-person-approval',
+                                    dn: String(dn), attributes: {},
+                                    errors: [gives] });
+  }
+  const named = asksWhetherNamed(previous, stored, opts)
+    ? entryNamedByRole(previous || null, stored) : '';
+  if (named) {
+    log.debug('Leaving putEntry(). An administrator role names it.');
+    return namedByRoleRefusal(stored, named, writer);
   }
   // THE LAST SECURITY ADMINISTRATOR (#3072), for every writer.
   const rosterRefusal = previous
@@ -8396,6 +8692,87 @@ function existingUserEntry(name) {
   return found;
 }
 
+// What an administrator's door says of `principalNamesake()`'s refusal.
+function namesakeSentence(name, holder) {
+  log.debug('Entering namesakeSentence().');
+  log.debug('Leaving namesakeSentence().');
+  return '"' + name + '" cannot be a username here: as a Kerberos ' +
+    'principal it would be written like the username of ' + holder.dn +
+    ', and one name is one person\'s. Choose another username.';
+}
+
+// The user names an entry has of its own, as it spells them: the name it is
+// filed under where that is a `uid` or it carries none, then its other `uid`
+// values.
+function ownUserNamesOf(stored) {
+  log.debug('Entering ownUserNamesOf().');
+  const uids = (stored.attributes.uid || []).map(String);
+  const rdn = rdnPairs(splitRdns(stored.dn)[0] || '')[0];
+  const names = (!uids.length || (rdn && rdn.attribute === 'uid')
+    ? [usernameOfEntry(stored)] : []).concat(uids);
+  log.debug('Leaving ownUserNamesOf().');
+  return names.filter(function (one, i) {
+    return !!one && names.indexOf(one) === i;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// THE FIRST HOLDER OF A NAME KEEPS IT (#3349). Where the realm has a KDC,
+// `alice` and `alice@<this realm>` are written alike as Kerberos principals,
+// and the KDC gives a name two people could mean no ticket. So a NEW user
+// name is refused beside an existing person it would be written like, in
+// either direction (`krb5_principals.js`'s `namesWrittenAlike()` says which
+// names those are), with STS-LDAP-0312. Asked where a taken user name is
+// asked about: `createUser()`, the LDAP add, a modify or a rename that brings
+// a name, a SCIM update that changes one, self-registration, and a federated
+// sign-in that would create somebody.
+//
+// NOT ASKED: of a realm with no KDC, where nothing is written as a principal;
+// of the bootstrap administrator, whom a service must be able to make; of a
+// person development mode makes at a sign-in, which would refuse the
+// sign-in. Two people from before this, or from while the KDC was off, stay,
+// and `userNameRefusal()` decides for them.
+//
+// `ask` answers a name already asked of the store, or undefined.
+// ---------------------------------------------------------------------------
+/**
+ * The person a new user name would be written like as a Kerberos principal.
+ *
+ * @param name - the new user name
+ * @param selfDn - the entry that gets it, where there is one; a name it has
+ *   already is not new
+ * @param ask - what is already known of a name, or undefined
+ * @returns the other person's entry, or null
+ */
+function principalNamesake(name, selfDn, ask) {
+  log.debug('Entering principalNamesake().');
+  const self = selfDn ? normalizeDn(selfDn) : '';
+  const mine = self ? getEntry(selfDn) : null;
+  if (mine && ownUserNamesOf(mine).some(function (own) {
+    return own.trim().toLowerCase() === String(name).trim().toLowerCase();
+  })) {
+    log.debug('Leaving principalNamesake(). It is theirs already.');
+    return null;
+  }
+  let holder = null;
+  require('../kerberos/krb5_principals').namesWrittenAlike(name)
+    .forEach(function (one) {
+      if (holder) {
+        return;
+      }
+      const known = ask ? ask(one) : undefined;
+      const found = known === undefined ? existingUserEntry(one) : known;
+      if (found && normalizeDn(found.dn) !== self &&
+          ownUserNamesOf(found).some(function (own) {
+            return own.trim().toLowerCase() === one.toLowerCase();
+          })) {
+        holder = found;
+      }
+    });
+  log.debug('Leaving principalNamesake(). ' + (holder ? holder.dn : 'nobody'));
+  return holder;
+}
+
 // ---------------------------------------------------------------------------
 // `existingUserEntry()` FOR MANY NAMES, ASKED ASYNCHRONOUSLY (#621).
 //
@@ -9952,6 +10329,24 @@ function autoCreateUser(detail) {
     log.debug('Leaving autoCreateUser(). The directory is full.');
     return null;
   }
+  // A FEDERATED NEWCOMER WHOSE USERNAME IS WRITTEN LIKE ANOTHER PERSON'S
+  // PRINCIPAL (#3349): see principalNamesake(). Nobody is made, and the
+  // sign-in is refused as one the directory made nobody for.
+  const namesake = info.federation ? principalNamesake(name) : null;
+  if (namesake) {
+    // Once a minute; the code is on each refusal's audit row
+    // (`federation_sp.ts` reads `refusedWith`).
+    const more = logInterval.due('STS-LDAP-0312');
+    if (more !== null) {
+      log.warn(errorCodes.tag('STS-LDAP-0312') + 'ldap: not creating ' + dn +
+               ' for a federated sign-in through ' + info.federation.id +
+               ': as a Kerberos principal the name would be written like the ' +
+               'username of ' + namesake.dn + '.' + more);
+    }
+    info.federation.refusedWith = 'STS-LDAP-0312';
+    log.debug('Leaving autoCreateUser(). Written like another person\'s.');
+    return null;
+  }
   // `application` (#539): the client the sign-in was for, whose locale
   // policy gives the person a language.
   // `provisionedBy` (2026-10-20): a FEDERATED sign-in that creates the
@@ -9973,6 +10368,11 @@ function autoCreateUser(detail) {
   // below read `created.attributes`. Reported rather than thrown, as a
   // directory that is full is: the authentication itself succeeded.
   if (created && created.ok === false) {
+    if (info.federation &&
+        errorCodes.codeOf(created) === 'STS-LDAP-0311') {
+      // Said on the sign-in's own record, as STS-FED-0158 is above.
+      info.federation.refusedWith = 'STS-LDAP-0311';
+    }
     log.warn(errorCodes.tag(errorCodes.codeOf(created) || 'STS-LDAP-0211') +
              'ldap: not creating ' + dn + ' because the directory refused ' +
              'the entry.');
@@ -10329,6 +10729,14 @@ function createUser(name, options) {
                       'entry happens to be named by.'],
              existing: { dn: clash.dn, origin: clash.origin || '' } });
   }
+  const namesake = opts.requiredExempt === 'bootstrap administrator' ? null
+    : principalNamesake(wanted);
+  if (namesake) {
+    log.debug('Leaving createUser(). Written like another person\'s name.');
+    return coded('STS-LDAP-0312', { ok: false,
+             errors: [namesakeSentence(wanted, namesake)],
+             existing: { dn: namesake.dn, origin: namesake.origin || '' } });
+  }
   if (cappedEntries() >= maxEntries()) {
     log.debug('Leaving createUser(). The directory is full.');
     return coded('STS-LDAP-0007', { ok: false, errors: [
@@ -10415,7 +10823,8 @@ function createUser(name, options) {
                              // Empty for every caller that does not say.
                              // putEntry stamps stsProvisionedBy only from
                              // this, and only on a create (#1395).
-                             provisionedBy: opts.provisionedBy || '' });
+                             provisionedBy: opts.provisionedBy || '',
+                             byService: opts.byService === true });
   // `putEntry()` writes nothing when a value carries a NUL (#1391) or a
   // description carries an operator code (#1416), and hands back the
   // refusal. Checked before any of the fills below, which read
@@ -12552,6 +12961,7 @@ attributeSources.setDirectory({
 if (typeof roles.setDirectory === 'function') {
   roles.setDirectory({
     allRoles: allRoles,
+    roleEntry: roleEntry,
     writeRole: writeRole,
     deleteRole: deleteRole,
     // A role's owners (#604) are resolved as a service account's are.
@@ -13599,7 +14009,10 @@ function boundDnHoldsRealmRole(boundDn, role) {
 //     person's) on an add or a modify — an LDAP modify is an explicit change,
 //     so the console grids' "posted but unchanged" case does not arise;
 //   * the entry of a person who HOLDS the role, unless it is the bound DN's
-//     own (which the self-write rule below already narrows).
+//     own (which the self-write rule below already narrows);
+//   * what an application that holds it authenticates with (#3283): a modify
+//     of one of those attributes, and an add, a rename or a delete of its
+//     entry.
 //
 // A bound DN holding the role passes — Admin Write or not — and one that
 // does not is refused (STS-LDAP-0203), whatever else it holds. Product mode
@@ -13664,6 +14077,23 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
     log.debug('Leaving securityNeedOf(). A policy reference.');
     return 'it writes ' + named.join(', ') + ', which names a policy ' +
            'or says what one is told';
+  }
+  if (isUnder(dn, applicationsDn()) && target !== normalizeDn(
+      applicationsDn()) && (operation !== 'modify' ||
+      types.some(function (type) {
+        return SecurityOperations.isApplicationCredential(type);
+      }))) {
+    const application = ['appidentifier', 'oauthclientid', 'cn'].reduce(
+      function (all, type) {
+        return all.concat((held && held.attributes[type]) || [],
+                          (changedValues && changedValues[type]) || []);
+      }, SecurityOperations.rdnNames(dn, 'cn'));
+    if (roles.holdsConsoleRole('application', application,
+        { role: SecurityOperations.REGISTER_ROLE })) {
+      log.debug('Leaving securityNeedOf(). A holder\'s credential.');
+      return 'it writes what an application that holds the Security ' +
+             'Administrator\'s role authenticates with';
+    }
   }
   if (operation !== 'add' && boundDn && normalizeDn(boundDn) !== target) {
     const stored = getEntry(dn);
@@ -17996,7 +18426,8 @@ if (typeof credentials.setDirectory === 'function') {
       log.debug("Entering createPerson().");
       log.debug("Leaving createPerson().");
       // The bootstrap administrator (#396): see createUser().
-      return createUser(name, { requiredExempt: 'bootstrap administrator' });
+      return createUser(name, { requiredExempt: 'bootstrap administrator',
+                                byService: true });
     },
     // A PASSWORD THAT MUST BE CHANGED (2026-09-13): `pwdReset` on the person's
     // own entry, in the AMBIENT realm like the password itself.
@@ -20124,6 +20555,7 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
       const stored = located.stored;
       log.debug('Leaving readPerson(). ' + stored.dn);
       return { dn: stored.dn, username: usernameOfEntry(stored),
+               names: ownUserNamesOf(stored),
                keys: firstValue(stored, 'stskrb5keys'),
                info: firstValue(stored, 'stskrb5keyinfo'),
                passwordHash: firstValue(stored, 'userpassword'),
@@ -20131,6 +20563,7 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
                // `krb5_person_keys.ts` answers `disabled` and the KDC
                // KDC_ERR_CLIENT_REVOKED (18).
                disabled: !!firstValue(stored, 'pwdaccountlockedtime'),
+               created: firstValue(stored, 'createtimestamp'),
                // The entry's entryUUID and its aliases (2026-11-16): the
                // KDC binds a person's RID to the entry, so a namesake gets
                // a SID of its own (`krb5_principals.js`).
@@ -20922,7 +21355,8 @@ function rosterViewFor(realm) {
       log.debug("Entering createPerson().");
       log.debug("Leaving createPerson().");
       // The bootstrap administrator (#396): see createUser().
-      return createUser(name, { requiredExempt: 'bootstrap administrator' });
+      return createUser(name, { requiredExempt: 'bootstrap administrator',
+                                byService: true });
     }),
     readPersonFlags: inRealm(readPersonFlags),
     writePersonFlag: inRealm(writePersonFlag),
@@ -24754,6 +25188,27 @@ function refuseHeldName(req, operation, dn, holder) {
     new ldap.EntryAlreadyExistsError(holder.dn), dn);
 }
 
+// The same, for a username the write brings that would be written like
+// another person's as a Kerberos principal: see principalNamesake().
+function namesakeOfWrite(dn, after) {
+  log.debug('Entering namesakeOfWrite(). ' + dn);
+  let holder = null;
+  (after.uid || []).forEach(function (one) {
+    holder = holder || principalNamesake(one, dn);
+  });
+  log.debug('Leaving namesakeOfWrite(). ' + (holder ? holder.dn : 'nobody'));
+  return holder;
+}
+
+function refuseNamesake(req, operation, dn, holder) {
+  log.debug('Entering refuseNamesake().');
+  log.debug('Leaving refuseNamesake().');
+  return ldapRefusal(req, 'STS-LDAP-0312', 'a ' + operation + ' of ' + dn +
+    ' named a username that would be written like the one of ' + holder.dn +
+    ' as a Kerberos principal',
+    new ldap.EntryAlreadyExistsError(holder.dn), dn);
+}
+
 // The values an add or a modify writes, by lower-cased attribute type, for
 // `securityNeedOf()` (#645).
 function ldapValuesByType(rows) {
@@ -24893,6 +25348,17 @@ function ldapAddNow(req, res, next) {
         ' named a username ' + clash.dn + ' already holds',
         new ldap.EntryAlreadyExistsError(clash.dn), dn));
     }
+    let namesake = null;
+    proposed.forEach(function (candidate) {
+      namesake = namesake || principalNamesake(candidate, '',
+        function (one) {
+          return heldUserEntry(req, one);
+        });
+    });
+    if (namesake) {
+      log.debug('Leaving the LDAP add handler. Written like another\'s.');
+      return next(refuseNamesake(req, 'add', dn, namesake));
+    }
   }
   const parent = parentDn(dn);
   if (parent && !getEntry(parent)) {
@@ -25019,6 +25485,13 @@ function ldapAddNow(req, res, next) {
     return next(ldapRefusal(req, 'STS-REG-0382', 'an add of ' + dn +
       ' was refused: ' + addedKey, new ldap.ConstraintViolationError(addedKey),
       dn));
+  }
+  // AN ADMINISTRATOR ROLE GIVEN (#3279): see roleHolderAdded().
+  const addGives = roleHolderLdapRefusal(req, 'add', null,
+    { dn: dn, attributes: addedLowered });
+  if (addGives) {
+    log.debug('Leaving the LDAP add handler. An administrator role.');
+    return next(addGives);
   }
   stampLdapRegistration(req, dn, attributes);
   const addedEntry = putEntry(dn, attributes, { origin: 'ldap add' });
@@ -25401,9 +25874,13 @@ async function askBeforeTheAdd(req) {
   const dn = req.dn.toString();
   const realmId = realms.currentId();
   const person = normalizeDn(parentDn(dn)) === normalizeDn(usersDn());
-  const names = person ? proposedUsernames(req, dn).map(function (one) {
+  const proposed = person ? proposedUsernames(req, dn).map(function (one) {
     return String(one == null ? '' : one);
   }) : [];
+  const alike = require('../kerberos/krb5_principals').namesWrittenAlike;
+  const names = proposed.reduce(function (all, one) {
+    return all.concat(alike(one));
+  }, proposed.slice(0));
   // THE WATCH FIRST, before anything is asked: a write during the questions
   // must make their answers unusable, never the other way round. It stays
   // open until the add has run (`releaseHeldNames()`).
@@ -25782,6 +26259,12 @@ function ldapModifyNow(req, res, next) {
     log.debug('Leaving the LDAP modify handler. The name is taken.');
     return next(refuseHeldName(req, 'modify', dn, modifyHolder));
   }
+  const modifyNamesake = isPersonEntry(stored)
+    ? namesakeOfWrite(stored.dn, working) : null;
+  if (modifyNamesake) {
+    log.debug('Leaving the LDAP modify handler. Written like another\'s.');
+    return next(refuseNamesake(req, 'modify', dn, modifyNamesake));
+  }
   // A PIV CARD UUID THIS MODIFY WRITES (#1955 P2), normalised in the working
   // copy and held unique, before anything is committed: putEntry()'s check
   // does not see a modify.
@@ -25793,6 +26276,14 @@ function ldapModifyNow(req, res, next) {
   if (modifyProtectedRefusal) {
     log.debug('Leaving the LDAP modify handler. A protected field.');
     return next(modifyProtectedRefusal);
+  }
+  // AN ADMINISTRATOR ROLE GIVEN (#3279), on the changes as applied, for the
+  // protected field's reason: see roleHolderAdded().
+  const modifyGives = roleHolderLdapRefusal(req, 'modify', stored,
+    { dn: stored.dn, attributes: working });
+  if (modifyGives) {
+    log.debug('Leaving the LDAP modify handler. An administrator role.');
+    return next(modifyGives);
   }
   // THE LAST SECURITY ADMINISTRATOR (#3072), and the roster's claim across
   // nodes (`common/security_roster.ts`): claimed, and the whole modify made
@@ -26218,6 +26709,24 @@ server.modifyDN('', function (req, res, next) {
       log.debug('Leaving the LDAP modifyDN handler. The name is taken.');
       return next(refuseHeldName(req, 'rename', dn, renameHolder));
     }
+    const renameNamesake = namesakeOfWrite(dn, newNames);
+    if (renameNamesake) {
+      log.debug('Leaving the LDAP modifyDN handler. Written like another\'s.');
+      return next(refuseNamesake(req, 'rename', dn, renameNamesake));
+    }
+  }
+  // AN ADMINISTRATOR ROLE GIVEN (#3279) by the name or the place the entry
+  // would have: see roleHolderAdded().
+  const renamed = attributeSnapshot(stored);
+  rdnPairs(splitRdns(target)[0] || '').forEach(function (pair) {
+    renamed[pair.attribute] = valuesOf(renamed[pair.attribute])
+      .concat(unescapeDnValue(pair.value));
+  });
+  const renameGives = roleHolderLdapRefusal(req, 'rename', stored,
+    { dn: target, attributes: renamed });
+  if (renameGives) {
+    log.debug('Leaving the LDAP modifyDN handler. An administrator role.');
+    return next(renameGives);
   }
   const before = attributeSnapshot(stored);
   const nameBefore = isPersonEntry(stored) ? personNameOf(stored) : '';
@@ -28107,8 +28616,14 @@ function writeApplication(identifier, attributes, options) {
     origin: existing ? existing.origin : 'application',
     // Only an entry that was already there. A create is the record the next
     // request reads, and losing it is a client the token endpoint cannot find.
-    observation: !!(existing && options && options.observation)
+    observation: !!(existing && options && options.observation),
+    byService: !!(options && options.byService)
   });
+  // Handed back whole, so the registry can say why (#3279).
+  if (stored && stored.ok === false && stored.reason === 'named-by-role') {
+    log.debug('Leaving writeApplication(). An administrator role names it.');
+    return stored;
+  }
   stampWritten(stored, created, !existing);
   auditDirectory(existing ? 'entry.update' : 'entry.create', dn, attributes,
                  !existing);
@@ -34915,6 +35430,21 @@ function createClaimSpec(what) {
            usernames: usernames.filter(Boolean) };
 }
 
+// AND `alice` FOR `alice@<this realm>` (#3349), so that a create of each
+// waits for the other and the second meets principalNamesake(). The shorter
+// name only: it is the one both have.
+function withNamesWrittenAlike(spec) {
+  log.debug("Entering withNamesWrittenAlike().");
+  const alike = require('../kerberos/krb5_principals').namesWrittenAlike;
+  log.debug("Leaving withNamesWrittenAlike().");
+  return Object.assign({}, spec, {
+    usernames: spec.usernames.reduce(function (all, one) {
+      return all.concat(alike(one).filter(function (other) {
+        return other.length < one.length;
+      }));
+    }, spec.usernames.slice(0)) });
+}
+
 // The same, claimed. Resolves to the answer `directory_create_claims.claim()`
 // gives.
 /**
@@ -34935,6 +35465,23 @@ function claimCreate(what) {
     // own sentence; there is nothing to claim for it.
     log.debug("Leaving claimCreate(). Nothing placeable.");
     return Promise.resolve({ ok: true, settle: function () {} });
+  }
+  try {
+    spec = withNamesWrittenAlike(spec);
+  } catch (e) {
+    log.debug("Caught in claimCreate(): " + ((e && e.message) || e));
+    // Which names it must wait for is not known, so nothing is claimed and
+    // nothing is created.
+    const what = String(spec.usernames[0] || '');
+    const more = logInterval.due('STS-LDAP-0093');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-LDAP-0093') + 'ldap: a create of ' + what +
+                ' was refused: which names are written like it could not be ' +
+                'read (' + ((e && e.message) || e) + ').' + more);
+    }
+    log.debug("Leaving claimCreate(). Refused.");
+    return Promise.resolve({ ok: false, reason: 'store',
+                             code: 'STS-LDAP-0093', what: what });
   }
   log.debug("Leaving claimCreate().");
   return createClaims.claim(spec);
@@ -37688,6 +38235,8 @@ module.exports = {
   // At most so many of them, as `{ names, more }` (AuthZEN's subject search).
   personNamesUpTo: personNamesUpTo,
   personFoldTaken: personFoldTaken,
+  principalNamesake: principalNamesake,
+  namesakeSentence: namesakeSentence,
   unactivatedRegistrationCount: unactivatedRegistrationCount,
   personDns: personDns,
   residentsPage: residentsPage,

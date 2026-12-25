@@ -103,6 +103,10 @@
     "en": "73b5afdb5c895b9d",
     "text": "partial：访问评估 API（第 6 节），由 XACML 引擎依据领域根策略、通过每个领域的属性目录作出决定，支持 X-Request-ID 和第 11.3 节的质询；访问批量评估 API（第 7 节）及其三种语义；PDP 元数据（第 9 节）的两种形式，包括 signed_metadata；面向声明了类型的 PEP 的 Obligations Profile 草案；以及针对本服务自有的人员、应用程序、API、委托关系和策略操作的三个搜索 API（第 8 节），分页且不具传递性。缺失：搜索中逐结果的 obligations，以及仍为草案的 OAuth 配置文件。"
   },
+  "stsmetadata.specs.ext-authz.coverage": {
+    "en": "2bf84c5e11eaf25e",
+    "text": "partial: 针对一个 HTTP 请求的 gRPC 方法 Authorization/Check，一条未压缩的消息，每个都作为一次 AuthZEN 评估提出。“是”不会更改请求中的任何内容；“否”带有状态码、JSON 正文，401 时还带有质询。缺少：纯 HTTP 形式、“是”时添加或移除的标头、动态元数据，以及非 HTTP 的连接。"
+  },
   "stsmetadata.specs.authzen-arap.coverage": {
     "en": "196f261782bb4038",
     "text": "partial：可申请的拒绝（context.access_request、evaluation_id、evaluated_at、reason），即领域策略用 access-request 建议标记的 Deny，通过本领域签名的 binding_token 按值绑定（内联声明和 binding_hash），并通过拒绝记录按引用绑定；带 Idempotency-Key 的提交、201 或 202 以及 Task Handle；带 Retry-After 的任务状态端点；通过 POST 或 DELETE 取消；六种状态；reevaluate 完成模式、在可信状态中解析的 approval.id、签发并验证的 approval.state（仍需查找），以及以可信事实到达策略的批准；next_action 和五种原因；每种问题类型；元数据成员、jwks_uri 和能力；可申请拒绝上的 request_schema_url，即同源的提交可选补充内容的 JSON Schema；在 authzen.accessRequestDisplay 开启时，可申请拒绝和 Task Handle 上的 display，使用 advice 自己的措辞或服务以所请求语言给出的措辞。在 authzen.accessRequestForm 开启时，提供 form_url（拒绝的主体在其中提交申请的门户托管表单）和 links.ticket。缺少：基础配置文件无缺；各配套规范自己的说明写明其所缺。"
@@ -946,6 +950,10 @@
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
     "text": "POST 一个 AuthZEN subject、action、resource 和 context；得到 decision 为 true 或 false。由 XACML 引擎依据领域的根策略作出决策，请求中带有 protocol = authzen。属性只能通过领域的属性目录到达策略，未声明的属性在所有模式下均为 400。调用方按 authzen.callerAuthentication 进行身份验证——默认为客户端证书，或携带 authzen:evaluate 的访问令牌，或两者兼具——并且必须持有 AUTHZEN_PEPS，且其范围须涵盖所询问的应用。拒绝为 200 false；PDP 遇到的故障为 500，绝不是 false。"
+  },
+  "stsmetadata.endpoints./envoy.service.auth.v3.Authorization/Check.what": {
+    "en": "370be45b712593d7",
+    "text": "Envoy 和其他网关就其收到的每个 HTTP 请求在此监听器上调用的 gRPC 方法，默认关闭（authzen.extAuthz）。realm 是签发网关客户端证书的那个，或路径中的那个。网关的准入与 /access/v1 相同；请求的访问令牌说明是谁在请求；应用的网关规则（appExtAuthzRule）说明这是对哪个资源的哪个操作；由 AuthZEN 评估作答。没有对应规则的请求，或两个程序可能有不同解读的请求，会被拒绝。"
   },
   "stsmetadata.endpoints./access/v1/evaluations.what": {
     "en": "8bc09fb8f18ab7e3",
@@ -1920,8 +1928,8 @@
     "text": "非规范。/admin/secrets 绘制的所有内容，以 JSON 形式提供：`secrets`——每个秘密一个成员，包括提供方、位置、字段、是否与另一个秘密共享位置、`lastRead` 及其自己的探测——以及 `stores`，每个存储一个成员而不是每个秘密一个，因为保存在同一位置的两个秘密共享其状态。**失败的探测是一个成员，而不是缺失**，带有 ok:false，并在 `status` 中给出存储的 HTTP 状态，而这里有一半探测本来就应该失败：本服务持有的身份绑定到两条读取路径，因此对其他任何内容返回 403 正说明只读策略在起作用。**回复中没有任何内容是秘密，也没有任何内容来自读取秘密**——每次探测都是元数据读取，而 common/secrets.js 会在提供方应答的任何内容离开该模块之前，删除拒绝列表中的成员名称。需要 admin:read，并且旁边刻意没有写入操作。对应 GET /admin/secrets。"
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，谁可以使用调试器由两个控制台角色决定。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
+    "en": "788b6fd9eacdbe0c",
+    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，持有 Admin Read 或 Admin Write 者可以使用调试器。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2060,8 +2068,8 @@
     "text": "在嵌入式 LDAP 目录的 ou=users 下创建一个条目，并设置或签发所给定的凭据"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有两个例外：没有任何端点根据组作出任何决定，唯一会这样做的两个是 admin.readGroup 和 admin.writeGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
+    "en": "31ffd41030640803",
+    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有三个例外：没有任何端点根据组作出任何决定，唯一会这样做的三个是 admin.readGroup、admin.writeGroup 和 admin.securityGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",

@@ -2646,6 +2646,13 @@ op `getConsoleNewApplicationForm`(`responses/200/content/application~1json/schem
         `required`:false,
         `schema`:null,
         `description`:"Which page of `groupPermissions` to return, clamped as `page` is."
+      },
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`shown` answers in `users` only the people the console draws: the 20 that match `userq` from `userfrom`, and none once `user` names somebody. The default is `all`, every identity known."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:console"]},#{`bearerAuth`:#[]}]
@@ -2677,6 +2684,7 @@ op `getConsoleDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema
   @js(#{`minimum`:1}) `parameters/24/schema`: integer,
   @js(#{`minimum`:1}) `parameters/25/schema`: integer,
   @js(#{`minimum`:1}) `parameters/26/schema`: integer,
+  `parameters/27/schema`: "all" | "shown",
   `responses/200/content/image~1svg+xml/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `drawing`?: WithWidthHeightFailed;
@@ -2720,6 +2728,7 @@ op `getConsoleDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema
       `chains`?: integer;
       `roles`?: WithInitialIntermediaryTarget2
     })[];
+    @js(#{`description`:"Whether the register held every identity when this was answered. It is about the whole register: with `rows=shown`, `true` does not mean that `users` lists everybody."})
     `usersComplete`?: boolean;
     `chooser`?: `WithTotalEntriesKey2`;
     `mapKey`?: string;

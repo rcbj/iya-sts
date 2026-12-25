@@ -1039,5 +1039,20 @@
   "protection.addList": "將清單加入欄位",
   "protection.recipientOne": "{field} 只容納一個運算式：請在清單中只保留一個。",
   "protection.addedN": "已向 {field} 加入 {n} 個運算式。請在表單上按「儲存」以保留它們。",
-  "embeddedPeps.eventsExcluded": "此應用程式的 Shared Signals 串流無法傳遞 pep-policies-changed（其 ssfAllowedEvents 將其排除，或 PEP 回報如此），因此這些 local 模式的 PEP 只能在備援輪詢時得知原則變更：{peps}。請將 urn:iya:sts:secevent:event-type:pep-policies-changed 加入 ssfAllowedEvents。"
+  "embeddedPeps.eventsExcluded": "此應用程式的 Shared Signals 串流無法傳遞 pep-policies-changed（其 ssfAllowedEvents 將其排除，或 PEP 回報如此），因此這些 local 模式的 PEP 只能在備援輪詢時得知原則變更：{peps}。請將 urn:iya:sts:secevent:event-type:pep-policies-changed 加入 ssfAllowedEvents。",
+  "gw.heading": "閘道規則",
+  "gw.note": "當閘道透過外部授權（envoy.service.auth.v3）詢問傳送至此應用程式的請求時，該請求是什麼。適用最具體的規則；沒有規則對應的請求會被拒絕。規則不允許任何內容：由原則回答規則所指明的問題。",
+  "gw.none": "此應用程式沒有閘道規則，因此閘道詢問的每個請求都會被拒絕。",
+  "gw.colRequest": "請求",
+  "gw.colRpc": "JSON-RPC 方法和工具",
+  "gw.colAction": "動作",
+  "gw.colResource": "資源",
+  "gw.remove": "移除",
+  "gw.mcpHeading": "MCP 伺服器的規則",
+  "gw.mcpNote": "新增用於工作階段、工具清單以及依名稱呼叫每個工具的規則。然後使用範本「MCP server behind a gateway」建立原則，說明可以呼叫哪些工具。",
+  "gw.path": "MCP 伺服器的路徑",
+  "gw.mcpAdd": "新增規則",
+  "gw.oneHeading": "單一規則",
+  "gw.rule": "規則（JSON）",
+  "gw.add": "新增該規則"
 }

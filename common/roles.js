@@ -891,6 +891,125 @@ function consoleRoleGroups(row) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// DOES THIS PARTY HOLD A CONSOLE ROLE (#3283): THE ONE QUESTION, asked by
+// whoever keeps a rule for administrators (`common/delegation_policy.ts`,
+// `common/credentials.ts`, `common/browser_devices.ts`,
+// `common/admin_device_requirement.ts`, and the management API and the
+// directory socket about an application that holds SECURITY_ADMIN). In the
+// ambient realm, by MEMBERSHIP: a person through the groups the settings
+// name, an application through the role's own list. Never through the open
+// console, which gives everybody every role while nobody has claimed it.
+//
+// **WHAT CANNOT BE READ IS A YES**: each of those callers adds a rule for a
+// holder, so not knowing adds it too. The one caller that needs the other
+// answer asks with `unread: 'throw'` and says why. A console role is seeded
+// in every realm and cannot be removed, so an entry that is not there was
+// not read either. A process with no directory has no register at all, and
+// nobody in it holds anything.
+//
+// COST: for an application, a read by name of each console role's entry and
+// a walk of the applications it lists: no other role, and no person or group
+// (a console role lists none). It has no index: the list is of the few
+// programs that administer the realm, and what bounds it is the size of one
+// directory entry. For a person, the group index `groupsOfUser()` reads, or
+// `groups` where the caller has them.
+// ---------------------------------------------------------------------------
+function consoleRoleEntry(name) {
+  log.debug("Entering consoleRoleEntry(). " + name);
+  // A directory slot filled by a test may have the listing alone.
+  const entry = typeof directory.roleEntry === 'function'
+    ? directory.roleEntry(name)
+    : directory.allRoles().filter(function (one) {
+      return one.name === name;
+    })[0];
+  if (!entry) {
+    log.debug("Leaving consoleRoleEntry(). Not there.");
+    throw new Error('the entry of ' + name + ' is not there');
+  }
+  log.debug("Leaving consoleRoleEntry().");
+  return entry;
+}
+
+/**
+ * Tells whether a person or an application holds a console role by
+ * membership, in the ambient realm. What cannot be read is a yes.
+ *
+ * @param kind - `application`, or anything else for a person
+ * @param name - the person's name; for an application its identifier and
+ *   its client_ids, as a list, since a role may name it by either
+ * @param options - `role`, one console role to ask about instead of any;
+ *   `groups`, the person's groups where the caller has read them, by cn;
+ *   `unread: 'throw'`, to be told that it cannot be read
+ * @returns true when they hold one
+ */
+function holdsConsoleRole(kind, name, options) {
+  log.debug("Entering holdsConsoleRole(). kind=" + kind);
+  const asked = options || {};
+  const names = trimmedValues([].concat(name == null ? [] : name));
+  const who = names[0] || '';
+  if (!who || !directory) {
+    log.debug("Leaving holdsConsoleRole(). Nobody, or no directory.");
+    return false;
+  }
+  const rows = CONSOLE_ROLES.filter(function (row) {
+    return !asked.role || row.name === asked.role;
+  });
+  let held = false;
+  try {
+    if (kind === 'application') {
+      held = rows.some(function (row) {
+        const listed = trimmedValues(DomainClasses.Role.fromEntry(
+          consoleRoleEntry(row.name).attributes || {}).memberApplications);
+        return names.some(function (one) {
+          return contains(listed, one);
+        });
+      });
+    } else {
+      const groups = asked.groups || directory.groupsOfUser(who) || [];
+      held = rows.some(function (row) {
+        return consoleRoleGroups(row).some(function (group) {
+          return contains(groups, group);
+        });
+      });
+    }
+  } catch (e) {
+    if (asked.unread === 'throw') {
+      log.debug("Leaving holdsConsoleRole(). Not read; the caller is told.");
+      throw e;
+    }
+    // Once a minute, whatever else is read meanwhile, not once per question.
+    const more = require('./log_interval').due('STS-XACML-0361');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-XACML-0361') + 'roles: whether "' + who +
+                '" holds a console role could not be read, and until it can ' +
+                'be, whoever is asked about is taken to hold one: ' +
+                ((e && e.message) || e) + more);
+    }
+    held = true;
+  }
+  log.debug("Leaving holdsConsoleRole(). " + held);
+  return held;
+}
+
+// A CLIENT NAMED ON A CONSOLE ROLE CONFERS NOTHING (#3283). `write()` refuses
+// one (STS-XACML-0089), and a value the entry holds all the same is left out
+// when it is read, as a person or a group on it is. Said once for each entry,
+// so that an administrator hears of it.
+const conferrersSaid = new Set();
+
+function noteConsoleConferrers(dn, name, clients) {
+  log.debug("Entering noteConsoleConferrers().");
+  if (clients.length && !conferrersSaid.has(dn)) {
+    conferrersSaid.add(dn);
+    log.warn(errorCodes.tag('STS-XACML-0362') + 'roles: the entry ' + dn +
+             ' names a client that confers ' + name + ' (roleConferredBy: ' +
+             clients.join(', ') + '). It confers nothing: a console role is ' +
+             'held by membership alone. Take the value off the entry.');
+  }
+  log.debug("Leaving noteConsoleConferrers().");
+}
+
 /**
  * Lists the built-in roles for a menu or a policy author.
  *
@@ -914,8 +1033,8 @@ let warnedAboutNoDirectory = false;
  * Fills the directory slot through which the register reads and writes
  * `ou=roles`; `ldap/ldap_server.js` fills it.
  *
- * @param hooks - the directory's role hooks (`allRoles`, `writeRole`,
- *   `deleteRole`, `groupsOfUser`, `ensureGroup`, and since #604
+ * @param hooks - the directory's role hooks (`allRoles`, `roleEntry`,
+ *   `writeRole`, `deleteRole`, `groupsOfUser`, `ensureGroup`, and since #604
  *   `resolveOwner`), or null
  */
 function setDirectory(hooks) {
@@ -1134,6 +1253,10 @@ function all() {
     // part of `<role>@<application>` before the separator, which is what a
     // token for that application carries and its requirement names.
     const application = role.roleApplication || '';
+    if (consoleRow) {
+      noteConsoleConferrers(entry.dn, entry.name,
+                            trimmedValues(role.roleConferredBy));
+    }
     return {
       name: entry.name,
       application: application,
@@ -1159,8 +1282,8 @@ function all() {
                          : trimmedValues(role.memberGroups),
       applications: trimmedValues(role.memberApplications),
       // THE CLIENTS THAT CONFER IT (#454) on every person signing in
-      // through them.
-      conferredBy: trimmedValues(role.roleConferredBy),
+      // through them. None confers a console role (#3283).
+      conferredBy: consoleRow ? [] : trimmedValues(role.roleConferredBy),
       permissions: nativeRow ? [nativeRow.permission]
                              : trimmedValues(role.permissions),
       // WHO ANSWERS FOR IT (#604): the `owner` DNs as stored.
@@ -1331,11 +1454,11 @@ function write(name, record) {
                      }))) {
     log.debug('Leaving write(). A person or group on a console role.');
     return errorCodes.mark({ ok: false,
-             why: '"' + name + '" is one of the two console roles, and the ' +
+             why: '"' + name + '" is one of the console roles, and the ' +
                   'people who hold it are the console roster\'s: add them to ' +
-                  'the Admin Read or Admin Write group on /admin/rbac (or ' +
-                  'POST /admin-api/rbac/grant). Its groups are the settings ' +
-                  'admin.readGroup and admin.writeGroup, and two places ' +
+                  'its group on /admin/rbac (or ' +
+                  'POST /admin-api/rbac/grant). The groups are the settings ' +
+                  CONSOLE_GROUP_SETTINGS.join(', ') + ', and two places ' +
                   'granting one role would be two answers. An application ' +
                   'is added here.' }, 'STS-XACML-0075');
   }
@@ -2870,6 +2993,7 @@ module.exports = {
   MEMBER_TYPES: MEMBER_TYPES,
   consoleRoleFor: consoleRoleFor,
   isConsoleRole: isConsoleRole,
+  holdsConsoleRole: holdsConsoleRole,
   NATIVE_ROLES: NATIVE_ROLES,
   // The two owner roles (#607): built in, each authorizing its permission.
   OWNER_ROLES: OWNER_ROLES,

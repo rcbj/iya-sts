@@ -15,7 +15,8 @@
 //      no jsonb operator, no `strpos`, no CTE — and `key` is back-quoted.
 //      Driven against a runner that records what it is sent.
 //   B. AGAINST A REAL POSTGRESQL, when STS_TEST_POSTGRES_URL names one the
-//      test may create a schema in: the library runs there unchanged
+//      test may create a schema in, its tables from the driver's
+//      SCHEMA_OBJECTS: the library runs there unchanged
 //      (`persistence.sqlDialect=portable`), so every contract is held there
 //      too.
 //   C. THE SAME CONTRACTS AGAINST A REAL MARIADB, when STS_TEST_MARIADB_URL
@@ -36,6 +37,8 @@ delete process.env.CONFIG_FILE;
 const sqlDialect = require('../persistence/sql_dialect');
 const storePortable = require('../persistence/store_portable');
 
+const { onDatabase } = require('./tools/database_url');
+
 const log = require('bunyan').createLogger({ name: 'store_portable',
   level: process.env.LOG_LEVEL || 'info' });
 
@@ -43,34 +46,22 @@ const TABLES = ['sts_realms', 'sts_appconfig', 'sts_keys', 'sts_changes',
                 'sts_node_snapshots', 'sts_used_assertions',
                 'sts_report_artifacts', 'sts_report_artifact_pieces'];
 
-// PostgreSQL's tables, as `postgres/schema.sql` builds them.
-const PG_TABLES = [
-  'CREATE TABLE sts_realms (id text PRIMARY KEY, name text, description ' +
-    'text, created_at bigint, overrides jsonb NOT NULL DEFAULT ' +
-    '\'{}\'::jsonb, domain text, retiring_at bigint)',
-  'CREATE TABLE sts_appconfig (key text PRIMARY KEY, value jsonb NOT NULL)',
-  'CREATE TABLE sts_keys (realm text PRIMARY KEY, material text NOT NULL, ' +
-    'written_at timestamptz NOT NULL DEFAULT now())',
-  'CREATE TABLE sts_changes (seq bigserial PRIMARY KEY, origin text NOT ' +
-    'NULL, kind text NOT NULL, realm text NOT NULL DEFAULT \'\', key text ' +
-    'NOT NULL DEFAULT \'\', at timestamptz NOT NULL DEFAULT now())',
-  'CREATE TABLE sts_node_snapshots (name text PRIMARY KEY, node_id text ' +
-    'NOT NULL DEFAULT \'\', taken_at bigint NOT NULL, body jsonb NOT NULL ' +
-    'DEFAULT \'{}\'::jsonb)',
-  'CREATE TABLE sts_used_assertions (realm text NOT NULL, key text NOT ' +
-    'NULL, format text NOT NULL, used_as text NOT NULL, issuer text NOT ' +
-    'NULL, identifier text NOT NULL, client_id text NOT NULL DEFAULT \'\', ' +
-    'subject text NOT NULL DEFAULT \'\', state text NOT NULL, reservation ' +
-    'text NOT NULL, origin text NOT NULL DEFAULT \'\', used_at bigint NOT ' +
-    'NULL, spent_at bigint NOT NULL DEFAULT 0, expires_at bigint NOT NULL, ' +
-    'PRIMARY KEY (realm, key))',
-  'CREATE TABLE sts_report_artifacts (realm text NOT NULL, job_id text NOT ' +
-    'NULL, bytes bytea NOT NULL, sha256 text NOT NULL, media_type text NOT ' +
-    'NULL, created_at bigint NOT NULL, PRIMARY KEY (realm, job_id))',
-  'CREATE TABLE sts_report_artifact_pieces (realm text NOT NULL, job_id ' +
-    'text NOT NULL, seq int NOT NULL, bytes bytea NOT NULL, PRIMARY KEY ' +
-    '(realm, job_id, seq))'
-];
+// The CREATE TABLE statements of TABLES, from the product's own schema for the
+// engine (#3425): a copy kept here lacked `sts_changes.txn` once the product
+// wrote it. A name the schema does not hold is an error, not a table less.
+function tableStatements(objects) {
+  log.debug("Entering tableStatements().");
+  log.debug("Leaving tableStatements().");
+  return TABLES.map(function (name) {
+    const found = objects.filter(function (object) {
+      return object.name === name;
+    })[0];
+    if (!found) {
+      throw new Error('the product\'s schema holds no table ' + name);
+    }
+    return found.statement;
+  });
+}
 
 /**
  * The library over a pool, with the driver's transaction helpers played
@@ -297,6 +288,14 @@ async function staticChecks(t) {
   t.check(pgRunner.sent.some(function (one) {
     return /on conflict \("realm", "key"\) do nothing/.test(one.text);
   }), 'A7. on PostgreSQL the same claim is INSERT … ON CONFLICT DO NOTHING');
+  [['A8', 'PostgreSQL', require('../persistence/persistence_postgres')],
+   ['A9', 'MariaDB', require('../persistence/schema_mariadb')]]
+    .forEach(function (one) {
+      t.check(tableStatements(one[2].SCHEMA_OBJECTS).every(function (text) {
+        return /^CREATE TABLE/.test(text);
+      }), one[0] + '. every table of B, C and D is made by the product\'s ' +
+              'own statement for ' + one[1]);
+    });
   log.debug("Leaving staticChecks().");
 }
 
@@ -605,8 +604,9 @@ async function againstPostgres(t) {
     'options=' + encodeURIComponent('-c search_path=' + schema);
   const pool = knexStore.openPool({ connectionString: scoped }, { max: 12 });
   try {
-    for (const ddl of PG_TABLES) {
-      await pool.query(ddl);
+    const postgres = require('../persistence/persistence_postgres');
+    for (const statement of tableStatements(postgres.SCHEMA_OBJECTS)) {
+      await pool.query(statement);
     }
     const dialect = sqlDialect.create('postgres');
     await contracts(t, opsOver(dialect, pool), pool, dialect, 'B');
@@ -633,13 +633,11 @@ async function againstMariadb(t) {
   const admin = knexStore.openConnection({ connectionString: url });
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
-  const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
+  const scoped = onDatabase(url, scratch);
   const pool = knexStore.openPool({ connectionString: scoped }, { max: 12 });
   try {
-    for (const object of schemaMariadb.SCHEMA_OBJECTS) {
-      if (TABLES.indexOf(object.name) >= 0) {
-        await pool.query(object.statement);
-      }
+    for (const statement of tableStatements(schemaMariadb.SCHEMA_OBJECTS)) {
+      await pool.query(statement);
     }
     const modes = await pool.query('SELECT @@innodb_autoinc_lock_mode AS m, ' +
                                    '@@auto_increment_increment AS i');
@@ -685,14 +683,12 @@ async function throughDriver(t) {
   const admin = knexStore.openConnection({ connectionString: url });
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
-  const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
+  const scoped = onDatabase(url, scratch);
   const pool = knexStore.openPool({ connectionString: scoped }, { max: 2 });
   let driver = null;
   try {
-    for (const object of schemaMariadb.SCHEMA_OBJECTS) {
-      if (TABLES.indexOf(object.name) >= 0) {
-        await pool.query(object.statement);
-      }
+    for (const statement of tableStatements(schemaMariadb.SCHEMA_OBJECTS)) {
+      await pool.query(statement);
     }
     driver = driverModule.create({
       url: scoped + (scoped.indexOf('?') >= 0 ? '&' : '?') +

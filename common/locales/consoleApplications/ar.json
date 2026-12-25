@@ -1039,5 +1039,20 @@
   "protection.addList": "أضف القائمة إلى الحقل",
   "protection.recipientOne": "يحمل {field} تعبيرًا واحدًا: اترك تعبيرًا واحدًا بالضبط في القائمة.",
   "protection.addedN": "أُضيف {n} تعبير إلى {field}. اضغط حفظ في النموذج للاحتفاظ بها.",
-  "embeddedPeps.eventsExcluded": "لا تستطيع تدفقات Shared Signals لهذا التطبيق حمل pep-policies-changed (يستبعده ssfAllowedEvents الخاص به، أو أبلغ الـPEP بذلك)، لذا لا تعلم هذه الـPEPs في الوضع local بتغيّر السياسات إلا عند استعلامها الاحتياطي: {peps}. أضف urn:iya:sts:secevent:event-type:pep-policies-changed إلى ssfAllowedEvents."
+  "embeddedPeps.eventsExcluded": "لا تستطيع تدفقات Shared Signals لهذا التطبيق حمل pep-policies-changed (يستبعده ssfAllowedEvents الخاص به، أو أبلغ الـPEP بذلك)، لذا لا تعلم هذه الـPEPs في الوضع local بتغيّر السياسات إلا عند استعلامها الاحتياطي: {peps}. أضف urn:iya:sts:secevent:event-type:pep-policies-changed إلى ssfAllowedEvents.",
+  "gw.heading": "قواعد البوابة",
+  "gw.note": "ما يعنيه طلب إلى هذا التطبيق عندما تسأل عنه بوابة عبر التفويض الخارجي (envoy.service.auth.v3). تُطبَّق القاعدة الأكثر تحديدًا، ويُرفض الطلب الذي لا قاعدة له. القاعدة لا تسمح بشيء: السياسة هي التي تجيب عن السؤال الذي تسمّيه.",
+  "gw.none": "لا توجد قواعد بوابة لهذا التطبيق، لذلك يُرفض كل طلب تسأل عنه بوابة.",
+  "gw.colRequest": "الطلب",
+  "gw.colRpc": "طريقة JSON-RPC والأداة",
+  "gw.colAction": "الإجراء",
+  "gw.colResource": "المورد",
+  "gw.remove": "إزالة",
+  "gw.mcpHeading": "قواعد لخادم MCP",
+  "gw.mcpNote": "تضيف القواعد الخاصة بالجلسة وقائمة الأدوات واستدعاء كل أداة باسمها. أنشئ بعد ذلك سياسة من القالب \"MCP server behind a gateway\" لتحديد الأدوات التي يجوز استدعاؤها.",
+  "gw.path": "مسار خادم MCP",
+  "gw.mcpAdd": "إضافة القواعد",
+  "gw.oneHeading": "قاعدة واحدة",
+  "gw.rule": "القاعدة بصيغة JSON",
+  "gw.add": "إضافة القاعدة"
 }

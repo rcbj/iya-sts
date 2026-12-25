@@ -2757,6 +2757,8 @@ const FIELD_EXAMPLES = {
   appAuthzenCallbackUri: 'https://pep.example.com/callbacks/access-requests',
   appAuthzenCallbackConfig:
     'https://pep.example.com/callbacks/access-requests attempts=3 backoff=120',
+  appExtAuthzRule: '{"path":"/invoices/{id}","method":"GET",' +
+    '"action":"invoice.read","type":"invoice","id":"{id}"}',
   oauthStepUpAcrValues: 'mfa',
   oauthStepUpMaxAge: '600',
   oauthDefaultAcrValues: 'mfa 1',
@@ -8155,12 +8157,30 @@ function fgaCoverageProblem(fields, value) {
  *
  * @param attribute - the attribute's name
  * @param value - the value written
+ * @param {any} [held] - the values it is added to, for a gateway's rule
  * @returns the error code and message, or null
  */
-function authzenAttributeProblem(attribute, value) {
+function authzenAttributeProblem(attribute, value, held) {
   log.debug("Entering authzenAttributeProblem(). attribute=" + attribute);
   const text = String(value === undefined || value === null ? '' : value)
     .trim();
+  if (attribute === 'appExtAuthzRule' && text) {
+    // A gateway's rule (#3257), by its own grammar in the same way.
+    const rules = require('../authzen/ext_authz_rules');
+    const read = rules.parse(text);
+    // One that is there already is an add of nothing, and not a clash.
+    const others = valuesOf(held).map(String).filter(function (one) {
+      return one !== text;
+    });
+    const clash = !read.rule ? ''
+      : rules.clash(rules.listOf(others).rules, read.rule) ||
+        (others.length >= rules.MOST ? rules.tooMany() : '');
+    log.debug("Leaving authzenAttributeProblem(). " +
+              (read.code || clash || 'One.'));
+    return read.rule && !clash ? null
+      : { code: clash ? rules.CODE_TWICE : read.code,
+          message: attribute + ': ' + (clash || read.problem) };
+  }
   if (attribute !== 'authzenAttribute' || !text) {
     log.debug("Leaving authzenAttributeProblem(). Not asked.");
     return null;
@@ -9472,12 +9492,21 @@ function save(record, how) {
   }
   // WITH THE NAMES IT OWNS (#1230): the store replaces those and keeps
   // whatever else is on the entry. See ownedAttributeNames().
-  const written = !!backing.writeApplication(record.identifier,
-                                             attributesFor(record), {
-                                               owned: ownedAttributeNames(),
-                                               observation: !!(how &&
-                                                 how.observation)
-                                             });
+  const answer = backing.writeApplication(record.identifier,
+                                          attributesFor(record), {
+                                            owned: ownedAttributeNames(),
+                                            observation: !!(how &&
+                                              how.observation),
+                                            byService: !!(how &&
+                                              how.byService)
+                                          });
+  // A REFUSAL THE DIRECTORY EXPLAINS (#3279) is left on `how.refused` for a
+  // caller that answers somebody; for every other it is not stored.
+  const refused = !!(answer && answer.ok === false);
+  if (refused && how) {
+    how.refused = answer;
+  }
+  const written = !!answer && !refused;
   if (written && !(how && how.quiet)) {
     noteCredentialWrite(record, how);
   }
@@ -10916,9 +10945,17 @@ function register(clientId, registration, options) {
   applyRegistrationFields(record, registration,
                           (options || {}).softwareStatement,
                           { created: !loaded.known || sightingOnly });
-  // NOT STORED IS NOT REGISTERED (#3028): no success row, and the endpoint
-  // answers that it could not be.
-  if (!save(record)) {
+  const how = {};
+  if (!save(record, how)) {
+    if (how.refused) {
+      // NOT STORED BECAUSE IT MAY NOT BE (#3279): the refusal has its own
+      // audit row and code, and the caller answers that nothing was
+      // registered.
+      log.debug("Leaving register(). The directory refused the entry.");
+      return null;
+    }
+    // NOT STORED IS NOT REGISTERED (#3028): no success row, and the endpoint
+    // answers that it could not be.
     log.warn(errorCodes.tag(store() ? 'STS-REG-0020' : 'STS-REG-0002') +
              'applications: client "' + clientId + '" was not registered: ' +
              'there is no directory (see store()), or it would not take the ' +
@@ -11206,19 +11243,22 @@ function registrationOf(clientId) {
     }
   }
   const fields = record.fields;
-  // The PRIMARY secret and its expiry — RFC 7591 publishes one.
+  // THE CREDENTIALS COME FROM THEIR ATTRIBUTES AND FROM NOWHERE ELSE (#3283):
+  // the PRIMARY secret and its expiry (RFC 7591 publishes one), and the
+  // registration access token. Every registration writes the attributes, so
+  // what the document alone says of either is nothing this service issued,
+  // or something since taken away; its place is dropped with it.
   const primarySecret = primaryClientSecretOf(fields);
-  if (primarySecret) {
-    document.client_secret = primarySecret.secret;
-    document.client_secret_expires_at = primarySecret.expiresAt;
-  }
-  if (fields.appRegistrationAccessToken !== undefined) {
-    document.registration_access_token = registrationAccessTokenOf(fields);
-  }
-  // A place kept for a credential the entry no longer has.
-  ['client_secret', 'registration_access_token'].forEach(function (member) {
-    if (document[member] === null) {
+  const credentials = {
+    client_secret: primarySecret ? primarySecret.secret : '',
+    client_secret_expires_at: primarySecret ? primarySecret.expiresAt : '',
+    registration_access_token: registrationAccessTokenOf(fields)
+  };
+  Object.keys(credentials).forEach(function (member) {
+    if (credentials[member] === '') {
       delete document[member];
+    } else {
+      document[member] = credentials[member];
     }
   });
   if (fields.oauthRedirectUri) document.redirect_uris =
@@ -12112,7 +12152,13 @@ function createApplication(detail) {
   // hand" and "turned up once and never again" would look alike.
   noteDescription(record, 'created from the console; nothing has ' +
                           'authenticated for it yet');
-  if (!save(record)) {
+  const how = {};
+  if (!save(record, how)) {
+    if (how.refused) {
+      log.debug("Leaving createApplication(). The directory refused it.");
+      return errorCodes.mark({ ok: false, errors: how.refused.errors },
+                             errorCodes.codeOf(how.refused));
+    }
     log.debug("Leaving createApplication(). The container would not take it.");
     log.debug("Leaving createApplication().");
     return refusedWrite() ||
@@ -12694,7 +12740,8 @@ function updateApplication(identifier, change) {
   }
   // AuthZEN's catalogue (#563), on an ADD or a SET that carries a value.
   if ((mode === 'set' || mode === 'add') && value) {
-    const problem = authzenAttributeProblem(attribute, value);
+    const problem = authzenAttributeProblem(attribute, value,
+      mode === 'add' ? loaded.record.fields[attribute] : null);
     if (problem) {
       log.debug("Leaving updateApplication(). Not an AuthZEN catalogue " +
                 "row.");
@@ -13317,7 +13364,13 @@ function updateApplication(identifier, change) {
     }
   }
   record.lastAt = record.lastAt || Date.now();
-  if (!save(record, { actor: asked.actor || '' })) {
+  const how = { actor: asked.actor || '' };
+  if (!save(record, how)) {
+    if (how.refused) {
+      log.debug("Leaving updateApplication(). The directory refused it.");
+      return errorCodes.mark({ ok: false, errors: how.refused.errors },
+                             errorCodes.codeOf(how.refused));
+    }
     log.debug("Leaving updateApplication(). It was not stored.");
     return notStored(identifier);
   }
@@ -20397,7 +20450,7 @@ function seedInternalApplication(spec) {
   // QUIET (#221 P5): the service provisioning its own clients when a realm
   // or the process starts is not a change to a principal anybody could have
   // known — see save()'s header.
-  if (!save(record, { quiet: true })) {
+  if (!save(record, { quiet: true, byService: true })) {
     log.warn(errorCodes.tag('STS-REG-0020') +
              'applications: "' + spec.identifier + '" was not seeded — the ' +
              'ou=applications container is full (applications.max) or the ' +

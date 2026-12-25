@@ -103,6 +103,10 @@
     "en": "73b5afdb5c895b9d",
     "text": "partial：存取評估 API（第 6 節），由 XACML 引擎依據領域根原則、透過每個領域的屬性目錄作出決定，支援 X-Request-ID 與第 11.3 節的挑戰；存取批次評估 API（第 7 節）及其三種語意；PDP 中繼資料（第 9 節）的兩種形式，包括 signed_metadata；供宣告類型之 PEP 使用的 Obligations Profile 草案；以及針對本服務自有的人員、應用程式、API、委派關係與原則動作的三個搜尋 API（第 8 節），分頁且不具傳遞性。尚缺：搜尋中逐結果的 obligations，以及仍為草案的 OAuth 設定檔。"
   },
+  "stsmetadata.specs.ext-authz.coverage": {
+    "en": "2bf84c5e11eaf25e",
+    "text": "partial: 針對一個 HTTP 要求的 gRPC 方法 Authorization/Check，一則未壓縮的訊息，每個都作為一次 AuthZEN 評估提出。「是」不會變更要求中的任何內容；「否」帶有狀態碼、JSON 本文，401 時還帶有質詢。缺少：純 HTTP 形式、「是」時新增或移除的標頭、動態中繼資料，以及非 HTTP 的連線。"
+  },
   "stsmetadata.specs.authzen-arap.coverage": {
     "en": "196f261782bb4038",
     "text": "partial：可申請的拒絕（context.access_request、evaluation_id、evaluated_at、reason），即領域政策以 access-request 建議標記的 Deny，透過本領域簽署的 binding_token 依值綁定（內嵌宣告與 binding_hash），並透過拒絕記錄依參照綁定；帶 Idempotency-Key 的提交、201 或 202 及 Task Handle；帶 Retry-After 的任務狀態端點；以 POST 或 DELETE 取消；六種狀態；reevaluate 完成模式、在受信任狀態中解析的 approval.id、簽發並驗證的 approval.state（仍須查找），以及以受信任事實送達政策的核准；next_action 與五種原因；每種問題類型；中繼資料成員、jwks_uri 與能力；可申請拒絕上的 request_schema_url，即同源的提交選用補充內容的 JSON Schema；在 authzen.accessRequestDisplay 開啟時，可申請拒絕與 Task Handle 上的 display，使用 advice 自己的措辭或服務以所請求語言給出的措辭。在 authzen.accessRequestForm 開啟時，提供 form_url（拒絕的主體在其中提交申請的入口網站託管表單）與 links.ticket。缺少：基礎設定檔無缺；各配套規範自己的說明寫明其所缺。"
@@ -946,6 +950,10 @@
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
     "text": "POST 一個 AuthZEN subject、action、resource 與 context；取得 decision 為 true 或 false。由 XACML 引擎依領域的「根」原則做決定，請求中帶有 protocol = authzen。屬性只能透過領域的屬性目錄到達原則，未宣告的屬性在每種模式下皆為 400。「呼叫端」依 authzen.callerAuthentication 進行驗證——預設為用戶端憑證，或攜帶 authzen:evaluate 的存取權杖，或兩者皆是——且必須持有 AUTHZEN_PEPS，並具備其所詢問之應用程式的範圍。拒絕為 200 false；PDP 遇到的錯誤為 500，絕不是 false。"
+  },
+  "stsmetadata.endpoints./envoy.service.auth.v3.Authorization/Check.what": {
+    "en": "370be45b712593d7",
+    "text": "Envoy 和其他閘道就其收到的每個 HTTP 要求在此接聽程式上呼叫的 gRPC 方法，預設關閉（authzen.extAuthz）。realm 是簽發閘道用戶端憑證的那個，或路徑中的那個。閘道的准入與 /access/v1 相同；要求的存取權杖說明是誰在要求；應用程式的閘道規則（appExtAuthzRule）說明這是對哪個資源的哪個動作；由 AuthZEN 評估作答。沒有對應規則的要求，或兩個程式可能有不同解讀的要求，會被拒絕。"
   },
   "stsmetadata.endpoints./access/v1/evaluations.what": {
     "en": "8bc09fb8f18ab7e3",
@@ -1920,8 +1928,8 @@
     "text": "非規格端點。/admin/secrets 所繪製的一切，以 JSON 提供：`secrets`——每個機密一個成員，含提供者、位置、欄位、是否與另一個機密共用位置、`lastRead` 及其自己的探測——以及 `stores`，每個「存放區」一個成員而非每個機密一個，因為保存在同一處的兩個機密共享其狀態。**失敗的探測是一個成員，而不是不存在**，帶有 ok:false，並在 `status` 中附上存放區的 HTTP 狀態，而且這裡有一半的探測「本來就應該」失敗：本服務持有的身分只繫結到兩條讀取路徑，因此對其他任何路徑的 403 正表示唯讀原則正常運作。**回覆中沒有任何機密，其中也沒有任何內容來自讀取機密**——每個探測都是中繼資料讀取，而 common/secrets.js 會在提供者回應的任何內容離開該模組之前，刪除拒絕清單中的成員名稱。需要 admin:read，且刻意沒有對應的寫入操作。對應 GET /admin/secrets。"
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "非規格端點。/admin/debugger 所繪製的一切，以 JSON 提供：`embedded` 以及決定它的設定與模式、接聽程式的 `port` 以及是否正在 `listening`、用戶端、資源伺服器、權限及其對象，以及 `api` 下的子程序——狀態、pid、通訊端、啟動次數、失敗次數、最後一次結束與最後一次錯誤，以及產品模式下允許的位址範圍。需要 admin:read 且唯讀：設定透過 config/set，而誰可以使用偵錯工具則由兩個主控台角色決定。由前端程序回應，因為只有它持有接聽程式。對應 GET /admin/debugger。"
+    "en": "788b6fd9eacdbe0c",
+    "text": "非規格端點。/admin/debugger 所繪製的一切，以 JSON 提供：`embedded` 以及決定它的設定與模式、接聽程式的 `port` 以及是否正在 `listening`、用戶端、資源伺服器、權限及其對象，以及 `api` 下的子程序——狀態、pid、通訊端、啟動次數、失敗次數、最後一次結束與最後一次錯誤，以及產品模式下允許的位址範圍。需要 admin:read 且唯讀：設定透過 config/set，而持有 Admin Read 或 Admin Write 者可以使用偵錯工具。由前端程序回應，因為只有它持有接聽程式。對應 GET /admin/debugger。"
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2060,8 +2068,8 @@
     "text": "在內嵌 LDAP 目錄的 ou=users 下建立項目，並設定或簽發所提供的認證資訊"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有兩個例外：沒有任何端點依群組做決策，唯一會這麼做的兩個是 admin.readGroup 與 admin.writeGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
+    "en": "31ffd41030640803",
+    "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有三個例外：沒有任何端點依群組做決策，唯一會這麼做的三個是 admin.readGroup、admin.writeGroup 與 admin.securityGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",

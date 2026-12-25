@@ -78,7 +78,10 @@ const wsTrustUrl = base + "/sts";
 const msgs = wire.msgs;
 const kcrypto = wire.kcrypto;
 const SUFFIX = crypto.randomBytes(3).toString("hex");
-const PERSON = usernameFor("kt-person");
+// Their user name is an address (#3349), so WS-Trust's and the token
+// exchange's Kerberos paths are driven with one in both modes; the plain name
+// is sts_kerberos_delegation.js's and sts_kerberos_keytab.js's.
+const PERSON = usernameFor("kt-person") + "@people.kt.test";
 const PASSWORD = "Kt!" + crypto.randomBytes(12).toString("base64url") + "7x";
 const KEYTAB_PASSWORD = "Kp!" + crypto.randomBytes(12).toString("base64url") +
                         "6w";
@@ -345,7 +348,7 @@ async function setUp() {
                               password: ownPassword.temporaryFor(PASSWORD),
                               attributes: { cn: PERSON, givenName: "KT",
                                             sn: PERSON,
-                                            mail: PERSON + "@kt.test" } },
+                                            mail: PERSON } },
            "created " + PERSON);
   await ownPassword.ownPassword(base, PERSON, PASSWORD, function (one, value) {
     return call("POST", "/users/set-password", { user: one, password: value });

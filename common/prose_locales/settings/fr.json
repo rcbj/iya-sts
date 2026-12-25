@@ -9236,8 +9236,8 @@
     "text": "Les membres peuvent lire la liste des membres de leur groupe"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "En mode PRODUIT, indique si une personne liée par LDAP peut lire member, uniqueMember et memberUid sur un groupe dont elle est membre. Une personne ne voit un groupe que si elle en fait partie, et alors seulement son cn, sa description et son objectClass ; activé, la liste des membres est aussi visible. AVERTISSEMENT — sur les groupes de rôles de la console (admin.readGroup, admin.writeGroup), cette liste nomme chaque administrateur, et sur n’importe quel groupe elle nomme des personnes que ldap.directoryReadableAttributes pourrait autrement masquer. Les administrateurs lisent chaque groupe en entier. Le développement n’autorise aucune lecture LDAP."
+    "en": "f8b91737c1352542",
+    "text": "En mode PRODUIT, indique si une personne liée par LDAP peut lire member, uniqueMember et memberUid sur un groupe dont elle est membre. Une personne ne voit un groupe que si elle en fait partie, et alors seulement son cn, sa description et son objectClass ; activé, la liste des membres est aussi visible. AVERTISSEMENT — sur les groupes de rôles de la console (admin.readGroup, admin.writeGroup, admin.securityGroup), cette liste nomme chaque administrateur, et sur n’importe quel groupe elle nomme des personnes que ldap.directoryReadableAttributes pourrait autrement masquer. Les administrateurs lisent chaque groupe en entier. Le développement n’autorise aucune lecture LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9782,6 +9782,22 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "Le plus grand corps qu'accepte POST /access/v1/evaluations. Au-delà, tout le lot est refusé avec 400 avant d'être lu. La limite de corps propre au service (5 Mo) est le plafond."
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Répondre aux contrôles d’autorisation externe d’une passerelle"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "Lorsque ce réglage est activé, l’écouteur principal répond à la méthode gRPC envoy.service.auth.v3.Authorization/Check, qu’Envoy et d’autres passerelles appellent pour chaque requête qu’elles détiennent. Chaque contrôle devient une évaluation AuthZEN, nommée par les règles de passerelle de l’application (appExtAuthzRule), et les mêmes politiques la décident. La passerelle s’authentifie comme un appelant AuthZEN. Désactivé, la méthode répond UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Plus grand contrôle d’autorisation externe (octets)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "Le plus grand message que peut être le contrôle d’une passerelle. Il contient les en-têtes de la requête contrôlée et, si la passerelle l’envoie, son corps. Au-delà, le contrôle est refusé et n’est pas lu ; fixez donc la limite de corps de la passerelle en dessous de cette valeur."
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -11656,8 +11672,8 @@
     "text": "Groupes pour lesquels on n’agit jamais"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Des groupes de l’annuaire, par cn ou DN, dont les membres ne font jamais l’objet d’une délégation ni d’une usurpation d’identité, dans aucun protocole — la forme courante des Protected Users d’Active Directory. Les listes Admin Read et Admin Write de la console sont en outre toujours protégées. Une personne ou une application peut aussi être protégée sur sa propre entrée (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Des groupes de l’annuaire, par cn ou DN, dont les membres ne font jamais l’objet d’une délégation ni d’une usurpation d’identité, dans aucun protocole — la forme courante des Protected Users d’Active Directory. Les listes Admin Read, Admin Write et Security Administrator de la console sont en outre toujours protégées. Une personne ou une application peut aussi être protégée sur sa propre entrée (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",

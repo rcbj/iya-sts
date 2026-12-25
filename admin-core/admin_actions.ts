@@ -666,6 +666,7 @@ const APPLICATION_ACTIONS = ['create', 'set', 'add', 'remove',
                              'remove-access-type-row', 'set-not-for-policy',
                              'fga-enable', 'fga-disable',
                              'fga-create-policy', 'fga-reset-policy',
+                             'add-mcp-gateway-rules',
                              'set-permission-claims',
                              'clear-permission-claims', 'export-ldif',
                              'import-ldif', 'forget', 'add-owner',
@@ -1179,6 +1180,17 @@ interface AdminActionsDeps {
   // The Kerberos trust records (#430 Phase 4), lazily.
   krb5Trusts: () => any;
 }
+
+// THE GATEWAY RULES OF ONE APPLICATION ARE WRITTEN IN TURN IN THIS PROCESS
+// (#3257). The act writes, waits for the store's verdict, and writes again
+// where another node was first. A second act on the same entry that wrote in
+// that wait stands on the first one's write, and the first one's second write
+// then on the second's: a cycle, which the store ends by rolling one back
+// (STS-STORE-0195, a 503). So nothing is written while another one's verdict
+// is out. By realm and application, so no application waits for another; an
+// entry goes with the last in its line. A turn is held and waited for no
+// longer than `MCP_RULES_TURN_MS`.
+const mcpRulesInTurn: Map<string, Promise<void>> = new Map();
 
 /**
  * What the admin console and the management API both do: every write behind a
@@ -7082,8 +7094,8 @@ class AdminActions {
   // says it on both halves of this page and it is worth repeating at the one
   // moment somebody has just made one: a group here changes what a directory
   // client sees and what a token SAYS, and changes nothing about what that
-  // token can DO — with the two console roles as the only exceptions, and those
-  // are granted on /admin/rbac rather than here.
+  // token can DO — with the three console roles as the only exceptions, and
+  // those are granted on /admin/rbac rather than here.
   // ---------------------------------------------------------------------------
   /**
    * Creates a group or adds a member, on `/admin/groups`; a group grants
@@ -7255,7 +7267,7 @@ class AdminActions {
                                  'set-mail, set-policy, add-owner, ' +
                                  'remove-owner. ' +
                                  'Removing ' +
-                                 'a member is /admin/rbac for the two ' +
+                                 'a member is /admin/rbac for the three ' +
                                  'console roles, and an ldapmodify or a SCIM ' +
                                  'PATCH ' +
                                       'for every other group; deleting one ' +
@@ -8661,6 +8673,176 @@ class AdminActions {
              message: message };
   }
 
+  // The ready set of gateway rules for an MCP server at one path (#3257):
+  // every one of them is asked about first, so that a refusal leaves the
+  // application as it was. They permit nothing: the policy does. Each write
+  // has the registry's own audit row.
+  //
+  // ALL OR NONE, ALSO WHEN TWO ACT AT ONCE. They are written in one turn and
+  // under the store's guard, as `writeDidKeyPair()` does it. Overtaken, this
+  // reads what is there now and adds to that, so that two sets both stay, and
+  // one that would not stand beside the other is refused.
+  private mcpGatewayRules(asked: string, body: any): any {
+    const { log, realms, applications } = this.deps;
+    log.debug("Entering AdminActions.mcpGatewayRules().");
+    // The entry's own spelling: the directory finds it by any other as well,
+    // and two spellings would be two lines, and two sets of rules.
+    const found = applications.get(asked);
+    const identifier = String((found && found.identifier) || asked);
+    const key = realms.currentId() + '\n' + identifier;
+    const ahead = mcpRulesInTurn.get(key);
+    let giveBack: () => void = function (): void {
+      // Replaced below, before anything can call it.
+    };
+    const mine = new Promise<void>(function (resolve): void {
+      giveBack = resolve;
+    });
+    const write = (): any => {
+      log.debug("Entering write().");
+      // Held for so long only, whatever became of the store's verdict.
+      const timer = setTimeout(giveBack, AdminCoreProperties.MCP_RULES_TURN_MS);
+      timer.unref();
+      const over = function (): void {
+        log.debug("Entering over().");
+        clearTimeout(timer);
+        giveBack();
+        log.debug("Leaving over().");
+      };
+      let said: any = null;
+      try {
+        said = this.writeMcpGatewayRules(identifier, body);
+      } finally {
+        if (!said || typeof said.then !== 'function') {
+          over();
+        } else {
+          said.then(over, over);
+        }
+      }
+      log.debug("Leaving write().");
+      return said;
+    };
+    let said: any;
+    if (ahead) {
+      said = this.turnAfter(ahead).then((come: boolean): any => {
+        if (!come) {
+          giveBack();
+        }
+        return come ? write() : this.mcpRulesOvertaken(identifier);
+      });
+    } else {
+      said = write();
+      if (typeof said.then !== 'function') {
+        log.debug("Leaving AdminActions.mcpGatewayRules(). At once.");
+        return said;
+      }
+    }
+    // The next one waits for this turn and for those before it, so one that
+    // gave up waiting does not let anybody past.
+    const line = (ahead || Promise.resolve()).then(() => mine);
+    mcpRulesInTurn.set(key, line);
+    line.then(function (): void {
+      log.debug("Entering the end of a turn.");
+      if (mcpRulesInTurn.get(key) === line) {
+        mcpRulesInTurn.delete(key);
+      }
+      log.debug("Leaving the end of a turn.");
+    });
+    log.debug("Leaving AdminActions.mcpGatewayRules(). " + !!ahead);
+    return said;
+  }
+
+  // Whether the turn came, within the bound.
+  private turnAfter(ahead: Promise<void>): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.turnAfter().");
+    let timer: NodeJS.Timeout;
+    const late = new Promise<boolean>(function (resolve): void {
+      timer = setTimeout(() => resolve(false),
+                         AdminCoreProperties.MCP_RULES_TURN_MS);
+      timer.unref();
+    });
+    log.debug("Leaving AdminActions.turnAfter().");
+    return Promise.race([ahead.then(() => true), late]).then((come) => {
+      clearTimeout(timer);
+      return come;
+    });
+  }
+
+  // The refusal of an act that others kept from writing. It wrote nothing.
+  private mcpRulesOvertaken(identifier: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.mcpRulesOvertaken().");
+    log.debug("Leaving AdminActions.mcpRulesOvertaken().");
+    return this.refused('STS-AUTHZEN-0199', { ok: false, errors: ['The ' +
+      'gateway rules of "' + identifier + '" were changed by other ' +
+      'requests at the same time, so nothing was added. Try again.'] });
+  }
+
+  // One turn of the act: read, judge, write, and ask the store.
+  private writeMcpGatewayRules(identifier: string, body: any,
+                               attempt = 1): any {
+    const { log, applications } = this.deps;
+    log.debug("Entering AdminActions.writeMcpGatewayRules().");
+    const rules = require('../authzen/ext_authz_rules');
+    const entry = applications.get(identifier);
+    const path = String(body.path === undefined ? '/mcp' : body.path).trim();
+    const held = [].concat((entry && entry.fields &&
+                            entry.fields.appExtAuthzRule) || []).map(String);
+    const wanted = rules.mcpSet(path, identifier).map(rules.valueOf)
+      .filter(function (one: string): boolean {
+        return held.indexOf(one) < 0;
+      });
+    const read = rules.listOf(held.concat(wanted));
+    if (!entry || read.problems.length) {
+      log.debug("Leaving AdminActions.writeMcpGatewayRules(). Refused.");
+      return this.refused('STS-AUTHZEN-0180', { ok: false, errors: [entry
+        ? read.problems[0] : 'There is no application called "' +
+          identifier + '".'] });
+    }
+    const change = function (mode: string, value: string): any {
+      log.debug("Entering change(). " + mode);
+      log.debug("Leaving change().");
+      return applications.updateApplication(identifier, {
+        mode: mode, attribute: 'appExtAuthzRule', value: value });
+    };
+    for (let i = 0; i < wanted.length; i += 1) {
+      const added = change('add', wanted[i]);
+      if (!added.ok) {
+        wanted.slice(0, i).forEach(function (one: string): void {
+          change('remove', one);
+        });
+        log.debug("Leaving AdminActions.writeMcpGatewayRules(). Not written.");
+        return added;
+      }
+    }
+    const done = { ok: true, application: identifier,
+      changed: wanted.length > 0,
+      message: '"' + identifier + '" has the gateway rules of an MCP server ' +
+        'at ' + path + ': ' + wanted.length + ' added. They permit nothing ' +
+        'by themselves. Create a policy from the template "mcp-server" on ' +
+        'the XACML page, with this application and the tools that may be ' +
+        'called, and make it the root policy or refer to it from there.' };
+    if (!wanted.length) {
+      log.debug("Leaving AdminActions.writeMcpGatewayRules(). There " +
+                "already.");
+      return done;
+    }
+    const self = this;
+    // In the same turn as the writes.
+    const decided = applications.guardApplicationWrite(identifier,
+                                                       ['appExtAuthzRule']);
+    log.debug("Leaving AdminActions.writeMcpGatewayRules(). " +
+              wanted.length);
+    return decided.then(function (verdict: any): any {
+      log.debug("Entering writeMcpGatewayRules()'s verdict.");
+      const held = !!verdict && verdict.held === true;
+      log.debug("Leaving writeMcpGatewayRules()'s verdict. " + held);
+      return held ? done : (attempt < AdminCoreProperties.MCP_RULES_ATTEMPTS
+        ? self.writeMcpGatewayRules(identifier, body, attempt + 1)
+        : self.mcpRulesOvertaken(identifier));
+    });
+  }
+
   // ---------------------------------------------------------------------
   // AN APPLICATION'S DID KEY PAIR, WRITTEN UNDER A GUARD (#2714).
   //
@@ -8919,7 +9101,8 @@ class AdminActions {
                       'remove-access-type', 'set-access-type-row',
                       'remove-access-type-row', 'set-not-for-policy',
                       'fga-enable', 'fga-disable', 'fga-create-policy',
-                      'fga-reset-policy', 'set-permission-claims',
+                      'fga-reset-policy', 'add-mcp-gateway-rules',
+                      'set-permission-claims',
                       'clear-permission-claims', 'export-ldif', 'forget'];
     if (needsOne.indexOf(action) >= 0 && !identifier) {
       log.debug("Leaving AdminActions.applicationsAction(). No application " +
@@ -9613,6 +9796,22 @@ class AdminActions {
       log.debug("Leaving AdminActions.applicationsAction(). " + action + " " +
                 (result.ok ? 'ok' : 'refused') + ".");
       return result;
+    }
+
+    // THE GATEWAY RULES OF AN MCP SERVER (#3257). One rule is added and
+    // removed with `add` and `remove`, as any value of the entry.
+    if (action === 'add-mcp-gateway-rules') {
+      const told = function (result: any): any {
+        log.debug("Entering told().");
+        log.debug("Leaving told(). " + action + " " +
+                  (result.ok ? 'ok' : 'refused') + ".");
+        return result;
+      };
+      const result = this.mcpGatewayRules(identifier, body);
+      log.debug("Leaving AdminActions.applicationsAction(). " + action);
+      // A promise once something was written.
+      return typeof result.then === 'function' ? result.then(told)
+        : told(result);
     }
 
     if (action === 'generate-did-key') {

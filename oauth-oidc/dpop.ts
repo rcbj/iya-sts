@@ -527,7 +527,7 @@ class Dpop {
     helpers.log.debug("Leaving Dpop.wire().");
   }
 
-  private iatSkewSeconds(): number {
+  iatSkewSeconds(): number {
     const { log, config } = this.deps;
     log.debug("Entering Dpop.iatSkewSeconds().");
     const seconds = Number(config.value('oauth2.dpopIatSkewS'));
@@ -851,7 +851,8 @@ class Dpop {
    *
    * @param rawHeader - the `DPoP` header
    * @param opts - `htm`, `htu`, `req`, and where a token is presented,
-   *   `accessToken` and `expectedJkt`
+   *   `accessToken` and `expectedJkt`. With `peek` the proof is checked and
+   *   not spent
    * @returns `{ ok: true, jkt, jwk, claims }`, or `{ ok: false, error,
    *   description, needNonce, errorCode }`
    */
@@ -1084,7 +1085,11 @@ class Dpop {
     // matters: a missing nonce is not a refusal but a REQUEST, answered with a
     // fresh nonce for the client to retry with, so it is reported separately
     // from a wrong one.
-    if (this.nonceModeOn()) {
+    // `peek` (#3257): a gateway asks this service about a request that another
+    // server will serve, and that server checks this proof again. So the
+    // nonce, which is that server's, is not asked for, and the proof is not
+    // remembered here. The caller holds it to one use in a place of its own.
+    if (!options.peek && this.nonceModeOn()) {
       if (claims.nonce === undefined) {
         log.debug("Leaving Dpop.verifyProof().");
         return fail('STS-OAUTH-0108', 'This server requires a DPoP nonce.',
@@ -1102,7 +1107,9 @@ class Dpop {
     // Section 11.1: replay. A proof is good for one request.
     this.pruneJtis();
     const replayed = seenJtis.has(String(claims.jti));
-    if (replayed) {
+    if (options.peek) {
+      log.debug("Dpop.verifyProof(): asked about, and not spent.");
+    } else if (replayed) {
       seenJtisCount.hit();
     } else {
       seenJtisCount.miss();
@@ -1158,6 +1165,11 @@ class Dpop {
                   'different key than the one that signed this DPoP proof ' +
                   '(cnf.jkt ' + options.expectedJkt + ', proof key ' + jkt +
                   ').');
+    }
+
+    if (options.peek) {
+      log.debug("Leaving Dpop.verifyProof(). Good, and not spent.");
+      return { ok: true, jkt: jkt, jwk: jwk, claims: claims, header: header };
     }
 
     // The bound (oauth2.dpopReplayCacheSize), asked LAST so every other
@@ -1848,6 +1860,7 @@ export = {
   // #46: the middleware that reserves a proof's jti across the cluster.
   proofClaims: slot.forward('proofClaims'),
   jktOf: slot.forward('jktOf'),
+  iatSkewSeconds: slot.forward('iatSkewSeconds'),
   nonceModeOn: slot.forward('nonceModeOn'),
   issueNonce: slot.forward('issueNonce'),
   nonceIsCurrent: slot.forward('nonceIsCurrent'),

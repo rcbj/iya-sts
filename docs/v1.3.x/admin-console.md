@@ -238,6 +238,7 @@ refuses it. Approved, it then runs as the first administrator's act.
 |---|---|
 | Removing a trust realm | always |
 | Granting an administrator role (`/admin/rbac`, a member of `ADMIN_READ`, `ADMIN_WRITE` or `SECURITY_ADMIN` on `/admin/roles` or a client conferring one, a member of one of their groups) | always, for those roles |
+| Changing which group holds an administrator role (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`) | always, whoever is in the group |
 | Revoking Admin Write or Security Administrator from one of its last two holders | when it would leave fewer than two |
 | Re-keying the Root, an Intermediate's branch or an Issuing CA | always |
 | Revoking a CA certificate (a serial on the Root's or an Intermediate's list) | always |
@@ -247,6 +248,24 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Rotating the key-encryption key | always |
 | Running the scheduler job that does either rotation (**Run now**, or `POST /admin-api/scheduler/run`) | always, for those jobs |
 | Turning `admin.dualControl` off, or changing `admin.dualControlLifetimeHours` | always |
+| Turning `scim.protectAdministrators` off, set, reset or removed from a realm | when it is on and would then be off |
+
+**LDAP and SCIM refuse what they cannot hold.** Neither can keep a change
+waiting for a second administrator, so while two-person approval is on both
+refuse a change that would give somebody an administrator role: a member added
+to one of the three groups, one of those groups created or renamed with members
+in it, or an application added to the role. LDAP answers `unwillingToPerform`
+(53), recorded as `STS-LDAP-0310`; SCIM answers `403`, recorded as
+`STS-SCIM-0097`, whatever `scim.protectAdministrators` says. The message says to
+make the change on the console, where it is held. Everything else about those
+groups is written as before, and with two-person approval off nothing changes.
+
+**A name an administrator role already lists is not given to a new person or
+application** while two-person approval is on, whichever door makes it: the
+console, the management API, an import, a registration or a first federated
+sign-in. It is refused and recorded as `STS-LDAP-0311` (`STS-LDAP-0310` over
+LDAP, `STS-SCIM-0097` over SCIM). Take the name off the role's group, or off
+the role, and make the entry again.
 
 An act that a realm's own administrator may not make, such as re-keying the
 Root CA or rotating the key-encryption key, waits in the default realm
@@ -295,7 +314,13 @@ program calling `/admin-api` gets HTTP **202** with `pending: true`,
 * **What happens on approval.** The act runs through the same operation, as
   the requester's act, against the state as it is at that moment, so an act
   that is no longer possible is refused then. It does not run if the
-  requester has since lost the authority.
+  requester has since lost the authority. Nor does an act that gives an
+  administrator role if the role, its group, or the members of a group about
+  to hold it have changed since it was asked for: it is listed as `failed`
+  (`STS-ADMIN-1140`), and is asked for again.
+* **An administrator role's group is created with nobody in it.** With members
+  the create is refused (`STS-ADMIN-1142`). Each member is added afterwards,
+  and each waits for the second administrator.
 * **Withdraw.** Only the administrator who asked may withdraw the act.
 * **Expiry.** An act nobody decides expires after
   `admin.dualControlLifetimeHours` (24 by default) and never runs. Ask
@@ -330,9 +355,10 @@ could decide each kind of act.
   setting on with one administrator would only check the roster on that day.
   A realm whose administrators later left would have every held act waiting
   for ever, including turning the setting off.
-* **The remaining gap.** Administrators can also be removed over LDAP, over
-  SCIM or by deleting the person, and two-person approval does not see those
-  changes. Watch for the audit row and the Mode page.
+* **The remaining gap.** LDAP and SCIM give nobody an administrator role
+  while two-person approval is on, but administrators can still be removed
+  over LDAP, over SCIM or by deleting the person, and two-person approval does
+  not see those changes. Watch for the audit row and the Mode page.
 
 ## How the console is laid out
 

@@ -680,7 +680,8 @@ class AgentApprovals {
    *
    * @param query - `relationshipId` and `agentId`, with `transactionId` or
    *   `approvalId`, and `sessionId` where the caller knows it
-   * @returns `{ approvalId, standingId, transaction }`, or null
+   * @returns `{ approvalId, standingId, transaction, scopes, audiences,
+   *   goodUntil }`, or null
    */
   evidence(query: Json): Json {
     const { log, store, now } = this.deps;
@@ -704,7 +705,9 @@ class AgentApprovals {
     }
     log.debug("Leaving AgentApprovals.evidence(). " + good);
     return good ? { approvalId: row.id, standingId: row.standingId || '',
-      transaction: Object.assign({}, row.transaction) } : null;
+      transaction: Object.assign({}, row.transaction),
+      scopes: row.scopes.slice(), audiences: row.audiences.slice(),
+      goodUntil: row.goodUntil } : null;
   }
 
   /**

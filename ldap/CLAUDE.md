@@ -1879,6 +1879,25 @@ is owed there too**, in `storedOf()` and `classify()`. Its normalizeDn is
 this file's rule, spelt again. `persistence/CLAUDE.md` (*THE BULK IMPORT*)
 has the rest.
 
+## A NEW USERNAME WRITTEN LIKE ANOTHER PERSON'S PRINCIPAL (#3349, 2026-12-24)
+
+**`principalNamesake()` is the one check, asked where a taken username is asked
+about.** In a realm with a KDC, `alice` and `alice@<this realm>` are written
+alike as Kerberos principals, and the first holder keeps the name: a new one is
+refused `STS-LDAP-0312` in either direction. Its header lists who asks it
+(`createUser()`, the LDAP add, modify and rename, SCIM's update,
+self-registration, a federated newcomer in `autoCreateUser()`) and who is not
+asked about. Which names are alike is `krb5_principals.js`'s
+`namesWrittenAlike()`, and it answers none where the realm has no KDC. It costs
+a create two or three indexed lookups. A registration waiting to be activated
+is a person here like any other.
+
+**Two creates at once share a claim**: `createClaimSpec()` claims `alice` for
+`alice@<this realm>` as well, so the second waits, catches up and is refused.
+A door that claims nothing for a taken username (a rename, a SCIM update, a
+sign-in that creates) claims nothing for this either. The offline bulk import
+does not ask; the KDC decides about such a pair at each request.
+
 ## A CREATE WAS A FUNCTION OF DIRECTORY SIZE, AND THE USERNAME INDEX IS WHY IT IS NOT (2026-09-07)
 
 `existingUserEntry()` is where the one-entry-per-person rule is ENFORCED: every
@@ -5223,3 +5242,34 @@ application attribute others read (`STS-REG-0382`), as the console does; a value
 already there can be taken off. `policyNames()` asks which groups a policy names
 of the parsed document, so an escaped or CDATA name is the name the PDP
 compares.
+
+## Two-person approval: LDAP and SCIM give nobody an administrator role (#3279)
+
+rcbj, 2026-12-24, to the merger: "Refuse at LDAP and SCIM". Neither protocol can
+answer "held", so while `admin.dualControl` is on `roleHolderAdded(before,
+after)` refuses the write: `STS-LDAP-0310` (53) from the add, modify and
+modifyDN handlers, `STS-SCIM-0097` from `putEntry()` when the principal's door
+is `scim`. The management API holds a grant already.
+
+**Every other door is asked one part of it, `entryNamedByRole()`**: is this new
+person, or this application's new identifier, one a console role lists already?
+A first sign-in, a registration and an import make entries too, so it is asked
+in `putEntry()`, which writes the audit row itself (`STS-LDAP-0311`) because
+several of those doors tell their caller only that nothing was made. Not asked,
+on purpose (`asksWhetherNamed()`): a seed, and the bootstrap administrator
+(`byService`). An entry read from the store, replicated or moved from another
+cell never reaches `putEntry()`. `applications.js`'s `save()` hands the refusal
+back on `how.refused`, so `register()` answers null and not a client nobody
+holds.
+
+* **It compares two states of ONE entry, not the operation**, so an attribute
+  or an operation added later is judged with nothing to list: a role group's
+  members in all three attributes, a console role's own entry, an application's
+  identifiers, and an entry whose DN a role group lists already.
+* **BEFORE is read as what the entry confers, AFTER by every `cn` value and the
+  RDN.** An entry that carries a role group's name as a second value is taken
+  for one, because a later removal of the first would make it one.
+* **The groups are the three settings', never the default names**
+  (`roles.CONSOLE_GROUP_SETTINGS`). A nested group is not followed anywhere.
+* **Taking a member away, or writing the members as they are, is not refused**:
+  a repair over LDAP has to stay possible.

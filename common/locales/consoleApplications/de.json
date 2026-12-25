@@ -1039,5 +1039,20 @@
   "protection.addList": "Liste dem Feld hinzufügen",
   "protection.recipientOne": "{field} enthält genau einen Ausdruck: Lassen Sie genau einen in der Liste.",
   "protection.addedN": "{n} Ausdruck/Ausdrücke zu {field} hinzugefügt. Drücken Sie im Formular Speichern, um sie zu behalten.",
-  "embeddedPeps.eventsExcluded": "Die Shared-Signals-Streams dieser Anwendung können pep-policies-changed nicht übertragen (ihr ssfAllowedEvents schließt es aus, oder der PEP hat es gemeldet), daher erfahren diese PEPs im Modus local von einer Richtlinienänderung erst bei ihrer Ersatzabfrage: {peps}. Fügen Sie urn:iya:sts:secevent:event-type:pep-policies-changed zu ssfAllowedEvents hinzu."
+  "embeddedPeps.eventsExcluded": "Die Shared-Signals-Streams dieser Anwendung können pep-policies-changed nicht übertragen (ihr ssfAllowedEvents schließt es aus, oder der PEP hat es gemeldet), daher erfahren diese PEPs im Modus local von einer Richtlinienänderung erst bei ihrer Ersatzabfrage: {peps}. Fügen Sie urn:iya:sts:secevent:event-type:pep-policies-changed zu ssfAllowedEvents hinzu.",
+  "gw.heading": "Gateway-Regeln",
+  "gw.note": "Was eine Anfrage an diese Anwendung ist, wenn ein Gateway per externer Autorisierung (envoy.service.auth.v3) danach fragt. Es gilt die genaueste Regel, und eine Anfrage ohne passende Regel wird abgelehnt. Eine Regel erlaubt nichts: Die Richtlinie beantwortet die Frage, die sie benennt.",
+  "gw.none": "Diese Anwendung hat keine Gateway-Regeln, daher wird jede Anfrage abgelehnt, nach der ein Gateway fragt.",
+  "gw.colRequest": "Anfrage",
+  "gw.colRpc": "JSON-RPC-Methode und Werkzeug",
+  "gw.colAction": "Aktion",
+  "gw.colResource": "Ressource",
+  "gw.remove": "Entfernen",
+  "gw.mcpHeading": "Regeln für einen MCP-Server",
+  "gw.mcpNote": "Fügt die Regeln für eine Sitzung, die Liste der Werkzeuge und den Aufruf jedes Werkzeugs nach seinem Namen hinzu. Erstellen Sie danach eine Richtlinie aus der Vorlage „MCP server behind a gateway“, um festzulegen, welche Werkzeuge aufgerufen werden dürfen.",
+  "gw.path": "Pfad des MCP-Servers",
+  "gw.mcpAdd": "Regeln hinzufügen",
+  "gw.oneHeading": "Eine Regel",
+  "gw.rule": "Die Regel als JSON",
+  "gw.add": "Regel hinzufügen"
 }
