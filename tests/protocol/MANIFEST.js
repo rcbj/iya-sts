@@ -3506,6 +3506,16 @@ const JOBS = [
   { file: 'sts_client_attestation.js',   browser: false },
   { file: 'vc_did.js',                   browser: false },
   // ---------------------------------------------------------------------
+  // #444's D12, PHASE 13 (2026-12-24): CELLS. What two cells do is the
+  // `cells` mode's jobs below. This is the one part a single service can
+  // be asked: a service not deployed as cells says so and places nothing
+  // (cell_libraries, cell_consoles, cell_handlers_c and
+  // cell_saml_federation, each its single-cell half). tests/CLAUDE.md says
+  // of each in-process file where its behaviour is asked.
+  // ---------------------------------------------------------------------
+  { file: 'sts_cells_single.js', browser: false, local: true,
+    optIn: '444' },
+  // ---------------------------------------------------------------------
   // TWO CELLS OF ONE SERVICE (#98, 2026-09-28). Each runs only in the
   // `cells` mode (`./run-tests.sh --modes=cells`), which hands the runner
   // both cells by name (STS_TEST_CELL_A_URL, STS_TEST_CELL_B_URL), and
