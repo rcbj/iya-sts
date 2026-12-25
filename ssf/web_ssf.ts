@@ -25,6 +25,8 @@
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
 import CaepRiscPage = require('./web_caep_risc');
+import AgentPeople = require('../admin-ui/web_agent_people');
+import ReasonField = require('../common/web_reason_field');
 
 /**
  * Draws Shared Signals from the answer of `GET /admin-api/ssf`: the
@@ -404,11 +406,15 @@ class SsfPage {
           (one === row.status ? ' selected' : '') + '>' + kit.esc(one) +
           '</option>';
       }).join('') + '</select>' +
-      '<input type="text" name="reason" size="28" placeholder="' +
-      kit.esc(t.text('consoleSsf.card.reasonPlaceholder')) + '">' +
+      '<label for="why-' + kit.esc(row.stream_id) + '">' +
+      t.html('consoleSsf.card.reasonPlaceholder') + '</label>' +
+      ReasonField.control('stream', t, { id: 'why-' + row.stream_id,
+                                         max: 1024 }) +
       '<button>' + t.html('consoleSsf.card.setStatus') + '</button>' +
       '</div></form>' +
-      '<form method="post" action="/admin/ssf"><div class="formrow">' +
+      '<form method="post" action="/admin/ssf">' +
+      AgentPeople.defaultButton(t.html('consoleSsf.card.transmit')) +
+      '<div class="formrow">' +
       '<input type="hidden" name="stream_id" value="' +
       kit.esc(row.stream_id) +
       '"><input type="hidden" name="action" value="transmit"><label ' +
@@ -425,9 +431,9 @@ class SsfPage {
       '<input type="text" name="payload" size="30" value="{}" ' +
       'placeholder="' + kit.esc(t.text('consoleSsf.card.payloadPlaceholder')) +
       '">' +
-      '<input type="text" name="subject" size="30" ' +
-      'placeholder="' + kit.esc(t.text('consoleSsf.card.subjectPlaceholder')) +
-      '">' +
+      AgentPeople.live(t, 'lSubject.' + row.stream_id,
+                       t.html('consoleSsf.card.subjectPlaceholder'), '',
+                       '/admin/ssf', { issuer: row.iss }) +
       '<button>' + t.html('consoleSsf.card.transmit') + '</button>' +
       '</div></form>' +
       '<form method="post" action="/admin/ssf"><div class="formrow">' +

@@ -187,8 +187,8 @@ function everyBox(t) {
     'xApplications.role-issuance.requirePhishingResistant',
     'xApplications.transaction-token-issuance.clients',
     'xOne.abac.resource', 'xOne.fga-default.application',
-    'xOne.uma-owner-default.owner',
     'xOperations.agent-authorization.deniedOperations',
+    'xOwner.uma-owner-default.owner',
     'xRoles.rbac.adminRoles', 'xRoles.rbac.readerRoles'],
   'A. the parameters of the templates that name something');
   same(t, [tokens.authzen, tokens.decide, tokens.peps, tokens.pep,
@@ -290,8 +290,12 @@ function attributes(t) {
        ['xMatch-subject.p', 'xMatch-role.p', 'xMatch-group.p',
         'xMatch-group.p', 'xMatch-groupkey.p', 'xMatch-host.p'],
        'C. a value is searched for as what its attribute holds');
-  same(t, ['', undefined, 'constructor', OWN + 'agent:owner', OWN + 'scope',
-           'employeeType'].map(of), ['', '', '', '', '', ''],
+  same(t, [of(OWN + 'uma:owner'), of(OWN + 'agent:owner'),
+           of(OWN + 'agent:sponsor')],
+       ['xMatch-subjectid.p', 'xMatch-party.p', 'xMatch-person.p'],
+       'C. a resource\'s owner by the subject, and an agent\'s by the entry');
+  same(t, ['', undefined, 'constructor', OWN + 'scope', 'employeeType']
+    .map(of), ['', '', '', '', ''],
        'C. and one whose attribute holds no such thing is a text box');
   // Every name of the table is in the sources that make the vocabulary.
   const dir = path.join(__dirname, '..', 'xacml');

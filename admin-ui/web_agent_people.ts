@@ -216,6 +216,26 @@ class AgentPeople {
   }
 
   /**
+   * What a field holds once something was chosen for it.
+   *
+   * @param token - the search's attribute
+   * @param fields - the form's fields
+   * @param chosen - what was chosen
+   * @returns the one value, the list, or the list in one text
+   */
+  static withChosen(token: string, fields: Json,
+                    chosen: string): string | string[] {
+    if (!AgentPeople.many(token)) {
+      return chosen;
+    }
+    const held = AgentPeople.held(fields, token);
+    const all = held.some((one) =>
+      one.toLowerCase() === chosen.toLowerCase())
+      ? held : held.concat([chosen]);
+    return FIELDS[base(token)].list ? all.join(', ') : all;
+  }
+
+  /**
    * The page's state after a press: the form as it was with what was chosen,
    * and the results. One search is open at a time.
    *
@@ -230,13 +250,8 @@ class AgentPeople {
     const token = String(asked.attribute);
     const draft = Object.assign({}, fields);
     if (asked.add) {
-      const held = AgentPeople.held(fields, token);
-      const list = !!FIELDS[base(token)].list;
-      const all = held.some((one) =>
-        one.toLowerCase() === asked.add.toLowerCase())
-        ? held : held.concat([asked.add]);
-      draft[AgentPeople.nameOf(token)] = list ? all.join(', ')
-        : AgentPeople.many(token) ? all : asked.add;
+      draft[AgentPeople.nameOf(token)] = AgentPeople.withChosen(token, fields,
+                                                                asked.add);
     }
     const was = before || {};
     return Object.assign({}, was, {
@@ -266,9 +281,6 @@ class AgentPeople {
     const field = FIELDS[base(token)];
     const kind = field.kind || 'principals';
     const found = (o.finds || {})[token];
-    // A reference is searched for as its kind says, which only the results
-    // know: until then it is either.
-    const of = AgentFinds.of(found ? found.kind : kind);
     const values = ([] as unknown[]).concat(value === undefined ||
       value === null ? [] : value as Json).map(String).filter(Boolean);
     const label = esc(WebKit.unescapeText(WebKit.plainTextOf(o.label)));
@@ -297,15 +309,64 @@ class AgentPeople {
       ? values.concat(field.kind ? ['', ''] : ['']).map((one, i) =>
         box(one, i === values.length ? 'fgv-' + token : '', !i)).join(' ')
       : box(values[0] || '', o.id || 'fgv-' + token, true)) +
-      WebKit.fieldSearchOf(token, kind, found, o.post, t,
-        { kinds: field.kinds, many: AgentPeople.many(token),
-          called: XacmlFields.accepts(token)
-            ? WebKit.plainTextOf(o.label) : '', handles: !!field.by,
-          word: field.kind ? (kind === 'references' ? kind
-            : (of as Json).word) : '',
-          noun: of ? of.noun : 'application' }) +
+      AgentPeople.search(t, token, found, o.post,
+                         WebKit.plainTextOf(o.label)) +
       (field.typed ? '<span class="state-none fg-hint">' +
         t.html('consoleKit.find.typed') + '</span>' : '');
+  }
+
+  /**
+   * The search of one field.
+   *
+   * @param t - the translator
+   * @param token - the search's attribute
+   * @param found - its results, or nothing
+   * @param post - where the form posts
+   * @param called - the field's name, as text
+   * @returns the HTML
+   */
+  static search(t: Json, token: string, found: Json, post: string,
+                called: string): string {
+    const field = FIELDS[base(token)];
+    const kind = field.kind || 'principals';
+    // A reference is searched for as its kind says, which only the results
+    // know: until then it is either.
+    const of = AgentFinds.of(found ? found.kind : kind);
+    return WebKit.fieldSearchOf(token, kind, found, post, t,
+      { kinds: field.kinds, many: AgentPeople.many(token),
+        called: XacmlFields.accepts(token) ? called : '',
+        handles: !!field.by,
+        word: field.kind ? (kind === 'references' ? kind
+          : (of as Json).word) : '',
+        noun: of ? of.noun : 'application' });
+  }
+
+  /**
+   * One field of a page that is not drawn again for a search: the runtime
+   * draws the results in the cell (`ConsoleRuntime.searchInPlace()`), and
+   * everything else that was typed on the page stays.
+   *
+   * @param t - the translator
+   * @param token - the search's attribute, one of `XacmlFields`
+   * @param label - the label as HTML
+   * @param value - what it holds
+   * @param post - where the form posts
+   * @param o - optional: `id` and `attrs` of the box, `bare` where the page
+   *   has the label already, and `issuer`, whose subject an event names
+   * @returns the HTML
+   */
+  static live(t: Json, token: string, label: string, value: unknown,
+              post: string, o: Json = {}): string {
+    const esc = WebKit.esc;
+    const id = String(o.id || 'fgv-' + token);
+    return '<div id="fgc-' + esc(token) + '" class="fg-cell fg-search ' +
+      'fg-solo fg-live" tabindex="-1" data-called="' +
+      esc(WebKit.unescapeText(WebKit.plainTextOf(label))) + '"' +
+      (o.issuer ? ' data-issuer="' + esc(o.issuer) + '"' : '') + '>' +
+      (o.bare ? '' : '<label class="fg-name" for="' + esc(id) + '">' + label +
+        '</label>') +
+      AgentPeople.control(t, token, value, { label: label, post: post,
+        finds: {}, id: id, attrs: o.attrs }) + '</div>';
   }
 
   /**

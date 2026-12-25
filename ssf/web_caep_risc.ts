@@ -22,6 +22,8 @@
 
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
+import AgentPeople = require('../admin-ui/web_agent_people');
+import ReasonField = require('../common/web_reason_field');
 
 /**
  * Draws CAEP from the answer of `GET /admin-api/caep` and RISC from that of
@@ -56,6 +58,21 @@ class CaepRiscPage {
   static riscTiles(json, t) {
     return CaepRiscPage.vocabularyTiles(json,
       t.text('consoleCaepRisc.tile.accountsTracked'), t);
+  }
+
+  /**
+   * The two reasons an event of either vocabulary may carry: one for the
+   * receiver's administrators, one for the person it is about.
+   *
+   * @param t - the page's translator (#539)
+   * @returns the two controls as HTML
+   */
+  static reasons(t) {
+    return ['reason_admin', 'reason_user'].map(function (name) {
+      return '<label>' + name + ' ' +
+        ReasonField.control(name === 'reason_user' ? 'signalPerson'
+          : 'signal', t, { name: name, max: 1024 }) + '</label>';
+    }).join(' ');
   }
 
   /**
@@ -207,10 +224,7 @@ class CaepRiscPage {
           '&quot;not-compliant&quot;}">' +
           '</label>' +
           '</div><div class="formrow">' +
-          '<label>reason_admin <input type="text" name="reason_admin" ' +
-          'size="40"></label> ' +
-          '<label>reason_user <input type="text" name="reason_user" ' +
-          'size="40"></label>' +
+          CaepRiscPage.reasons(t) +
           '</div><div class="formrow"><button>' +
           t.html('consoleCaepRisc.form.emit') + '</button></div></form>'
             : '') +
@@ -460,12 +474,14 @@ class CaepRiscPage {
                 lifecycle: picked.lifecycle,
                 optOut: picked.optOut }) + '</p>'
             : kit.note(t.html('consoleCaepRisc.risc.pickNote'))) +
-          '<form method="post" action="/admin/risc"><div class="formrow">' +
+          '<form method="post" action="/admin/risc">' +
+          AgentPeople.defaultButton(t.html('consoleCaepRisc.form.emit')) +
+          '<div class="formrow">' +
           '<input type="hidden" name="action" value="emit">' +
-          '<label>' + t.html('consoleCaepRisc.form.account') +
-          ' <input type="text" name="account_id" size="24" ' +
-          'value="' + kit.esc(picked ? picked.accountId : '') +
-          '"></label> <label>' + t.html('consoleCaepRisc.form.event') +
+          AgentPeople.live(t, 'lAccount',
+                           t.html('consoleCaepRisc.form.account'),
+                           picked ? picked.accountId : '', '/admin/risc') +
+          ' <label>' + t.html('consoleCaepRisc.form.event') +
           ' <select name="type">' + typeOptions +
           '</select></label>' +
           '</div><div class="formrow">' +
@@ -474,10 +490,7 @@ class CaepRiscPage {
           'placeholder="{&quot;reason&quot;:&quot;hijacking&quot;}">' +
           '</label>' +
           '</div><div class="formrow">' +
-          '<label>reason_admin <input type="text" name="reason_admin" ' +
-          'size="40"></label> ' +
-          '<label>reason_user <input type="text" name="reason_user" ' +
-          'size="40"></label>' +
+          CaepRiscPage.reasons(t) +
           '</div>' +
           kit.note(t.html('consoleCaepRisc.risc.reasonNote')) +
           '<div class="formrow"><button>' +

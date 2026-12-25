@@ -21,7 +21,12 @@
 //      asks for no decision;
 //   5. a refused form keeps what was entered, under the refusal;
 //   6. each search leaves its own tab open, with the keyboard in it, and
-//      Enter in it searches.
+//      Enter in it searches;
+//   7. on other pages a field is searched where it stands: a setting takes a
+//      group and a role while another box keeps what was typed, a RISC
+//      event is sent about the person found, with a reason from the list;
+//   8. the owner of a resource is stored in a policy as the person's subject,
+//      with their name beside it, and an agent's owner as the entry.
 //
 // EVERY CHECK RUNS, and the job fails at the end with all that did not hold.
 //
@@ -114,6 +119,37 @@ async function choose(who, token, text, value, which) {
     button: cell + ' [name=fgadd][value="' + one + '"]' });
   log.debug('Leaving choose().');
   return seen;
+}
+
+// The same on a page that is not drawn again: the results come in the cell.
+async function chooseHere(who, token, text, value) {
+  log.debug('Entering chooseHere(). ' + token);
+  const cell = '[id="fgc-' + token + '"]';
+  await who.script('const cell = document.querySelector(arguments[0]); ' +
+    'cell.querySelector("input[type=text]").focus(); ' +
+    'cell.querySelector("[data-fg-find]").value = arguments[1]; ' +
+    'cell.querySelector("[name=fgsearch]").click();', cell, text);
+  const wait = async function (what, args) {
+    log.debug('Entering wait().');
+    let got = false;
+    for (let i = 0; i < 80 && !got; i += 1) {
+      got = await who.script(what, ...args);
+      if (!got) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+    log.debug('Leaving wait().');
+    return got;
+  };
+  assert.ok(await wait('const b = Array.from(document.querySelectorAll(' +
+    'arguments[0] + " [name=fgadd]")).find((one) => one.value.toLowerCase()' +
+    ' === arguments[1]); if (b) { b.click(); } return !!b;',
+  [cell, (token + '|' + value).toLowerCase()]),
+  text + ' was not found for ' + token);
+  assert.ok(await wait('return !document.querySelector(arguments[0])' +
+    '.classList.contains("fg-search-open");', [cell]),
+  'the choice for ' + token + ' did not close its search');
+  log.debug('Leaving chooseHere().');
 }
 
 // The name beside a box, once it is there: it is looked up.
@@ -314,6 +350,87 @@ async function refusal(who, w) {
   log.debug('Leaving refusal().');
 }
 
+async function elsewhere(who, w) {
+  log.debug('Entering elsewhere().');
+  const boxes = () => who.script('return ["delegation-protectedGroups", ' +
+    '"delegation-actorRole"].map(function (one) { ' +
+    'const box = document.getElementById("cfg-" + one); ' +
+    'return box ? box.value : null; });');
+  await who.open('/admin/delegation-settings');
+  await who.script('const box = document.getElementById(' +
+    '"cfg-delegation-protectedGroups"); box.value = arguments[0]; ' +
+    'box.dispatchEvent(new Event("input", { bubbles: true }));', OUTSIDE);
+  await chooseHere(who, 'sActorRole', ROLE, ROLE);
+  await chooseHere(who, 'sProtected', GROUP, GROUP);
+  const before = await boxes();
+  await who.press('the settings', { form: formOf('sActorRole'),
+                                    button: OWN + ':not([formaction])' });
+  await who.open('/admin/delegation-settings');
+  const after = await boxes();
+  check('7. a setting takes a group and a role, and keeps what was typed',
+    function () {
+      const want = [OUTSIDE + ', ' + GROUP, ROLE];
+      assert.deepStrictEqual(before.slice(0, 2), want);
+      assert.deepStrictEqual(after.slice(0, 2).map((one) =>
+        String(one).replace(/, */g, ', ')), want);
+    });
+  await who.open('/admin/risc');
+  await chooseHere(who, 'lAccount', w.ann.username, w.ann.username);
+  await who.script('const list = document.querySelector(' +
+    '"select[data-field=reason_user]"); list.value = "reported"; ' +
+    'list.dispatchEvent(new Event("change", { bubbles: true }));');
+  const sent = await who.script('const f = document.querySelector(' +
+    'arguments[0]); return [f.elements.account_id.value, ' +
+    'f.elements.reason_admin.value, f.elements.reason_user.value];',
+  formOf('lAccount'));
+  await who.press('the event', { form: formOf('lAccount'), button: OWN });
+  const said = await who.told();
+  check('7. an event is about the person found, for a reason of the list',
+    function () {
+      assert.deepStrictEqual(sent, [w.ann.username, '',
+                                    'Somebody reported a problem.']);
+      assert.strictEqual(said.error, '');
+    });
+  log.debug('Leaving elsewhere().');
+}
+
+async function owners(who, w) {
+  log.debug('Entering owners().');
+  const node = (await w.tree()).find((row) => row.kind === 'match');
+  const at = PAGE + '?policy=' + encodeURIComponent(POLICY) +
+    '#xacml-tab-editor';
+  const stored = async () => (await w.tree()).find((row) =>
+    row.path === node.path).edit.node.value.lexical;
+  const as = async function (attribute, field) {
+    log.debug('Entering as(). ' + attribute);
+    await kit.admin(BASE, '/xacml/edit-match', { policy: POLICY,
+      path: node.path, attributeId: attribute });
+    await who.open(at);
+    const token = field + '.' + node.path;
+    // The row is found by the username, and what is stored is not that.
+    await choose(who, token, w.ann.username, field === 'xMatch-party'
+      ? w.annDn : w.ann.username);
+    const name = await named(who, token);
+    await who.press('the match', { form: formOf(token), button: OWN });
+    log.debug('Leaving as().');
+    return [await stored(), name];
+  };
+  const resource = await as('urn:sts:xacml:uma:owner', 'xMatch-subjectid');
+  const agent = await as('urn:sts:xacml:agent:owner', 'xMatch-party');
+  const subject = (await kit.call('GET', BASE + '/admin-api/users?user=' +
+    encodeURIComponent(w.ann.username))).json.subject;
+  check('8. a resource\'s owner is the subject, with the name beside it',
+    function () {
+      assert.ok(/^urn:uuid:/.test(subject), subject);
+      assert.deepStrictEqual(resource, [subject, w.ann.username]);
+    });
+  check('8. and an agent\'s owner is the entry', function () {
+    assert.strictEqual(agent[0], w.annDn);
+    assert.ok(agent[1] && !/^Nothing/.test(agent[1]), agent[1]);
+  });
+  log.debug('Leaving owners().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await kit.admin(root, '/realms/create', { id: REALM,
@@ -355,6 +472,8 @@ async function main() {
     await scope(w.admin, w);
     await decision(w.admin, w);
     await refusal(w.admin, w);
+    await owners(w.admin, w);
+    await elsewhere(w.admin, w);
   } finally {
     if (w.admin) {
       await w.admin.close();
@@ -362,7 +481,7 @@ async function main() {
   }
   assert.deepStrictEqual(failed, [], failed.length + ' of ' + checks +
     ' checks failed');
-  assert.ok(checks >= 11, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 17, 'only ' + checks + ' checks ran');
   log.info('sts_xacml_fields_console: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

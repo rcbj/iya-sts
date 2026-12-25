@@ -32,6 +32,8 @@ type Json = any;
 
 /** What `control()` is told of one form. */
 interface ReasonOptions {
+  // What the reason is posted as, where that is not `reason`.
+  name?: string;
   // The id of the list, for a label elsewhere.
   id?: string;
   // The longest text the operation takes.
@@ -98,7 +100,18 @@ const KINDS: Record<string, readonly string[]> = Object.freeze({
   compliance: ['checked', 'outdated', 'policyMissing', 'corrected'],
   deviceLost: ['lost', 'stolen', 'compromised', 'investigating'],
   deviceBack: ['found', 'reset', 'investigated', 'byMistake'],
-  tokenBack: ['found', 'byMistake', 'investigated']
+  tokenBack: ['found', 'byMistake', 'investigated'],
+  // Why an event stream is paused, stopped or started again, for whoever
+  // receives it.
+  stream: ['maintenance', 'investigating', 'unexpected', 'testing',
+    'corrected', 'notNeeded'],
+  // Why a security event is sent (CAEP and RISC): for the receiver's
+  // administrators and for the person it is about.
+  signal: ['testing', 'reported', 'unexpected', 'investigating',
+    'compromised', 'lost', 'stolen', 'roleChanged', 'personLeft',
+    'corrected'],
+  signalPerson: ['reported', 'investigating', 'maintenance', 'lost', 'stolen',
+    'roleChanged', 'corrected']
 });
 
 // The kind each act on an agent, a delegation or a hold is.
@@ -156,15 +169,17 @@ class ReasonField {
     const keys = KINDS[kind] || KINDS[ACTS[kind]];
     const key = keys.indexOf(ReasonField.keyOf(held)) >= 0
       ? ReasonField.keyOf(held) : (held ? OTHER : '');
-    const option = (value: string, name: string): string =>
+    const name = esc(options.name || 'reason');
+    const option = (value: string, said: string): string =>
       '<option value="' + value + '"' + (value === key ? ' selected' : '') +
-      '>' + t.html('reasons.' + name) + '</option>';
+      '>' + t.html('reasons.' + said) + '</option>';
     return '<select data-reason="' + (options.required ? 'required' : '') +
-      '"' + (options.id ? ' id="' + esc(options.id) + '"' : '') +
+      '" data-field="' + name + '"' +
+      (options.id ? ' id="' + esc(options.id) + '"' : '') +
       (options.required ? ' required' : '') + '>' + option('', 'choose') +
       keys.map((one: string): string => option(one, one)).join('') +
-      option(OTHER, OTHER) + '</select> <input type="text" name="reason" ' +
-      'size="40" maxlength="' + options.max + '" autocomplete="off" ' +
+      option(OTHER, OTHER) + '</select> ' +
+      '<input type="text" name="' + name + '" size="40" maxlength="' + options.max + '" autocomplete="off" ' +
       'aria-label="' + esc(t.text('reasons.otherText')) + '" placeholder="' +
       esc(t.text('reasons.otherText')) + '" value="' + esc(held) + '"' +
       (key === OTHER ? (options.required ? ' required' : '') : ' hidden') +
@@ -175,13 +190,18 @@ class ReasonField {
     const all: Json[] = doc && doc.querySelectorAll ? Array.prototype.slice
       .call(doc.querySelectorAll('select[data-reason]')) : [];
     return all.filter((list: Json): boolean => !!list.form &&
-      !!list.form.elements.reason);
+      !!ReasonField.textOf(list));
+  }
+
+  // The text a list is of. A form can have several.
+  private static textOf(list: Json): Json {
+    return list.form.elements[list.getAttribute('data-field') || 'reason'];
   }
 
   // Shows the text box for "Other", and asks for it only there: a box that
   // is hidden and required would hold the form without saying why.
   private static show(list: Json): void {
-    const field = list.form.elements.reason;
+    const field = ReasonField.textOf(list);
     const open = list.value === OTHER;
     field.hidden = !open;
     field.required = open && list.getAttribute('data-reason') === 'required';
@@ -195,7 +215,7 @@ class ReasonField {
    */
   static names(doc: Json): void {
     ReasonField.lists(doc).forEach(function (list: Json): void {
-      const held = String(list.form.elements.reason.value || '');
+      const held = String(ReasonField.textOf(list).value || '');
       const key = ReasonField.keyOf(held);
       const offered = Array.prototype.some.call(list.options,
         (one: Json): boolean => !!key && one.value === key);
@@ -216,7 +236,7 @@ class ReasonField {
     const lists = ReasonField.lists(doc);
     lists.forEach(function (list: Json): void {
       list.addEventListener('change', function (): void {
-        const field = list.form.elements.reason;
+        const field = ReasonField.textOf(list);
         field.value = SENTENCES[list.value] || '';
         ReasonField.show(list);
         if (!field.hidden) {

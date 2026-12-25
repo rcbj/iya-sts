@@ -91,6 +91,10 @@ const KINDS: Record<string, Kind> = {
   groups: Object.assign({ value: (row: Group) => row.dn }, GROUP),
   groupkeys: Object.assign({ value: (row: Group) =>
     XacmlFields.normal(row.dn) }, GROUP),
+  // And by the name a setting compares: with a comma it would be two there.
+  groupnames: Object.assign({ value: (row: Group) =>
+    String(row.cn || '').indexOf(',') < 0 ? row.cn : '' }, GROUP,
+  { label: () => '' }),
   // A person by username.
   usernames: { path: 'users', list: 'users', word: 'people', noun: 'person',
     value: (row: Row<'getUsers', 'users'>) => row.key,

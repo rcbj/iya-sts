@@ -16,6 +16,7 @@
 // 3. "Other" opens the box, which holds the form only where a reason is
 //    required.
 // 4. What was chosen or typed is there again when the page is drawn again.
+// 5. A form with two reasons keeps them apart.
 // ===========================================================================
 
 const fs = require('fs');
@@ -67,7 +68,8 @@ function drawn(html) {
   const list = { value: (options.find((one) => one.selected) ||
     options[0]).value, options: options, required: / required/.test(head),
   form: { elements: { reason: field } },
-  getAttribute: () => (/data-reason="([^"]*)"/.exec(head) || [])[1],
+  getAttribute: (name) => (new RegExp(name + '="([^"]*)"').exec(head) ||
+    [])[1],
   addEventListener: (name, fn) => {
     changed = fn;
   } };
@@ -158,6 +160,36 @@ function other(t) {
   log.debug('Leaving other().');
 }
 
+// Two reasons in one form (#3028), each posted under a name of its own.
+function several(t) {
+  log.debug('Entering several().');
+  const T = translator('sv');
+  const of = function (name) {
+    log.debug('Entering of(). ' + name);
+    const html = ReasonField.control('signal', T, { max: 9, name: name });
+    const page = drawn(html.replace('name="' + name + '"', 'name="reason"'));
+    log.debug('Leaving of().');
+    return { page: page, html: html };
+  };
+  const one = of('reason_admin');
+  const two = of('reason_user');
+  const elements = { reason_admin: one.page.field,
+                     reason_user: two.page.field };
+  const lists = [one.page.list, two.page.list];
+  lists.forEach((list) => {
+    list.form = { elements: elements };
+  });
+  t.equal(ReasonField.wire({ querySelectorAll: () => lists }), 2,
+          '5. both lists of a form are wired');
+  two.page.choose('stolen');
+  t.check(one.page.field.value === '' &&
+    two.page.field.value === ReasonField.SENTENCES.stolen,
+  '5. a choice fills its own text and not the other one');
+  t.check(/ name="reason_user"/.test(two.html) &&
+    !/ name="reason"/.test(two.html), '5. which is posted under its name');
+  log.debug('Leaving several().');
+}
+
 function again(t) {
   log.debug('Entering again().');
   const T = translator('en');
@@ -201,6 +233,7 @@ module.exports = {
     stored(t);
     other(t);
     again(t);
+    several(t);
     log.debug('Leaving run().');
   }
 };

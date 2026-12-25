@@ -14,11 +14,16 @@
 // is not always a distinguished name: a decision is asked about a username, a
 // client id or an agent's id, and a policy that names a group names its DN
 // without capitals (`DelegationPolicy.normalizeDn()`). A choice that would
-// never match is worse than none, so an attribute whose value no list has (an
-// agent's owner, which is kept by its entryUUID) is not searched for.
+// never match is worse than none, so an attribute whose value no list has is
+// not searched for. A person who is compared by their subject is asked for
+// once more when they are chosen (`subjectPath()`): no list has it.
 //
 // A policy may name what is not in this realm, so every field here can be
 // typed in.
+//
+// AND THE FIELDS OF OTHER PAGES THAT NAME SOMETHING, a setting or one of a
+// form (`LIVE`): the same searches, run where the field stands and with no
+// page drawn again (`AgentPeople.live()`).
 //
 // A static utility class, on `web_kit.ts`'s terms: no state, no log.
 // ---------------------------------------------------------------------------
@@ -43,6 +48,12 @@ const VALUES: Record<string, Json> = {
   subject: { kinds: PARTIES, by: 'handle' },
   person: { kinds: ['people'] },
   owner: { kinds: ['people', 'groups'], by: 'normal' },
+  // Whoever answers for an agent or a delegation, by the entry, and an agent
+  // by its id.
+  party: { kinds: ['people', 'groups', 'applications', 'agents'],
+           by: 'entry' },
+  // A person by the subject their tokens have, an application by its name.
+  subjectid: { kinds: ['people', 'applications'], by: 'subject' },
   group: { kind: 'groups', named: true },
   groupkey: { kind: 'groupkeys', named: true },
   role: { kind: 'roles' },
@@ -84,6 +95,11 @@ const ATTRIBUTES: Record<string, string> = {
   [OWN + 'authzen:request-application']: 'application',
   [OWN + 'role-eligibility:application']: 'application',
   [OWN + 'role-eligibility:role-application']: 'application',
+  [OWN + 'uma:owner']: 'subjectid',
+  [OWN + 'agent:owner']: 'party',
+  [OWN + 'agent:sponsor']: 'person',
+  [OWN + 'agent:delegator']: 'party',
+  [OWN + 'agent:principal']: 'party',
   [OWN + 'agent:audience']: 'application',
   [OWN + 'agent:host']: 'host',
   [OWN + 'agent:delegation']: 'delegation',
@@ -100,8 +116,31 @@ const PARAMETERS: Record<string, string> = {
   neverLockOut: 'applications', requirePhishingResistant: 'applications',
   requireHardwareProtected: 'applications', deviceExempt: 'applications',
   clients: 'applications', application: 'application', resource: 'application',
-  owner: 'application', deniedOperations: 'operations'
+  owner: 'owner', deniedOperations: 'operations'
 };
+
+// The settings that name something, by their keys.
+const SETTINGS: Record<string, string> = {
+  'delegation.protectedGroups': 'sProtected',
+  'delegation.actorRole': 'sActorRole',
+  'xacml.accessPolicy': 'sAccess', 'xacml.issuancePolicy': 'sIssuance',
+  'xacml.riskResponsePolicy': 'sRisk', 'xacml.signalResponsePolicy': 'sSignal'
+};
+
+// The fields that are searched where they stand.
+const LIVE: Record<string, Json> = {
+  // Whose values the claims pages show.
+  lUser: { name: 'user', kind: 'usernames', named: true },
+  // Whom a RISC event is about, and the subject of an event sent on a stream.
+  lAccount: { name: 'account_id', kind: 'usernames', named: true },
+  lSubject: { name: 'subject', kinds: ['people'], by: 'event', named: true }
+};
+Object.keys(SETTINGS).forEach((key) => {
+  LIVE[SETTINGS[key]] = key === 'delegation.protectedGroups'
+    ? { name: key, kind: 'groupnames', list: true, max: 8192 }
+    : { name: key, kind: key === 'delegation.actorRole' ? 'roles'
+      : 'policies' };
+});
 
 const FIELDS: Record<string, Json> = {
   // Whose AuthZEN scope or callbacks are set: a name or a DN.
@@ -117,6 +156,7 @@ const FIELDS: Record<string, Json> = {
   xResource: { name: 'resource', kind: 'applications' },
   // A template's parameter, `<field>.<template>.<parameter>`.
   xOne: { name: '', kind: 'applications' },
+  xOwner: Object.assign({ name: '', named: true }, VALUES.subjectid),
   xRoles: { name: '', kind: 'roles', list: true, max: 8192 },
   xApplications: { name: '', kind: 'applications', list: true, max: 8192 },
   xOperations: { name: '', kind: 'operations', list: true, max: 8192 }
@@ -128,6 +168,7 @@ Object.keys(VALUES).forEach(function (what) {
   FIELDS['xMatch-' + what] = Object.assign({ name: 'value' }, common);
   FIELDS['xValue-' + what] = Object.assign({ name: 'lexical' }, common);
 });
+Object.assign(FIELDS, LIVE);
 Object.keys(FIELDS).forEach((token) => {
   FIELDS[token].typed = true;
 });
@@ -253,7 +294,8 @@ class XacmlFields {
     const what = Object.prototype.hasOwnProperty.call(PARAMETERS, parameter)
       ? PARAMETERS[parameter] : '';
     const token = { roles: 'xRoles', applications: 'xApplications',
-                    operations: 'xOperations', application: 'xOne' }[what];
+                    operations: 'xOperations', application: 'xOne',
+                    owner: 'xOwner' }[what];
     return token ? token + '.' + template + '.' + parameter : '';
   }
 
@@ -323,8 +365,11 @@ class XacmlFields {
     const kind: Record<string, string> = { people: 'person',
       groups: 'group', applications: 'application', agents: 'agent' };
     return (answer[list.path] || []).map((row: Json) => ({ kind: kind[which],
+      // Somebody with no entry has no subject to be compared by.
       value: by === 'normal' ? XacmlFields.normal(row.dn)
-        : String(row[list.id] || ''),
+        : by === 'entry' && which !== 'agents' ? String(row.dn || '')
+          : which === 'people' && by !== 'handle' && !row.dn ? ''
+            : String(row[list.id] || ''),
       label: String(list.name(row) || '') }));
   }
 
@@ -339,8 +384,86 @@ class XacmlFields {
   static namesOf(token: string, value: string): Lookup[] | null {
     const field = XacmlFields.accepts(token)
       ? FIELDS[String(token).split('.')[0]] : null;
-    return field && field.named ? XacmlFields.lookups(value,
-      field.kinds || [LISTED[field.kind]]) : null;
+    if (!field || !field.named) {
+      return null;
+    }
+    const subject = field.by === 'event' ? XacmlFields.subjectOf(value)
+      : value;
+    return (field.by === 'event' || field.by === 'subject') &&
+      /^urn:uuid:/i.test(subject)
+      ? [{ path: XacmlFields.personPath(subject),
+           read: (answer: Json): string | null | undefined =>
+             !answer ? undefined : !answer.known ? null
+               : XacmlFields.personName(answer) }]
+      : XacmlFields.lookups(subject, field.kinds || [LISTED[field.kind]]);
+  }
+
+  /**
+   * The setting's field, for one that names something.
+   *
+   * @param key - the setting
+   * @returns the search's attribute, or ''
+   */
+  static ofSetting(key: string): string {
+    return Object.prototype.hasOwnProperty.call(SETTINGS, key)
+      ? SETTINGS[key] : '';
+  }
+
+  // One person: the answer has their subject, which no list has.
+  private static personPath(who: string): string {
+    return '/admin-api/users?' + new URLSearchParams({ user: who }).toString();
+  }
+
+  private static personName(answer: Json): string {
+    // Asked for by their subject, `user` says the subject again.
+    const entry = (answer.ldap || {}).entry || {};
+    return String(((entry.attributes || {}).uid || [])[0] || '');
+  }
+
+  /**
+   * Whom an event's subject names.
+   *
+   * @param text - the subject identifier, as JSON
+   * @returns the `sub`, or '' for a text that is no such thing
+   */
+  static subjectOf(text: string): string {
+    let read: Json = null;
+    try {
+      read = JSON.parse(text);
+    } catch {
+      // Typed, and not finished yet: it names nobody.
+      read = null;
+    }
+    return read && typeof read.sub === 'string' ? read.sub : '';
+  }
+
+  /**
+   * What has to be asked before a choice can be put in its field.
+   *
+   * @param asked - `WebAnswers.fieldSearchOf()`'s answer
+   * @returns the path of the one person, or '' where what was chosen is it
+   */
+  static subjectPath(asked: Json): string {
+    const token = String(asked.attribute || '');
+    const by = XacmlFields.accepts(token)
+      ? FIELDS[token.split('.')[0]].by : '';
+    return asked.add && asked.which === 'people' &&
+      (by === 'subject' || by === 'event')
+      ? XacmlFields.personPath(asked.add) : '';
+  }
+
+  /**
+   * What a chosen person is in a field that takes a subject.
+   *
+   * @param token - the search's attribute
+   * @param answer - the person's own answer, or null when it failed
+   * @param issuer - who issues the subject, for an event's
+   * @returns the value, or '' where the answer has no subject
+   */
+  static subjectValue(token: string, answer: Json, issuer: string): string {
+    const sub = String((answer && answer.subject) || '');
+    return !sub || FIELDS[String(token).split('.')[0]].by !== 'event' ? sub
+      : JSON.stringify({ format: 'iss_sub', iss: issuer, sub: sub });
   }
 
   /**

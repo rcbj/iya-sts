@@ -2798,6 +2798,13 @@ class ConsoleRuntime extends SpaClient {
     }
     // A FIELD'S SEARCH (#459) is a round trip that needs data: the list
     // operation's page of five, drawn under the box. It writes nothing.
+    const live = this.liveCell(findIn && fields.fgsearch === findIn ? typedIn
+      : submitter);
+    if (live && (fields.fgsearch !== undefined ||
+                 fields.fgadd !== undefined)) {
+      await this.searchInPlace(live, fields, target.pathname);
+      return;
+    }
     if (page && this.view && WebAnswers.isFieldSearch(page, fields)) {
       if (WebAnswers.isXacmlSearch(page, fields)) {
         await this.agentPeopleSearch(fields);
@@ -2892,7 +2899,8 @@ class ConsoleRuntime extends SpaClient {
     const sent = multipart
       ? await this.multipartBody(operation, data)
       : { operation: operation,
-          body: this.shapeFields(fields, await this.requestSchema(operation),
+          body: this.shapeFields(WebAnswers.withoutSearch(fields),
+                                 await this.requestSchema(operation),
                                  ConsoleRuntime.uncheckedBoxes(form)) };
     const res = await this.api('POST', sent.operation, sent.body);
     if (!res) {
@@ -3511,6 +3519,48 @@ class ConsoleRuntime extends SpaClient {
     if (!AgentPeople.accepts(token)) {
       return;
     }
+    const found = await this.findFor(asked, fields, '');
+    this.view.json = Object.assign({}, this.view.json, {
+      state: AgentPeople.stateAfter((this.view.json || {}).state, fields,
+                                    asked, found) });
+    this.drawView(null, '');
+    const doc = this.env.document;
+    const refocus = function () {
+      const box = doc.getElementById(found ? 'fgq-' + token
+        : 'fgv-' + token) || doc.getElementById('new-' + token);
+      if (box && box.focus) {
+        box.focus({ preventScroll: true });
+      }
+    };
+    refocus();
+    if (this.env.window && this.env.window.setTimeout) {
+      this.env.window.setTimeout(refocus, 0);
+    }
+  }
+
+  /**
+   * What a press of one of these searches finds.
+   *
+   * @param asked - `WebAnswers.fieldSearchOf()`'s answer. The `add` of a
+   *   person who is compared by their subject becomes that subject, and ''
+   *   where it could not be had
+   * @param fields - the form's fields
+   * @param issuer - who issues the subject, for an event's
+   * @returns the results, or null for a choice that closes them
+   */
+  private async findFor(asked: Json, fields: Json,
+                        issuer: string): Promise<Json> {
+    const token = String(asked.attribute || '');
+    const person = XacmlFields.subjectPath(asked);
+    if (person) {
+      const one = await this.apiJson('GET', person);
+      asked.add = XacmlFields.subjectValue(token,
+        one && one.status === HttpStatus.OK ? one.json : null, issuer);
+      if (!asked.add) {
+        return Object.assign(AgentFinds.found('', asked, null),
+                             { which: asked.which, failed: true });
+      }
+    }
     let found = null;
     if (!asked.add || AgentPeople.many(token)) {
       const kind = AgentPeople.kindOf(token, fields);
@@ -3534,21 +3584,60 @@ class ConsoleRuntime extends SpaClient {
       found.rows.forEach((row: Json) => this.names.set(
         this.nameKey(found.kind, row.value), row.label));
     }
-    this.view.json = Object.assign({}, this.view.json, {
-      state: AgentPeople.stateAfter((this.view.json || {}).state, fields,
-                                    asked, found) });
-    this.drawView(null, '');
-    const doc = this.env.document;
-    const refocus = function () {
-      const box = doc.getElementById(found ? 'fgq-' + token
-        : 'fgv-' + token) || doc.getElementById('new-' + token);
-      if (box && box.focus) {
-        box.focus({ preventScroll: true });
-      }
-    };
-    refocus();
-    if (this.env.window && this.env.window.setTimeout) {
-      this.env.window.setTimeout(refocus, 0);
+    return found;
+  }
+
+  /**
+   * The cell of a search that is run where it stands (`AgentPeople.live()`).
+   *
+   * @param at - the button pressed, or the box Enter was pressed in
+   * @returns the cell, or null for anything else
+   */
+  private liveCell(at: Json): Json {
+    return at && typeof at.closest === 'function' ? at.closest('.fg-live')
+                                                  : null;
+  }
+
+  // A SEARCH IN A PAGE THAT KEEPS NO DRAFT (#3028): a settings form, a
+  // filter, a form of Shared Signals. The results are drawn in the cell and
+  // a choice is put in its box; nothing else on the page is touched, so
+  // whatever was typed elsewhere stays. Nothing is written.
+  /**
+   * Runs the search of a cell, or a choice in it.
+   *
+   * @param cell - the cell
+   * @param fields - the form's fields, the pressed button's among them
+   * @param post - where the form posts
+   * @returns nothing
+   */
+  private async searchInPlace(cell: Json, fields: Json,
+                              post: string): Promise<void> {
+    const asked = WebAnswers.fieldSearchOf(fields);
+    const token = String(asked.attribute || '');
+    const box = cell.querySelector('input[type=text]');
+    if (!XacmlFields.accepts(token) || !box) {
+      return;
+    }
+    const found = await this.findFor(asked, fields,
+      String(cell.getAttribute('data-issuer') || ''));
+    const old = cell.querySelector('.fg-find');
+    if (!old || cell.isConnected === false) {
+      // The page was drawn again while this was asked.
+      return;
+    }
+    if (asked.add) {
+      box.value = String(AgentPeople.withChosen(token, fields,
+                                                 asked.add));
+      this.dirty = true;
+      this.markSettings();
+      void this.nameFields(null, box);
+    }
+    WebSafeDom.replace(old, AgentPeople.search(this.t, token, found, post,
+      String(cell.getAttribute('data-called') || '')));
+    cell.classList.toggle('fg-search-open', !!found);
+    const next = found ? cell.querySelector('input[data-fg-find]') : box;
+    if (next && next.focus) {
+      next.focus({ preventScroll: true });
     }
   }
 
@@ -4018,14 +4107,15 @@ class ConsoleRuntime extends SpaClient {
    * @returns true for a search, which `submit()` runs and never sends
    */
   searchPressed(form: Json, page: string, submitter: Json): boolean {
+    const box = this.env.document && this.env.document.activeElement;
     if (!this.view || !(WebAnswers.isAgentPage(page) ||
-                        XacmlFields.isPage(page))) {
+                        XacmlFields.isPage(page) ||
+                        this.liveCell(submitter) || this.liveCell(box))) {
       return false;
     }
     if (submitter && /^fg(search|add)$/.test(String(submitter.name || ''))) {
       return true;
     }
-    const box = this.env.document && this.env.document.activeElement;
     return !!box && !!box.getAttribute && box.form === form &&
       !!box.getAttribute('data-fg-find') && (!submitter ||
       /\bdefault-submit\b/.test(String(submitter.className || '')));
