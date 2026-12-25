@@ -395,14 +395,6 @@ function canonicalJson(entry) {
 }
 
 /**
- * The three-way merge of a directory entry written by two nodes at once.
- *
- * A library with no requires: the postgres driver calls it inside the flush's
- * transaction, and `persistence.js` calls it again for a write that raced the
- * flush.
- * @namespace
- */
-/**
  * A change made to a creation AFTER it was sent and lost to another
  * process's (#3327): merged into the entry that won, whose entryUUID all
  * three then carry, because the two creations are one entry from here on.
@@ -422,6 +414,14 @@ function mergeIntoWinner(sent, mine, stored) {
   return mergeEntry(as(sent), as(mine), stored).entry || stored;
 }
 
+/**
+ * The three-way merge of a directory entry written by two nodes at once.
+ *
+ * A library with no requires: the postgres driver calls it inside the flush's
+ * transaction, and `persistence.js` calls it again for a write that raced the
+ * flush.
+ * @namespace
+ */
 module.exports = {
   mergeIntoWinner: mergeIntoWinner,
   uuidOf: uuidOf,

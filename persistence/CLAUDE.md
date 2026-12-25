@@ -1722,6 +1722,15 @@ decided it, so a worker that had not seen the delete wrote the old
 `entryUUID` over the new entry (one round in four of `tests/protocol/
 sts_directory_made_again.js`, three workers on MariaDB). What follows from it:
 
+**What waits for the store is noted under a limit** (`dirty_generations.js`):
+the generation of each directory write is held at its entry until it commits,
+100,000 of them, so that the request whose change is refused is found. While
+the store is down nothing commits; past the limit a write joins one range
+whose entry is not known, and a refusal is then told to every request that
+wrote in it. More are asked to send a change again than need to, and no change
+that was not stored is answered as done. A full list of refusals joins its two
+oldest for the same reason.
+
 * **The committed row's `entryUUID` never changes.** The lower of two raced
   values was made primary until #3327, which changed the identity of a row
   others were already changing.

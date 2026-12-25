@@ -29,7 +29,8 @@
 //   D. two real creations of one name still end as they did: the first
 //      committed is the entry, with what the other alone holds added;
 //   E. a request worker's window keeps the same rules;
-//   F. where there are cells, a group's members do not follow it either.
+//   F. where there are cells, a group's members do not follow it either;
+//   G. what waits for the store is noted under a limit that fails closed.
 //
 // OVER POSTGRESQL'S DRIVER, against its database double, with
 // `ldap_server.js` and `persistence.js` as they run; the other process is a
@@ -122,6 +123,7 @@ async function childMain() {
     const database = openDatabase(process.env[CHILD_FLAG]);
     await sections(check, database);
     windowRules(check);
+    noteRules(check);
     await cellHalves(check);
   } catch (e) {
     log.debug("Caught in childMain(): " + ((e && e.message) || e));
@@ -316,6 +318,31 @@ async function sections(check, database) {
         'B. a change of an entry deleted elsewhere is told, and the delete ' +
         'stands', brief(dn));
 
+  // More changes than are noted at their entry: the request is told all the
+  // same, and after a commit only its own request is again.
+  dn = await policy('mb-full', 4);
+  await again(dn, 4);
+  for (let i = 0; i <= 100000; i += 1) {
+    persistence.directoryChanged(keyOf(KINDS[1][1]));
+  }
+  writer = request(function () {
+    edit(dn, 'xacmlenabled', 'FALSE');
+  });
+  check(await told(writer), 'B. a change made while more wait than are ' +
+        'noted one by one is told too');
+  await settle();
+  dn = await policy('mb-after', 5);
+  await again(dn, 5);
+  writer = request(function () {
+    edit(dn, 'xacmlenabled', 'FALSE');
+  });
+  const beside = request(function () {
+    edit(KINDS[1][1], 'description', 'beside');
+  });
+  check(await told(writer) && !(await told(beside)),
+        'B. and once they are stored, a request hears its own only');
+  await settle();
+
   // C. `flush()` takes what it sends in the turn it is called in, so what
   // follows it in that turn is done while the flush is out.
   dn = await policy('mc-later', 1);
@@ -463,6 +490,48 @@ async function sections(check, database) {
           })]).slice(0, 600));
   await persistence.stop();
   log.debug("Leaving sections().");
+}
+
+// G. The notes of what waits for the store have a limit, and past it more
+// requests are told, never fewer.
+function noteRules(check) {
+  log.debug("Entering noteRules().");
+  const DirtyGenerations = require('../persistence/dirty_generations');
+  const notes = new DirtyGenerations(3);
+  const kept = [['a', 1], ['b', 2], ['a', 3], ['c', 4], ['d', 5], ['a', 6]]
+    .map(function (one) {
+      return notes.note(String(one[0]), Number(one[1]));
+    });
+  const show = function (ranges) {
+    return ranges.map(function (one) {
+      return one.from + '-' + one.to;
+    }).join();
+  };
+  check(kept.join() === 'true,true,true,false,true,true' &&
+        notes.count === 3 && notes.at.size === 2,
+        'G. past the limit nothing more is held, and it is said once',
+        kept.join() + ' ' + notes.count);
+  check(show(notes.rangesAt('a')) === '1-1,3-3,4-6' &&
+        show(notes.rangesAt('c')) === '4-6' &&
+        show(notes.rangesAt('b', 4)) === '2-2,4-4',
+        'G. a write past it counts for every entry',
+        show(notes.rangesAt('a')) + ' ' + show(notes.rangesAt('b', 4)));
+  notes.committed(4);
+  check(show(notes.rangesAt('a')) === '5-6' && notes.count === 0,
+        'G. until it is stored', show(notes.rangesAt('a')));
+  notes.committed(6);
+  notes.note('a', 7);
+  check(show(notes.rangesAt('a')) === '7-7' && !notes.rangesAt('b').length,
+        'G. and then each is noted at its own entry again',
+        show(notes.rangesAt('a')));
+  const list = [];
+  for (let i = 1; i <= 6; i += 1) {
+    DirtyGenerations.addRange(list, { from: i * 10, to: i * 10, at: i }, 3);
+  }
+  check(list.length === 3 && show(list) === '10-40,50-50,60-60' &&
+        list[0].at === 4, 'G. a refusal is joined to its neighbour and ' +
+        'not dropped where there are too many', show(list));
+  log.debug("Leaving noteRules().");
 }
 
 // E. `ldap/directory_window.ts` alone: what a flush's answer does to a key
@@ -651,7 +720,7 @@ function runOver(t, dialect) {
   if (result.threw) {
     t.bad('the child threw', result.threw);
   }
-  t.check(result.seen.length >= 40, 'every assertion of the child ran',
+  t.check(result.seen.length >= 47, 'every assertion of the child ran',
           String(result.seen.length));
   log.debug("Leaving runOver().");
 }

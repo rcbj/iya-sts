@@ -244,6 +244,7 @@ const cacheRegistry = require('../common/cache_registry');
 // it requires config, the capability table and the error codes, and nothing
 // that requires this module back. See cluster/cluster.js.
 const cluster = require('../cluster/cluster');
+const DirtyGenerations = require('./dirty_generations');
 // A LEAF with no requires: the three-way merge of one directory entry, which
 // the postgres driver applies inside its transaction and this module applies
 // again to a local write that raced a flush or a replicated row (#46 sec. 3).
@@ -607,8 +608,11 @@ function enabled() {
 let dirtyDns = new Set();
 // The generations at which each of them was written, until they commit: what
 // tells the request whose change was not stored (#3327). A write that named no
-// entry is under ''.
-const dirtyAt = new Map();
+// entry is under ''. Bounded, for a store that is down: past the limit a write
+// is not placed at its key, and a refusal then reaches every request that
+// wrote since (`dirty_generations.js`).
+const DIRTY_AT_MAX = 100000;
+const dirtyAt = new DirtyGenerations(DIRTY_AT_MAX);
 let dirtyEverything = false;
 // Counter-only application sightings (#878). Not a generation: the barrier
 // does not wait, and when the batch is nothing else the flush writes them on
@@ -913,11 +917,11 @@ function releaseClaimsAlone(list) {
 
 function noteDirtyAt(key) {
   log.debug("Entering noteDirtyAt().");
-  const gens = dirtyAt.get(key);
-  if (gens) {
-    gens.push(dirGeneration);
-  } else {
-    dirtyAt.set(key, [dirGeneration]);
+  if (!dirtyAt.note(key, dirGeneration)) {
+    log.warn('persistence: ' + DIRTY_AT_MAX + ' directory changes wait for ' +
+             'the store. Until a flush commits, a change of an entry that ' +
+             'another process deleted is refused for every request that ' +
+             'wrote after this one, not for its own only.');
   }
   log.debug("Leaving noteDirtyAt().");
 }
@@ -1699,6 +1703,8 @@ function advanceAppconfigShadow(delta) {
 function sameEntryUuid(one, other) {
   log.debug("Entering sameEntryUuid().");
   const of = function (copy) {
+    log.debug("Entering of().");
+    log.debug("Leaving of().");
     return directoryMerge.uuidOf(typeof copy === 'string' && copy
       ? JSON.parse(copy) : copy || null);
   };
@@ -1757,7 +1763,8 @@ function noteReplacedChanges(rows, outcomes, takenAt) {
 }
 
 // The generations whose change of an entry was not stored, two minutes and
-// REPLACED_MAX of them: `replacedBetween()` answers a request whose own
+// REPLACED_MAX ranges of them, the two oldest joined past that so that none
+// is dropped: `replacedBetween()` answers a request whose own
 // writes lie between two positions. Process-wide, as the positions are, so a
 // request that overlapped the one refused may be refused with it.
 const REPLACED_KEEP_MS = 120000;
@@ -1769,14 +1776,13 @@ function noteReplacedChange(realmId, key, takenAt) {
   const now = Date.now();
   replacedChanges = replacedChanges.filter(function (one) {
     return now - one.at < REPLACED_KEEP_MS;
-  }).slice(-REPLACED_MAX);
+  });
   // A counter (#878) has no generation, and no request waits for it.
-  (dirtyAt.get(String(key)) || dirtyAt.get('') || []).forEach(function (gen) {
-    if (takenAt === undefined || gen <= takenAt) {
-      replacedChanges.push({ gen: gen, at: now, what: 'a change of a ' +
+  dirtyAt.rangesAt(String(key), takenAt).forEach(function (range) {
+    DirtyGenerations.addRange(replacedChanges, {
+      from: range.from, to: range.to, at: now, what: 'a change of a ' +
         'directory entry of the realm "' + realmId + '" that another ' +
-        'process had deleted' });
-    }
+        'process had deleted' }, REPLACED_MAX);
   });
   log.debug("Leaving noteReplacedChange().");
 }
@@ -1786,7 +1792,7 @@ function replacedBetween(since, through) {
   log.debug("Entering replacedBetween().");
   log.debug("Leaving replacedBetween().");
   return replacedChanges.filter(function (one) {
-    return one.gen > since && one.gen <= through;
+    return one.to > since && one.from <= through;
   }).map(function (one) {
     return one.what;
   });
@@ -2484,16 +2490,7 @@ function flush() {
     // THE DIRECTORY, THE REALMS AND THE SETTINGS HAVE COMMITTED; the minted
     // write below is a separate transaction with generations of its own.
     dirCommittedAt = Math.max(dirCommittedAt, takenAt);
-    dirtyAt.forEach(function (gens, key) {
-      const left = gens.filter(function (gen) {
-        return gen > takenAt;
-      });
-      if (left.length) {
-        dirtyAt.set(key, left);
-      } else {
-        dirtyAt.delete(key);
-      }
-    });
+    dirtyAt.committed(takenAt);
     settleDirWaiters(null);
     removals.forEach(function (id) {
       if (!realms.get(id)) {
