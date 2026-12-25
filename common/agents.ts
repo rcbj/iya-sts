@@ -6187,13 +6187,21 @@ class Agents {
    *
    * @param identifier - the agent
    * @param since - how far back a revoked one counts, in milliseconds
+   * @param options - `unread: 'throw'`, to be told that the agent's records
+   *   cannot be read, which otherwise reads as no client
    * @returns the client ids
    */
-  clientsOf(identifier: string, since: number): string[] {
+  clientsOf(identifier: string, since: number,
+            options?: { unread?: string }): string[] {
     const { log } = this.deps;
     log.debug("Entering Agents.clientsOf().");
     const held = this.one(identifier);
     const bundle = held ? Agents.bundle(held.records) : null;
+    if (held && !bundle && options && options.unread === 'throw') {
+      log.debug("Leaving Agents.clientsOf(). Not read; the caller is told.");
+      // error-code: none — the caller records it, with its own code
+      throw new Error(REGISTER_UNREADABLE);
+    }
     const out = (bundle ? bundle.credentials : []).filter(function (cred) {
       const last = cred.history[cred.history.length - 1];
       return cred.kind === 'oauth-client' && (cred.status !== 'revoked' ||

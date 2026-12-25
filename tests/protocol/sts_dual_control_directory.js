@@ -28,9 +28,13 @@
 //      members, a role's member taken away, its members as they are.
 //   E. `scim.protectAdministrators` is switched on at once, and switched off
 //      only by a second administrator (202, and still on).
+//   F. THE CONTROL ITSELF is switched off the same way: asked for, approved
+//      by the second administrator as the console does it, and off. Last,
+//      because a realm that has it on is removed only by two administrators,
+//      and a passing job's realms are removed by the run.
 //
 // OWNED HERE (local: true). It needs LDAPS reachable, as `sts_ldap_rules.js`
-// does. The realms are left behind.
+// does.
 // ---------------------------------------------------------------------------
 const assert = require("assert");
 const crypto = require("crypto");
@@ -38,6 +42,7 @@ const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const ownPassword = require("./own_password");
+const consoleSignIn = require("./console_signin.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -72,7 +77,7 @@ const CLIENT = "dcd-client-" + STAMP;
 const BOTH = "dcd-both-" + STAMP;
 const PASSWORD = "Dc-" + crypto.randomBytes(9).toString("base64url") +
                  "-Correct.Horse-42";
-const FLOOR = 64;
+const FLOOR = 66;
 const LDAP_CODE = "STS-LDAP-0310";
 const SCIM_CODE = "STS-SCIM-0097";
 const GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group";
@@ -511,6 +516,30 @@ async function setUp(realm, mode) {
   return r;
 }
 
+// F: the control switched off by two administrators, so the realm can go.
+async function switchedOff(r) {
+  log.debug("Entering switchedOff(). " + r.realm);
+  const asked = await call("POST", r.api + "/config/set",
+                           { key: "admin.dualControl", value: "false" });
+  assert.strictEqual(asked.status, HttpStatus.ACCEPTED,
+                     asked.text.slice(0, 400));
+  const second = await consoleSignIn.signInToTheConsole(realmBase(r.realm),
+    SECOND, log, { password: PASSWORD });
+  const approved = await second.api("POST", "/admin-api/approvals/approve",
+                                    { id: asked.json.approval.id });
+  // Held while the control is on, as E saw; made at once now.
+  const now = await call("POST", r.api + "/config/set",
+                         { key: "scim.protectAdministrators",
+                           value: "false" });
+  check(r.mode + ": the control is switched off once a second administrator " +
+        "approves it", function () {
+    assert.strictEqual(approved.status, HttpStatus.OK,
+                       approved.text.slice(0, 400));
+    assert.strictEqual(now.status, HttpStatus.OK, now.text.slice(0, 400));
+  });
+  log.debug("Leaving switchedOff().");
+}
+
 async function everything(mode, realm) {
   log.debug("Entering everything(). " + mode);
   log.info("=== " + mode + " (" + realm + ") ===");
@@ -692,6 +721,7 @@ async function everything(mode, realm) {
     assert.ok(/scim\.protectAdministrators/.test(still.text),
               still.text.slice(0, 300));
   });
+  await switchedOff(r);
   log.debug("Leaving everything().");
 }
 

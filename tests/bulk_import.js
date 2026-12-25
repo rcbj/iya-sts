@@ -25,7 +25,14 @@
 //      issued no gin_clean_pending_list(), ANALYZE or table lock; MAINTAIN
 //      analyzes (17+); a batch seals and inserts outside the lock and
 //      checks again under it on a second connection, and a name another
-//      import committed first is deleted again before the commit.
+//      import committed first is deleted again before the commit. Then
+//      A FILE THAT COLLIDES WITH ITSELF (#3434), against a store held in
+//      memory: E10 the same people, counts and refusals for batches of 1, 3,
+//      10 and 1000, as a plain walk of the file gives them; E11 a record
+//      whose holder another import kept out is looked at again; E12 the
+//      ceiling cuts the same people; E13 whatever another import takes
+//      during a batch, the first of the file wins, and a chain of 1,000
+//      records is one round; E14 a fault in a later round is resumed.
 //   D. AGAINST A REAL POSTGRES, when STS_TEST_POSTGRES_URL names one the test
 //      may create a database in (an owner; STS_TEST_POSTGRES_CA for its CA):
 //      a database of its own, the service started once in a child to seed
@@ -54,6 +61,8 @@
 //        D9 many races of two files that overlap in every way, in this
 //           process, and every stored row, name holder and index column
 //           compared with both files (STS_TEST_BULK_IMPORT_RACES);
+//        D11 E10 on the real statements, and races of two files that collide
+//           with themselves and with each other (#3434);
 //        D10 the same with the tool itself, sealed, on realms that have no
 //           directory data key yet.
 //      The database is dropped afterwards. Skipped (and said) otherwise.
@@ -63,6 +72,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
+
+const { onDatabase } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'bulk_import',
   level: process.env.LOG_LEVEL || 'info' });
@@ -1051,9 +1062,10 @@ function compareStored(files, rows, usersKey) {
   // an email name that somebody stored holds.
   proposed.forEach(function (ones, key) {
     if (!byDn.has(key) && !ones.every(function (one) {
-      return one.attributes.uid.some(function (n) {
-        return holders.has(n);
-      }) || (one.attributes.stspseudonym || []).some(function (n) {
+      return one.attributes.uid.concat(one.attributes.stspseudonym || [])
+        .some(function (n) {
+          return holders.has(n);
+        }) || (one.attributes.stspseudonym || []).some(function (n) {
         return mails.has(n);
       });
     })) {
@@ -1211,20 +1223,28 @@ async function betweenTheQuestions(t, dir, dbUrl) {
     let other = null;
     const watched = {
       query: function (text, params) {
+        log.debug("Entering query(). The pool.");
+        log.debug("Leaving query().");
         return pool.query(text, params);
       },
       connect: async function () {
+        log.debug("Entering connect().");
         const client = await pool.connect();
+        log.debug("Leaving connect().");
         return {
           release: function (e) {
+            log.debug("Entering release().");
+            log.debug("Leaving release().");
             return client.release(e);
           },
           query: async function (text, params) {
+            log.debug("Entering query(). A connection.");
             const answer = await client.query(text, params);
             if (text === bi.STATEMENTS.PRESENT_KEYS && !other) {
               other = await bi.importFile(inProcess(rival, 'between', base,
                                                     file, 1000));
             }
+            log.debug("Leaving query().");
             return answer;
           }
         };
@@ -1400,6 +1420,653 @@ async function sealedRace(t, dir, db, env) {
   log.debug("Leaving sealedRace().");
 }
 
+// ---------------------------------------------------------------------------
+// A FILE THAT COLLIDES WITH ITSELF (#3434). A record is judged by what is in
+// the directory and by the records before it that WERE IMPORTED, never by one
+// that was refused, so the batch size changes nothing.
+// ---------------------------------------------------------------------------
+
+// What one of the import's statements answers from `rows`, the committed
+// entries by DN, and `own`, the connection's own uncommitted ones.
+function answerOf(rows, own, text, p) {
+  log.debug("Entering answerOf().");
+  const s = importer().STATEMENTS;
+  const all = Array.from(rows.values());
+  let out = [];
+  if (text === s.PRESENT_KEYS) {
+    out = all.filter(function (row) {
+      return p[1].includes(row.dn_key);
+    });
+  } else if (text === s.HELD_RDNS) {
+    out = all.filter(function (row) {
+      return p[2].includes(row.rdn_value);
+    });
+  } else if (text === s.HELD_NAME_KEYS || text === s.HELD_MAIL_KEYS) {
+    const column = text === s.HELD_NAME_KEYS ? 'name_keys' : 'mail_keys';
+    const asked = new Set(p[2].map(function (one) {
+      return JSON.parse(one)[0];
+    }));
+    out = all.filter(function (row) {
+      return row[column].some(function (key) {
+        return asked.has(key);
+      });
+    });
+  } else if (text === s.HOLDER || text === s.MAIL_HOLDER) {
+    out = all.filter(function (row) {
+      return text === s.HOLDER
+        ? row.name_keys.includes(p[2]) || row.rdn_value === p[3]
+        : row.mail_keys.includes(p[2]);
+    }).sort(function (x, y) {
+      return x.dn_key < y.dn_key ? -1 : 1;
+    }).slice(0, 1);
+  } else if (text === s.INSERT) {
+    p[2].forEach(function (key, i) {
+      if (!rows.has(key)) {
+        own.set(key, { dn_key: key, dn: p[3][i],
+                       rdn_value: key.slice(4, key.indexOf(',')),
+                       attrs: JSON.parse(p[4][i]),
+                       name_keys: JSON.parse(p[6][i]),
+                       mail_keys: JSON.parse(p[7][i]) });
+      }
+    });
+    out = Array.from(own.values());
+  } else if (text === s.DROP_OWN) {
+    out = p[1].filter(function (key) {
+      return own.delete(key);
+    });
+  } else if (text === s.REALM_COUNT) {
+    out = [{ n: rows.size }];
+  } else if (text === s.LIVE_READERS) {
+    out = [{ n: 0 }];
+  } else if (text === 'COMMIT' || text === 'ROLLBACK') {
+    own.forEach(function (row, key) {
+      if (text === 'COMMIT') {
+        rows.set(key, row);
+      }
+    });
+    own.clear();
+  }
+  log.debug("Leaving answerOf().");
+  return out;
+}
+
+// `sts_ldap_entries` in memory, for the import's own statements: a
+// connection's rows are its own until it commits. `hook(text, rows)` runs
+// before each statement and may change the committed rows.
+function memoryStore(hook) {
+  log.debug("Entering memoryStore().");
+  const rows = new Map();
+  const connection = function () {
+    log.debug("Entering connection().");
+    const own = new Map();
+    log.debug("Leaving connection().");
+    return {
+      release: function () {
+        log.debug("Entering release().");
+        log.debug("Leaving release().");
+      },
+      query: async function (text, params) {
+        log.debug("Entering query().");
+        if (hook) {
+          hook(text, rows);
+        }
+        const got = answerOf(rows, own, text, params || []);
+        log.debug("Leaving query().");
+        return { rows: got, rowCount: got.length };
+      }
+    };
+  };
+  log.debug("Leaving memoryStore().");
+  return { rows: rows, query: connection().query, connect: async function () {
+    log.debug("Entering connect().");
+    log.debug("Leaving connect().");
+    return connection();
+  } };
+}
+
+// What a plain walk of the file gives, a record at a time: written apart
+// from the import, from the rule in docs/v1.3.x/bulk-import.md.
+function walked(people, usersDn, ceiling) {
+  log.debug("Entering walked().");
+  const out = { stored: [], present: 0, taken: 0, mailTaken: 0, refused: [] };
+  const held = new Set();
+  const mails = new Set();
+  const dns = new Set();
+  for (let i = 0; i < people.length; i++) {
+    const at = people[i].attributes;
+    const aliases = at.stspseudonym || [];
+    const names = at.uid.concat(aliases);
+    if (dns.has(people[i].uid)) {
+      out.present += 1;
+    } else if (aliases.some(function (n) {
+      return mails.has(n);
+    })) {
+      out.mailTaken += 1;
+      out.refused.push([i + 1, 'STS-LDAP-0202']);
+    } else if (names.some(function (n) {
+      return held.has(n);
+    })) {
+      out.taken += 1;
+      out.refused.push([i + 1, 'STS-LDAP-0160']);
+    } else if (ceiling && dns.size >= ceiling) {
+      break;
+    } else {
+      dns.add(people[i].uid);
+      names.forEach(function (n) {
+        held.add(n);
+      });
+      at.mail.forEach(function (n) {
+        mails.add(n);
+      });
+      out.stored.push('uid=' + people[i].uid + ',' + usersDn + ' ' +
+                      at.description[0]);
+    }
+  }
+  out.stored.sort();
+  log.debug("Leaving walked().");
+  return out;
+}
+
+// The reasons that are not true of the directory: one that names nobody, or
+// somebody who is not in it or does not hold a name of the record.
+function untrueReasons(people, report, rows) {
+  log.debug("Entering untrueReasons().");
+  const byDn = new Map(rows.map(function (row) {
+    return [row.dn, row.attrs];
+  }));
+  const wrong = report.examples.filter(function (e) {
+    const at = byDn.get(e.reason.split('held by ')[1]);
+    const one = people[e.record - 1].attributes;
+    const aliases = one.stspseudonym || [];
+    if (!at) {
+      return true;
+    }
+    const names = at.uid.concat(at.stspseudonym || []);
+    return e.code === 'STS-LDAP-0202'
+      ? !aliases.some(function (n) {
+        return at.mail.includes(n);
+      })
+      : !one.uid.concat(aliases).some(function (n) {
+        return names.includes(n);
+      });
+  }).map(function (e) {
+    return e.record + ' ' + e.reason;
+  });
+  log.debug("Leaving untrueReasons().");
+  return wrong;
+}
+
+// A file of few names for many records: chains, repeated DNs, addresses.
+function colliding(random, count, mark) {
+  log.debug("Entering colliding().");
+  const some = function (prefix, of) {
+    return prefix + Math.floor(random() * of);
+  };
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const uid = some('c-', count);
+    const uids = [];
+    if (random() < 0.5) {
+      uids.push(some('n-', count / 2));
+    }
+    if (random() < 0.2) {
+      uids.push(some('c-', count));
+    }
+    const more = { uids: uids.filter(function (n) {
+      return n !== uid;
+    }), mail: some('box-', count) + '@race.example' };
+    if (random() < 0.3) {
+      more.pseudonym = random() < 0.7
+        ? some('box-', count) + '@race.example' : some('alias-', 6);
+    }
+    out.push(racePerson(uid, mark + i, more));
+  }
+  log.debug("Leaving colliding().");
+  return out;
+}
+
+const SIZES = [1, 3, 10, 1000];
+
+// The files whose people are named here, then random ones.
+function selfColliding(rounds) {
+  log.debug("Entering selfColliding().");
+  const box = 'box@race.example';
+  const files = [
+    ['a chain: p refused, q free, r refused for q, s free', [
+      racePerson('h', '0', { uids: ['p'] }),
+      racePerson('p', '1', { uids: ['x'] }),
+      racePerson('q', '2', { uids: ['x', 'y'] }),
+      racePerson('r', '3', { uids: ['y', 'z'] }),
+      racePerson('s', '4', { uids: ['z'] })], ['h', 'q', 's']],
+    ['addresses: a refused record\'s mail and email name hold nothing', [
+      racePerson('h', '0', { uids: ['p', 't'] }),
+      racePerson('p', '1', { mail: box }),
+      racePerson('q', '2', { pseudonym: box }),
+      racePerson('t', '3', { pseudonym: 'two@race.example' }),
+      racePerson('u', '4', { pseudonym: 'two@race.example' }),
+      racePerson('v', '5', { pseudonym: 'two@race.example' }),
+      racePerson('w', '6', { mail: 'w@race.example' }),
+      racePerson('z', '7', { pseudonym: 'w@race.example' })],
+     ['h', 'q', 'u', 'w']],
+    ['a DN whose first record was refused, and whose second was not', [
+      racePerson('h', '0', { uids: ['x'] }),
+      racePerson('p', '1', { uids: ['x'] }),
+      racePerson('p', '2'),
+      racePerson('p', '3', { uids: ['x'] })], ['h', 'p']],
+    ['an address used as a name before it is somebody\'s mail', [
+      racePerson('p', '0', { pseudonym: box }),
+      racePerson('q', '1', { mail: box })], ['p', 'q']]
+  ];
+  for (let n = 0; n < rounds; n++) {
+    files.push(['random file ' + n, colliding(seeded(3434 + n), 60, 'A')]);
+  }
+  log.debug("Leaving selfColliding().");
+  return files;
+}
+
+// One file with one batch size on a store of its own (`at` is `{ db, realm,
+// usersDn, rows }`), against the walk: everything wrong, in words.
+async function againstWalk(one, size, ceiling, dir, at) {
+  log.debug("Entering againstWalk(). " + size);
+  const people = one[1];
+  const wrong = [];
+  const say = function (what, detail) {
+    log.debug("Entering say().");
+    wrong.push(one[0] + ', batch ' + size + ': ' + what + ' ' +
+               JSON.stringify(detail).slice(0, 600));
+    log.debug("Leaving say().");
+  };
+  const file = path.join(dir, 'colliding.ldif');
+  writePeople(file, people, at.usersDn);
+  const report = await importer().importFile(Object.assign(
+    inProcess(at.db, at.realm, at.usersDn, file, size),
+    { maxEntries: function () {
+      log.debug("Entering maxEntries().");
+      log.debug("Leaving maxEntries().");
+      return ceiling;
+    } }));
+  const rows = await at.rows();
+  const want = walked(people, at.usersDn, ceiling);
+  const got = rows.map(function (row) {
+    return row.dn + ' ' + row.attrs.description[0];
+  }).sort();
+  if (JSON.stringify(got) !== JSON.stringify(want.stored) ||
+      report.imported !== want.stored.length) {
+    say('stored', [got, want.stored]);
+  }
+  if (one[2] && !ceiling && one[2].join() !== rows.map(function (row) {
+    return row.rdn_value;
+  }).sort().join()) {
+    say('not the people named here', got);
+  }
+  untrueReasons(people, report, rows).forEach(function (e) {
+    say('an untrue reason', e);
+  });
+  // And who holds the name was there BEFORE the record: a later record that
+  // was imported under one of its names is not why it was refused.
+  const from = new Map(rows.map(function (row) {
+    return [row.dn, people.findIndex(function (person) {
+      return person.attributes.description[0] === row.attrs.description[0];
+    }) + 1];
+  }));
+  report.examples.forEach(function (e) {
+    if (!(from.get(e.reason.split('held by ')[1]) < e.record)) {
+      say('a holder from later in the file', e);
+    }
+  });
+  // At the ceiling a longer batch has read further, so its counts differ.
+  if (!ceiling && (report.present !== want.present ||
+      report.taken !== want.taken || report.mailTaken !== want.mailTaken ||
+      JSON.stringify(report.examples.map(function (e) {
+        return [e.record, e.code];
+      })) !== JSON.stringify(want.refused.slice(0, 20)))) {
+    say('report', [report, want]);
+  }
+  log.debug("Leaving againstWalk().");
+  return { wrong: wrong, refused: report.taken + report.mailTaken };
+}
+
+// E10, E12 and D11: every file with every batch size, `open(n)` giving each
+// a store of its own.
+async function sameForEverySize(t, label, dir, rounds, ceiling, open) {
+  log.debug("Entering sameForEverySize(). " + label);
+  const wrong = [];
+  let refused = 0;
+  let stores = 0;
+  for (const one of selfColliding(rounds)) {
+    for (const size of SIZES) {
+      const got = await againstWalk(one, size, ceiling, dir,
+                                    await open(stores));
+      stores += 1;
+      refused += got.refused;
+      got.wrong.forEach(function (w) {
+        wrong.push(w);
+      });
+    }
+  }
+  t.check(wrong.length === 0 && refused > 0, label + (ceiling
+    ? ' the ceiling cuts a file at the same person for batches of '
+    : ' a file that collides with itself gives the same people, counts and ' +
+      'refusals, each naming an entry that was there first, for batches of ') +
+    SIZES.join(', ') + ' (#3434)', stores + ' imports, ' + refused +
+    ' refused, ' + wrong.length + ' wrong: ' + wrong.slice(0, 5).join('; '));
+  log.debug("Leaving sameForEverySize().");
+}
+
+async function collidingInMemory(t, dir) {
+  log.debug("Entering collidingInMemory().");
+  const open = async function () {
+    log.debug("Entering open().");
+    const db = memoryStore();
+    log.debug("Leaving open().");
+    return { db: db, realm: 'default', usersDn: USERS, rows: function () {
+      log.debug("Entering rows().");
+      log.debug("Leaving rows().");
+      return Array.from(db.rows.values());
+    } };
+  };
+  await sameForEverySize(t, 'E10.', dir, 60, 0, open);
+  await sameForEverySize(t, 'E12.', dir, 60, 9, open);
+  await lookedAtAgain(t, dir);
+  await firstOfTheFileWins(t, dir);
+  await failedInALaterRound(t, dir);
+  log.debug("Leaving collidingInMemory().");
+}
+
+// E11. p is accepted and q and r wait behind it for x. Before p is committed,
+// another import commits p's DN (seen by the insert) or p's name (seen under
+// the lock), without x: q is free after all, and r is refused for q.
+async function lookedAtAgain(t, dir) {
+  log.debug("Entering lookedAtAgain().");
+  const s = importer().STATEMENTS;
+  const codec = require('../persistence/directory_codec').create('cell');
+  const people = [racePerson('p', '1', { uids: ['x'] }),
+                  racePerson('q', '2', { uids: ['x'] }),
+                  racePerson('r', '3', { uids: ['x'] })];
+  const file = path.join(dir, 'again.ldif');
+  writePeople(file, people, USERS);
+  const cases = [
+    { at: s.INSERT, other: racePerson('p', 'B'), present: 1, taken: 1 },
+    { at: s.LOCK, other: racePerson('o', 'B', { uids: ['p'] }), present: 0,
+      taken: 2 }
+  ];
+  for (const one of cases) {
+    let done = false;
+    const db = memoryStore(function (text, rows) {
+      if (text === one.at && !done) {
+        done = true;
+        const index = codec.index(one.other.attributes);
+        const dn = 'uid=' + one.other.uid + ',' + USERS;
+        rows.set(dn, { dn_key: dn, dn: dn, rdn_value: one.other.uid,
+                       attrs: one.other.attributes,
+                       name_keys: index.nameKeys, mail_keys: index.mailKeys });
+      }
+    });
+    const report = await importer().importFile(
+      inProcess(db, 'default', USERS, file, 10));
+    const rows = Array.from(db.rows.values());
+    t.check(done && report.imported === 1 && rows.length === 2 &&
+            db.rows.has('uid=q,' + USERS) && report.present === one.present &&
+            report.taken === one.taken &&
+            untrueReasons(people, report, rows).length === 0,
+            'E11. a record behind one whose ' + (one.present ? 'DN' : 'name') +
+            ' another import committed first is looked at again and ' +
+            'imported, and the next is refused for it (#3434)',
+            JSON.stringify([report, Array.from(db.rows.keys())])
+              .slice(0, 1500));
+  }
+  log.debug("Leaving lookedAtAgain().");
+}
+
+// Another import's committed entry, put into the memory store's rows.
+function committedByRival(rows, person) {
+  log.debug("Entering committedByRival().");
+  const index = require('../persistence/directory_codec').create('cell')
+    .index(person.attributes);
+  const dn = 'uid=' + person.uid + ',' + USERS;
+  rows.set(dn, { dn_key: dn, dn: dn, rdn_value: person.uid,
+                 attrs: person.attributes, name_keys: index.nameKeys,
+                 mail_keys: index.mailKeys });
+  log.debug("Leaving committedByRival().");
+}
+
+// Whether a rival may still be committed: nobody in `rows` has a name of it,
+// or an address where the other has a name.
+function mayCommit(rows, person) {
+  log.debug("Entering mayCommit().");
+  const at = person.attributes;
+  const names = at.uid.concat(at.stspseudonym || []);
+  const clash = Array.from(rows.values()).some(function (row) {
+    const held = row.attrs.uid.concat(row.attrs.stspseudonym || []);
+    return names.some(function (n) {
+      return held.includes(n) || row.attrs.mail.includes(n);
+    }) || at.mail.some(function (n) {
+      return held.includes(n);
+    });
+  });
+  log.debug("Leaving mayCommit(). " + !clash);
+  return !clash;
+}
+
+// E13. ANOTHER IMPORT TAKES A NAME BETWEEN THE LOOK AND THE CHECK, and the
+// first of the file still wins: A(x), B(x, y), C(y) with A taken keeps B and
+// not C. In one batch, `rivals[n]` is committed by the other import in round
+// n, before the insert or before the lock. What is stored is what a walk of
+// the file gives with those entries there from the start. And a chain of
+// 1,000 records is one round, or two when its first is taken.
+async function firstOfTheFileWins(t, dir) {
+  log.debug("Entering firstOfTheFileWins().");
+  const s = importer().STATEMENTS;
+  const file = path.join(dir, 'rival.ldif');
+  const run = async function (people, rivals, size) {
+    log.debug("Entering run().");
+    const got = { came: [], rounds: 0 };
+    const db = memoryStore(function (text, rows) {
+      const one = rivals[got.rounds];
+      if (one && text === (one.late ? s.LOCK : s.INSERT) &&
+          mayCommit(rows, one.person)) {
+        got.came.push(one.person);
+        committedByRival(rows, one.person);
+      }
+      if (text === s.LOCK) {
+        got.rounds += 1;
+      }
+    });
+    writePeople(file, people, USERS);
+    got.report = await importer().importFile(
+      inProcess(db, 'default', USERS, file, size));
+    got.stored = Array.from(db.rows.values()).map(function (row) {
+      return row.dn + ' ' + row.attrs.description[0];
+    }).sort();
+    log.debug("Leaving run(). " + got.rounds);
+    return got;
+  };
+  const abc = [racePerson('a', '1', { uids: ['x'] }),
+               racePerson('b', '2', { uids: ['x', 'y'] }),
+               racePerson('c', '3', { uids: ['y', 'z'] }),
+               racePerson('d', '4', { uids: ['z'] })];
+  for (const late of [false, true]) {
+    const rival = late ? racePerson('o', 'R', { uids: ['a'] })
+      : racePerson('a', 'R');
+    const got = await run(abc, [{ late: late, person: rival }], 10);
+    const uids = got.stored.map(function (one) {
+      return one.slice(4, one.indexOf(','));
+    }).sort().join();
+    t.check(got.came.length === 1 && got.rounds === 2 &&
+            uids === (late ? 'b,d,o' : 'a,b,d'),
+            'E13. another import takes the first of a chain ' +
+            (late ? 'under the lock' : 'before the insert') + ': the second ' +
+            'is imported, not the third, and the fourth is (#3434)',
+            got.rounds + ' rounds: ' + got.stored.join('; '));
+  }
+  const wrong = [];
+  let came = 0;
+  let most = 0;
+  for (let n = 0; n < 1500; n++) {
+    const random = seeded(134340 + n);
+    const people = colliding(random, 60, 'A');
+    const rivals = [0, 1, 2, 3].map(function (i) {
+      // Named after one of the file's, so that it takes something.
+      const of = people[Math.floor(random() * 60)];
+      // One of the same DN waits for the primary key, so it is never late.
+      return random() < 0.5
+        ? { late: false, person: racePerson(of.uid, 'R' + i) }
+        : { late: random() < 0.5,
+            person: racePerson('rival-' + i, 'R' + i, { uids: [of.uid] }) };
+    });
+    const got = await run(people, rivals, 1000);
+    const want = walked(got.came.concat(people), USERS, 0);
+    came += got.came.length;
+    most = Math.max(most, got.rounds);
+    const r = got.report;
+    if (got.stored.join() !== want.stored.join() || got.rounds > 5 ||
+        r.imported + got.came.length !== got.stored.length ||
+        r.imported + r.present + r.taken + r.mailTaken !== people.length) {
+      wrong.push('file ' + n + ': ' + JSON.stringify([got.came.map(
+        function (one) {
+          return one.attributes.uid;
+        }), got.rounds, got.stored.filter(function (one) {
+        return !want.stored.includes(one);
+      }), want.stored.filter(function (one) {
+        return !got.stored.includes(one);
+      })]));
+    }
+  }
+  t.check(wrong.length === 0 && came > 1500 && most > 2, 'E13. whatever ' +
+          'another import takes during a batch, the first of the file wins ' +
+          'and every record is counted once (#3434)', came + ' taken, up to ' +
+          most + ' rounds; ' + wrong.length + ' wrong: ' +
+          wrong.slice(0, 2).join('; '));
+  const chain = [];
+  for (let i = 0; i < 1000; i++) {
+    chain.push(racePerson('p-' + i, String(i),
+                          { uids: ['n-' + i, 'n-' + (i + 1)] }));
+  }
+  const alone = await run(chain, [], 1000);
+  const raced = await run(chain, [{ late: true,
+    person: racePerson('o', 'R', { uids: ['p-0'] }) }], 1000);
+  t.check(alone.rounds === 1 && alone.report.imported === 500 &&
+          raced.rounds === 2 && raced.report.imported === 500 &&
+          raced.stored.some(function (one) {
+            return one.indexOf('uid=p-1,') === 0;
+          }), 'E13. a chain of 1,000 records in one batch is one round, and ' +
+          'two when another import takes its first (#3434)',
+          alone.rounds + ' and ' + raced.rounds + ' rounds, ' +
+          alone.report.imported + ' and ' + raced.report.imported +
+          ' imported');
+  log.debug("Leaving firstOfTheFileWins().");
+}
+
+// E14. A FAULT IN A BATCH'S SECOND ROUND leaves the first committed, names
+// the --skip of the batch before, and a run from there finishes the file.
+async function failedInALaterRound(t, dir) {
+  log.debug("Entering failedInALaterRound().");
+  const s = importer().STATEMENTS;
+  const people = [racePerson('f', '1'), racePerson('g', '2'),
+                  racePerson('h', '3'), racePerson('a', '4', { uids: ['x'] }),
+                  racePerson('b', '5', { uids: ['x'] }), racePerson('k', '6')];
+  const file = path.join(dir, 'fault.ldif');
+  writePeople(file, people, USERS);
+  let inserts = 0;
+  const db = memoryStore(function (text, rows) {
+    if (text !== s.INSERT) {
+      return;
+    }
+    inserts += 1;
+    // The second batch is a, b and k; its rounds are the inserts 2 and 3.
+    if (inserts === 2) {
+      committedByRival(rows, racePerson('a', 'R'));
+    }
+    if (inserts === 3) {
+      throw new Error('the connection is gone');
+    }
+  });
+  const options = inProcess(db, 'default', USERS, file, 3);
+  let why = '';
+  try {
+    await importer().importFile(options);
+  } catch (e) {
+    log.debug("Caught in failedInALaterRound(): " + ((e && e.message) || e));
+    // What this asks for: the sentence is read below.
+    why = String((e && e.message) || e);
+  }
+  const uids = function () {
+    log.debug("Entering uids().");
+    log.debug("Leaving uids().");
+    return Array.from(db.rows.values()).map(function (row) {
+      return row.rdn_value;
+    }).sort().join();
+  };
+  const left = uids();
+  const report = await importer().importFile(Object.assign({}, options,
+                                                           { skip: 3 }));
+  t.check(/--skip=3\)/.test(why) && left === 'a,f,g,h,k' &&
+          report.imported === 1 && report.present === 2 &&
+          report.taken === 0 && uids() === 'a,b,f,g,h,k',
+          'E14. a fault in the second round of a batch names the --skip of ' +
+          'the batch before, and a run from there finishes the file (#3434)',
+          JSON.stringify([why, left, uids(), report]).slice(0, 1200));
+  log.debug("Leaving failedInALaterRound().");
+}
+
+// D11. E10 on the real statements, and two such files at once.
+async function collidingInPostgres(t, dir, dbUrl) {
+  log.debug("Entering collidingInPostgres().");
+  const pools = [poolOf(dbUrl), poolOf(dbUrl)];
+  try {
+    await sameForEverySize(t, 'D11.', dir, 25, 0, async function (n) {
+      const usersDn = 'ou=users,dc=self' + n + ',dc=example';
+      return { db: pools[0], realm: 'self-' + n, usersDn: usersDn,
+               rows: function () {
+                 log.debug("Entering rows().");
+                 log.debug("Leaving rows().");
+                 return rowsOf(pools[0], usersDn);
+               } };
+    });
+    const wrong = [];
+    let both = 0;
+    for (let n = 0; n < RACES; n++) {
+      const random = seeded(34340 + n);
+      const usersDn = 'ou=users,dc=clash' + n + ',dc=example';
+      const files = [colliding(random, 60, 'A'), colliding(random, 60, 'B')];
+      const reports = await Promise.all(files.map(function (people, i) {
+        const file = path.join(dir, 'clash-' + i + '.ldif');
+        writePeople(file, people, usersDn);
+        return importer().importFile(inProcess(pools[i], 'clash-' + n,
+          usersDn, file, 1 + Math.floor(random() * 40)));
+      }));
+      const rows = await rowsOf(pools[0], usersDn);
+      const found = compareStored(files, openedRows(rows), usersDn);
+      if (reports[0].imported + reports[1].imported !== rows.length) {
+        found.push('imported is not what is stored');
+      }
+      reports.forEach(function (r, i) {
+        untrueReasons(files[i], r, rows).forEach(function (e) {
+          found.push('untrue: ' + e);
+        });
+        if (r.imported + r.present + r.taken + r.mailTaken !==
+            files[i].length) {
+          found.push('a record not counted once ' + JSON.stringify(r)
+            .slice(0, 300));
+        }
+      });
+      both += reports[0].imported && reports[1].imported ? 1 : 0;
+      found.forEach(function (one) {
+        wrong.push('race ' + n + ': ' + one);
+      });
+    }
+    t.check(wrong.length === 0 && both > 0, 'D11. ' + RACES + ' races of two ' +
+            'files that collide with themselves and each other: nobody left ' +
+            'out whose names are free, no name held twice, every reason true',
+            both + ' with both writing; ' + wrong.length + ' wrong: ' +
+            wrong.slice(0, 8).join('; '));
+  } finally {
+    await pools[0].end();
+    await pools[1].end();
+  }
+  log.debug("Leaving collidingInPostgres().");
+}
+
 // The LDIF the import is run over: N generated people, then the cases.
 function writeFile(file, n, stamp) {
   log.debug("Entering writeFile().");
@@ -1451,7 +2118,7 @@ async function realDatabase(t, dir) {
              ', ' + n + ' people ===');
   const dbName = 'bulk_import_' + process.pid;
   const admin = await clientOf(url);
-  const dbUrl = url.replace(/\/[^/?]*(\?|$)/, '/' + dbName + '$1');
+  const dbUrl = onDatabase(url, dbName);
   let db = null;
   try {
     await admin.query('CREATE DATABASE ' + dbName);
@@ -1776,6 +2443,8 @@ async function realDatabase(t, dir) {
     sameTallies(t, 'D9', await tallies(db));
     await sealedRace(t, dir, db, env);
     sameTallies(t, 'D10', await tallies(db));
+    await collidingInPostgres(t, dir, dbUrl);
+    sameTallies(t, 'D11', await tallies(db));
   } finally {
     if (db) {
       await db.end().catch(function (e) {
@@ -1963,6 +2632,7 @@ async function run(t) {
     statements(t);
     await maintenance(t);
     await batchOrder(t, dir);
+    await collidingInMemory(t, dir);
     await realDatabase(t, dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

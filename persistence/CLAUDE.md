@@ -4009,9 +4009,9 @@ on #629 (the comment of 2026-10-14). What a maintainer needs:
   or `entryParams()` writes is owed here too**; `tests/bulk_import.js` D1
   opens rows and recomputes their columns, and A5 pins the order.
 * **A LIVE `stsPseudonym` IS A NAME IN THAT LOAD (#644).** Its shape is the
-  writer's. An email-shaped value is refused when another accepted record's
-  mail folds to it. The import does not call `writePseudonyms()`.
-  `tests/bulk_import.js` A holds the shape.
+  writer's. An email-shaped value is refused when the mail of an entry, or of
+  a record accepted earlier in the file, folds to it. The import does not
+  call `writePseudonyms()`. `tests/bulk_import.js` A holds the shape.
 * **THE CHECK IS THREE STATEMENTS A BATCH, NEVER A CORRELATED EXISTS A ROW.**
   The first version guarded the insert with `EXISTS (… name_keys @>
   jsonb_build_array(x))` per row; the planner prices jsonb containment at a
@@ -4034,7 +4034,35 @@ on #629 (the comment of 2026-10-14). What a maintainer needs:
   and held by name, and was reported as taken (STS-LDAP-0160, exit 3) while
   present. `tests/bulk_import.js` D8 makes it happen; D9 and D10 compare
   every stored row with both files after many races.
-* **ONE TRANSACTION A BATCH, COMMITTED UNDER THE REALM'S IMPORT LOCK** —
+* **A REFUSED RECORD HOLDS NOTHING, AND THE BATCH SIZE CHANGES NOBODY
+  (#3434, 2026-12-25).** The names within a batch were claimed before the
+  store was asked, so a record the store then refused kept out a later one
+  nobody conflicted with, and the reason named a person who was not in the
+  directory. Now the store is asked about every record first and `decide()`
+  walks them in the file's order, as if each were a batch of its own; only an
+  ACCEPTED record holds its DN, names and addresses. That supposes every
+  accepted record is committed, which only another import can prevent; so
+  `settle()` walks them again under the lock. A record whose holder was lost
+  there is OPEN, and so is every record behind an open one, inserted or not
+  (`DROP_OWN` takes it out), and one whose mail an open one uses as a name:
+  they go to another round (`commitRound()`), so a later record never beats
+  an earlier one of its file. **A chain costs no
+  rounds** (1,000 records in one batch: one round, E13); a round more is
+  needed only after one in which another import took a name, and that record
+  is settled by it. **A
+  reason names only an entry that is there**: an accepted record's once it is
+  committed, or the store's, asked before the batch's own rows can be seen
+  (`settleStored()`), since a LATER record may be imported under a name of
+  the refused one. The ceiling cuts in the file's order. An
+  address used as a name is held against EARLIER records' mail only: a batch
+  of one never saw a later one. `tests/bulk_import.js` E10 to E14 and D11.
+* **A BATCH IS ONE TRANSACTION, OR ONE A ROUND** where another import took a
+  name meanwhile (above), so a fault in a later round leaves the earlier
+  rounds of the batch committed. `committedThrough`, and the `--skip` the
+  error names, move only when the whole batch is settled: they are the last
+  record of the batch BEFORE. Running again from there is safe, since what
+  was committed is counted as present (`tests/bulk_import.js` E14).
+* **EVERY ROUND IS COMMITTED UNDER THE REALM'S IMPORT LOCK** —
   `pg_advisory_xact_lock(629, hashtext(realm))` — taken AFTER the insert,
   held through the authoritative check to the commit (see *THE INSERT AND
   THE SEAL ARE OUTSIDE THE LOCK*, below). The insert is `INSERT … SELECT

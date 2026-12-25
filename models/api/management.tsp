@@ -38697,6 +38697,7 @@ op `getDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema`: stri
       `chains`?: integer;
       `roles`?: WithInitialIntermediaryTarget
     })[];
+    @js(#{`description`:"Whether the register held every identity when this was answered. It is about the whole register: with `rows=shown`, `true` does not mean that `users` lists everybody."})
     `usersComplete`?: boolean;
     `drawing`?: WithWidthHeightFailed;
     `looks`?: `WithKeyNamesLabel`;
