@@ -730,68 +730,169 @@ async function importFile(options) {
     // share of a batch several imports at once cannot overlap (#637).
     lockWaitSeconds: 0, lockSeconds: 0
   };
-  // A record not imported, counted and (the first EXAMPLES) named. Once a
-  // refused record: a hot path's helper, so no Entering/Leaving pair.
-  const example = function (record, code, reason) {
+  // WHAT WAS REFUSED SINCE THE LAST REPORT, `{ r, code, reason }`. Every one
+  // is counted; the first EXAMPLES in the file are named, whatever the batch
+  // size, so one with no reason (past the first EXAMPLES of its kind) is
+  // only counted. Once a refused record: a hot path's helper, so no
+  // Entering/Leaving pair.
+  let notes = [];
+  let unusable = 0;
+  const note = function (r, code, reason) {
     report.refusals[code] = (report.refusals[code] || 0) + 1;
-    if (report.examples.length < EXAMPLES) {
-      report.examples.push({ record: record.ordinal, line: record.line,
-                             code: code, reason: reason });
+    if (reason) {
+      notes.push({ r: r, code: code, reason: reason });
     }
   };
   let pending = [];
   let lastOrdinal = skip;
-  // THE STORE'S ANSWER FOR A LIST OF CANDIDATES: each the store holds by DN
-  // is present, each whose name it holds is taken (counted and, the first
-  // EXAMPLES, named with who holds it), and the rest come back.
-  const sortOut = async function (db, list, inserted) {
-    log.debug("Entering sortOut(). " + list.length);
-    const found = await classify(db, realmId, usersKey, list, inserted);
-    const free = [];
-    for (let i = 0; i < list.length; i++) {
-      const one = list[i];
-      if (found.present.has(i)) {
-        report.present += 1;
-      } else if (found.mailed.has(i)) {
-        // An email-shaped alias held as somebody else's mail (#644). Counted
-        // apart from a login-name collision, which stays STS-LDAP-0160.
-        report.mailTaken += 1;
-        let holder = '';
-        let address = '';
-        if (report.examples.length < EXAMPLES) {
-          const aliases = one.c.mailAliases || [];
-          for (let j = 0; j < aliases.length && !holder; j++) {
-            const h = await db.query(MAIL_HOLDER, [realmId, usersKey,
-                                                   (one.mailDigests || [])[j]]);
-            holder = ((h.rows || [])[0] || {}).dn || '';
-            if (holder) {
-              address = aliases[j];
-            }
-          }
-        }
-        example(one.r, 'STS-LDAP-0202', 'an email name of ' + one.c.dn +
-                (address ? ' (' + address + ')' : '') +
-                ' is somebody else\'s mail, held by ' +
-                (holder || 'another entry'));
-      } else if (found.taken.has(i)) {
-        report.taken += 1;
-        let holder = '';
-        if (report.examples.length < EXAMPLES) {
-          for (let j = 0; j < one.c.names.length && !holder; j++) {
-            const h = await db.query(HOLDER, [realmId, usersKey,
-                                              one.digests[j],
-                                              one.c.names[j]]);
-            holder = ((h.rows || [])[0] || {}).dn || '';
-          }
-        }
-        example(one.r, 'STS-LDAP-0160', 'a username of ' + one.c.dn +
-                ' is held by ' + (holder || 'another entry'));
-      } else {
-        free.push(one);
-      }
+  // The notes since the last call go into the report, in the file's order.
+  const settleNotes = function () {
+    log.debug("Entering settleNotes(). " + notes.length);
+    notes.sort(function (x, y) {
+      return x.r.ordinal - y.r.ordinal;
+    }).slice(0, EXAMPLES - report.examples.length).forEach(function (one) {
+      report.examples.push({ record: one.r.ordinal, line: one.r.line,
+                             code: one.code, reason: one.reason });
+    });
+    notes = [];
+    unusable = 0;
+    log.debug("Leaving settleNotes().");
+  };
+  // Why `one` is refused: `name`, one of its names, is `holder`'s (a DN).
+  // A HOT PATH (once a refused record), so no Entering/Leaving pair.
+  const reasonFor = function (one, kind, name, holder) {
+    const what = one.c.dn + (name ? ' (' + name + ')' : '');
+    const who = 'held by ' + (holder || 'another entry');
+    return kind === 'mail'
+      ? 'an email name of ' + what + ' is somebody else\'s mail, ' + who
+      : 'a username of ' + what + ' is ' + who;
+  };
+  // One record's end: present, or refused for a name or an email name that
+  // an entry of the directory holds. A HOT PATH (once a record), so no
+  // Entering/Leaving pair.
+  const settleOne = function (one, kind, reason) {
+    if (kind === 'present') {
+      report.present += 1;
+    } else if (kind === 'mail') {
+      // An email-shaped alias held as somebody else's mail (#644). Counted
+      // apart from a login-name collision, which stays STS-LDAP-0160.
+      report.mailTaken += 1;
+      note(one.r, 'STS-LDAP-0202', reason);
+    } else {
+      report.taken += 1;
+      note(one.r, 'STS-LDAP-0160', reason);
     }
-    log.debug("Leaving sortOut(). " + free.length + " free.");
-    return free;
+  };
+  // THE RECORDS THE STORE HAS AN ANSWER FOR, settled, the first that the
+  // report can name with who holds the name. ASKED BEFORE THE BATCH'S OWN
+  // ROWS CAN BE SEEN (#3434): a record later in the file may have been
+  // imported under a name of this one, and is not why it was refused.
+  const settleStored = async function (db, ends) {
+    log.debug("Entering settleStored(). " + ends.length);
+    let room = EXAMPLES - report.examples.length;
+    for (const end of ends) {
+      const one = end.one;
+      if (end.kind === 'present' || room <= 0) {
+        settleOne(one, end.kind, '');
+        continue;
+      }
+      room -= 1;
+      const mail = end.kind === 'mail';
+      const names = mail ? one.c.mailAliases || [] : one.c.names;
+      let holder = '';
+      let name = '';
+      for (let j = 0; j < names.length && !holder; j++) {
+        const h = mail
+          ? await db.query(MAIL_HOLDER, [realmId, usersKey,
+                                         one.mailDigests[j]])
+          : await db.query(HOLDER, [realmId, usersKey, one.digests[j],
+                                    names[j]]);
+        holder = ((h.rows || [])[0] || {}).dn || '';
+        name = holder ? names[j] : '';
+      }
+      settleOne(one, end.kind, reasonFor(one, end.kind, name, holder));
+    }
+    log.debug("Leaving settleStored().");
+  };
+  // THE STORE'S ANSWER FOR A LIST OF CANDIDATES, one a candidate: '' for
+  // free, else 'present', 'mail' or 'name'.
+  const askStore = async function (db, list, inserted) {
+    log.debug("Entering askStore(). " + list.length);
+    const found = await classify(db, realmId, usersKey, list, inserted);
+    log.debug("Leaving askStore().");
+    return list.map(function (one, i) {
+      return found.present.has(i) ? 'present'
+        : (found.mailed.has(i) ? 'mail' : (found.taken.has(i) ? 'name' : ''));
+    });
+  };
+  // WITHIN THE BATCH, IN JAVASCRIPT, IN THE FILE'S ORDER, as if each record
+  // were a batch of its own (#3434). A record the store holds nothing of is
+  // ACCEPTED unless one accepted before it has its DN, an address it uses as
+  // a name, or one of its names; ONLY AN ACCEPTED RECORD HOLDS ANYTHING, so
+  // a refused one keeps nobody out. Until #3434 a record held its names
+  // before the store was asked about it, and a person nobody conflicted with
+  // was left out for one who was not imported either.
+  //
+  // A record behind an accepted one WAITS for that one's end: it is refused
+  // once that one is committed, and looked at again if it was not (another
+  // import had its DN or name first). The order of the questions is the
+  // store's: present, email name, username. The store's own answer is final
+  // where no accepted record has an earlier one: an entry does not leave the
+  // directory during an import.
+  const decide = function (list, answers) {
+    log.debug("Entering decide(). " + list.length);
+    const byKey = new Map();
+    const byName = new Map();
+    const byMail = new Map();
+    const accepted = [];
+    const waiting = [];
+    const final = [];
+    list.forEach(function (one, i) {
+      const store = answers[i];
+      if (store === 'present') {
+        final.push({ one: one, kind: store });
+        return;
+      }
+      const behind = [];
+      const add = function (kind, holder, name) {
+        if (holder) {
+          behind.push({ kind: kind, holder: holder, name: name });
+        }
+      };
+      add('present', byKey.get(one.c.dnKey), '');
+      if (store !== 'mail') {
+        (one.c.mailAliases || []).forEach(function (n) {
+          add('mail', byMail.get(n), n);
+        });
+      }
+      if (!store) {
+        one.c.names.forEach(function (n) {
+          add('name', byName.get(n), n);
+        });
+      }
+      if (behind.length) {
+        waiting.push({ one: one, behind: behind });
+        return;
+      }
+      if (store) {
+        final.push({ one: one, kind: store });
+        return;
+      }
+      accepted.push(one);
+      byKey.set(one.c.dnKey, one);
+      one.c.names.forEach(function (n) {
+        byName.set(n, one);
+      });
+      (one.c.attributes.mail || []).forEach(function (value) {
+        const fold = String(value).trim().toLowerCase();
+        if (fold && !byMail.has(fold)) {
+          byMail.set(fold, one);
+        }
+      });
+    });
+    log.debug("Leaving decide(). " + accepted.length + " accepted, " +
+              waiting.length + " waiting.");
+    return { accepted: accepted, waiting: waiting, final: final };
   };
   // SEALED IN THE REALM, as the flush seals: `sealing()` follows the
   // ambient realm's mode. Each candidate gets `one.row`, its columns.
@@ -832,10 +933,19 @@ async function importFile(options) {
     try {
       await checker.query('BEGIN');
       await checker.query('SET LOCAL enable_seqscan = off');
-      const free = await sortOut(checker, list, true);
+      const answers = await askStore(checker, list, true);
+      const lost = list.map(function (one, i) {
+        return { one: one, kind: answers[i] };
+      }).filter(function (end) {
+        return end.kind;
+      });
+      lost.sort(function (x, y) {
+        return x.one.r.ordinal - y.one.r.ordinal;
+      });
+      await settleStored(checker, lost);
       await checker.query('COMMIT');
       log.debug("Leaving checkElsewhere().");
-      return free;
+      return answers;
     } catch (e) {
       log.debug("Caught in checkElsewhere(): " + ((e && e.message) || e));
       await checker.query('ROLLBACK').catch(function (r) {
@@ -848,185 +958,179 @@ async function importFile(options) {
       checker.release();
     }
   };
+  // ONE ROUND OF A BATCH: a look, a seal, an insert and a commit of `todo`,
+  // in the file's order. Answers `{ again, cut }`: the records whose holder
+  // did not get into the directory, to be looked at again, and whether the
+  // ceiling was reached. Every accepted record is settled, so a round leaves
+  // fewer records than it was given; without another import `again` is empty.
+  //
+  // AGAINST THE STORE, TWICE (#637). The FIRST LOOK, without the lock and
+  // before anything is sealed, so that a re-run seals nothing; the seal,
+  // which is most of a batch's CPU; the INSERT, which is most of its time
+  // in the database — all three side by side with other imports. Then,
+  // UNDER THE LOCK, the check that counts, on a second connection: it
+  // sees every other import's committed rows and not the batch's own; a
+  // row whose name another import committed first is deleted again, the
+  // ceiling is applied, and the batch commits.
+  const commitRound = async function (client, todo, last) {
+    log.debug("Entering commitRound(). " + todo.length);
+    let cut = false;
+    let again = [];
+    // THE INDEXES, NOT A SCAN: the planner prices `name_keys @> ANY()`
+    // per row as one comparison, and on a table of tens of thousands it
+    // chose a parallel scan doing thousands of jsonb containments a row
+    // (4 s a batch at 50,000 entries). Local to each transaction.
+    await client.query(BEGIN_LOOK);
+    await client.query('SET LOCAL enable_seqscan = off');
+    const sorted = decide(todo, await askStore(client, todo, false));
+    await settleStored(client, sorted.final);
+    await client.query('COMMIT');
+    const looked = sorted.accepted;
+    if (looked.length) {
+      // The encryptions the batch makes, reserved under the realm's
+      // directory data key first (ASVS 5.0.0 11.3.4).
+      if (typeof o.codec.reserve === 'function') {
+        await o.codec.reserve(realmId, looked.length);
+      }
+      sealAll(looked);
+      // A DATA KEY MADE BY THAT SEAL IS WRITTEN BEFORE ANYTHING SEALED
+      // UNDER IT (the keystore's order rule) — `sts_keys`, on the
+      // driver's own connection, and before the batch's transaction.
+      await o.settle();
+    }
+    // IN DN ORDER: the primary key is the one index an insert can wait on
+    // (another import's uncommitted row of the same DN, where two files
+    // overlap), and two batches that ask for the same keys in the same
+    // order cannot wait on each other in a cycle.
+    looked.sort(function (x, y) {
+      return x.c.dnKey < y.c.dnKey ? -1 : (x.c.dnKey > y.c.dnKey ? 1 : 0);
+    });
+    await client.query('BEGIN');
+    await client.query('SET LOCAL enable_seqscan = off');
+    let mine = [];
+    if (looked.length) {
+      const column = function (name) {
+        log.debug("Entering column(). " + name);
+        log.debug("Leaving column().");
+        return looked.map(function (one) {
+          return one.row[name];
+        });
+      };
+      const r = await client.query(INSERT, [realmId, ORIGIN,
+        column('k'), column('dn'), column('a'), column('t'),
+        column('nk'), column('mk'), column('uk'), column('ck'),
+        column('vk'), column('an'), column('dk')]);
+      const inserted = new Set((r.rows || []).map(function (row) {
+        return row.dn_key;
+      }));
+      // A DN NOT INSERTED is one another import inserted since the first
+      // look (`ON CONFLICT DO NOTHING`, after waiting for it): present.
+      mine = looked.filter(function (one) {
+        if (inserted.has(one.c.dnKey)) {
+          return true;
+        }
+        report.present += 1;
+        return false;
+      });
+    }
+    const asked = Date.now();
+    await client.query(LOCK, [realmId]);
+    const held = Date.now();
+    report.lockWaitSeconds += (held - asked) / 1000;
+    try {
+      if (o.liveCheck !== false) {
+        await refuseWhileRunning(client);
+      }
+      const answers = mine.length ? await checkElsewhere(mine) : [];
+      // IN THE FILE'S ORDER again, so that the ceiling cuts the same
+      // people whatever the batch size.
+      const free = mine.filter(function (one, i) {
+        return !answers[i];
+      }).sort(function (x, y) {
+        return x.r.ordinal - y.r.ordinal;
+      });
+      // THE CEILING, read in the realm as an add reads it, against the
+      // realm's counter rows, under the lock: every other import's batch
+      // is either committed and in the count or not yet committed.
+      const max = Number(o.maxEntries()) || 0;
+      const countRow = await client.query(REALM_COUNT, [realmId]);
+      const count = Number(((countRow.rows || [])[0] || {}).n) || 0;
+      if (max > 0 && count + free.length > max) {
+        free.length = Math.max(0, max - count);
+        cut = true;
+      }
+      const kept = new Set(free);
+      if (free.length < mine.length) {
+        const drop = mine.filter(function (one) {
+          return !kept.has(one);
+        }).map(function (one) {
+          return one.c.dnKey;
+        });
+        const d = await client.query(DROP_OWN, [realmId, drop]);
+        if (Number(d.rowCount) !== drop.length) {
+          throw refusal('STS-LDAP-0159', 'the batch ending at record ' +
+                        last + ' removed ' + d.rowCount + ' of the ' +
+                        drop.length + ' rows it inserted and may not ' +
+                        'keep. Rolled back.');
+        }
+      }
+      await client.query('COMMIT');
+      report.imported += free.length;
+      // THOSE THAT WAITED, now that it is known who is in the directory.
+      // At the ceiling the rest is the next run's (`--skip`).
+      again = sorted.waiting.filter(function (w) {
+        const behind = w.behind.filter(function (x) {
+          return kept.has(x.holder);
+        })[0];
+        if (behind) {
+          settleOne(w.one, behind.kind, reasonFor(w.one, behind.kind,
+                                                  behind.name,
+                                                  behind.holder.c.dn));
+        }
+        return !behind;
+      }).map(function (w) {
+        return w.one;
+      });
+    } finally {
+      report.lockSeconds += (Date.now() - held) / 1000;
+    }
+    log.debug("Leaving commitRound(). " + again.length + " again.");
+    return { again: again, cut: cut };
+  };
   const flushBatch = async function () {
     log.debug("Entering flushBatch(). " + pending.length);
     const records = pending;
     pending = [];
     if (!records.length) {
+      settleNotes();
       log.debug("Leaving flushBatch(). Empty.");
       return true;
     }
     // A RUNNING SERVICE IS REFUSED before anything is sealed, and again
-    // under the lock, just before the insert.
+    // under the lock, just before the commit.
     if (o.liveCheck !== false) {
       await refuseWhileRunning(o.db);
     }
-    // WITHIN THE BATCH, IN JAVASCRIPT: the first record with a DN or a name
-    // wins; a repeat of the same DN is present, a new DN with a held name is
-    // taken. An email-shaped pseudonym that is another accepted record's
-    // mail is STS-LDAP-0202 (#644). This record's own mail is not that
-    // collision, and a mail attribute is not itself unique.
-    const byKey = new Map();
-    const byName = new Map();
-    const accepted = [];
-    for (const one of records) {
-      if (byKey.has(one.c.dnKey)) {
-        report.present += 1;
-        continue;
-      }
-      const clash = one.c.names.filter(function (n) {
-        return byName.has(n);
-      })[0];
-      if (clash) {
-        report.taken += 1;
-        example(one.r, 'STS-LDAP-0160', 'the username ' + clash + ' of ' +
-                one.c.dn + ' is held by ' + byName.get(clash) + ', earlier ' +
-                'in the file');
-        continue;
-      }
-      byKey.set(one.c.dnKey, true);
-      one.c.names.forEach(function (n) {
-        byName.set(n, one.c.dn);
-      });
-      accepted.push(one);
-    }
-    const mailOf = new Map();
-    accepted.forEach(function (one) {
-      (one.c.attributes.mail || []).forEach(function (value) {
-        const fold = String(value).trim().toLowerCase();
-        if (fold && !mailOf.has(fold)) {
-          mailOf.set(fold, one.c.dn);
-        }
-      });
-    });
-    const fresh = [];
+    const last = records[records.length - 1].r.ordinal;
     const mailDigest = o.mailDigest || o.digest;
-    for (const one of accepted) {
-      const mailed = (one.c.mailAliases || []).filter(function (n) {
-        const holder = mailOf.get(n);
-        return holder && holder !== one.c.dn;
-      })[0];
-      if (mailed) {
-        report.mailTaken += 1;
-        example(one.r, 'STS-LDAP-0202', 'the email name ' + mailed +
-                ' of ' + one.c.dn + ' is somebody else\'s mail, held by ' +
-                mailOf.get(mailed) + ', in this file');
-        continue;
-      }
+    records.forEach(function (one) {
       one.digests = one.c.names.map(function (n) {
         return o.digest(n);
       });
       one.mailDigests = (one.c.mailAliases || []).map(function (n) {
         return mailDigest(n);
       });
-      fresh.push(one);
-    }
-    // AGAINST THE STORE, TWICE (#637). The FIRST LOOK, without the lock and
-    // before anything is sealed, so that a re-run seals nothing; the seal,
-    // which is most of a batch's CPU; the INSERT, which is most of its time
-    // in the database — all three side by side with other imports. Then,
-    // UNDER THE LOCK, the check that counts, on a second connection: it
-    // sees every other import's committed rows and not the batch's own; a
-    // row whose name another import committed first is deleted again, the
-    // ceiling is applied, and the batch commits.
+    });
     const client = await o.db.connect();
     let cut = false;
     try {
-      // THE INDEXES, NOT A SCAN: the planner prices `name_keys @> ANY()`
-      // per row as one comparison, and on a table of tens of thousands it
-      // chose a parallel scan doing thousands of jsonb containments a row
-      // (4 s a batch at 50,000 entries). Local to each transaction.
-      await client.query(BEGIN_LOOK);
-      await client.query('SET LOCAL enable_seqscan = off');
-      const looked = await sortOut(client, fresh);
-      await client.query('COMMIT');
-      if (looked.length) {
-        // The encryptions the batch makes, reserved under the realm's
-        // directory data key first (ASVS 5.0.0 11.3.4).
-        if (typeof o.codec.reserve === 'function') {
-          await o.codec.reserve(realmId, looked.length);
-        }
-        sealAll(looked);
-        // A DATA KEY MADE BY THAT SEAL IS WRITTEN BEFORE ANYTHING SEALED
-        // UNDER IT (the keystore's order rule) — `sts_keys`, on the
-        // driver's own connection, and before the batch's transaction.
-        await o.settle();
+      let todo = records;
+      while (todo.length && !cut) {
+        const round = await commitRound(client, todo, last);
+        todo = round.again;
+        cut = round.cut;
       }
-      // IN DN ORDER: the primary key is the one index an insert can wait on
-      // (another import's uncommitted row of the same DN, where two files
-      // overlap), and two batches that ask for the same keys in the same
-      // order cannot wait on each other in a cycle.
-      looked.sort(function (x, y) {
-        return x.c.dnKey < y.c.dnKey ? -1 : (x.c.dnKey > y.c.dnKey ? 1 : 0);
-      });
-      await client.query('BEGIN');
-      await client.query('SET LOCAL enable_seqscan = off');
-      let mine = [];
-      if (looked.length) {
-        const column = function (name) {
-          log.debug("Entering column(). " + name);
-          log.debug("Leaving column().");
-          return looked.map(function (one) {
-            return one.row[name];
-          });
-        };
-        const r = await client.query(INSERT, [realmId, ORIGIN,
-          column('k'), column('dn'), column('a'), column('t'),
-          column('nk'), column('mk'), column('uk'), column('ck'),
-          column('vk'), column('an'), column('dk')]);
-        const inserted = new Set((r.rows || []).map(function (row) {
-          return row.dn_key;
-        }));
-        // A DN NOT INSERTED is one another import inserted since the first
-        // look (`ON CONFLICT DO NOTHING`, after waiting for it): present.
-        mine = looked.filter(function (one) {
-          if (inserted.has(one.c.dnKey)) {
-            return true;
-          }
-          report.present += 1;
-          return false;
-        });
-      }
-      const asked = Date.now();
-      await client.query(LOCK, [realmId]);
-      const held = Date.now();
-      report.lockWaitSeconds += (held - asked) / 1000;
-      try {
-        if (o.liveCheck !== false) {
-          await refuseWhileRunning(client);
-        }
-        const free = mine.length ? await checkElsewhere(mine) : [];
-        // THE CEILING, read in the realm as an add reads it, against the
-        // realm's counter rows, under the lock: every other import's batch
-        // is either committed and in the count or not yet committed.
-        const max = Number(o.maxEntries()) || 0;
-        const countRow = await client.query(REALM_COUNT, [realmId]);
-        const count = Number(((countRow.rows || [])[0] || {}).n) || 0;
-        if (max > 0 && count + free.length > max) {
-          free.length = Math.max(0, max - count);
-          cut = true;
-        }
-        if (free.length < mine.length) {
-          const kept = new Set(free);
-          const drop = mine.filter(function (one) {
-            return !kept.has(one);
-          }).map(function (one) {
-            return one.c.dnKey;
-          });
-          const d = await client.query(DROP_OWN, [realmId, drop]);
-          if (Number(d.rowCount) !== drop.length) {
-            throw refusal('STS-LDAP-0159', 'the batch ending at record ' +
-                          records[records.length - 1].r.ordinal +
-                          ' removed ' + d.rowCount + ' of the ' +
-                          drop.length + ' rows it inserted and may not ' +
-                          'keep. Rolled back.');
-          }
-        }
-        await client.query('COMMIT');
-        report.imported += free.length;
-      } finally {
-        report.lockSeconds += (Date.now() - held) / 1000;
-      }
+      settleNotes();
     } catch (e) {
       log.debug("Caught in flushBatch(): " + ((e && e.message) || e));
       await client.query('ROLLBACK').catch(function (r) {
@@ -1034,8 +1138,8 @@ async function importFile(options) {
                   ((r && r.message) || r));
       });
       throw errorCodes.codeOf(e) ? e : refusal('STS-LDAP-0159', 'the ' +
-        'batch ending at record ' + records[records.length - 1].r.ordinal +
-        ' was rolled back: ' + ((e && e.message) || e) + '. Run the ' +
+        'batch ending at record ' + last + ' was rolled back: ' +
+        ((e && e.message) || e) + '. Run the ' +
         'import again (with --skip=' + report.committedThrough +
         ') to resume.');
     } finally {
@@ -1050,7 +1154,7 @@ async function importFile(options) {
       log.debug("Leaving flushBatch(). The ceiling.");
       return false;
     }
-    report.committedThrough = records[records.length - 1].r.ordinal;
+    report.committedThrough = last;
     const seconds = (Date.now() - started) / 1000;
     log.info('bulk_import: committed through record ' +
              report.committedThrough + ' — imported ' + report.imported +
@@ -1071,7 +1175,9 @@ async function importFile(options) {
     const c = candidateOf(record, usersKey, o.required || []);
     if (!c.ok) {
       report.refused += 1;
-      example(record, c.code, c.reason);
+      // No batch bounds these, so only the first of them are kept to be named.
+      unusable += 1;
+      note(record, c.code, unusable > EXAMPLES ? '' : c.reason);
       continue;
     }
     pending.push({ r: record, c: c });
@@ -1665,6 +1771,7 @@ module.exports = {
   classify: classify,
   STATEMENTS: { PRESENT_KEYS: PRESENT_KEYS, HELD_RDNS: HELD_RDNS,
                 HELD_NAME_KEYS: HELD_NAME_KEYS, LOCK: LOCK, INSERT: INSERT,
+                HELD_MAIL_KEYS: HELD_MAIL_KEYS, MAIL_HOLDER: MAIL_HOLDER,
                 HOLDER: HOLDER,
                 REALM_COUNT: REALM_COUNT, LIVE_READERS: LIVE_READERS,
                 DROP_OWN: DROP_OWN,
