@@ -1,0 +1,3 @@
+sts_agent_e2e_legacy.js
+sts_agent_e2e_outside_agent.js
+sts_agent_e2e_recurring.js
