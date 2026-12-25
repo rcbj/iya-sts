@@ -24,6 +24,7 @@
 //                    CAPABILITIES). The first `false` runs the proof that it
 //                    really cannot and puts the gap in the report.
 //   s.check(what, f) a check beside the steps.
+//   s.notCovered(what, why)  a part left out here, which the result names.
 //
 // and `s.connect()` proves each gap among `needs`, once the person's grant
 // stands.
@@ -86,9 +87,10 @@ function chainOf(claims) {
  * @param {object} scenario - what `play()` was given
  * @param {object} w - the world
  * @param {object} report - its page
+ * @param {string[]} uncovered - what the run leaves out, added to here
  * @returns {object} `s`
  */
-function stage(scenario, w, report) {
+function stage(scenario, w, report, uncovered) {
   log.debug('Entering stage().');
   const s = Object.create(w);
   const gateway = w.gateway;
@@ -117,6 +119,16 @@ function stage(scenario, w, report) {
     s.checks += 1;
     log.info('  ok ' + what(name));
     log.debug('Leaving check().');
+  };
+
+  /** What this scenario leaves out here, and why: said in the log, in the
+   * report and in the job's last line. It asserts nothing. */
+  s.notCovered = function (name, why) {
+    log.debug('Entering notCovered().');
+    log.warn('NOT COVERED: ' + what(name) + ', because ' + why);
+    uncovered.push(what(name) + ' (' + why + ')');
+    report.add({ kind: 'gap', heading: 'Not covered: ' + name, say: why });
+    log.debug('Leaving notCovered().');
   };
 
   // Every row that reached a party, once. No party but the provider may have
@@ -690,7 +702,7 @@ function stage(scenario, w, report) {
 }
 
 // One scenario over one gateway. Answers how many checks passed.
-async function once(scenario, gateway) {
+async function once(scenario, gateway, uncovered) {
   log.debug('Entering once(). ' + gateway.name);
   const root = chain.serviceBase();
   const secrets = {};
@@ -714,7 +726,7 @@ async function once(scenario, gateway) {
     if ((spec.peers || []).length) {
       await w.peerUp();
     }
-    s = stage(scenario, w, report);
+    s = stage(scenario, w, report, uncovered);
     await scenario.run(s);
     await s.reached();
   } catch (e) {
@@ -796,9 +808,10 @@ async function play(scenario) {
     assert.ok(here.length, 'no gateway to run over');
     let checks = 0;
     const failures = [];
+    const uncovered = [];
     for (const gateway of here) {
       try {
-        checks += await once(scenario, gateway);
+        checks += await once(scenario, gateway, uncovered);
       } catch (e) {
         log.error('[' + gateway.name + '] ' + ((e && e.stack) || e));
         failures.push(gateway.name + ': ' + String((e && e.message) || e)
@@ -809,7 +822,8 @@ async function play(scenario) {
       failures.join('\n'));
     log.info(checks + ' checks passed over ' + here.map(function (one) {
       return one.name;
-    }).join(', ') + '. Test completed successfully.');
+    }).join(', ') + (uncovered.length ? '; NOT COVERED: ' +
+      uncovered.join('; ') : '') + '. Test completed successfully.');
   } catch (e) {
     log.error((e && e.stack) || String(e));
     process.exitCode = 1;
