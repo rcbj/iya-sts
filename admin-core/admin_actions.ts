@@ -4706,7 +4706,7 @@ class AdminActions {
   // the act would leave, as the bootstrap administrator's rule is.
   // ---------------------------------------------------------------------------
   private deletePersonAction(body: any, ctx: any) {
-    const { log, auditLog, realms, errorCodes } = this.deps;
+    const { log, auditLog, errorCodes } = this.deps;
     log.debug("Entering AdminActions.deletePersonAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
