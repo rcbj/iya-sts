@@ -489,7 +489,12 @@ class CellSessions {
     return { adopted: true };
   }
 
-  private opRevokeSubject(body: any, ctx: { peer: string }): any {
+  // It answers when what it ended is stored, and fails where something could
+  // not be ended or stored: home's delivery is then tried again
+  // (`cell_deliveries.ts`). The projection is kept until the rest is stored,
+  // so that the next try, in whatever process, finds the person.
+  private async opRevokeSubject(body: any,
+                                ctx: { peer: string }): Promise<any> {
     log.debug("Entering CellSessions.opRevokeSubject().");
     const realm = realms.get(String(body.realm || '')) ||
       (String(body.realm || '') ? null : realms.get(realms.DEFAULT_ID));
@@ -498,33 +503,78 @@ class CellSessions {
       log.debug("Leaving CellSessions.opRevokeSubject(). Malformed.");
       throw new Error('a malformed revocation');
     }
-    let ended = 0;
+    let out = { ended: 0, all: true };
+    let person: any = null;
+    confirmed.delete(String(body.realm || '') + '|' + uuid);
     realms.run(realm, function () {
       const held = projections.get(uuid);
       if (!held || String(held.home || '') !== ctx.peer) {
         return;
       }
-      ended = CellSessions.endHere(String(held.name || ''),
-                                   String(body.reason || 'revoked at home'));
-      projections.delete(uuid);
-      CellSessions.dematerialize(realm.id || '', held);
+      person = held;
+      out = CellSessions.endHere(String(held.name || ''),
+                                 String(body.reason || 'revoked at home'));
     });
-    confirmed.delete(String(body.realm || '') + '|' + uuid);
-    log.debug("Leaving CellSessions.opRevokeSubject(). " + ended);
-    return { ended: ended };
+    await CellSessions.storedOrThrow();
+    if (!out.all) {
+      log.debug("Leaving CellSessions.opRevokeSubject(). Not everything.");
+      throw new Error('not everything held here could be ended');
+    }
+    if (person) {
+      realms.run(realm, function () {
+        const held = projections.get(uuid);
+        // Another session of theirs, sent while this waited, brought a
+        // projection of its own (`expiresAt`), and it is not what was ended.
+        if (held && held.home === person.home &&
+            held.expiresAt === person.expiresAt) {
+          projections.delete(uuid);
+          CellSessions.dematerialize(realm.id || '', held);
+        }
+      });
+      await CellSessions.storedOrThrow();
+    }
+    log.debug("Leaving CellSessions.opRevokeSubject(). " + out.ended);
+    return { ended: out.ended };
+  }
+
+  // Waits for everything this process has written so far, so that a try
+  // after a failed one waits for what that one ended too: a write that
+  // failed is still to be written, and is sent again here.
+  private static async storedOrThrow(): Promise<void> {
+    log.debug("Entering CellSessions.storedOrThrow().");
+    const stored = await require('../persistence/persistence')
+      .commitThrough();
+    if (stored.some(function (one: any) {
+      return one && one.error;
+    })) {
+      log.debug("Leaving CellSessions.storedOrThrow(). Not stored.");
+      throw new Error('what was ended here could not be stored');
+    }
+    log.debug("Leaving CellSessions.storedOrThrow().");
   }
 
   // Everything this cell holds for a person, ended the one way this
   // service ends everything for an identity (`logout/logout.ts`).
-  private static endHere(name: string, why: string): number {
+  // Answers whether everything was ended. What can be ended and was not is a
+  // failure; what no sign-out can end is not.
+  private static endHere(name: string, why: string): { ended: number;
+                                                       all: boolean } {
     log.debug("Entering CellSessions.endHere().");
     let ended = 0;
+    let all = false;
+    const failures: string[] = [];
     try {
       // A global sign-out of the identity, initiated by POLICY in CAEP's
       // words (#239): home said so. `why` is logged, not sent anywhere.
       const result = require('../logout/logout').terminate(name, null,
-        { by: 'cells', initiatingEntity: 'policy' });
-      ended = ((result && result.done) || []).length;
+        { by: 'cells', initiatingEntity: 'policy', failures: failures });
+      ended = ((result && result.terminated) || []).length;
+      all = failures.length === 0;
+      if (!all) {
+        log.warn(errorCodes.tag('STS-CELL-0053') + 'cells: ' +
+                 failures.length + ' thing(s) this cell held for a person ' +
+                 'homed elsewhere could not be ended.');
+      }
       log.info('cells: ended ' + ended + ' thing(s) held here for a person ' +
                'homed elsewhere: ' + why + '.');
     } catch (e) {
@@ -532,8 +582,8 @@ class CellSessions {
                'held for a person homed elsewhere could not be ended: ' +
                ((e && e.message) || e));
     }
-    log.debug("Leaving CellSessions.endHere().");
-    return ended;
+    log.debug("Leaving CellSessions.endHere(). " + all);
+    return { ended: ended, all: all };
   }
 
   private opRefreshProjection(body: any, ctx: { peer: string }): any {
@@ -783,10 +833,12 @@ class CellSessions {
    * @param realmId - the realm
    * @param username - the person
    * @param force - ask even inside `cells.subjectCheckS`
-   * @returns a promise of `{ ok, why }`
+   * @returns a promise of `{ ok, why }`, with `unanswered` where home did
+   *   not say
    */
   async confirmSubject(realmId: string, username: string,
-                       force?: boolean): Promise<{ ok: boolean; why: string }> {
+                       force?: boolean): Promise<{ ok: boolean; why: string;
+                                                   unanswered?: boolean }> {
     log.debug("Entering CellSessions.confirmSubject().");
     if (!cells.isMulti() || !this.isProjected(realmId, 'name', username)) {
       log.debug("Leaving CellSessions.confirmSubject(). Not projected.");
@@ -822,9 +874,13 @@ class CellSessions {
       if (state !== 'active') {
         realms.run(realms.get(realmId) || realms.get(realms.DEFAULT_ID),
           function () {
-            CellSessions.endHere(String(held.name), 'home says ' + state);
-            projections.delete(String(held.uuid));
-            CellSessions.dematerialize(realmId, held);
+            // Kept while something is not ended, so that home is asked, and
+            // the person refused, again.
+            if (CellSessions.endHere(String(held.name),
+                                     'home says ' + state).all) {
+              projections.delete(String(held.uuid));
+              CellSessions.dematerialize(realmId, held);
+            }
           });
         log.debug("Leaving CellSessions.confirmSubject(). " + state);
         return { ok: false, why: 'the person\'s home cell says the account ' +
@@ -852,8 +908,9 @@ class CellSessions {
                'projected person could not be reached (' +
                ((err && err.message) || err) + '); refused, fail-closed.');
       log.debug("Leaving CellSessions.confirmSubject(). Fail-closed.");
-      return { ok: false, why: 'the person\'s home region cannot be reached ' +
-                               'to confirm the account' };
+      return { ok: false, unanswered: true,
+               why: 'the person\'s home region cannot be reached ' +
+                    'to confirm the account' };
     }
   }
 
@@ -891,16 +948,16 @@ class CellSessions {
     });
     channel.registerOp('revoke-subject', function (b: any, c: any) {
       return self.opRevokeSubject(b, c);
-    });
+    }, { reads: true });
     channel.registerOp('refresh-projection', function (b: any, c: any) {
       return self.opRefreshProjection(b, c);
-    });
+    }, { reads: true });
     channel.registerOp('subject-state', function (b: any) {
       return self.opSubjectState(b);
-    });
+    }, { reads: true });
     channel.registerOp('projection-write', function (b: any, c: any) {
       return self.opProjectionWrite(b, c);
-    });
+    }, { reads: true });
     log.debug("Leaving CellSessions.install().");
   }
 

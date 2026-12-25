@@ -1303,6 +1303,9 @@ its reference is written into grant requests that may reach any cell.
   by the SHA-256 of its value (`gnap-locate`). Appending a tag to the token
   value itself was rejected: RFC 9767's formats are verified by resource
   servers with their own code, and a suffix would break every one of them.
+  A cell that gives no answer is logged (`STS-CELL-0163`) and counted as not
+  holding it, because refusing would let one cell that is down fail every
+  request that names something unknown (#3312).
 * **User codes are asked, after the attempt is counted here** — the count is
   what keeps a guesser from making every cell answer every guess. A traveller
   typing the right code spends one attempt of two budgets.
