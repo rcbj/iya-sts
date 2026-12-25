@@ -134,6 +134,10 @@ const STATES = Object.freeze(['pending', 'approved', 'done', 'failed',
 const SETTING = 'admin.dualControl';
 const LIFETIME_SETTING = 'admin.dualControlLifetimeHours';
 
+// Whether SCIM may change administrators. Switching it off is held (#3279;
+// rcbj, 2026-12-24, to the merger); switching it on is not.
+const SCIM_SETTING = 'scim.protectAdministrators';
+
 // The console roles whose groups name administrators. ADMIN_READ is among
 // them: a read role is an administrator role the console treats as one, and
 // granting it is an act rcbj named. The settings that name those groups are
@@ -219,6 +223,9 @@ interface RowContext {
   // The settings a settings operation's body would change that name a console
   // role's group.
   groupSettingsChanged(body: Json): string[];
+  // Whether that body switches `scim.protectAdministrators` off, in the realm
+  // given ('' the ambient one).
+  endsScimProtection(body: Json, realmId: string): boolean;
   // What those settings name now and who is in the groups they would name.
   groupSettingsBasis(body: Json, all: boolean): string;
   // Whether revoking this certificate takes a signing key of the realm out of
@@ -327,6 +334,15 @@ function controlWrite(operationId: string, body: Json): boolean {
   return held;
 }
 
+// A reset of one setting as the write it is: the setting its handler reads,
+// put back, whatever value the body carries beside its name.
+function asReset(body: Json): Json {
+  log.debug("Entering asReset().");
+  log.debug("Leaving asReset().");
+  const b = body || {};
+  return { reset: String(b.reset || b.key || '').trim() };
+}
+
 // The members a create of a group carries, read as its handler reads them:
 // a list, or one text split at line ends and commas.
 function membersIn(body: Json): string[] {
@@ -350,8 +366,11 @@ function newGroupIn(body: Json): string {
 }
 
 // What the settings operations' rows say.
-const SETTINGS_WHAT = 'Change two-person approval, or which group holds an ' +
-  'administrator role';
+const SETTINGS_WHAT = 'Change two-person approval, which group holds an ' +
+  'administrator role, or switch off the protection of administrators ' +
+  'from SCIM';
+const REALM_SETTING_WHAT = 'Turn a realm\'s two-person approval off, change ' +
+  'its lifetime, or switch off the protection of its administrators from SCIM';
 
 // ---------------------------------------------------------------------------
 // THE TABLE. One row per `/admin-api` operation; see the header.
@@ -485,7 +504,8 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   { operationId: 'setSetting', settings: true, what: SETTINGS_WHAT,
     when: function (body: Json, ctx: RowContext): boolean {
       return controlWrite('setSetting', body) ||
-        ctx.groupSettingsChanged(body).length > 0;
+        ctx.groupSettingsChanged(body).length > 0 ||
+        ctx.endsScimProtection(body, '');
     },
     basis: function (body: Json, ctx: RowContext): string {
       return ctx.groupSettingsBasis(body, false);
@@ -493,7 +513,8 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   { operationId: 'setSettings', settings: true, what: SETTINGS_WHAT,
     when: function (body: Json, ctx: RowContext): boolean {
       return controlWrite('setSettings', body) ||
-        ctx.groupSettingsChanged(body).length > 0;
+        ctx.groupSettingsChanged(body).length > 0 ||
+        ctx.endsScimProtection(body, '');
     },
     basis: function (body: Json, ctx: RowContext): string {
       return ctx.groupSettingsBasis(body, false);
@@ -501,10 +522,11 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   { operationId: 'resetSetting', settings: true, what: SETTINGS_WHAT,
     when: function (body: Json, ctx: RowContext): boolean {
       return controlWrite('resetSetting', body) ||
-        ctx.groupSettingsChanged(body).length > 0;
+        ctx.groupSettingsChanged(asReset(body)).length > 0 ||
+        ctx.endsScimProtection(asReset(body), '');
     },
     basis: function (body: Json, ctx: RowContext): string {
-      return ctx.groupSettingsBasis(body, false);
+      return ctx.groupSettingsBasis(asReset(body), false);
     } },
   { operationId: 'resetAllSettings', settings: true,
     what: 'Reset every setting, two-person approval with them',
@@ -512,17 +534,20 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       return ctx.groupSettingsBasis(body, true);
     } },
   { operationId: 'setRealmSetting',
-    what: 'Turn a realm\'s two-person approval off, or change its lifetime',
-    when: function (body: Json): boolean {
-      return settingWrite(body);
+    what: REALM_SETTING_WHAT,
+    when: function (body: Json, ctx: RowContext): boolean {
+      return settingWrite(body) ||
+        ctx.endsScimProtection(body, String((body || {}).id || ''));
     },
     alsoIn: function (body: Json): string {
       return String((body || {}).id || '');
     } },
   { operationId: 'unsetRealmSetting',
-    what: 'Turn a realm\'s two-person approval off, or change its lifetime',
-    when: function (body: Json): boolean {
-      return touchesControl((body || {}).key);
+    what: REALM_SETTING_WHAT,
+    when: function (body: Json, ctx: RowContext): boolean {
+      return touchesControl((body || {}).key) ||
+        ctx.endsScimProtection({ reset: (body || {}).key },
+                               String((body || {}).id || ''));
     },
     alsoIn: function (body: Json): string {
       return String((body || {}).id || '');
@@ -1155,6 +1180,24 @@ class DualControl {
         });
         log.debug("Leaving groupSettingsChanged(). " + out.length);
         return out;
+      },
+      // On as it stands, and off by what is written or left. A section saved
+      // with it as it was changes nothing.
+      endsScimProtection: function (body: Json, realmId: string): boolean {
+        log.debug("Entering endsScimProtection().");
+        const realm = realmId ? self.deps.realms.get(realmId) : null;
+        const ends = function (): boolean {
+          log.debug("Entering ends().");
+          const to = DualControl.valueFor(body, SCIM_SETTING);
+          log.debug("Leaving ends().");
+          return config.value(SCIM_SETTING) !== false &&
+            !readsOn(to === null ? config.fallbackText(SCIM_SETTING) : to);
+        };
+        const answer = SecurityOperations.settingsNamedIn(body)
+          .indexOf(SCIM_SETTING) >= 0 &&
+          (realm ? self.deps.realms.run(realm, ends) : ends());
+        log.debug("Leaving endsScimProtection(). " + answer);
+        return answer;
       },
       groupSettingsBasis: function (body: Json, all: boolean): string {
         log.debug("Entering groupSettingsBasis().");

@@ -21,6 +21,9 @@
 //   C. an approved act is judged again: one whose group, members or setting
 //      changed since is not run, and its approver holds what it needs
 //   D. the doors that need no row refuse, or give nobody a role
+//   F. LDAP and SCIM, which nobody can approve at, refuse whatever would make
+//      somebody hold a console role, in each shape a write has, and nothing
+//      else; with the control off they do what they did
 //   E. every caller of what writes a membership or a setting, and every
 //      management API operation whose body names a group, a role or a
 //      setting, is listed here: a new one fails until it is judged
@@ -68,9 +71,18 @@ const WRITERS = {
   },
   'writeGroupEntry': {
     'admin-ui/admin_rbac.ts': [2, 'grantAdminRole and revokeAdminRole, rows'],
-    'ldap/ldap_server.js': [8, 'LDAP modify and rename, createGroup and ' +
-      'addGroupMember (rows), a group\'s policy, mail and owners'],
-    'scim/scim.ts': [1, 'SCIM, no management API operation']
+    'ldap/ldap_server.js': [8, 'createGroup and addGroupMember (rows), a ' +
+      'group\'s policy, mail and owners; an LDAP write is refused by ' +
+      'roleHolderLdapRefusal() (F)'],
+    'scim/scim.ts': [1, 'SCIM, refused in putEntry() (F)']
+  },
+  // WHERE THE TWO DOORS ASK (F): each LDAP write handler, and the one store.
+  'roleHolderLdapRefusal': {
+    'ldap/ldap_server.js': [3, 'add, modify and modifyDN']
+  },
+  'roleHolderAdded': {
+    'ldap/ldap_server.js': [2, 'roleHolderLdapRefusal(), and putEntry() for ' +
+      'SCIM']
   },
   'adoptEntry': {
     'common/cell_rehome.ts': [2, 'a person and their devices, moved']
@@ -290,6 +302,36 @@ function name(key, value) {
     throw new Error(key + ': ' + out.errors.join(' '));
   }
   log.debug("Leaving name().");
+}
+
+// One LDAP operation in the ambient realm, by an administrator: its result.
+function overLdap(operation, shape, by) {
+  log.debug("Entering overLdap(). " + operation);
+  const wire = Object.assign({ boundDn: by, channel: 'ldaps' }, shape);
+  if (shape.changes) {
+    wire.changes = shape.changes.map(function (one) {
+      return { operation: one.operation,
+               modification: { type: one.type, values: one.values } };
+    });
+  }
+  if (operation === 'add') {
+    wire.attributes = Object.keys(shape.attributes).map(function (type) {
+      return { type: type, values: shape.attributes[type] };
+    });
+  }
+  const out = ldap.performOperation(operation, wire);
+  log.debug("Leaving overLdap(). " + out.ok);
+  return out;
+}
+
+// What F asks of each: refused as this rule does, or the reason it was not.
+function otherThan(out, shape) {
+  log.debug("Entering otherThan().");
+  const as = out.ok ? 'done' : out.errorName + ': ' + out.error;
+  log.debug("Leaving otherThan(). " + as);
+  return !out.ok && /held for a second administrator/.test(String(
+    out.error)) && !/STS-/.test(String(out.error))
+    ? [] : [shape + ' -> ' + as];
 }
 
 // Every source file of the service: the `.ts` where there is one.
@@ -708,6 +750,247 @@ async function run(t) {
               rolesHeld('kim', id) === '' && usual.total === 1,
               'D5. enabling fine-grained authorization adds nobody to a ' +
               'console role\'s group', JSON.stringify(granted));
+    });
+
+    // F. LDAP AND SCIM
+    await realms.run(realm, async function () {
+      config.setOverride('admin.dualControl', true);
+      const ProtectedFields = require('../common/protected_fields');
+      const by = 'uid=kay,' + ldap.usersDn();
+      const kimDn = 'uid=kim,' + ldap.usersDn();
+      const base = ldap.usersDn().split(',').slice(1).join(',');
+      const apps = 'ou=applications,' + base;
+      const roleDn = 'cn=ADMIN_WRITE,ou=roles,' + base;
+      const crew = ldap.groupDnFor('dcd-crew');
+      const groupOf = function (dn, cns, attribute, member) {
+        const attributes = { objectClass: ['top', 'groupOfNames'], cn: cns };
+        attributes[attribute] = [member];
+        return { dn: dn, attributes: attributes };
+      };
+      const change = function (dn, operation, type, values) {
+        return { dn: dn, changes: [{ operation: operation, type: type,
+                                     values: values }] };
+      };
+      ldap.createUser('kim', { invent: false });
+      ldap.createGroup('dcd-crew', { members: ['kim'] });
+      overLdap('add', { dn: 'cn=dcd-app,' + apps, attributes: {
+        objectClass: ['top'], cn: ['dcd-app'],
+        appIdentifier: ['dcd-app'] } }, by);
+      GROUP_SETTINGS.forEach(function (key) {
+        if (!ldap.readGroupEntry(ldap.groupDnFor(names[key]))) {
+          ldap.createGroup(names[key], { members: [] });
+        }
+      });
+      const free = GROUP_SETTINGS.map(function (key) {
+        return names[key];
+      }).filter(function (cn) {
+        return (ldap.readGroupEntry(ldap.groupDnFor(cn)).members || [])
+          .length === 0;
+      })[0];
+      const wrong = [];
+      const refusedAll = function (operation, shapes) {
+        shapes.forEach(function (one) {
+          otherThan(overLdap(operation, one, by), operation + ' ' +
+                    JSON.stringify(one)).forEach(function (why) {
+            wrong.push(why);
+          });
+        });
+      };
+      const before310 = recorded('STS-LDAP-0310');
+      GROUP_SETTINGS.forEach(function (key) {
+        const dn = ldap.groupDnFor(names[key]);
+        const now = (ldap.readGroupEntry(dn).members || []).map(
+          function (one) {
+            return one.dn;
+          });
+        refusedAll('modify', [
+          change(dn, 'add', 'member', [kimDn]),
+          change(dn, 'add', 'uniqueMember', [kimDn]),
+          change(dn, 'add', 'memberUid', ['kim']),
+          change(dn, 'add', 'member', [crew]),
+          change(dn, 'replace', 'member', now.concat(kimDn)),
+          change(dn, 'replace', 'member', [kimDn])]);
+      });
+      // The group made, or a group that takes its name or its place.
+      ldap.deleteGroupEntry(ldap.groupDnFor(free));
+      refusedAll('add', [
+        groupOf(ldap.groupDnFor(free), [free], 'member', kimDn),
+        groupOf(ldap.groupDnFor(free.toUpperCase()), [free], 'memberUid',
+                'kim'),
+        groupOf('cn=' + free + ',' + ldap.usersDn(), [free], 'member', kimDn),
+        groupOf(ldap.groupDnFor('dcd-other'), [free], 'member', kimDn),
+        groupOf(ldap.groupDnFor('dcd-other'), ['dcd-other', free], 'member',
+                kimDn)]);
+      refusedAll('modify', [change(crew, 'replace', 'cn', [free]),
+                            change(crew, 'add', 'cn', [free])]);
+      refusedAll('modifyDN', [
+        { dn: crew, newRdn: 'cn=' + free, deleteOldRdn: true },
+        { dn: crew, newRdn: 'cn=' + free, deleteOldRdn: false }]);
+      // The role's own entry, and one that carries its name.
+      refusedAll('modify', [
+        change(roleDn, 'add', 'roleMemberApplication', ['dcd-app']),
+        change(roleDn, 'add', 'roleConferredBy', ['dcd-app'])]);
+      refusedAll('add', [{ dn: 'cn=dcd-role,ou=roles,' + base, attributes: {
+        objectClass: ['top'], cn: ['ADMIN_WRITE'],
+        roleMemberApplication: ['dcd-app'] } }]);
+      // An application given a name the role lists.
+      const listed = roles.read('ADMIN_WRITE').applications[0];
+      refusedAll('modify', [
+        change('cn=dcd-app,' + apps, 'add', 'oauthClientId', [listed])]);
+      refusedAll('add', [{ dn: 'cn=dcd-two,' + apps, attributes: {
+        objectClass: ['top'], cn: ['dcd-two'], appIdentifier: ['dcd-two'],
+        oauthClientId: [listed] } }]);
+      t.check(wrong.length === 0 && listed && rolesHeld('kim', id) === '' &&
+              recorded('STS-LDAP-0310') > before310,
+              'F1. over LDAP nobody is made to hold a console role: a member ' +
+              'added by any attribute or a replace, a group made with ' +
+              'members or given a role group\'s name or place, an ' +
+              'application on the role or given a name it lists; the text ' +
+              'says where it is done and carries no code',
+              wrong.join('; ') || rolesHeld('kim', id));
+
+      const bySim = function (fn) {
+        return ProtectedFields.as({ door: 'scim', who: 'kay',
+          holdsAdminWrite: function () {
+            return true;
+          } }, fn);
+      };
+      const free403 = bySim(function () {
+        return [
+          ldap.writeGroupEntry(ldap.groupDnFor(free), { cn: [free],
+            objectClass: ['top', 'groupOfNames'], member: [kimDn] }),
+          ldap.writeGroupEntry(crew, { cn: [free],
+            objectClass: ['top', 'groupOfNames'], member: [kimDn] }),
+          ldap.writeGroupEntry(ldap.groupDnFor(names['admin.writeGroup']), {
+            cn: [names['admin.writeGroup']],
+            objectClass: ['top', 'groupOfNames'], member: [by, kimDn] })];
+      });
+      t.check(free403.every(function (one) {
+        return one.ok === false && one.reason === 'two-person-approval' &&
+          /held for a second administrator/.test(one.errors[0]);
+      }) && rolesHeld('kim', id) === '',
+              'F2. nor over SCIM', JSON.stringify(free403));
+
+      // A NAME A ROLE'S GROUP HOLDS FOR NOBODY (a store written before
+      // 2026-11-10 can): the entry made there would hold the role.
+      ldap.createGroup(free, { members: [] });
+      const ghost = 'uid=dcd-ghost,' + ldap.usersDn();
+      const kept = ldap.readGroupEntry(ldap.groupDnFor(free));
+      const direct = ldap.adoptEntry(kept.dn, Object.assign({},
+        kept.attributes, { member: [ghost] }), 'test');
+      const made = overLdap('add', { dn: ghost, attributes: {
+        objectClass: ['top', 'inetOrgPerson'], uid: ['dcd-ghost'],
+        cn: ['G'], sn: ['G'] } }, by);
+      const moved = overLdap('modifyDN', { dn: kimDn, newRdn: 'uid=dcd-ghost',
+                                           deleteOldRdn: true }, by);
+      const scimMade = bySim(function () {
+        return ldap.createUser('dcd-ghost', { invent: false });
+      });
+      t.check(direct && otherThan(made, 'add').length === 0 &&
+              otherThan(moved, 'modifyDN').length === 0 &&
+              scimMade.ok === false && !ldap.existingUserEntry('dcd-ghost') &&
+              !!ldap.existingUserEntry('kim'),
+              'F3. nor is an entry made at, or moved to, a name a role\'s ' +
+              'group holds already',
+              JSON.stringify([direct, made, moved, scimMade]).slice(0, 900));
+
+      // WHAT GIVES NOBODY A ROLE IS UNCHANGED.
+      const write = ldap.groupDnFor(names['admin.writeGroup']);
+      rbac.grant('kim', 'write', { via: 'test', realm: id });
+      const two = [by, kimDn];
+      const done = [
+        ['modify', change(write, 'replace', 'member', two)],
+        ['modify', change(write, 'replace', 'member',
+                          two.slice(0).reverse())],
+        ['modify', change(write, 'add', 'description', ['x'])],
+        ['modify', change(write, 'delete', 'member', [kimDn])],
+        ['modify', change(crew, 'add', 'member', [by])],
+        ['modifyDN', { dn: crew, newRdn: 'cn=dcd-crew2',
+                       deleteOldRdn: true }],
+        ['add', groupOf(ldap.groupDnFor('dcd-three'), ['dcd-three'],
+                        'member', kimDn)],
+        ['modify', change('cn=dcd-app,' + apps, 'add', 'oauthClientId',
+                          ['dcd-client'])],
+        ['modify', change(roleDn, 'delete', 'roleMemberApplication',
+                          [listed])]
+      ].map(function (one) {
+        const out = overLdap(one[0], one[1], by);
+        return out.ok ? '' : JSON.stringify(one[1]) + ' -> ' + out.error;
+      }).filter(Boolean);
+      t.check(done.length === 0,
+              'F4. a role\'s members as they are, one taken away, and any ' +
+              'other group, role or application, are written as before',
+              done.join('; '));
+
+      config.setOverride('admin.dualControl', false);
+      const off = [
+        ['modify', change(write, 'add', 'member', [kimDn])],
+        ['modify', change(roleDn, 'add', 'roleMemberApplication', [listed])]
+      ].filter(function (one) {
+        return !overLdap(one[0], one[1], by).ok;
+      });
+      const offScim = bySim(function () {
+        return ldap.writeGroupEntry(write, { cn: [names['admin.writeGroup']],
+          objectClass: ['top', 'groupOfNames'], member: [by, kimDn] });
+      });
+      t.check(off.length === 0 && offScim.ok === true &&
+              /write/.test(rolesHeld('kim', id)),
+              'F5. with two-person approval off both are as they were',
+              JSON.stringify([off, offScim.errors]));
+      config.setOverride('admin.dualControl', true);
+
+      // G. THE SWITCH THAT KEEPS SCIM FROM ADMINISTRATORS
+      const key = 'scim.protectAdministrators';
+      const many = { 'saml.organizationName': 'X' };
+      many[key] = 'false';
+      const same = Object.assign({}, many);
+      same[key] = 'true';
+      const offs = [['setSetting', { key: key, value: 'false' }],
+                    ['setSetting', { key: key, value: 'off' }],
+                    ['setSettings', many]];
+      const heldAll = offs.every(function (one) {
+        return ask(ann, one[0], one[1]).held;
+      });
+      const atService = realms.run(realms.get(realms.DEFAULT_ID),
+        function () {
+          return ask(ann, 'setRealmSetting',
+                     { id: id, key: key, value: 'false' }).held;
+        });
+      const on = [['setSetting', { key: key, value: 'true' }],
+                  ['setSettings', same],
+                  ['resetSetting', { key: key }]].some(function (one) {
+        return ask(ann, one[0], one[1]).held;
+      });
+      config.setOverride(key, 'false');
+      const again = ask(ann, 'setSettings', many).held;
+      config.setOverride(key, 'true');
+      // A reset, where the service's own value is off.
+      let back = false;
+      let unset = false;
+      realms.run(realms.get(realms.DEFAULT_ID), function () {
+        config.setOverride(key, 'false');
+      });
+      try {
+        back = ask(ann, 'resetSetting', { key: key }).held;
+        unset = realms.run(realms.get(realms.DEFAULT_ID), function () {
+          return ask(ann, 'unsetRealmSetting', { id: id, key: key }).held;
+        });
+      } finally {
+        realms.run(realms.get(realms.DEFAULT_ID), function () {
+          config.clearOverride(key);
+        });
+      }
+      const stray = ask(ann, 'resetSetting', { key: 'admin.writeGroup',
+        value: config.value('admin.writeGroup') }).held;
+      t.check(stray, 'G0. a reset of a role\'s group setting waits whatever ' +
+              'value is sent beside its name');
+      t.check(heldAll && atService && !on && !again && back && unset,
+              'G1. scim.protectAdministrators switched off waits, set, saved ' +
+              'with others, reset or unset, in the realm and from the ' +
+              'service\'s address; switched on, or saved as it is, it does ' +
+              'not', JSON.stringify([heldAll, atService, on, again, back,
+                                     unset]));
+      dualControl.resetForTests();
     });
   } finally {
     before.forEach(function (one) {

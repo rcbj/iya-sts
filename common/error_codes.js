@@ -19160,6 +19160,13 @@ const CODES = [
       '— an anonymous connection included, in every mode. The changes were ' +
       'applied to none of the entry.',
     spec: 'RFC 4511 resultCode insufficientAccessRights (50)' },
+  { code: 'STS-LDAP-0310',
+    summary: 'An LDAP add, modify or modifyDN would give an administrator ' +
+      'role to somebody who does not hold it, and two-person approval ' +
+      '(admin.dualControl) is on in the realm. Nothing was changed; the ' +
+      'role is given on the console, where a second administrator approves ' +
+      'it (#3279).',
+    spec: 'RFC 4511 resultCode unwillingToPerform (53)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -19868,6 +19875,13 @@ const CODES = [
       'is disabled, has a registration status that blocks sign-in, or could ' +
       'not be read.',
     spec: 'HTTP 401 with every scheme\'s challenge' },
+  { code: 'STS-SCIM-0097',
+    summary: 'A SCIM write would give an administrator role to somebody who ' +
+      'does not hold it, and two-person approval (admin.dualControl) is on ' +
+      'in the realm, whatever scim.protectAdministrators says. Nothing was ' +
+      'changed; the role is given on the console, where a second ' +
+      'administrator approves it (#3279).',
+    spec: 'HTTP 403 with a SCIM Error' },
 
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +

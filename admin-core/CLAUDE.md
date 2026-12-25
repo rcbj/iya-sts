@@ -837,6 +837,11 @@ file's header argues each point. What a maintainer needs quickly:
   asked for. `replayHeld()` asks again which authority the act needs. **A door
   that ends in a membership or a setting owes `tests/dual_control_doors.js` a
   line**: E1 counts the callers and E2 the operations whose body names one.
+* **LDAP and SCIM cannot hold an act, so they refuse it** (rcbj, 2026-12-24, to
+  the merger): `ldap/ldap_server.js`'s `roleHolderAdded()`, argued in
+  `ldap/CLAUDE.md`. **Switching `scim.protectAdministrators` off is held**
+  (`endsScimProtection()`), judged by its value now and after, so a section
+  saved unchanged is not.
 * **`REFUSED` is for an act that another, held one replaces**: a role's group
   is not created with members (`STS-ADMIN-1142`), because adding one is held.
   It is not a row of `HELD`, whose operations the published

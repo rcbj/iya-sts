@@ -5674,6 +5674,228 @@ function securityRosterPersonRefusal(personDn) {
              'role to somebody else first.'] });
 }
 
+// ---------------------------------------------------------------------------
+// AN ADMINISTRATOR ROLE IS GIVEN ON THE CONSOLE WHILE TWO-PERSON APPROVAL IS
+// ON (#3279; rcbj, 2026-12-24, to the merger: "refuse LDAP and SCIM changes
+// that add role holders"). The console and `/admin-api` hold such an act for
+// a second administrator (`admin-core/dual_control.ts`). LDAP and SCIM have
+// nobody to answer "it waits" to, so they refuse it, whoever asks.
+//
+// ONE QUESTION, asked of the entry as it is and as the write would leave it,
+// so every shape of a change is one case: who is named as the holder of a
+// console role after it who was not before? Three kinds of entry answer.
+//
+//   * A GROUP: a member of one that `admin.readGroup`, `admin.writeGroup` or
+//     `admin.securityGroup` names — by a member added, by an add of the
+//     entry, or by the entry taking that name or becoming a group.
+//   * A CONSOLE ROLE'S OWN ENTRY under ou=roles: an application it lists, or
+//     a client that confers it.
+//   * THE ENTRY A ROLE NAMES ALREADY: one added at, or moved to, a DN such a
+//     group lists, or an application given an identifier such a role lists.
+//
+// What the entry gives NOW is read as `admin_rbac.ts` and `roles.js` read it;
+// what it would give is read of every name it holds, since the order of an
+// attribute's values is nobody's promise. Taking a member away, and a write
+// that leaves them as they are, are not this. A nested group gives its
+// members nothing here, so it is a member like another.
+// ---------------------------------------------------------------------------
+const TWO_PERSON_SETTING = 'admin.dualControl';
+
+// The settings whose group this is: `every` reads each of its names, and
+// without it only the one it is known by.
+function consoleGroupsOf(entry, every) {
+  log.debug('Entering consoleGroupsOf().');
+  if (!entry || !groupRuleFor(entry)) {
+    log.debug('Leaving consoleGroupsOf(). Not a group.');
+    return [];
+  }
+  const names = every
+    ? valuesOf(entry.attributes.cn)
+      .concat(SecurityOperations.rdnNames(entry.dn, 'cn'))
+    : [groupNameOf(entry)];
+  const out = roles.CONSOLE_GROUP_SETTINGS.filter(function (key) {
+    const cn = String(config.value(key) || '').trim();
+    return !!cn && (normalizeDn(entry.dn) === normalizeDn(groupDnFor(cn)) ||
+      names.some(function (one) {
+        return SecurityOperations.sameName(one, cn);
+      }));
+  });
+  log.debug('Leaving consoleGroupsOf(). ' + out.length);
+  return out;
+}
+
+// Who a group lists, each by the DN the group index files them under
+// (`buildGroupIndex()`), so one person listed another way is the same one.
+function membersByIndexKey(entry) {
+  log.debug('Entering membersByIndexKey().');
+  const out = new Set();
+  MEMBER_ATTRIBUTES.forEach(function (attribute) {
+    valuesOf(entry.attributes[attribute.name]).forEach(function (value) {
+      out.add(normalizeDn(attribute.holds === 'uid'
+        ? 'uid=' + value + ',' + usersDn() : String(value)));
+    });
+  });
+  log.debug('Leaving membersByIndexKey(). ' + out.size);
+  return out;
+}
+
+// The console roles this entry is the entry of, `every` as above.
+function consoleRolesOf(entry, every) {
+  log.debug('Entering consoleRolesOf().');
+  if (!entry || !isRoleEntry(entry)) {
+    log.debug('Leaving consoleRolesOf(). Not a role.');
+    return [];
+  }
+  const cns = valuesOf(entry.attributes.cn);
+  const rdn = SecurityOperations.rdnNames(entry.dn, 'cn');
+  const names = every ? cns.concat(rdn) : [cns.length ? cns[0] : rdn[0]];
+  const out = roles.CONSOLE_ROLES.filter(function (row) {
+    return normalizeDn(entry.dn) === normalizeDn(roleDn(row.name)) ||
+      names.some(function (one) {
+        return SecurityOperations.sameName(one, row.name);
+      });
+  }).map(function (row) {
+    return row.name;
+  });
+  log.debug('Leaving consoleRolesOf(). ' + out.length);
+  return out;
+}
+
+// The applications a role's entry names, as members or as conferring it.
+function roleClientKeysOf(entry) {
+  log.debug('Entering roleClientKeysOf().');
+  const out = new Set();
+  ['rolememberapplication', 'roleconferredby'].forEach(function (name) {
+    valuesOf(entry.attributes[name]).forEach(function (value) {
+      out.add(name + ' ' + String(value).trim().toLowerCase());
+    });
+  });
+  log.debug('Leaving roleClientKeysOf(). ' + out.size);
+  return out;
+}
+
+// The settings whose group lists this DN already.
+function consoleGroupsListing(dn) {
+  log.debug('Entering consoleGroupsListing().');
+  const index = groupIndexNow();
+  const out = [];
+  (index.byMember.get(normalizeDn(dn)) || NO_GROUPS)
+    .forEach(function (via, key) {
+      const group = index.byDn.get(key);
+      roles.CONSOLE_GROUP_SETTINGS.forEach(function (setting) {
+        const cn = String(config.value(setting) || '').trim();
+        if (cn && out.indexOf(setting) < 0 &&
+            (SecurityOperations.sameName(group.cn, cn) ||
+             key === normalizeDn(groupDnFor(cn)))) {
+          out.push(setting);
+        }
+      });
+    });
+  log.debug('Leaving consoleGroupsListing(). ' + out.length);
+  return out;
+}
+
+// The names a role can list an application by.
+function applicationKeysOf(entry) {
+  log.debug('Entering applicationKeysOf().');
+  const out = !entry || !isUnder(entry.dn, applicationsDn()) ? []
+    : valuesOf(entry.attributes.appidentifier)
+      .concat(valuesOf(entry.attributes.oauthclientid))
+      .map(function (value) {
+        return String(value).trim().toLowerCase();
+      });
+  log.debug('Leaving applicationKeysOf(). ' + out.length);
+  return out;
+}
+
+/**
+ * Says why a write over LDAP or SCIM is refused while two-person approval is
+ * on in the ambient realm: it would give an administrator role to somebody
+ * who does not hold it. `''` when it would not, and when the setting is off.
+ *
+ * @param before - `{ dn, attributes }` as stored, or null for a new entry
+ * @param after - the same as the write would leave it, its attribute names
+ *   in lower case
+ * @returns the sentence for the caller, or ''
+ */
+function roleHolderAdded(before, after) {
+  log.debug('Entering roleHolderAdded(). dn=' + after.dn);
+  if (config.value(TWO_PERSON_SETTING) !== true) {
+    log.debug('Leaving roleHolderAdded(). Two-person approval is off.');
+    return '';
+  }
+  const waits = ' Two-person approval is on in this realm: make the change ' +
+    'on the console, where it is held for a second administrator.';
+  const added = function (gives, gave, keysOf) {
+    const now = gives.length ? Array.from(keysOf(after)) : [];
+    const was = before ? keysOf(before) : new Set();
+    return gives.some(function (one) {
+      const held = gave.indexOf(one) >= 0 ? was : new Set();
+      return now.some(function (key) {
+        return !held.has(key);
+      });
+    });
+  };
+  if (added(consoleGroupsOf(after, true), consoleGroupsOf(before, false),
+            membersByIndexKey)) {
+    log.debug('Leaving roleHolderAdded(). A group.');
+    return 'This change adds a member to an administrator role\'s group.' +
+           waits;
+  }
+  if (added(consoleRolesOf(after, true), consoleRolesOf(before, false),
+            roleClientKeysOf)) {
+    log.debug('Leaving roleHolderAdded(). A role.');
+    return 'This change adds an application to an administrator role.' +
+           waits;
+  }
+  const named = 'This change makes an entry that an administrator role ' +
+    'already names. Take that name off the role first, then give the role.' +
+    waits;
+  if (!before || normalizeDn(before.dn) !== normalizeDn(after.dn)) {
+    const held = before ? consoleGroupsListing(before.dn) : [];
+    if (consoleGroupsListing(after.dn).some(function (one) {
+      return held.indexOf(one) < 0;
+    })) {
+      log.debug('Leaving roleHolderAdded(). A DN a group lists.');
+      return named;
+    }
+  }
+  const had = applicationKeysOf(before);
+  const gained = applicationKeysOf(after).filter(function (one) {
+    return had.indexOf(one) < 0;
+  });
+  if (gained.length && roles.CONSOLE_ROLES.some(function (row) {
+    const role = roleEntry(row.name);
+    const listed = role ? roleClientKeysOf(role) : new Set();
+    return gained.some(function (one) {
+      return listed.has('rolememberapplication ' + one) ||
+             listed.has('roleconferredby ' + one);
+    });
+  })) {
+    log.debug('Leaving roleHolderAdded(). An application a role lists.');
+    return named;
+  }
+  log.debug('Leaving roleHolderAdded(). Nobody.');
+  return '';
+}
+
+// The same question at the socket: null, or the recorded LDAP error. 53
+// rather than 50, since no bind would be allowed it here.
+function roleHolderLdapRefusal(req, operation, before, after) {
+  log.debug('Entering roleHolderLdapRefusal(). ' + operation);
+  const why = roleHolderAdded(before, after);
+  if (!why) {
+    log.debug('Leaving roleHolderLdapRefusal(). Not one.');
+    return null;
+  }
+  const dn = before ? before.dn : after.dn;
+  log.info('ldap: refusing a ' + operation + ' of ' + dn + ': ' + why);
+  log.debug('Leaving roleHolderLdapRefusal(). Refused.');
+  return ldapRefusal(req, 'STS-LDAP-0310', 'a ' + operation + ' of ' + dn +
+    ' would give an administrator role while two-person approval is on',
+    new ldap.UnwillingToPerformError(why), dn);
+}
+
 function putEntry(dn, attributes, options) {
   log.debug('Entering putEntry(). dn=' + dn);
   const nulType = nulBearingType(attributes);
@@ -5801,6 +6023,20 @@ function putEntry(dn, attributes, options) {
   if (protectedRefusal) {
     log.debug('Leaving putEntry(). Refused a protected field.');
     return protectedFieldRefusal(dn, protectedRefusal);
+  }
+  // AN ADMINISTRATOR ROLE GIVEN OVER SCIM (#3279): roleHolderAdded(). The
+  // LDAP handlers ask it themselves; every other door holds the act.
+  const writer = ProtectedFields.principal();
+  const gives = writer && writer.door === 'scim'
+    ? roleHolderAdded(previous || null, stored) : '';
+  if (gives) {
+    log.info(errorCodes.tag('STS-SCIM-0097') + 'ldap: refusing ' +
+             (writer.who || 'an unnamed SCIM caller') + ' a write of ' + dn +
+             ': ' + gives);
+    log.debug('Leaving putEntry(). It would give an administrator role.');
+    return coded('STS-SCIM-0097', { ok: false, reason: 'two-person-approval',
+                                    dn: String(dn), attributes: {},
+                                    errors: [gives] });
   }
   // THE LAST SECURITY ADMINISTRATOR (#3072), for every writer.
   const rosterRefusal = previous
@@ -23758,6 +23994,13 @@ function ldapAddNow(req, res, next) {
       ' was refused: ' + addedKey, new ldap.ConstraintViolationError(addedKey),
       dn));
   }
+  // AN ADMINISTRATOR ROLE GIVEN (#3279): see roleHolderAdded().
+  const addGives = roleHolderLdapRefusal(req, 'add', null,
+    { dn: dn, attributes: addedLowered });
+  if (addGives) {
+    log.debug('Leaving the LDAP add handler. An administrator role.');
+    return next(addGives);
+  }
   stampLdapRegistration(req, dn, attributes);
   const addedEntry = putEntry(dn, attributes, { origin: 'ldap add' });
   // An application added over the socket WITH credentials (#221): each is
@@ -24527,6 +24770,14 @@ function ldapModifyNow(req, res, next) {
     log.debug('Leaving the LDAP modify handler. A protected field.');
     return next(modifyProtectedRefusal);
   }
+  // AN ADMINISTRATOR ROLE GIVEN (#3279), on the changes as applied, for the
+  // protected field's reason: see roleHolderAdded().
+  const modifyGives = roleHolderLdapRefusal(req, 'modify', stored,
+    { dn: stored.dn, attributes: working });
+  if (modifyGives) {
+    log.debug('Leaving the LDAP modify handler. An administrator role.');
+    return next(modifyGives);
+  }
   // THE LAST SECURITY ADMINISTRATOR (#3072), and the roster's claim across
   // nodes (`common/security_roster.ts`): claimed, and the whole modify made
   // again inside the claim, once — nothing above has changed anything.
@@ -24938,6 +25189,19 @@ server.modifyDN('', function (req, res, next) {
       log.debug('Leaving the LDAP modifyDN handler. The name is taken.');
       return next(refuseHeldName(req, 'rename', dn, renameHolder));
     }
+  }
+  // AN ADMINISTRATOR ROLE GIVEN (#3279) by the name or the place the entry
+  // would have: see roleHolderAdded().
+  const renamed = attributeSnapshot(stored);
+  rdnPairs(splitRdns(target)[0] || '').forEach(function (pair) {
+    renamed[pair.attribute] = valuesOf(renamed[pair.attribute])
+      .concat(unescapeDnValue(pair.value));
+  });
+  const renameGives = roleHolderLdapRefusal(req, 'rename', stored,
+    { dn: target, attributes: renamed });
+  if (renameGives) {
+    log.debug('Leaving the LDAP modifyDN handler. An administrator role.');
+    return next(renameGives);
   }
   const before = attributeSnapshot(stored);
   const nameBefore = isPersonEntry(stored) ? personNameOf(stored) : '';

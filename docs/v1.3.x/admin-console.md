@@ -248,6 +248,17 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Rotating the key-encryption key | always |
 | Running the scheduler job that does either rotation (**Run now**, or `POST /admin-api/scheduler/run`) | always, for those jobs |
 | Turning `admin.dualControl` off, or changing `admin.dualControlLifetimeHours` | always |
+| Turning `scim.protectAdministrators` off, set, reset or removed from a realm | when it is on and would then be off |
+
+**LDAP and SCIM refuse what they cannot hold.** Neither can keep a change
+waiting for a second administrator, so while two-person approval is on both
+refuse a change that would give somebody an administrator role: a member added
+to one of the three groups, one of those groups created or renamed with members
+in it, or an application added to the role. LDAP answers `unwillingToPerform`
+(53), recorded as `STS-LDAP-0310`; SCIM answers `403`, recorded as
+`STS-SCIM-0097`, whatever `scim.protectAdministrators` says. The message says to
+make the change on the console, where it is held. Everything else about those
+groups is written as before, and with two-person approval off nothing changes.
 
 An act that a realm's own administrator may not make, such as re-keying the
 Root CA or rotating the key-encryption key, waits in the default realm
@@ -337,9 +348,10 @@ could decide each kind of act.
   setting on with one administrator would only check the roster on that day.
   A realm whose administrators later left would have every held act waiting
   for ever, including turning the setting off.
-* **The remaining gap.** Administrators can also be removed over LDAP, over
-  SCIM or by deleting the person, and two-person approval does not see those
-  changes. Watch for the audit row and the Mode page.
+* **The remaining gap.** LDAP and SCIM give nobody an administrator role
+  while two-person approval is on, but administrators can still be removed
+  over LDAP, over SCIM or by deleting the person, and two-person approval does
+  not see those changes. Watch for the audit row and the Mode page.
 
 ## How the console is laid out
 

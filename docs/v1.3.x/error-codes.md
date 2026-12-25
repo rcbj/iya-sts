@@ -3939,6 +3939,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0307` | The back-link upgrade (#1622) dropped memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
 | `STS-LDAP-0308` | The directory refused a write that would change a protected field of an existing entry (#2971): an attribute the model marks @protectedField — a group's or a role's members, a person's uid, cn or sn, the name of an entry — written for a door (SCIM, the management API, the account API) whose caller does not hold ADMIN_WRITE in the realm, in every mode. Nothing was written. | the door's own refusal (SCIM 403, a management API 403, an account API 403) |
 | `STS-LDAP-0309` | An LDAP modify or modifyDN would change a protected field of an existing entry (#2971) and the bound DN does not hold Admin Write — an anonymous connection included, in every mode. The changes were applied to none of the entry. | RFC 4511 resultCode insufficientAccessRights (50) |
+| `STS-LDAP-0310` | An LDAP add, modify or modifyDN would give an administrator role to somebody who does not hold it, and two-person approval (admin.dualControl) is on in the realm. Nothing was changed; the role is given on the console, where a second administrator approves it (#3279). | RFC 4511 resultCode unwillingToPerform (53) |
 
 ## STS-ATTR
 
@@ -4140,6 +4141,7 @@ Raised from: scim/.
 | `STS-SCIM-0094` | A SCIM filter was refused: its grouped conditions cannot be evaluated exactly (an unclosed group, "not" before a value filter, too many conditions once written without the groups, or a group in the value filter of a PATCH path). | 400 invalidFilter (RFC 7644 section 3.12) |
 | `STS-SCIM-0095` | A SCIM BulkRequest was refused: an operation refers to its own bulkId, which cannot be resolved. | 400 invalidValue (RFC 7644 section 3.12) |
 | `STS-SCIM-0096` | A SCIM credential was accepted, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401 with every scheme's challenge |
+| `STS-SCIM-0097` | A SCIM write would give an administrator role to somebody who does not hold it, and two-person approval (admin.dualControl) is on in the realm, whatever scim.protectAdministrators says. Nothing was changed; the role is given on the console, where a second administrator approves it (#3279). | HTTP 403 with a SCIM Error |
 
 ## STS-SPIFFE
 

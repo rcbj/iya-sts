@@ -15,6 +15,12 @@ With [two-person approval](admin-console.md#two-person-approval)
   administrator too: `admin.readGroup`, `admin.writeGroup` or
   `admin.securityGroup`, set, saved with other settings or reset, whoever is in
   the group.
+* LDAP and SCIM, where a change cannot wait for a second administrator, refuse
+  one that would give somebody an administrator role (`STS-LDAP-0310`,
+  `STS-SCIM-0097`). The answer says to make the change on the console, where it
+  is held. Provisioning that puts people in those groups over LDAP or SCIM has
+  to be changed to the console or the management API.
+* Turning `scim.protectAdministrators` off waits for a second administrator.
 
 An approval is checked again when it is given:
 
