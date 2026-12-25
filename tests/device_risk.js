@@ -130,6 +130,17 @@ function childMain() {
         }
         return got;
       }
+      // Every event of a device's level until `count` of them have come. An
+      // event is stored after it is signed, and the first one of a new realm
+      // took 0.4 to 0.8 s, so a fixed wait passed or failed by chance.
+      async function levelEvents(id, count) {
+        const got = [];
+        const until = Date.now() + 30000;
+        while (got.length < count && Date.now() < until) {
+          got.push.apply(got, deviceLevelEvents(await drain(), id));
+        }
+        return got;
+      }
       function deviceLevelEvents(list, id) {
         return list.filter(function (set) {
           const e = set.events && set.events[CAEP + 'risk-level-change'];
@@ -325,32 +336,36 @@ function childMain() {
            JSON.stringify(engine.riskOf(fingerprinted).device));
 
       // --- F. the device's own risk level ----------------------------------
-      await drain();
+      // C1, C2 and D1 moved it to LOW, to HIGH and back to LOW.
+      const earlier = await levelEvents(id, 3);
+      note(earlier.length === 3, 'precondition: the three moves of the ' +
+           'level above have been delivered', JSON.stringify(earlier));
       config.setOverride('risk.signalFactors', 'compliant-device=0.000001');
       const low = await signIn(ALICE, recognition.recognize({
         dpopJkt: thumb, subject: ALICE }));
       await settle(100);
       const afterLow = devices.byId(id);
-      const lowSets = deviceLevelEvents(await drain(), id);
       note(low.level === 'LOW' && afterLow.riskLevel === 'LOW' &&
            afterLow.riskChange.source === 'risk',
            'F1. after a LOW sign-in the device proved, the device is LOW, ' +
            'set by risk scoring', JSON.stringify(afterLow.riskChange));
       const again = await signIn(ALICE, recognition.recognize({
         dpopJkt: thumb, subject: ALICE }));
-      const quiet = deviceLevelEvents(await drain(), id);
       config.setOverride('risk.signalFactors', 'compliant-device=100000');
       const high = await signIn(ALICE, recognition.recognize({
         dpopJkt: thumb, subject: ALICE }));
-      const highSets = deviceLevelEvents(await drain(), id);
+      // Both LOW sign-ins are judged here too: an event of theirs would have
+      // been made before HIGH's, and one more drain leaves it time to come.
+      const highSets = (await levelEvents(id, 1))
+        .concat(deviceLevelEvents(await drain(), id));
       config.clearOverride('risk.signalFactors');
-      note(again.level === 'LOW' && quiet.length === 0 &&
+      note(again.level === 'LOW' &&
            high.level === 'HIGH' && devices.byId(id).riskLevel === 'HIGH' &&
            highSets.length === 1 && highSets[0].current_level === 'HIGH' &&
            highSets[0].previous_level === 'LOW',
            'F2. CAEP risk-level-change (principal DEVICE) only when the ' +
            'level MOVES: LOW again says nothing, HIGH says LOW → HIGH',
-           JSON.stringify([lowSets.length, quiet, highSets]));
+           JSON.stringify(highSets));
       devices.setStatus(id, 'compromised', 'drisk-admin', 'lost',
                         { initiatingEntity: 'admin' });
       const held = devices.setRiskLevel(id, 'LOW', 'a quiet sign-in',
