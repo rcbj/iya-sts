@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# TEMPORARY (#3028): one job through the real launcher, on throwaway branches.
+name: One job, the launcher (temporary)
+on:
+  push:
+    branches: ['ci-launch/3028-gap-**']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        run: ["single-node sts_ssf_transmitters"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: .github/scripts/runner-host.sh free-disk
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Run it
+        env:
+          STS_TEST_CONFORMANCE_MODES: ""
+          STS_TEST_ATTACH_RUNNER_ONLY: "1"
+          STS_TEST_444: "on"
+          STS_TEST_AGENT_GATEWAYS_MODES: ""
+        run: |
+          read -r MODE ONLY <<< "${{ matrix.run }}"
+          [ -n "$MODE" ] && [ -n "$ONLY" ] || exit 2
+          ./run-tests.sh --modes="$MODE" --protocol=only --only="$ONLY"
+      - if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" tests/report || true
+      - name: Every named job ran
+        if: always()
+        run: |
+          read -r MODE ONLY <<< "${{ matrix.run }}"
+          node .github/scripts/gap-check.cjs "$ONLY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-${{ strategy.job-index }}
+          path: tests/report
+          retention-days: 3
