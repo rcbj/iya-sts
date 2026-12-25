@@ -341,9 +341,11 @@ typed: the choices are what the administrators of the realm have
 [set up](agent-delegation.md#what-the-portal-offers), and each says whether the
 agent does it without asking you.
 
-An agent that is not in the list, or a value that nobody set up, goes in the
-folded form below it, which takes ids, scopes, audiences, operations and
-resources as text. A delegation that lists no operations is refused.
+An agent that is not in the list is found by the id its owner gave you, folded
+below the list. On an agent's page, *Technical details* takes exact scopes,
+audiences, operations and resources, for a value that nobody set up. What is
+known is added there from a list. A delegation that lists no operations is
+refused.
 You can delegate only what you may do yourself, and what you lose the agent loses
 ([Agents](agents.md)). A person has at most 100 delegations active or
 suspended at once.

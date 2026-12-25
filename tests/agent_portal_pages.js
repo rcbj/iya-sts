@@ -588,7 +588,7 @@ function rules(t) {
   t.check(opened.bag.status === HttpStatus.OK && ownView &&
     ownView.role === 'owner' &&
     ownHtml.indexOf('name="operators"') >= 0 &&
-    ownHtml.indexOf('name="owners"') >= 0 &&
+    ownHtml.indexOf('name="owners"') < 0 &&
     ownHtml.indexOf('name="addOwner"') >= 0 &&
     ownHtml.indexOf('name="enabled"') < 0 &&
     ownHtml.indexOf('name="standing"') < 0 &&
@@ -599,13 +599,14 @@ function rules(t) {
     '3e. an owner page edits operators and owners, not policy, ' +
     'and the last owner has no Remove',
     ownHtml);
-  const easy = ownHtml.slice(0, ownHtml.indexOf('<details'));
+  const easy = ownHtml;
   t.check(easy.indexOf('<textarea') < 0 &&
+    easy.indexOf('<details') < 0 && easy.indexOf('name="roles"') < 0 &&
     easy.split('data-people>').length - 1 === 2 &&
     easy.replace(/<[^>]*>/g, ' ').indexOf('uid=') < 0 &&
     easy.indexOf('class="operator-remove"') >= 0,
-    '3e. people are found and removed by name, and the lists as they are ' +
-    'stored are folded', easy);
+    '3e. people are found and removed by name, and nothing is a list to ' +
+    'type', easy);
   const kept = (/name="operators" value="([^"]*)"><div data-people>/
     .exec(easy) || [])[1];
   t.equal(kept, OP, '3e. adding an operator keeps the ones there are');
