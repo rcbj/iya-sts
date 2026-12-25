@@ -5672,8 +5672,8 @@
     "text": "用戶端 jwks_uri 快取（秒）"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "bf18e36957123d3f",
-    "text": "用戶端已註冊之 jwks_uri 所回應的金鑰集，在重新擷取前使用多久。零表示每個需要金鑰的要求都擷取一次。缺少斷言所指 kid 的金鑰集會更早重新擷取（oauth2.clientJwksRefetchS）。此服務的每個處理程序各自保留一份副本。"
+    "en": "d4b9e84664c1fb2b",
+    "text": "用戶端已註冊之 jwks_uri 所回應的金鑰集，在重新擷取前使用多久。零表示保留一秒。缺少斷言所指 kid 的金鑰集會更早重新擷取（oauth2.clientJwksRefetchS）。此服務的每個處理程序各自保留一份副本。"
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",

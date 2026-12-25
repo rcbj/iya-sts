@@ -5672,8 +5672,8 @@
     "text": "Caché del jwks_uri del cliente (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "bf18e36957123d3f",
-    "text": "Cuánto tiempo se usa el conjunto de claves con el que respondió el jwks_uri registrado de un cliente antes de volver a obtenerlo. CERO lo obtiene en cada solicitud que necesita una clave. Un conjunto de claves al que le falta el kid que nombra una aserción se vuelve a obtener antes (oauth2.clientJwksRefetchS). Cada proceso de este servicio guarda su propia copia."
+    "en": "d4b9e84664c1fb2b",
+    "text": "Cuánto tiempo se usa el conjunto de claves con el que respondió el jwks_uri registrado de un cliente antes de volver a obtenerlo. CERO lo conserva un segundo. Un conjunto de claves al que le falta el kid que nombra una aserción se vuelve a obtener antes (oauth2.clientJwksRefetchS). Cada proceso de este servicio guarda su propia copia."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",

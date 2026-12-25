@@ -12081,9 +12081,9 @@ const SETTINGS = [
     min: 0, max: 86400, runtime: true,
     description: 'How long the key set a client\'s registered jwks_uri ' +
                  'answered with is used before it is fetched again. ZERO ' +
-                 'fetches it for every request that needs a key. A key ' +
-                 'set lacking the kid an assertion names is fetched again ' +
-                 'sooner (oauth2.clientJwksRefetchS). Each process of this ' +
+                 'keeps it for one second. A key set lacking the kid an ' +
+                 'assertion names is fetched again sooner ' +
+                 '(oauth2.clientJwksRefetchS). Each process of this ' +
                  'service keeps a copy of its own.' },
   { key: 'oauth2.clientJwksRefetchS', group: 'OAuth 2.0 / OIDC',
     label: 'Client jwks_uri refetch interval (s)',

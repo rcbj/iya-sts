@@ -5672,8 +5672,8 @@
     "text": "Cache du jwks_uri client (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "bf18e36957123d3f",
-    "text": "Durée pendant laquelle le jeu de clés renvoyé par le jwks_uri enregistré d’un client est utilisé avant d’être récupéré de nouveau. ZÉRO le récupère pour chaque requête qui a besoin d’une clé. Un jeu de clés auquel manque le kid que nomme une assertion est récupéré de nouveau plus tôt (oauth2.clientJwksRefetchS). Chaque processus de ce service conserve sa propre copie."
+    "en": "d4b9e84664c1fb2b",
+    "text": "Durée pendant laquelle le jeu de clés renvoyé par le jwks_uri enregistré d’un client est utilisé avant d’être récupéré de nouveau. ZÉRO le conserve une seconde. Un jeu de clés auquel manque le kid que nomme une assertion est récupéré de nouveau plus tôt (oauth2.clientJwksRefetchS). Chaque processus de ce service conserve sa propre copie."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",

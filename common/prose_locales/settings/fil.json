@@ -5672,8 +5672,8 @@
     "text": "Cache ng jwks_uri ng client (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "bf18e36957123d3f",
-    "text": "Gaano katagal ginagamit ang key set na isinagot ng naka-register na jwks_uri ng client bago ito kunin ulit. Ang ZERO ay kumukuha nito sa bawat request na nangangailangan ng key. Mas maagang kinukuha ulit ang key set na walang kid na pinapangalanan ng isang assertion (oauth2.clientJwksRefetchS). May sariling kopya ang bawat proseso ng serbisyong ito."
+    "en": "d4b9e84664c1fb2b",
+    "text": "Gaano katagal ginagamit ang key set na isinagot ng naka-register na jwks_uri ng client bago ito kunin ulit. Isang segundo itong pinapanatili ng ZERO. Mas maagang kinukuha ulit ang key set na walang kid na pinapangalanan ng isang assertion (oauth2.clientJwksRefetchS). May sariling kopya ang bawat proseso ng serbisyong ito."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",

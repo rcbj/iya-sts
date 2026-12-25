@@ -5672,8 +5672,8 @@
     "text": "客户端 jwks_uri 缓存（秒）"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "bf18e36957123d3f",
-    "text": "客户端注册的 jwks_uri 所答复的密钥集在重新获取之前使用多长时间。设为零则每个需要密钥的请求都会获取。缺少断言所指明 kid 的密钥集会更早地重新获取（oauth2.clientJwksRefetchS）。本服务的每个进程各自保留一份副本。"
+    "en": "d4b9e84664c1fb2b",
+    "text": "客户端注册的 jwks_uri 所答复的密钥集在重新获取之前使用多长时间。零表示保留一秒。缺少断言所指明 kid 的密钥集会更早地重新获取（oauth2.clientJwksRefetchS）。本服务的每个进程各自保留一份副本。"
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
