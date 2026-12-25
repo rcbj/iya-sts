@@ -1,0 +1,2 @@
+sts_agent_supervision.js
+sts_agent_pages.js
