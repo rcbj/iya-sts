@@ -86,6 +86,7 @@
   "find.hint": "Mag-type ng kahit ano sa box para maghanap; kapag walang laman ang box, ililista ang bawat {noun, select, group {group} person {tao} agent {ahente} delegation {delegasyon} platform {platform} host {host ng ahente} role {role} spiffe {SPIFFE ID} policy {patakaran} operation {operasyon} federation {ugnayang pederasyon} other {application}}.",
   "find.typed": "Nahahanap ng paghahanap ang nasa realm na ito. Maaaring i-type ang value na wala rito.",
   "find.existing": "Nasa realm na ito na: {names}",
+  "find.unnamed": "Walang anuman sa realm na ito ang may ganitong ID.",
   "view.which": "Aling mga field ng {label}",
   "view.simple.tip": "Ang mga field na karaniwang pinupunan. Pinapanatili ng iba ang kanilang mga value at sine-save nang ganoon.",
   "view.simple": "Pinasimpleng view",

@@ -159,6 +159,22 @@ async function choose(who, form, field, username, id) {
   return value;
 }
 
+// The name beside the box of an id, once it is there: it is looked up.
+async function named(who, field) {
+  log.debug('Entering named(). ' + field);
+  let name = '';
+  for (let i = 0; i < 40 && !name; i += 1) {
+    name = await who.script('const b = document.getElementById(' +
+      'arguments[0]); const line = b && b.nextElementSibling;' +
+      ' return line ? line.textContent : "";', 'fgv-' + field);
+    if (!name) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  log.debug('Leaving named(). ' + name);
+  return name;
+}
+
 async function place(who, w, on, reason) {
   log.debug('Entering place().');
   await who.open(PAGE + '?agent=' + w.agent.id);
@@ -270,16 +286,30 @@ async function searched(w, who) {
     ['host', w.host.displayName, w.host.id],
     ['delegation', w.alice.username, w.delegation]];
   const by = [];
+  const shown = [];
   for (const [field, name, id] of names) {
     await who.open(PAGE);
     by.push(await choose(who, filter, field, name, id));
+    const chosen = await named(who, field);
     await who.press('the filter', { form: filter });
     by.push((await listed(who)).join(' '));
+    shown.push([chosen, await named(who, field)]);
   }
+  await who.open(PAGE + '?agent=nobody-' + STAMP);
+  const nobody = await named(who, 'agent');
   check('4. an agent, a host and a delegation are found by name', function () {
     assert.deepStrictEqual(by, [w.agent.id, w.hold, w.host.id, w.hold,
                                 w.delegation, w.hold]);
   });
+  check('4. the name stands by the id, after Use and on the filtered page',
+    function () {
+      assert.deepStrictEqual(shown.slice(0, 2), [
+        ['Payments clerk', 'Payments clerk'],
+        [w.host.displayName, w.host.displayName]]);
+      assert.ok(shown[2].every((one) => one.indexOf('Payments clerk') >= 0),
+                shown[2].join(' | '));
+      assert.strictEqual(nobody, 'Nothing in this realm has this id.');
+    });
   await who.open(PAGE + '?agent=' + w.agent.id);
   await tab(who, 'place');
   const post = POST + ':has([name=userId])';
@@ -424,7 +454,7 @@ async function main() {
   }
   assert.deepStrictEqual(failed, [], failed.length + ' of ' + checks +
     ' checks failed');
-  assert.ok(checks >= 18, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 19, 'only ' + checks + ' checks ran');
   log.info('sts_agent_holds_console: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

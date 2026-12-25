@@ -86,6 +86,7 @@
   "find.hint": "Saisissez quelque chose dans le champ pour lancer la recherche ; un champ vide liste {noun, select, group {tous les groupes} person {toutes les personnes} agent {tous les agents} delegation {toutes les délégations} platform {toutes les plateformes} host {tous les hôtes d’agent} role {tous les rôles} spiffe {tous les identifiants SPIFFE} policy {toutes les politiques} operation {toutes les opérations} federation {toutes les relations de fédération} other {toutes les applications}}.",
   "find.typed": "La recherche trouve ce que possède ce domaine. Une valeur qu’il n’a pas peut être saisie.",
   "find.existing": "Déjà dans ce domaine : {names}",
+  "find.unnamed": "Rien dans ce domaine n’a cet identifiant.",
   "view.which": "Quels champs de {label}",
   "view.simple.tip": "Les champs habituellement remplis. Les autres conservent leurs valeurs et sont enregistrés tels quels.",
   "view.simple": "Vue simplifiée",

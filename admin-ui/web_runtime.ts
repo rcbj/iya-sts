@@ -114,6 +114,8 @@ const RUN_POLLS_MAX = 600;
 // How long typing rests, and how much was typed, before names are looked for.
 const EXISTING_WAIT_MS = 300;
 const EXISTING_MIN = 2;
+// How many names one drawing asks for. What it already knows is not counted.
+const NAMES_MAX = 20;
 const WRITE_SCOPES = ['admin:write', 'admin:security'];
 const FRESH_SCOPES = ['admin:security'];
 // What `sendOnce()` answers when the write token it sent met RFC 9470's
@@ -161,6 +163,9 @@ class ConsoleRuntime extends SpaClient {
   // has been read (#2447). Null until then: a call is today's request.
   private transactionByCall: Json;
   private view: Json;
+  // What the ids on the page name, by `nameKey()`: null for one that names
+  // nothing. Of the page that is open.
+  private names: Map<string, string | null> = new Map();
   // The static files pages are drawn over, by path, once fetched (#444).
   private assets: Json = {};
   // The path and query of the page last drawn: a `popstate` that changes
@@ -1674,6 +1679,7 @@ class ConsoleRuntime extends SpaClient {
     this.wireChoicePanels();
     this.wireConditionalRequirements();
     this.wirePolicyNames();
+    void this.nameFields(doc);
     SettingEntries.wire(doc, this.t, (): void => {
       this.dirty = true;
       this.markSettings();
@@ -2033,6 +2039,8 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async route(): Promise<void> {
+    // A name can have changed since the last page.
+    this.names.clear();
     const path = this.consolePath(this.env.location.pathname);
     if (path === '/admin/callback') {
       await this.finishSignIn();
@@ -3509,6 +3517,10 @@ class ConsoleRuntime extends SpaClient {
       found = people ? WebAnswers.fieldSearchFound(kind, asked, json)
         : AgentFinds.found(kind, asked, json);
     }
+    if (found && AgentFinds.named(found.kind)) {
+      found.rows.forEach((row: Json) => this.names.set(
+        this.nameKey(found.kind, row.value), row.label));
+    }
     this.view.json = Object.assign({}, this.view.json, {
       state: AgentPeople.stateAfter((this.view.json || {}).state, fields,
                                     asked, found) });
@@ -3569,6 +3581,96 @@ class ConsoleRuntime extends SpaClient {
       line.textContent = names.length ? this.t.text('consoleKit.find.existing',
         { names: names.join(', ') }) : '';
     }, EXISTING_WAIT_MS);
+  }
+
+  /**
+   * What a name is remembered under.
+   *
+   * @param kind - the kind, of `web_agent_finds.ts`
+   * @param value - the id
+   * @returns the key
+   */
+  private nameKey(kind: string, value: string): string {
+    return this.prefix + ' ' + kind + ' ' + value;
+  }
+
+  /**
+   * The line beside a box that holds an id.
+   *
+   * @param box - the element
+   * @returns the line, or null for a box that has none
+   */
+  private nameLine(box: Json): Json {
+    const line = box && box.getAttribute && box.getAttribute('data-named')
+      ? box.nextElementSibling : null;
+    return line && line.classList.contains('fg-named') ? line : null;
+  }
+
+  /**
+   * Takes the name from beside a box that is typed in: it is not of what the
+   * box holds any more.
+   *
+   * @param box - the element typed in
+   * @returns nothing
+   */
+  forgetName(box: Json): void {
+    const line = this.nameLine(box);
+    if (line) {
+      line.textContent = '';
+    }
+  }
+
+  /**
+   * AN ID IS SHOWN WITH THE NAME OF WHAT IT IS (#3028): after Use, on a page
+   * opened with a filter or drawn again with a refusal, and for what was
+   * typed. Every drawing asks here, so no page has to. One that names nothing
+   * says so, and one that could not be looked up says that.
+   *
+   * @param root - what to name the boxes of, or null
+   * @param box - optional; one box besides
+   * @returns nothing
+   */
+  async nameFields(root: Json, box?: Json): Promise<void> {
+    const boxes: Json[] = (root && root.querySelectorAll
+      ? Array.from(root.querySelectorAll('input[data-named]')) : [])
+      .concat(box || []);
+    let asked = 0;
+    for (const one of boxes) {
+      const line = this.nameLine(one);
+      const value = String(one.value || '').trim();
+      const kinds = one.form && one.form.elements && one.form.elements.kind;
+      const kind = line ? AgentPeople.kindOf(one.getAttribute('data-named'),
+        { kind: kinds ? kinds.value : '' }) : '';
+      if (!line || !value || !AgentFinds.named(kind)) {
+        if (line) {
+          line.textContent = '';
+        }
+        continue;
+      }
+      const key = this.nameKey(kind, value);
+      let name = this.names.get(key);
+      if (name === undefined && asked < NAMES_MAX) {
+        asked += 1;
+        const answer = await this.apiJson('GET',
+          AgentFinds.namingPath(kind, value));
+        name = AgentFinds.nameIn(kind, value, answer &&
+          answer.status === HttpStatus.OK ? answer.json : null);
+        if (name !== undefined) {
+          this.names.set(key, name);
+        }
+        if (one.isConnected === false) {
+          // The page was drawn again, which asked for its own.
+          return;
+        }
+        if (String(one.value || '').trim() !== value) {
+          continue;
+        }
+      }
+      line.className = 'fg-named' + (name ? '' : ' state-none');
+      line.textContent = name === null ? this.t.text('consoleKit.find.unnamed')
+        // A FAILURE, and failures stay English (#539).
+        : name === undefined ? 'Its name could not be looked up.' : name;
+    }
   }
 
   // A FIELD'S SEARCH CLOSES WHEN THE READER MOVES TO ANOTHER FIELD (#462,
@@ -4811,6 +4913,7 @@ class ConsoleRuntime extends SpaClient {
         self.dirty = true;
         self.markSettings();
         self.showExisting(event.target);
+        self.forgetName(event.target);
       }
     });
     // THE LANGUAGE CHOOSER (#539 phase 5): a `<select>` with no form, so a
@@ -4824,6 +4927,9 @@ class ConsoleRuntime extends SpaClient {
       if (target && target.form) {
         self.dirty = true;
         self.markSettings();
+        // What a reference is depends on the kind beside it.
+        void self.nameFields(target.name === 'kind' ? target.form : null,
+                             target);
       }
     });
     if (this.env.window) {

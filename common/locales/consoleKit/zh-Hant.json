@@ -86,6 +86,7 @@
   "find.hint": "在方塊中輸入內容以搜尋；方塊空白時會列出所有{noun, select, group {群組} person {人員} agent {代理程式} delegation {委派} platform {平台} host {代理程式主機} role {角色} spiffe {SPIFFE ID} policy {原則} operation {操作} federation {聯合關係} other {應用程式}}。",
   "find.typed": "搜尋會找到此領域中已有的內容。此領域中沒有的值可以直接輸入。",
   "find.existing": "此領域中已有：{names}",
+  "find.unnamed": "此領域中沒有任何內容使用此 ID。",
   "view.which": "{label} 的哪些欄位",
   "view.simple.tip": "通常會填寫的欄位。其他欄位保留其值，並照原樣儲存。",
   "view.simple": "簡化檢視",

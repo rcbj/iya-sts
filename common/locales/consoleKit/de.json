@@ -86,6 +86,7 @@
   "find.hint": "Geben Sie etwas in das Feld ein, um zu suchen; ein leeres Feld listet {noun, select, group {jede Gruppe} person {jede Person} agent {jeden Agenten} delegation {jede Delegierung} platform {jede Plattform} host {jeden Agentenhost} role {jede Rolle} spiffe {jede SPIFFE-ID} policy {jede Richtlinie} operation {jeden Vorgang} federation {jede Föderationsbeziehung} other {jede Anwendung}}.",
   "find.typed": "Die Suche findet, was dieser Vertrauensbereich hat. Ein Wert, den er nicht hat, kann eingegeben werden.",
   "find.existing": "Bereits in diesem Vertrauensbereich: {names}",
+  "find.unnamed": "Nichts in diesem Vertrauensbereich hat diese ID.",
   "view.which": "Welche Felder von {label}",
   "view.simple.tip": "Die Felder, die üblicherweise ausgefüllt werden. Die anderen behalten ihre Werte und werden so gespeichert, wie sie sind.",
   "view.simple": "Vereinfachte Ansicht",

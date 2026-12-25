@@ -255,6 +255,9 @@ class AgentPeople {
     const label = esc(WebKit.unescapeText(WebKit.plainTextOf(o.label)));
     const gone = o.gone === undefined
       ? t.html('consoleAgents.people.gone') : o.gone;
+    // AN ID IS SHOWN WITH ITS NAME, which the runtime puts in the line after
+    // the box (`nameField()`), whichever way the value got there.
+    const named = kind === 'references' || AgentFinds.named(kind);
     // Of several boxes the first is the one a required field needs.
     const box = (one: string, id: string, first: boolean): string =>
       '<input type="text" name="' + field.name + '" size="32" ' +
@@ -262,7 +265,10 @@ class AgentPeople {
       '"' +
       (id ? ' id="' + esc(id) + '"' : '') +
       (field.many ? ' aria-label="' + label + '"' : '') +
-      (first && o.attrs || '') + '>' + (gone && GONE.test(one)
+      (named ? ' data-named="' + esc(token) + '"' : '') +
+      (first && o.attrs || '') + '>' + (named
+        ? '<span class="fg-named" dir="auto" aria-live="polite"></span>'
+        : '') + (gone && GONE.test(one)
         ? '<div class="warn fg-warn">' + gone + '</div>' : '');
     return (field.many
       // One empty box more, and two in a list that may be emptied: the

@@ -86,6 +86,7 @@
   "find.hint": "Escriba algo en el cuadro para buscar; un cuadro vacío muestra {noun, select, group {todos los grupos} person {todas las personas} agent {todos los agentes} delegation {todas las delegaciones} platform {todas las plataformas} host {todos los anfitriones de agente} role {todos los roles} spiffe {todos los SPIFFE ID} policy {todas las políticas} operation {todas las operaciones} federation {todas las relaciones de federación} other {todas las aplicaciones}}.",
   "find.typed": "La búsqueda encuentra lo que tiene este dominio. Un valor que no tiene se puede escribir.",
   "find.existing": "Ya en este dominio: {names}",
+  "find.unnamed": "Nada en este dominio tiene este identificador.",
   "view.which": "Qué campos de {label}",
   "view.simple.tip": "Los campos que se suelen rellenar. Los demás conservan sus valores y se guardan tal como están.",
   "view.simple": "Vista simplificada",

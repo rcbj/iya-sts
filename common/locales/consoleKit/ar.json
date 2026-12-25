@@ -86,6 +86,7 @@
   "find.hint": "اكتب شيئًا في المربع للبحث؛ المربع الفارغ يسرد كل {noun, select, group {مجموعة} person {شخص} agent {وكيل} delegation {تفويض} platform {منصة} host {مضيف وكيل} role {دور} spiffe {معرّف SPIFFE} policy {سياسة} operation {عملية} federation {علاقة اتحاد} other {تطبيق}}.",
   "find.typed": "يجد البحث ما هو موجود في نطاق الثقة هذا. ويمكن كتابة قيمة ليست فيه.",
   "find.existing": "موجود بالفعل في نطاق الثقة هذا: {names}",
+  "find.unnamed": "لا شيء في نطاق الثقة هذا يحمل هذا المعرّف.",
   "view.which": "أي حقول من {label}",
   "view.simple.tip": "الحقول التي تُملأ عادة. تحتفظ البقية بقيمها وتُحفظ كما هي.",
   "view.simple": "عرض مبسّط",

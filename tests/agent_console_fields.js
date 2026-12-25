@@ -23,6 +23,9 @@
 //      two of them post the same act.
 //   D. A credential's reference is searched for as its kind says.
 //   E. A new name is typed, and what is already there is shown under it.
+//   G. An id has its name beside it: at once after Use, looked up on a page
+//      that is opened with it or drawn again, and gone while it is typed
+//      over. One that names nothing says so, and a failure is not that.
 //   F. The two operations that are asked for it: the realm's operations, and
 //      the platforms by a text, which without one answer as they always did.
 // ===========================================================================
@@ -268,7 +271,8 @@ function drafts(t) {
 function runtimeOf(answers, more) {
   log.debug('Entering runtimeOf().');
   const rt = Object.assign(Object.create(Runtime.prototype), {
-    asked: [], view: { json: {} }, t: WebKit.context().t,
+    names: new Map(), prefix: '', asked: [],
+    view: { json: {} }, t: WebKit.context().t,
     env: { document: { getElementById: () => null } },
     drawView: () => undefined,
     apiJson: function (method, path) {
@@ -328,6 +332,80 @@ async function newNames(t) {
   rt.showExisting({ value: 'gate', getAttribute: () => null });
   same(t, waits.length, 0, 'E. and no other box asks');
   log.debug('Leaving newNames().');
+}
+
+// A box that holds an id, as the runtime finds it on the page.
+function idBox(token, value, more) {
+  log.debug('Entering idBox().');
+  const line = { textContent: 'before', className: '',
+                 classList: { contains: (name) => name === 'fg-named' } };
+  log.debug('Leaving idBox().');
+  return Object.assign({ value: value, nextElementSibling: line, line: line,
+    getAttribute: (name) => (name === 'data-named' ? token : null) }, more);
+}
+
+async function names(t) {
+  log.debug('Entering names().');
+  const drawn = (token, value) => AgentPeople.cell(WebKit.context().t, token,
+    'Label', value, '/admin/x', {}, '');
+  const line = /data-named="([^"]*)"[^>]*><span class="fg-named"/;
+  same(t, ['agent', 'delegation', 'platform', 'host', 'hostId', 'clientId',
+    'audiences', 'federation', 'forbiddenResources', 'ref', 'client.c1',
+    'issuer'].filter((token) => (line.exec(drawn(token, 'x')) ||
+      [])[1] !== token), [], 'G. each box of an id has a line for its name');
+  same(t, ['roles', 'policy', 'operations', 'owner'].filter((token) =>
+    line.test(drawn(token, 'x'))), [], 'G. and what is a name has none');
+
+  const page = (...boxes) => ({ querySelectorAll: () => boxes });
+  const two = { agents: [{ id: 'a10', displayName: 'Other' },
+                         { id: 'a1', displayName: 'Payroll assistant' }] };
+  const rt = runtimeOf(two);
+  const box = idBox('agent', 'a1');
+  await rt.nameFields(page(box, idBox('agent', '')));
+  await rt.nameFields(page(box));
+  same(t, [box.line.textContent, box.value, rt.asked],
+       ['Payroll assistant', 'a1', ['/admin-api/agents?q=a1&per=100']],
+       'G. a page opened with an id names it, and asks once');
+  rt.forgetName(box);
+  same(t, box.line.textContent, '', 'G. no name while it is typed over');
+  box.value = 'gone';
+  await rt.nameFields(null, box);
+  same(t, [box.line.textContent, box.line.className],
+       ['Nothing in this realm has this id.', 'fg-named state-none'],
+       'G. an id that names nothing says so');
+  const failing = [null, { agents: [], paging: { pages: 2 } }];
+  for (const said of failing) {
+    const bad = runtimeOf(said);
+    const lost = idBox('agent', 'a1');
+    await bad.nameFields(page(lost));
+    same(t, [lost.line.textContent, bad.names.size],
+         ['Its name could not be looked up.', 0],
+         'G. one that could not be looked up says that, and is asked again');
+  }
+  const late = idBox('agent', 'a1', { isConnected: false });
+  await runtimeOf(two).nameFields(
+    page(late));
+  same(t, late.line.textContent, 'before',
+       'G. an answer for a page that is gone writes nothing');
+
+  const use = runtimeOf(two);
+  await use.agentPeopleSearch({ fgsearch: 'agent', 'fgfind.agent': 'pay' });
+  await use.agentPeopleSearch({ fgadd: 'agent|a1' });
+  const chosen = idBox('agent', 'a1');
+  use.nameFields(page(chosen));
+  same(t, [chosen.line.textContent, use.asked.length],
+       ['Payroll assistant', 1], 'G. after Use it is there at once');
+  const ref = idBox('ref', 'c-1', { form: { elements: {
+    kind: { value: 'oauth-client' } } } });
+  const clients = runtimeOf({ applications: [{ identifier: 'c-1',
+    name: 'Orders' }] });
+  await clients.nameFields(page(ref));
+  const known = ref.line.textContent;
+  ref.form.elements.kind.value = 'certificate';
+  await clients.nameFields(page(ref));
+  same(t, [known, ref.line.textContent, clients.asked.length],
+       ['Orders', '', 1], 'G. a credential\'s reference, as its kind says');
+  log.debug('Leaving names().');
 }
 
 // What an operation answers.
@@ -398,6 +476,7 @@ async function run(t) {
   drafts(t);
   await references(t);
   await newNames(t);
+  await names(t);
   operations(t);
   log.debug('Leaving run().');
 }

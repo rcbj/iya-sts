@@ -28,6 +28,8 @@ interface Kind {
   // The kind and the noun of `consoleKit.find`'s messages.
   word: string;
   noun: string;
+  // Whether the value is an id, whose name is shown beside the box.
+  named?: boolean;
   value(row: Json): unknown;
   label(row: Json): unknown;
 }
@@ -40,18 +42,24 @@ type Application = Row<'getApplications', 'applications'>;
 type Platform = Row<'getAgentPlatforms', 'platforms'>;
 type Operation = Row<'getAgentOperations', 'operations'>;
 
-const PLATFORM = { path: 'agent-platforms', list: 'platforms',
+const PLATFORM = { path: 'agent-platforms', named: true,
+                   list: 'platforms',
                    word: 'platforms', noun: 'platform' };
 
 const OPERATION = { path: 'agent-operations', list: 'operations',
                     word: 'operations', noun: 'operation' };
 
+// How many of a kind are asked for to find the one with an id: the operations
+// match a part of it, and a client's id can be a part of others'.
+const NAMING_PER = 100;
+
 const KINDS: Record<string, Kind> = {
   agents: { path: 'agents', list: 'agents', word: 'agents', noun: 'agent',
+            named: true,
             value: (row: Row<'getAgents', 'agents'>) => row.id,
             label: (row: Row<'getAgents', 'agents'>) => row.displayName },
   delegations: { path: 'agent-delegations', list: 'relationships',
-    word: 'delegations', noun: 'delegation',
+    word: 'delegations', noun: 'delegation', named: true,
     value: (row: Row<'getAgentDelegation', 'relationships'>) => row.id,
     label: (row: Row<'getAgentDelegation', 'relationships'>) =>
       (row.delegatorName || row.delegator) + ' → ' +
@@ -62,11 +70,12 @@ const KINDS: Record<string, Kind> = {
   issuers: Object.assign({ value: (row: Platform) => row.issuer,
     label: (row: Platform) => row.name }, PLATFORM),
   hosts: { path: 'agent-hosts', list: 'hosts', word: 'hosts', noun: 'host',
+           named: true,
            value: (row: Row<'getAgentHosts', 'hosts'>) => row.id,
            label: (row: Row<'getAgentHosts', 'hosts'>) => row.displayName },
   // An application by its identifier: an OAuth client, or an audience.
   applications: { path: 'applications', list: 'applications',
-    word: 'applications', noun: 'application',
+    word: 'applications', noun: 'application', named: true,
     value: (row: Application) => row.identifier,
     label: (row: Application) => row.name && row.name !== row.identifier
       ? row.name : '' },
@@ -91,7 +100,7 @@ const KINDS: Record<string, Kind> = {
   classes: Object.assign({ value: (row: Operation) => row.operation + '=' +
     (row.class || 'consequential'), label: () => '' }, OPERATION),
   federations: { path: 'federation', list: 'relationships',
-    word: 'federations', noun: 'federation',
+    word: 'federations', noun: 'federation', named: true,
     value: (row: Row<'getFederationRelationships', 'relationships'>) =>
       row.id,
     label: (row: Row<'getFederationRelationships', 'relationships'>) =>
@@ -166,6 +175,46 @@ class AgentFinds {
                : paging.matched) || (ok && answer && Number(answer.matched)) ||
                rows.length,
              rows: rows, failed: !ok };
+  }
+
+  /**
+   * Whether a kind's value is an id, which says nothing to a reader.
+   *
+   * @param kind - the kind
+   * @returns true for one whose name is shown beside it
+   */
+  static named(kind: string): boolean {
+    const of = AgentFinds.of(kind);
+    return !!of && !!of.named;
+  }
+
+  /**
+   * The address that finds what has an id.
+   *
+   * @param kind - the kind
+   * @param value - the id
+   * @returns the `/admin-api` path and query
+   */
+  static namingPath(kind: string, value: string): string {
+    return '/admin-api/' + (AgentFinds.of(kind) as Kind).path + '?' +
+      new URLSearchParams({ q: value, per: String(NAMING_PER) }).toString();
+  }
+
+  /**
+   * What an id names, by the answer at `namingPath()`.
+   *
+   * @param kind - the kind
+   * @param value - the id
+   * @param answer - the operation's JSON, or null when it failed
+   * @returns the name, '' for one that has no other; null where nothing has
+   *   the id; undefined where that cannot be told
+   */
+  static nameIn(kind: string, value: string,
+                answer: Json): string | null | undefined {
+    const found = AgentFinds.found(kind, { query: value }, answer);
+    const row = found.rows.find((one: Json) => one.value === value);
+    return row ? row.label
+      : found.failed || found.pages > 1 ? undefined : null;
   }
 }
 

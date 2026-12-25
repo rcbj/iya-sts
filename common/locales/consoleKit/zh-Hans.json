@@ -86,6 +86,7 @@
   "find.hint": "在框中输入内容进行搜索；框为空时列出所有{noun, select, group {组} person {人员} agent {代理} delegation {委托} platform {平台} host {代理主机} role {角色} spiffe {SPIFFE ID} policy {策略} operation {操作} federation {联合关系} other {应用}}。",
   "find.typed": "搜索会找到此领域中已有的内容。此领域中没有的值可以直接输入。",
   "find.existing": "此领域中已有：{names}",
+  "find.unnamed": "此领域中没有任何内容使用此 ID。",
   "view.which": "{label} 的哪些字段",
   "view.simple.tip": "通常需要填写的字段。其他字段保留其值并按原样保存。",
   "view.simple": "简化视图",

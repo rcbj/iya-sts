@@ -86,6 +86,7 @@
   "find.hint": "Type something in the box to search; an empty box lists every {noun, select, group {group} person {person} agent {agent} delegation {delegation} platform {platform} host {agent host} role {role} spiffe {SPIFFE ID} policy {policy} operation {operation} federation {federation relationship} other {application}}.",
   "find.typed": "The search finds what this realm has. A value it does not have can be typed.",
   "find.existing": "Already in this realm: {names}",
+  "find.unnamed": "Nothing in this realm has this id.",
   "view.which": "Which fields of {label}",
   "view.simple.tip": "The fields usually filled in. The others keep their values and are saved as they are.",
   "view.simple": "Simplified view",

@@ -86,6 +86,7 @@
   "find.hint": "Skriv något i rutan för att söka; en tom ruta listar {noun, select, group {alla grupper} person {alla personer} agent {alla agenter} delegation {alla delegeringar} platform {alla plattformar} host {alla agentvärdar} role {alla roller} spiffe {alla SPIFFE-id:n} policy {alla policyer} operation {alla åtgärder} federation {alla federationsrelationer} other {alla applikationer}}.",
   "find.typed": "Sökningen hittar det som finns i den här sfären. Ett värde som inte finns här kan skrivas in.",
   "find.existing": "Finns redan i den här sfären: {names}",
+  "find.unnamed": "Inget i den här sfären har detta id.",
   "view.which": "Vilka fält i {label}",
   "view.simple.tip": "Fälten som brukar fyllas i. De andra behåller sina värden och sparas som de är.",
   "view.simple": "Förenklad vy",

@@ -4789,6 +4789,9 @@ class AdminConsole {
       'justify-content:space-between;margin:.2em 0}' +
       '.fg-hit-name{min-width:0;overflow-wrap:anywhere;font-size:.9em}' +
       '.fg-hint,.fg-none{display:block;font-size:.85em;margin:.2em 0}' +
+      // The name of what a box holds the id of, beside the box.
+      '.fg-named{font-weight:600;margin:0 .4em;overflow-wrap:anywhere}' +
+      '.fg-named.state-none{font-weight:400}' +
       // appMayAct's search (#461): the people / applications toggle, and
       // each result's kind before its name.
       '.fg-kinds{margin-bottom:.3em;font-size:.9em}' +
