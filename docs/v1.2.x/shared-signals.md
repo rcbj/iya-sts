@@ -634,6 +634,11 @@ the blocks and the account locks are each paged there — `receivedPage`,
 `blocksPage` and `locksPage`, sharing `per` — and `relationship` narrows what
 arrived before it is paged.
 
+Where the policy can't be asked or can't say (`STS-SSF-0110`), the event is
+accepted and stays owed until the `ssf.owed-signals` job has an answer, in the
+order one person's events happened:
+[Signals received](signals-received.md#what-the-three-applications-do-with-a-signal).
+
 Development records what it would do and does nothing unless
 `ssf.actOnSignalsInDevelopment` is on.
 
@@ -815,7 +820,7 @@ types from what a stream may ask for.
 | `ssf.foreignPollS` | `STS_SSF_FOREIGN_POLL_S` | `30` | yes | How often the `ssf.foreign-poll` scheduler job polls every federation partner whose stream is a poll stream. |
 | `ssf.foreignPollMaxEvents` | `STS_SSF_FOREIGN_POLL_MAX_EVENTS` | `50` | yes | The `maxEvents` asked of a partner in one poll. |
 | `ssf.foreignPollMaxRounds` | `STS_SSF_FOREIGN_POLL_MAX_ROUNDS` | `5` | yes | How many polls one run makes while the partner says `moreAvailable`. |
-| `ssf.foreignInboxMax` | `STS_SSF_FOREIGN_INBOX_MAX` | `500` | yes | How many SETs from partners a realm keeps, the oldest dropped first. A replayed `jti` is recognised against these. |
+| `ssf.foreignInboxMax` | `STS_SSF_FOREIGN_INBOX_MAX` | `500` | yes | How many SETs from partners a realm keeps for the page that lists them, the oldest dropped first. A replayed SET is recognised without them. |
 | `ssf.foreignTimeoutMs` | `STS_SSF_FOREIGN_TIMEOUT_MS` | `10000` | yes | How long one request to a partner's Shared Signals (discovery, its token endpoint, stream management, a poll) may take. |
 | `ssf.legacySubClaim` | `STS_SSF_LEGACY_SUB_CLAIM` | `false` | yes | Deliberate defect, development only: adds the deprecated `sub` claim beside `sub_id`. |
 | `ssf.breakSetSignature` | `STS_SSF_BREAK_SET_SIGNATURE` | `false` | yes | Deliberate defect, development only: changes one character of every SET's signature. |

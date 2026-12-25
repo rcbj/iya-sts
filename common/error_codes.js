@@ -23148,8 +23148,8 @@ const CODES = [
   { code: 'STS-SSF-0173',
     summary: 'Signals this service received are still to be decided on: the ' +
       'signal-response policy, what the person holds or the cluster\'s ' +
-      'claim store could not be read. They are kept in the order they ' +
-      'arrived, and the ssf.owed-signals job asks again every minute.',
+      'claim store could not be read. They are answered in the order ' +
+      'they happened, and the ssf.owed-signals job asks again every minute.',
     spec: 'none (logged)' },
   { code: 'STS-SSF-0174',
     summary: 'A received signal nobody could decide on was not accepted, ' +

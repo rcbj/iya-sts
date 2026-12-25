@@ -3616,9 +3616,14 @@ needs beyond it:
   `revokeGrantsOf()`'s `before`). A surface's tokens were already narrowed by
   the event's own time.
 * **A partner's events about one person are answered in the order they
-  came**, so an `account-enabled` waits behind the `account-disabled` before
-  it. The surfaces' reactions only end things, so their rows name no subject
-  and wait for nobody.
+  happened**, so an `account-enabled` waits behind the `account-disabled`
+  before it (#3263). Two pushed at once arrive in any order at any worker, so
+  the tokens are asked: each row has one time of its own, the event's where it
+  states one, else its `iat`, then arrival (`owed_signals.ts`, `timeOf()`). It
+  was decided per group until the review of #3340, and a third event that
+  stated no time could turn two others round between runs. A worker's count
+  orders only what that worker kept. The surfaces' reactions only end things,
+  so their rows name no subject and wait for nobody.
 * **The page's row** says `not decided yet` until the answer replaces it.
 * **An AI agent's stop and its raised risk are owed too** (#3028,
   `aboutAgent()`), also while the agent register cannot be read.
