@@ -1,0 +1,3 @@
+sts_authzen_ext_authz.js
+sts_ext_authz_envoy.js
+sts_ext_authz_agentgateway.js
