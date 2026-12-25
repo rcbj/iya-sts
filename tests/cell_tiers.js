@@ -776,6 +776,12 @@ async function pkiBuildClaim(t) {
                                     'utf8');
   t.check(pkiSource.indexOf("scope: '" + tiers.PKI_BUILD_SCOPE + "'") >= 0,
        'common/pki.js claims its builds under that scope');
+  t.equal(tiers.claimTierOf(tiers.ROOT_REVOCATIONS_SCOPE), 'global',
+          'so is the claim of the start that writes the Root\'s list (#3228)');
+  t.check(fs.readFileSync(path.join(ROOT, 'common', 'pki_revocation.js'),
+                          'utf8').indexOf("ROOT_ADOPTION_SCOPE = '" +
+                            tiers.ROOT_REVOCATIONS_SCOPE + "'") >= 0,
+          'and common/pki_revocation.js claims under that scope');
   const shared = exclusiveClaims('global');
   const digest = function (realm, kind, value) {
     return kind + ':' + value;

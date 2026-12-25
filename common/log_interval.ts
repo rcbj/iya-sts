@@ -15,7 +15,7 @@
 // fault after the minute carries the count. The refusal itself is still
 // marked with its code, so each audit row names it.
 //
-// A leaf: `issuance_gate.js` requires it.
+// It requires `config` and bunyan only: `issuance_gate.js` requires it.
 // ===========================================================================
 
 import bunyan = require('bunyan');

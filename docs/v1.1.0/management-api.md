@@ -373,8 +373,9 @@ they are:
 * the built-in and native roles;
 * any role that authorizes one of this service's own permissions;
 * the groups this service grants something through by name (the console's
-  administrator groups, the remote PEP and XACML user groups), and any group
-  that is a member of a protected role;
+  administrator groups, the remote PEP, XACML user and AuthZEN PEP
+  groups), and any
+  group that is a member of a protected role;
 * this service's own applications;
 * any application that is a member of a protected role, or that declares one
   of this service's protected scopes;
