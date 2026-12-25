@@ -221,6 +221,10 @@ const JOBS = [
   // ordinary write. `local: true`: the role and the gate are ours. It grants
   // the role to a person of its own and takes it back.
   { file: 'sts_security_admin.js',       browser: false },
+  // The last Security Administrator of a realm does not close their own
+  // account on the portal (#3345), one after another and two at once. A
+  // realm of its own. `local: true`: the roster and the page are ours.
+  { file: 'sts_last_security_administrator.js', browser: false },
   // HOW MANY REALMS ONE CLUSTER MAY HOLD (#368): the create past
   // realms.maxCount is refused (through /admin-api and the console),
   // lowering the cap removes nothing, and a write of the cap from inside
@@ -2268,6 +2272,8 @@ const JOBS = [
   { file: 'sts_mode_weak_settings.js',   browser: false },
   // The configuration dump shows every parameter and no secret.
   { file: 'sts_config_dump.js', browser: false, local: true },
+  // A setting's Reset on a console page, in the default realm and another.
+  { file: 'sts_setting_reset.js', browser: false, local: true },
   // ---------------------------------------------------------------------
   // #444's D12, PHASES 3 AND 4 (2026-11-15): what only the in-process
   // tests held, carried over the wire so it stays covered when Rust
@@ -2386,8 +2392,8 @@ const JOBS = [
     exclusive: true },
   // D12 (#444): single-use values spent once across nodes — a code, its
   // RFC 9700 replay, one refresh token at two nodes, a PAR request_uri, a
-  // DPoP proof, a TOTP code. STS_TEST_NODE_URLS names the nodes; unset, the
-  // base twice (the balancer in cluster mode).
+  // DPoP proof, a TOTP code, a consent answer. STS_TEST_NODE_URLS names the
+  // nodes; unset, the base twice (the balancer in cluster mode).
   { file: 'sts_cluster_single_use.js', browser: false, local: true,
     optIn: '444' },
   // #1590: a Shared Signals stream paused, enabled, patched or deleted at
@@ -2400,6 +2406,9 @@ const JOBS = [
   // nothing at either (its modifyTimestamp held). STS_TEST_NODE_URLS names
   // the nodes.
   { file: 'sts_unit_atomicity.js', browser: false, local: true },
+  // #3251: a new realm's first keys asked for at every node at once: one set,
+  // the current and the next key of each algorithm together.
+  { file: 'sts_realm_first_keys.js', browser: false, local: true },
   // D12 (#444): the directory's socket rules in a product and a
   // development realm — binds and reads (directory_read_security,
   // directory_read_authorization), writes (directory_write_authorization),
@@ -2407,6 +2416,9 @@ const JOBS = [
   // an LDAP add of an application registering it.
   { file: 'sts_ldap_rules.js', browser: false, local: true,
     optIn: '444' },
+  // A policy, a group and a person each deleted, made again under the name
+  // and changed at once (#3327): over several workers and nodes.
+  { file: 'sts_directory_made_again.js', browser: false, local: true },
   // D12 (#444): a group by hand and its members, SCIM Bulk deletes in one
   // batch, a product realm's seed and LDAPS policy, and a DN longer than
   // MariaDB's key refused at the door (only on a MariaDB store).

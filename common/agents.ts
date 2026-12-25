@@ -373,9 +373,6 @@ const CRED_ACT = 'That credential act is not allowed from the ' +
 
 const AGENT_NOT_ACTIVE = 'That agent is not active.';
 
-const CANNOT_DELEGATE =
-  'A restricted agent cannot delegate further.';
-
 const CLIENT_BLOCKED =
   'That OAuth client credential is suspended or revoked.';
 
@@ -5351,7 +5348,9 @@ class Agents {
 
   /**
    * Whether an agent party may not hold a delegation. A pending agent may
-   * be given one before it is activated; it is issued nothing until then.
+   * be given one before it is activated; it is issued nothing until then. An
+   * agent that delegates has to be active, which the policy says
+   * (`agent_boundary.ts`) whoever asks for the grant.
    *
    * @param form - what names `delegator` and `delegate`
    * @returns the refusal, or null
@@ -5438,9 +5437,9 @@ class Agents {
   }
 
   /**
-   * Grants a delegation unless the delegator is a restricted agent, or
-   * either party is an agent that may not hold one. Grant has no hook,
-   * so the refusal is here, before grant is called. A party that is not
+   * Grants a delegation unless either party is an agent that may not hold
+   * one. What an agent that delegates has to be is the policy's, inside
+   * grant. A party that is not
    * an agent is forwarded. Grant's own refusal is returned as grant
    * returned it.
    *
@@ -5463,12 +5462,6 @@ class Agents {
       return refused;
     }
     const form = body && typeof body === 'object' ? body : {};
-    const from = this.lifecycleOf(form.delegator);
-    if (from === 'restricted') {
-      const refused = this.refuse('STS-AGENT-0160', CANNOT_DELEGATE);
-      log.debug("Leaving Agents.delegate(). Restricted.");
-      return refused;
-    }
     const stopped = this.partiesRefusal(form);
     if (stopped) {
       log.debug("Leaving Agents.delegate(). Not active.");

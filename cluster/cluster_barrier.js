@@ -262,6 +262,17 @@ function holds() {
   return answer;
 }
 
+// The log line of an answer refused because an entry it changed had been
+// deleted by another process (#3327).
+function logReplaced(what, replaced, answer) {
+  log.debug("Entering logReplaced().");
+  stats.commitFailures += 1;
+  log.warn(errorCodes.tag('STS-STORE-0216') + 'persistence: ' + what +
+           ' made ' + replaced.join('; ') + '; it is answered ' + answer +
+           ' instead of its result, and may be sent again.');
+  log.debug("Leaving logReplaced().");
+}
+
 // The failures among a commit's answers.
 function failuresOf(results) {
   log.debug("Entering failuresOf().");
@@ -293,7 +304,9 @@ function commitFailures(store, now, arrival, writes) {
   log.debug("Leaving commitFailures().");
   return committing.then(function (results) {
     const lost = [];
+    const replaced = [];
     (results || []).forEach(function (one) {
+      Array.prototype.push.apply(replaced, (one && one.replaced) || []);
       ((one && one.lost) || []).forEach(function (what) {
         if (lost.indexOf(what) < 0) {
           lost.push(String(what));
@@ -304,11 +317,13 @@ function commitFailures(store, now, arrival, writes) {
       failed: failuresOf(results).map(function (one) {
         return String(one.error);
       }),
-      lost: lost
+      lost: lost,
+      replaced: replaced
     };
   }, function (e) {
     log.debug("Caught in commitFailures(): " + ((e && e.message) || e));
-    return { failed: [String((e && e.message) || e)], lost: [] };
+    return { failed: [String((e && e.message) || e)], lost: [],
+             replaced: [] };
   });
 }
 
@@ -557,7 +572,7 @@ function notePass(req, began, answer, shared) {
   const early = pass.caughtUp && pass.byPullStartedAt > 0 && bound > 0 &&
     pass.byPullStartedAt < bound;
   const what = req ? req.method + ' ' +
-    String(req.originalUrl || req.url || '').split('?')[0] : 'an operation';
+    require('../common/audit').requestPath(req) : 'an operation';
   if (!pass.coordinating) {
     passLine('quiet', 'cluster barrier pass: ' + what + ' on ' +
              nodeLabel() + ', ' + poolTicketText(req) + ', was served ' +
@@ -967,7 +982,7 @@ function unitName(req) {
   log.debug("Entering unitName().");
   log.debug("Leaving unitName().");
   return req ? String(req.method || '') + ' ' +
-    String(req.originalUrl || req.url || '').split('?')[0] : 'a request';
+    require('../common/audit').requestPath(req) : 'a request';
 }
 
 // Ends a unit and counts a rollback. Never throws.
@@ -1185,16 +1200,17 @@ function holdUntilCommitted(res, arrival, req) {
     }
     commitFailures(store, now, arrival, res[WRITES]).then(function (committed) {
       const failed = committed.failed;
-      return runChecks(res, !failed.length && !committed.lost.length)
+      return runChecks(res, !failed.length && !committed.lost.length &&
+                            !committed.replaced.length)
         .then(function (refusals) {
           return { failed: failed, lost: committed.lost,
-                   refusals: refusals };
+                   replaced: committed.replaced, refusals: refusals };
         });
     }).then(function (outcome) {
       const failed = outcome.failed;
       stats.totalHoldMs += Date.now() - began;
       if (!failed.length && !outcome.lost.length &&
-          !outcome.refusals.length) {
+          !outcome.replaced.length && !outcome.refusals.length) {
         reportPhases(res, handledAt);
         endUnit(unit, 'commit');
         end.apply(res, args);
@@ -1210,7 +1226,7 @@ function holdUntilCommitted(res, arrival, req) {
         // and ahead of a transient failure beside it: retrying cannot bring
         // the dropped value back.
         const which = res.req ? res.req.method + ' ' +
-          String(res.req.originalUrl || res.req.url || '').split('?')[0]
+          require('../common/audit').requestPath(res.req)
           : '';
         log.error(errorCodes.tag('STS-STORE-0183') + 'persistence: ' +
                   (which || 'a response') + ' wrote a value the store can ' +
@@ -1221,10 +1237,21 @@ function holdUntilCommitted(res, arrival, req) {
         refuseForCommit(res, end, 'STS-STORE-0183');
         return;
       }
+      if (outcome.replaced.length) {
+        // What it changed was deleted by another process meanwhile (#3327),
+        // so the change is nowhere. The rest it wrote goes back, and the
+        // same request sent again meets what is there now.
+        endUnit(unit, 'abort', 'an entry it changed is no longer there');
+        logReplaced(res.req ? res.req.method + ' ' +
+          String(res.req.originalUrl || res.req.url || '').split('?')[0]
+          : 'a response', outcome.replaced, '503');
+        refuseForCommit(res, end, 'STS-STORE-0216');
+        return;
+      }
       if (!failed.length) {
         stats.checkRefusals += 1;
         const what = res.req ? res.req.method + ' ' +
-          String(res.req.originalUrl || res.req.url || '').split('?')[0]
+          require('../common/audit').requestPath(res.req)
           : '';
         log.error(errorCodes.tag('STS-CLUSTER-0166') + 'persistence: ' +
                   (what || 'a response') + ' committed, and a check it ' +
@@ -1239,7 +1266,7 @@ function holdUntilCommitted(res, arrival, req) {
       endUnit(unit, 'commit');
       stats.commitFailures += 1;
       const url = res.req ? res.req.method + ' ' +
-        String(res.req.originalUrl || res.req.url || '').split('?')[0] : '';
+        require('../common/audit').requestPath(res.req) : '';
       log.error(errorCodes.tag('STS-STORE-0066') + 'persistence: ' +
                 (url || 'a response') + ' changed the store and the commit ' +
                 'of that change failed (' + failed.join('; ') + '); it is ' +
@@ -1375,7 +1402,8 @@ function answerAfterCommit(operation, handler, refusal) {
       }
       commitFailures(store, now, arrival, writes).then(function (committed) {
         const failed = committed.failed;
-        if (!failed.length && !committed.lost.length) {
+        if (!failed.length && !committed.lost.length &&
+            !committed.replaced.length) {
           endUnit(unit, 'commit');
           send(args);
           return;
@@ -1394,6 +1422,16 @@ function answerAfterCommit(operation, handler, refusal) {
                     'unwillingToPerform (53) instead of its result.');
           next(refusal('The change could not be stored, and it will not ' +
                        'be by retrying it. Nothing was confirmed.', true));
+          return;
+        }
+        if (committed.replaced.length) {
+          // See the HTTP half (#3327).
+          endUnit(unit, 'abort', 'an entry it changed is no longer there');
+          logReplaced('an LDAP ' + operation, committed.replaced,
+                      'unavailable (52)');
+          next(refusal('The change could not be committed to the store. ' +
+                       'Nothing was confirmed; try again.', false,
+                       'STS-STORE-0216'));
           return;
         }
         // Kept in memory and retried (#351) until #1590 P4.
@@ -1698,17 +1736,20 @@ function commitAnswered(arrival, opts) {
     // idempotent (a join token spent, an entry made) must leave nothing
     // behind an UNAVAILABLE (#1590, the review of #2911). The rollback
     // puts memory back and the next flush brings the store to match.
-    const rollBack = committed.lost.length ||
+    const rollBack = committed.lost.length || committed.replaced.length ||
       (opts && opts.rollBackOnFailure && committed.failed.length);
     endUnit(unit, rollBack ? 'abort' : 'commit',
             committed.lost.length ? 'the store dropped a value it wrote'
-              : 'its commit failed, and its caller cannot retry it twice');
+              : committed.replaced.length
+                ? 'an entry it changed is no longer there'
+                : 'its commit failed, and its caller cannot retry it twice');
     // A value the store dropped (#1590's smaller option) is carried apart,
     // as `lost`, so the caller answers it as the PERMANENT failure it is;
     // the texts are the transient failures only.
     log.debug("Leaving commitAnswered()'s wait. " + committed.lost.length +
               " lost.");
-    return Object.assign(committed.failed.slice(), { lost: committed.lost });
+    return Object.assign(committed.failed.concat(committed.replaced),
+                         { lost: committed.lost });
   });
 }
 
@@ -1888,9 +1929,10 @@ function middleware() {
         stats.gaveUp += 1;
         notePass(req, began, answer, shared);
         log.warn(errorCodes.tag('STS-CLUSTER-0018') + 'cluster barrier: ' +
-                 req.method + ' ' + String(req.originalUrl || req.url)
-                   .split('?')[0] + ' is served before this node caught up ' +
-                 'with the others (' + JSON.stringify(answer) + '); ' +
+                 req.method + ' ' +
+                 require('../common/audit').requestPath(req) +
+                 ' is served before this node caught up with the ' +
+                 'others (' + JSON.stringify(answer) + '); ' +
                  describePass(req) + '.');
       } else {
         notePass(req, began, answer, shared);

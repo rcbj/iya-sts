@@ -28,6 +28,8 @@
 //   D. 0 turns the cap off; a typed claim of the same name is never cut; a
 //      context with no base URL is left whole; another source's
 //      `_claim_names` is kept beside this one.
+//   E. A groups claim under a name this service states about an agent is on
+//      no token, and on UserInfo and in SAML as before (#3028).
 // ===========================================================================
 
 const fs = require('fs');
@@ -310,6 +312,31 @@ function childMain() {
          merged._claim_sources.cp.JWT === 'x.y.z',
          'D6. another source\'s _claim_names and _claim_sources are kept ' +
          'beside this one', JSON.stringify(merged._claim_names));
+
+    // --- E. A name this service states about an agent (#3028) ---------------
+    config.setOverride('groups.claimName', 'operations');
+    for (const who of [SMALL, LARGE]) {
+      const named = await grant(who);
+      const tokens = [named.access_token, named.id_token].map(function (one) {
+        return one ? claimsOf(one) : { operations: 'no token' };
+      });
+      note(tokens.every(function (one) {
+        return one.operations === undefined && one._claim_names === undefined;
+      }), 'E1. a groups claim of that name is on neither token of ' + who,
+      JSON.stringify(tokens));
+      const told = await request(port, 'GET', '/oauth2/userinfo',
+        { headers: { authorization: 'Bearer ' + named.access_token } });
+      const attribute = stats.samlAttributes('saml2', { username: who })
+        .filter(function (one) {
+          return one.name === 'operations';
+        })[0];
+      const many = who === SMALL ? 3 : 400;
+      note(((told.json || {}).operations || []).length === many &&
+        attribute && attribute.values.length === many,
+      'E2. and is on UserInfo and in a SAML assertion as before',
+      told.status + ' ' + told.text.slice(0, 200));
+    }
+    config.clearOverride('groups.claimName');
 
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));

@@ -899,7 +899,7 @@ require('../common/cell_channel').registerOp('adopt-pushed-request',
 require('../common/cell_channel').registerOp('drop-pushed-request',
   function (body: any) {
     return PushedRequestHandover.drop(body);
-  });
+  }, { reads: true });
 
 // The hand-over as a remote act (#1590 Q5): see handOver(). It holds no
 // secret: the record goes in the call, and the row keeps only where it went

@@ -4787,7 +4787,8 @@ function indexKeyOf(handle, realmId, value) {
  * @param realmId - the realm
  * @param value - the index value
  * @param strict - throw where the index could not be read, or a row under it
- *   will not open, rather than answer without them
+ *   will not open, rather than answer without them; the error's `rows` are
+ *   the ones that opened
  * @returns `[{ key, value }]`, each key the row's name
  */
 function onDemandByIndex(handle, realmId, value, strict) {
@@ -4822,7 +4823,8 @@ function onDemandByIndex(handle, realmId, value, strict) {
   const out = openedRows(handle, rows, false, realmId);
   if (strict && out.length < rows.length) {
     log.debug("Leaving onDemandByIndex(). Unopened; thrown.");
-    throw unreadable(handle, 'a row under the index will not open');
+    const unread = unreadable(handle, 'a row under the index will not open');
+    throw Object.assign(unread, { rows: out });
   }
   log.debug("Leaving onDemandByIndex(). " + out.length + " row(s).");
   return out;

@@ -95,7 +95,10 @@ function childMain() {
       const agent = function (purpose, more) {
         const made = agents.act('create', Object.assign({ owner: dn.owner,
           sponsor: dn.sponsor, purpose: purpose }, more), 'the-admin');
-        return made.agent && made.agent.id;
+        const id = made.agent && made.agent.id;
+        // Only an active agent delegates.
+        agents.act('activate', { id: id }, 'the-admin');
+        return id;
       };
       const bind = function (id, name) {
         return agents.act('issueCredential', { id: id, kind: 'oauth-client',

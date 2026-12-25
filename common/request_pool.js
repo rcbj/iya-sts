@@ -3689,6 +3689,26 @@ function sharedListenerWait(fingerprint, budgetMs, replacedRoot) {
   return wait;
 }
 
+// How many announcements of a worker's writes this process has heard, for
+// `writesHeard()`. A worker that is gone counts as one: it may have committed
+// something it could no longer announce.
+let workerWritesHeard = 0;
+
+/**
+ * Tells whether this process's workers wrote something since an earlier call,
+ * without asking the store: the same number means that they did not.
+ *
+ * @returns the number, or null where that is not known here: in a worker,
+ *   with the announcements off, or while an answered write is not announced
+ */
+function writesHeard() {
+  log.debug("Entering writesHeard().");
+  const known = !IS_REQUEST_WORKER && finishedTickets.size === 0 &&
+    (!frontWithWorkers() || readYourWrite());
+  log.debug("Leaving writesHeard(). " + known);
+  return known ? workerWritesHeard : null;
+}
+
 /**
  * Hands a worker's answer on at once, or — where it is marked
  * LISTENER_ROOT_HEADER — once this process's listener presents a chain under
@@ -3721,7 +3741,8 @@ function holdForListener(answer, onAnswer, path, testing) {
     .then(function (outcome) {
       if (outcome === 'superseded') {
         listenerHoldsSuperseded++;
-        log.debug('holdForListener(): the Root the answer to ' + path +
+        log.debug('holdForListener(): the Root the answer to ' +
+                  require('./audit').loggedPath(path) +
                   ' named has been replaced again, and the listener chains ' +
                   'to the later one; it is forwarded.');
       } else if (outcome !== 'chains') {
@@ -3759,6 +3780,7 @@ function receiveCommitted(entry, committed) {
   // `sts_global_logout` investigation: a sign-out answered by that worker read
   // a session store missing a sign-in another worker had committed.
   if ((committed || {}).wrote) {
+    workerWritesHeard++;
     const wasCurrent = entry.generation >= generation;
     generation++;
     if (wasCurrent) {
@@ -5170,6 +5192,7 @@ function recoverFromGiveUp(pool) {
 function reap(entry, code, reason) {
   log.debug('Entering reap(). pid=' + entry.pid);
   workers = workers.filter(function (one) { return one !== entry; });
+  workerWritesHeard++;
   // THE CLUSTER RUNS IT WAS RUNNING FAIL NOW (#408), under their own code,
   // rather than waiting out their time limits for an answer nothing will
   // send. Their claims lapse as any run's does.
@@ -7580,7 +7603,7 @@ function refuseBehind(entry, req, res, ticket, waitedMs) {
   barrierRefusals += 1;
   warnSparingly('STS-WORKER-0053',
                 'request_pool: ' + req.method + ' ' +
-                String(req.originalUrl || req.url || '').split('?')[0] +
+                require('./audit').requestPath(req) +
                 ' was REFUSED with a 503: worker ' + entry.pid + ' had not ' +
                 'caught up with the writes answered before it after ' +
                 waitedMs + 'ms (workers.readBarrierTimeoutMs), and serving ' +
@@ -7809,7 +7832,7 @@ function refuseBehindHere(req, res, waitedMs) {
   barrierRefusals += 1;
   warnSparingly('STS-WORKER-0054',
                 'request_pool: ' + req.method + ' ' +
-                String(req.originalUrl || req.url || '').split('?')[0] +
+                require('./audit').requestPath(req) +
                 ' was REFUSED with a 503: the front process had not caught ' +
                 'up with the change log after ' + waitedMs + 'ms ' +
                 '(workers.readBarrierTimeoutMs), and answering from its own ' +
@@ -7924,7 +7947,8 @@ function middleware(options) {
         });
       }).catch(function (e) {
         log.debug('request_pool: the front process could not catch up before ' +
-                  'answering ' + (req.originalUrl || req.url) + ': ' +
+                  'answering ' + require('./audit')
+                    .requestPath(req) + ': ' +
                   e.message);
         return true;
       }).then(function (caught) {
@@ -7992,7 +8016,8 @@ function middleware(options) {
         // handled here — see the header: the same path served from two
         // processes depending on timing is the bug this is avoiding.
         log.error(errorCodes.tag('STS-WORKER-0028') +
-          'request_pool: ' + req.method + ' ' + req.url + ' matched the ' +
+          'request_pool: ' + req.method + ' ' +
+          require('./audit').requestPath(req) + ' matched the ' +
           'dispatch list and no ' + pool + ' worker is serving, so it is ' +
           'refused. Handling ' +
           'it here instead would mean this path is answered by whichever ' +
@@ -8062,7 +8087,7 @@ function middleware(options) {
             // The client went away, or its request failed, before the body
             // was in. Nothing was dispatched and no ticket was taken.
             log.debug('request_pool: ' + req.method + ' ' +
-                      String(req.url || '').split('?')[0] +
+                      require('./audit').requestPath(req) +
                       ' was not sent to a worker: its body did not arrive.');
             if (!res.destroyed && !res.writableEnded) {
               res.destroy();
@@ -8218,7 +8243,7 @@ function notePhases(req, timing, answeredAt, worker, socketAt, askedAt) {
  */
 function proxy(entry, req, res, atGeneration, ticket, timing, body) {
   log.debug('Entering proxy(). pid=' + entry.pid + ' ' + req.method + ' ' +
-            req.url);
+            require('./audit').requestPath(req));
   // -------------------------------------------------------------------------
   // A CLIENT THAT LEFT WHILE THE REQUEST WAITED IS NOT SENT TO THE WORKER AT
   // ALL (#624, 2026-10-14).
@@ -8262,7 +8287,7 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       ticketAbandoned(entry, ticket);
     }
     log.debug('request_pool: ' + req.method + ' ' +
-              String(req.url || '').split('?')[0] + ' was not ' +
+              require('./audit').requestPath(req) + ' was not ' +
               'sent to worker ' + entry.pid + ': its client went away while ' +
               'it waited for the read barrier.');
     log.debug('Leaving proxy(). The client had gone.');
@@ -8898,7 +8923,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       if (failure) {
         log.warn(errorCodes.tag('STS-WORKER-0029') +
                  'request_pool: the answer from worker ' + entry.pid +
-                 ' to ' + path + ' failed while it was held: ' +
+                 ' to ' + require('./audit').requestPath(req) +
+                 ' failed while it was held: ' +
                  ((failure && failure.message) || failure));
         finish();
         res.destroy();
@@ -8912,7 +8938,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
         // unhandled rejection and the client would wait for nothing.
         log.warn(errorCodes.tag('STS-WORKER-0029') +
                  'request_pool: the held answer from worker ' + entry.pid +
-                 ' to ' + path + ' could not be forwarded: ' +
+                 ' to ' + require('./audit').requestPath(req) +
+                 ' could not be forwarded: ' +
                  ((e && e.message) || e));
         finish();
         res.destroy();
@@ -8984,7 +9011,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     replayCount++;
     warnSparingly('STS-WORKER-0042',
                   'request_pool: the connection to worker ' + entry.pid +
-                  ' failed before any of ' + req.method + ' ' + req.url +
+                  ' failed before any of ' + req.method + ' ' +
+                  require('./audit').requestPath(req) +
                   ' reached it (' + err.message + '), so it was sent again ' +
                   'on a new connection.');
     const chunks = replay.chunks;
@@ -9012,7 +9040,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // answer's own stream says whether anything of it was lost. Not sent
       // again, and no 502.
       log.debug('request_pool: the connection to worker ' + entry.pid +
-                ' for a held answer to ' + req.method + ' ' + req.url +
+                ' for a held answer to ' + req.method + ' ' +
+                require('./audit').requestPath(req) +
                 ' ended: ' + err.message);
       log.debug("Leaving onUpstreamError(). A held answer.");
       return;
@@ -9025,7 +9054,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // itself is piped on its own stream, whose `error` handler reports a
       // truncation if there was one.
       log.debug('request_pool: the connection to worker ' + entry.pid +
-                ' for an early answer to ' + req.method + ' ' + req.url +
+                ' for an early answer to ' + req.method + ' ' +
+                require('./audit').requestPath(req) +
                 ' ended: ' + err.message);
       log.debug("Leaving onUpstreamError(). An early answer.");
       return;
@@ -9064,7 +9094,7 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // the `close` handler below. Nobody is waiting for a 502 and the worker
       // did nothing wrong, so it is not an error line.
       log.debug('request_pool: ' + req.method + ' ' +
-                String(req.url || '').split('?')[0] + ' was ' +
+                require('./audit').requestPath(req) + ' was ' +
                 'abandoned on worker ' + entry.pid + ' after its client ' +
                 'went away: ' + err.message);
       log.debug("Leaving gaveUp(). The client had gone.");
@@ -9072,7 +9102,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     }
     log.error(errorCodes.tag('STS-WORKER-0030') +
               'request_pool: worker ' + entry.pid + ' could not answer ' +
-              req.method + ' ' + req.url + ': ' + err.message);
+              req.method + ' ' + require('./audit').requestPath(req) +
+              ': ' + err.message);
     if (res.headersSent) {
       // Already streaming. There is no status left to send, so the connection
       // is destroyed — which is what a truncated answer has to look like.
@@ -10527,6 +10558,7 @@ module.exports = {
   size: size,
   // Whether app.js's realm middleware catches up on an unknown realm here.
   frontWithWorkers: frontWithWorkers,
+  writesHeard: writesHeard,
   start: start,
   confirmCoordination: confirmCoordination,
   stop: stop,

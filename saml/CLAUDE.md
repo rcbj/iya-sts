@@ -1748,6 +1748,10 @@ handler does, before it authenticates, counts or spends anything:
 | `/saml2/aa`, and `/saml11/responder`'s queries in product | the cell holding the live session that gave the asking party that NameID — here first, then every peer (`saml-session-holder`) | relays there; a NameID no cell holds a session for is refused where it arrived, as before |
 | `/saml11/responder`'s queries in development | the NameIdentifier, read as the login name it is there | relays to that person's home |
 
+A peer that gives no answer to `saml-session-holder` is logged
+(`STS-CELL-0121`) and the query is answered without it, because refusing would
+let one cell that is down fail every query for a NameID nobody holds (#3312).
+
 **WHY THE TAG IS INSIDE THE HANDLE, AND FOUR BYTES**: both artifact layouts
 are fixed and decoded by length, and SourceID is the service provider's index
 of the issuer, so nothing can be appended and SourceID cannot carry a cell.

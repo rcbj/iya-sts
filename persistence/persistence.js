@@ -3282,6 +3282,79 @@ function advanceAppconfigShadow(delta) {
   log.debug("Leaving advanceAppconfigShadow().");
 }
 
+// Whether two copies of an entry, each an entry or its JSON, are of one entry:
+// they carry one entryUUID. No copy, or one with no value, is no evidence that
+// they differ.
+function sameEntryUuid(one, other) {
+  log.debug("Entering sameEntryUuid().");
+  const of = function (copy) {
+    log.debug("Entering of().");
+    log.debug("Leaving of().");
+    return directoryMerge.uuidOf(typeof copy === 'string' && copy
+      ? JSON.parse(copy) : copy || null);
+  };
+  const a = of(one);
+  const b = of(other);
+  log.debug("Leaving sameEntryUuid().");
+  return !a || !b || a === b;
+}
+
+// A key whose live entry differs from the store's: the next flush takes it.
+function oweDirectoryKey(key) {
+  log.debug("Entering oweDirectoryKey().");
+  directoryDirty = true;
+  dirGeneration += 1;
+  dirtyDns.add(key);
+  schedule();
+  log.debug("Leaving oweDirectoryKey().");
+}
+
+// ---------------------------------------------------------------------------
+// A CHANGE OF AN ENTRY THAT IS NO LONGER THERE IS NOT ANSWERED AS DONE (#3327).
+//
+// Another process deleted the entry this one changed, or deleted it and made
+// another at the same DN. The change is not stored — it was of an entry that
+// no longer exists — and the request that made it was answered 200. It is
+// noted against the key now, so the request hears it (`commitThrough()`) and
+// is answered 503: sent again, it meets the entry that is there, or none.
+//
+// Not a creation that lost to another process's: the first committed is the
+// entry, and what the other holds besides is added to it, as before.
+//
+// Asked BEFORE anything is applied, because what was changed here since the
+// send decides how far the note reaches: a later change of the same entry is
+// lost with the one that was sent, and an entry deleted or made again since
+// is not.
+// ---------------------------------------------------------------------------
+function noteReplacedChanges(rows, outcomes, takenAt) {
+  log.debug("Entering noteReplacedChanges().");
+  const sent = new Map();
+  (outcomes && outcomes.length ? rows : []).forEach(function (row) {
+    sent.set(row.realm + '\n' + row.key, row);
+  });
+  (outcomes || []).forEach(function (one) {
+    const row = sent.get(one.realm + '\n' + one.key);
+    if (!row || !row.base || !row.json ||
+        (one.outcome !== 'theirs' && one.outcome !== 'deleted') ||
+        !sameEntryUuid(row.base, row.json)) {
+      return;
+    }
+    const live = liveEntryAt(one.realm, one.key);
+    noteReplacedChange(one.realm, one.key,
+      live && sameEntryUuid(row.json, live) ? undefined
+        : row.takenAt || takenAt);
+  });
+  log.debug("Leaving noteReplacedChanges().");
+}
+
+function noteReplacedChange(realmId, key, takenAt) {
+  log.debug("Entering noteReplacedChange().");
+  writeScope.replaced('d', String(key), 'a change of a directory entry of ' +
+                      'the realm "' + realmId + '" that another process ' +
+                      'had deleted', takenAt);
+  log.debug("Leaving noteReplacedChange().");
+}
+
 // ---------------------------------------------------------------------------
 // WHAT THE STORE DECIDED, APPLIED HERE (2026-09-14, #46 section 3).
 //
@@ -3296,7 +3369,13 @@ function advanceAppconfigShadow(delta) {
 // is compared with the JSON that was sent; if it moved, it is merged once more
 // — base: what was sent, mine: live, theirs: what was stored — and the key is
 // journalled again, so the newer local change is written by the next flush
-// against the right base.
+// against the right base. A DELETE made meanwhile is kept the same way
+// (#3327): the entry was put back and the delete forgotten.
+//
+// **A CREATION MADE HERE MEANWHILE IS NOT A CHANGE OF WHAT WAS SENT (#3327)**
+// — the entry deleted here and made again while its old copy was being
+// written. It stands where the store holds nothing, and races another
+// process's creation where the store holds one.
 // ---------------------------------------------------------------------------
 function applyDirectoryOutcomes(changes, outcomes, windowRows) {
   log.debug("Entering applyDirectoryOutcomes().");
@@ -3306,8 +3385,10 @@ function applyDirectoryOutcomes(changes, outcomes, windowRows) {
     return;
   }
   const sentJson = new Map();
+  const bases = new Map();
   changes.upserts.concat(windowRows || []).forEach(function (row) {
     sentJson.set(row.realm + '\n' + row.key, row.json);
+    bases.set(row.realm + '\n' + row.key, row.base);
   });
   outcomes.forEach(function (one) {
     const sentAs = sentJson.get(one.realm + '\n' + one.key);
@@ -3328,6 +3409,13 @@ function applyDirectoryOutcomes(changes, outcomes, windowRows) {
     const sent = sentJson.get(one.realm + '\n' + one.key);
     const live = entryAt(one.realm, one.key);
     const moved = !!live && JSON.stringify(live) !== sent;
+    const madeAgain = moved &&
+      (sent === undefined || !sameEntryUuid(sent, live));
+    const known = bases.get(one.realm + '\n' + one.key);
+    // Whether what was sent was a change of the entry the store held, and
+    // not a creation.
+    const changed = !!known && sameEntryUuid(known, sent);
+    let owed = moved && one.outcome === 'merged';
     const rows = shadow.get(one.realm) || new Map();
     shadow.set(one.realm, rows);
     const was = restoring;
@@ -3338,14 +3426,24 @@ function applyDirectoryOutcomes(changes, outcomes, windowRows) {
                  one.key + ' in the "' + one.realm + '" realm was changed ' +
                  'here after another node deleted it; the delete wins, and ' +
                  'it has been removed here too.');
-        directory.removeEntry(one.realm, one.key);
         rows.delete(one.key);
+        if (madeAgain) {
+          oweDirectoryKey(one.key);
+        } else {
+          directory.removeEntry(one.realm, one.key);
+        }
         return;
       }
       if (one.outcome === 'theirs' && sent === undefined) {
         log.info('persistence: the creation of ' + one.key + ' in the "' +
                  one.realm + '" realm was rolled back here, and another ' +
                  'node had made another entry there since, which is kept.');
+      } else if (one.outcome === 'theirs' && changed) {
+        log.warn(errorCodes.tag('STS-STORE-0052') + 'persistence: ' +
+                 one.key + ' in the "' + one.realm + '" realm was changed ' +
+                 'here after another node deleted it and made a new entry ' +
+                 'there. The new entry is kept, and the change of the old ' +
+                 'one is not stored.');
       } else if (one.outcome === 'theirs') {
         log.warn(errorCodes.tag('STS-STORE-0052') + 'persistence: ' +
                  one.key + ' in the "' + one.realm + '" realm was added ' +
@@ -3353,23 +3451,36 @@ function applyDirectoryOutcomes(changes, outcomes, windowRows) {
                  'same DN, which committed first. That entry is kept and ' +
                  'replaces this process\'s copy.');
       }
+      rows.set(one.key, directoryMerge.canonicalJson(one.entry));
+      if (!live && sent !== undefined && one.outcome === 'merged') {
+        // Deleted here while the flush was out: the delete goes out next.
+        oweDirectoryKey(one.key);
+        return;
+      }
       let applied = one.entry;
-      if (moved && one.outcome === 'merged') {
+      if (madeAgain && one.outcome === 'theirs') {
+        // Two creations: the first committed, plus what mine alone holds.
+        const both = directoryMerge.mergeEntry(null, live, one.entry);
+        applied = both.entry;
+        owed = both.outcome === 'merged';
+      } else if (moved && !madeAgain && !changed) {
+        // The creation lost, and was changed here since it was sent.
+        applied = directoryMerge.mergeIntoWinner(JSON.parse(sent), live,
+                                                 one.entry);
+        owed = true;
+      } else if (moved && one.outcome === 'merged') {
         applied = directoryMerge.mergeEntry(sent ? JSON.parse(sent) : null,
                                             live, one.entry).entry ||
                   one.entry;
       }
-      directory.applyEntry(one.realm, one.key, applied);
-      rows.set(one.key, directoryMerge.canonicalJson(one.entry));
+      directory.applyEntry(one.realm, one.key, applied,
+                           { racing: madeAgain || !changed });
     } finally {
       restoring = was;
     }
-    if (moved && one.outcome === 'merged') {
+    if (owed) {
       // The newer local change goes out with the next flush.
-      directoryDirty = true;
-      dirGeneration += 1;
-      dirtyDns.add(one.key);
-      schedule();
+      oweDirectoryKey(one.key);
     }
   });
   log.debug("Leaving applyDirectoryOutcomes(). " + outcomes.length +
@@ -3467,6 +3578,8 @@ function writeObservations(dns) {
       changes.upserts.concat(changes.deletes).forEach(function (row) {
         releaseDirectoryKey(row.key, countersTaken);
       });
+      noteReplacedChanges(changes.upserts, result && result.outcomes,
+                          countersTaken);
       advanceShadow(changes, changes.removedRealms);
       applyDirectoryOutcomes(changes, result && result.outcomes);
       return { written: true };
@@ -4315,6 +4428,9 @@ function flush() {
           }
         });
       }
+      noteReplacedChanges(windowWrites
+        ? changes.upserts.concat(windowed.upserts) : changes.upserts,
+      result && result.outcomes, writeTaken);
       advanceShadow(changes, changes.removedRealms, skipped || null);
       if (windowWrites) {
         win.committed(windowed, result && result.outcomes, skipped || null);
@@ -8067,6 +8183,11 @@ function applyDirectoryChange(change) {
     // above), so the shadow is what the store last held from this process.
     const base = rows.has(key) ? rows.get(key) : null;
     const pending = live ? JSON.stringify(live) !== base : base !== null;
+    // AN ENTRY HERE THAT THE STORE NEVER HELD is a creation, and another
+    // process's row at its DN is one that won. One the store DID hold was
+    // deleted there, and the row is another entry: nothing of the old one is
+    // carried to it (#3327).
+    const racing = !!live && (!base || !sameEntryUuid(base, live));
     let keep = null;
     if (pending) {
       // A GUARDED WRITE NOT YET SENT (#2503) is decided here as the flush
@@ -8082,6 +8203,10 @@ function applyDirectoryChange(change) {
       }
       keep = verdict.outcome === 'mine' || verdict.outcome === 'merged'
         ? verdict.entry : null;
+      if (live && !keep && base && sameEntryUuid(base, live)) {
+        // The change goes with the entry it was of (#3327).
+        noteReplacedChange(change.realm, key);
+      }
       if (!live) {
         // A delete made here meets a change made there: the delete wins, and
         // is written by the next flush against the row it has now seen.
@@ -8097,11 +8222,12 @@ function applyDirectoryChange(change) {
         log.debug('applyDirectoryChange(): a delete made here wins over ' +
                   'another node\'s change to ' + key + '.');
       } else if (keep) {
-        directory.applyEntry(change.realm, key, keep);
+        directory.applyEntry(change.realm, key, keep, { racing: racing });
       } else if (!row) {
         directory.removeEntry(change.realm, change.key);
       } else {
-        directory.applyEntry(change.realm, row.key, row.entry);
+        directory.applyEntry(change.realm, row.key, row.entry,
+                             { racing: racing });
       }
     } finally {
       restoring = was;
@@ -9954,6 +10080,12 @@ module.exports = {
       if (lost.length) {
         answers.push({ written: true, lost: lost });
       }
+      // And what it changed of an entry that is no longer the store's
+      // (#3327): not stored, and it can be sent again.
+      const replaced = writeScope.replacedFor(writes || null);
+      if (replaced.length) {
+        answers.push({ written: true, replaced: replaced });
+      }
       return answers;
     });
   },
@@ -10268,6 +10400,7 @@ writeScope.setCommitter(async function commitForRemoteCall(rec) {
         out.failed.push(String(one.error));
       }
       Array.prototype.push.apply(out.lost, (one && one.lost) || []);
+      Array.prototype.push.apply(out.failed, (one && one.replaced) || []);
     });
   }
   log.debug("Leaving commitForRemoteCall(). " + out.failed.length +

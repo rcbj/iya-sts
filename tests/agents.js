@@ -1599,6 +1599,10 @@ async function sections(t, alice, bob, stamp) {
     const forwarded = otherGrant;
     expect(t, refused, 'STS-AGENT-0160', CANNOT_DELEGATE,
       '13j. a restricted agent cannot delegate further');
+    // The register's own door, which has no check beside the policy.
+    expect(t, require('../common/agent_delegations').grant(grantBody(
+      urnOf(limitedId), urnOf(otherId), aliceDn, {})), 'STS-AGENT-0160',
+    CANNOT_DELEGATE, '13j. nor through the register itself');
     t.check(limited.ok === true && liveGrant.ok === true &&
       mine.ok === true && theirs.ok === true &&
       restricted.ok === true &&

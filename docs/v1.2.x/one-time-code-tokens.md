@@ -129,6 +129,12 @@ reason, and the rest are imported:
 
 A file encrypted to a certificate (section 6.3) is refused whole.
 
+**A file should name the maker** (`DeviceInfo/Manufacturer`). One that does not
+is imported with a warning, because nothing can tell whether its tokens are
+devices already recorded for a passkey or a certificate, and a loss report
+would then reach only one of the two records. Remove such a token, add the
+maker to the file and import it again before you hand it out.
+
 ## Giving a token to a person
 
 An unassigned token reaches a person in one of two ways:

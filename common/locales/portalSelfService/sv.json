@@ -56,6 +56,7 @@
   "say.signInAgainConnect": "Logga in igen innan du kopplar en leverantör.",
   "say.returnAddress": "Den returadressen hör inte till den här tjänsten.",
   "say.confirmDeletion": "Bekräfta för att begära radering.",
+  "say.lastSecurityAdministrator": "Du är den sista säkerhetsadministratören i denna realm som kan logga in, så ditt konto stängdes inte. Be först om att rollen tilldelas någon annan.",
   "say.marketingWithdrawn": "Samtycket till marknadsföring återkallades.",
   "say.marketingAccepted": "Samtycket till marknadsföring gavs.",
   "say.busy": "En annan ändring av kontot pågår. Försök igen.",

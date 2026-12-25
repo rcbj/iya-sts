@@ -53,6 +53,12 @@ async function risk(t, k) {
   t.check(before.refused === false && renewal.ended(claims) === null,
     '1. an agent nobody has reported is issued its token',
     JSON.stringify(before));
+  const both = { aud: [world.RESOURCE, 'https://not-passed-on.example'] };
+  t.check(!!renewal.ended(Object.assign({}, claims, both)),
+    '1. a token for two APIs is no longer good when one of them is not ' +
+    'passed on');
+  t.check(renewal.ended(Object.assign({ renews: true }, claims, both)) ===
+    null, '1. and a refresh token may still be renewed for the other');
   world.must(k.facts.record({ subject: w.agent.urn, score: 1000,
     source: 'service' }), 'risk');
   const after = await world.exchange(w);

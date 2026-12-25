@@ -8528,24 +8528,38 @@ concurrent first requests to those realms on B (`cluster/CLAUDE.md`, *A node's
 thread and its lifetime*, has the numbers either side of the fix).
 `service_state.ts`'s cold-start settle had the same loop over every realm.
 
-* **`helpers.prepareKeySet(realmId)`** generates the four RSA pairs with
+* **`helpers.prepareKeySet(realmId)`** generates every key pair of the set with
   `crypto.generateKeyPair` — libuv's threads, never this one — and hands them
   to the factory through `prepared`; `makeStsKeys(made)` assembles the set
   either way, so there is ONE assembly and the two doors cannot disagree about
   its shape (`crypto.selfSignedRsaCertificate()` takes `rsaPrivateKeyPem`).
-  The six curve keys, the secret and the certificate signature stay on the
-  thread: tens of milliseconds. **The factory's order is untouched** — stored,
-  a sibling's, then generated — and a prepared set the factory does not use is
-  dropped. It never rejects: a failure is `STS-CORE-0092` and the read
-  generates on the thread as before.
+  The secret and the certificate signature stay on the thread: tens of
+  milliseconds (the curve pairs did too until #3251). **The factory's order is
+  untouched** — stored, a sibling's, then generated — and a prepared set the
+  factory does not use is dropped. It never rejects: a failure is
+  `STS-CORE-0092` and the read generates on the thread as before.
+* **A reader waits for the next keys and not for their certificates** (#3251).
+  Current and next are published together (#1392), so a JWKS waits for the
+  mint. It waited for a certificate of each next key too, with no limit, which
+  is longer than the ten seconds a client gives. `scheduleNextGenerations()`
+  leaves the certification in flight; a signature whose use case asks for a
+  certificate waits for it, within `CERTIFICATE_WAIT_MS`. So the first JWKS of
+  a realm may name a next key without its `x5c`.
 * **`prepareKeySets(ids)`** runs them one after another with a `setImmediate`
   between realms: one realm's four generations fill the default thread pool,
   which DNS, the file system and scrypt share.
 * **Callers**: the middleware in `app.js` below the cluster barrier (the
   request's realm — after the first request a map lookup), the realm list and
-  drill-down on both admin surfaces, and `settleSigningKeys()`. A read reached
-  another way — an LDAP bind, a KDC exchange, a background sweep — still
-  generates on the thread, one realm.
+  drill-down on both admin surfaces, and `settleSigningKeys()`. **And every
+  signer that can wait** (`keySetInTheMaking()`, #3251): the first signature in
+  a new realm need not come from a request to it. The create of a product realm
+  gives its administrator a password, and that event is signed in the new realm
+  while the middleware had prepared the realm that was asked. **ONE PATH IS
+  LEFT**: a synchronous signer or read that is the first in a new realm and
+  comes another way — an LDAP bind, a KDC exchange, a background sweep — still
+  generates on the thread. It costs that process one key set, once per realm:
+  1.2 s on a GitHub runner, 2.4 s on a loaded laptop, in which it answers
+  nobody. The two key renewal jobs came that way and skip such a realm now.
 * **Node's own asynchronous door**: RSA and EC generation is node's OpenSSL
   with an asynchronous door of its own, on libuv's thread pool, which costs no
   IPC and no child — the door the post-quantum keys use too since #363. 3aa's
@@ -8729,9 +8743,17 @@ KEYS* block; what a caller needs:
   a new DEK's row is queued at once, and every writer of sealed rows waits for
   `keystore.settleDeks()` first — this file's own key and PKI rows,
   `persistence.js`'s flush, `persistence_minted.js`'s flush, and
-  `cluster_secrets.ts`. **A new direct writer of sealed values owes the same
-  wait.** A value under a DEK not held is refused (`STS-KEYS-0092`) and the
-  rows are read again in the background.
+  `cluster_secrets.ts`, and the direct writers: `audit_store.js`,
+  `used_assertions.js`, `report/stores.ts` and `risk_store.ts` (#3344).
+  **A new direct writer of sealed values owes the same wait, AFTER it has
+  sealed**, since the seal is what makes the key. **The wait REJECTS while a
+  key made here is not in the store** (`STS-KEYS-0301`, #3344; it resolved
+  whatever the outcome, and a restart before the retry lost what had been
+  written under the key). It tries the key's row again first, so a caller
+  only has to fail its write and keep it, as with the store down. A failed
+  reservation under a key the store holds rejects nothing
+  (`awaitDekRows()`). A value under a DEK not held is refused
+  (`STS-KEYS-0092`) and the rows are read again in the background.
 * **WHERE NOTHING IS STORED A DEK IS DERIVED** from the KEK (`deriveDek()`),
   and its id (`d.` + the base64url context) names what it was derived for, so a
   sibling thread with the same ephemeral KEK derives it from the id alone.
@@ -11642,6 +11664,15 @@ and `crypto`; none of them requires it back. The two vendored PKI modules,
 P3 (`crypto.x509…()`, `crypto.keyMaterial…()` and the tables
 `X509_KEY_USAGE_BITS`, `X509_EKU_OIDS`, `KEY_MATERIAL_KEY_ALGS` and the
 rest), never by a require.
+
+**A REALM'S LIST OF ISSUERS IS ITS OWN BRANCH AND ITS STORE (#3269).**
+`pki.issuers()` leaves out the Root, and any stored authority under it with no
+Intermediate between (`issuerIsTheRoots()`), except in the default realm.
+`issue()` refuses one that is named (`STS-PKI-0341`), `importCa()` refuses a
+Root for a realm's scope (`STS-PKI-0342`), and `admin_scope.ts` answers a
+realm's administrator 403 for both. The chain above a certificate still ends
+at the Root: `chainFor()` asks `pki.chainAuthorityFor()`, which answers a
+certificate and never a key. Do not ask `issuerFor()` for a chain.
 
 ### It is not `pki.js` and it is not the renderer
 
@@ -17073,13 +17104,38 @@ SCIM client across cells*):
 | Module | What it is |
 |---|---|
 | `cells.ts` | The map: this cell, its jurisdiction, the peers (`cells.peers`, JSON), where a new person is homed (`homeFor()`, D1), what a realm lists as permitted transfers, and the startup check (STS-CELL-0001). A leaf: config, error codes, a logger. |
-| `cell_channel.ts` | Mutual TLS 1.3 on `cells.port`, in the front process; both sides present a short-lived leaf from the process branch's `cell` Issuing CA (`pki.js`), and a peer is a cell only when its chain verifies to the Root AND its issuer is that CA AND its `urn:sts:cell:` name is a peer. JSON operations modules register (`registerOp()` / `call()`), and the relay of a whole request (`relay()`). A relayed request is served by the public app as the client's own: the client's address, TLS fingerprint and certificate travel in `x-sts-cell-*` headers the sender strips from the client and the receiver reads only from a peer, and the socket is shimmed as a request worker's is — the peer cell's leaf is never read as the caller's certificate. One hop. A cell that cannot be reached is answered 503 (D6, fail-closed). **The listener asks its own leaf on every handshake (SNICallback, 2026-11-14)**: a leaf from a branch this process no longer holds is minted again before the handshake answers, and while a replaced Root's process branch has not arrived the leaf held is kept, by the handshake and by `ensureLeaf()` alike, because minting goes through `issueUnder()`, which repairs a stale branch, and the `pki.build` claim is per cell. `tests/cell_channel_hierarchy.js`. |
+| `cell_channel.ts` | Mutual TLS 1.3 on `cells.port`, in the front process; both sides present a short-lived leaf from the process branch's `cell` Issuing CA (`pki.js`), and a peer is a cell only when its chain verifies to the Root AND its issuer is that CA AND its `urn:sts:cell:` name is a peer. JSON operations modules register (`registerOp()` / `call()`; **one whose answer rests on what this cell stored is registered with `{ reads: true }`**, because the listener is one process's and the row was often another's: it runs once `upToDate()` has read the change log, two seconds at most, and is answered 503, `STS-CELL-0229`, without it; `tests/cell_reads_first.js`), and the relay of a whole request (`relay()`). A relayed request is served by the public app as the client's own: the client's address, TLS fingerprint and certificate travel in `x-sts-cell-*` headers the sender strips from the client and the receiver reads only from a peer, and the socket is shimmed as a request worker's is — the peer cell's leaf is never read as the caller's certificate. One hop. A cell that cannot be reached is answered 503 (D6, fail-closed). **The listener asks its own leaf on every handshake (SNICallback, 2026-11-14)**: a leaf from a branch this process no longer holds is minted again before the handshake answers, and while a replaced Root's process branch has not arrived the leaf held is kept, by the handshake and by `ensureLeaf()` alike, because minting goes through `issueUnder()`, which repairs a stale branch, and the `pki.build` claim is per cell. `tests/cell_channel_hierarchy.js`. |
 | `grpc_trailers.ts` | A gRPC answer's trailers, handed on by the two relays (a request worker's in `request_pool.js`, a cell's in `cell_channel.ts`): `grpc-status` and `grpc-message` alone (#3257, `authzen/CLAUDE.md`, *EXTERNAL AUTHORIZATION*). |
 | `cell_locator.ts` | Twelve base64url characters appended to an artifact — 72 bits of an HMAC of the minting cell under the service key — and read back by trying each cell's tag (D10). No separator, so no validation pattern changes; nothing readable names a cell. |
 | `cell_routing.ts` | Where a person is homed: resident here (and not a projection), or the global routing index by keyed digest. `claimName()` is the creation's first step. |
 | `cell_placement.ts` | The placement table `ROWS` — a row per route prefix, `local`, `affinity`, `selector`, `artifact`, `bearer` or `handler`, each with its reason — the `sts_cell` affinity cookie that pins a browser (per realm, keyed tags), the edge middleware `app.js` runs above the request pool before any body is read, and the helpers a handler calls with the parsed body (`relayIfElsewhere()`, `relayToHome()`). On a browser row the pin wins over an artifact's tag. `tests/cell_placement.js` holds every route to a row and every handler row to a module that asks. |
 | `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused), and a GUARDED write to it decided at home (`projection-write-guarded`, #2503: the visiting flush waits for home's answer, and a home that cannot decide refuses, `STS-CELL-0214`; `persistence/CLAUDE.md`, *A guarded directory write*); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. |
 | `cell_attributes.ts` | `fetch-attributes` (#98 section 5): a cell serving a token ABOUT a person homed elsewhere — a WS-Trust OnBehalfOf / ActAs served at its requester's home — asks their home, which answers `cell_sessions.ts`'s credential-free projection only when `cell_transfer.ts`'s `releaseDecision()` (purpose `attributes`) permits; no decision available is a refusal. The projection is held in this process's directory for ONE synchronous call (`withPerson()`) and never stored. Home refusing (`STS-CELL-0124`) or unreachable (`STS-CELL-0125`) refuses the token (D6). |
+
+**WHICH OPERATIONS READ THE STORE FIRST (#3312).** An operation whose answer
+rests on what the cell stored is registered with `reads` (`cell_channel.ts`).
+The read is one page of the change log, on its index, and usually an empty
+one; `upToDate()` bounds it. `reads: 'unless-current'` is for the two a sign-in
+waits for, `ldap-bind` and `federation-link-home`: on a node that is alone in
+its cell they make no read unless a worker announced a write since the last
+one (`request_pool.writesHeard()`). **A node of a cluster cannot know that
+without asking**, so there each of them costs the read, which is what a bind
+or a request that arrives at that node itself pays (`cluster_barrier.js`).
+Without the read the operation is not run: the asking cell sees a failure, and
+a delivery (`cell_deliveries.ts`) is tried again. These need no read, and
+`tests/cell_reads_first.js` fails on an operation in neither list:
+
+| Operation | Why it needs none |
+|---|---|
+| `adopt-session`, `adopt-pushed-request`, `gnap-grant-moved` | they only record what they are sent |
+| `projection-write-guarded` | the store itself decides the compare (`guardDirectoryWrite()`); an old copy can only make it refuse |
+| `kdc-message` | the KDC catches up by itself, in a worker by the pool's barrier or here (`catchUpWithCluster()`) |
+| `cluster-summary` | it asks the store and the nodes |
+| `cell-ping` | it names the cell and the time |
+
+**`revoke-subject` answers when what it ended is stored**
+(`writeScope.durably()`), and fails while anything that can be ended was not (`logout.terminate()`'s
+`failures`), keeping the projection so that home's next try finds the person.
 
 **D9, THE TRAVELLER'S SIGN-IN, IS `authn.ts`'s** (`restartAtHome()`): the
 login form asks the routing index for the typed name before anything is
@@ -18443,7 +18499,7 @@ specification's endpoint is never converted**.
 | `web_embedded_surface.ts` (`WebEmbeddedSurface extends WebSurface`) | The runtime of a surface whose every page is the SHELL'S (#583): the view read off `data-sts-state` and never fetched, a link left to the browser, the page drawn again from the view in hand when a language is chosen, `drawInPlace(view)` for what an act answered, and every form refused unless the subclass's `submit()` says how. `match(pages, path)` reads a row's `/:id`. It is `federation/web_federation_surface.ts`'s runtime (#580) with the federation taken out; the TLS diagnostic pages and the SPNEGO demonstration pages stood on it until #597 and #595 took them out of the runtime, and the three older embedded runtimes (the sign-in screen's embedded pages, GNAP's refusals, the federation pages) may move onto it. |
 | `web_qr.ts` (`WebQr`) | A QR code drawn in the browser as inline SVG, ISO/IEC 18004 byte mode (#589) — the portal's Credential Offer, and since #572 the set-up step's authenticator app (`otpauth:`); moved here from `portal/` by #572. |
 | `web_card_css.ts` (`WebCardCss`) | `CARD_CSS` and `CHOOSER_CSS`, moved byte for byte from `authn/authn.ts` (which still exports `authn.CARD_CSS`); served as `/web/card.css`. `STEP_CSS` (#572, #573), appended to it, is what the sign-in surface's steps drew in their own stylesheets: a notice, a warning, a code's wide field, the ways round a factor, the technical fold, the QR code.`VC_DEMO_CSS` (#582), the OpenID4VC demonstration's, left with it on #594. `DIAG_CSS` (#583), last, is what the TLS diagnostic pages (and, until #595 moved them to the companion, the SPNEGO ones) drew in their own server-drawn shells: a verdict's band, the PEM box, a list's indent, scoped to `.diag`, and the TLS page's wider card to `.tls`. |
-| `shell_document.ts` (`ShellDocument`, server) | `document(spec)` — doctype, `<html lang dir data-sts-*>` (an empty attribute left out), viewport, title, stylesheets, the deferred script, and in the body the `<noscript>` notice and a loading line, or a refusal and no script; `policy(app, { connect, csp })` and `serve(app, req, res, html, { connect, csp, compress, prefix })` — `no-store`, the CSP through `app.contentSecurityPolicy()` only, compressed with the realm's links put on first where asked; `acceptedEncoding()`, `sendCompressed()` (`AdminConsole.sendConsoleFile()` until #570), `readFile(dir, name, placeholder)` and `sendFile(req, res, file, type)` for a surface's built bundle and its `.br`/`.gz`. **`compressDocument(req, res)` (run 44544256231) is the one API answer compressed**: the two `/admin-api` OpenAPI documents, about 7 MB of JSON the console fetches before it sends a form. Over HTTP/2, Chrome sometimes stopped handing that body to the page 4 to 5 MB in, after this service had written all of it and closed the stream, while every other request on the connection was answered — the form waited for ever, which is a person's press doing nothing. It wraps `end()`, so the answer's model check and the call log still read the JSON; it is the caller's choice and never a size rule, because a document with no secret in it is what keeps BREACH out (the header). `tests/http2_large_body.js` E. The console's and the portal's shells go through it, held to the bytes they drew by hand (`tests/web_foundation.js` A). **Since #2220** every shell also runs `/web/browser-check.js` (deferred, before its own script) and holds that check's notice HIDDEN after its opening markup (`#sts-browser-check`, `unsupportedNotice()`), and the `<noscript>` ends with `supportLink()`; all three in the request's language from the `browser` catalog, through `translator()` (`PageLocale.forPage()`) or the spec's `translator`, marked `lang`/`dir` where that is not the document's. A surface draws its `<noscript>` words with `said(t, key, english, params)`. `browserCheck: false` (the RFC 4559 exchange alone) draws none of it. `tests/browser_support.js` C, J. |
+| `shell_document.ts` (`ShellDocument`, server) | `document(spec)` — doctype, `<html lang dir data-sts-*>` (an empty attribute left out), viewport, title, stylesheets, the deferred script, and in the body the `<noscript>` notice and a loading line, or a refusal and no script; `policy(app, { connect, csp })` and `serve(app, req, res, html, { connect, csp, compress, prefix })` — `no-store`, the CSP through `app.contentSecurityPolicy()` only, compressed with the realm's links put on first where asked; `acceptedEncoding()`, `sendCompressed()` (`AdminConsole.sendConsoleFile()` until #570), `readFile(dir, name, placeholder)` and `sendFile(req, res, file, type)` for a surface's built bundle and its `.br`/`.gz`. **`compressDocument(req, res)` (run 44544256231) is how an API answer is compressed**, and `sendJson()` of `/admin-api` calls it for the operations in `admin_api.ts`'s `COMPRESSED` and no other: the OpenAPI documents, about 10 MB of JSON the console fetches before it sends a form, the account API's document for the console's page of it (4 MB, #3028), the configuration and the endpoint list. Over HTTP/2, Chrome sometimes stopped handing that body to the page 4 to 5 MB in, after this service had written all of it and closed the stream, while every other request on the connection was answered — the form waited for ever, which is a person's press doing nothing. It wraps `end()`, so the answer's model check and the call log still read the JSON; it is the caller's choice and never a size rule, because a document with no secret in it is what keeps BREACH out (the header). `tests/http2_large_body.js` E. The console's and the portal's shells go through it, held to the bytes they drew by hand (`tests/web_foundation.js` A). **Since #2220** every shell also runs `/web/browser-check.js` (deferred, before its own script) and holds that check's notice HIDDEN after its opening markup (`#sts-browser-check`, `unsupportedNotice()`), and the `<noscript>` ends with `supportLink()`; all three in the request's language from the `browser` catalog, through `translator()` (`PageLocale.forPage()`) or the spec's `translator`, marked `lang`/`dir` where that is not the document's. A surface draws its `<noscript>` words with `said(t, key, english, params)`. `browserCheck: false` (the RFC 4559 exchange alone) draws none of it. `tests/browser_support.js` C, J. |
 | `public_assets.ts` (`PublicAssets`, server) | `/web/card.css`, `/web/locales/catalogs.json` and `/web/locales/<ns>/<catalog>.json`, from what `i18n.ts` loaded — **nothing read from disk by a requested name**, an unknown name a 404 (`STS-I18N-0012`), a known pair with no file `{}`. `?v=<build>` equal to this build's version is `immutable` for a year, anything else `no-cache`. `/web` is `EVERYWHERE` in `hosted_applications.js` and `local` in `cell_placement.ts`. Registered at 6a-web. |
 
 `PageLocale.shellAttributes(req, application)` answers the three language
@@ -18687,7 +18743,9 @@ owning to holding this service's permissions are closed as a FACT:
   — the console's, the portal's, the management API's, the debugger's), one
   that is a member of such a role, or one DECLARING a protected scope — its
   owner regenerating the secret would hold what it holds;
-* a service account holding such a role (or REMOTE_PEPS, XACML_USER) — its
+* a service account holding such a role, or a built-in one held through a
+  group a setting names (`groupSetting`: REMOTE_PEPS, XACML_USER,
+  AUTHZEN_PEPS, PIV_KEY_RECOVERY) — its
   owner pushing the rotated password to a destination they read would be the
   same;
 * and anything an administrator MARKED: `stsOwnerProtected` TRUE on the entry
@@ -20056,6 +20114,11 @@ store of kid → instant), because neither kind of key records when it was
 made and a stored row is never changed. So the first run after an upgrade
 rotates nothing. `tests/key_renewal.js` A, D and E hold it.
 
+**THE LAST TWO MAKE NO REALM ITS FIRST KEYS** (#3251): they ask
+`helpers.keySetIfMade()`, as the signing rotation does, and a realm with no
+set waits for their next turn. `.of()` made the whole set on the event loop
+for a realm created a moment before. `tests/realm_first_key_read.js` E.
+
 ## `claim_locales.ts`: A STORED LANGUAGE OF EIGHT CLAIMS (#1328)
 
 OpenID Connect Core 1.0 section 5.2. `claims_locales` is a preference list
@@ -20486,7 +20549,11 @@ methods with a client id: the client id is a cluster claim until every process
 has the row. The claim is on the row (`clientClaim`), to be released with the
 client after the commit, which no act may wait for: a request that waited for
 its own commit would never end. Two edits of ONE host that set two clients leave the losing claim
-until it expires, an hour at most. `tests/agent_hosts_client_nodes.js`.
+until it expires, an hour at most. The claim names the realm's `createdAt`
+beside the client: it outlives the realm, and one made again under the same id
+is another realm. The other claims of the agents need no such thing, because
+each names a random id or a signed token's.
+`tests/agent_hosts_client_nodes.js`.
 
 ## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
 

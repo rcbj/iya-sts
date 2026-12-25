@@ -4847,23 +4847,28 @@ function entryUuidOf(stored) {
 // create the same person inside one replication interval — two first sign-ins
 // by one person, a SCIM create racing an auto-create — each assign a value,
 // each issue tokens whose `sub` carries it, and each write the entry; the
-// store keeps the LAST row and the other value names nobody. Every token the
-// losing worker issued then fails at UserInfo, refuses to refresh
+// store keeps the first committed row and the other value names nobody. Every
+// token the losing worker issued then fails at UserInfo, refuses to refresh
 // (`STS-OAUTH-0511`) and has its console row filed under nobody.
 //
 // **THE LOSING VALUE IS KEPT AS AN ALIAS**, on `stsEntryUuidAlias`, and both
-// values resolve to the entry. Which is primary is decided by the values
-// alone — the lower one — so every process that sees both rows reaches the
-// same entry in whatever order they arrive, and writes it back once; when
-// the rows it then receives already carry that answer, nothing is written.
+// values resolve to the entry. **THE ROW IN THE STORE KEEPS ITS OWN
+// entryUUID** (#3327): the lower of the two was made primary until then, so
+// an entry's identity changed after it had been committed, and a change
+// another process made to it meanwhile met "a different entry" and was
+// dropped.
 //
-// **ONLY FOR TWO CREATES, NOT FOR A RE-CREATE.** A person deleted and created
-// again is a NEW subject, which is the whole point of `entryUUID` — and a
-// replication page that coalesced the delete away would look like this race.
-// The two are told apart by the creation instants: a race is two creations
-// within `CREATE_RACE_WINDOW_S` of each other, and a re-create is later than
-// the entry it replaced by at least however long that person existed.
-// `mergeCreateRace()` and `applyEntry()` below are the whole of it.
+// **ONLY FOR TWO CREATES, NOT FOR A RE-CREATE.** An entry deleted and created
+// again is a NEW one, which is the whole point of `entryUUID` — and a pull
+// that reads the delete and the creation together sees only the new row. The
+// two were told apart by the creation instants alone, sixty seconds, which
+// is no evidence (#3327). What is: **WHETHER THE STORE EVER HELD THIS
+// PROCESS'S COPY.** A copy it held was deleted there; a copy it never held
+// is a creation of this process's that lost. `persistence.js` knows which —
+// its shadow is what the store held — and says so as `racing`. Unsaid, the
+// row is the entry and nothing of the copy it replaces is carried to it.
+// The window stays as a second bound. `mergeCreateRace()` and `applyEntry()`
+// below are the whole of it.
 // ---------------------------------------------------------------------------
 const ENTRY_UUID_ALIAS = 'stsentryuuidalias';
 const CREATE_RACE_WINDOW_S = LdapProperties.CREATE_RACE_WINDOW_S;
@@ -4926,14 +4931,16 @@ function generalizedTimeSeconds(text) {
            : NaN;
 }
 
-// What the entry should say after `incoming` replaced `local` at one key:
-// `{ uuid, aliases }`, or null when there is nothing to reconcile. Pure, so
-// the rule can be asked without a store.
+// What the entry should say after `incoming` replaced `local`, a creation of
+// this process's the store never held, at one key: `{ uuid, aliases }`, or
+// null when there is nothing to reconcile. Pure, so the rule can be asked
+// without a store.
 /**
- * Works out what an entry should say after another process's copy replaced this
- * one at the same key: the UUID to keep and the aliases to record. Pure.
+ * Works out what an entry should say after another process's creation won
+ * over this process's at the same key: the UUID, which is the winner's, and
+ * the aliases to record. Pure. Not for a copy the store has held.
  *
- * @param local - this process's entry
+ * @param local - this process's entry, never stored
  * @param incoming - the entry that replaced it
  * @returns `{ uuid, aliases }`, or null when there is nothing to reconcile
  */
@@ -4945,36 +4952,19 @@ function mergeCreateRace(local, incoming) {
     log.debug("Leaving mergeCreateRace(). A side has no UUID.");
     return null;
   }
-  const aliases = {};
-  entryUuidAliasesOf(local).concat(entryUuidAliasesOf(incoming))
-    .forEach(function (one) {
-      aliases[one] = true;
-    });
-  let uuid = theirs;
-  if (mine !== theirs && !aliases[mine] && !aliases[theirs]) {
-    const apart = Math.abs(generalizedTimeSeconds(local.createdAt) -
-                           generalizedTimeSeconds(incoming.createdAt));
-    if (!(apart <= CREATE_RACE_WINDOW_S)) {
-      log.debug("Leaving mergeCreateRace(). A re-create, not a race.");
-      return null;
-    }
-    uuid = mine < theirs ? mine : theirs;
-    aliases[mine] = true;
-    aliases[theirs] = true;
-  } else if (mine !== theirs) {
-    // One side already carries the other as an alias: the primary that is
-    // not an alias of anything wins.
-    uuid = aliases[theirs] ? mine : theirs;
-    aliases[mine] = true;
-    aliases[theirs] = true;
+  const held = entryUuidAliasesOf(incoming);
+  if (mine === theirs || held.indexOf(mine) >= 0) {
+    log.debug("Leaving mergeCreateRace(). Nothing to change.");
+    return null;
   }
-  delete aliases[uuid];
-  const list = Object.keys(aliases).sort();
-  const unchanged = uuid === theirs &&
-    list.join(',') === entryUuidAliasesOf(incoming).sort().join(',');
-  log.debug("Leaving mergeCreateRace(). " +
-            (unchanged ? 'Nothing to change.' : 'Reconciled.'));
-  return unchanged ? null : { uuid: uuid, aliases: list };
+  const apart = Math.abs(generalizedTimeSeconds(local.createdAt) -
+                         generalizedTimeSeconds(incoming.createdAt));
+  if (!(apart <= CREATE_RACE_WINDOW_S)) {
+    log.debug("Leaving mergeCreateRace(). Too far apart for a race.");
+    return null;
+  }
+  log.debug("Leaving mergeCreateRace(). Reconciled.");
+  return { uuid: theirs, aliases: held.concat(mine).sort() };
 }
 
 // ---------------------------------------------------------------------------
@@ -5933,6 +5923,66 @@ function securityRosterPersonRefusal(personDn) {
     errors: [String(personDn) + ' is the last Security Administrator of ' +
              'the realm, and the last one is never removed: grant the ' +
              'role to somebody else first.'] });
+}
+
+/**
+ * The refusal of a person closing their OWN account when nobody else who can
+ * sign in would hold the realm's Security Administrator role (#3345): the
+ * realm would be left with nobody able to grant it, exactly as a removal of
+ * the last one leaves it (#3072). A holder whose account is disabled, or
+ * whose state cannot be read, is not somebody who is left.
+ *
+ * The claim's key is the roster's state, as a removal's is, so a removal and
+ * a closing — or two closings — of the last two cannot both be made, at one
+ * node or at two.
+ *
+ * @param username - the person closing their account
+ * @returns a coded refusal (`STS-ADMIN-1135` or `STS-ADMIN-1136`), or null
+ */
+function securityRosterClosingRefusal(username) {
+  log.debug('Entering securityRosterClosingRefusal().');
+  const roster = securityRosterDn();
+  const stored = roster ? entries.get(normalizeDn(roster)) : null;
+  if (!moduleLoaded || !stored) {
+    // The group is made at the role's first grant, so a realm without it has
+    // no holder, and nobody in it is held back.
+    log.debug('Leaving securityRosterClosingRefusal(). No roster.');
+    return null;
+  }
+  const person = existingUserEntry(username);
+  const own = person ? normalizeDn(person.dn) : '';
+  const holders = securityRosterHoldersIn(stored.attributes);
+  if (!own || holders.indexOf(own) < 0) {
+    log.debug('Leaving securityRosterClosingRefusal(). Not a holder.');
+    return null;
+  }
+  const left = holders.filter(function (one) {
+    const entry = one === own ? null : entries.get(one);
+    return !!entry && !((entry.attributes || {}).pwdaccountlockedtime ||
+                        []).length;
+  });
+  if (!left.length) {
+    log.info('ldap: refusing ' + person.dn + ' closing their own account: ' +
+             'no other Security Administrator of this realm can sign in.');
+    log.debug('Leaving securityRosterClosingRefusal(). The last one.');
+    return coded('STS-ADMIN-1135', { ok: false,
+      reason: 'last-security-administrator', dn: person.dn, attributes: {},
+      errors: [person.dn + ' is the last Security Administrator of the ' +
+               'realm who can sign in, and the account is not closed: ' +
+               'grant the role to somebody else first.'] });
+  }
+  const key = SecurityRoster.stateKey(realms.currentId(), holders);
+  if (SecurityRoster.isClaimed(key)) {
+    log.debug('Leaving securityRosterClosingRefusal(). Claimed.');
+    return null;
+  }
+  log.debug('Leaving securityRosterClosingRefusal(). The claim first.');
+  return coded('STS-ADMIN-1136', { ok: false,
+    reason: 'security-roster-claim', claimKey: key, dn: person.dn,
+    attributes: {},
+    errors: ['Closing the account of a Security Administrator needs the ' +
+             'roster\'s claim, which keeps the last two apart; nothing ' +
+             'was changed.'] });
 }
 
 function putEntry(dn, attributes, options) {
@@ -7114,7 +7164,10 @@ const directoryHooks = {
   // write it straight back — which would be an infinite exchange between two
   // processes, each one's write waking the other.
   // -------------------------------------------------------------------------
-  applyEntry: function (realmId, key, row) {
+  // `how.racing` says that the copy here is a creation the store never held:
+  // the only one whose entryUUID is kept, as an alias. See
+  // `mergeCreateRace()`.
+  applyEntry: function (realmId, key, row, how) {
     log.debug('Entering applyEntry(). realmId=' + realmId + ', key=' + key);
     const store = entries.realmMap(realmId);
     // A row written before `entryUUID` existed: every process computes the same
@@ -7127,7 +7180,8 @@ const directoryHooks = {
     // process's OWN write, in a microtask — after the caller has recorded the
     // row and before any request can read the entry in between.
     const local = store.get(key);
-    const reconcile = mergeCreateRace(local, stored);
+    const reconcile = how && how.racing
+      ? mergeCreateRace(local, stored) : null;
     if (reconcile) {
       queueMicrotask(function () {
         realms.run(realms.get(realmId) || realms.DEFAULT_REALM, function () {
@@ -23581,7 +23635,8 @@ function answerCellBind(body, ctx) {
   return answer;
 }
 
-require('../common/cell_channel').registerOp('ldap-bind', answerCellBind);
+require('../common/cell_channel').registerOp('ldap-bind', answerCellBind,
+  { reads: 'unless-current' });
 
 // ---------------------------------------------------------------------------
 // THE CERTIFICATE BIND: SASL EXTERNAL OVER LDAPS (#1047, from #520; rcbj
@@ -37504,6 +37559,8 @@ module.exports = {
   // #3072: the last Security Administrator, asked by the doors that do not
   // reach putEntry().
   securityRosterPersonRefusal: securityRosterPersonRefusal,
+  // #3345: the same question for a person closing their own account.
+  securityRosterClosingRefusal: securityRosterClosingRefusal,
   // WHAT A CREATE TAKES, CLAIMED ACROSS NODES (#46 section 3), for the SCIM
   // and management-API doors. See `directory_create_claims.js`.
   claimCreate: claimCreate,

@@ -541,7 +541,7 @@ class RequestWorker {
                  RequestWorker.refusedSinceLine +
                  ' request(s) refused because the directory could not be ' +
                  'read, the latest ' + req.method + ' ' +
-                 String(req.url || '').split('?')[0] + ': ' +
+                 require('./audit').requestPath(req) + ': ' +
                  ((err && err.message) || err));
         RequestWorker.lastRefusalLine = now;
         RequestWorker.refusedSinceLine = 0;

@@ -74,6 +74,8 @@ const SPONSOR_SENTENCE = 'The sponsor is not a person, a group, or ' +
   'an application.';
 const DELEGATE = 'The delegate is not an agent registered in this realm.';
 const DIRECTION = 'There is no delegation in that direction.';
+const UNREADABLE_CODE = 'STS-AGENT-0330';
+const UNREADABLE = 'The delegations could not be read.';
 const ALREADY = 'There is already a delegation in that direction.';
 const NOT_LIVE = 'That delegation is not live.';
 const WIDEN = 'A child delegation cannot widen a scope, an audience, ' +
@@ -676,6 +678,60 @@ function held(t) {
   log.debug('Leaving held().');
 }
 
+// A register that cannot be read is not one without the delegation: that
+// answer would tell a caller there is nothing left to end.
+async function unreadable(t) {
+  log.debug('Entering unreadable().');
+  const made = engine();
+  const eng = made.eng;
+  const id = grant(eng, { depth: 2, delegates: [AGENT_B] }).relationship.id;
+  const child = grant(eng, { delegator: AGENT_A, delegate: AGENT_B,
+    parent: id, depth: 1 }).relationship;
+  const real = made.store.api.read;
+  const calls = {
+    read: (one) => eng.read(one),
+    chainOf: (one) => eng.chainOf(one),
+    liveById: (one) => eng.liveById(one),
+    suspend: (one) => eng.suspend(one),
+    resume: (one) => eng.resume(one),
+    revoke: (one) => eng.revoke(one),
+    narrow: (one) => eng.narrow(one, { operations: [] }),
+    takeSponsor: (one) => eng.takeSponsor(one, SPONSOR),
+    complete: (one) => eng.complete(one, ['read']),
+    intersect: (one) => eng.intersect({ id: one }, { operations: ['read'] })
+  };
+  for (const name of Object.keys(calls)) {
+    made.store.api.read = function () {
+      throw new Error('the store is away');
+    };
+    let away = null;
+    try {
+      away = await calls[name](id);
+    } finally {
+      made.store.api.read = real;
+    }
+    expect(t, away, UNREADABLE_CODE, UNREADABLE,
+      '9b. ' + name + '() says that the register could not be read');
+  }
+  // Only the link above is away.
+  made.store.api.read = function (one) {
+    if (one === id) {
+      throw new Error('the store is away');
+    }
+    return real.call(made.store.api, one);
+  };
+  const above = eng.chainOf(child.id);
+  made.store.api.read = real;
+  expect(t, above, UNREADABLE_CODE, UNREADABLE,
+    '9b. and so does a chain whose first link cannot be read');
+  t.check(eng.read(id).relationship.status === 'active' &&
+    eng.chainOf(child.id).rows.length === 2,
+  '9b. nothing was stored meanwhile');
+  expect(t, eng.read('nobody'), DIRECTION_CODE, DIRECTION,
+    '9b. one that is not there is still said to be missing');
+  log.debug('Leaving unreadable().');
+}
+
 function cap(t) {
   log.debug('Entering cap().');
   // The capped Map is what a process with no directory keeps. Another
@@ -1146,7 +1202,7 @@ function longLists(t) {
   log.debug('Leaving longLists().');
 }
 
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
   t.equal(delegations.instanceOrigin(), 'default',
     'the module builds its transitional instance');
@@ -1164,6 +1220,7 @@ function run(t) {
   intersection(t);
   held(t);
   policyHook(t);
+  await unreadable(t);
   longLists(t);
   cap(t);
   log.debug('Leaving run().');
