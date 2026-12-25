@@ -2,6 +2,7 @@
 title: "A console page read from right to left keeps to its window"
 kind: fixed
 issue: 3353
+backport: "1.2.x, 1.1.x"
 ---
 
 In Arabic, a console page with a filter or a search, such as **Monitoring →
