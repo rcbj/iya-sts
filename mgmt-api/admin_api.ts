@@ -3816,10 +3816,17 @@ class AdminApi {
       { method: 'GET', path: BASE + '/sts-metadata', tag: 'Service',
         operationId: 'getStsMetadata',
         mirrors: 'GET /admin/sts-metadata',
+        parameters: [
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'shown'] },
+            description: '`shown` leaves out `endpoints`, whose paths ' +
+                         '`rows` lists too and which the console does not ' +
+                         'draw; the default is `all`, the whole answer.' }
+        ],
         handler: function (req, res) {
           log.debug("Entering the management API metadata endpoint.");
-          self.sendJson(res, 200,
-                        require('../sts_metadata').pageJson(baseUrlOf(req)));
+          self.sendJson(res, 200, require('../sts_metadata').pageJson(
+            baseUrlOf(req), (req.query || {}).rows === 'shown'));
           log.debug("Leaving the management API metadata endpoint.");
         } },
 
@@ -7454,9 +7461,18 @@ class AdminApi {
       { method: 'GET', path: BASE + '/config', tag: 'Configuration',
         operationId: 'getConfig',
         mirrors: 'GET /admin/config',
+        parameters: [
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'index'] },
+            description: '`index` answers each setting in `groups` as its ' +
+                         '`key`, `editable` and `overridden` alone, which ' +
+                         'is what the console draws; the default is `all`, ' +
+                         'every setting described.' }
+        ],
         handler: function (req, res) {
           log.debug("Entering the management API configuration endpoint.");
-          self.sendJson(res, 200, admin.configJson());
+          self.sendJson(res, 200, admin.configJson(
+            (req.query || {}).rows === 'index'));
           log.debug("Leaving the management API configuration endpoint.");
         } },
 
@@ -11067,6 +11083,13 @@ class AdminApi {
             description: '`svg` answers the drawing alone, as a document ' +
                          'with no links in it. `json`, the default, ' +
                          'answers everything.' }
+        ]).concat([
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'shown'] },
+            description: '`shown` answers in `users` only the people the ' +
+                         'console draws: the 20 that match `userq` from ' +
+                         '`userfrom`, and none once `user` names somebody. ' +
+                         'The default is `all`, every identity known.' }
         ]),
         handler: function (req, res) {
           log.debug("Entering the management API delegation user endpoint.");
@@ -15540,29 +15563,28 @@ const BASE = '/admin-api';
 
 // ---------------------------------------------------------------------------
 // THE ANSWERS SENT COMPRESSED, where the caller accepts it. Over HTTP/2,
-// Chrome sometimes stopped delivering a body of several megabytes to the page
-// part-way (run 44544256231), and the page then waited for ever: the console's
-// forms on the OpenAPI document, its *Account API* page on that API's (#3028).
-// Every GET here was asked for its size over a directory of 5000 people. Of
-// what a page loads, all that is over 1 MB is in the list, but for one.
+// Chrome sometimes never hands a page the end of a body of more than about
+// 2 MB (#3398, run 44544256231), and the page then waits for ever.
 //
 // AN ANSWER IS HERE BECAUSE OF WHAT IS IN IT, never because of its size alone:
-// BREACH reads a secret that is compressed beside text a caller chose.
+// BREACH reads a secret that is compressed beside text a caller chose. These
+// three are OpenAPI documents, built from this service's own tables. What
+// they hold beside those is the build and the address the service was asked
+// at, and neither they nor the address is a secret from who asked;
+// `/account-api/openapi.json` gives the account API's to anybody. They hold
+// no name, no session or token, and no parameter of the request.
 //
-//   * the three API documents hold no secret, and `/account-api/openapi.json`
-//     gives the account API's to anybody;
-//   * the endpoint list describes this service's own routes;
-//   * the configuration has every sensitive value masked before it is an
-//     answer (`ConfigDump.maskGroups()`), and only an administrator writes
-//     what is beside it.
+// ANY OTHER LARGE ANSWER IS MADE SMALLER, NOT COMPRESSED: the page asks for
+// what it draws, with a parameter, and `tests/page_answer_sizes.js` holds it.
 //
-// LEFT OUT: `/delegation/user`, 1.3 MB there, which lists people. Their names
-// are theirs to choose and the rest of the list is not for them to read.
+//   * `/config` holds values an administrator typed (`rows=index`);
+//   * `/sts-metadata` names the authorization servers a caller's own request
+//     may have created (`rows=shown`);
+//   * `/delegation/user` lists people (`rows=shown`).
 // ---------------------------------------------------------------------------
 const COMPRESSED = new Set([BASE + '/openapi.json',
                             BASE + '/console/openapi.json',
-                            BASE + '/account-api', BASE + '/config',
-                            BASE + '/sts-metadata']);
+                            BASE + '/account-api']);
 
 // The device compliance feed's path below BASE (#164 phase 3): the one
 // operation whose token carries device:compliance rather than an admin scope.

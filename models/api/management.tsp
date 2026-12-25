@@ -10940,9 +10940,19 @@ op `getIndex`(`responses/200/content/application~1json/schema`: `ApiIndex`,
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`shown` leaves out `endpoints`, whose paths `rows` lists too and which the console does not draw; the default is `all`, the whole answer."
+      }
+    ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getStsMetadata`(`responses/200/content/application~1json/schema`: {
+op `getStsMetadata`(`parameters/0/schema`: "all" | "shown",
+  `responses/200/content/application~1json/schema`: {
     `service`?: string;
     `version`?: string;
     `build`?: {
@@ -22493,9 +22503,19 @@ op `removeRealm`(@js(#{`examples`:#[#{`id`:"acme"}]}) `requestBody/content/appli
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`index` answers each setting in `groups` as its `key`, `editable` and `overridden` alone, which is what the console draws; the default is `all`, every setting described."
+      }
+    ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getConfig`(`responses/200/content/application~1json/schema`: `Config`,
+op `getConfig`(`parameters/0/schema`: "all" | "index",
+  `responses/200/content/application~1json/schema`: `Config`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -38600,6 +38620,13 @@ op `getDelegation`(`parameters/0/schema`: "krb5-s4u2self" | "krb5-s4u2proxy-clas
         `required`:false,
         `schema`:null,
         `description`:"Which page of `groupPermissions` to return, clamped as `page` is."
+      },
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`shown` answers in `users` only the people the console draws: the 20 that match `userq` from `userfrom`, and none once `user` names somebody. The default is `all`, every identity known."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
@@ -38630,6 +38657,7 @@ op `getDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema`: stri
   @js(#{`minimum`:1}) `parameters/23/schema`: integer,
   @js(#{`minimum`:1}) `parameters/24/schema`: integer,
   @js(#{`minimum`:1}) `parameters/25/schema`: integer,
+  `parameters/26/schema`: "all" | "shown",
   `responses/200/content/image~1svg+xml/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `user`?: get_admin_api_delegation_user_r200_application_json_user_h2903;
