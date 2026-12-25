@@ -109,6 +109,9 @@ import InstanceSlot = require('../common/instance_slot');
 import ownMembers = require('../common/own_members');
 import realms = require('../common/realms');
 import cacheRegistry = require('../common/cache_registry');
+// The atomic "once" an Allow is spent through across nodes. A LIBRARY that
+// reaches `persistence.js` lazily.
+import claims = require('../cluster/cluster_claims');
 // The limits vocabulary (#432 phase 5): a static utility class, a leaf.
 import AccessLimits = require('../common/access_limits');
 // THE TWO AUTHORIZATION QUESTIONS ABOUT A DETAIL'S TYPE ARE THE ISSUANCE
@@ -1771,18 +1774,23 @@ class AuthorizationDetails {
    * @param digest - `digestOf()` the details
    * @returns true when an Allow was found and spent
    */
-  consumeConsented(username: unknown, clientId: unknown,
-                   digest: unknown): boolean {
+  async consumeConsented(username: unknown, clientId: unknown,
+                         digest: unknown): Promise<boolean> {
     const { log } = this.deps;
     log.debug("Entering AuthorizationDetails.consumeConsented().");
-    const answer = this.consumeConsent(username, clientId, digest);
+    const answer = await this.consumeConsent(username, clientId, digest);
     log.debug("Leaving AuthorizationDetails.consumeConsented().");
     return !!answer;
   }
 
   // The same, answering WHAT was allowed (#432 phase 5): `{ lowered }`, the
   // details with the limits the person lowered on the screen (null when
-  // they lowered none), or null when nothing was allowed. Spent either way.
+  // they lowered none), or null when nothing was allowed. Spent either way,
+  // and by ONE caller across the cluster (`cluster/cluster_claims.js`): the
+  // delete reaches another node a moment after it is made here. An Allow
+  // that cannot be proved unspent is none, and the person is asked again.
+  // The claim names the row's expiry too, so the next Allow on the same
+  // details is another one.
   /**
    * Spends a person's Allow on these details, answering the details as they
    * lowered them.
@@ -1792,7 +1800,8 @@ class AuthorizationDetails {
    * @param digest - `digestOf()` the details as the client sent them
    * @returns `{ lowered }`, or null when nothing was allowed
    */
-  consumeConsent(username: unknown, clientId: unknown, digest: unknown): Json {
+  async consumeConsent(username: unknown, clientId: unknown,
+                       digest: unknown): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering AuthorizationDetails.consumeConsent().");
     const key = this.consentKey(username, clientId, digest);
@@ -1803,7 +1812,10 @@ class AuthorizationDetails {
       return null;
     }
     consented.delete(key);
-    const live = !!held && held.expires >= Date.now();
+    const left = held ? held.expires - Date.now() : -1;
+    const live = left >= 0 && (await claims.claim({
+      scope: 'oauth.consent-answer', value: key + ' ' + held.expires,
+      ttlMs: left + OauthOidcProperties.CLAIM_SKEW_MS })).ok;
     log.debug("Leaving AuthorizationDetails.consumeConsent(). " + live);
     return live ? { lowered: held.lowered || null } : null;
   }
