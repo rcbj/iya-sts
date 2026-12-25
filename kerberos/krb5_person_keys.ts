@@ -773,12 +773,40 @@ class Krb5PersonKeys {
     return Number.isFinite(generation) && generation > 0 ? generation : 0;
   }
 
+  // The user names an entry has of its own, as it spells them: never a
+  // pseudonym. `asked` stands in for a directory that does not say.
+  private namesOf(entry: Json, asked: string): string[] {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.namesOf().');
+    const names = Array.isArray(entry && entry.names)
+      ? entry.names.map(String).filter(Boolean) : [];
+    log.debug('Leaving Krb5PersonKeys.namesOf(). ' + names.length);
+    return names.length ? names : [asked];
+  }
+
+  // THE ONE NAME A PERSON'S KEYS ARE UNDER (#3349), whatever they signed in
+  // with: their user name as the entry spells it, never the text typed,
+  // which may be a pseudonym or another letter case. Keys already bound to
+  // one of an entry's own names stay under it.
+  private keyName(entry: Json, asked: string): string {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.keyName().');
+    const names = entry ? this.namesOf(entry, asked) : [asked];
+    let out = names[0];
+    if (names.length > 1 && entry.keys) {
+      const opened: Opened = this.openRecord(entry.keys);
+      const bound = opened.ok ? String(opened.record.name) : '';
+      out = names.indexOf(bound) !== -1 ? bound : out;
+    }
+    log.debug('Leaving Krb5PersonKeys.keyName().');
+    return out;
+  }
+
   // What the password observer saw of the keys at the act: the generation,
   // and whether keys were held. Read in the act's own turn.
-  private observedKeys(name: string): ObservedKeys {
+  private observedKeys(seen: Json): ObservedKeys {
     const { log } = this.deps;
-    log.debug('Entering Krb5PersonKeys.observedKeys(). name=' + name);
-    const seen = this.directory ? this.directory.readPerson(name) : null;
+    log.debug('Entering Krb5PersonKeys.observedKeys().');
     const observed = { generation: this.clearGenerationOf(seen),
                        hadKeys: !!(seen && seen.keys) };
     log.debug('Leaving Krb5PersonKeys.observedKeys(). generation ' +
@@ -1478,6 +1506,21 @@ class Krb5PersonKeys {
     // *A PERSON'S RID IS THE ENTRY'S*).
     const entryUuids = Array.isArray(current.entryUuids)
       ? current.entryUuids.map(String) : [];
+    // THE PRINCIPAL IS THE ENTRY'S OWN USER NAME, spelled as the entry has
+    // it. The lookup above ignores case and finds a pseudonym too; neither is
+    // a principal. Another spelling is answered only by keys bound to it.
+    const names = this.namesOf(current, name);
+    const own = names.indexOf(name) !== -1;
+    if (!own && !names.some(function (one) {
+      return one.toLowerCase() === name.toLowerCase();
+    })) {
+      log.debug('Leaving Krb5PersonKeys.personKeys(). Not the user name.');
+      return { state: 'unknown' };
+    }
+    if (!current.keys && !own) {
+      log.debug('Leaving Krb5PersonKeys.personKeys(). Another spelling.');
+      return { state: 'unknown' };
+    }
     if (!current.keys) {
       log.debug('Leaving Krb5PersonKeys.personKeys(). No keys yet.');
       return { state: 'none', entryUuids: entryUuids };
@@ -1511,6 +1554,11 @@ class Krb5PersonKeys {
     }
     if (!current.passwordHash ||
         record.stamp !== this.stampOf(current.passwordHash)) {
+      if (!own) {
+        log.debug('Leaving Krb5PersonKeys.personKeys(). Another spelling, ' +
+                  'and an older password.');
+        return { state: 'unknown' };
+      }
       log.debug('Leaving Krb5PersonKeys.personKeys(). Derived from an older ' +
                 'password.');
       return { state: 'stale', entryUuids: entryUuids };
@@ -1951,19 +1999,23 @@ class Krb5PersonKeys {
    * A failure is logged and audited (`STS-KRB-0107`) and changes nothing about
    * the act observed.
    *
-   * @param name - the username
+   * @param typed - the name the password was set or verified under; the keys
+   *   are derived under the entry's own user name (`keyName()`)
    * @param password - the plaintext password
    * @param info - `event` (`set`, `verified` or, since #847, `rehash`)
    *   and `hash`, the stored hash
    */
-  observePassword(name: string, password: string, info?: Json): void {
+  observePassword(typed: string, password: string, info?: Json): void {
     const self = this;
     const { log, principals, realms, errorCodes, audit } = this.deps;
-    log.debug('Entering Krb5PersonKeys.observePassword(). name=' + name);
+    log.debug('Entering Krb5PersonKeys.observePassword(). name=' + typed);
     const event = (info && info.event) || 'verified';
-    if (!this.productKdc() || !this.directory || !this.personKeysEnabled() ||
-        this.personNameProblem(name) ||
-        !principals.enabledIn(realms.currentId())) {
+    const wanted = this.productKdc() && !!this.directory &&
+      this.personKeysEnabled() && principals.enabledIn(realms.currentId());
+    const entry = wanted && this.directory
+      ? this.directory.readPerson(typed) : null;
+    const name = this.keyName(entry, typed);
+    if (!wanted || this.personNameProblem(name)) {
       // Nothing to do, and deliberately said at debug: this is called on every
       // verified sign-in in the service.
       log.debug('Leaving Krb5PersonKeys.observePassword(). Not deriving (' +
@@ -1976,7 +2028,7 @@ class Krb5PersonKeys {
     }
     // WHAT THE KEYS WERE AT THE ACT (#2606), read now, before the queue: a
     // clear landing while this waits or derives supersedes it.
-    const observed = this.observedKeys(name);
+    const observed = this.observedKeys(entry);
     const queue = this.inFlightKey(name);
     const previous = inFlight.get(queue) || Promise.resolve();
     const next = previous.then(function () {
@@ -4521,7 +4573,10 @@ class Krb5PersonKeys {
                 'anything was derived.');
       return refused;
     }
-    const who = String(name).trim();
+    const asked = String(name).trim();
+    // The principal is the entry's own user name in product (`keyName()`).
+    const who = this.productKdc() && this.directory
+      ? this.keyName(this.directory.readPerson(asked), asked) : asked;
     const via = String((context || {}).via || 'console');
     let made: Json;
     if (this.productKdc()) {
@@ -4931,6 +4986,9 @@ class Krb5PersonKeys {
     }
     const current = directory.readPerson(who);
     out.person = !!current;
+    if (kdc && current && this.productKdc()) {
+      out.principal = this.keyName(current, who) + '@' + principals.REALM;
+    }
     out.disabled = !!(current && current.disabled);
     const info = current ? this.parseInfo(current.info) : null;
     // A clear's tombstone describes no keys (#2606).
