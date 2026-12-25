@@ -81,10 +81,12 @@ A refused record is counted and skipped, and the rest of the file is imported.
 **One entry per person.** A record's names are its RDN value, every `uid`
 it carries, and every `stspseudonym`. A name already held by another entry
 under `ou=users` is not imported (`STS-LDAP-0160`), and neither is a name
-held by another record in the same file. This is the rule an LDAP add
-enforces. A record whose DN is already in the directory is counted as
-**present** and skipped. That is what makes running the same file twice
-safe: the second run adds nothing.
+held by a record earlier in the same file that was imported. A record that
+was refused holds nothing: it keeps nobody after it out. This is the rule an
+LDAP add enforces, and `--batch` does not change who is imported. A record
+whose DN is already in the directory is counted as **present** and skipped.
+That is what makes running the same file twice safe: the second run adds
+nothing.
 
 **A sign-in name.** `stspseudonym` is the one `sts` attribute a record may
 carry. Each value is stored live, including an email: an import is a trusted
@@ -93,7 +95,9 @@ attributes are refused with the other attributes that are not on the
 allowlist (`STS-LDAP-0156`). The shape and the uniqueness rules are the ones
 on [People](people.md#sign-in-names). A value that is this record's own
 `uid` is refused. An email value that is another person's mail address is
-refused (`STS-LDAP-0202`). This record's own `mail` is not that collision.
+refused (`STS-LDAP-0202`), whether that person was in the directory already or
+was imported from a record earlier in the file. This record's own `mail` is
+not that collision.
 
 ## What an imported person is
 
