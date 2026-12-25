@@ -415,8 +415,9 @@ async function done(r, what, act) {
   log.debug("Entering done(). " + what);
   const answer = await act();
   check(r.mode + ": " + what, function () {
-    assert.ok(answer.code === 0 || (answer.status >= HttpStatus.OK &&
-                                    answer.status < 300),
+    assert.ok(answer.code === 0 ||
+              (answer.status >= HttpStatus.OK &&
+               answer.status < HttpStatus.MULTIPLE_CHOICES),
               JSON.stringify(answer).slice(0, 400));
   });
   log.debug("Leaving done().");
