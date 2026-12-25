@@ -1129,10 +1129,13 @@ class ConsoleRuntime extends SpaClient {
       }
       let res: Json = null;
       try {
-        res = await this.env.fetch(target, { method: method,
-                                             headers: headers,
-                                             body: payload,
-                                             signal: this.identitySignal() });
+        res = await this.fetchAgain(target, { method: method,
+                                              headers: headers,
+                                              body: payload,
+                                              signal: this.identitySignal() },
+          async () => {
+            headers.DPoP = await this.proof(method, target, token);
+          });
       } catch (e) {
         if (identity !== this.identity) {
           return ABORTED;
@@ -1428,6 +1431,22 @@ class ConsoleRuntime extends SpaClient {
     return known || undefined;
   }
 
+  /**
+   * Says the page is loading, where the document still says somebody is
+   * signing in: the sign-in is done once there is a token. In English, as
+   * the document's own line is; the language comes with the first answer.
+   *
+   * @returns nothing
+   */
+  private sayLoading(): void {
+    const doc = this.env.document;
+    const line = !this.drawnAt && doc.querySelector
+      ? doc.querySelector('p.lede') : null;
+    if (line) {
+      line.textContent = 'Loading…';
+    }
+  }
+
   // The shell answer belongs to a realm (its sections, its chooser, its
   // banners), so it is fetched again when the realm changes; and the
   // operation table, which is the same everywhere, once.
@@ -1443,6 +1462,11 @@ class ConsoleRuntime extends SpaClient {
     const wantsShell = !this.shell || this.shellPrefix !== this.prefix;
     const pendingIndex = this.formTable ? null : this.apiJson('GET',
       '/admin-api/console/operations');
+    if (pendingIndex) {
+      // Read below, after the shell: a rejection that comes first is still
+      // that read's, and not one nobody waits for.
+      pendingIndex.catch(function () { return null; });
+    }
     if (wantsShell) {
       const answers = await Promise.all([
         this.apiJson('GET', '/admin-api/console?catalogs=files'),
@@ -1536,7 +1560,7 @@ class ConsoleRuntime extends SpaClient {
     const tags = Object.keys(files);
     const read = await Promise.all(tags.map(async function (tag) {
       try {
-        const res = await self.env.fetch(self.env.location.origin +
+        const res = await self.fetchAgain(self.env.location.origin +
           files[tag]);
         return res && res.ok ? await res.json() : null;
       } catch {
@@ -1996,6 +2020,7 @@ class ConsoleRuntime extends SpaClient {
       await this.beginSignIn(this.hereWithFragment());
       return;
     }
+    this.sayLoading();
     // THE IDENTITY THIS PAGE IS DRAWN FOR (#561): a switch while it is being
     // fetched leaves it undrawn.
     const identity = this.identity;
@@ -2101,7 +2126,7 @@ class ConsoleRuntime extends SpaClient {
     }
     let held: Json = null;
     try {
-      const res = await this.env.fetch(this.env.location.origin +
+      const res = await this.fetchAgain(this.env.location.origin +
         this.prefix + path);
       held = res && res.ok ? await res.json() : null;
     } catch {
@@ -2180,7 +2205,7 @@ class ConsoleRuntime extends SpaClient {
    */
   async go(to: string): Promise<void> {
     this.env.history.pushState(null, '', this.prefix + to);
-    await this.route();
+    await this.open();
   }
 
   // --- forms and links -----------------------------------------------------
@@ -4591,10 +4616,10 @@ class ConsoleRuntime extends SpaClient {
           return;
         }
         self.prefix = ConsoleRuntime.prefixOf(self.env.location.pathname);
-        self.route();
+        self.open();
       });
     }
-    await this.route();
+    await this.open();
   }
 }
 
