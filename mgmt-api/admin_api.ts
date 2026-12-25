@@ -15591,9 +15591,10 @@ const BASE = '/admin-api';
 //
 // AN ANSWER IS HERE BECAUSE OF WHAT IS IN IT, never because of its size alone:
 // BREACH reads a secret that is compressed beside text a caller chose. These
-// three are OpenAPI documents, built from this service's own tables. What
-// they hold beside those is the build and the address the service was asked
-// at, and neither they nor the address is a secret from who asked;
+// three are two OpenAPI documents and an answer that carries a third with
+// its URL and two counts, built from this service's own tables. What they
+// hold beside those is the build and the address the service was asked at,
+// and neither they nor the address is a secret from who asked;
 // `/account-api/openapi.json` gives the account API's to anybody. They hold
 // no name, no session or token, and no parameter of the request.
 //
