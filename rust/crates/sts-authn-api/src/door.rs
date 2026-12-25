@@ -654,7 +654,7 @@ impl AuthnApi {
         }
     }
 
-    fn call_of(&self, arrived: &Arrived) -> Call {
+    async fn call_of(&self, arrived: &Arrived) -> Call {
         let mut request = Request {
             cookie: header_of(&arrived.headers, "cookie"),
             user_agent: header_of(&arrived.headers, "user-agent"),
@@ -671,7 +671,10 @@ impl AuthnApi {
         request.accounts.lock().response_open = true;
         // A SELECTION TICKET IS TAKEN OFF EVERY REQUEST FIRST (#561),
         // before any route reads the query.
-        self.signin.sessions.spend_account_ticket(&mut request);
+        self.signin
+            .sessions
+            .spend_account_ticket(&mut request)
+            .await;
         if request.address.is_empty() {
             request.address = "unknown".into();
         }
@@ -859,7 +862,7 @@ impl AuthnApi {
     }
 
     async fn served(&self, arrived: &Arrived) -> Sent {
-        let call = self.call_of(arrived);
+        let call = self.call_of(arrived).await;
         let mut arrived = arrived.clone();
         arrived.query = without_ticket(&arrived.query);
         let arrived = &arrived;

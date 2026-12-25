@@ -768,6 +768,18 @@ async function test() {
     assert.strictEqual(oldUse.status, HttpStatus.BAD_REQUEST, oldUse.text);
     assert.strictEqual(newUse.status, HttpStatus.OK, newUse.text);
   });
+  const secondEab = await ok(realmApi(REALM) + "/acme/create-eab",
+    { kind: "person", identifier: ALICE }, "created alice's second EAB key");
+  const reopened = await client.newAccount(aliceKey,
+    { kid: secondEab.kid, hmacKey: secondEab.hmacKey });
+  const sameAccount = await client.newAccount(newKey,
+    { kid: secondEab.kid, hmacKey: secondEab.hmacKey });
+  check("the key an account was opened with opens no other one, and its new " +
+        "key is answered with that account", function () {
+    problem(reopened, "unauthorized", "a replaced key, reopened");
+    assert.strictEqual(sameAccount.status, HttpStatus.OK, sameAccount.text);
+    assert.strictEqual(sameAccount.location, aliceKid);
+  });
 
   // -------------------------------------------------------------------------
   log.info("=== 9. the switch, the throttle and the expired key ===");
