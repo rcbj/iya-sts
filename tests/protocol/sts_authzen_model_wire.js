@@ -32,10 +32,14 @@
 //   * the request pool's routing cookie, which a service with several
 //     request workers sets and the recorded child process, with none, did
 //     not: taken off the answer, and no other cookie is;
+//   * Strict-Transport-Security on the documents at a path with no realm,
+//     which is the default realm's to send: expected where the service is in
+//     product, and only there;
 //   * taken off both sides (`placeless()`): the subject search's people
 //     other than the conversation's own `az*` (the realm's seeded ones), and
-//     the signed metadata's `x5u` — seen absent on a realm's first metadata
-//     request and present later, in the record and over the wire alike.
+//     the signed metadata's and the approval state's `x5u` — seen absent
+//     on a realm's first metadata request and present later, in the record
+//     and over the wire alike.
 //
 // The in-process file's placeholders (`VOLATILE_MEMBERS`, the JWT decoding,
 // `scrub()`, `normalise()`) are its own, copied unchanged.
@@ -72,6 +76,7 @@ const path = require("path");
 const K = require("./oauth_wire_kit.js").kit("sts_authzen_model_wire");
 const credentials = require("../tools/pep-credential.js");
 const serviceTrust = require("../tools/service_trust.js");
+const facts = require("./service_facts.js");
 
 const log = K.log;
 const wireRandom = require("./wire_random.js");
@@ -739,6 +744,10 @@ async function conversation(mode, realm) {
                endpoint: 'https://pep.example.com/cb' } }));
   await K.ok(realm.api('/xacml/authzen/set-callbacks'), {
     caller: 'azapp', callbacks: CALLBACK }, 'registered the callback');
+  // And the person's (the review of #1202, as the in-process file does), so
+  // the next refusal is the events member's and not the endpoint's.
+  await K.ok(realm.api('/xacml/authzen/set-callbacks'), {
+    caller: 'azpep', callbacks: CALLBACK }, 'and the person\'s');
   r = await step('submission: callback events a string', 'POST', SUBMIT,
                  pep, submission(denied, { callback: {
                    endpoint: CALLBACK, events: 'approved' } }));
@@ -876,7 +885,8 @@ function placed(one) {
 // people, and in a product realm made through /admin-api none — besides
 // the conversation's own `az*`), and whether the signed metadata's header
 // names its chain (`x5u`): seen absent on a realm's first metadata request
-// and present on later ones, in the record and over the wire alike.
+// and present on later ones, in the record and over the wire alike. The
+// approval's signed state is the same: absent in the record, present here.
 function placeless(one) {
   log.debug("Entering placeless().");
   const out = JSON.parse(JSON.stringify(one));
@@ -893,6 +903,11 @@ function placeless(one) {
     body.signed_metadata.jwt.header;
   if (header) {
     delete header.x5u;
+  }
+  const state = body && body.result && body.result.approval &&
+    body.result.approval.state;
+  if (state && state.jwt && state.jwt.header) {
+    delete state.jwt.header.x5u;
   }
   log.debug("Leaving placeless().");
   return out;
@@ -952,9 +967,26 @@ async function test() {
   }
   const now = normalise({ wire: wire.map(placed), problems: [] }).wire
     .map(placeless);
+  // A path with no realm in it is answered in the DEFAULT realm, whose mode
+  // is the service's: recorded in development, which sends no
+  // Strict-Transport-Security, and sent with it where the service is in
+  // product, as a product realm's own answers are.
+  const hsts = await facts.isProduct(K.base + "/admin-api")
+    ? "max-age=31536000; includeSubDomains" : "";
   const expected = recorded.wire.filter(function (one) {
     return one.step !== "the callback";
-  }).map(placeless);
+  }).map(placeless).map(function (one) {
+    if (!hsts || !one.headers || /^\/realm\//.test(String(one.path))) {
+      return one;
+    }
+    const sent = Object.assign({}, one.headers,
+                               { "strict-transport-security": hsts });
+    const headers = {};
+    Object.keys(sent).sort().forEach(function (name) {
+      headers[name] = sent[name];
+    });
+    return Object.assign({}, one, { headers: headers });
+  });
   K.check("the conversation has as many steps as recorded, less the " +
           "callbacks (" + expected.length + ")", function () {
     assert.strictEqual(now.length, expected.length);

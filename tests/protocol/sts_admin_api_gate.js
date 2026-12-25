@@ -81,8 +81,6 @@ if (appconfigProblem) {
 var stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
 var base = String(process.env.OID4VCI_ISSUER_URL ||
                   stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
-const SECRET = process.env.STS_ADMIN_API_CLIENT_SECRET ||
-               process.env.ADMIN_API_CLIENT_SECRET || "";
 const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "");
 
 function realmId(prefix) {
@@ -167,15 +165,34 @@ async function ok(url, payload, what) {
   return r.json;
 }
 
+// The secret of each realm's own seeded API client. In product a realm's is
+// its own, and never the one the suite was started with, so the job asks for
+// a new one: its answer is the one time it is shown.
+const SECRETS = {};
+
+async function clientSecret(realmBase) {
+  log.debug("Entering clientSecret().");
+  if (!SECRETS[realmBase]) {
+    const made = await ok(realmBase +
+      "/admin-api/applications/regenerate-secret",
+      { application: "sts-api-client" }, "given the realm's API client a " +
+      "secret this job knows");
+    SECRETS[realmBase] = made.clientSecret;
+  }
+  log.debug("Leaving clientSecret().");
+  return SECRETS[realmBase];
+}
+
 // A client_credentials token for the seeded API client, audienced to a
 // realm's management API, carrying `scope`.
 async function clientToken(realmBase, scope) {
   log.debug("Entering clientToken().");
+  const secret = await clientSecret(realmBase);
   const r = await fetch(realmBase + "/oauth2/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded",
                authorization: "Basic " + Buffer.from("sts-api-client:" +
-                 SECRET).toString("base64") },
+                 secret).toString("base64") },
     body: new URLSearchParams({ grant_type: "client_credentials",
       scope: scope, resource: realmBase + "/admin-api" }).toString() });
   const text = await r.text();
