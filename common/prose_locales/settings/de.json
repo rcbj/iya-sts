@@ -9236,8 +9236,8 @@
     "text": "Mitglieder dürfen die Mitgliederliste ihrer Gruppe lesen"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "Im PRODUKTMODUS, ob eine über LDAP gebundene Person member, uniqueMember und memberUid an einer Gruppe lesen darf, deren Mitglied sie ist. Eine Person sieht eine Gruppe nur, wenn sie ihr angehört, und dann nur deren cn, description und objectClass; eingeschaltet kommt die Mitgliederliste hinzu. WARNUNG — bei den Rollengruppen der Konsole (admin.readGroup, admin.writeGroup) nennt diese Liste jeden Administrator, und bei jeder Gruppe nennt sie Personen, die ldap.directoryReadableAttributes sonst verbergen kann. Administratoren lesen jede Gruppe vollständig. Der Entwicklungsmodus autorisiert kein LDAP-Lesen."
+    "en": "f8b91737c1352542",
+    "text": "Im PRODUKTMODUS, ob eine über LDAP gebundene Person member, uniqueMember und memberUid an einer Gruppe lesen darf, deren Mitglied sie ist. Eine Person sieht eine Gruppe nur, wenn sie ihr angehört, und dann nur deren cn, description und objectClass; eingeschaltet kommt die Mitgliederliste hinzu. WARNUNG — bei den Rollengruppen der Konsole (admin.readGroup, admin.writeGroup, admin.securityGroup) nennt diese Liste jeden Administrator, und bei jeder Gruppe nennt sie Personen, die ldap.directoryReadableAttributes sonst verbergen kann. Administratoren lesen jede Gruppe vollständig. Der Entwicklungsmodus autorisiert kein LDAP-Lesen."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9782,6 +9782,22 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "Der größte Rumpf, den POST /access/v1/evaluations akzeptiert. Darüber wird der ganze Stapel mit 400 abgelehnt, bevor er gelesen wird. Die eigene Rumpfgrenze des Dienstes (5 MB) ist die Obergrenze."
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Externe Autorisierungsprüfungen eines Gateways beantworten"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "Wenn eingeschaltet, beantwortet der Haupt-Listener die gRPC-Methode envoy.service.auth.v3.Authorization/Check, die Envoy und andere Gateways für jede Anfrage aufrufen, die ihnen vorliegt. Jede Prüfung wird zu einer AuthZEN-Auswertung, die durch die Gateway-Regeln der Anwendung (appExtAuthzRule) benannt und von denselben Richtlinien entschieden wird. Das Gateway authentifiziert sich wie ein AuthZEN-Aufrufer. Ausgeschaltet antwortet die Methode mit UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Größte externe Autorisierungsprüfung (Byte)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "Die größte Nachricht, die die Prüfung eines Gateways umfassen darf. Sie enthält die Header der geprüften Anfrage und, sofern das Gateway ihn sendet, deren Body. Darüber wird die Prüfung abgelehnt und nicht gelesen; setzen Sie daher das Body-Limit des Gateways unter diesen Wert."
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -11656,8 +11672,8 @@
     "text": "Gruppen, für die nie gehandelt wird"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Gruppen des Verzeichnisses, nach cn oder DN, deren Mitglieder in keinem Protokoll delegiert oder imitiert werden — die übliche Form der Protected Users von Active Directory. Die Listen Admin Read und Admin Write der Konsole sind darüber hinaus immer geschützt. Eine Person oder eine Anwendung kann außerdem an ihrem eigenen Eintrag geschützt werden (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Gruppen des Verzeichnisses, nach cn oder DN, deren Mitglieder in keinem Protokoll delegiert oder imitiert werden — die übliche Form der Protected Users von Active Directory. Die Listen Admin Read, Admin Write und Security Administrator der Konsole sind darüber hinaus immer geschützt. Eine Person oder eine Anwendung kann außerdem an ihrem eigenen Eintrag geschützt werden (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",

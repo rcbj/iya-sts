@@ -5226,9 +5226,11 @@ class FederationSp {
                (this.autocreateOn(record)
                  ? 'on but the directory declined to create one.'
                  : 'off on this relationship.'));
-      // A username the directory would not give is named by its own code.
-      errorCodes.mark(res, fedSaid.refusedWith === 'STS-LDAP-0312'
-        ? 'STS-LDAP-0312' : 'STS-FED-0090');
+      // The directory's own reason where it gave one (#3279, #3349); the
+      // person is told only that they were not provisioned.
+      errorCodes.mark(res, ['STS-LDAP-0311', 'STS-LDAP-0312']
+        .indexOf(fedSaid.refusedWith) !== -1
+        ? fedSaid.refusedWith : 'STS-FED-0090');
       log.debug("Leaving FederationSp.startFederatedSession().");
       return this.refuse(res, record, HttpStatus.FORBIDDEN,
         Sentence.say('refusals.federation.what.notProvisioned'),

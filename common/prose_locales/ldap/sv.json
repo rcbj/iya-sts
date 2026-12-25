@@ -743,6 +743,10 @@
     "en": "7f51a7867c109eda",
     "text": "AUTHZEN-CALLBACK-OMFÖRSÖK (#1202): en registrerad callback-URL och de försök och den backoff som åsidosätter authzen.callbackAttempts och authzen.callbackBackoffS för den. Värdet är URL:en, sedan attempts=N (1 till 20), backoff=S (60 till 86400) och subscribe, vilka som helst av dem; subscribe (#2022, högst en URL) gör URL:en till en stående prenumeration på varje åtkomstbegäran som programmet lämnar in utan callback, medan authzen.accessRequestStandingCallbacks är på. URL:en måste också vara ett appAuthzenCallbackUri-värde. Om den saknas använder den URL:en sfärens inställningar. Sätts av en administratör, aldrig av anroparen."
   },
+  "applications.schema.attributes.appExtAuthzRule.what": {
+    "en": "620cef1dc73f37db",
+    "text": "EN GATEWAYREGEL (#3257): vad en begäran till detta program är, när en gateway frågar om den genom extern auktorisering (envoy.service.auth.v3). Ett JSON-objekt {\"path\", \"method\", \"rpc\", \"tool\", \"query\", \"action\", \"type\", \"id\"}: `path` är ett mönster där {name} är ett segment och ett avslutande ** resten; `rpc` en JSON-RPC-metod i en POST och `tool` ett verktyg i tools/call; `query` allow låter begäran ha en query; `action`, `type` och `id` är åtgärden och resursen som AuthZEN tillfrågas om, och `id` får upprepa ett namn ur sökvägen, eller {tool}. Den mest specifika regeln gäller. En regel tillåter ingenting: policyn svarar. En begäran som ingen regel gäller för avvisas."
+  },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
     "text": "RFC 9470 avsnitt 3: de acr-värden som den här applikationen, i egenskap av resursserver, kräver av autentiseringen bakom en åtkomsttoken — blankstegsseparerade, det mest föredragna först. En token vars acr inte uppfyller något av dem utmanas med 401 insufficient_user_authentication med dessa som acr_values. Nivåerna 0 < 1 < mfa är ordnade; hwk uppfylls av ett lösenord med en säkerhetsnyckel; phr och phrh bara av den nätfiskeresistenta autentisering de namnger (#723); alla andra värden bara av exakt den acr:en. TOMT kräver ingenting."

@@ -3949,6 +3949,8 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0307` | The back-link upgrade (#1622) dropped memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
 | `STS-LDAP-0308` | The directory refused a write that would change a protected field of an existing entry (#2971): an attribute the model marks @protectedField — a group's or a role's members, a person's uid, cn or sn, the name of an entry — written for a door (SCIM, the management API, the account API) whose caller does not hold ADMIN_WRITE in the realm, in every mode. Nothing was written. | the door's own refusal (SCIM 403, a management API 403, an account API 403) |
 | `STS-LDAP-0309` | An LDAP modify or modifyDN would change a protected field of an existing entry (#2971) and the bound DN does not hold Admin Write — an anonymous connection included, in every mode. The changes were applied to none of the entry. | RFC 4511 resultCode insufficientAccessRights (50) |
+| `STS-LDAP-0310` | An LDAP add, modify or modifyDN would give an administrator role to somebody who does not hold it, and two-person approval (admin.dualControl) is on in the realm. Nothing was changed; the role is given on the console, where a second administrator approves it (#3279). | RFC 4511 resultCode unwillingToPerform (53) |
+| `STS-LDAP-0311` | A person or an application was not written because an administrator role already names it, and two-person approval (admin.dualControl) is on in the realm: it would have held the role with nobody's approval. Any door that makes one can meet it: the console, a first sign-in, a registration. Take the name off the role's group or entry first (#3279). | the door's own refusal (HTTP 400, or 403 for a federated sign-in) |
 | `STS-LDAP-0312` | A new username was refused because, as a Kerberos principal of this realm, it would be written like an existing person's: "alice" beside "alice@example.com" in the realm EXAMPLE.COM, or the reverse (#3349). Asked only where the realm has a KDC. Choose another username. | LDAP entryAlreadyExists (68); a console or API refusal, or SCIM 409 uniqueness, elsewhere |
 
 ## STS-ATTR
@@ -4151,6 +4153,7 @@ Raised from: scim/.
 | `STS-SCIM-0094` | A SCIM filter was refused: its grouped conditions cannot be evaluated exactly (an unclosed group, "not" before a value filter, too many conditions once written without the groups, or a group in the value filter of a PATCH path). | 400 invalidFilter (RFC 7644 section 3.12) |
 | `STS-SCIM-0095` | A SCIM BulkRequest was refused: an operation refers to its own bulkId, which cannot be resolved. | 400 invalidValue (RFC 7644 section 3.12) |
 | `STS-SCIM-0096` | A SCIM credential was accepted, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401 with every scheme's challenge |
+| `STS-SCIM-0097` | A SCIM write would give an administrator role to somebody who does not hold it, and two-person approval (admin.dualControl) is on in the realm, whatever scim.protectAdministrators says. Nothing was changed; the role is given on the console, where a second administrator approves it (#3279). | HTTP 403 with a SCIM Error |
 
 ## STS-SPIFFE
 
@@ -6745,6 +6748,26 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0171` | An access request's Shared Signals event could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again from this process. | logged; the event is not sent now and is tried again by the job |
 | `STS-AUTHZEN-0172` | An AuthZEN attribute catalogue row was refused because one of its members contains an operator error code. The row is returned on every page and answer that lists the catalogue, and a code is recorded rather than sent (#3020). | the write is refused; the sentence does not quote the value |
 | `STS-AUTHZEN-0173` | An AuthZEN caller's client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401, an error message |
+| `STS-AUTHZEN-0180` | A gateway rule (appExtAuthzRule) was refused, because it is not one: the console's and the management API's write, and the act that adds the rules of an MCP server (#3257). | the write is refused; the sentence says which member is wrong |
+| `STS-AUTHZEN-0181` | A gateway rule was refused, because the application already has one for the same requests, has the most it may have, or mixes rules that read the body with rules that do not at one path (#3257). | the write is refused |
+| `STS-AUTHZEN-0182` | A POST to the external authorization method did not have a gRPC content type. | HTTP 415, as the gRPC protocol says |
+| `STS-AUTHZEN-0183` | A gateway asked for an external authorization check in a realm where it is off: authzen.extAuthz, authzen.enabled or xacml.enabled is off, or the realm has no sts-authzen-api application. | gRPC UNIMPLEMENTED |
+| `STS-AUTHZEN-0184` | A gateway's external authorization check was larger than authzen.extAuthzMaxMessageBytes and was not read. | gRPC RESOURCE_EXHAUSTED |
+| `STS-AUTHZEN-0185` | A gateway's external authorization check was not one uncompressed CheckRequest about an HTTP request. | gRPC INVALID_ARGUMENT |
+| `STS-AUTHZEN-0186` | The request a gateway asked about had no bearer or DPoP access token, or not one alone. | the gateway answers its client 401 |
+| `STS-AUTHZEN-0187` | The access token of a request a gateway asked about is not one of this realm that can be used: its signature or handle, its type, its dates, its issuer, or whom it names. | the gateway answers its client 401 invalid_token |
+| `STS-AUTHZEN-0188` | The access token of a request a gateway asked about is not addressed to the application the gateway asks for. | the gateway answers its client 401 invalid_token |
+| `STS-AUTHZEN-0189` | The access token of a request a gateway asked about no longer stands: it was revoked, or its delegation, its account or its session has ended. The row says which. | the gateway answers its client 401 invalid_token |
+| `STS-AUTHZEN-0190` | The access token of a request a gateway asked about is bound to a key that the request did not prove, or is not bound where the realm asks that it is. | the gateway answers its client 401 invalid_token |
+| `STS-AUTHZEN-0191` | Whether the access token of a request a gateway asked about still stands, or whether its DPoP proof was used before, could not be read. | the gateway answers its client 503 |
+| `STS-AUTHZEN-0192` | The request a gateway asked about could be read in more than one way, or is no JSON-RPC message where the application's rules need one. The row says what was wrong with it. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0193` | The gateway rules of an application could not be used: its entry could not be read, or one of its rules is not one. No rule is used then, because the one that cannot be read may be the one that applies. | the gateway answers its client 503 |
+| `STS-AUTHZEN-0194` | No gateway rule of the application is for the request a gateway asked about. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0195` | A policy permitted what a gateway asked about, with an obligation. External authorization cannot hand one on, so the answer is no. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0196` | A call that a person had approved was refused: its arguments are not what the person was shown, or the approved call was already made. The row says which. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0197` | A gateway's external authorization check could not be answered: a fault, or the record of the approved calls that were made could not be read. | the gateway answers its client 503 |
+| `STS-AUTHZEN-0198` | A gateway's request rested on a person's approval, or needed one, and its gateway rule is not for tools/call, so what was approved cannot be compared with what is sent. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0199` | The gateway rules of an MCP server were not added: other requests changed the application's rules each of the eight times they were written, or this request waited 15 seconds behind another one for the same application. Nothing was added, and it can be sent again. | HTTP 400 at the door |
 
 ## STS-FGA
 
@@ -7232,6 +7255,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1137` | A token revoke or restore was given a JWT of another realm, or one this service did not issue: no key of this realm signed it and its jti is not recorded here. Nothing was changed. A token is revoked in the realm that issued it, which the answer names where the token's issuer does (#3219). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1138` | A change of a realm's two-person approval settings was sent in one request with a setting of the whole service. Different administrators decide the two, so nothing was changed; send them apart (#3174). | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
+| `STS-ADMIN-1140` | An approved administrator act was not run: the administrator role, group or members it concerns changed after it was asked for, or it now needs a Security Administrator and was asked for without one. It is recorded as failed; ask for it again (#3279). | HTTP 409 { ok: false, errors } |
+| `STS-ADMIN-1142` | Two-person approval is on, and an administrator role's group was to be created with members in it. It is created with nobody in it, and each member is added by an act of its own, which a second administrator approves (#3279). | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

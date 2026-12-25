@@ -103,6 +103,10 @@
     "en": "73b5afdb5c895b9d",
     "text": "partial: Access Evaluation API (avsnitt 6), avgjort av XACML-motorn mot sfärens rotpolicy genom en attributkatalog per sfär, med X-Request-ID och utmaningen i avsnitt 11.3, Access Evaluations API (avsnitt 7) med dess tre semantiker, och PDP-metadata (avsnitt 9) i båda formerna, signed_metadata inkluderad, samt utkastet Obligations Profile för en PEP som deklarerar typerna, och de tre Search API:erna (avsnitt 8) över den här tjänstens egna personer, applikationer, API:er, delegeringsrelationer och policyåtgärder, sidindelade och inte transitiva. Saknas: obligations per resultat i en sökning, och OAuth-profilen, fortfarande ett utkast."
   },
+  "stsmetadata.specs.ext-authz.coverage": {
+    "en": "2bf84c5e11eaf25e",
+    "text": "partial: gRPC-metoden Authorization/Check om en HTTP-begäran, ett okomprimerat meddelande, var och en ställd som en AuthZEN-utvärdering. Ett ja ändrar ingenting i begäran, och ett nej har en status, en JSON-kropp och, vid 401, en utmaning. Saknas: den rena HTTP-formen, huvuden som läggs till eller tas bort vid ett ja, dynamiska metadata och anslutningar som inte är HTTP."
+  },
   "stsmetadata.specs.authzen-arap.coverage": {
     "en": "196f261782bb4038",
     "text": "partial: den begärbara nekan (context.access_request, evaluation_id, evaluated_at, reason) där sfärens policy markerar en Deny med advice access-request, bunden till värdet med ett binding_token som sfären signerar (inbäddade claims och binding_hash) och via referens från nekansposten; inlämningen med Idempotency-Key, 201 eller 202 och ett Task Handle; uppgiftens statusslutpunkt med Retry-After; avbrott med POST eller DELETE; de sex statusarna; slutförandeläget reevaluate, approval.id löst i betrott tillstånd, approval.state utfärdat och verifierat med uppslagningen fortfarande krävd, och godkännandet som når policyn som betrodda fakta; next_action och de fem orsakerna; varje problemtyp; metadatamedlemmen, jwks_uri och förmågan; request_schema_url på en begärbar nekan, samma ursprungs JSON Schema för inlämningens valfria tillägg; display på ett begärbart avslag och på ett Task Handle, advicens egna ord eller tjänstens på det språk som efterfrågas, medan authzen.accessRequestDisplay är på; form_url, portalens värdade formulär där avslagets subjekt skickar den, och links.ticket, medan authzen.accessRequestForm är på. Saknas: inget av basprofilen; varje följeslagares egen anteckning säger vad den saknar."
@@ -946,6 +950,10 @@
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
     "text": "POST:a ett AuthZEN-subject, action, resource och context; få decision true eller false. Avgörs av XACML-motorn mot sfärens ROT-policy, med protocol = authzen i begäran. En egenskap når policyn bara genom sfärens attributkatalog, och en odeklarerad ger 400 i alla lägen. ANROPAREN autentiserar sig enligt authzen.callerAuthentication — ett klientcertifikat som standard, en åtkomsttoken med authzen:evaluate, eller båda — och måste ha AUTHZEN_PEPS och ha omfång för applikationen den frågar om. Ett nekande är 200 false; ett fel som PDP:n nådde är 500, aldrig false."
+  },
+  "stsmetadata.endpoints./envoy.service.auth.v3.Authorization/Check.what": {
+    "en": "370be45b712593d7",
+    "text": "gRPC-metoden som Envoy och andra gateways anropar om varje HTTP-begäran de har, på denna lyssnare, av som standard (authzen.extAuthz). Realmen är den som utfärdade gatewayens klientcertifikat, eller den i sökvägen. Gatewayen släpps in som vid /access/v1; begärans åtkomsttoken säger vem som frågar; programmets gatewayregler (appExtAuthzRule) säger vilken åtgärd på vilken resurs det är; och AuthZEN-utvärderingen svarar. En begäran som ingen regel gäller för, eller som två program kan läsa olika, avvisas."
   },
   "stsmetadata.endpoints./access/v1/evaluations.what": {
     "en": "8bc09fb8f18ab7e3",
@@ -1920,8 +1928,8 @@
     "text": "ICKE-SPEC. Allt som /admin/secrets ritar, som JSON: `secrets` — en medlem per hemlighet med leverantören, platsen, fältet, om den delar den andra hemlighetens plats, `lastRead` och dess egna sonderingar — och `stores`, en medlem per LAGER snarare än per hemlighet, eftersom två hemligheter som förvaras på ett ställe delar dess tillstånd. **EN SONDERING SOM MISSLYCKADES ÄR EN MEDLEM OCH INTE EN FRÅNVARO**, med ok:false och lagrets HTTP-status i `status`, och här är hälften av dem TÄNKTA att misslyckas: den identitet som den här tjänsten har är bunden till två läsvägar, så ett 403 mot något annat är den skrivskyddade policyn som fungerar. **INGENTING I SVARET ÄR EN HEMLIGHET OCH INGENTING I DET KOM FRÅN ATT LÄSA EN** — varje sondering är en metadataläsning och common/secrets.js raderar en spärrlista av medlemsnamn ur vad en leverantör än svarar innan det lämnar den modulen. admin:read, och det finns avsiktligt ingen skrivning bredvid. Speglar GET /admin/secrets."
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "ICKE-SPEC. Allt som /admin/debugger ritar, som JSON: `embedded` och den inställning och det läge som avgjorde det, lyssnarens `port` och om den är `listening`, klienten, resursservern, behörigheten och dess målgrupp, och under `api` barnprocessen — tillstånd, pid, socket, starter, fel, senaste avslut och senaste fel, samt de tillåtna adressintervallen i produktläge. admin:read och skrivskyddad: inställningarna är config/set, och vem som får använda felsökaren avgörs av de två konsolrollerna. Besvaras av frontprocessen, som är den enda som håller lyssnaren. Speglar GET /admin/debugger."
+    "en": "788b6fd9eacdbe0c",
+    "text": "ICKE-SPEC. Allt som /admin/debugger ritar, som JSON: `embedded` och den inställning och det läge som avgjorde det, lyssnarens `port` och om den är `listening`, klienten, resursservern, behörigheten och dess målgrupp, och under `api` barnprocessen — tillstånd, pid, socket, starter, fel, senaste avslut och senaste fel, samt de tillåtna adressintervallen i produktläge. admin:read och skrivskyddad: inställningarna är config/set, och vem som får använda felsökaren är den som har Admin Read eller Admin Write. Besvaras av frontprocessen, som är den enda som håller lyssnaren. Speglar GET /admin/debugger."
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2060,8 +2068,8 @@
     "text": "skapar en post under ou=users i den inbäddade LDAP-katalogen, och sätter eller utfärdar den inloggningsuppgift den får"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "ICKE-SPEC. Varje grupp i den inbäddade LDAP-katalogen; ?group=<dn> är detaljvyn. En process utan katalog svarar 200 med directory:false och en grupp som inte finns med found:false, eftersom båda är svar snarare än fel. EN GRUPP HÄR BEVILJAR INGENTING, med två undantag: ingen slutpunkt beslutar något utifrån en grupp, och de enda två som gör det är admin.readGroup och admin.writeGroup, som anger vem som får använda konsolen. En token KAN bära en — groups.claim är på som standard — och att bära ett faktum är inte att agera på det. Speglar GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "ICKE-SPEC. Varje grupp i den inbäddade LDAP-katalogen; ?group=<dn> är detaljvyn. En process utan katalog svarar 200 med directory:false och en grupp som inte finns med found:false, eftersom båda är svar snarare än fel. EN GRUPP HÄR BEVILJAR INGENTING, med tre undantag: ingen slutpunkt beslutar något utifrån en grupp, och de enda tre som gör det är admin.readGroup, admin.writeGroup och admin.securityGroup, som anger vem som får använda konsolen. En token KAN bära en — groups.claim är på som standard — och att bära ett faktum är inte att agera på det. Speglar GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",

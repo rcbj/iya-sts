@@ -7648,15 +7648,29 @@ class AdminConsole {
    * Builds the whole configuration snapshot with, for each settings group,
    * the pages that edit it, and any SETTING_HOMES problems.
    *
+   * @param index - whether each setting is its key and its two flags alone,
+   *   which is what the page counts
    * @returns the configuration model
    */
-  configJson() {
+  configJson(index = false) {
     const { log, config } = this.deps;
     const self = this;
     log.debug("Entering AdminConsole.configJson().");
     const json = config.snapshot();
     // A sensitive parameter's value never leaves in an answer (#1478).
     json.groups = configDump.maskGroups(json.groups);
+    // THE PAGE COUNTS THE ROWS AND DRAWS NONE OF THEM (#3398): described,
+    // they are two megabytes, and over HTTP/2 Chrome sometimes never hands
+    // the end of so large a body to the page.
+    if (index) {
+      json.groups = json.groups.map(function (group) {
+        return Object.assign({}, group, {
+          settings: group.settings.map(function (setting) {
+            return { key: setting.key, editable: setting.editable,
+                     overridden: setting.overridden };
+          }) });
+      });
+    }
     json.homes = SETTING_HOMES.map(function (row) {
       return { group: row.group, pages: row.pages,
                labels: row.pages.map(self.labelOfPath.bind(self)) };

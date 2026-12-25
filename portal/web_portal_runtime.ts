@@ -556,11 +556,13 @@ class PortalRuntime extends SpaClient {
       }
       let res: Json = null;
       try {
-        res = await this.env.fetch(target, { method: method,
+        res = await this.fetchAgain(target, { method: method,
           headers: headers,
           body: body !== undefined && body !== null ? JSON.stringify(body)
                                                     : undefined,
-          signal: this.identitySignal() });
+          signal: this.identitySignal() }, async () => {
+          headers.DPoP = await this.proof(method, target, token);
+        });
       } catch (e) {
         if (identity !== this.identity) {
           return null;
@@ -695,11 +697,13 @@ class PortalRuntime extends SpaClient {
       }
       let res: Json = null;
       try {
-        res = await this.env.fetch(target, { method: method,
+        res = await this.fetchAgain(target, { method: method,
           headers: headers,
           body: body !== undefined && body !== null ? JSON.stringify(body)
                                                     : undefined,
-          signal: this.identitySignal() });
+          signal: this.identitySignal() }, async () => {
+          headers.DPoP = await this.proof(method, target, token);
+        });
       } catch (e) {
         if (identity !== this.identity) {
           return ABORTED;
@@ -1584,7 +1588,7 @@ class PortalRuntime extends SpaClient {
    */
   async go(to: string): Promise<void> {
     this.env.history.pushState(null, '', this.prefix + to);
-    await this.route();
+    await this.open();
   }
 
   // --- forms and links -----------------------------------------------------
@@ -2393,10 +2397,10 @@ class PortalRuntime extends SpaClient {
           return;
         }
         self.prefix = PortalRuntime.prefixOf(self.env.location.pathname);
-        self.route();
+        self.open();
       });
     }
-    await this.route();
+    await this.open();
   }
 }
 

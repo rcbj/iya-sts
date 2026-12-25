@@ -1054,6 +1054,30 @@ class Scim {
              'provisioning application that is a member of ADMIN_WRITE.')));
   }
 
+  // The 403 for a write that would give an administrator role while
+  // two-person approval is on (#3279). THE CODE REACHES THE AUDIT LOG BY THE
+  // REQUEST'S OWN ROW, except inside a Bulk: its answer is a 200 and its row
+  // carries no operation's code, so the refusal is written down here.
+  private twoPersonRefusal(req: ScimRequest, action: string,
+                           refused: any): any {
+    const { log, audit, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.twoPersonRefusal().");
+    if (/\/Bulk\/?$/i.test(String((req && (req as any).path) || ''))) {
+      audit.audit({
+        action: action, outcome: 'refused', errorCode: 'STS-SCIM-0097',
+        actor: (req && req.scimAuth && req.scimAuth.principal) || '',
+        protocol: 'SCIM', channel: 'http', target: String(refused.dn || ''),
+        summary: 'SCIM was refused a write that would give an ' +
+                 'administrator role while two-person approval is on',
+        reason: refused.errors[0]
+      });
+    }
+    log.debug("Leaving Scim.twoPersonRefusal().");
+    return coded('STS-SCIM-0097',
+                 new SCIMMY.Types.Error(403, null, refused.errors[0]));
+  }
+
   // The 403 for a write of an administrator or a role group (#2733).
   private administratorRefusal(req: ScimRequest, what: string): any {
     const { log, errorCodes, SCIMMY } = this.deps;
@@ -3183,6 +3207,10 @@ class Scim {
                     req.scimAuth.scheme !== 'anonymous')
                     ? ' (' + req.scimAuth.scheme + ')' : '')
           });
+          // AN ADMINISTRATOR ROLE NAMES THIS DN ALREADY (#3279).
+          if (!made.ok && errorCodes.codeOf(made) === 'STS-SCIM-0097') {
+            throw this.twoPersonRefusal(req, 'user.create', made);
+          }
           if (!made.ok) {
             // `existing` on the refusal is how createUser() reports a name that
             // is taken, and it is the only one of its refusals that is a 409
@@ -3310,6 +3338,10 @@ class Scim {
           : writePersonNow();
         if (!written.ok && written.reason === 'protected-field') {
           throw undoCreate(this.protectedRefusal(req, written));
+        }
+        // TWO-PERSON APPROVAL (#3279), as for a group below.
+        if (!written.ok && written.reason === 'two-person-approval') {
+          throw undoCreate(this.twoPersonRefusal(req, 'user.update', written));
         }
         if (!written.ok) {
           // 500 and not 507 for a full directory: RFC 7644 section 3.12 lists
@@ -3588,6 +3620,11 @@ class Scim {
         });
         if (!written.ok && written.reason === 'protected-field') {
           throw this.protectedRefusal(req, written);
+        }
+        // TWO-PERSON APPROVAL (#3279), whatever scim.protectAdministrators
+        // says: `roleHolderAdded()` in ldap_server.js.
+        if (!written.ok && written.reason === 'two-person-approval') {
+          throw this.twoPersonRefusal(req, 'group.update', written);
         }
         if (!written.ok && (written.reason === 'last-security-administrator' ||
                             written.reason === 'security-roster')) {
@@ -4437,7 +4474,10 @@ class Scim {
     // its outcomes reach it.
     const answerHobaRegistration = (req: any, res: any): void => {
       log.debug("Entering answerHobaRegistration().");
-      const result = scimAuth.registerHobaKey(req);
+      // Written by SCIM's principal, as its other writes are (#3279).
+      const result = ProtectedFields.as(this.writePrincipal(req), () => {
+        return scimAuth.registerHobaKey(req);
+      });
       Object.keys(result.headers || {}).forEach((name) => {
         res.set(name, result.headers[name]);
       });

@@ -727,6 +727,8 @@ ML-KEM by default ([TLS](tls.md#post-quantum-support)).
   this service makes, and where each is documented
 * [Remote PEP](remote-pep.md): the `xacml-pep/` container, with a worked
   example
+* [Envoy external authorization](external-authorization.md): a gateway asks
+  these policies about each request it receives
 * [TLS and mutual TLS](tls.md) and [PKI](pki.md): the client certificate and
   the truststore behind the gate
 * [LDAP](ldap.md): the directory that is the repository and the PIP

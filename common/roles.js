@@ -1331,11 +1331,11 @@ function write(name, record) {
                      }))) {
     log.debug('Leaving write(). A person or group on a console role.');
     return errorCodes.mark({ ok: false,
-             why: '"' + name + '" is one of the two console roles, and the ' +
+             why: '"' + name + '" is one of the console roles, and the ' +
                   'people who hold it are the console roster\'s: add them to ' +
-                  'the Admin Read or Admin Write group on /admin/rbac (or ' +
-                  'POST /admin-api/rbac/grant). Its groups are the settings ' +
-                  'admin.readGroup and admin.writeGroup, and two places ' +
+                  'its group on /admin/rbac (or ' +
+                  'POST /admin-api/rbac/grant). The groups are the settings ' +
+                  CONSOLE_GROUP_SETTINGS.join(', ') + ', and two places ' +
                   'granting one role would be two answers. An application ' +
                   'is added here.' }, 'STS-XACML-0075');
   }

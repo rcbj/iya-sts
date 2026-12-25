@@ -134,6 +134,10 @@ interface ItemResult {
   context?: any;
   error?: { status: number; message: string };
   code?: string;
+  // A `false` because it could not be decided: Indeterminate, or a register
+  // or a policy about an agent that could not be asked. For a door inside
+  // this service: it is in no answer of the AuthZEN API.
+  undecided?: boolean;
 }
 
 // A decision about an AI agent on its way through an evaluation: its id,
@@ -640,6 +644,7 @@ class AuthzenSurface {
         detail: AuthzenSurface.agentDetail(gate)
       });
       gate.denied = { status: HttpStatus.OK, decision: false,
+        undecided: answer.verdict.undecided === true,
         context: Object.assign({ sts_agent: AuthzenSurface.agentContext(
           gate) }, obligations.length ? { obligations: obligations } : {}) };
     }
@@ -843,7 +848,8 @@ class AuthzenSurface {
                     'The PDP could not evaluate the request.');
     }
     const out: ItemResult = { status: HttpStatus.OK, decision: outcome
-      .decision };
+      .decision, undecided: !outcome.decision &&
+      outcome.xacmlDecision === 'Indeterminate' };
     if (config.value('authzen.returnReasons') === true) {
       out.context = map.reasons(outcome);
     }
@@ -884,6 +890,30 @@ class AuthzenSurface {
     }
     log.debug("Leaving AuthzenSurface.evaluateOne(). " + outcome.decision);
     return out;
+  }
+
+  /**
+   * Evaluates one access evaluation asked from inside this service, for a
+   * caller already admitted: the external authorization door's (#3257). It is
+   * `evaluateOne()` as `POST /access/v1/evaluation` calls it, less the
+   * members of a requestable denial, which that door cannot hand on.
+   *
+   * @param body - the evaluation
+   * @param caller - the authenticated, admitted caller
+   * @param id - the request id, or ''
+   * @param where - the door, for the audit row
+   * @returns a promise of the result
+   */
+  async evaluateInside(body: unknown, caller: any, id: string,
+                       where: string): Promise<ItemResult> {
+    const self = this;
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.evaluateInside().");
+    const out = await self.numbered([body], function (): unknown {
+      return self.evaluateOne(body, caller, self.rows(), id, where);
+    });
+    log.debug("Leaving AuthzenSurface.evaluateInside().");
+    return out as ItemResult;
   }
 
   // Runs synchronous evaluations with the denial deferral set where the
@@ -2356,6 +2386,9 @@ export = {
   installInstance: (instance: AuthzenSurface): void => slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
   enabled: slot.forward('enabled'),
+  apiObject: slot.forward('apiObject'),
+  admit: slot.forward('admit'),
+  evaluateInside: slot.forward('evaluateInside'),
   metadata: slot.forward('metadata'),
   runSearch: slot.forward('runSearch'),
   searchEnabled: slot.forward('searchEnabled'),

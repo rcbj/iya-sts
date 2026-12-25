@@ -395,6 +395,19 @@ is as good as an administrator's, the same as the console's development
 sign-in. What the rule stops there is an anonymous connection, or a bind as
 somebody who is not an administrator, changing a membership or a name.
 
+### Administrator roles while two-person approval is on
+
+While [two-person approval](admin-console.md#two-person-approval) is on in the
+realm (`admin.dualControl`), an add, a modify or a modifyDN that would give
+somebody an administrator role is refused with `unwillingToPerform` (53),
+recorded as `STS-LDAP-0310`, whoever is bound. That is a member added to the
+group of Admin Read, Admin Write or Security Administrator (under the names the
+settings give them), such a group added or renamed with members in it, and an
+application added to one of those roles under `ou=roles`. The diagnostic
+message says to make the change on the console, where it is held for a second
+administrator. Taking a member away, writing the members as they are, and
+creating the group with nobody in it are allowed.
+
 **A group grants nothing by being a group.** The exceptions are the groups a
 role or roster names: the console's `cn=admin-read` and `cn=admin-write`, the
 XACML `REMOTE_PEPS` and `XACML_USER` groups, and a configured role's members.

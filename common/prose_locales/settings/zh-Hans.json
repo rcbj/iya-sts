@@ -9236,8 +9236,8 @@
     "text": "成员可读取其所在组的成员列表"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "在产品模式下，通过 LDAP 绑定的人员是否可以读取其所属组的 member、uniqueMember 和 memberUid。人员只有在组内时才能看到该组，并且只能看到其 cn、description 和 objectClass；开启后也能看到成员列表。警告——在控制台角色组（admin.readGroup、admin.writeGroup）上，该列表会列出每一位管理员；在任何组上，它都会列出 ldap.directoryReadableAttributes 本可能隐藏的人员。管理员可读取每个组的全部内容。开发模式不授权任何 LDAP 读取。"
+    "en": "f8b91737c1352542",
+    "text": "在产品模式下，通过 LDAP 绑定的人员是否可以读取其所属组的 member、uniqueMember 和 memberUid。人员只有在组内时才能看到该组，并且只能看到其 cn、description 和 objectClass；开启后也能看到成员列表。警告——在控制台角色组（admin.readGroup、admin.writeGroup、admin.securityGroup）上，该列表会列出每一位管理员；在任何组上，它都会列出 ldap.directoryReadableAttributes 本可能隐藏的人员。管理员可读取每个组的全部内容。开发模式不授权任何 LDAP 读取。"
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9782,6 +9782,22 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "POST /access/v1/evaluations 接受的最大请求体。超过时，整批在读取之前以 400 拒绝。服务自身的请求体上限（5 MB）是上限。"
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "应答网关的外部授权检查"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "开启后，主监听器应答 gRPC 方法 envoy.service.auth.v3.Authorization/Check，Envoy 和其他网关会为其收到的每个请求调用该方法。每次检查成为一次 AuthZEN 评估，由应用的网关规则（appExtAuthzRule）命名，并由相同的策略决定。网关的身份验证方式与 AuthZEN 调用方相同。关闭时，该方法应答 UNIMPLEMENTED。"
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "最大的外部授权检查（字节）"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "网关的一次检查所允许的最大消息。它包含被检查请求的标头，以及网关发送时的正文。超过此值时，检查会被拒绝且不会被读取，因此请将网关自身的正文上限设得低于此值。"
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -11656,8 +11672,8 @@
     "text": "永不被代为行事的组"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "以 cn 或 DN 指定的目录组，其成员在任何协议中都永远不会被委托或冒充——Active Directory 中 Protected Users 的常见形式。此外，控制台的 Admin Read 和 Admin Write 名单始终受保护。人员或应用也可以在其自身条目上设置保护（stsNotDelegated、appNotDelegated）。"
+    "en": "1f9c588c14793cc1",
+    "text": "以 cn 或 DN 指定的目录组，其成员在任何协议中都永远不会被委托或冒充——Active Directory 中 Protected Users 的常见形式。此外，控制台的 Admin Read、Admin Write 和 Security Administrator 名单始终受保护。人员或应用也可以在其自身条目上设置保护（stsNotDelegated、appNotDelegated）。"
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
