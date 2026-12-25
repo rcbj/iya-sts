@@ -281,9 +281,9 @@ async function theView(t) {
               'C2. the person page carries the rules the form is held to',
               JSON.stringify(rules));
     } else {
-      t.log.info('C2. skipped: the page data is built by the users view ' +
-                 'only (' + Object.keys((detail && detail.json) || {})
-                   .slice(0, 8).join(',') + ')');
+      t.skip('C2', 'the page data is built by the users view only (' +
+             Object.keys((detail && detail.json) || {})
+               .slice(0, 8).join(',') + ')');
     }
   });
   log.debug('Leaving theView().');

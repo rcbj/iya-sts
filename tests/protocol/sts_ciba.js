@@ -354,7 +354,7 @@ async function lifeSection(product, browser) {
   });
 
   if (product) {
-    log.info("[skip] 7.4: product mode will not dial this job's listener.");
+    log.warn("[skip] 7.4: product mode will not dial this job's listener.");
     log.debug("Leaving lifeSection(). Product.");
     return;
   }
@@ -584,7 +584,7 @@ async function test() {
 
   log.info("=== 6. ping and push ===");
   if (product) {
-    log.info("[skip] section 6: this listener's certificate arrangement " +
+    log.warn("[skip] section 6: this listener's certificate arrangement " +
              "is the development delivery. Product dials a private address " +
              "when security.outboundAllowedHosts admits it.");
   } else {

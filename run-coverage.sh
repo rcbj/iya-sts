@@ -484,6 +484,8 @@ else
   RUN_ENV=(
     -e COVERAGE=true
     -e COVERAGE_DIR=/usr/src/sts/coverage
+    # Which skips are expected here: tests/protocol/EXPECTED_SKIPS.js (#3423).
+    -e STS_TEST_RUN_KIND=coverage
     # EMPTY ON PURPOSE, and the opposite of the case above: run-report.js reads
     # this as `process.env.STS_TEST_SERVICE_URL || ''`, so empty is how this
     # run says "start your own service" over the compose file's and the image's

@@ -471,7 +471,8 @@ async function product(plainHost) {
   });
   const where = testCa.caLocation();
   if (!where) {
-    log.info(PROD + ": the https half is skipped. " + testCa.skipReason());
+    log.warn("  [skip] " + PROD + ": the https half — " +
+             testCa.skipReason());
     log.debug("Leaving product(). No shared directory.");
     return;
   }

@@ -591,7 +591,7 @@ async function oneRealm(o) {
               leaf.subjectAltName);
   });
   if (product && !caFile) {
-    log.info("  [skip] " + testCa.skipReason());
+    log.warn("  [skip] " + testCa.skipReason());
     skipped += 1;
   } else {
     a = await unary(podOnly, jwt(podRef(POD)));

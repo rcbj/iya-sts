@@ -112,7 +112,7 @@ async function test() {
     const isAddress = net.isIP(host) !== 0;
 
     if (isAddress) {
-      log.info("SKIPPED (sections 2 and 4): OUTBOUND_TEST_HOST is the IP " +
+      log.warn("  [skip] sections 2 and 4 — OUTBOUND_TEST_HOST is the IP " +
                "address " + host + ", which the list does not govern; a " +
                "run with a peer host name asks them.");
     } else {

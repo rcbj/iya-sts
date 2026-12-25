@@ -2946,6 +2946,28 @@ do
     echo " The remote PEP cluster and its balancer run in this mode" \
          "(STS_TEST_PEP_CLUSTER_MODES)."
   fi
+  # ---- WHICH KIND OF RUN THIS IS, FOR THE RUNNER (#3423) -----------------
+  #
+  # tests/protocol/EXPECTED_SKIPS.js holds which jobs may skip in which mode,
+  # and a skip it does not expect fails the run. What the four switches above
+  # did not bring up is said here, because it is this launcher that knows; a
+  # job whose stack WAS brought up and that skips anyway is a failure.
+  # `none` when everything is up: compose cannot pass on an empty value as
+  # anything but an unset one.
+  LEFT_OUT=""
+  for switch in "conformance=${STS_TEST_CONFORMANCE_MODES}" \
+                "saml-peers=${STS_TEST_SAML_PEERS_MODES}" \
+                "agent-gateways=${STS_TEST_AGENT_GATEWAYS_MODES}" \
+                "pep-cluster=${STS_TEST_PEP_CLUSTER_MODES}";
+  do
+    printf ',%s,' "${switch#*=}" | grep -q ",${MODE}," ||
+      LEFT_OUT="${LEFT_OUT:+${LEFT_OUT},}${switch%%=*}"
+  done
+  # A fuzz lane may have no cell on the surfaces a run asked for.
+  [ -z "${STS_SCHEMATHESIS_SURFACES:-}" ] ||
+    LEFT_OUT="${LEFT_OUT:+${LEFT_OUT},}fuzz-surfaces"
+  MODE_ENV+=("STS_TEST_RUN_KIND=${MODE}"
+             "STS_TEST_RUN_LEFT_OUT=${LEFT_OUT:-none}")
   if [ "${#MODE_PROFILES[@]}" -gt 0 ];
   then
     MODE_ENV+=("COMPOSE_PROFILES=$(IFS=','; echo "${MODE_PROFILES[*]}")")

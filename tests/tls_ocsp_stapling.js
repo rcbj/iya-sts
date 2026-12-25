@@ -187,8 +187,7 @@ function assertStaple(t, label, seen, issuerPem, chain, want) {
           JSON.stringify(read.byStatus));
   const verdict = opensslVerdict(seen.staple, seen.leafPem, issuerPem, chain);
   if (verdict.verified === null) {
-    t.log.warn('openssl is not here: ' + label + '\'s signature is not ' +
-               'verified by an independent implementation.');
+    t.skip(label, 'no openssl here to verify its signature');
   } else {
     t.check(verdict.verified, label + ': OpenSSL verifies its signature ' +
             'against the CA chain', verdict.text);
@@ -533,7 +532,7 @@ async function run(t) {
     // --- I. an outside authority -------------------------------------------
     t.log.info('=== I. a certificate from an outside authority ===');
     if (!haveOpenSsl()) {
-      t.log.warn('openssl is not here, so section I is not run.');
+      t.skip('I', 'no openssl here');
     } else {
       const outside = tls.createServer(outsideCertificate(),
         function (socket) {

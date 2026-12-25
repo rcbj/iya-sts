@@ -138,7 +138,7 @@ async function fileHalf(view) {
   }
   const shared = String(process.env.SECRET_PUSH_TEST_DIR || "");
   if (!shared) {
-    log.info("SKIPPED (step 3): SECRET_PUSH_TEST_DIR is not set, so there " +
+    log.warn("  [skip] step 3 — SECRET_PUSH_TEST_DIR is not set, so there " +
              "is no directory this runner and the service both write (an " +
              "AWS target has none).");
     log.debug("Leaving fileHalf(). No shared directory.");

@@ -229,8 +229,7 @@ async function onDatabase(t, at, engine) {
   const name = engine === 'mariadb' ? 'STS_TEST_MARIADB' : 'STS_TEST_POSTGRES';
   const url = process.env[name + '_URL'] || '';
   if (!url) {
-    t.log.info('=== ' + at + '. skipped: ' + name + '_URL names no database ' +
-               '===');
+    t.skip(at, name + '_URL names no database');
     log.debug("Leaving onDatabase(). Skipped.");
     return;
   }

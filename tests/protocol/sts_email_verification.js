@@ -62,6 +62,7 @@ try {
   appconfigProblem = e;
   appconfig = {};
 }
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_email_verification",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -89,20 +90,12 @@ const RECEIVER = "emv-receiver";
 const RECEIVER_SECRET = "emv-" + String(Date.now()).slice(-8) + "-rx";
 
 let checks = 0;
-let skipped = 0;
 function check(what, fn) {
   log.debug("Entering check().");
   fn();
   checks += 1;
   log.info("  [ok] " + what);
   log.debug("Leaving check().");
-}
-
-function skip(what, why) {
-  log.debug("Entering skip().");
-  skipped += 1;
-  log.info("  [skip] " + what + " — " + why);
-  log.debug("Leaving skip().");
 }
 
 function realmBase() {
@@ -619,9 +612,8 @@ async function test() {
   log.info("Driving address verification and the recovery-code reset at " +
            base + " in the realm " + REALM);
   if (!MAILPIT) {
-    skip("everything", "MAILPIT_API_URL is not set, so there is no mail " +
-         "catcher to deliver to (an AWS target or the coverage run)");
-    log.info("Test completed successfully.");
+    declineToRun(log, "MAILPIT_API_URL is not set, so there is no mail " +
+                 "catcher to deliver to (an AWS target or the coverage run)");
     log.debug("Leaving test().");
     return;
   }
@@ -648,7 +640,7 @@ async function test() {
   await theRecoveryCodeReset();
   assert.ok(checks >= 24, "only " + checks + " checks ran; a section has " +
             "stopped being called.");
-  log.info(checks + " check(s) passed, " + skipped + " skipped.");
+  log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");
   log.debug("Leaving test().");
 }

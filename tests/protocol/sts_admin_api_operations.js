@@ -143,6 +143,7 @@ try {
   appconfig = {};
 }
 
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_admin_api_operations",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -6206,7 +6207,7 @@ async function test() {
   log.debug("Entering test().");
   log.info("Driving every operation of the management API at " + rootApi);
   if (!(await theServiceIsThere())) {
-    log.info("Skipped: no STS mock at " + base + ".");
+    declineToRun(log, "no service answered at " + base + ".");
     log.debug("Leaving test(). Skipped.");
     return;
   }

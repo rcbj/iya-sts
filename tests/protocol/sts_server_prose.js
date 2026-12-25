@@ -363,7 +363,7 @@ async function test() {
     if (en.status !== HttpStatus.OK || fr.status !== HttpStatus.OK) {
       // A page this stack does not draw (no database, no directory) is
       // not this job's to judge.
-      log.info("  [skip] " + page + " answered " + en.status + "/" +
+      log.warn("  [skip] " + page + " answered " + en.status + "/" +
                fr.status);
       continue;
     }

@@ -200,8 +200,8 @@ function run(t) {
     t.equal(fork.commit, pin,
             'and the commit recorded is the submodule pin of this checkout');
   } else {
-    t.log.info('no git here (the tests image carries no .git): the pin ' +
-               'is checked on a checkout');
+    t.skip('the submodule pin',
+           'no git here (the tests image carries no .git)');
   }
   log.debug("Leaving run().");
 }

@@ -450,8 +450,7 @@ async function againstADatabase(t) {
   log.debug("Entering againstADatabase().");
   const url = process.env.STS_TEST_POSTGRES_URL || '';
   if (!url) {
-    t.log.info('=== C. skipped: STS_TEST_POSTGRES_URL names no database ' +
-               '(the in-process suite has none) ===');
+    t.skip('C', 'STS_TEST_POSTGRES_URL names no database');
     log.debug("Leaving againstADatabase(). Skipped.");
     return;
   }

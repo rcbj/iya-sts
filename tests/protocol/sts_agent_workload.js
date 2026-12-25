@@ -381,7 +381,7 @@ async function emailedLink() {
   log.debug('Entering emailedLink().');
   if (!MAILPIT) {
     skipped += 1;
-    log.info('  [skip] the emailed link: MAILPIT_API_URL is not set, so ' +
+    log.warn('  [skip] the emailed link — MAILPIT_API_URL is not set, so ' +
       'there is no mail catcher to read');
     log.debug('Leaving emailedLink(). Skipped.');
     return;

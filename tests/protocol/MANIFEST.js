@@ -3812,6 +3812,10 @@ const HELPERS = [
 // names it; the list is the record, not a gate that reports it GONE
 // upstream.
 const LOCAL_HELPERS = [
+  // Which jobs may skip in which kind of run (#3423); the runner reads it,
+  // and tests/expected_skips.js holds it to this file. A job that declines
+  // somewhere owes it a line.
+  'EXPECTED_SKIPS.js',
   // D12 (#444, phase 5): the plumbing of the six OAuth wire jobs above —
   // throwaway realms, applications and a person through /admin-api, a
   // cookie-keeping browser, the sign-in and consent screens through
