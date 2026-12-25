@@ -3630,6 +3630,11 @@ class ConsoleRuntime extends SpaClient {
     delete query.format;
     const mapped = WebPages.operationQuery(row.path, query,
       this.declaredQueryOf(row.operation));
+    // What the page asks so as to be sent less (#3398) is not asked for a
+    // file: a saved answer is the whole one.
+    Object.keys(row.fixed || {}).forEach(function (name) {
+      delete mapped[name];
+    });
     if (format === 'svg') {
       mapped.format = 'svg';
     }

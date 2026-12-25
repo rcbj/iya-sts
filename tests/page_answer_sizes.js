@@ -16,9 +16,13 @@
 //   A. THE CONSOLE: the shell's own requests, and every page's operation and
 //      composed members, asked as the runtime asks them, in English and in
 //      Arabic, whose words are the longest in UTF-8.
-//   A2. `GET /admin-api/config` is whole for an API client, and its index is
-//      the same answer with fewer members in a row.
+//   A2. `GET /admin-api/config` and `/sts-metadata` are whole for an API
+//      client, and what the page asks for is the same answer with less in it.
+//   A3. THE LANGUAGE CHOOSER's request, `POST /admin-api/console/language`.
 //   B. THE PORTAL: `/account-api/me` and every signed-in page's operation.
+//   C. A LIST THAT GROWS: seven thousand people are known before anything is
+//      measured, so A asks its lists with them, and `/delegation/user`, which
+//      answered every one of them, answers a page.
 //
 // An answer over the budget is made smaller, not excused: the page asks for
 // the part it draws (`GET /admin-api/config?rows=index`), pages through it,
@@ -64,6 +68,10 @@ function childMain() {
 
     const PERSON = 'ps-person-' + process.pid;
     const PASSWORD = 'Page-Sizes-' + process.pid + '-Passw0rd!';
+    const adminApi = require(ROOT_DIR + '/mgmt-api/admin_api');
+    const express = require('express');
+    const realms = require(ROOT_DIR + '/common/realms');
+    const stats = require(ROOT_DIR + '/common/admin_stats');
     ldap.createUser(PERSON, { invent: false });
     credentials.setPassword(PERSON, PASSWORD);
 
@@ -90,6 +98,51 @@ function childMain() {
         }).on('error', reject);
       });
     }
+
+    // --- C. a register of people, before anything is measured -------------
+    const PEOPLE = '/admin-api/console/delegation/user';
+    const now = Math.floor(Date.now() / 1000);
+    realms.run(realms.get(realms.currentId()), function () {
+      for (let i = 0; i < 5000; i++) {
+        const name = 'ps-somebody-with-a-longer-name-' + i;
+        stats.recordJwt({ jti: 'ps-' + i, sub: name, username: name,
+                          iat: now, exp: now + 3600, typ: 'Bearer' },
+                        'signed', { kind: 'access_token' });
+        if (i < 2000) {
+          stats.noteKnownIdentity('ps-known-without-a-token-' + i, 'created');
+        }
+      }
+    });
+    const askPeople = async function (query) {
+      const r = await sent(PEOPLE + query, 'en', true);
+      return { bytes: r.bytes, json: JSON.parse(r.body.toString('utf8')) };
+    };
+    const every = await askPeople('');
+    note(every.bytes > BUDGET && every.json.users.length > 5000,
+         'C. precondition: every person known is more than the budget',
+         every.bytes + ' bytes, ' + every.json.users.length + ' people');
+    const first = await askPeople('?rows=shown');
+    const second = await askPeople('?rows=shown&userfrom=20');
+    const keysOf = function (answer) {
+      return answer.json.users.map(function (one) { return one.key; });
+    };
+    note(first.bytes < 200000 &&
+         JSON.stringify(first.json.users) ===
+           JSON.stringify(every.json.users.slice(0, 20)) &&
+         JSON.stringify(second.json.users) ===
+           JSON.stringify(every.json.users.slice(20, 40)) &&
+         first.json.chooser.total === every.json.chooser.total,
+         'C. rows=shown answers the people on the pane, whole and in the ' +
+         'same order, and the count of all of them',
+         first.bytes + ' bytes; ' + keysOf(first).slice(0, 3));
+    const found = await askPeople('?rows=shown&userq=longer-name-4999');
+    note(keysOf(found).join() === 'ps-somebody-with-a-longer-name-4999',
+         'C. and a search answers whom it finds', keysOf(found).join());
+    const chosen = await askPeople(
+      '?rows=shown&user=ps-somebody-with-a-longer-name-7');
+    note(chosen.json.user && !chosen.json.users.length,
+         'C. and nobody beside a person who is chosen',
+         String(chosen.json.users.length));
 
     // --- A. the console ---------------------------------------------------
     const targets = ['/admin-api/console?catalogs=files',
@@ -151,6 +204,57 @@ function childMain() {
          'A2. rows=index is the same answer with each setting its key and ' +
          'its two flags');
 
+    const metadata = await read('/admin-api/sts-metadata');
+    const shown = await read('/admin-api/sts-metadata?rows=shown');
+    note(metadata.endpoints.length === metadata.rows.length &&
+         metadata.endpoints.every(function (one, n) {
+           return one.path === metadata.rows[n].path;
+         }), 'A2. the metadata lists the same paths in endpoints and rows');
+    delete metadata.endpoints;
+    note(JSON.stringify(Object.keys(shown).sort()) ===
+           JSON.stringify(Object.keys(metadata).sort()) &&
+         JSON.stringify(shown.rows) === JSON.stringify(metadata.rows),
+         'A2. rows=shown is the metadata without endpoints',
+         Object.keys(shown).join());
+
+    const Runtime = require(ROOT_DIR + '/admin-ui/web_runtime');
+    const saved = Runtime.prototype.documentOf.call({
+      declaredQueryOf: function () { return undefined; }
+    }, '/admin/sts-metadata', { search: '?format=json' }, 'json');
+    note(saved === '/admin-api/sts-metadata',
+         'A2. and the file the page offers is the whole answer', saved);
+
+    // --- A3. the language chooser ------------------------------------------
+    // The operation writes a signed-in person's own language, so its handler
+    // is asked with one, on an app of the test's own.
+    const own = express();
+    const language = adminApi.ROUTES.filter(function (one) {
+      return one.method === 'POST' &&
+             one.path === '/admin-api/console/language';
+    })[0];
+    own.post('/admin-api/console/language', express.text({ type: '*/*' }),
+      function (req, res, next) {
+        res.locals.apiCaller = { name: PERSON, kind: 'person',
+                                 realm: 'default', scopes: [] };
+        realms.run(realms.get(realms.currentId()), function () {
+          Promise.resolve(language.handler(req, res, next)).catch(next);
+        });
+      });
+    const ownServer = http.createServer(own);
+    await new Promise(function (r) { ownServer.listen(0, '127.0.0.1', r); });
+    const spoken = await fetch('http://127.0.0.1:' +
+      ownServer.address().port +
+      '/admin-api/console/language?catalogs=files', { method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ lang: 'ar' }) });
+    const answer = await spoken.text();
+    ownServer.close();
+    note(spoken.status === 200 && JSON.parse(answer).ok === true &&
+         Buffer.byteLength(answer) < BUDGET,
+         'A3. choosing Arabic answers no more than the budget',
+         spoken.status + ' ' + Buffer.byteLength(answer) + ' ' +
+         answer.slice(0, 200));
+
     // --- B. the portal ----------------------------------------------------
     const person = await signin.signInToThePortal(
       'http://127.0.0.1:' + port, PERSON, null, { password: PASSWORD });
@@ -164,7 +268,8 @@ function childMain() {
       // Decoded, which is what is sent: this API compresses nothing.
       const r = await person.api('GET', target);
       const bytes = Buffer.byteLength(r.text || '');
-      if (r.status !== 200) {
+      // 403 is an answer too: a page for sponsors, asked by nobody's sponsor.
+      if (r.status !== 200 && r.status !== 403) {
         unanswered.push(target + ' ' + r.status);
       }
       if (bytes > BUDGET) {
