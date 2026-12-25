@@ -151,9 +151,11 @@ async function deadAndRevived() {
     assert.strictEqual(held.letters[0].errorCode, "STS-SSF-0096");
     assert.strictEqual(held.letters[0].cause, "dead-stream");
   });
+  // The receiver is told that its stream is enabled again, after the answer:
+  // one that still refused would have the stream failing once more.
+  far.answer = HttpStatus.ACCEPTED;
   const revived = await act("revive", dead.id);
   const open = await S.stateOf(realm, dead.id);
-  far.answer = HttpStatus.ACCEPTED;
   const good = await tell("account-disabled");
   const live = await K.coded(realm, "STS-SSF-0095", function () {
     return act("revive", dead.id);
