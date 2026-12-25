@@ -133,6 +133,21 @@ async function run(t) {
   t.check((await w.record.check()).state === 'none',
     '4. and nothing was stored by any of them');
 
+  // The realm names somebody else while the record is computed.
+  let names = NAMED;
+  const moved = new AgentAccountability(Object.assign({}, w.deps, {
+    governance: () => ({ dnOf: () => names }),
+    inventory: Object.assign({}, w.deps.inventory, {
+      each: async function (visit) {
+        const count = await w.deps.inventory.each(visit);
+        names = 'uid=eve,ou=users,dc=example,dc=com';
+        return count;
+      } }) }));
+  t.equal(errorCodes.codeOf(await moved.sign(vera, before.digest, FRESH)),
+    'STS-AGENT-0732', '4. who may sign is asked again before it is stored');
+  t.check((await w.record.check()).state === 'none',
+    '4. and then nothing is stored');
+
   const other = new AgentAccountability(w.deps);
   const all = await Promise.all([w.record, other, w.record, other].map(
     (one) => one.sign(vera, before.digest, FRESH)));

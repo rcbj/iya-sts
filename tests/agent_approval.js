@@ -109,6 +109,9 @@ function world(over) {
         return id === ACTING ? 'Helper' : '';
       },
       available: function (name) {
+        if (w.unknown) {
+          throw new Error('the directory cannot be read');
+        }
         return w.gone.indexOf(name) < 0;
       },
       memberOf: function (name, group) {
@@ -642,6 +645,27 @@ async function groups(t) {
   await w.settle();
   t.check(w.id('bob') !== '' && w.mails.length === 2,
     'G. a person who is disabled: the group is asked at once');
+  w = world();
+  w.who = { person: 'alice', group: GROUP };
+  w.unknown = true;
+  says(t, await w.settle(), 'invalid_request', 'STS-AGENT-0746',
+    'G. a person whose state cannot be read: nothing is asked');
+  w.unknown = false;
+  t.check(!w.mails.length && !w.id('bob') && !w.id('alice'),
+    'G. and nobody is asked in their place', JSON.stringify(w.mails));
+  await w.settle();
+  t.check(!!w.id('alice') && w.mails.length === 1, 'G. until it can be');
+  w.unknown = true;
+  await w.settle();
+  await w.book.sweep();
+  w.unknown = false;
+  t.check(!!w.id('alice') && !w.id('bob') && w.mails.length === 1,
+    'G. a request that waits stays with the person meanwhile',
+    JSON.stringify(w.mails));
+  w.gone = ['alice'];
+  await w.book.sweep();
+  t.check(!!w.id('bob'), 'G. and is put to the group once they are known ' +
+    'to be disabled');
   w = world();
   w.who = { person: '', group: '' };
   says(t, await w.settle(), 'invalid_request', 'STS-AGENT-0497',

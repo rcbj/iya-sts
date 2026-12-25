@@ -169,15 +169,32 @@ function throwsWithout(holder, member, fn) {
   return thrown;
 }
 
-function unread(t, id, groupDn) {
+function unread(t, id, groupDn, delegator, agentId) {
   log.debug('Entering unread().');
   const register = new agents.Agents(
     agents.Agents.defaultDeps());
   t.check(throwsWithout(credentials.directoryInstalled(),
     'readDelegationFacts', () => AgentApprovers.of(id)),
   'I. a person who cannot be read is not nobody');
+  const who = AgentApprovers.of(id).person;
+  for (const [holder, member] of [
+    [credentials.directoryInstalled(), 'readDelegationFacts'],
+    [credentials, 'accountDisabledState']]) {
+    t.check(throwsWithout(holder, member,
+      () => AgentApprovers.available(who)),
+    'I. whether they can answer is not no: ' + member);
+  }
   t.check(throwsWithout(ldap, 'readGroupEntry',
     () => register.groupDn(groupDn)), 'I. nor is a group');
+  let granted = null;
+  throwsWithout(ldap, 'readGroupEntry', function () {
+    granted = delegations.grant({ delegator: delegator, delegate: agentId,
+      sponsor: delegator, expiresAt: FUTURE, operations: ['read'],
+      approval: 'ciba', audiences: [AUDIENCE],
+      backupApproverGroup: groupDn });
+  });
+  t.equal(errorCodes.codeOf(granted || {}), 'STS-AGENT-0746',
+    'I. nor a backup approver group, when a delegation names it');
   t.check(throwsWithout(ldap, 'readGroupEntry',
     () => agents.principal(groupDn)), 'I. nor is whoever has a name');
   t.equal(register.groupDn('apr-none-' + STAMP), '',
@@ -209,7 +226,8 @@ async function cases(t) {
     return agent(t, alice.name, 'a' + made);
   };
   covering(t, alice.dn, next);
-  unread(t, delegate(t, alice.dn, next(), bob.dn), groupDn);
+  unread(t, delegate(t, alice.dn, next(), bob.dn), groupDn, alice.dn,
+    next());
   same(t, delegate(t, alice.dn, next(), bob.dn), alice.name, '',
     'A. the person who made it, and not its sponsor');
   const upper = next();

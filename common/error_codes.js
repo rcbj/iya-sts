@@ -27711,9 +27711,10 @@ const CODES = [
       '(#3404).',
     spec: '' },
   { code: 'STS-AGENT-0746',
-    summary: 'An answer to an agent\'s transaction was refused because the ' +
-      'directory could not say who may approve it, or what kind of approval ' +
-      'the delegation asks for (#3404).',
+    summary: 'A request for the approval of an agent\'s transaction, an ' +
+      'answer to one or a delegation that names a backup approver group ' +
+      'was refused because the directory could not say who approves, or ' +
+      'what kind of approval the delegation asks for (#3404).',
     spec: '' },
   // How many agents a person may let act in a row: 0770 to 0789.
   { code: 'STS-AGENT-0770',

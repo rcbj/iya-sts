@@ -130,6 +130,7 @@ const TARGET_CODE = 'STS-AGENT-0416';
 const LONG_CODE = 'STS-AGENT-0421';
 const GROUP_CODE = 'STS-AGENT-0706';
 const CHILD_GROUP_CODE = 'STS-AGENT-0707';
+const APPROVER_CODE = 'STS-AGENT-0746';
 const NO_OPERATIONS_CODE = 'STS-AGENT-0708';
 const COMPLETE_CODE = 'STS-AGENT-0709';
 const RESTRICTED_CODE = 'STS-AGENT-0160';
@@ -170,6 +171,8 @@ const TARGET = 'That audience or resource is not one the delegator may use.';
 const EMPTY = 'Those scopes, audiences, resources, and operations do ' +
   'not overlap the delegation.';
 const UNREADABLE = 'The delegations could not be read.';
+const UNREAD_GROUP = 'The backup approver group could not be read. ' +
+  'Try again.';
 const STANDING = 'The delegator is not an enabled entry of this realm.';
 const SPONSORED = 'Whoever answers for a delegation has to be an enabled ' +
   'entry of this realm.';
@@ -2002,8 +2005,16 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.approverGroupOf(). A child.");
       return this.refuse(CHILD_GROUP_CODE, CHILD_GROUP);
     }
-    const dn = typeof raw === 'string' && raw.length <= 1024 ?
-      require('./agent_governance').groupDnOf(raw) : '';
+    let dn = '';
+    try {
+      dn = typeof raw === 'string' && raw.length <= 1024 ?
+        require('./agent_governance').groupDnOf(raw) : '';
+    } catch (e) {
+      log.debug("Caught in AgentDelegations.approverGroupOf(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentDelegations.approverGroupOf(). Unreadable.");
+      return this.refuse(APPROVER_CODE, UNREAD_GROUP);
+    }
     log.debug("Leaving AgentDelegations.approverGroupOf(). " + !!dn);
     return dn ? { ok: true, value: dn } : this.refuse(GROUP_CODE, GROUP);
   }

@@ -662,22 +662,16 @@ class AgentGovernance {
    * The DN of a group of this realm.
    *
    * @param name - a group's name or its DN
-   * @returns the DN of its entry, or '' for anything else
+   * @returns the DN of its entry, or '' for anything else; it throws where
+   *   the directory cannot be read
    */
   groupDnOf(name: string): string {
     const { log } = this.deps;
     log.debug("Entering AgentGovernance.groupDnOf().");
-    let out = '';
-    try {
-      const found = this.deps.principal(String(name || '').trim());
-      const entry = found.kind === 'group' ?
-        require('../ldap/ldap_server').readGroupEntry(found.dn) : null;
-      out = entry ? String(entry.dn) : '';
-    } catch (e) {
-      // A directory that does not answer names no group.
-      log.debug("Caught in AgentGovernance.groupDnOf(): " +
-        ((e && (e as Error).message) || e));
-    }
+    const found = this.deps.principal(String(name || '').trim());
+    const entry = found.kind === 'group' ?
+      require('../ldap/ldap_server').readGroupEntry(found.dn) : null;
+    const out = entry ? String(entry.dn) : '';
     log.debug("Leaving AgentGovernance.groupDnOf(). " + !!out);
     return out;
   }

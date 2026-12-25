@@ -955,11 +955,22 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.ask(). Full.");
       return this.refuse(AgentApprovals.CODE_FULL, FULL);
     }
-    const who = approvers.of(asked.relationshipId);
-    const first = who.person && approvers.available(who.person)
-      ? [who.person] : [];
-    const people = first.length || !who.group ? first
-      : await approvers.members(who.group);
+    let who: Json = null;
+    let first: string[] = [];
+    let people: string[] = [];
+    try {
+      who = approvers.of(asked.relationshipId);
+      first = who.person && approvers.available(who.person)
+        ? [who.person] : [];
+      people = first.length || !who.group ? first
+        : await approvers.members(who.group);
+    } catch (e) {
+      // Nobody is asked in the place of somebody who may well be there.
+      log.debug("Caught in AgentApprovals.ask(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentApprovals.ask(). Unreadable.");
+      return this.refuse(AgentApprovals.CODE_UNREAD, UNCONFIRMED);
+    }
     if (!people.length) {
       log.debug("Leaving AgentApprovals.ask(). Nobody.");
       return this.refuse(AgentApprovals.CODE_NOBODY, NOBODY);
@@ -1030,7 +1041,8 @@ class AgentApprovals {
 
   /**
    * Puts a request to the group once the first part of its time has passed
-   * without an answer.
+   * without an answer, or once the person can give none. Where the directory
+   * cannot say, it stays where it is until the next time.
    *
    * @param key - the row's key
    * @returns a promise of whether anybody was added
@@ -1039,13 +1051,21 @@ class AgentApprovals {
     const { log, store, now, approvers } = this.deps;
     log.debug("Entering AgentApprovals.widen().");
     const row = store.get(key);
-    if (!row || row.state !== 'pending' || row.widened || !row.group ||
-        row.expiresAt <= now() ||
-        (row.widenAt > now() && approvers.available(row.person))) {
-      log.debug("Leaving AgentApprovals.widen(). Not now.");
+    let people: string[] = [];
+    try {
+      if (!row || row.state !== 'pending' || row.widened || !row.group ||
+          row.expiresAt <= now() ||
+          (row.widenAt > now() && approvers.available(row.person))) {
+        log.debug("Leaving AgentApprovals.widen(). Not now.");
+        return false;
+      }
+      people = await approvers.members(row.group);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.widen(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentApprovals.widen(). Unreadable.");
       return false;
     }
-    const people = await approvers.members(row.group);
     const held = store.get(key);
     if (!held || held.state !== 'pending' || held.widened) {
       log.debug("Leaving AgentApprovals.widen(). Answered meanwhile.");

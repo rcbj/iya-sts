@@ -191,17 +191,25 @@ class AgentApprovers {
 
   /**
    * Whether a person can answer now: they have an entry and their account
-   * is enabled. A state that cannot be read is not enabled.
+   * is enabled.
    *
    * @param username - the person
-   * @returns true when they can
+   * @returns true when they can; it throws where that cannot be read, so
+   *   that nobody is asked in their place
    */
   static available(username: string): boolean {
     log.debug("Entering AgentApprovers.available().");
     const facts = username
-      ? require('./credentials').delegationFactsFor(username) : null;
-    const yes = !!facts && facts.found === true && facts.person === true &&
-      require('./account_state').disabledState(username) === 'enabled';
+      ? require('./credentials').delegationFactsFor(username)
+      : { found: false };
+    const there = !!facts && facts.found === true && facts.person === true;
+    const state = there
+      ? require('./account_state').disabledState(username) : '';
+    if (!facts || state === 'unknown') {
+      log.debug("Leaving AgentApprovers.available(). Unreadable.");
+      throw new Error('whether a person can answer could not be read');
+    }
+    const yes = there && state === 'enabled';
     log.debug("Leaving AgentApprovers.available(). " + yes);
     return yes;
   }
