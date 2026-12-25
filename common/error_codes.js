@@ -26669,9 +26669,9 @@ const CODES = [
   { code: 'STS-AGENT-0395',
     summary: 'A token issued to an agent was answered as inactive, because ' +
       'its delegation, its agent or its execution session has ended, or ' +
-      'the delegator has lost every scope or API it is for; or a token that ' +
-      'names no agent was presented, and its client has become an agent\'s ' +
-      'since it was issued (#3028).',
+      'the delegator has lost every scope, or an API, it is for; or a ' +
+      'token that names no agent was presented, and its client has become ' +
+      'an agent\'s since it was issued (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0396',
     summary: 'A request named an execution session that is not a string, or ' +
@@ -27220,9 +27220,9 @@ const CODES = [
       'be fetched (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0621',
-    summary: 'An identity assertion authorization grant was refused ' +
-      'because it was issued to another client, or its own did not ' +
-      'authenticate (#3028).',
+    summary: 'An agent platform\'s assertion was refused because the ' +
+      'client that presented it did not authenticate, or it was issued to ' +
+      'another client (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0622',
     summary: 'An identity assertion authorization grant was refused ' +

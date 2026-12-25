@@ -7091,7 +7091,9 @@ transaction. An execution session that has ended refuses, and the same class
 answers introspection and every door a derived token comes back to (`ended()`).
 **A token has what its delegator still holds**: introspection and this
 service's own resource endpoints read the scope claim through
-`AgentRenewal.use()`, and a token with no scope left, or for no API left, has ended. RFC 7662
+`AgentRenewal.use()`. A token with no scope left has ended, and so has one
+for an API that is no longer passed on: it names all of its audiences wherever
+it is presented, so it is never good for some of them. RFC 7662
 section 2.2 lets the answer differ from the token. A permission is matched
 under its bare name only on a token for its own API.
 

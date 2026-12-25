@@ -330,6 +330,12 @@ For work that began at another issuer it is given that issuer, as
 which are permitted.
 It is never sent to a remote PEP.
 
+Its rules also hold a client to what the subject token gives: the token was
+issued to that client or addressed to it, no scope is wider than its own, and
+the person's sign-on session is live. A policy of your own that permits
+everything takes these away for ordinary clients. Start from the template, and
+change what differs.
+
 When there is no issuance policy to decide with, the answer depends on the
 application:
 

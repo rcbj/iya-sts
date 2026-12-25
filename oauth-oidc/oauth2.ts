@@ -24000,7 +24000,7 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.asDelegatedNow().");
     const bound = claims.typ === 'Refresh' && claims.agent_binding
       ? Object.assign({ scope: claims.scope, aud: claims.resources },
-                      claims.agent_binding) : claims;
+                      claims.agent_binding, { renews: true }) : claims;
     const now = require('./agent_renewal').use(bound);
     let out = claims;
     if (now.code) {

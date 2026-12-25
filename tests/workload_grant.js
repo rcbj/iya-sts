@@ -244,9 +244,13 @@ function childMain() {
       JSON.stringify(issued));
       const beside = w.agent('beside');
       await w.refusedFor('6. a grant through another agent\'s client',
-        'STS-AGENT-0352', wag(), { clientId: beside.client });
+        'STS-AGENT-0352', wag(), { clientId: beside.client,
+          clientAuthenticated: true });
       await w.accepted('6. a client that is no agent\'s, on no host, carries ' +
         'one: the platform\'s host is the host', wag(),
+      { clientId: 'agk-tool-' + w.stamp, clientAuthenticated: true });
+      await w.refusedFor('6. a client that is only named, on whose ' +
+        'permissions the token would be', 'STS-AGENT-0621', wag(),
       { clientId: 'agk-tool-' + w.stamp });
       const joined = await w.accepted('6. another grant is valid', wag());
       note(joined && issued && joined.sessionId === issued.sessionId,
@@ -395,7 +399,8 @@ function childMain() {
         'STS-AGENT-0106', nothing, nothing, {},
         { resources: ['https://other.example'] });
       await before('through another agent\'s client', 'STS-AGENT-0352',
-        nothing, nothing, {}, { clientId: beside.client });
+        nothing, nothing, {}, { clientId: beside.client,
+          clientAuthenticated: true });
       await before('in another agent\'s session', 'STS-AGENT-0394',
         nothing, nothing, {}, { agentSession: issued.sessionId });
       await before('the realm\'s policy denies', 'STS-AGENT-0122',

@@ -206,7 +206,7 @@ class AgentPlatformGrant {
     AgentPlatformGrant.checked(input, platform, claims);
     AgentPlatformGrant.heldBy(input, claims);
     const who = platform.profile === 'wag'
-      ? AgentPlatformGrant.workload(platform, claims)
+      ? AgentPlatformGrant.workload(input, platform, claims)
       : AgentPlatformGrant.identity(input, platform, claims);
     const asked = AgentPlatformGrant.asked(input, platform, claims);
     await AgentPlatformGrant.spend(input, platform, claims);
@@ -495,15 +495,25 @@ class AgentPlatformGrant {
 
   /**
    * Whom a workload authorization grant is about: the agent recorded for
-   * the workload, or nobody yet.
+   * the workload, or nobody yet. It needs no client. A client it names has
+   * the token issued to it, with the permissions it holds, so it has to
+   * authenticate: a name alone, a public client's too, proves nothing.
    *
+   * @param input - `redeem()`'s
    * @param platform - the registration
    * @param claims - the verified claims
    * @returns the agent, its credential's state and whom it acts for
-   * @throws PlatformRefusal when several agents record it
+   * @throws PlatformRefusal when a client is named and did not authenticate,
+   *   or several agents record the workload
    */
-  private static workload(platform: Json, claims: Json): Json {
+  private static workload(input: Json, platform: Json, claims: Json): Json {
     log.debug("Entering AgentPlatformGrant.workload().");
+    if (input.clientId && input.clientAuthenticated !== true) {
+      log.debug("Leaving AgentPlatformGrant.workload(). The client.");
+      throw new PlatformRefusal('STS-AGENT-0621', 'invalid_grant',
+        'The client that presents the assertion did not authenticate. ' +
+        'Authenticate it, or send the request with no client.');
+    }
     const known = require('../common/agents').workloadOf(platform.issuer,
       claims.sub, String(platform.tenantValue || ''));
     if (known.known && !known.agentId) {
@@ -876,7 +886,7 @@ class AgentPlatformGrant {
         HttpStatus.SERVICE_UNAVAILABLE);
     }
     log.debug("Leaving AgentPlatformGrant.firstUse(). Made.");
-    return AgentPlatformGrant.workload(platform, claims);
+    return AgentPlatformGrant.workload(input, platform, claims);
   }
 
   /**

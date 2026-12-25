@@ -5568,7 +5568,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0392` | An agent session was refused because its delegation does not name the audience (#3028). | — |
 | `STS-AGENT-0393` | An agent session was refused because its agent is not active or restricted, or an agent above it is not (#3028). | — |
 | `STS-AGENT-0394` | An issuance was refused because the execution session it named belongs to another agent, delegation or audience (#3028). | — |
-| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended, or the delegator has lost every scope or API it is for; or a token that names no agent was presented, and its client has become an agent's since it was issued (#3028). | — |
+| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended, or the delegator has lost every scope, or an API, it is for; or a token that names no agent was presented, and its client has become an agent's since it was issued (#3028). | — |
 | `STS-AGENT-0396` | A request named an execution session that is not a string, or named one where no agent is a party to what it asks for (#3028). | — |
 | `STS-AGENT-0397` | An agent was issued nothing because the person at the root of its delegation chain could not be read, so no restriction hold could be asked for that person (#3028). | — |
 | `STS-AGENT-0398` | A person signed in to, or was asked to approve, an agent's own OAuth client, or it asked for that person's token, with no live delegation from that person to the agent, or with a register that could not be read (#3028). | — |
@@ -5692,7 +5692,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0618` | A platform's assertion was refused because it was already used (#3028). | — |
 | `STS-AGENT-0619` | A platform's assertion could not be judged, because something it is judged by could not be read (#3028). | — |
 | `STS-AGENT-0620` | The public keys of a registered agent platform could not be fetched (#3028). | — |
-| `STS-AGENT-0621` | An identity assertion authorization grant was refused because it was issued to another client, or its own did not authenticate (#3028). | — |
+| `STS-AGENT-0621` | An agent platform's assertion was refused because the client that presented it did not authenticate, or it was issued to another client (#3028). | — |
 | `STS-AGENT-0622` | An identity assertion authorization grant was refused because no one person is linked to its subject (#3028). | — |
 | `STS-AGENT-0623` | An identity assertion authorization grant was refused because it names another actor than the agent presenting it (#3028). | — |
 | `STS-AGENT-0624` | A platform's assertion was refused because neither it nor the request names one of several audiences (#3028). | — |
