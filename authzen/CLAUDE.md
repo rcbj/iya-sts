@@ -39,6 +39,7 @@ advertised only while it is on.
 | `authzen_external_pdp.ts` | Direction B (#1200): this authorization server asks an external PDP before it issues an OAuth access token for an RFC 8693 exchange. A library, no route. `oauth2.ts`'s token grant requires it only while `authzen.externalPdp` is on, and only on the branch that mints an access token. |
 | `authzen_access_request.ts` | The Access Request and Approval Profile and its CALLBACK companion (#1180): the requestable denial, its `binding_token` and `binding_hash`, the denial record an `evaluation_id` resolves, `approval.state`, the submission, the per-realm task store and its index, the status and cancellation, `decide()` (the one door the portal and the console reach), the approval's verification at re-evaluation, the mail, the callback and the `authzen.access-requests` job. A library; `authzen.ts` registers its four routes, the submission schema among them. |
 | `agent_decision.ts` | **An evaluation whose subject is an AI agent (#3028).** Finds the agent, its delegation and its session and reads every register. See *AN AGENT AS THE SUBJECT* below. |
+| `ext_authz.ts` | **External authorization, the gRPC method gateways call, over the evaluation (#3257)**, with `ext_authz_rules.ts` (which question a request is), `ext_authz_request.ts` (a request read one way only) and `ext_authz_token.ts` (whom it is from). See *EXTERNAL AUTHORIZATION* below. |
 | `authzen_model.ts` | **The AuthZEN model, as the endpoints read it (#1579).** Builds every request's shape pass from `models/generated/authzen.json`, answers the lists the code branches on, and holds every answer to its member set. A leaf. See *THE REQUEST SHAPES ARE THE MODEL'S*, below. |
 | `authzen_admin.ts` | What the AuthZEN tab of `/admin/xacml` shows and does: `view()` and `act()` (`set-attribute`, `remove-attribute`, `set-scope`), shared by the console and `mgmt-api/authzen_api.ts`'s `/admin-api/xacml/authzen` operations (rule 7). A library, built by the root beside the other API modules. |
 
@@ -1374,6 +1375,11 @@ assertion that does not verify, 0167 one already spent, 0168 one that
 could not be spent, 0169 two `subscribe` URLs, 0170 a standing callback's
 claim, 0171 a Shared Signals event's claim; 0172 a catalogue row
 whose text names an operator error code, refused at the write (#3020).
+0180–0197 external authorization (#3257): 0180–0181 a gateway rule's write,
+0182–0185 the gateway's own problem, 0186–0191 the token, 0192–0194 the
+request and the rules, 0195 a yes with an obligation, 0196 an approved call,
+0197 a fault, 0198 an approval under a rule that compares no arguments,
+0199 an MCP server's rules overtaken each time.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 
@@ -1442,3 +1448,93 @@ reverse proxy ask here as well, so `agentOf()` reads the names a token and a
 connection give an agent: `urn:sts:client:`, a SPIFFE ID, a certificate's
 fingerprint and an outside workload's issuer and subject. A revoked one
 refuses; it never becomes "not an agent".
+
+## EXTERNAL AUTHORIZATION, AN ADAPTER OVER THIS ADAPTER (#3257, 2026-12-24)
+
+Envoy's gRPC method `envoy.service.auth.v3.Authorization/Check`, off by
+default (`authzen.extAuthz`). A gateway sends the HTTP request it holds;
+`ext_authz.ts` makes one AuthZEN evaluation of it and calls `evaluateInside()`,
+which is what `POST /access/v1/evaluation` calls. The admission, the scope,
+the agent decision, the policies, the audit row and the decision record are
+therefore that endpoint's. **Nothing is permitted in these files**, `initialize`
+of an MCP server included; `docs/v1.3.x/external-authorization.md` is the
+user's page.
+
+* **IT IS AN EXPRESS ROUTE ON THE MAIN LISTENER, NOT A GRPC SERVER.** That
+  listener speaks HTTP/2, and gRPC adds five bytes before the message and a
+  status in the trailers. So it is dispatched, counted, budgeted and relayed
+  between cells as any route. A worker and a cell answer over HTTP/1.1, so
+  `common/grpc_trailers.ts` hands their trailers on. An error before a message
+  is a trailers-only answer.
+* **`app.js` ENTERS THE REALM OF THE CERTIFICATE for this one path**
+  (`realmOf()`), because the method's path has no place for a realm. A realm in
+  the path or the realm's own listener come first, never a header. The
+  certificate only chooses; `admit()` then authenticates in that realm.
+* **THE BODY IS READ BY `intake()`, before the service's parsers**, to a bound
+  of its own, onto `rawBody` and never `body`: it holds somebody's token and
+  the debug log writes `body` out. **`intake()` binds what follows to the
+  request's context**: a stream's events run where the stream was made, so the
+  second check on one connection would otherwise lose the ambient realm
+  (`tests/authzen_ext_authz.js` J).
+* **The issuer is judged at the address the gateway's own request names**, as at
+  every other door, and that is `:authority` here. Envoy sends its cluster's
+  name unless told otherwise, so the examples name the public address. It also
+  offers TLS 1.2 at most by default. Both were found with the real gateway.
+* **A gateway names an application only when it has several**
+  (`gatewayApplicationOf()`): its own identifier is always in its scope and is
+  not what it asks about.
+* **TWO KINDS OF NO.** A gateway may be set to let a request through when it
+  could not ask. So whatever is about the checked REQUEST is a
+  `denied_response`, 503 included, and only what is about the GATEWAY is a gRPC
+  error. Do not turn a problem with a request into one. A caller that could not
+  be admitted for now (429, 503) is a denial as well, with the door's
+  `Retry-After`.
+* **A REQUEST THAT CAN BE READ TWO WAYS IS REFUSED** (`ext_authz_request.ts`):
+  the server behind the gateway reads the same bytes with another parser. A
+  member twice, a batch, an escape, a case that is a more specific rule's. No
+  second value is ever chosen.
+* **A RULE NAMES THE QUESTION AND THE POLICY ANSWERS IT**
+  (`ext_authz_rules.ts`). The most specific applies whatever the order. One
+  rule that cannot be read, and none is used (0193): it may be the one that
+  applies. They are values of `appExtAuthzRule`, written as
+  `appAuthzenApplication` is, and audited as `application.update`.
+  `add-mcp-gateway-rules` writes the eight of an MCP server, and
+  `xacml_templates.ts`'s `mcp-server` is the policy for them.
+* **THE TOKEN IS VERIFIED HERE, AS A RESOURCE SERVER WOULD**, addressed to the
+  application and asked for its standing. `context.sts_agent` is filled from
+  the verified claims only.
+* **NO PROOF IS SPENT.** The server behind the gateway checks the same DPoP
+  proof again, so `verifyProof()` is asked with `peek` and this door has a
+  claim scope of its own (`ext-authz-proof`).
+* **AN APPROVAL COMES IN THE TOKEN AND IS GOOD FOR ONE CALL.** Over AuthZEN the
+  gateway spends it by exchanging the token. This form exchanges nothing, so
+  after a Permit `once()` claims the approval (its id, whatever the token on it
+  names), or [agent, delegation, session, transaction id] where there is none,
+  in `cluster_claims`, until both the token and the approval have run out, and
+  the arguments of a tool must be what was shown, both ways round. The claim is
+  taken at the yes, not when the tool has run. **Only a `tools/call` rule has
+  arguments to compare, so no approval counts under another** (0198).
+* **A FAULT IS A 503 IN THE PROTOCOL'S MESSAGE** (0197, `fault()`), never an
+  HTTP 500 or a gRPC error, both of which a gateway may take for a service it
+  could not ask. `registerRoutes()` has an error handler for what fails before
+  the route. An Indeterminate and an unreadable register are `undecided` on
+  the item's result, which is 503 too; the AuthZEN API does not send it.
+* **`add-mcp-gateway-rules` writes under the store's guard**
+  (`guardApplicationWrite()`), because the rules are read and judged together
+  (no clash, a limit) before they are written. That two at once both stay is
+  not the guard's: the store merges a list value by value. **The acts on one
+  application take turns in a process** (`mcpRulesInTurn`): one that is
+  overtaken writes twice, and another that wrote between closed a cycle with
+  it, which the store ended by rolling one back (STS-STORE-0195, 503). A turn
+  is given back however the act ended, and after `MCP_RULES_TURN_MS` if it has
+  not; who waited that long is refused, 0199, with nothing written. A
+  DIFFERENT act on the same entry, in that moment, still can: a single `add`
+  of one rule is unguarded and in no line, as every value of an entry. The one
+  rolled back wrote nothing and may be sent again.
+* **A YES WITH AN OBLIGATION IS A NO** (0195): the protocol cannot hand one on.
+
+`tests/ext_authz_reading.js` holds the reading and the rules,
+`tests/authzen_ext_authz.js` the door in process over HTTP/2 with a gRPC
+client, `tests/protocol/sts_authzen_ext_authz.js` the same against a running
+service, and `tests/protocol/sts_ext_authz_{envoy,agentgateway}.js` the two
+real gateways.

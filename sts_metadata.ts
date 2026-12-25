@@ -668,6 +668,16 @@ const SPECS: Spec[] = [
               'policy actions, paged and not transitive. Missing: ' +
               'per-result obligations in a search, and the OAuth profile, ' +
               'still a draft.' },
+  { id: 'ext-authz', name: 'External authorization, envoy.service.auth.v3',
+    where: 'The Envoy project',
+    url: 'https://www.envoyproxy.io/docs/envoy/latest/api-v3/service/auth/' +
+         'v3/external_auth.proto',
+    coverage: 'partial: the gRPC method Authorization/Check about an HTTP ' +
+              'request, one uncompressed message, each asked as an AuthZEN ' +
+              'evaluation. A yes changes nothing in the request, and a no ' +
+              'has a status, a JSON body and, on 401, a challenge. Missing: ' +
+              'the plain HTTP form, headers added or removed on a yes, ' +
+              'dynamic metadata, and connections that are not HTTP.' },
   { id: 'authzen-arap',
     name: 'AuthZEN Access Request and Approval Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -4430,6 +4440,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'authzen:evaluate, or both — and must hold AUTHZEN_PEPS and be ' +
           'scoped to the application it asks about. A denial is 200 false; ' +
           'a fault the PDP reached is a 500, never false.' },
+  { path: '/envoy.service.auth.v3.Authorization/Check', group: 'AuthZEN',
+    name: 'A gateway\'s external authorization check (gRPC)',
+    specs: ['ext-authz', 'authzen10'],
+    what: 'The gRPC method Envoy and other gateways call about each HTTP ' +
+          'request they hold, on this listener, off by default ' +
+          '(authzen.extAuthz). The realm is the one that issued the ' +
+          'gateway\'s client certificate, or the one in the path. The ' +
+          'gateway is admitted as at /access/v1; the request\'s access ' +
+          'token says who asks; the application\'s gateway rules ' +
+          '(appExtAuthzRule) say which action on which resource it is; and ' +
+          'the AuthZEN evaluation answers. A request that no rule is for, ' +
+          'or that two programs could read differently, is refused.' },
   { path: '/access/v1/evaluations', group: 'AuthZEN',
     name: 'A batch of access evaluations',
     specs: ['authzen10'],

@@ -1100,6 +1100,17 @@ model Application {
     what: "AUTHZEN CALLBACK RETRY (#1202): one registered callback URL and the attempts and backoff that override authzen.callbackAttempts and authzen.callbackBackoffS for it. The value is the URL, then attempts=N (1 to 20), backoff=S (60 to 86400) and subscribe, any of them; subscribe (#2022, at most one URL) makes the URL a standing subscription to every access request the application submits without a callback, while authzen.accessRequestStandingCallbacks is on. The URL must also be an appAuthzenCallbackUri value. Absent, that URL uses the realm's settings. Set by an administrator, never by the caller."
   })
   appAuthzenCallbackConfig?: string[];
+  // A GATEWAY'S RULES (#3257): what the requests of this application, as a
+  // gateway in front of it sees them, ask AuthZEN about. Read by
+  // `authzen/ext_authz.ts` on every check; `authzen/ext_authz_rules.ts` is
+  // the grammar. Not family-scoped: an API needs no OAuth family.
+  @attr(#{
+    editable: "multi",
+    kind: "multi",
+    from: "the console (the AuthZEN tab), the management API, or by hand",
+    what: "ONE GATEWAY RULE (#3257): what a request to this application is, when a gateway asks about it by external authorization (envoy.service.auth.v3). A JSON object {\"path\", \"method\", \"rpc\", \"tool\", \"query\", \"action\", \"type\", \"id\"}: `path` is a pattern in which {name} is one segment and a last ** the rest; `rpc` a JSON-RPC method of a POST and `tool` a tool of tools/call; `query` allow lets the request have a query; `action`, `type` and `id` are the action and the resource AuthZEN is asked about, and `id` may repeat a name of the path, or {tool}. The most specific rule applies. A rule permits nothing: the policy answers. A request no rule is for is refused."
+  })
+  appExtAuthzRule?: string[];
   // -------------------------------------------------------------------
   // RFC 9470, STEP-UP AUTHENTICATION (2026-09-13). TWO ATTRIBUTES ON A
   // RESOURCE: what it requires of the authentication behind an access token

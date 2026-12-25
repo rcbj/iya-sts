@@ -842,7 +842,7 @@ class SpaClient extends WebPage {
     }
     let json: Json = {};
     try {
-      const res = await this.env.fetch(
+      const res = await this.fetchAgain(
         this.issuerUrl('/.well-known/oauth-authorization-server'),
         { headers: { 'Accept': 'application/json' } });
       json = res.status === HttpStatus.OK ? await res.json() : {};
@@ -1059,7 +1059,7 @@ class SpaClient extends WebPage {
     const meta = await this.asMetadata();
     let keys: Json[] = [];
     try {
-      const res = await this.env.fetch(String(meta.jwks_uri ||
+      const res = await this.fetchAgain(String(meta.jwks_uri ||
         this.issuerUrl('/oauth2/jwks')),
         { headers: { 'Accept': 'application/json' } });
       keys = ((await res.json()) || {}).keys || [];

@@ -280,8 +280,8 @@
     "text": "AuthZEN"
   },
   "listeners.applications.authzen.what": {
-    "en": "26f176a9b231df2f",
-    "text": "La AuthZEN Authorization API: evaluaciones de acceso sobre el motor XACML, y su documento de metadatos."
+    "en": "e9b66d18bb89f8bd",
+    "text": "La AuthZEN Authorization API: evaluaciones de acceso sobre el motor XACML, su documento de metadatos y la comprobación de autorización externa de una pasarela."
   },
   "listeners.applications.uma.label": {
     "en": "6d9ae1cf94d49aa6",

@@ -6742,6 +6742,26 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0171` | An access request's Shared Signals event could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again from this process. | logged; the event is not sent now and is tried again by the job |
 | `STS-AUTHZEN-0172` | An AuthZEN attribute catalogue row was refused because one of its members contains an operator error code. The row is returned on every page and answer that lists the catalogue, and a code is recorded rather than sent (#3020). | the write is refused; the sentence does not quote the value |
 | `STS-AUTHZEN-0173` | An AuthZEN caller's client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401, an error message |
+| `STS-AUTHZEN-0180` | A gateway rule (appExtAuthzRule) was refused, because it is not one: the console's and the management API's write, and the act that adds the rules of an MCP server (#3257). | the write is refused; the sentence says which member is wrong |
+| `STS-AUTHZEN-0181` | A gateway rule was refused, because the application already has one for the same requests, has the most it may have, or mixes rules that read the body with rules that do not at one path (#3257). | the write is refused |
+| `STS-AUTHZEN-0182` | A POST to the external authorization method did not have a gRPC content type. | HTTP 415, as the gRPC protocol says |
+| `STS-AUTHZEN-0183` | A gateway asked for an external authorization check in a realm where it is off: authzen.extAuthz, authzen.enabled or xacml.enabled is off, or the realm has no sts-authzen-api application. | gRPC UNIMPLEMENTED |
+| `STS-AUTHZEN-0184` | A gateway's external authorization check was larger than authzen.extAuthzMaxMessageBytes and was not read. | gRPC RESOURCE_EXHAUSTED |
+| `STS-AUTHZEN-0185` | A gateway's external authorization check was not one uncompressed CheckRequest about an HTTP request. | gRPC INVALID_ARGUMENT |
+| `STS-AUTHZEN-0186` | The request a gateway asked about had no bearer or DPoP access token, or not one alone. | the gateway answers its client 401 |
+| `STS-AUTHZEN-0187` | The access token of a request a gateway asked about is not one of this realm that can be used: its signature or handle, its type, its dates, its issuer, or whom it names. | the gateway answers its client 401 invalid_token |
+| `STS-AUTHZEN-0188` | The access token of a request a gateway asked about is not addressed to the application the gateway asks for. | the gateway answers its client 401 invalid_token |
+| `STS-AUTHZEN-0189` | The access token of a request a gateway asked about no longer stands: it was revoked, or its delegation, its account or its session has ended. The row says which. | the gateway answers its client 401 invalid_token |
+| `STS-AUTHZEN-0190` | The access token of a request a gateway asked about is bound to a key that the request did not prove, or is not bound where the realm asks that it is. | the gateway answers its client 401 invalid_token |
+| `STS-AUTHZEN-0191` | Whether the access token of a request a gateway asked about still stands, or whether its DPoP proof was used before, could not be read. | the gateway answers its client 503 |
+| `STS-AUTHZEN-0192` | The request a gateway asked about could be read in more than one way, or is no JSON-RPC message where the application's rules need one. The row says what was wrong with it. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0193` | The gateway rules of an application could not be used: its entry could not be read, or one of its rules is not one. No rule is used then, because the one that cannot be read may be the one that applies. | the gateway answers its client 503 |
+| `STS-AUTHZEN-0194` | No gateway rule of the application is for the request a gateway asked about. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0195` | A policy permitted what a gateway asked about, with an obligation. External authorization cannot hand one on, so the answer is no. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0196` | A call that a person had approved was refused: its arguments are not what the person was shown, or the approved call was already made. The row says which. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0197` | A gateway's external authorization check could not be answered: a fault, or the record of the approved calls that were made could not be read. | the gateway answers its client 503 |
+| `STS-AUTHZEN-0198` | A gateway's request rested on a person's approval, or needed one, and its gateway rule is not for tools/call, so what was approved cannot be compared with what is sent. | the gateway answers its client 403 |
+| `STS-AUTHZEN-0199` | The gateway rules of an MCP server were not added: other requests changed the application's rules each of the eight times they were written, or this request waited 15 seconds behind another one for the same application. Nothing was added, and it can be sent again. | HTTP 400 at the door |
 
 ## STS-FGA
 

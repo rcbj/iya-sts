@@ -1039,5 +1039,20 @@
   "protection.addList": "Lägg till listan i fältet",
   "protection.recipientOne": "{field} rymmer ett uttryck: lämna exakt ett i listan.",
   "protection.addedN": "Lade till {n} uttryck i {field}. Tryck på Spara i formuläret för att behålla dem.",
-  "embeddedPeps.eventsExcluded": "Programmets Shared Signals-strömmar kan inte bära pep-policies-changed (dess ssfAllowedEvents utesluter den, eller så rapporterade PEP:en det), så dessa PEP:er i läget local får veta om en policyändring först vid sin reservhämtning: {peps}. Lägg till urn:iya:sts:secevent:event-type:pep-policies-changed i ssfAllowedEvents."
+  "embeddedPeps.eventsExcluded": "Programmets Shared Signals-strömmar kan inte bära pep-policies-changed (dess ssfAllowedEvents utesluter den, eller så rapporterade PEP:en det), så dessa PEP:er i läget local får veta om en policyändring först vid sin reservhämtning: {peps}. Lägg till urn:iya:sts:secevent:event-type:pep-policies-changed i ssfAllowedEvents.",
+  "gw.heading": "Gatewayregler",
+  "gw.note": "Vad en begäran till den här applikationen är när en gateway frågar om den genom extern auktorisering (envoy.service.auth.v3). Den mest specifika regeln gäller, och en begäran utan regel nekas. En regel tillåter ingenting: policyn besvarar frågan som regeln anger.",
+  "gw.none": "Den här applikationen har inga gatewayregler, så varje begäran som en gateway frågar om nekas.",
+  "gw.colRequest": "Begäran",
+  "gw.colRpc": "JSON-RPC-metod och verktyg",
+  "gw.colAction": "Åtgärd",
+  "gw.colResource": "Resurs",
+  "gw.remove": "Ta bort",
+  "gw.mcpHeading": "Regler för en MCP-server",
+  "gw.mcpNote": "Lägger till reglerna för en session, listan över verktyg och ett anrop av varje verktyg efter dess namn. Skapa sedan en policy från mallen ”MCP server behind a gateway” för att ange vilka verktyg som får anropas.",
+  "gw.path": "MCP-serverns sökväg",
+  "gw.mcpAdd": "Lägg till reglerna",
+  "gw.oneHeading": "En regel",
+  "gw.rule": "Regeln som JSON",
+  "gw.add": "Lägg till regeln"
 }

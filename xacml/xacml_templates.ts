@@ -5945,6 +5945,92 @@ const TEMPLATES: TemplateRow[] = [
     }
   },
   {
+    // -----------------------------------------------------------------------
+    // AN MCP SERVER BEHIND A GATEWAY (#3257): the policy that goes with the
+    // ready set of gateway rules (`authzen/ext_authz_rules.ts`, mcpSet()),
+    // which names three actions. An ordinary policy: it permits what it says,
+    // for whoever asks with a token for the application, and an agent's
+    // delegation is asked apart from it, as always.
+    // -----------------------------------------------------------------------
+    id: 'mcp-server',
+    label: 'MCP server behind a gateway',
+    blurb: 'Which tools of one MCP server may be called, asked by a gateway ' +
+           'through AuthZEN or external authorization. It goes with the ' +
+           'gateway rules an application gets for an MCP server.',
+    what: 'Produces a Policy that applies to AuthZEN questions about one ' +
+          'application. One rule permits a session with the server ' +
+          '(mcp.connect) and the list of its tools (mcp.list), and one ' +
+          'permits a call (mcp.call) of the tools you name. The combining ' +
+          'algorithm is deny-unless-permit, so every other tool is refused. ' +
+          'Add a condition to the second rule to say who may call them.',
+    parameters: [
+      { name: 'application', label: 'The application',
+        dflt: 'example-mcp-server', type: 'string',
+        help: 'The identifier of the application that stands for the MCP ' +
+              'server.' },
+      { name: 'tools', label: 'Tools that may be called',
+        dflt: '', type: 'list',
+        help: 'Names as the server lists them, separated by commas or line ' +
+              'ends. With none, no call is permitted.' }
+    ],
+    build: function (answers, options) {
+      log.debug('Entering buildMcpServer().');
+      const is = function (value: string, category: string, id: string) {
+        log.debug('Entering is(). ' + id);
+        log.debug('Leaving is().');
+        return B.match(F1 + 'string-equal', B.value(TYPE.STRING, value),
+                       B.designator(category, id, TYPE.STRING));
+      };
+      const action = function (name: string) {
+        log.debug('Entering action(). ' + name);
+        log.debug('Leaving action().');
+        return is(name, model.CATEGORY.ACTION, model.ATTRIBUTE.ACTION_ID);
+      };
+      const application = String(answers.application || '');
+      const tools = B.listOf(answers.tools);
+      const rules: any[] = [{
+        id: options.idBase + ':rule:connect-and-list',
+        effect: model.EFFECT.PERMIT,
+        description: 'A session with the server, and the list of its tools.',
+        target: B.targetOf([[action('mcp.connect'), action('mcp.list')]]),
+        condition: null, obligations: [], advice: []
+      }];
+      if (tools.length) {
+        rules.push({
+          id: options.idBase + ':rule:call',
+          effect: model.EFFECT.PERMIT,
+          description: 'A call of ' + tools.join(', ') + '.',
+          target: B.targetOf([[action('mcp.call')],
+            [is('tool', model.CATEGORY.RESOURCE,
+                'urn:sts:xacml:authzen:resource-type')],
+            tools.map(function (tool: string) {
+              return is(tool, model.CATEGORY.RESOURCE,
+                        model.ATTRIBUTE.RESOURCE_ID);
+            })]),
+          condition: null, obligations: [], advice: []
+        });
+      }
+      log.debug('Leaving buildMcpServer(). ' + rules.length + ' rule(s).');
+      return {
+        kind: 'Policy',
+        id: options.idBase,
+        version: '1.0',
+        description: 'What a gateway may let through to the MCP server "' +
+                     application + '". Anything not permitted below is ' +
+                     'denied.',
+        combiningAlgId: model.RULE_ALG.DENY_UNLESS_PERMIT,
+        target: B.targetOf([
+          [is('authzen', model.CATEGORY.ENVIRONMENT,
+              'urn:sts:xacml:protocol')],
+          [is(application, model.CATEGORY.ENVIRONMENT,
+              'urn:sts:xacml:authzen:application')]]),
+        variables: {},
+        rules: rules,
+        obligations: [], advice: []
+      };
+    }
+  },
+  {
     id: 'abac',
     label: 'Attribute-based (ABAC)',
     blurb: 'A permission is granted on what is TRUE about the subject, the ' +
