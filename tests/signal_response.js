@@ -168,7 +168,7 @@ function childMain() {
     };
 
     consoleSession('sr-erin');
-    const observed = push('session-revoked', erin);
+    const observed = await push('session-revoked', erin);
     note(observed.status === HttpStatus.ACCEPTED && observed.entry.verified &&
          observed.entry.reactions.length === 1 &&
          observed.entry.reactions[0].observed === true &&
@@ -177,18 +177,18 @@ function childMain() {
          'what the policy permitted, and ends nothing',
          JSON.stringify(observed.entry && observed.entry.reactions));
     config.setOverride('ssf.actOnSignalsInDevelopment', true);
-    const taken = push('session-revoked', erin);
-    const again = push('session-revoked', erin);
+    const taken = await push('session-revoked', erin);
+    const again = await push('session-revoked', erin);
     note(endedOf(taken) === 1 && endedOf(again) === 0,
          'C2. with ssf.actOnSignalsInDevelopment on, the console\'s own ' +
          'session for the person named is ended — once',
          JSON.stringify([taken.entry.reactions, again.entry.reactions]));
     consoleSession('sr-erin');
-    const other = push('credential-change', frank);
+    const other = await push('credential-change', frank);
     note(endedOf(other) === 0 && other.entry.reactions.length === 1,
          'C3. an event about somebody else ends nothing of theirs',
          JSON.stringify(other.entry.reactions));
-    const forged = push('session-revoked', erin, {}, true);
+    const forged = await push('session-revoked', erin, {}, true);
     note(forged.status === HttpStatus.ACCEPTED && forged.entry
       .verified === false &&
          forged.entry.reactions.length === 0,
@@ -197,12 +197,12 @@ function childMain() {
          JSON.stringify({ status: forged.status,
                           verified: forged.entry.verified,
                           reactions: forged.entry.reactions }));
-    const claimsChange = push('token-claims-change', erin,
+    const claimsChange = await push('token-claims-change', erin,
                               { claims: { role: 'x' } });
     note(claimsChange.entry.reactions.length === 0,
          'C5. an event the policy does not permit ends nothing',
          JSON.stringify(claimsChange.entry.reactions));
-    const high = push('risk-level-change', erin, {
+    const high = await push('risk-level-change', erin, {
       current_level: 'HIGH', previous_level: 'LOW', principal: 'USER' });
     note(endedOf(high) === 1,
          'C6. a risk-level-change to HIGH ends the person\'s console session ' +
@@ -237,18 +237,18 @@ function childMain() {
                session: { format: 'opaque', id: sid } };
     };
     // Whatever C and D left of erin's console sessions is ended first.
-    push('session-revoked', erin);
+    await push('session-revoked', erin);
     derived('sr-erin', 'sso-parent-1');
     derived('sr-erin', 'sso-parent-2');
-    const one = pushAbout('session-revoked', bySession('sso-parent-1'),
+    const one = await pushAbout('session-revoked', bySession('sso-parent-1'),
                           { initiating_entity: 'user' });
-    const two = pushAbout('session-revoked', bySession('sso-parent-1'),
+    const two = await pushAbout('session-revoked', bySession('sso-parent-1'),
                           { initiating_entity: 'user' });
     note(endedOf(one) === 1 && endedOf(two) === 0,
          'E1. a session-revoked naming a sign-on session ends only the ' +
          'console session derived from it, not the person\'s other one',
          JSON.stringify([one.entry.reactions, two.entry.reactions]));
-    const expiry = pushAbout('session-revoked', bySession('sso-parent-2'),
+    const expiry = await pushAbout('session-revoked', bySession('sso-parent-2'),
                              { initiating_entity: 'policy' });
     note(endedOf(expiry) === 0 &&
          expiry.entry.reactions.length === 1 &&
@@ -256,14 +256,14 @@ function childMain() {
          'E2. a session-revoked from an EXPIRY (initiating_entity policy) ' +
          'ends nothing: a renewable session outlives its parent',
          JSON.stringify(expiry.entry.reactions));
-    const own = pushAbout('credential-change',
+    const own = await pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'user', credential_type: 'password',
         change_type: 'update' });
     note(endedOf(own) === 0 && !!(own.entry.reactions[0] || {}).skipped,
          'E3. the person\'s own credential-change ends nothing',
          JSON.stringify(own.entry.reactions));
-    const byAdmin = pushAbout('credential-change',
+    const byAdmin = await pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
         change_type: 'update' });
@@ -274,7 +274,7 @@ function childMain() {
     // created with a password and signed in within the same second lost
     // that sign-in to the signal's delivery a moment later (run #4).
     derived('sr-erin', 'sso-parent-2b');
-    const added = pushAbout('credential-change',
+    const added = await pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
         change_type: 'create' });
@@ -282,7 +282,7 @@ function childMain() {
          'E4b. a credential an administrator ADDED (change_type create) ' +
          'ends nothing: nothing was taken away',
          JSON.stringify(added.entry.reactions));
-    const swept = pushAbout('credential-change',
+    const swept = await pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
         change_type: 'update' });
@@ -295,12 +295,12 @@ function childMain() {
     // signed in again with the new password. One begun within it is still
     // ended.
     derived('sr-erin', 'sso-parent-3');
-    const late = pushAbout('credential-change',
+    const late = await pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
         change_type: 'update',
         event_timestamp: Math.floor(Date.now() / 1000) - 10 });
-    const current = pushAbout('credential-change',
+    const current = await pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
         change_type: 'update',
@@ -336,7 +336,7 @@ function childMain() {
     const erinPortal = token('sr-erin', 'sts-user-portal');
     const erinReport = token('sr-erin', 'sts-report');
     const frankConsole = token('sr-frank', 'sts-admin-console');
-    const g1 = pushAbout('credential-change',
+    const g1 = await pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
         change_type: 'update' });
@@ -350,7 +350,7 @@ function childMain() {
                          stats.isRevoked(erinPortal),
                          stats.isRevoked(frankConsole)]));
     const g1bToken = token('sr-erin', 'sts-admin-console');
-    const g1b = pushAbout('credential-change',
+    const g1b = await pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
         change_type: 'create' });
@@ -358,7 +358,7 @@ function childMain() {
          'G1b. a credential ADDED (change_type create) revokes no token',
          JSON.stringify(g1b.entry.reactions));
     const g2Token = token('sr-erin', 'sts-admin-console');
-    const g2 = pushAbout('credential-change',
+    const g2 = await pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
         change_type: 'update',
@@ -368,7 +368,7 @@ function childMain() {
          'begun after it is', JSON.stringify(g2.entry.reactions));
     const inX = token('sr-erin', 'sts-admin-console', 'sso-x');
     const inY = token('sr-erin', 'sts-admin-console', 'sso-y');
-    const g3 = pushAbout('session-revoked', bySession('sso-x'),
+    const g3 = await pushAbout('session-revoked', bySession('sso-x'),
                          { initiating_entity: 'user' });
     note(stats.isRevoked(inX) && !stats.isRevoked(inY) &&
          !stats.isRevoked(g2Token),
@@ -383,7 +383,7 @@ function childMain() {
          'G4. the reports application has a stream of its own, audienced ' +
          'to sts-report', JSON.stringify(reportRecord &&
                                          reportRecord.stream_id));
-    const toReport = receivers.acceptPolled('report', events.signSetSync(
+    const toReport = await receivers.acceptPolled('report', events.signSetSync(
       events.buildSet({ uri: events.CAEP_PREFIX + 'credential-change',
         issuer: record.iss, audience: 'sts-report',
         subject: { format: 'iss_sub', iss: record.iss, sub: erin },
@@ -418,7 +418,7 @@ function childMain() {
                                     events.signSetSync(claims));
     };
     const g7Token = token('sr-erin', 'sts-admin-console');
-    const g7 = pushRisc('account-disabled',
+    const g7 = await pushRisc('account-disabled',
       { format: 'iss_sub', iss: record.iss, sub: erin }, {});
     note(revokedOf(g7) === 0 && !stats.isRevoked(g7Token),
          'G7. an account-disabled about a person who is ENABLED now ' +
@@ -439,7 +439,7 @@ function childMain() {
     const likeErin = 'sr-erin@' + String(config.value('krb5.realm'));
     ldap.createUser(likeErin, { invent: false });
     const g7aToken = token(likeErin, 'sts-admin-console');
-    const g7a = pushRisc('account-disabled',
+    const g7a = await pushRisc('account-disabled',
       { format: 'iss_sub', iss: record.iss,
         sub: String(helpers.subjectForName(likeErin)) }, {});
     note(disabledOk && revokedOf(g7a) === 0 && !stats.isRevoked(g7aToken),
@@ -447,7 +447,7 @@ function childMain() {
          'principal is spelt like its name, is disabled',
          JSON.stringify([disabledOk, g7a.entry.reactions]));
     const g8Token = token('sr-erin', 'sts-admin-console');
-    const g8 = pushRisc('account-disabled',
+    const g8 = await pushRisc('account-disabled',
       { format: 'iss_sub', iss: record.iss, sub: erin }, {});
     note(disabledOk && revokedOf(g8) === 1 && stats.isRevoked(g8Token),
          'G8. and about a person who IS disabled it revokes the console ' +
@@ -473,7 +473,7 @@ function childMain() {
                                     events.signSetSync(claims));
     };
     const g9Token = token('sr-erin', 'sts-user-portal');
-    const g9 = pushUndated('account-credential-change-required',
+    const g9 = await pushUndated('account-credential-change-required',
       { format: 'iss_sub', iss: record.iss, sub: erin }, -10);
     note(g9.status === HttpStatus.ACCEPTED && g9.entry.verified &&
          revokedOf(g9) === 0 && !stats.isRevoked(g9Token),
@@ -481,7 +481,7 @@ function childMain() {
          'event_timestamp, in a SET issued BEFORE the token, leaves the ' +
          'token: the SET\'s iat bounds what it is about',
          JSON.stringify([g9.status, g9.entry.reactions]));
-    const g10 = pushUndated('account-credential-change-required',
+    const g10 = await pushUndated('account-credential-change-required',
       { format: 'iss_sub', iss: record.iss, sub: erin }, 0);
     note(revokedOf(g10) >= 1 && stats.isRevoked(g9Token),
          'G10. and the same event in a SET issued in the token\'s second ' +
@@ -519,7 +519,7 @@ function childMain() {
     const h1Token = token('sr-erin', 'sts-user-portal');
     const h1Set = await emitCompromise('user');
     const h1 = h1Set
-      ? receivers.acceptPolled('user-portal', h1Set.token) : null;
+      ? await receivers.acceptPolled('user-portal', h1Set.token) : null;
     note(!!h1 && h1.status === HttpStatus.ACCEPTED && h1.entry.verified &&
          riscRegister.ownAct(h1Set.claims.sub_id, h1Set.claims.txn) &&
          revokedOf(h1) === 0 && !stats.isRevoked(h1Token) &&
@@ -536,7 +536,7 @@ function childMain() {
     const h2Token = token('sr-erin', 'sts-user-portal');
     const h2Set = await emitCompromise('admin');
     const h2 = h2Set
-      ? receivers.acceptPolled('user-portal', h2Set.token) : null;
+      ? await receivers.acceptPolled('user-portal', h2Set.token) : null;
     note(!!h2 && h2.entry.verified &&
          !riscRegister.ownAct(h2Set.claims.sub_id, h2Set.claims.txn) &&
          revokedOf(h2) >= 1 && stats.isRevoked(h2Token),
@@ -546,7 +546,7 @@ function childMain() {
     const h3Token = token('sr-erin', 'sts-user-portal');
     const h3Set = await emitCompromise('system');
     const h3 = h3Set
-      ? receivers.acceptPolled('user-portal', h3Set.token) : null;
+      ? await receivers.acceptPolled('user-portal', h3Set.token) : null;
     note(!!h3 && revokedOf(h3) >= 1 && stats.isRevoked(h3Token),
          'H3. and a DETECTOR\'s (initiating entity system) still revokes it',
          JSON.stringify([!!h3Set, h3 && h3.entry && h3.entry.reactions]));
@@ -559,7 +559,8 @@ function childMain() {
       const claims = Object.assign({}, forgedTxn.claims,
         { jti: 'sr-h4-' + cryptoNode.randomBytes(6).toString('hex'),
           txn: 'sr-h4-unknown-txn' });
-      h4 = receivers.acceptPolled('user-portal', events.signSetSync(claims));
+      h4 = await receivers.acceptPolled('user-portal',
+                                        events.signSetSync(claims));
     }
     note(!!h4 && revokedOf(h4) >= 1 && stats.isRevoked(h4Token),
          'H4. a txn the account\'s row does not name is not the person\'s ' +
@@ -570,7 +571,7 @@ function childMain() {
     const written = xacmlStore.write('signal-response',
       xacmlXml.writePolicy(plain.policy), { enabled: false });
     consoleSession('sr-erin');
-    const refused = push('session-revoked', erin);
+    const refused = await push('session-revoked', erin);
     const decided = pep.decide({ event: 'session-revoked', family: 'caep',
                                  surface: 'admin-console', level: '' });
     xacmlStore.remove('signal-response');
@@ -618,7 +619,7 @@ function childMain() {
     config.setOverride('global.mode', 'product');
     let prodInternal = null;
     try {
-      prodInternal = push('session-revoked', erin, {}, true);
+      prodInternal = await push('session-revoked', erin, {}, true);
     } finally {
       config.clearOverride('global.mode');
       config.clearOverride('ssf.receiveRequireSignature');

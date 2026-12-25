@@ -384,10 +384,11 @@ class ReportApp {
     // Registered above the shell, which answers a POST here 404. Not rate
     // limited, for the portal's reason: a limiter would drop somebody's
     // account-disabled notice under load.
-    target.post(BASE + '/signals/receive', function (req: any,
-                                                     res: any): void {
+    target.post(BASE + '/signals/receive', async function (req: any,
+                                                           res: any):
+        Promise<void> {
       log.debug("Entering POST " + BASE + "/signals/receive.");
-      const taken = signals.accept(signals.REPORT, req);
+      const taken = await signals.accept(signals.REPORT, req);
       if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, errorCodes.codeOf(taken) ||
                              String(taken.errorCode || '') ||

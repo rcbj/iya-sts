@@ -227,6 +227,8 @@ function child() {
     config.setOverride('persistence.minted', true);
     minted.reset();
     const ORIGIN = 'process-a';
+    const pooled = [];
+    let pooledRows = [];
     minted.setDriver({
       origin: function () {
         return ORIGIN;
@@ -239,6 +241,10 @@ function child() {
       },
       readMinted: function () {
         return Promise.resolve(null);
+      },
+      mintedQuery: function (name, args) {
+        pooled.push({ name: name, args: args });
+        return Promise.resolve(pooledRows);
       },
       purgeMinted: function () {
         return Promise.resolve(0);
@@ -300,6 +306,58 @@ function child() {
          JSON.stringify(indexed.map(function (r) {
            return { key: r.key, origin: r.origin, own: r.own };
          })));
+    // B3 (#2614): the asynchronous door asks for rows under two keys at
+    // once, and says of a row that will not open that it is there.
+    pooledRows = [{ key: ownName, keySealed: '',
+                    body: sealed(blank(BOB, 4, 3000)) },
+                  { key: foreignName, keySealed: '',
+                    body: 'not a sealed body' }];
+    const PAGE = require(ROOT + '/persistence/minted_queries').PAGE_LIMIT;
+    const lenient = await minted.onDemandIndexPageAsync(HANDLE, REALM, 'one',
+      { also: 'two', after: 'cursor' });
+    note(lenient.rows.length === 1 && lenient.rows[0].key === BOB &&
+         lenient.unopened === 1 && lenient.next === '' &&
+         pooled[0].name === 'minted.byIndexBoth' &&
+         pooled[0].args.length === 6 && pooled[0].args[2] !==
+           pooled[0].args[3] && pooled[0].args[4] === PAGE &&
+         pooled[0].args[5] === 'cursor',
+         'B3. two index values are asked of the store as one question, by ' +
+         'their digests and after the cursor; a row that will not open is ' +
+         'counted', JSON.stringify([lenient, pooled]));
+    // A full page says where the next one begins; a full answer to the
+    // synchronous question is not all of them to a strict caller.
+    const LIMIT = require(ROOT + '/persistence/minted_queries')
+      .BY_INDEX_LIMIT;
+    const many = function (count) {
+      const out = [];
+      while (out.length < count) {
+        out.push(pooledRows[0]);
+      }
+      return out;
+    };
+    pooledRows = many(PAGE);
+    const page = await minted.onDemandIndexPageAsync(HANDLE, REALM, 'one', {});
+    const cursors = [];
+    minted.setDemandBridge({ query: function (name, args) {
+      cursors.push(String(args[4] || ''));
+      return many(cursors.length === 1 ? LIMIT : 1);
+    } });
+    let full = null;
+    try {
+      minted.onDemandByIndex(HANDLE, REALM, BOB, true);
+    } catch (e) {
+      full = e;
+    }
+    cursors.length = 0;
+    const every = minted.onDemandByIndex(HANDLE, REALM, BOB, true, true);
+    note(page.next === ownName && page.rows.length === PAGE && !!full &&
+         full.rows.length === LIMIT && every.length === LIMIT + 1 &&
+         cursors.join() === ',' + ownName,
+         'B4. as many rows as one question answers are not all of them to a ' +
+         'strict caller, who is told; asked for every one, the store is ' +
+         'asked again after the last',
+         JSON.stringify([page.next, String(full && full.message),
+                         every.length, cursors]));
     // Asked strictly, what could not be read is thrown.
     const strictly = function (answer) {
       minted.setDemandBridge(answer ? { query: answer } : null);
@@ -326,7 +384,7 @@ function child() {
         return [row];
       })];
     note(answers.join(', ') === '0 thrown, 1 thrown, 0 thrown, 1 answered',
-         'B3. an index asked strictly throws where the store is away, a row ' +
+         'B5. an index asked strictly throws where the store is away, a row ' +
          'will not open or nobody can be asked, and answers otherwise',
          answers.join(', '));
     nodeFs.rmSync(dir, { recursive: true, force: true });

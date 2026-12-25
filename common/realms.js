@@ -3855,6 +3855,124 @@ class IndexedMap extends Map {
   }
 }
 
+// ---------------------------------------------------------------------------
+// THE INDEX OF WHAT AN ON-DEMAND STORE HOLDS (#2614, 2026-12-24).
+//
+// `lookup()` answers the store's rows AND the held ones filed under a key,
+// and found the held ones by walking everything held: twenty thousand
+// records, each asked for its index keys, for every question. That walk was
+// two thirds of what `ssf.internal-poll` held a request worker for, 70 ms a
+// question and five questions an event.
+//
+// So the cache is indexed, from THE FIRST QUESTION ASKED OF IT while it is a
+// cache: a store nobody looks up pays nothing, and one still held whole
+// keeps no index (#823 ran out of heap on one over two million rows). It is
+// bounded by the cache it is an index of. A key filed once, which most are
+// (a session, a set, a key thumbprint), is held bare and not in a Set.
+//
+// **WHAT IS ANSWERED IS CHECKED AGAINST THE RECORD**, so a record edited in
+// place since it was filed is not answered under a key it no longer has.
+// One edited in place into a NEW key is found once it is written, as the
+// store's own index finds it.
+// ---------------------------------------------------------------------------
+// A HOT PATH, as `IndexedMap` is: no Entering/Leaving pair in any of it.
+class DemandMap extends Map {
+  constructor(indexBy) {
+    super();
+    this.indexBy = indexBy;
+    /** @type {Map<string, any> | null} */
+    this.filed = null;
+  }
+
+  indexKeysOf(value, key) {
+    try {
+      return value === undefined ? [] : (this.indexBy(value, key) || []);
+    } catch {
+      // A record the owner cannot index is filed under nothing, as a walk
+      // passed it over. A hot path (above): no logger line.
+      return [];
+    }
+  }
+
+  file(value, key) {
+    this.indexKeysOf(value, key).forEach((ik) => {
+      const held = this.filed.get(ik);
+      if (held instanceof Set) {
+        held.add(key);
+      } else if (held === undefined) {
+        this.filed.set(ik, key);
+      } else if (held !== key) {
+        this.filed.set(ik, new Set([held, key]));
+      }
+    });
+  }
+
+  drop(ik, key) {
+    const held = this.filed.get(ik);
+    if (held instanceof Set) {
+      held.delete(key);
+      if (!held.size) {
+        this.filed.delete(ik);
+      }
+    } else if (held === key) {
+      this.filed.delete(ik);
+    }
+  }
+
+  unfile(value, key) {
+    this.indexKeysOf(value, key).forEach((ik) => {
+      this.drop(ik, key);
+    });
+  }
+
+  set(key, value) {
+    if (this.filed) {
+      const old = super.get(key);
+      if (old !== undefined && old !== value) {
+        this.unfile(old, key);
+      }
+      this.file(value, key);
+    }
+    return super.set(key, value);
+  }
+
+  delete(key) {
+    if (this.filed && super.has(key)) {
+      this.unfile(super.get(key), key);
+    }
+    return super.delete(key);
+  }
+
+  clear() {
+    if (this.filed) {
+      this.filed.clear();
+    }
+    super.clear();
+  }
+
+  filedUnder(indexKey) {
+    if (!this.filed) {
+      this.filed = new Map();
+      this.forEach((value, key) => {
+        this.file(value, key);
+      });
+    }
+    const held = this.filed.get(indexKey);
+    if (held === undefined) {
+      return [];
+    }
+    return (held instanceof Set ? Array.from(held) : [held])
+      .filter((key) => {
+        if (super.has(key) &&
+            this.indexKeysOf(super.get(key), key).indexOf(indexKey) >= 0) {
+          return true;
+        }
+        this.drop(indexKey, key);
+        return false;
+      });
+  }
+}
+
 // The JSDoc (#50) says what a caller holds: a Map, plus `realmMap()`. The
 // facade is built as a plain object with the iterator attached afterwards,
 // which the checker cannot see as a Map, so the return is cast.
@@ -3864,7 +3982,7 @@ class IndexedMap extends Map {
  * @param {any} [options]
  * @returns {Map<any, any> & { realmMap: (id?: any) => Map<any, any>,
  *   dropHeld: (realmId: string, key: string) => boolean,
- *   lookup: (indexKey: string) => any[],
+ *   lookup: (indexKey: string, must?: boolean, every?: boolean) => any[],
  *   lookupOrThrow: (indexKey: string) => any[], onDemandLive: () => boolean,
  *   lookupEntries: (indexKey: string) =>
  *     { key: any, origin: string, own: boolean, value: any }[],
@@ -3877,6 +3995,10 @@ class IndexedMap extends Map {
  *   getOrThrow: (k: any) => any,
  *   lookupEntriesAsync: (indexKey: string, limit?: number) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
+ *   lookupPageAsync: (indexKey: string,
+ *     options?: { also?: string, after?: string }) =>
+ *     Promise<{ entries: { key: any, value: any }[], next: string,
+ *       unopened: number }>,
  *   newestAsync: (limit: number) =>
  *     Promise<{ key: any, value: any }[] | null>,
  *   countAsync: () => Promise<number | null>,
@@ -3890,14 +4012,18 @@ function map(options) {
   log.debug("Entering map().");
   const indexBy = options && typeof options.indexBy === 'function'
     ? options.indexBy : null;
-  // AN ON-DEMAND STORE KEEPS NO INDEX IN MEMORY (#820): its index is
-  // `sts_minted_index`, and `lookup()` walks only what is held. Until its
-  // index is complete it is held WHOLE — two million refresh and grant
-  // tokens on 8081 — and a family-to-keys Map over all of them cost every
-  // process hundreds of MB: the first start of #823 ran out of heap.
+  // AN ON-DEMAND STORE KEEPS NO INDEX OF ITSELF IN MEMORY (#820): its index
+  // is `sts_minted_index`, and only what is held is indexed here, once it is
+  // asked (`DemandMap`). Until its index is complete it is held WHOLE — two
+  // million refresh and grant tokens on 8081 — and a family-to-keys Map over
+  // all of them cost every process hundreds of MB: the first start of #823
+  // ran out of heap.
   const per = keyed(function () {
-    return indexBy && !(options && options.onDemand)
-      ? new IndexedMap(indexBy) : new Map();
+    if (!indexBy) {
+      return new Map();
+    }
+    return options && options.onDemand ? new DemandMap(indexBy)
+      : new IndexedMap(indexBy);
   });
   // `reconcile`, for a per-realm store partly built from code — see the
   // contract above sharedMap(). The two accessors below ask it exactly as
@@ -4329,10 +4455,12 @@ function map(options) {
     let held = [];
     if (typeof target.lookup === 'function') {
       held = target.lookup(indexKey);
+    } else if (demandOn() && typeof target.filedUnder === 'function') {
+      held = target.filedUnder(indexKey);
     } else if (indexBy) {
-      // An on-demand store: a walk of what is held — the bounded cache
-      // when live, the whole store until then, which is what the callers
-      // did before #820 (`membersOf()` walked every token at a revoke).
+      // An on-demand store still held whole: a walk of it, which is what the
+      // callers did before #820 (`membersOf()` walked every token at a
+      // revoke).
       target.forEach(function (value, key) {
         let keys = [];
         try {
@@ -4348,6 +4476,18 @@ function map(options) {
     }
     log.debug("Leaving heldUnder(). " + held.length + " key(s).");
     return held;
+  }
+
+  // Whether a held record is filed under one more index value. Hot path (a
+  // record at a time): no Entering/Leaving pair.
+  function heldAlso(target, key, indexKey) {
+    try {
+      return !!indexBy &&
+        (indexBy(target.get(key), key) || []).indexOf(indexKey) >= 0;
+    } catch {
+      // A record the owner cannot index is filed under nothing.
+      return false;
+    }
   }
 
   const facade = {
@@ -4373,7 +4513,7 @@ function map(options) {
     // (`options.indexBy`, #766); empty for a store that has no index. On
     // demand, the index's rows as well (#820): each kept as it is read, a
     // key held here as it is, and a delete not yet written left out.
-    lookup: function (indexKey, must) {
+    lookup: function (indexKey, must, every) {
       log.debug("Entering lookup().");
       const target = per();
       const held = heldUnder(target, indexKey);
@@ -4387,7 +4527,7 @@ function map(options) {
       let unread = null;
       try {
         rows = onDemandReader.byIndex(handleName, realmId, indexKey,
-                                      must === true) || [];
+                                      must === true, every === true) || [];
       } catch (e) {
         log.debug("Caught in lookup(): " + ((e && e.message) || e));
         if (must !== true) {
@@ -4427,8 +4567,12 @@ function map(options) {
       return Array.from(out);
     },
     // `lookup()` for a caller that acts on "there are none": an index that
-    // could not be read, or a row under it that will not open, throws. The
-    // error's `keys` are the ones that were read.
+    // could not be read, a row under it that will not open, or more rows
+    // than one question answers, throws. The error's `keys` are the ones
+    // that were read, and what is left is somebody's to read a page at a
+    // time (`lookupPageAsync()`). `lookup(key, must, true)` asks for every
+    // page itself, standing still for each: for a caller with nobody to
+    // leave the rest to.
     lookupOrThrow: function (indexKey) {
       log.debug("Entering lookupOrThrow().");
       log.debug("Leaving lookupOrThrow().");
@@ -4737,25 +4881,9 @@ function map(options) {
       const target = per();
       const most = limit > 0 ? limit : Infinity;
       const out = new Map();
-      if (typeof target.lookup === 'function') {
-        target.lookup(indexKey).forEach(function (key) {
-          out.set(key, target.get(key));
-        });
-      } else if (indexBy) {
-        target.forEach(function (value, key) {
-          let keys = [];
-          try {
-            keys = indexBy(value, key) || [];
-          } catch (e) {
-            log.debug("Caught in lookupEntriesAsync(): " +
-                      ((e && e.message) || e));
-            keys = [];
-          }
-          if (keys.indexOf(indexKey) >= 0) {
-            out.set(key, value);
-          }
-        });
-      }
+      heldUnder(target, indexKey).forEach(function (key) {
+        out.set(key, target.get(key));
+      });
       if (!demandOn() || typeof onDemandReader.byIndexAsync !== 'function') {
         log.debug("Leaving lookupEntriesAsync(). Held.");
         return Array.from(out, function (e) {
@@ -4781,11 +4909,66 @@ function map(options) {
         }
         out.set(row.key, row.value);
       });
-      log.debug("Leaving lookupEntriesAsync(). " + (out.size +
-                foreign.length) + " row(s).");
-      return Array.from(out, function (e) {
+      const entries = Array.from(out, function (e) {
         return { key: e[0], origin: '', own: true, value: e[1] };
       }).concat(foreign).slice(0, most);
+      log.debug("Leaving lookupEntriesAsync(). " + entries.length +
+                " row(s).");
+      return entries;
+    },
+    // EVERY RECORD FILED UNDER ONE INDEX KEY, A PAGE AT A TIME (#2614), for a
+    // caller that acts on all of them and must not take the first of them
+    // for all. The store's rows come in the order of its key column after a
+    // cursor (`options.after`), so one already dealt with is passed once and
+    // never fills a page again. What this process holds comes with the first
+    // page. `options.also` names a second index key the records are filed
+    // under as well, so one person's tokens of one client are read without
+    // the person's others. Answers `{ entries, next, unopened }`: `next` is
+    // '' after the last page, `unopened` how many rows would not open. A
+    // store that cannot be asked rejects, with the `entries` held here.
+    lookupPageAsync: async function (indexKey, options) {
+      log.debug("Entering lookupPageAsync().");
+      const asked = options || {};
+      const also = asked.also ? String(asked.also) : '';
+      const after = String(asked.after || '');
+      const target = per();
+      const out = new Map();
+      if (!after) {
+        heldUnder(target, indexKey).forEach(function (key) {
+          if (!also || heldAlso(target, key, also)) {
+            out.set(key, target.get(key));
+          }
+        });
+      }
+      const entriesOf = function () {
+        return Array.from(out, function (e) {
+          return { key: e[0], value: e[1] };
+        });
+      };
+      if (!demandOn()) {
+        log.debug("Leaving lookupPageAsync(). Held.");
+        return { entries: entriesOf(), next: '', unopened: 0 };
+      }
+      const realmId = partitionId(currentId());
+      let page = null;
+      try {
+        page = await onDemandReader.indexPageAsync(handleName, realmId,
+          indexKey, { also: also, after: after });
+      } catch (e) {
+        log.debug("Caught in lookupPageAsync(): " + ((e && e.message) || e));
+        throw Object.assign(e, { entries: entriesOf() });
+      }
+      page.rows.forEach(function (row) {
+        // A held row is the fresher, and one deleted here is gone.
+        if (target.has(row.key)) {
+          out.set(row.key, target.get(row.key));
+        } else if (!onDemandReader.journalled(handleName, realmId, row.key)) {
+          out.set(row.key, row.value);
+        }
+      });
+      log.debug("Leaving lookupPageAsync(). " + out.size + " row(s).");
+      return { entries: entriesOf(), next: page.next,
+               unopened: page.unopened };
     },
     // The newest rows of the ambient realm, highest `sortBy` first, as
     // `[{ key, value }]`: the store's newest `limit` and every held row

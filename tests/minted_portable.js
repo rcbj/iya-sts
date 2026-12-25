@@ -156,7 +156,11 @@ function opsOver(dialect, runner) {
 // Every query name of the two builder modules, with arguments of each shape.
 const MINTED_NAMES = [
   ['minted.read', ['h', 'r', 'k']], ['minted.page', ['h', 'r', '', 1]],
-  ['minted.byIndex', ['h', 'r', 'i']], ['minted.newest', ['h', 'r', 1, 5]],
+  ['minted.byIndex', ['h', 'r', 'i']],
+  ['minted.byIndex', ['h', 'r', 'i', 5, 'k']],
+  ['minted.byIndexBoth', ['h', 'r', 'i', 'j', 5]],
+  ['minted.byIndexBoth', ['h', 'r', 'i', 'j', 5, 'k']],
+  ['minted.newest', ['h', 'r', 1, 5]],
   ['minted.count', ['h', 'r', 1]], ['minted.estimate', ['h', 'r']]
 ];
 const SESSION_NAMES = [
@@ -670,6 +674,45 @@ async function contracts(t, label, url, engine, sql) {
                               '\'test.ix\'');
     const byIndex = await a.mintedQuery('minted.byIndex',
                                         ['test.ix', 'r1', 'ix2']);
+    // TWO KEYS AT ONCE (#2614): the rows filed under both, the first
+    // key's others left out, and a limit kept.
+    const row2 = function (key, lookups) {
+      return Object.assign({}, ix, { handle: 'test.both', key: key,
+                                     body: 'b-' + key, lookups: lookups });
+    };
+    await b.saveMinted([row2('k1', ['p', 'c']), row2('k2', ['p', 'd']),
+                        row2('k3', ['q', 'c']), row2('k4', ['c', 'p'])], []);
+    const askBoth = async function (one, other, limit) {
+      return (await a.mintedQuery('minted.byIndexBoth',
+        ['test.both', 'r1', one, other].concat(limit || [])))
+        .map(function (row) {
+          return row.key + '=' + row.body;
+        }).join();
+    };
+    const both = [await askBoth('p', 'c'), await askBoth('c', 'p'),
+                  await askBoth('p', 'none'), await askBoth('p', 'c', 1)];
+    t.check(both.join('|') === 'k1=b-k1,k4=b-k4|k1=b-k1,k4=b-k4||k1=b-k1',
+            label + '7a. minted.byIndexBoth answers the rows filed under ' +
+            'both keys, whichever is asked first, and no more than its limit',
+            JSON.stringify(both));
+    // EVERY ROW, A PAGE AT A TIME: each question after the last key.
+    const walked = [await askBoth('p', 'c', [1, 'k1']),
+                    await askBoth('p', 'c', [1, 'k4'])];
+    const pages = [];
+    for (let after = ''; pages.length < 5;) {
+      const page = await a.mintedQuery('minted.byIndex',
+                                       ['test.both', 'r1', 'c', 2, after]);
+      pages.push(page.map(function (row) {
+        return row.key;
+      }).join('+'));
+      if (page.length < 2) {
+        break;
+      }
+      after = page[1].key;
+    }
+    t.check(walked.join('|') === 'k4=b-k4|' && pages.join('|') === 'k1+k3|k4',
+            label + '7b. both index questions go on after a key, and end',
+            JSON.stringify([walked, pages]));
     const newest = await a.mintedQuery('minted.newest',
                                        ['test.ix', 'r1', Date.now(), 10]);
     const count = await a.mintedQuery('minted.count',

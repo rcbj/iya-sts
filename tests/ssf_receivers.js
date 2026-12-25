@@ -98,7 +98,7 @@ function delivered(subject, payload, uri) {
       })() } };
 }
 
-function run(t) {
+async function run(t) {
   log.debug("Entering run().");
   config.setOverride('ssf.enabled', 'true');
   config.setOverride('ssf.internalReceivers', 'true');
@@ -529,9 +529,9 @@ function run(t) {
 
   // One SET each for the portal, then twenty for the console. What is being
   // asserted is that the portal still has its one.
-  deliverSigned(t, receivers.PORTAL, bearer.portal, ALICE);
+  await deliverSigned(t, receivers.PORTAL, bearer.portal, ALICE);
   for (let i = 0; i < 20; i++) {
-    deliverSigned(t, receivers.ADMIN, bearer.admin, BOB, true);
+    await deliverSigned(t, receivers.ADMIN, bearer.admin, BOB, true);
   }
   t.equal(receivers.listFor(receivers.ADMIN, {}).length, 5,
           'the console\'s inbox is capped at ssf.maxReceivedEvents');
@@ -547,11 +547,11 @@ function run(t) {
   // -----------------------------------------------------------------------
   t.log.info('G. what a receiver refuses');
   // -----------------------------------------------------------------------
-  const noCredential = receivers.accept(receivers.ADMIN,
+  const noCredential = await receivers.accept(receivers.ADMIN,
     { headers: {}, body: 'a.b.c' });
   t.equal(noCredential.status, HttpStatus.UNAUTHORIZED,
           'a push with no authorization header is refused');
-  const wrongCredential = receivers.accept(receivers.ADMIN,
+  const wrongCredential = await receivers.accept(receivers.ADMIN,
     { headers: { authorization: 'Bearer not-the-one' }, body: 'a.b.c' });
   t.equal(wrongCredential.status, HttpStatus.UNAUTHORIZED,
           'and so is one with the wrong value');
@@ -562,14 +562,14 @@ function run(t) {
           'since — and one sentence for both would send half its readers the ' +
           'wrong way');
 
-  const empty = receivers.accept(receivers.ADMIN,
+  const empty = await receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin }, body: '' });
   t.equal(empty.status, HttpStatus.BAD_REQUEST, 'an empty body is refused');
   t.equal(empty.body.err, 'invalid_request',
           'in RFC 8935 section 2.4\'s shape, which is the same document this ' +
           'service\'s own transmitter reads back in pushSet()');
 
-  const malformed = receivers.accept(receivers.ADMIN,
+  const malformed = await receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin }, body: 'not-a-jws' });
   t.equal(malformed.status, HttpStatus.BAD_REQUEST,
           'and so is something that is not a JWS');
@@ -588,7 +588,7 @@ function run(t) {
     subject: { format: 'complex',
       user: { format: 'iss_sub', iss: 'x', sub: 'alice' },
       session: { format: 'opaque', id: 's' } } }));
-  const wrongAud = receivers.accept(receivers.ADMIN,
+  const wrongAud = await receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin,
       'content-type': 'application/secevent+jwt' }, body: misaddressed });
   t.equal(wrongAud.status, HttpStatus.BAD_REQUEST,
@@ -614,7 +614,7 @@ function run(t) {
     subject: { format: 'complex',
       user: { format: 'iss_sub', iss: 'x', sub: 'alice' },
       session: { format: 'opaque', id: 's' } } }));
-  const wrongIss = receivers.accept(receivers.ADMIN,
+  const wrongIss = await receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin,
       'content-type': 'application/secevent+jwt' }, body: foreignIssuer });
   t.check(wrongIss.status === HttpStatus.BAD_REQUEST && wrongIss.body
@@ -637,7 +637,7 @@ function run(t) {
       session: { format: 'opaque', id: 's' } } });
   // `signJwt()` writes no `typ` at all — the untyped case.
   const untyped = signer.signJwt(untypedClaims);
-  const noTyp = receivers.accept(receivers.ADMIN,
+  const noTyp = await receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin,
       'content-type': 'application/secevent+jwt' }, body: untyped });
   t.check(noTyp.status === HttpStatus.BAD_REQUEST && noTyp.body
@@ -681,7 +681,7 @@ function run(t) {
   t.check(off.why.join(' ').indexOf('ssf.enabled') >= 0,
           'the transmitter being off is named first, because it stops ' +
           'everything and the rest only narrow it');
-  const refused = receivers.accept(receivers.ADMIN,
+  const refused = await receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin }, body: 'a.b.c' });
   t.equal(refused.status, HttpStatus.NOT_IMPLEMENTED,
           'and the endpoint answers 501 while it is off, rather than ' +
@@ -711,7 +711,7 @@ function run(t) {
 // One real signed SET, delivered the way `accept()` takes one. It is signed
 // rather than faked here because the entry's `verified` is part of what the
 // cap test is holding — a row that failed to verify is still a row.
-function deliverSigned(t, surface, bearer, person, quiet) {
+async function deliverSigned(t, surface, bearer, person, quiet) {
   log.debug("Entering deliverSigned().");
   // The stream's own issuer: SSF 1.0 section 4.1.6 has the receiver refuse
   // any other (#144), which section H2 below asserts.
@@ -725,7 +725,7 @@ function deliverSigned(t, surface, bearer, person, quiet) {
       session: { format: 'opaque',
         id: 's-' + require('crypto').randomBytes(8).toString('hex') } } });
   const token = events.signSetSync(claims);
-  const taken = receivers.accept(surface, {
+  const taken = await receivers.accept(surface, {
     headers: { authorization: bearer,
       'content-type': 'application/secevent+jwt' },
     body: token });

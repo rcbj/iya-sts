@@ -49,6 +49,9 @@ class OauthOidcProperties {
   static readonly CHANGE_MARGIN_MS = 60 * 1000;
   // oauth-oidc/authorization_revocation.ts
   static readonly SCAN_PAGES_PER_RUN = 20;
+  // oauth-oidc/authorization_revocation.ts: about how many token records one
+  // slice reads before the next run goes on from there
+  static readonly ROWS_PER_SLICE = 10000;
   // oauth-oidc/authorization_servers.ts
   static readonly MAX_PROFILES = 200;
   // oauth-oidc/backchannel_logout.ts

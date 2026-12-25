@@ -162,6 +162,7 @@ import errorCodes = require('../common/error_codes');
 import DomainClasses = require('../common/domain_classes');
 import HttpStatus = require('../common/http_status');
 import perfHooks = require('perf_hooks');
+import loopSlices = require('../common/loop_slices');
 
 // ---------------------------------------------------------------------------
 // THE SURFACES. This table is the whole register — there is no second list
@@ -299,6 +300,9 @@ const recordedSinceTrim = new Map<string, number>();
 // failing every second is logged when it starts failing and when it stops,
 // and not between (#771). This process's own; never persisted.
 const pollOutcomes = new Map<string, string>();
+// The same for an event taken and not acted on (STS-SSF-0111): what stopped
+// the last one, and when. Every event's own row and audit row say it failed.
+const actFailures = new Map<string, { why: string; at: number }>();
 
 // ---------------------------------------------------------------------------
 // WHERE ONE RUN OF THE INTERNAL POLL SPENT ITS THREAD (#2614, second part,
@@ -307,12 +311,17 @@ const pollOutcomes = new Map<string, string>();
 // runs in flight for 50–520 s, each ten-second window blocked ~10 s. Which
 // step was the cost — the walk that finds what is waiting, or a SET taken
 // (read and verified, acted on, recorded, audited) — was not in any log.
-// So each run adds up the time its SYNCHRONOUS steps held the thread, and a
-// run whose steps held it for POLL_REPORT_MS or more says so at info, with
-// the step that cost most and the longest single SET. What it awaited (the
-// loopback poll, the change-log catch-up) is counted apart as waiting,
-// which leaves the loop free. Figures, never a SET or who it named; this
-// thread's own, reset per run.
+// So each run adds up what its steps took, and a run whose steps took
+// POLL_REPORT_MS or more says so at info, with the step that cost most and
+// the longest single SET. What it awaited of others (the loopback poll, the
+// change-log catch-up, the commit before an acknowledgement) is counted
+// apart as waiting. Figures, never a SET or who it named; each run's own.
+//
+// It was the acting: twenty SETs a request, taken in ONE turn, each asking
+// the token register five questions synchronously. SETs are taken a turn
+// apart now and `actOn()` reads asynchronously and gives the loop back
+// while it works, so these are times ELAPSED; what a turn held is the block
+// report's to say.
 // ---------------------------------------------------------------------------
 interface PollFigures {
   started: number;
@@ -331,7 +340,6 @@ interface PollFigures {
   longestSetWhere: string;
 }
 const POLL_REPORT_MS = SsfProperties.POLL_REPORT_MS;
-let pollFigures: PollFigures | null = null;
 // The last finished run's, for `lastPollFigures()` (a test reads it).
 let lastFigures: PollFigures | null = null;
 
@@ -985,9 +993,10 @@ class SsfReceivers {
    *
    * @param surfaceId - the surface's id
    * @param req - the incoming request
-   * @returns `{ status, body, entry }`: 202 with the entry on success
+   * @returns a promise of `{ status, body, entry }`: 202 with the entry on
+   * success
    */
-  accept(surfaceId?, req?): Loose {
+  async accept(surfaceId?, req?): Promise<Loose> {
     const { log, audit, config, errorCodes, realms,
       transport } = this.deps;
     log.debug("Entering SsfReceivers.accept(). " + surfaceId);
@@ -1133,13 +1142,19 @@ class SsfReceivers {
   // Everything from here is the same code for both, which is what keeps the
   // two delivery methods from coming to disagree about what is checked.
   // ---------------------------------------------------------------------------
-  private take(surface?, record?, token?, how?): Loose {
+  //
+  // ONE TURN PER STEP, NOT ONE FOR THE WHOLE (#2614): acting on it awaits.
+  // The SET is verified and its own claims decide everything that follows, so
+  // nothing that changes meanwhile changes what it is; `actOn()` says what
+  // may change about whom it names. A SET left queued (`leaveQueued`) rejects
+  // before a row is written, so it is not in the inbox until it is taken.
+  private async take(surface?, record?, token?, how?): Promise<Loose> {
     const { log, audit, errorCodes, events, iso, randomId } = this.deps;
     log.debug("Entering SsfReceivers.take(). " + surface.id);
     const res = how.res;
     const contentType = how.contentType;
     // The internal poll's figures (#2614), for a SET it collected.
-    const figures = how.via === 'poll' ? pollFigures : null;
+    const figures: PollFigures | null = how.figures || null;
     let stepFrom = perfHooks.performance.now();
     // Hot path: four calls per SET a poll takes. No Entering/Leaving pair,
     // which would put eight debug lines on every SET for a clock read.
@@ -1213,7 +1228,8 @@ class SsfReceivers {
     if (figures) {
       step();
     }
-    const acted = this.actOn(surface, entry);
+    const acted = await this.actOn(surface, entry,
+                                   how.leaveQueued === true);
     entry.reactions = acted.reactions;
     const kept = !acted.pending || owedSignals.keep({ receiver: surface.id,
       jti: entry.jti, claims: claims, pending: acted.pending,
@@ -1350,10 +1366,14 @@ class SsfReceivers {
    *
    * @param surfaceId - the surface's id
    * @param token - the SET, as the poll answer carried it
-   * @returns `{ status, body, entry }`: 202 with the entry when it passed
-   * every check, else 400 with RFC 8935 section 2.4's `{ err, description }`
+   * @param how - the poll's own: `figures`, and `leaveQueued` to be told,
+   *   by a rejection with `unread`, that what the SET ends could not all be
+   *   read, where it is otherwise recorded as failed
+   * @returns a promise of `{ status, body, entry }`: 202 with the entry when
+   * it passed every check, else 400 with RFC 8935 section 2.4's
+   * `{ err, description }`
    */
-  acceptPolled(surfaceId?, token?): Loose {
+  async acceptPolled(surfaceId?, token?, how?: Loose): Promise<Loose> {
     const { log } = this.deps;
     log.debug("Entering SsfReceivers.acceptPolled(). " + surfaceId);
     const surface = this.surfaceOf(surfaceId);
@@ -1374,7 +1394,9 @@ class SsfReceivers {
       // RFC 8936 section 2.2 carries each SET as a JSON string in an
       // application/json answer, so there is no per-SET media type to be
       // wrong about.
-      contentType: 'application/json', via: 'poll', correctMediaType: true });
+      contentType: 'application/json', via: 'poll', correctMediaType: true,
+      figures: (how && how.figures) || null,
+      leaveQueued: !!(how && how.leaveQueued) });
   }
 
   // ONE SURFACE'S STREAM IN THE AMBIENT REALM, DRAINED: ask, take each SET,
@@ -1383,7 +1405,23 @@ class SsfReceivers {
   // shape of `ssf_transmitters.ts`'s `pollOnce()`. Bounded by what was
   // waiting when it began, so a stream filling as fast as it is drained is
   // left for the next run rather than holding this one.
-  private async pollSurface(surface?, record?, waiting?): Promise<Loose> {
+  //
+  // THE SETS OF ONE ANSWER ARE TAKEN ONE AFTER ANOTHER, IN ITS ORDER, A TURN
+  // OF THE EVENT LOOP APART (#2614): the next is not begun until the one
+  // before it has acted, so an enable never overtakes the disable before it.
+  //
+  // **NOTHING IS ACKNOWLEDGED UNTIL WHAT IT ENDED IS WRITTEN DOWN.** An
+  // acknowledgement deletes the SET, and a node that died between that and
+  // the commit of the revocations lost both. A SET acted on twice ends
+  // nothing the second time, so one collected again is safe.
+  //
+  // **WHAT COULD NOT BE READ STOPS THE STREAM HERE** (`takeOne()`): the SETs
+  // before it are acknowledged, it and those after stay queued in order, and
+  // the next run begins with it. So does a run the scheduler says is no
+  // longer this process's.
+  private async pollSurface(surface: Loose, record: Loose, waiting: number,
+                            figures: PollFigures,
+                            stillOwner: () => boolean): Promise<Loose> {
     const { log, config, realms, transport } = this.deps;
     log.debug("Entering SsfReceivers.pollSurface(). " + surface.id);
     const out: Loose = { requests: 0, received: 0, acknowledged: 0,
@@ -1394,8 +1432,9 @@ class SsfReceivers {
     const rounds = Math.ceil(Math.max(1, Number(waiting) || 0) / batch) + 1;
     let ack: string[] = [];
     let setErrs: Loose = {};
+    let stop = false;
     for (let i = 0; i <= rounds; i++) {
-      const last = i === rounds;
+      const last = stop || i === rounds;
       const asked: Loose = { returnImmediately: true,
         stream_id: record.stream_id, maxEvents: last ? 0 : batch };
       if (ack.length) {
@@ -1407,42 +1446,41 @@ class SsfReceivers {
       const askedAt = perfHooks.performance.now();
       const answer = await transport.pollOwn(url, asked,
         this.receiverToken(surface), batch);
-      const figures = pollFigures;
-      if (figures) {
-        figures.requests++;
-        figures.waitMs += perfHooks.performance.now() - askedAt;
-      }
+      figures.requests++;
+      figures.waitMs += perfHooks.performance.now() - askedAt;
       out.requests++;
-      out.acknowledged += ack.length;
-      ack = [];
-      setErrs = {};
       if (!answer.ok) {
         out.why = answer.why;
         out.errorCode = answer.errorCode;
         break;
       }
+      out.acknowledged += ack.length;
+      ack = [];
+      setErrs = {};
+      if (last) {
+        break;
+      }
       const sets = (answer.json && answer.json.sets) || {};
-      if (Object.keys(sets).length) {
+      const jtis = Object.keys(sets);
+      if (jtis.length) {
         const caughtFrom = perfHooks.performance.now();
         await this.catchUpBeforeTaking();
-        if (pollFigures) {
-          pollFigures.waitMs += perfHooks.performance.now() - caughtFrom;
-        }
+        figures.waitMs += perfHooks.performance.now() - caughtFrom;
       }
       let owed = false;
-      Object.keys(sets).forEach((jti) => {
-        const takenFrom = perfHooks.performance.now();
-        const taken = this.acceptPolled(surface.id, sets[jti]);
-        const figures = pollFigures;
-        if (figures) {
-          const spent = perfHooks.performance.now() - takenFrom;
-          figures.sets++;
-          figures.takeMs += spent;
-          if (spent > figures.longestSetMs) {
-            figures.longestSetMs = spent;
-            figures.longestSetWhere = surface.id + ' in realm ' +
-              realms.currentId();
-          }
+      for (const jti of jtis) {
+        await loopSlices.nextTurn();
+        if (!stillOwner()) {
+          out.lost = true;
+          stop = true;
+          break;
+        }
+        const taken = await this.takeOne(surface, jti, sets[jti], figures);
+        if (taken.left) {
+          out.why = taken.left;
+          out.errorCode = 'STS-SSF-0176';
+          stop = true;
+          break;
         }
         out.received++;
         if (taken.status === HttpStatus.ACCEPTED) {
@@ -1458,31 +1496,108 @@ class SsfReceivers {
                            description: String((taken.body || {})
                              .description || '') };
         }
-      });
-      if (owed) {
-        // WHAT IS OWED IS WRITTEN DOWN BEFORE IT IS ACKNOWLEDGED, for the
-        // transmitter forgets an event once it is.
-        try {
-          await writeScope.outside('ssf.owed-signals', async function () {
-            log.debug("SsfReceivers.pollSurface(): what is owed is kept.");
-          });
-        } catch (e) {
-          log.debug("Caught in SsfReceivers.pollSurface(): " +
-                    ((e && e.message) || e));
-          out.why = 'what it owes could not be written down (' +
-            ((e && e.message) || e) + ')';
-          out.errorCode = 'STS-SSF-0173';
+      }
+      if (ack.length || Object.keys(setErrs).length) {
+        const committedFrom = perfHooks.performance.now();
+        // WHAT IS OWED IS WRITTEN DOWN BEFORE IT IS ACKNOWLEDGED, as what was
+        // ended is: the transmitter forgets an event once it is.
+        const unwritten = owed ? await this.writeOwed() : '';
+        const refused = unwritten || await this.commitBeforeAcknowledging();
+        figures.waitMs += perfHooks.performance.now() - committedFrom;
+        if (refused) {
+          out.why = refused;
+          out.errorCode = unwritten ? 'STS-SSF-0173' : 'STS-SSF-0176';
           break;
         }
-      }
-      if (last || (!answer.json.moreAvailable && !ack.length &&
-                   !Object.keys(setErrs).length)) {
+      } else if (stop || !answer.json.moreAvailable) {
         break;
       }
     }
     log.debug("Leaving SsfReceivers.pollSurface(). " +
               JSON.stringify(out));
     return out;
+  }
+
+  // One SET of a poll's answer: what `acceptPolled()` said of it, or
+  // `{ left }`, the reason it stays queued: what it ends could not all be
+  // read. FOR AS LONG AS THAT LASTS (#2614): it may be a revocation, and
+  // while the store cannot be read nothing behind it could be acted on.
+  private async takeOne(surface: Loose, jti: string, token: string,
+                        figures: PollFigures): Promise<Loose> {
+    const { log, realms } = this.deps;
+    log.debug("Entering SsfReceivers.takeOne(). " + jti);
+    const from = perfHooks.performance.now();
+    let taken: Loose = {};
+    try {
+      taken = await this.acceptPolled(surface.id, token,
+                                      { figures: figures,
+                                        leaveQueued: true });
+    } catch (e) {
+      if (!(e && e.unread)) {
+        log.debug("Leaving SsfReceivers.takeOne(). Thrown.");
+        throw e;
+      }
+      log.debug("Caught in SsfReceivers.takeOne(): " + e.message);
+      taken = { left: String(e.message) };
+    }
+    const spent = perfHooks.performance.now() - from;
+    figures.sets++;
+    figures.takeMs += spent;
+    if (spent > figures.longestSetMs) {
+      figures.longestSetMs = spent;
+      figures.longestSetWhere = surface.id + ' in realm ' +
+        realms.currentId();
+    }
+    log.debug("Leaving SsfReceivers.takeOne().");
+    return taken;
+  }
+
+  // Writes down what an event is still owed (`owed_signals.ts`). Answers ''
+  // or why it could not.
+  private async writeOwed(): Promise<string> {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.writeOwed().");
+    let why = '';
+    try {
+      await writeScope.outside('ssf.owed-signals', async function () {
+        log.debug("SsfReceivers.writeOwed(): what is owed is kept.");
+      });
+    } catch (e) {
+      log.debug("Caught in SsfReceivers.writeOwed(): " +
+                ((e && e.message) || e));
+      why = 'what it owes could not be written down (' +
+        ((e && e.message) || e) + ')';
+    }
+    log.debug("Leaving SsfReceivers.writeOwed(). " + why);
+    return why;
+  }
+
+  // Waits until everything this process wrote is in a database, as a
+  // response does (`cluster/cluster_barrier.js`); any other store has no
+  // commit to wait for. Answers '' or why not.
+  private async commitBeforeAcknowledging(): Promise<string> {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.commitBeforeAcknowledging().");
+    let why = '';
+    try {
+      // Required here, at the job, as catchUpBeforeTaking() does.
+      const store = require('../persistence/persistence');
+      if (store.answersAfterCommit()) {
+        const failed = (await store.commitThrough(store.writeGeneration()))
+          .filter(function (one: Loose): boolean {
+            return !!(one && one.error);
+          })[0];
+        why = failed ? 'what its events ended could not be written down: ' +
+          failed.error : '';
+      }
+    } catch (e) {
+      log.debug("Caught in SsfReceivers.commitBeforeAcknowledging(): " +
+                ((e && e.message) || e));
+      why = 'what its events ended could not be written down: ' +
+        ((e && e.message) || e);
+    }
+    log.debug("Leaving SsfReceivers.commitBeforeAcknowledging(). " + why);
+    return why;
   }
 
   // THE REGISTER IS BROUGHT UP TO WHAT THE TRANSMITTER WROTE BEFORE A SET IS
@@ -1519,9 +1634,11 @@ class SsfReceivers {
    * this service's own `/ssf/poll`. A failure is logged once per change of
    * outcome, and what was not collected stays queued for the next run.
    *
+   * @param ctx - the scheduler's run context; no SET is taken once its
+   *   `stillOwner()` answers false
    * @returns a promise of the totals
    */
-  async pollAll(): Promise<Loose> {
+  async pollAll(ctx?: Loose): Promise<Loose> {
     const { log, errorCodes, realms, streams } = this.deps;
     log.debug("Entering SsfReceivers.pollAll().");
     const total: Loose = { streams: 0, requests: 0, received: 0,
@@ -1535,10 +1652,21 @@ class SsfReceivers {
       waitingMax: 0, requests: 0, waitMs: 0, sets: 0, takeMs: 0,
       verifyMs: 0, actMs: 0, recordMs: 0, auditMs: 0, longestSetMs: 0,
       longestSetWhere: '' };
-    pollFigures = figures;
+    // A RUN PAST ITS TIME LIMIT, OR WHOSE NODE LOST THE CLAIM, STOPS TAKING
+    // SETS (#2614): another node's run begins then, and two would act on the
+    // same ones — harmlessly, since each act is made once whoever makes it,
+    // but to no use.
+    const stillOwner = function (): boolean {
+      // Hot path (once a SET): no Entering/Leaving pair.
+      return !ctx || typeof ctx.stillOwner !== 'function' ||
+        !!ctx.stillOwner();
+    };
     for (const realm of realms.list()) {
       await realms.run(realm, async () => {
         for (const surface of SURFACES) {
+          if (!stillOwner()) {
+            break;
+          }
           const scanFrom = perfHooks.performance.now();
           figures.surfaces++;
           let record = this.streamFor(surface.id);
@@ -1580,7 +1708,8 @@ class SsfReceivers {
             ? { requests: 0, received: 0, acknowledged: 0, refused: 0,
                 why: 'as many signals as are kept are waiting to be decided ' +
                      'on', errorCode: 'STS-SSF-0174' }
-            : await this.pollSurface(surface, record, waiting);
+            : await this.pollSurface(surface, record, waiting, figures,
+                                     stillOwner);
           total.requests += one.requests;
           total.received += one.received;
           total.acknowledged += one.acknowledged;
@@ -1589,8 +1718,13 @@ class SsfReceivers {
           const was = pollOutcomes.get(key) || '';
           if (one.why) {
             total.failed++;
-            if (was !== one.why) {
-              log.error(errorCodes.tag('STS-SSF-0144') + 'ssf: the ' +
+            // ONE OUTAGE IS ONE LINE: which event it stopped at, and the
+            // store's words, change while it lasts.
+            const outcome = one.errorCode === 'STS-SSF-0176'
+              ? one.errorCode : one.why;
+            if (was !== outcome) {
+              log.error(errorCodes.tag(one.errorCode === 'STS-SSF-0176'
+                ? 'STS-SSF-0176' : 'STS-SSF-0144') + 'ssf: the ' +
                         surface.label + ' could not collect its events in ' +
                         'the "' + realms.currentId() + '" realm: ' + one.why +
                         (one.errorCode ? ' (' + one.errorCode + ')' : '') +
@@ -1598,8 +1732,8 @@ class SsfReceivers {
                         ' and the next run tries again; this is logged ' +
                         'again only when the outcome changes.');
             }
-            pollOutcomes.set(key, one.why);
-          } else if (was) {
+            pollOutcomes.set(key, outcome);
+          } else if (was && !one.lost) {
             log.info('ssf: the ' + surface.label + ' is collecting its ' +
                      'events in the "' + realms.currentId() + '" realm ' +
                      'again.');
@@ -1607,9 +1741,6 @@ class SsfReceivers {
           }
         }
       });
-    }
-    if (pollFigures === figures) {
-      pollFigures = null;
     }
     lastFigures = figures;
     this.reportPollFigures(figures);
@@ -1631,8 +1762,8 @@ class SsfReceivers {
   }
 
   /**
-   * Says, at info, where one run of the internal poll spent its thread,
-   * when its synchronous steps held it for `POLL_REPORT_MS` or more (#2614).
+   * Says, at info, where one run of the internal poll spent its time, when
+   * its own steps took `POLL_REPORT_MS` or more (#2614).
    *
    * @param figures - the run's figures
    * @returns the line logged, or '' when the run was below the bound
@@ -1640,8 +1771,8 @@ class SsfReceivers {
   reportPollFigures(figures: PollFigures): string {
     const { log } = this.deps;
     log.debug("Entering SsfReceivers.reportPollFigures().");
-    const held = figures.scanMs + figures.takeMs;
-    if (held < POLL_REPORT_MS) {
+    const spent = figures.scanMs + figures.takeMs;
+    if (spent < POLL_REPORT_MS) {
       log.debug("Leaving SsfReceivers.reportPollFigures(). Below the bound.");
       return '';
     }
@@ -1652,8 +1783,8 @@ class SsfReceivers {
     };
     const other = figures.takeMs - figures.verifyMs - figures.actMs -
       figures.recordMs - figures.auditMs;
-    const line = 'ssf: a run of the internal poll held its thread for ' +
-      ms(held) + ' of synchronous work in ' +
+    const line = 'ssf: a run of the internal poll spent ' + ms(spent) +
+      ' on its own steps in ' +
       ms(perfHooks.performance.now() - figures.started) + ': finding what ' +
       'was waiting on ' + figures.surfaces + ' stream(s) ' +
       ms(figures.scanMs) + ' (the most waiting on one, ' +
@@ -1665,8 +1796,8 @@ class SsfReceivers {
       (figures.sets ? '; the longest SET ' + ms(figures.longestSetMs) +
         ' (' + figures.longestSetWhere + ')' : '') +
       '. It waited ' + ms(figures.waitMs) + ' on ' + figures.requests +
-      ' poll request(s) and change-log catch-ups, which leaves the loop ' +
-      'free (#2614).';
+      ' poll request(s), change-log catch-ups and commits. Times elapsed: ' +
+      'the event loop is given back within them (#2614).';
     log.info(line);
     log.debug("Leaving SsfReceivers.reportPollFigures().");
     return line;
@@ -1699,9 +1830,29 @@ class SsfReceivers {
   // back in as `given`, event type URI → reactions.
   //
   // Answers what was done, per event type, for the row, and what is still
-  // undecided. Never throws.
+  // undecided.
+  //
+  // **IT AWAITS, SO WHAT IT IS ABOUT MAY CHANGE WHILE IT WORKS (#2614).**
+  // Each session and token is put to the tests below in the same turn that
+  // ends it, against what this process knows then:
+  //
+  //   * one issued or begun after this started may or may not be seen, as
+  //     before: a later second than the event's is kept, and one of the same
+  //     second issued after the act is issued after it. One issued BEFORE it
+  //     is held here or in the store by the time it is asked;
+  //   * an account enabled again meanwhile is enabled when its token's turn
+  //     comes (`enabledAgain()`), and keeps it;
+  //   * two runs at once, or a run repeated after a node died, revoke and end
+  //     the same things, and each is ended once.
+  //
+  // **WHAT COULD NOT BE READ WAS NOT "NONE".** Everything that was read is
+  // ended, the sessions whatever became of the tokens and the reverse, and
+  // then, where the caller can take the event again, this rejects with
+  // `unread`. A row that will never open is not a reason to wait: the event
+  // is recorded as failed, having ended the rest.
   // ---------------------------------------------------------------------------
-  private actOn(surface: Loose, entry: Loose, given?: Loose): Loose {
+  private async actOn(surface: Loose, entry: Loose, leaveQueued: boolean,
+                      given?: Loose): Promise<Loose> {
     const { log, mode, realms, audit } = this.deps;
     log.debug("Entering SsfReceivers.actOn(). " + surface.id);
     if (entry.problem || !entry.typOk || !entry.issuerOk ||
@@ -1721,9 +1872,10 @@ class SsfReceivers {
     const pending: Loose = {};
     let why = '';
     const self = this;
-    Object.keys(payloads).forEach(function (uri: string): void {
+    let unread = '';
+    for (const uri of Object.keys(payloads)) {
       if (given && !given[uri]) {
-        return;
+        continue;
       }
       const { family, short } = self.eventOf(uri);
       const body = payloads[uri] || {};
@@ -1872,18 +2024,20 @@ class SsfReceivers {
         why = why || decided.why;
         out.push({ event: short, reaction: '', skipped: NOT_YET });
       }
-      (decided.reactions || []).forEach(function (reaction: string): void {
+      for (const reaction of (decided.reactions || []) as string[]) {
         if (skip) {
           out.push({ event: short, reaction: reaction, skipped: skip });
-          return;
+          continue;
         }
         if (observe) {
           out.push({ event: short, reaction: reaction, observed: true });
-          return;
+          continue;
         }
-        try {
-          // `policy` (#242): the signal-response rule decided it.
-          const ended = require('../authn/authn').endRelyingPartySessions(
+        const via = 'the ' + surface.label + ' receiving ' + short + ' (' +
+          entry.jti + ')';
+        // `policy` (#242): the signal-response rule decided it.
+        const sessions = await this.settledAct(function () {
+          return require('../authn/authn').endRelyingPartySessions(
             surface.rpSurface, realms.currentId(),
             // The person as the portal composes one (`personOf()`): three
             // names and no more.
@@ -1900,30 +2054,50 @@ class SsfReceivers {
               return self.isAbout(entry, { username: user.username,
                                            sub: user.sub || '',
                                            mail: user.email || '' });
-            },
-            'the ' + surface.label + ' receiving ' + short + ' (' +
-            entry.jti + ')', 'policy');
-          // WHAT A STATIC SURFACE HOLDS (#1042). The console (#446), the
-          // portal (#568) and the reports application (#956) make no
-          // relying-party session: each holds a DPoP-bound token its own
-          // client was issued, so the call above ends nothing for them and
-          // every reaction recorded "ended 0". Revoking those tokens is the
-          // same act — the next call to /admin-api, /account-api or
-          // /report-api is refused, and the surface signs in again —
-          // narrowed the same two ways.
-          const revoked = self.revokeSurfaceTokens(surface, entry,
-            revokedSession, eventAt, 'the ' + surface.label +
-            ' receiving ' + short + ' (' + entry.jti + ')', aboutDisabled);
-          out.push({ event: short, reaction: reaction, ended: ended,
-                     revoked: revoked });
-        } catch (e) {
-          log.warn(errorCodes.tag('STS-SSF-0111') + 'ssf: the ' +
-                   surface.label + ' could not act on ' + short + ' (' +
-                   entry.jti + '): ' + ((e && e.message) || e));
-          out.push({ event: short, reaction: reaction, failed: true });
+            }, via, 'policy');
+        });
+        // WHAT A STATIC SURFACE HOLDS (#1042). The console (#446), the
+        // portal (#568) and the reports application (#956) make no
+        // relying-party session: each holds a DPoP-bound token its own
+        // client was issued, so the call above ends nothing for them and
+        // every reaction recorded "ended 0". Revoking those tokens is the
+        // same act — the next call to /admin-api, /account-api or
+        // /report-api is refused, and the surface signs in again —
+        // narrowed the same two ways.
+        const tokens = await this.settledAct(function () {
+          return self.revokeSurfaceTokens(surface, entry, revokedSession,
+                                          eventAt, via, aboutDisabled,
+                                          leaveQueued);
+        });
+        const failures = [sessions.error, tokens.error].filter(Boolean);
+        if (!failures.length) {
+          out.push({ event: short, reaction: reaction, ended: sessions.count,
+                     revoked: tokens.count });
+          this.sayActedOn(surface);
+          continue;
         }
-      });
-    });
+        const failed = failures.map(function (e: Loose): string {
+          return String((e && e.message) || e);
+        }).join('; ');
+        if (leaveQueued && failures.some(function (e: Loose): boolean {
+          return !!e.unread && !e.unopened;
+        })) {
+          unread = unread || short + ' (' + entry.jti + '): ' + failed;
+          continue;
+        }
+        this.sayNotActedOn(surface, short + ' (' + entry.jti + ')', failed,
+                           failures.every(function (e: Loose): boolean {
+                             return !!e.unopened;
+                           }));
+        out.push({ event: short, reaction: reaction, failed: true,
+                   ended: sessions.count, revoked: tokens.count });
+      }
+    }
+    if (unread) {
+      log.debug("Leaving SsfReceivers.actOn(). Left queued.");
+      throw Object.assign(new Error('what an event ends could not all be ' +
+                                    'read: ' + unread), { unread: true });
+    }
     const ended = out.reduce(function (n: number, r: Loose): number {
       return n + (Number(r.ended) || 0);
     }, 0);
@@ -1951,6 +2125,41 @@ class SsfReceivers {
     return { reactions: out,
              pending: Object.keys(pending).length ? pending : null,
              why: why };
+  }
+
+  // An event a surface took and could not act on, in the log once per change
+  // of what stopped it: how many rows will not open is not such a change.
+  private sayNotActedOn(surface: Loose, event: string, failed: string,
+                        unopened: boolean): void {
+    const { log, realms, errorCodes } = this.deps;
+    log.debug("Entering SsfReceivers.sayNotActedOn(). " + surface.id);
+    const key = realms.currentId() + '|' + surface.id;
+    const why = unopened ? 'rows that will not open' : failed;
+    const was = actFailures.get(key);
+    actFailures.set(key, { why: why, at: Date.now() });
+    if (!was || was.why !== why) {
+      log.error(errorCodes.tag('STS-SSF-0111') + 'ssf: the ' +
+                surface.label + ' could not act on ' + event + ' in the "' +
+                realms.currentId() + '" realm, and the event is not taken ' +
+                'again: ' + failed + '. Each such event is recorded as ' +
+                'failed; this is logged again only when the outcome ' +
+                'changes.');
+    }
+    log.debug("Leaving SsfReceivers.sayNotActedOn().");
+  }
+
+  // The other half: said once no event has failed for a while.
+  private sayActedOn(surface: Loose): void {
+    const { log, realms } = this.deps;
+    log.debug("Entering SsfReceivers.sayActedOn(). " + surface.id);
+    const key = realms.currentId() + '|' + surface.id;
+    const was = actFailures.get(key);
+    if (was && Date.now() - was.at >= SsfProperties.ACT_FAILURE_QUIET_MS) {
+      actFailures.delete(key);
+      log.info('ssf: the ' + surface.label + ' is acting on its events in ' +
+               'the "' + realms.currentId() + '" realm again.');
+    }
+    log.debug("Leaving SsfReceivers.sayActedOn().");
   }
 
   // What the policy permits for one event at one surface. A process that
@@ -2008,6 +2217,7 @@ class SsfReceivers {
       }
       const given: Loose = {};
       const pending: Loose = {};
+      const claims: Loose[] = [];
       let why = '';
       for (const uri of Object.keys(row.pending)) {
         const wanted: string[] = row.pending[uri];
@@ -2028,6 +2238,7 @@ class SsfReceivers {
           }
           const claimed = await owedSignals.claim(row, uri, reaction);
           if (claimed.mine) {
+            claims.push(claimed);
             given[uri].push(reaction);
           } else if (claimed.why) {
             still.push(reaction);
@@ -2038,9 +2249,34 @@ class SsfReceivers {
           pending[uri] = still;
         }
       }
-      const acted = this.actOn(surface, { jti: row.jti, claims: row.claims,
-        verified: true, typOk: true, issuerOk: true, audienceOk: true },
-      given);
+      let acted: Loose = { reactions: [] };
+      const begun: string[] = [];
+      try {
+        acted = await this.actOn(surface, { jti: row.jti, claims: row.claims,
+          verified: true, typOk: true, issuerOk: true, audienceOk: true },
+        true, given);
+      } catch (e) {
+        if (!(e && e.unread)) {
+          log.debug("Leaving SsfReceivers.answerOwed(). Thrown.");
+          throw e;
+        }
+        // WHAT IT ENDS COULD NOT ALL BE READ (#2614), so it stays owed and
+        // its claims are given back: what was ended is not undone by ending
+        // it again. A claim the store would not take back is remembered on
+        // the row, or the next run would find it used and drop the reaction.
+        log.debug("Caught in SsfReceivers.answerOwed(): " + e.message);
+        why = why || String(e.message);
+        for (const claimed of claims) {
+          if (!(await owedSignals.giveBack(claimed))) {
+            begun.push(claimed.key);
+          }
+        }
+        Object.keys(given).forEach(function (uri: string): void {
+          if (given[uri].length) {
+            pending[uri] = (pending[uri] || []).concat(given[uri]);
+          }
+        });
+      }
       const left = Object.keys(pending).length > 0;
       // The page's row says what came of it, while it is still kept.
       const key = surface.id + '|' + row.jti;
@@ -2051,8 +2287,26 @@ class SsfReceivers {
             return left || r.skipped !== NOT_YET;
           }).concat(acted.reactions) }));
       }
-      return { pending: left ? pending : null, why: why };
+      return { pending: left ? pending : null, why: why, begun: begun };
     });
+  }
+
+  // One half of an act: how many it ended, and what stopped it. A half that
+  // failed part of the way says how many it had ended (`ended`, `revoked`).
+  private async settledAct(act: () => any): Promise<Loose> {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.settledAct().");
+    let out: Loose = { count: 0, error: null };
+    try {
+      out.count = Number(await act()) || 0;
+    } catch (e) {
+      log.debug("Caught in SsfReceivers.settledAct(): " +
+                ((e && e.message) || e));
+      out = { count: Number(e && (e.ended || e.revoked)) || 0,
+              error: e || new Error('it failed') };
+    }
+    log.debug("Leaving SsfReceivers.settledAct(). " + out.count + ".");
+    return out;
   }
 
   // ---------------------------------------------------------------------------
@@ -2075,10 +2329,17 @@ class SsfReceivers {
   //
   // Revoked through `admin_stats.revoke()`, the one revocation set, with the
   // initiating entity `policy` — the signal-response policy decided it.
+  //
+  // THE FIRST TEST IS THE STORE'S TO MAKE (#2614): a person's console tokens
+  // are read, not every token they hold, which for a heavy user of the API
+  // is thousands. And a named session is asked for by itself (`sid:`), which
+  // every token issued on it is filed under.
   // ---------------------------------------------------------------------------
-  private revokeSurfaceTokens(surface: Loose, entry: Loose,
+  private async revokeSurfaceTokens(surface: Loose, entry: Loose,
                               revokedSession: string, eventAt: number,
-                              via: string, aboutDisabled: boolean): number {
+                              via: string, aboutDisabled: boolean,
+                              leaveQueued: boolean = false):
+    Promise<number> {
     const { log } = this.deps;
     log.debug("Entering SsfReceivers.revokeSurfaceTokens(). " + surface.id);
     const clientId = String((surface && surface.audience) || '');
@@ -2095,8 +2356,9 @@ class SsfReceivers {
     let unread = picked.unread;
     try {
       revoked = picked.keys.length
-        ? require('../common/admin_stats').revokeWhere(picked.test, via,
-          { initiatingEntity: 'policy' }, picked.keys) : 0;
+        ? await require('../common/admin_stats').revokeUnderAsync(
+          picked.keys, 'c:' + clientId, picked.test, via,
+          { initiatingEntity: 'policy' }) : 0;
     } catch (e) {
       log.debug("Caught in SsfReceivers.revokeSurfaceTokens(): " +
                 ((e && e.message) || e));
@@ -2104,13 +2366,28 @@ class SsfReceivers {
         throw e;
       }
       revoked = Number(e.revoked) || 0;
-      unread = e;
+      unread = unread || e;
     }
     if (unread) {
+      // An event that can be taken again is: it says itself what it ends.
+      // A row that will not open is no reason to keep it.
+      const unopened = Number(unread.unopened) || 0;
+      if (leaveQueued && !unopened) {
+        log.debug("Leaving SsfReceivers.revokeSurfaceTokens(). Unread.");
+        throw Object.assign(new Error(String(unread.message || unread)),
+                            { revoked: revoked, unread: true });
+      }
       // The job asks the same of what is left.
       this.deps.leftovers().revocationLeft({ change: 'signal-received',
         target: String(entry.jti || ''), why: via,
         units: [{ carried: {}, entity: 'policy', signal: signal }] });
+      if (unopened) {
+        log.debug("Leaving SsfReceivers.revokeSurfaceTokens(). Unopened.");
+        throw Object.assign(new Error(unread.message + ' (the ' +
+          'oauth2.authorization-revocation job tries those again)'),
+                            { revoked: revoked, unread: true,
+                              unopened: unopened });
+      }
     }
     log.debug("Leaving SsfReceivers.revokeSurfaceTokens(). " + revoked +
               " revoked.");
@@ -2155,7 +2432,10 @@ class SsfReceivers {
         mail: named.mailOf[username.toLowerCase()] || '' });
     };
     log.debug("Leaving SsfReceivers.surfaceTokens().");
-    return { keys: named.keys, test: test, unread: named.unread };
+    // A named session's tokens are asked for by themselves (#2614).
+    const keys = signal.session && named.keys.length
+      ? ['sid:' + signal.session] : named.keys;
+    return { keys: keys, test: test, unread: named.unread };
   }
 
   // Whether the account an `account-disabled` names is enabled by now. Where
@@ -2191,7 +2471,11 @@ class SsfReceivers {
         return;
       }
       if (subjects.isComplex(subject)) {
-        subjects.complexMembers(subject).forEach((name: string) => {
+        // A session is nobody's name (#2614): three questions per event
+        // about a random identifier.
+        subjects.complexMembers(subject).filter((name: string) => {
+          return name !== 'session';
+        }).forEach((name: string) => {
           collect(subject[name], depth + 1);
         });
         return;

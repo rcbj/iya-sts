@@ -582,21 +582,87 @@ elsewhere is left
 alone. The receive endpoints stay, and refuse a push while the stream is poll
 (`STS-SSF-0146`). `tests/internal_signals_poll.js` holds it.
 
-**A RUN THAT HOLDS ITS THREAD FOR A SECOND SAYS WHERE (#2614, 2026-12-19).**
-In cluster mode this job's body was the one activity in flight in 215 of 222
-STS-STORE-0192 reports, runs of 50–520 s on a request worker blocked about
-10 s per window, mostly during and after `sts_directory_bulk_load_scim` and
-`sts_admin_console`. What inside it held the loop was not logged, so each
-run adds up its SYNCHRONOUS steps (`pollFigures`, this thread's, reset per
-run): finding what is waiting (`streamFor()`, `queueOf()` — an on-demand
-`minted.byIndex` read per stream), and per SET taken: reading and verifying,
-`actOn()`, `record_()` with `keepAnnouncement()`, the audit row. A run whose
-steps held the thread for `SsfProperties.POLL_REPORT_MS` (1 s) or more logs
-them at info, with the longest SET and the time awaited (the loopback polls,
-the catch-ups), which leaves the loop free. Figures only, never a SET or
-who it named. With the store-read figures STS-STORE-0192 now carries
-(`persistence/CLAUDE.md`), the next cluster run that blocks says which step
-and whether it was the database. `tests/internal_signals_poll.js` P3, P6b.
+**THE POLL HELD A REQUEST WORKER FOR UP TO 28 s, AND NOW GIVES THE LOOP BACK
+(#2614, 2026-12-24).** In three cluster runs' logs every block report of a
+second or more named this job, and nearly every one counted 100 synchronous
+`minted.byIndex` reads of `admin_stats.tokens` and 20 `session.surface`: one
+answer's twenty SETs (`ssf.pollMaxEvents`), taken in one turn, five index keys
+each. A reproduction (20,000 tokens held, 3,000 of one person in the store,
+twenty events about them) held the loop 9.1 s. **72% of it was not the
+database**: every `lookup()` of an on-demand store walked everything HELD,
+asking each record for its index keys. A quarter was unsealing the person's
+3,000 rows again for each event, of which 60 were the console's. It also
+outlasted the poll's own next request, so the acknowledgements failed and the
+SETs were acted on again.
+
+* **Fewer reads.** What is held is indexed (`common/realms.js`, `DemandMap`).
+  A surface asks for the person's tokens OF ITS CLIENT (`minted.byIndexBoth`),
+  a named session by `sid:` alone, and a subject's `session` member is no
+  longer looked up as if it were a person.
+* **Asynchronous, and in slices**: `admin_stats.revokeUnderAsync()`,
+  `authn.endRelyingPartySessions()`, a turn between two SETs.
+* **Afterwards**: the longest hold is 0.3 s, once, as the process warms up,
+  and none of the longest is the acting.
+
+**What other work running meanwhile may change**, each held by
+`tests/internal_poll_interleavings.js`:
+
+* *The order.* The SETs of a stream are taken one after another, each
+  finished before the next begins.
+* *A token or a session issued meanwhile.* The tests above are put to each
+  one in the turn that ends it. One of a later second is kept, as before; one
+  issued before the act began is held or in the store by the time it is asked.
+* *A disable followed by an enable.* `enabledAgain()` is asked at that moment
+  too, so an enable that came while the event was acted on is honoured.
+* *Two runs at once.* The scheduler gives a realm's run to one process until
+  its time limit; past it `stillOwner()` answers false and the old run takes
+  no further SET. Where two do overlap each token is revoked once, and the
+  inbox row is one, keyed by the `jti`.
+* *A node that dies.* **An acknowledgement waits for the commit of what the
+  event ended** (`commitBeforeAcknowledging()`), where it used to race it: a
+  node that died between the two lost the revocation and the SET. Dying
+  before it leaves the SET queued, and acting on it again ends nothing twice.
+
+**"Could not be read" is not "none".** A failed index read used to answer no
+tokens, and the SET was acknowledged having revoked nothing. Now what could be
+read is ended, the SET stays queued unrecorded, and so does everything behind
+it (`STS-SSF-0176`), **for as long as that lasts**: it may be a revocation, and
+while the store cannot be read nothing behind it could be acted on either. The
+log says so once when it begins and once when it ends, in each process that
+ran the poll meanwhile. A row that is read and will not open is not waited
+for, nor is an act that threw: the event is recorded as failed and
+acknowledged, with an ERROR under `STS-SSF-0111`, once per change of what
+stopped it rather than per event, and ended by an info line once the surface
+has acted for `ACT_FAILURE_QUIET_MS` without a failure. **However many
+tokens there are, one poll ends them all**: they are read a page at a time
+from a cursor (`oauth-oidc/CLAUDE.md`, *More tokens than one question
+answers*).
+
+**What nothing would send again goes to the job that revokes what an act could
+not** (`oauth2.authorization-revocation`, #3258, `oauth-oidc/CLAUDE.md`): what
+a SET pushed to a surface could not read, and a row that will not open,
+however its SET arrived. A SET that stays queued or owed is not handed to it.
+
+**The same holds for a signal that waits to be DECIDED on** (`owed_signals.ts`,
+#3263): where what it ends cannot be read when it is answered, it stays owed
+and its one-time claim is given back, or is kept on the row as `begun` where
+the store would not take it back. It is given up after 29 days
+(`STS-SSF-0175`).
+
+**What bounds that wait is the transmitter's queue.** A stream holds
+`ssf.maxQueuedEvents` (200 by default, 10,000 at most); past it `poll()` (on
+demand) or `enqueue()` (held whole) drops the OLDEST, which here is the event
+being waited for, with a `queue` line in the stream's log and nothing in the
+service's. A row also expires after `QUEUED_KEEP_MS`, seven days. The queue is
+itself in the store: a process that cannot read it sees only what it holds,
+so an outage of the whole store drops nothing because of itself.
+
+**A RUN WHOSE STEPS TAKE A SECOND SAYS WHERE (#2614, 2026-12-19)**, at info:
+finding what is waiting, and per SET reading and verifying, `actOn()`,
+`record_()` with `keepAnnouncement()`, the audit row; the longest SET; and the
+time awaited (the loopback polls, the catch-ups, the commits). Times elapsed
+since 2026-12-24: STS-STORE-0192 says what was HELD. Figures only, never a SET
+or who it named. `tests/internal_signals_poll.js` P3, P6b.
 
 **2. TWO OF `ssf_http.ts`'s FOUR BOUNDS DO NOT APPLY TO THAT ONE ADDRESS, AND A
 THIRD DELIBERATELY DOES.** `ssf.pushAllowedHosts` exists to stop this service
@@ -789,7 +855,8 @@ the next call to `/admin-api`, `/account-api` or `/report-api` is refused
 and the surface signs in again. Four tests on each token, the session's
 rules read for a token:
 
-* issued to this surface's client, and no other;
+* issued to this surface's client, and no other (the store's to answer
+  since #2614);
 * `isAbout()` on the token's own username and subject (and the address the
   directory's mail index gives a name), fail-closed as the portal's page is;
 * a `session-revoked` naming a session reaches only tokens issued on it
@@ -842,7 +909,7 @@ register's `u:` and `s:` keys for every identifier the SET spells, and for
 an address the people the directory's mail index names (the directory found
 in the require cache, never required). Every password write sends a signal
 to every surface, and #767 measured what a walk per signal cost. Revoked
-through `admin_stats.revokeWhere()` with the initiating entity `policy`; the
+through `admin_stats.revokeUnderAsync()` with the initiating entity `policy`; the
 row's reaction carries `revoked` beside `ended`, and the `ssf.event.act`
 audit row says both.
 
