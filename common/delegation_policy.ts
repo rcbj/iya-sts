@@ -69,6 +69,7 @@ import credentials = require('./credentials');
 import gate = require('./issuance_gate');
 import roles = require('./roles');
 import Classes = require('./domain_classes');
+import errorCodes = require('./error_codes');
 
 type Json = any;
 
@@ -88,6 +89,8 @@ interface DelegationPolicyDeps {
   credentials: Json;
   gate: Json;
   roles: { rolesOf(who: Json): string[];
+           holdsConsoleRole(kind: string, name: string | string[],
+                            options?: Json): boolean;
            CONSOLE_GROUP_SETTINGS: readonly string[] };
 }
 
@@ -450,25 +453,36 @@ class DelegationPolicy {
   }
 
   // IS THIS PARTY NEVER ACTED FOR? (#186) — its own flag (stsNotDelegated,
-  // appNotDelegated), or a protected group: delegation.protectedGroups and
-  // the console roster. The same facts the policy's `exchange-protected-
+  // appNotDelegated), a console role it holds in any way (#3283), or a
+  // protected group: delegation.protectedGroups and the console roster. The
+  // same facts the policy's `exchange-protected-
   // subject` rule reads, asked on their own by Kerberos, where a protected
   // account is not refused a ticket but is never given a FORWARDABLE one —
   // Active Directory's NOT_DELEGATED and Protected Users.
+  //
+  // `signIn` is Kerberos asking about the ticket of whoever signs in. AN
+  // APPLICATION THAT IS PROTECTED BY ITS ROLE ALONE keeps a forwardable one:
+  // a service whose own ticket is not forwardable cannot act for a user, and
+  // the rule is about being acted FOR. Forwarding that ticket, and acting for
+  // the application, are asked without it and refused.
   /**
    * Says whether a party is protected from being acted for: its own flag,
-   * or membership of a protected group or the console roster.
+   * a console role, or membership of a protected group or the console
+   * roster.
    *
    * @param name - an application identifier or client_id, or a person's
    *   name or `urn:uuid:` subject
+   * @param signIn - true for the ticket of the party's own sign-in, where an
+   *   application's console role is left out
    * @returns true when nobody may act for it
    */
-  subjectProtected(name: string): boolean {
+  subjectProtected(name: string, signIn?: boolean): boolean {
     const { log } = this.deps;
     log.debug("Entering DelegationPolicy.subjectProtected().");
     const facts = this.partyFacts(name);
     const protectedKeys = this.protectedGroupKeys();
-    const out = !!facts.notDelegated ||
+    const out = (signIn === true && facts.kind === 'application'
+      ? !!facts.ownFlag : !!facts.notDelegated) ||
       (facts.groups || []).some(function (one: string) {
         return protectedKeys.indexOf(one) >= 0;
       });
@@ -533,12 +547,19 @@ class DelegationPolicy {
   // ONE PARTY — a subject or an actor — as the exchange question states it:
   // an application by its identifier and entry, a person by their name and
   // entry, or nobody this realm knows.
+  //
+  // **`notDelegated` IS ALSO TRUE OF WHOEVER HOLDS A CONSOLE ROLE (#3283)**:
+  // `roles.holdsConsoleRole()`, the one question, for a person and for an
+  // application. It is told through this fact because every policy reads it,
+  // the stored and the edited ones too, where the console's groups say
+  // nothing of an application. `ownFlag` is what the entry itself says.
+  // A person whose facts cannot be read is nobody known, and protected.
   /**
    * Describes one party of an act as the exchange policy reads it.
    *
    * @param name - an application identifier or client_id, or a person's
    *   name or `urn:uuid:` subject
-   * @returns `{ id, kind, registered, roles, notDelegated, groups,
+   * @returns `{ id, kind, registered, roles, notDelegated, ownFlag, groups,
    *   semantics, defaultSemantics, delegatesTo, subjectGroups, mayAct }`
    */
   partyFacts(name: string): Json {
@@ -559,12 +580,16 @@ class DelegationPolicy {
     if (application) {
       const id = String(application.identifier);
       const held = DelegationPolicy.delegationOf(application);
+      const ownFlag = DelegationPolicy.valuesOf(held.app.notDelegated)
+        .some(function (one) { return one.toUpperCase() === 'TRUE'; });
       log.debug("Leaving DelegationPolicy.partyFacts(). An application.");
       return {
         id: id, kind: 'application', registered: true,
         roles: rolesFor('application', id),
-        notDelegated: DelegationPolicy.valuesOf(held.app.notDelegated)
-          .some(function (one) { return one.toUpperCase() === 'TRUE'; }),
+        notDelegated: ownFlag || roles.holdsConsoleRole('application',
+          [id].concat(DelegationPolicy.valuesOf(Classes.OAuthClient
+            .fromEntry(application.fields || {}).clientIds))),
+        ownFlag: ownFlag,
         groups: [],
         semantics: DelegationPolicy.valuesOf(held.app.delegationSemantics)
           .map(function (one) { return one.toLowerCase(); }),
@@ -586,15 +611,35 @@ class DelegationPolicy {
           held.kdc.foreignTgtDelegation)[0] || '').toLowerCase()
       };
     }
-    const facts = wanted ? (credentials.delegationFactsFor(wanted) || {}) : {};
+    let unread = false;
+    let facts: Json = {};
+    if (wanted) {
+      try {
+        facts = credentials.delegationFactsOf(wanted) || {};
+      } catch (e) {
+        unread = true;
+        // Once a minute, whatever else is read meanwhile, not once per
+        // question.
+        const more = require('./log_interval').due('STS-XACML-0361');
+        if (more !== null) {
+          log.error(errorCodes.tag('STS-XACML-0361') + 'delegation_policy: ' +
+                    'what "' + wanted + '" allows could not be read, and ' +
+                    'until it can be, nobody may act for whoever is asked ' +
+                    'about: ' + ((e && e.message) || e) + more);
+        }
+      }
+    }
     if (facts.found && facts.person) {
       const username = String(facts.username || wanted);
+      const groups = DelegationPolicy.groupKeys(facts.groups || []);
       log.debug("Leaving DelegationPolicy.partyFacts(). A person.");
       return {
         id: username, kind: 'user', registered: true,
         roles: rolesFor('user', username),
-        notDelegated: !!facts.notDelegated,
-        groups: DelegationPolicy.groupKeys(facts.groups || []),
+        notDelegated: !!facts.notDelegated ||
+          roles.holdsConsoleRole('user', username, { groups: groups }),
+        ownFlag: !!facts.notDelegated,
+        groups: groups,
         semantics: (facts.semantics || []).map(function (one: string) {
           return String(one).toLowerCase();
         }),
@@ -606,7 +651,8 @@ class DelegationPolicy {
     log.debug("Leaving DelegationPolicy.partyFacts(). Nobody known.");
     return { id: wanted, kind: /^urn:uuid:/i.test(wanted) ? 'user'
                                                          : 'application',
-             registered: false, roles: [], notDelegated: false, groups: [],
+             registered: false, roles: [], notDelegated: unread,
+             ownFlag: unread, groups: [],
              semantics: [], defaultSemantics: '', delegatesTo: [],
              subjectGroups: [], accepts: [], mayAct: '' };
   }
@@ -853,10 +899,10 @@ class DelegationPolicy {
             ? 'request defaults to the presented token\'s own audience.'
             : 'exchange defaults to the subject token\'s own audience.')),
       'subject': subject + ' is protected — its entry says it is never ' +
-        'delegated, it is in a protected group (delegation.protectedGroups, ' +
-        'the console roster), or it is outside the groups ' + actor +
-        ' may act for (appDelegationSubjectGroup) — so ' + actor +
-        ' may not act for it.',
+        'delegated, it holds a console role, it is in a protected group ' +
+        '(delegation.protectedGroups, the console roster), or it is outside ' +
+        'the groups ' + actor + ' may act for (appDelegationSubjectGroup) — ' +
+        'so ' + actor + ' may not act for it.',
       'intermediary': actor + ' may not act for anybody here: it has no ' +
         'entry in this realm, or it is a person without the role ' +
         'delegation.actorRole names.',

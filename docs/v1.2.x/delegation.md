@@ -343,7 +343,12 @@ the one the client hears.
 3. **The target is not registered.** No application in the realm registers it.
 4. **No target**, unless the act is self.
 5. **The subject is protected**: `stsNotDelegated` or `appNotDelegated`, a
-   member of a `delegation.protectedGroups` group, or on the console roster.
+   member of a `delegation.protectedGroups` group, or a holder of a console
+   role (Admin Read, Admin Write or Security Administrator). A person holds
+   one through the role's group, a service account too; an application, such
+   as `sts-api-client`, by being a member of the role. A holder may still act
+   for others and exchange its own token. While the roles or the subject's
+   entry cannot be read, the subject is protected.
    Then, for a Kerberos act across a trust only, the trust's own rules: a
    disabled trust, a direction that does not accept the user's realm, a
    realm the service does not list in `krb5S4uSelfRealm`, classic delegation
