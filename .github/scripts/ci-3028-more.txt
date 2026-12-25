@@ -1,0 +1,8 @@
+sts_agent_holds_console.js
+sts_agent_hosts_console.js
+sts_agent_pages.js
+sts_agent_delegations_console.js
+sts_agent_e2e_outside_agent.js
+sts_admin_console.js
+sts_setting_entries_console.js
+sts_metadata.js
