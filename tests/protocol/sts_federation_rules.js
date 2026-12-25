@@ -396,10 +396,10 @@ async function groupsAndMaps() {
   const inGroup = function (g) {
     return person.indexOf("cn=" + g.toLowerCase() + ",") >= 0;
   };
+  // By its DN: the answer repeats the name that was asked for.
   const listed = async function (g) {
     const gr = await api(SP, "/groups?q=" + encodeURIComponent(g));
-    return gr.text.indexOf('"' + g + '"') >= 0 ||
-           gr.text.indexOf("cn=" + g + ",") >= 0;
+    return gr.text.indexOf("cn=" + g + ",") >= 0;
   };
   const plain = { joined: inGroup(plainGroup), made: await listed(plainGroup) };
   const plainView = (await api(SP, "/groups?group=" +
@@ -410,6 +410,7 @@ async function groupsAndMaps() {
           function () {
             assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
             assert.ok(plain.made && plain.joined, JSON.stringify(plain) +
+                      " sign-in: " + K.shown(r) +
                       " person " + name + ": " + person.slice(0, 1500) +
                       " group: " + plainView.slice(0, 1500));
           });

@@ -749,6 +749,7 @@ async function partDelegate() {
       await sleep(150);
     }
   }
+  log.info("B10's answer: " + JSON.stringify(added));
   check("B10. an LDAP add naming stsProvisionedBy is refused " +
         "(STS-LDAP-0076), and no entry is made", function () {
     assert.strictEqual(added.ok, false, JSON.stringify(added));

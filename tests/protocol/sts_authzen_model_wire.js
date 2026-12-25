@@ -957,6 +957,20 @@ async function test() {
       return "https://<port>/pki/chain/" + mode.id + "/<digest>.pem";
     }));
   });
+  // THE APPROVER is the caller of `/admin-api`, this job's own, where the
+  // record's `decide()` was called as azbob.
+  const me = ((await K.send(K.base + "/admin-api/me")).json || {}).caller || {};
+  K.check("the approved task's state names the caller who approved it",
+          function () {
+    placedWire.forEach(function (one) {
+      if (one.step === "status, approved") {
+        const claims = one.body.result.approval.state.jwt.claims;
+        assert.ok(me.name);
+        assert.strictEqual(claims.approver, me.name);
+        claims.approver = "azbob";
+      }
+    });
+  });
   const now = placedWire.map(placeless);
   const expected = recorded.wire.filter(function (one) {
     return one.step !== "the callback";

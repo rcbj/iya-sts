@@ -396,8 +396,10 @@ async function sectionQualys() {
     assert.strictEqual(front.headers.get("cross-origin-resource-policy"),
                        "same-site");
   });
-  const popup = await send(base + "/realm/" + DEV + "/authn/login");
-  check("a sign-in page, which a relying party may show in a popup, " +
+  const popup = await send(base + "/realm/" + DEV +
+                           "/saml2/sso?SAMLRequest=not-a-message");
+  check("a page on the sign-in path, which a relying party may show in a " +
+        "popup (SAML's own refusal), " +
         "answers CORP same-site and no COOP", function () {
     assert.ok(/^text\/html/.test(header(popup, "content-type")),
               popup.status + " " + header(popup, "content-type"));

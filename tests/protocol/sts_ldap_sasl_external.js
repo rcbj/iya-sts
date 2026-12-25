@@ -759,9 +759,11 @@ async function optional(dns, issued) {
   // The delete revokes the person's certificates (#1835), so the bind is
   // refused on revocation before the entry is looked for. A person with no
   // entry and a certificate still valid (STS-LDAP-0187) is one re-homed to
-  // another cell, which tests/ldap_sasl_external.js asks.
+  // another cell, which tests/ldap_sasl_external.js asks. Recorded in the
+  // default realm: the bind names nobody, and there is no entry left to say
+  // which realm it was for.
   await deletePerson(REALM, WHO.dave);
-  await refused(REALM, "a deleted person, whose certificate the delete " +
+  await refused("", "a deleted person, whose certificate the delete " +
                 "revoked,", issued.dave, 49, "STS-LDAP-0181");
   await ok(api(REALM) + "/users/disable", { user: WHO.carol },
            "disabled carol");

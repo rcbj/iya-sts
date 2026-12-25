@@ -187,6 +187,19 @@ async function settingOf(realm, key) {
   return found.value;
 }
 
+// Whether a redirect URI is this service's own: under the realm's base, or —
+// where no address is pinned — the starting value every realm's entry is
+// seeded with, on localhost and the main port (`internalBaseUrl()`).
+function ownAddress(realm, uri) {
+  log.debug("Entering ownAddress(). " + uri);
+  const seeds = ["/admin/callback", "/portal/callback", "/report/callback"]
+    .map(function (path) {
+      return "https://localhost:" + (new URL(base).port || 443) + path;
+    });
+  log.debug("Leaving ownAddress().");
+  return uri.indexOf(rb(realm) + "/") === 0 || seeds.indexOf(uri) >= 0;
+}
+
 // The marks of the addresses on a client's entry that a request taught it.
 async function observedOf(realm, id) {
   log.debug("Entering observedOf(). " + id);
@@ -219,7 +232,7 @@ async function learntSection(realm, first, sweep, read) {
       });
       first[id].forEach(function (uri) {
         assert.ok(invented[id].indexOf(uri) >= 0 ||
-                  uri.indexOf(rb(realm) + "/") === 0, id + ": " + uri);
+                  ownAddress(realm, uri), id + ": " + uri);
       });
       invented[id].forEach(function (uri) {
         assert.ok(marks[id].indexOf(uri) >= 0, id + ": " + uri +
@@ -311,7 +324,7 @@ async function hostSection(realm, mode) {
     CLIENTS.forEach(function (id) {
       assert.ok(first[id].length >= 1, id + ": " + JSON.stringify(first[id]));
       first[id].forEach(function (uri) {
-        assert.ok(uri.indexOf(rb(realm) + "/") === 0, id + ": " + uri);
+        assert.ok(ownAddress(realm, uri), id + ": " + uri);
       });
     });
   });

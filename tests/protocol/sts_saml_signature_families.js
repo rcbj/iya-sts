@@ -194,7 +194,12 @@ async function families() {
   log.info("=== 1. every family, on every surface ===");
   const keys = {};
   for (let i = 0; i < kit.FAMILIES.length; i += 1) {
-    const row = kit.FAMILIES[i];
+    // An RSA key at product's floor (saml.xmlSignatureMinRsaBits, 3072),
+    // where the shared kit's families name 2048.
+    const row = kit.FAMILIES[i].slice();
+    if (row[2] === "rsa") {
+      row[3] = { modulusLength: 3072 };
+    }
     const key = kit.keyFor(row);
     keys[row[0]] = key;
     const spF = await sp(P, "fam-" + slug(row[0]));

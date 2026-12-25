@@ -929,6 +929,9 @@ async function writes(dns) {
         return modify(person, dns[OTHER],
                       [["replace", "telephoneNumber", "3"]]);
       });
+    // The groups they are really in, which the directory answers itself.
+    const beforeEscalation = await search(admin, dns[PERSON],
+                                          { scope: "base" });
     await refusedWith(dns.realm, "STS-LDAP-0054",
       dns[PERSON], 50, "PRODUCT: a person writing memberOf on their own entry",
       function () {
@@ -938,8 +941,12 @@ async function writes(dns) {
     const afterEscalation = await search(admin, dns[PERSON],
                                          { scope: "base" });
     check("PRODUCT: and no memberOf value landed on the entry", function () {
-      assert.deepStrictEqual(valuesOf(entryFor(afterEscalation, dns[PERSON]),
-                                      "memberOf"), []);
+      const held = valuesOf(entryFor(afterEscalation, dns[PERSON]),
+                            "memberOf");
+      assert.deepStrictEqual(held, valuesOf(entryFor(beforeEscalation,
+                                                     dns[PERSON]),
+                                            "memberOf"));
+      assert.ok(!/admin-write/i.test(held.join(" ")), held.join(" "));
     });
     const own = await modify(person, dns[PERSON],
       [["replace", "telephoneNumber", "+1 555 0101"],

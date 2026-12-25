@@ -431,6 +431,8 @@ async function setUp(mode, recorded) {
     fields: { wsfedReplyUrl: [RP_REPLY] } }, "created the relying party");
   let secret = PASSWORD;
   if (mode === "product") {
+    // Product's own default, which the test stack turns off.
+    await K.set(REALM, "wsfed.ssoConsent", true);
     secret = await secondFactor();
     await agree();
   }

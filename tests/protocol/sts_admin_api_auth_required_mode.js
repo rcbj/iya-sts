@@ -235,13 +235,14 @@ async function sections(ctx) {
     assert.strictEqual(me.json.read, true);
     assert.strictEqual(me.json.write, true);
   });
-  const granted = await call("POST", switchBase + "/admin-api/rbac/grant",
-                             null, { username: WRITER, role: "security" });
-  check("1e. and still may not change a protected field: a console role is " +
-        "granted only by a principal holding one (#2971)", function () {
-    assert.strictEqual(granted.status, HttpStatus.FORBIDDEN,
-                       granted.text.slice(0, 300));
-    assert.ok(/protected field/.test(errorsOf(granted)), errorsOf(granted));
+  const revoked = await call("POST", switchBase + "/admin-api/rbac/revoke",
+                             null, { username: WRITER, role: "read" });
+  check("1e. and still may not change a protected field: who holds a " +
+        "console role is changed only by a principal holding one (#2971)",
+        function () {
+    assert.strictEqual(revoked.status, HttpStatus.FORBIDDEN,
+                       revoked.text.slice(0, 300));
+    assert.ok(/protected field/.test(errorsOf(revoked)), errorsOf(revoked));
   });
   // THE DOCUMENT WITH THE GATE OFF (tests/admin_api_document_security.js):
   // the open API described exactly, which only a job that may turn the gate

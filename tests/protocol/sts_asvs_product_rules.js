@@ -494,14 +494,34 @@ async function settingsOf(realm) {
   return out;
 }
 
+async function settingRow(realm, key) {
+  log.debug("Entering settingRow(). " + key);
+  const cfg = await K.send(K.rb(realm) + "/admin-api/config");
+  let found = {};
+  ((cfg.json && cfg.json.groups) || []).forEach(function (g) {
+    (g.settings || []).forEach(function (one) {
+      if (one.key === key) {
+        found = one;
+      }
+    });
+  });
+  log.debug("Leaving settingRow().");
+  return found;
+}
+
 async function defaults() {
   log.debug("Entering defaults().");
   log.info("=== I. product's defaults ===");
   const p = await settingsOf(PROD);
   const d = await settingsOf(DEV);
+  // The DEFAULT, and not the value: the listener is the process's, no realm
+  // may set it, and the test stack turns it on for the whole service.
+  const listener = await settingRow(PROD, "ldap.plainListener");
   check("I1. product: the plain LDAP listener is off by default",
         function () {
-    assert.strictEqual(p["ldap.plainListener"], false);
+    assert.strictEqual(listener.default, false, JSON.stringify(listener));
+    assert.ok(listener.value === false || listener.source === "env",
+              JSON.stringify(listener));
   });
   check("I2. product: a 30-minute idle timeout and P-384 keys (#2529)",
         function () {

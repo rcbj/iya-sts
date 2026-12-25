@@ -1196,8 +1196,11 @@ async function sectionConsent(rb) {
                cookie: b.cookie },
     body: "consent=" + encodeURIComponent(denyOpen.id) + "&action=allow" });
   check("G13. POST /oauth2/consent is gone", function () {
-    assert.strictEqual(oldPost.status, HttpStatus.NOT_FOUND, String(oldPost
-      .status));
+    // 405, as F11: a GET is still served the shell.
+    const allow = String(oldPost.headers.get("allow"));
+    assert.strictEqual(oldPost.status, HttpStatus.METHOD_NOT_ALLOWED,
+                       String(oldPost.status));
+    assert.ok(/\bGET\b/.test(allow) && !/\bPOST\b/.test(allow), allow);
   });
   log.debug("Leaving sectionConsent().");
 }
