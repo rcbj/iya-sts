@@ -1,0 +1,9 @@
+sts_agent_e2e_approval.js
+sts_agent_e2e_read_only.js
+sts_agent_e2e_withdrawn.js
+sts_agent_e2e_discovery.js
+sts_agent_e2e_hand_off.js
+sts_agent_e2e_retrieval.js
+sts_agent_e2e_unattended.js
+sts_agent_gateway_agentgateway.js
+sts_ext_authz_agentgateway.js
