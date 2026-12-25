@@ -61,6 +61,7 @@ import DomainMap = require('../common/domain_map');
 import RedirectNotice = require('../common/redirect_notice');
 import HttpStatus = require('../common/http_status');
 import RegistrationLock = require('../common/registration_lock');
+import SecurityRoster = require('../common/security_roster');
 import ProtectedFields = require('../common/protected_fields');
 import DirectorySecrets = require('../ldap/directory_secrets');
 
@@ -71,6 +72,8 @@ type AccountCaller = import('../types/account-api').AccountCaller;
 
 const UNAVAILABLE = 'Registration is not available.';
 const NOT_STORED = 'The directory did not store that change.';
+const LAST_SECURITY_ADMINISTRATOR = 'The last Security Administrator of ' +
+  'the realm who can sign in may not close their own account.';
 const FIELD = 'That field cannot be set.';
 const NOT_YOURS = 'That session is not one of yours.';
 const DELETED = 'Deletion was requested. This account is disabled, and ' +
@@ -995,16 +998,18 @@ class PortalRegistration {
 
   /**
    * Records a deletion request and disables the account. It does not
-   * delete the entry.
+   * delete the entry. The realm's last Security Administrator who can sign
+   * in is refused, and nothing is changed (#3345).
    *
    * @param ctx - the account API helpers
    * @param res - the response
    * @param caller - the signed-in person
    * @param body - the checked body
-   * @returns nothing
+   * @returns nothing, or a promise of nothing where the roster's claim is
+   *   waited for
    */
   requestDeletion(ctx: AccountContext, res: Json, caller: AccountCaller,
-                  body: Json): void {
+                  body: Json): void | Promise<void> {
     const { log } = this.deps;
     log.debug("Entering PortalRegistration.requestDeletion().");
     if (!this.open(ctx, res, caller, 'requestDeletion')) {
@@ -1018,21 +1023,80 @@ class PortalRegistration {
       log.debug("Leaving PortalRegistration.requestDeletion(). Confirm.");
       return;
     }
-    let disabled: Json = null;
-    try {
-      disabled = this.deps.accountState().setDisabled(who, true, {
-        actor: who, via: 'api',
-        door: '/account-api/self-service/deletion',
-        reason: 'self-service deletion'
-      });
-    } catch (e) {
+    // THE LAST SECURITY ADMINISTRATOR DOES NOT CLOSE THEIR OWN ACCOUNT
+    // (#3345): asked by the lock's own turn, and asked again inside the
+    // roster's claim when somebody else would be left, so the last two
+    // cannot both go. Only a holder of the role ever waits for the claim.
+    const lock = (): Json => {
+      log.debug("Entering PortalRegistration.requestDeletion() lock.");
+      let answer: Json = null;
+      try {
+        answer = this.deps.directory().securityRosterClosingRefusal(who) ||
+          this.deps.accountState().setDisabled(who, true, {
+            actor: who, via: 'api',
+            door: '/account-api/self-service/deletion',
+            reason: 'self-service deletion'
+          });
+      } catch (e) {
+        log.debug("Caught in PortalRegistration.requestDeletion(): " +
+          ((e && e.message) || e));
+        answer = null;
+      }
+      log.debug("Leaving PortalRegistration.requestDeletion() lock.");
+      return answer;
+    };
+    const first = lock();
+    if (!first || first.reason !== 'security-roster-claim') {
+      this.deletionLocked(ctx, res, caller, first);
+      log.debug("Leaving PortalRegistration.requestDeletion().");
+      return;
+    }
+    log.debug("Leaving PortalRegistration.requestDeletion(). The claim.");
+    return SecurityRoster.writeWithClaim(lock, () => {
+      return { ok: false, reason: 'security-roster-claim' };
+    }).then((locked: Json) => {
+      this.deletionLocked(ctx, res, caller, locked);
+    }, (e: any) => {
       log.debug("Caught in PortalRegistration.requestDeletion(): " +
         ((e && e.message) || e));
-      disabled = null;
+      this.notStored(ctx, res, caller, 'registration.delete-request');
+    });
+  }
+
+  /**
+   * The rest of a deletion request, once its lock was written or refused.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param disabled - what the lock answered
+   * @returns nothing
+   */
+  private deletionLocked(ctx: AccountContext, res: Json,
+                         caller: AccountCaller, disabled: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.deletionLocked().");
+    const who = caller.username;
+    if (disabled && disabled.reason === 'last-security-administrator') {
+      this.note('registration.delete-request', 'STS-ADMIN-1135', 'refused',
+        who, LAST_SECURITY_ADMINISTRATOR, {});
+      ctx.refuse(res, HttpStatus.CONFLICT, 'STS-ADMIN-1135',
+        this.say(ctx, caller, 'lastSecurityAdministrator'));
+      log.debug("Leaving PortalRegistration.deletionLocked(). The last " +
+        "Security Administrator.");
+      return;
+    }
+    if (disabled && disabled.reason === 'security-roster-claim') {
+      this.note('registration.delete-request', 'STS-ADMIN-1136', 'refused',
+        who, NOT_STORED, {});
+      ctx.refuse(res, HttpStatus.CONFLICT, 'STS-ADMIN-1136',
+        this.say(ctx, caller, 'notStored'));
+      log.debug("Leaving PortalRegistration.deletionLocked(). The claim.");
+      return;
     }
     if (!disabled || disabled.ok === false) {
       this.notStored(ctx, res, caller, 'registration.delete-request');
-      log.debug("Leaving PortalRegistration.requestDeletion(). Not " +
+      log.debug("Leaving PortalRegistration.deletionLocked(). Not " +
         "disabled.");
       return;
     }
@@ -1043,13 +1107,13 @@ class PortalRegistration {
         deletionRequestedAt: stamp
       });
     } catch (e) {
-      log.debug("Caught in PortalRegistration.requestDeletion(): " +
+      log.debug("Caught in PortalRegistration.deletionLocked(): " +
         ((e && e.message) || e));
       facts = null;
     }
     if (!facts || facts.ok === false) {
       this.notStored(ctx, res, caller, 'registration.delete-request');
-      log.debug("Leaving PortalRegistration.requestDeletion(). Not stamped.");
+      log.debug("Leaving PortalRegistration.deletionLocked(). Not stamped.");
       return;
     }
     this.note('registration.delete-request', 'STS-SREG-0020', 'success',
@@ -1059,7 +1123,7 @@ class PortalRegistration {
     ctx.json(res, HttpStatus.OK, { ok: true,
                                    message: this.say(ctx, caller, 'deleted'),
                                    signedOut: true });
-    log.debug("Leaving PortalRegistration.requestDeletion().");
+    log.debug("Leaving PortalRegistration.deletionLocked().");
   }
 
   /**
@@ -1746,8 +1810,7 @@ class PortalRegistration {
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
           void req;
-          self.requestDeletion(ctx, res, caller, input.body);
-          return undefined;
+          return self.requestDeletion(ctx, res, caller, input.body);
         } },
       { method: 'POST', path: base + '/marketing/withdraw',
         operationId: 'postSelfServiceMarketingWithdraw', access: 'person',

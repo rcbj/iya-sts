@@ -157,6 +157,9 @@ function stubs(state) {
           reads.directory += 1;
           return { stored: { attributes: attributes } };
         },
+        securityRosterClosingRefusal: function () {
+          return null;
+        },
         setRegistrationFacts: function (who, facts) {
           // The directory's append, so a later read sees the line.
           (facts && facts.consent || []).forEach(function (line) {

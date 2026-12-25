@@ -221,6 +221,10 @@ const JOBS = [
   // ordinary write. `local: true`: the role and the gate are ours. It grants
   // the role to a person of its own and takes it back.
   { file: 'sts_security_admin.js',       browser: false },
+  // The last Security Administrator of a realm does not close their own
+  // account on the portal (#3345), one after another and two at once. A
+  // realm of its own. `local: true`: the roster and the page are ours.
+  { file: 'sts_last_security_administrator.js', browser: false },
   // HOW MANY REALMS ONE CLUSTER MAY HOLD (#368): the create past
   // realms.maxCount is refused (through /admin-api and the console),
   // lowering the cap removes nothing, and a write of the cap from inside
