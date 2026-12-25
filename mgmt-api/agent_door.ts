@@ -181,7 +181,7 @@ class AgentDoor {
     const administration = this.deps.administration();
     const [kind, id] = asked.of || [asked.kind, asked.id];
     const held = asked.stewards || asked.of
-      ? administration.objectFacts(caller, kind, id)
+      ? administration.objectFacts(caller, kind, id, asked.act)
       : { relations: [], state: [] };
     const more = facts ? facts(caller) : {};
     const refused = administration.decide(Object.assign({

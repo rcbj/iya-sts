@@ -13016,7 +13016,8 @@ class AdminApi {
       standing: AgentAdministration.standingOf(effective.roles, application)
     });
     const kind = owned.kind === 'agent' ? 'agent' : 'agent-hold';
-    const facts = administration.objectFacts(caller, kind, owned.id);
+    const facts = administration.objectFacts(caller, kind, owned.id,
+                                             owned.action);
     const refused = administration.decide({ kind: kind, id: owned.id,
       act: owned.action, caller: caller, relations: facts.relations,
       state: facts.state });

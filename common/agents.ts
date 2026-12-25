@@ -2492,7 +2492,7 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.barred(). " + act);
     const administration = require('./agent_administration');
-    const held = administration.objectFacts(caller, 'agent', id);
+    const held = administration.objectFacts(caller, 'agent', id, act);
     const refused = administration.decide(Object.assign({ kind: 'agent',
       id: id, act: act, caller: caller, relations: held.relations }, more,
     { state: held.state.concat(more.state || []) }));

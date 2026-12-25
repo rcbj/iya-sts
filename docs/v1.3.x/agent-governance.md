@@ -34,6 +34,12 @@ for the people who are bound by it to decide.
 The sponsor of a delegation is one enabled person as well. A team is named
 among the operators.
 
+**How a group counts.** Where a group is an owner or an operator, its own
+members have that role's rights. The members of a group inside that group do
+not. The rule that an owner does not [review](#periodic-review) their agent
+counts both, at any depth. An application that owns an agent has none of an
+owner's rights in the management API, and cannot review the agent either.
+
 ### When a sponsor leaves
 
 When a sponsor is disabled or deleted, every agent they sponsor and every
@@ -186,8 +192,11 @@ A review has one answer for the agent and one for **each live delegation**:
 | `end` | It is revoked | It is revoked |
 
 A review that leaves a live delegation out is refused. The owner, the deputy
-and the operators cannot review the agent. A review gives no right: each act
-in it is allowed only to somebody who could make it alone.
+and the operators cannot review the agent, and nor can a member of a group
+that is one of them, however the groups are nested. The review is decided on
+the agent, its delegations and the reviewer's roles as they are when it is
+recorded. A review gives no right: each act in it is allowed only to somebody
+who could make it alone.
 
 ## What is kept, and for how long
 
