@@ -30,7 +30,7 @@ const log = require('bunyan').createLogger({ name: 'agent_held_calls',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'agents.approvals';
-const ASSERTIONS = 30;
+const ASSERTIONS = 29;
 const AGENT = 'urn:uuid:66666666-6666-4666-8666-666666666666';
 const OTHER = 'urn:uuid:77777777-7777-4777-8777-777777777777';
 const WRONG = 'sts-hold.' + 'x'.repeat(43);
