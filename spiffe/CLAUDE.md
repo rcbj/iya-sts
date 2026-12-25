@@ -217,6 +217,9 @@ that up silently.
    read on every call and never cached, so an `ldapmodify` of `spiffeAdmin`
    changes what that identity may do on the NEXT one. `spiffe.adminIds` is the
    other way in and is SPIRE's own `admin_ids`: it needs no entry.
+   **An AI agent's SPIFFE ID is neither, whatever names it** (#3028):
+   `classify()` asks `common/agent_limits.ts`, which reads the register of
+   agents and refuses when it cannot.
 
    **`Agent.RenewAgent` STOPPED BEING UNIMPLEMENTED because of it**, and the
    refusal it replaced is the argument to keep in view: "nothing here

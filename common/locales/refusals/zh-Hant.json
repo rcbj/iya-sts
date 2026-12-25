@@ -295,6 +295,7 @@
   "federation.what.relationshipNotUsable": "該關係無法使用",
   "federation.what.requestObjectNotSigned": "無法對要求物件（Request Object）進行簽署",
   "federation.what.signsNobodyIn": "該合作夥伴不會讓任何人登入",
+  "gnap.agentUndelegated": "此應用程式是某個代理程式專用的。只有在您向該代理程式授予委派之後，它才能代表您行事。",
   "gnap.alreadyAnswered": "此要求的回覆已被記錄——在另一個分頁中的此頁面上，或由於再次提交。每個要求只回覆一次。",
   "gnap.answerNotCompleted": "無法完成該回覆。",
   "gnap.changedSinceShown": "此請求在向您顯示之後已變更，因此您的答覆未被記錄。請查看它現在要求的內容，然後重新答覆。",

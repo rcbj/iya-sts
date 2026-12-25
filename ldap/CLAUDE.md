@@ -1316,6 +1316,70 @@ realm of this service is keyed `realm:<id>`, not by its identifier
 (`oidfed/subordinate_events.ts` argues why), and an `events` entry is never
 deleted — it outlives the subordinate it is about.
 
+## `ou=agents`: AN AGENT (#3028)
+
+`ou=agents` is the agent register: one entry per agent under the realm's
+base, structural class `stsAgent`, `cn` a UUID `common/agents.ts` assigns.
+It is not `ou=agents,ou=spiffe`. A credential reference stored on the entry
+confers no authority.
+
+**Everything that carries authority on an agent or a delegation is a protected
+field**, so an LDAP modify needs Admin Write in every mode, and the registers
+write as the directory (`ProtectedFields.asDirectory()`), having asked the
+access-control policy first. **A new attribute of either model is protected, or
+is named as one that only describes** in `tests/agent_admin_faults.js`, which
+fails until one of the two is done.
+
+## `ou=agentPlatforms`: AN OUTSIDE ISSUER BELIEVED ABOUT AGENTS (#3028)
+
+One entry per registration, `common/agent_platforms.ts`. Every write under it
+is the Security Administrator's by any door (`securityNeedOf()`), because a
+key written there is a key this realm then believes.
+
+## `ou=delegations`: A DELEGATION RELATIONSHIP, FOUND BY WHO IT NAMES (#3028)
+
+One entry per relationship; `common/agent_delegations.ts` says what it means.
+**The index is here and not there**: `delegationIndex()`, one per realm, by
+delegator, delegate, sponsor, parent and ordered pair, so a token request
+lists nothing. That module kept its own, built once for every realm
+together, and never heard of a grant or a revoke another process made.
+`touchDirectory()` marks the key of every write under the container, local or
+replicated, and the next lookup reads the marked entries. **A write that
+names no DN drops the index**, and the agents' below, and the next token
+request reads both containers whole. Every write and every delete of one entry
+names it; a rename and a realm restored or removed do not. Give a new writer's
+`touchDirectory()` its DN: `tests/agent_hot_path_reads.js` deletes a group and
+measures the next request.
+
+**The console's list is a page of the same index** (`pageDelegationEntries()`):
+it keeps each row's status, expiry and `createTimestamp`, so a filter reads
+only the entries of the page. At most the newest 10,000 of one party are looked
+through, and with no party named the newest 200, which are kept in order.
+
+A REVOKE IS NEVER MERGED AWAY: `directory_merge.js` keeps a stored `revoked`
+over a suspend or a resume that raced it, with its history.
+
+**AN AGENT CHANGED BY TWO PROCESSES AT ONCE** is merged by `mergeAgent()` in
+the same file, not compared and refused: every agent act stays one synchronous
+read and write, and the more severe act stands as if it had come second. A
+lifecycle and the record of its act move together; every credential and
+attestation either side holds is kept, by id; and an agent that ended up
+suspended or ended keeps no active credential. A new act that takes a severity
+away, or removes a credential, owes that function its case. What it does not
+decide is two agents given one reference at once: both keep it, and
+`agentForOauthClient()` and `workload()` then name neither.
+`tests/agent_register_races.js`.
+
+**Which agent holds a credential is an index, never a listing.** Every token
+request asks it. `agentEntriesBySlot()` keeps, per realm, reference to entry,
+and `touchDirectory()` marks the entry a write named, so a local write and one
+applied from another process are both read again at the next lookup, and
+nothing else is. A write that did not say where reads the container once. An
+entry whose records cannot be parsed keeps the references it had and answers
+`unreadable` for them and for whatever its text still mentions;
+`common/agents.ts` refuses on that (`STS-AGENT-0350`), because "no agent
+holds this client" is then not known. `tests/agent_client_index.js`.
+
 ## `stsCibaUserCode`: THE PERSON'S CIBA USER CODE (2026-09-23, #131)
 
 The secret a CIBA client that registered `backchannel_user_code_parameter`
@@ -2124,6 +2188,14 @@ slower cache and never a wrong answer. Only the two writers on the hot path
 (`putEntry()` and `applyVcAttributes()`) are annotated at all; the other
 twenty-eight behave exactly as they did.
 
+**A write that names its DN costs a kept listing that entry, and no walk**
+(#3028, 2026-12-23): `noteWriteUnder()` notes the key on each ancestor's
+listing and `currentListing()` takes it from the store at the next read. Every
+token request writes an application's counter, so until then every one walked
+the whole realm, its agents and delegations included. It holds because a
+`touchDirectory(dn)` is about that one entry: a writer that changes several
+touches each, or names none.
+
 Only ANCESTORS are recorded, never the DN written to: `subtreeVersion()` is only
 ever asked about containers, and recording leaves would put one key in that map
 per entry in the directory for nothing.
@@ -2820,7 +2892,9 @@ mode.
   `ou=users` is found without paging the people. Past 1,000 answers it says so
   (`STS-ADMIN-0923`). A device's `owner` is its holder, not an authority, and
   is left to the device register (whose `forgetOwner()` removes a deleted
-  person's devices, below). `tests/deleted_references.js` holds both.
+  person's devices, below). `tests/deleted_references.js` holds both. What
+  names them among the agents is stored as the entry and follows nothing
+  (#3028, `common/agent_party.ts`).
 
   **AND AN APPLICATION'S OWN ROLES GO WITH IT (rcbj's decision of 2026-11-13
   on #1612).** A role made for one application (#310: `<role>@<app>`,
@@ -4017,6 +4091,14 @@ and the door claims it and writes again. The LDAP modify does that itself
 `admin-ui/CLAUDE.md` 8a-ii carries the rest; `tests/protected_fields.js`
 D25–D28.
 
+**NOR DO THEY CLOSE THEIR OWN ACCOUNT (#3345, rcbj 2026-12-24).**
+`securityRosterClosingRefusal()` is asked by the portal's deletion request
+before it disables the person: refused when no OTHER holder can sign in — a
+disabled holder is not somebody who is left — and otherwise inside the
+roster's claim, under the same key a removal takes, so a removal and a
+closing cannot take the last two. An administrator disabling somebody else is
+not asked. D29–D30, `tests/protocol/sts_last_security_administrator.js`.
+
 ## THE SECURITY ADMINISTRATOR'S WRITES OVER THE SOCKET (#645, 2026-11-02)
 
 `securityNeedOf()`, asked by `directoryWriteRefusal()` before the Admin
@@ -4030,6 +4112,16 @@ Product mode only, as the rest of this rule. (A `memberOf` naming that group
 was on the list until #1622; no client may write one now, and none grants.) The add and the modify pass
 their values by type (`ldapValuesByType()`); a modify's value DELETE is left
 out, since taking a value away grants nothing. `admin-ui/CLAUDE.md` 8a-ii.
+
+**An agent's `stsAgentApprovalPolicy`, `stsAgentUnassessedRisk` and
+`stsAgentCompromised` (#3028) need the role in EVERY mode**, on an add and a modify, a value's delete
+included (`agentFieldRefusal()`, `SecurityOperations.AGENT_ATTRIBUTES`).
+Admin Write, which the other protected fields ask, does not reach them.
+
+**An entry of `ou=policies` that decides standing approvals (#3028) needs the
+role in EVERY mode**, on an add, a modify, a rename or a delete, by what it
+holds and what the write gives it (`standingPolicyNeedOf()`,
+`xacml/standing_policy.ts`). Every other entry there stays Admin Write's.
 
 ## WHO MAY WRITE THIS DIRECTORY OVER THE SOCKET, IN PRODUCT MODE (2026-09-12)
 
@@ -4631,7 +4723,10 @@ changing it; the block headed *THE CERTIFICATE BIND* above `server.bind` in
   identity, `0183`, logged STS-TLS-0063 — `common/CLAUDE.md` 3df); `stillHeld()` and revocation are asked; a disabled account
   is refused; nothing is read off a CN or subject and no entry is created.
   An APPLICATION's certificate is refused (`0185`) by #106's rule that only a
-  person binds. **A certificate from an outside authority trusted through
+  person binds. **A certificate that is an agent's credential binds nobody**,
+  a person's or a stored one included (`STS-AGENT-0693`, #3028): the register
+  of agents is asked by its fingerprint, and one that cannot answer refuses.
+  **A certificate from an outside authority trusted through
   `/admin/tls/trust` (`issuedHere: false`) was refused (`0182`, retired)
   until #1061**, which is how such an entry is now "configured ahead of
   time": the gate is asked `{ stored: true }`, and the certificate binds as

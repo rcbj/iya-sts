@@ -1,0 +1,21 @@
+{
+  "lead": "代理的风险级别及其依据。策略 <code>agent-authorization</code> 决定某个级别的作用。被标记为已遭入侵的代理一律会被拒绝，无论策略如何规定。请在“代理”页面上打开一个代理，为其评分或进行标记。",
+  "marked": "被标记为已遭入侵的代理",
+  "assessments": "评估",
+  "agent": "代理",
+  "at": "时间",
+  "level": "级别",
+  "unassessed": "尚无人评估",
+  "compromised": "已标记为遭入侵",
+  "score": "评分",
+  "source": "来源",
+  "signals": "观察到的情况",
+  "reason": "原因",
+  "counts": "是否仍计入",
+  "none": "无。",
+  "assess": "记录此评分",
+  "compromise": "标记为已遭入侵并暂停",
+  "clearCompromise": "移除标记",
+  "yes": "是",
+  "no": "否"
+}

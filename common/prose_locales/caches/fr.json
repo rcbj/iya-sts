@@ -555,6 +555,18 @@
     "en": "37ee5778f968cdd3",
     "text": "Pas d’expiration : remplacé dès que son enregistrement change (les octets de l’enregistrement sont comparés à chaque utilisation), et retiré avec l’enregistrement ; jamais persisté."
   },
+  "caches.store.ldap.agent-index.title": {
+    "en": "88675234d8dc7f16",
+    "text": "Index des justificatifs d’agent de l’annuaire"
+  },
+  "caches.store.ldap.agent-index.description": {
+    "en": "9d3d2a00b919d54c",
+    "text": "Chaque référence de justificatif consignée par un agent, vers son entrée sous ou=agents ; trouver l’agent d’un client OAuth au point de terminaison de jeton ne lit donc pas le registre (#3028)."
+  },
+  "caches.store.ldap.agent-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "Une entrée est relue à la première recherche qui suit son écriture, dans chaque processus. Un index par domaine."
+  },
   "caches.store.ldap.credential-tallies.title": {
     "en": "41d340493639d53a",
     "text": "Personnes et détenteurs d’identifiants, comptés"
@@ -570,6 +582,18 @@
   "caches.store.ldap.credential-tallies.lifetime": {
     "en": "e89a24bb9d11f866",
     "text": "Jusqu’à ce que quoi que ce soit soit écrit sous le ou=users du domaine et, dans un processus qui tient l’annuaire comme une fenêtre sur le stockage, dix secondes au plus."
+  },
+  "caches.store.ldap.delegation-index.title": {
+    "en": "f2b1bba782b45424",
+    "text": "Index des délégations de l’annuaire"
+  },
+  "caches.store.ldap.delegation-index.description": {
+    "en": "c870c70e9942855e",
+    "text": "Les relations de délégation classées selon les personnes et agents que chacune nomme, pour qu’une demande de jeton en trouve une sans lire toutes les entrées sous ou=delegations (#3028)."
+  },
+  "caches.store.ldap.delegation-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "Une entrée est relue à la première recherche qui suit son écriture, dans chaque processus. Un index par domaine."
   },
   "caches.store.ldap.device-index.title": {
     "en": "cb268f1d4224510b",
@@ -668,8 +692,8 @@
     "text": "Appliquée : 64 listes de conteneurs par domaine, la plus ancienne étant supprimée puis parcourue à nouveau lorsqu’elle est de nouveau demandée."
   },
   "caches.store.ldap.subtree-listings.lifetime": {
-    "en": "57e3e963207e4be2",
-    "text": "Jusqu’à ce qu’une entrée sous le conteneur soit ajoutée, supprimée ou écrite sans indiquer où ; une entrée par conteneur listé."
+    "en": "03bcef903fcff157",
+    "text": "Jusqu’à ce que quelque chose soit écrit sans indiquer où. Une entrée écrite sous le conteneur est relue à elle seule."
   },
   "caches.store.ldap.username-index.title": {
     "en": "f619a8c6ea91bc8f",
@@ -1244,8 +1268,8 @@
     "text": "Révocation des certificats épinglés"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "Ce qui a été récupéré en dernier sur un certificat épinglé, pour les portes qui répondent en un seul tour sous le mode PKI paranoïaque. Indexé par l’empreinte du certificat."
+    "en": "044dbdae4fcf6128",
+    "text": "Ce qui a été récupéré en dernier sur un certificat épinglé, pour les portes qui répondent en un seul tour sous le mode PKI paranoïaque. Indexé par le domaine, ses paramètres de révocation et l’empreinte du certificat."
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",

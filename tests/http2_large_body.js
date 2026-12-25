@@ -39,8 +39,9 @@
 //   E. COMPRESSED (run 44544256231): asked with a browser's codings, the
 //      management and the console OpenAPI documents are sent brotli or
 //      gzip, under 1 MB, with `Vary: Accept-Encoding`, and are the same JSON
-//      uncompressed; identity is still the JSON itself, and another answer
-//      is not compressed.
+//      uncompressed; identity is still the JSON itself. So are the account
+//      API's document, the configuration and the endpoint list (#3028), and
+//      another answer is not compressed.
 //   D. THE PACED METHODS' CONTRACT, on an adapted app's own routes: a large
 //      `write()` then a small `end()`, a large `end()` with a callback, and
 //      a pipe of large chunks each arrive whole; `writableEnded` reads true
@@ -284,6 +285,45 @@ function childMain() {
          ownPlain && parses(ownPlain),
          'E. the console\'s own document is compressed the same way',
          ownDoc.status + ' ' + ownDoc.headers['content-encoding']);
+    // The account API's document, which the console's Account API page reads
+    // from an operation of its own: over 4 MB, and the page waited for ever
+    // when a browser stopped delivering it.
+    const accountPlain = await fetchOn(ce, '/admin-api/account-api', 0,
+                                       { 'accept-encoding': 'identity' });
+    const account = await fetchOn(ce, '/admin-api/account-api', 0,
+                             { 'accept-encoding': 'gzip, deflate, br, zstd' });
+    let accountRead = null;
+    try {
+      accountRead = zlib.brotliDecompressSync(account.body);
+    } catch {
+      // Not compressed as claimed: the check below fails on null.
+      accountRead = null;
+    }
+    note(account.status === HttpStatus.OK &&
+         account.headers['content-encoding'] === 'br' &&
+         account.bytes < 1e6 && accountRead && parses(accountRead) &&
+         accountRead.length === accountPlain.bytes &&
+         /accept-encoding/i.test(String(account.headers.vary || '')),
+         'E. the account API\'s document, as the console\'s page reads it, ' +
+         'is compressed the same way, under 1 MB, and is the same JSON',
+         account.status + ' ' + account.headers['content-encoding'] + ' ' +
+         account.bytes + ' of ' + accountPlain.bytes);
+    // The other two answers over 1 MB that hold no secret.
+    for (const read of ['/admin-api/config', '/admin-api/sts-metadata']) {
+      const packed = await fetchOn(ce, read, 0, { 'accept-encoding': 'br' });
+      let whole = null;
+      try {
+        whole = zlib.brotliDecompressSync(packed.body);
+      } catch {
+        // Not compressed as claimed: the check below fails on null.
+        whole = null;
+      }
+      note(packed.status === HttpStatus.OK && whole && parses(whole) &&
+           whole.length > 1e6 && packed.bytes < 1e6,
+           'E. and so is ' + read,
+           packed.status + ' ' + packed.headers['content-encoding'] + ' ' +
+           packed.bytes + ' of ' + (whole ? whole.length : 0));
+    }
     const listed = await fetchOn(ce, '/admin-api/pki/trust', 0,
                                  { 'accept-encoding': 'gzip, br' });
     note(listed.status === HttpStatus.OK && !listed.headers['content-encoding'],

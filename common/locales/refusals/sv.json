@@ -295,6 +295,7 @@
   "federation.what.relationshipNotUsable": "Den relationen går inte att använda",
   "federation.what.requestObjectNotSigned": "Request Object kunde inte signeras",
   "federation.what.signsNobodyIn": "Den partnern loggar inte in någon",
+  "gnap.agentUndelegated": "Det här programmet är en agents eget. Det får agera för dig först när du har delegerat till den agenten.",
   "gnap.alreadyAnswered": "Ett svar på den här begäran har redan registrerats — på den här sidan i en annan flik, eller genom att den skickades en andra gång. Den besvaras en gång.",
   "gnap.answerNotCompleted": "Svaret kunde inte slutföras.",
   "gnap.changedSinceShown": "Den här begäran ändrades efter att den visades för dig, så ditt svar registrerades inte. Läs vad den begär nu och svara igen.",

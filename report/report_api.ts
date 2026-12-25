@@ -35,6 +35,7 @@ import executor = require('./executor');
 import Query = require('./query');
 import Catalog = require('./catalog');
 import Limits = require('./limits');
+import AgentRows = require('./agent_rows');
 import OpenApi = require('./openapi');
 import responseChecks = require('../common/response_models');
 // What a request may name and hold (#1483): a leaf that registers nothing.
@@ -113,6 +114,7 @@ function reportHttpStatus(code: string): number {
     case 'STS-REPORT-0063':
       status = HttpStatus.TOO_MANY_REQUESTS;
       break;
+    case 'STS-AGENT-0733':
     case 'STS-REPORT-0011':
     case 'STS-REPORT-0016':
     case 'STS-REPORT-0017':
@@ -121,6 +123,9 @@ function reportHttpStatus(code: string): number {
     case 'STS-REPORT-0045':
     case 'STS-REPORT-0061':
       status = HttpStatus.FORBIDDEN;
+      break;
+    case 'STS-AGENT-0734':
+      status = HttpStatus.SERVICE_UNAVAILABLE;
       break;
     case 'STS-REPORT-0006':
     case 'STS-REPORT-0007':
@@ -793,7 +798,7 @@ function reportAuthenticateToken(req: any, res: any, presentation: any,
   // Judged where it was issued, which is the realm these checks run in: the
   // default realm for a service administrator's token (above).
   const standing = TokenStanding.refusal(claims,
-    String(require('../common/realms').currentId()));
+    String(require('../common/realms').currentId()), asked);
   if (standing === 'unreadable') {
     reportSend(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-REPORT-0064',
                'temporarily_unavailable',
@@ -806,6 +811,13 @@ function reportAuthenticateToken(req: any, res: any, presentation: any,
       'That access token was issued on a sign-on session that has ' +
       'ended.');
     log.debug("Leaving reportAuthenticateToken(). Session ended.");
+    return null;
+  }
+  if (standing === 'elsewhere') {
+    reportUnauthenticated(res, 'STS-REPORT-0065', 'invalid_token',
+      'That access token was issued to an agent of another realm. An agent ' +
+      'works in its own realm only.');
+    log.debug("Leaving reportAuthenticateToken(). An agent of another realm.");
     return null;
   }
   if (standing === 'registration') {
@@ -1575,6 +1587,10 @@ async function reportAcceptQuery(
       startedMs: Date.now(),
       budgetMs: limits.syncMaxMs(),
       execution: 'sync',
+      // Who the report runs as, as a job's has it (`sources.ts`).
+      owner: who.username,
+      ownerRealm: String(who.realm || ''),
+      ownerKind: who.kind,
       cancelled: function (): boolean {
         return false;
       },
@@ -2035,6 +2051,12 @@ async function reportServeResult(
   if (sourceRefused) {
     reportApplyRefusal(res, who, sourceRefused, job, 'retrieve');
     log.debug("Leaving reportServeResult(). The source is refused.");
+    return;
+  }
+  const agentsRefused = AgentRows.resultRefusal(job, who);
+  if (agentsRefused) {
+    reportApplyRefusal(res, who, agentsRefused, job, 'retrieve');
+    log.debug("Leaving reportServeResult(). Not this reader's agents.");
     return;
   }
   if (job.status !== 'completed') {

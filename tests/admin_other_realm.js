@@ -110,6 +110,7 @@ function childMain() {
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
     const localePolicy = require(ROOT_DIR + '/common/locale_policy');
     const editor = require(ROOT_DIR + '/ldap/person_editor');
+    const applications = require(ROOT_DIR + '/common/applications');
 
     const stamp = String(process.pid);
     const ALONE = 'cl-alone-' + stamp;
@@ -716,7 +717,113 @@ function childMain() {
          JSON.stringify({ all: rowsBy.length,
                           other: from(realms.DEFAULT_ID), own: from('') }));
 
+    // --- H. an agent's register and the guards about agents -----------------
+    const agents = require(ROOT_DIR + '/common/agents');
+    const { AgentAdministration } = require(ROOT_DIR +
+                                            '/common/agent_administration');
+    const stewards = require(ROOT_DIR + '/common/agent_stewards');
+    const CLIENT = 'cl-client-' + stamp;
+    const FAR = 'cl-far-' + stamp;
+    const agentIn = function (id, client) {
+      return inRealm(id, function () {
+        const owner = ldap.locateEntry(TWIN).dn;
+        const born = agents.act('create', { owner: owner, sponsor: owner,
+          purpose: 'admin_other_realm' }, 'the-admin');
+        applications.createApplication({ identifier: client,
+          kind: 'oauth2-client', protocols: ['oauth2'],
+          fields: { oauthClientId: [client] } });
+        const bound = agents.act('issueCredential', { id: born.agent.id,
+          kind: 'oauth-client', ref: client }, 'the-admin');
+        return bound.ok ? born.agent.id : JSON.stringify(bound);
+      });
+    };
+    const near = agentIn(R, CLIENT);
+    const far = agentIn(D, FAR);
+    const asked = [];
+    const administration = new AgentAdministration(Object.assign(
+      AgentAdministration.defaultDeps(), { check: function (question) {
+        asked.push(question.subject);
+        return { allowed: true, decision: 'Permit' };
+      } }));
+    // Who they are to R and to its agent, and who its policy is asked about.
+    const seenAs = function (who) {
+      return inRealm(R, function () {
+        const caller = administration.describe(Object.assign({
+          kind: 'person', standing: ['administrator'] }, who));
+        administration.decide({ kind: 'agent', id: near, act: 'update',
+                                caller: caller });
+        return [caller.kind, administration.objectFacts(caller, 'agent',
+          near).relations.join(), asked.pop()];
+      });
+    };
+    const subjectOf = function (id, name) {
+      return inRealm(id, function () {
+        return require(ROOT_DIR + '/common/helpers').subjectForName(name);
+      });
+    };
+    let who = seenAs({ name: TWIN, sub: subjectOf(D, TWIN), realm: D });
+    note(who[0] === 'person-elsewhere' && who[1] === '' &&
+         who[2].name === subjectOf(D, TWIN) && who[2].label === TWIN,
+         'H1. an administrator of the default realm owns no agent of the ' +
+         'realm, and its policy is asked about their own subject',
+         JSON.stringify(who));
+    who = seenAs({ name: TWIN, sub: subjectOf(R, TWIN), realm: R });
+    note(who[0] === 'person' && who[1] === 'owner' && who[2].name === TWIN,
+         'H2. control: the realm\'s own administrator owns it',
+         JSON.stringify(who));
+    const kinds = [
+      seenAs({ name: ALONE, clientId: CLIENT, realm: D }),
+      seenAs({ name: TWIN, clientId: CLIENT, realm: R }),
+      seenAs({ name: FAR, kind: 'application', clientId: FAR, realm: D }),
+      seenAs({ name: 'x', sub: 'urn:uuid:' + near, realm: D })
+    ].map(function (each) {
+      return each[0];
+    });
+    note(kinds.join() === 'person-elsewhere,agent,agent,agent',
+         'H3. a client id is one of the realm that issued the token; an ' +
+         'agent of that realm, and one named by its UUID, is an agent here',
+         kinds.join());
+    const guarded = function (clientId, realm, sub) {
+      return inRealm(R, function () {
+        const refused = stewards.applicationRefusal({ name: CLIENT,
+          act: 'update', door: 'admin-api', actor: { name: ALONE,
+            kind: 'person', sub: sub || '', clientId: clientId,
+            realm: realm, parties: [] } });
+        return refused ? codes.codeOf(refused) : 'Permit';
+      });
+    };
+    const guards = [guarded(CLIENT, D), guarded(CLIENT, R)];
+    note(guards[0] === 'Permit' && guards[1] === 'STS-AGENT-0681',
+         'H4. and the guard of an agent\'s own client asks the same',
+         guards.join());
+    const lost = inRealm(R, function () {
+      const real = AgentAdministration.defaultDeps();
+      const asks = new AgentAdministration(real);
+      const caller = asks.describe({ name: TWIN, kind: 'person',
+        realm: 'gone' + stamp, standing: ['administrator'] });
+      return [caller.kind, codes.codeOf(asks.decide({ kind: 'agent',
+        id: near, act: 'update', caller: caller }) || {})];
+    });
+    note(lost.join() === 'unreadable,STS-AGENT-0519',
+         'H6. a caller whose realm is not known is refused (0519)',
+         lost.join());
+    const party = agents.Agents.actorHere({ name: TWIN, kind: 'person',
+      sub: 'urn:sts:client:' + CLIENT, clientId: CLIENT, realm: 'x' + stamp,
+      parties: ['urn:sts:client:' + CLIENT, CLIENT, 'urn:uuid:' + near,
+        'spiffe://a.example/x', { issuer: 'https://a.example',
+                                  subject: 'x' }] });
+    note(party.name === '' && party.sub === '' && party.clientId === '' &&
+         party.parties.length === 3 &&
+         party.parties.indexOf('urn:uuid:' + near) === 0,
+         'H5. what is left of another realm\'s caller here is what means ' +
+         'them anywhere', JSON.stringify(party));
+
     realms.remove(R);
+    inRealm(D, function () {
+      agents.act('terminate', { id: far, reason: 'admin_other_realm' },
+                 'the-admin');
+      applications.deleteApplication(FAR, { actor: 'test' });
+    });
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
@@ -761,6 +868,8 @@ const KNOWN = [
   ['{ kind: caller.kind, name: ', 'shown to the caller'],
   ["caller.kind + ' ' + ", 'a log line'],
   ["door: 'admin-api', who: String(", 'for a sentence'],
+  ['AdminApi.agentActorOf()."); return { name: ',
+   'handed on with its realm, for Agents.actorHere()'],
   ['BrandingApi.callerOf()."); return caller ? String(', 'an audit actor'],
   ['ConditionalAccessApi.callerOf()."); return caller ? String(',
    'an audit actor']
@@ -770,6 +879,9 @@ const LOOKUP = new RegExp('\\b(?:locateEntry|locate|groupsOf|groupsOfUser|' +
   'identityOf|rolesOf|owns|ownsAnything|preferredLanguageOf|languageOf|' +
   'pathFor|subjectForName)\\(\\s*(?:String\\(\\s*)?(?:ctx\\.|who\\.|opts\\.|' +
   'context\\.|s\\.)?actor\\b', 'g');
+// And one by a caller's name, in the code about agents.
+const BY_NAME = new RegExp(LOOKUP.source.replace(/actor\\b$/,
+  'caller\\.name\\b'), 'g');
 
 function codeOf(file) {
   log.debug("Entering codeOf(). " + file);
@@ -826,10 +938,21 @@ function guard(t) {
         looked.push(file + ': ' + one);
       });
     });
-  t.check(looked.length === 0, 'G2. no act looks anybody up by the name it ' +
-          'was handed for its audit rows', looked.join(' | '));
+  const about = sources('common').filter(function (file) {
+    return /\/agents?[_.]/.test(file);
+  });
+  about.forEach(function (file) {
+    (codeOf(file).match(LOOKUP) || []).concat(codeOf(file).match(BY_NAME) ||
+      []).forEach(function (one) {
+      looked.push(file + ': ' + one);
+    });
+  });
+  t.check(about.length > 30 && looked.length === 0,
+          'G2. no act looks anybody up by the name it was handed for its ' +
+          'audit rows', looked.join(' | '));
   t.check(bareNamesIn('x = require("a").pathFor(String(caller.name));')
     .length === 1 && 'groupsOf(actor)'.match(LOOKUP) !== null &&
+          'owns(caller.name, 1)'.match(BY_NAME) !== null &&
           bareNamesIn('{ via: 1, actor: self.callerNameOf(res) }')
             .length === 0,
           'G3. and the guard sees one when there is one');

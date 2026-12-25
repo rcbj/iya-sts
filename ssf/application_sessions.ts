@@ -62,6 +62,10 @@
 // (`gnap-grant:<id>`) or token (`gnap-token:<jti>`), and both outlive their
 // end in the GNAP store, so they are read from there.
 //
+// AN AI AGENT HAS NO SESSION ON AN APPLICATION (#3028): whom an event about
+// one, or about a hold on a person's agents, concerns is
+// `agent_signals.ts`'s `covers()`, asked before the person is looked for.
+//
 // WHAT IT HAS NO OPINION ON (answers undefined, and `streamCoversSubject()`
 // goes on as before):
 //
@@ -161,6 +165,7 @@ interface ApplicationSessionsDeps {
   loadDirectory(): any;
   loadGnapStore(): any;
   loadGnapRevocation(): any;
+  agentSignals(): any;
 }
 
 // The formats that name a PERSON here (see the header).
@@ -617,6 +622,25 @@ class ApplicationSessions {
     return live;
   }
 
+  // Whether an event about an agent or a hold concerns the application. One
+  // that cannot be decided is withheld.
+  private concernsAgent(app: AppNames, subject: any): boolean {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering ApplicationSessions.concernsAgent().");
+    try {
+      const yes = this.deps.agentSignals().covers(app.names, subject) === true;
+      log.debug("Leaving ApplicationSessions.concernsAgent(). " + yes);
+      return yes;
+    } catch (e) {
+      log.warn(errorCodes.tag('STS-AGENT-0563') + 'ssf: whether an event ' +
+               'about an AI agent concerns ' + app.identifier + ' could not ' +
+               'be decided (' + ((e && e.message) || e) + '); it is ' +
+               'withheld from its stream.');
+      log.debug("Leaving ApplicationSessions.concernsAgent(). Withheld.");
+      return false;
+    }
+  }
+
   /**
    * The subject scope registered with `ssf_streams.setSubjectScope()`:
    * whether an application's stream may carry an event about a subject.
@@ -644,6 +668,12 @@ class ApplicationSessions {
                'event is withheld from it.');
       log.debug("Leaving ApplicationSessions.scope(). Owner unread.");
       return false;
+    }
+    if (app && this.deps.agentSignals().isAbout(subject)) {
+      const concerned = this.concernsAgent(app, subject);
+      log.debug("Leaving ApplicationSessions.scope(). An agent's: " +
+                concerned);
+      return concerned;
     }
     if (!app || app.resourceServer) {
       log.debug("Leaving ApplicationSessions.scope(). Not an application's " +
@@ -748,6 +778,9 @@ class ApplicationSessions {
       },
       loadGnapRevocation: function () {
         return require('../gnap/gnap_revocation');
+      },
+      agentSignals: function () {
+        return require('./agent_signals');
       }
     };
   }

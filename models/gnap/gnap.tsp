@@ -311,6 +311,12 @@ model GrantRequest {
   interact?: Interact;
   @shape(#{ maxLength: 256 }) interact_ref?: string;
   existing_access_token?: TokenValue;
+
+  /** This service's own (#3028): the execution session an agent's derivation runs in. */
+  @shape(#{ maxLength: 128 }) agent_session?: string;
+
+  /** This service's own (#3028): the delegation an agent acts on with nobody present. */
+  @shape(#{ maxLength: 128 }) agent_delegation?: string;
 }
 
 /** Section 5.1: nothing, or the interaction reference. */

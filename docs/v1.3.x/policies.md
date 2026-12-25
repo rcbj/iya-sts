@@ -125,6 +125,7 @@ because some kinds can fall through to `default` and one cannot:
 | Attribute | That reference is dropped. The references that remain decide, and `default` when none remain. | `STS-LDAP-0196` |
 | Post-login | That reference is dropped. The references that remain decide. | `STS-AUTHN-0542` |
 | Service account | The account follows `default`. | `STS-SVCACCT-0047` |
+| Agent approval | That agent may have **no** standing approval, until the policy exists or the agent names another. A person is asked each time. | not logged |
 
 Each of those is logged, and none of them is sent to a client.
 [Error codes](error-codes.md) has the record.

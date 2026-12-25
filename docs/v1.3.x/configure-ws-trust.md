@@ -364,8 +364,10 @@ the RSTR returned it.
 
 In product mode the token must verify with this realm's key, be unexpired,
 and be addressed to one of:
-* an audience its holder's application registers. This is the token a tier
-  asks for about itself, with its own identifier as the `AppliesTo`;
+* its holder's application: a `wstrustAppliesTo` value, the `samlEntityId` or
+  the identifier of that application. No other audience registered on it, such
+  as `oauthAudience`, counts. This is the token a tier asks for about itself,
+  with its own identifier as the `AppliesTo`;
 * this identity provider: its OAuth issuer, its SAML entityID, the issuer
   name `GET /sts` reports, or the `/sts` address.
 

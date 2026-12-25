@@ -18,8 +18,8 @@
 //   C. A PARTNER'S SIGNAL (`ssf_transmitters.ts`): accepted and owed, by
 //      push and by poll; answered on what was there when it arrived; the
 //      reactions decided on arrival not taken again; sessions that cannot
-//      be read; one that could not be written down not accepted; gone with
-//      its relationship.
+//      be read; one that could not be written down not accepted; what is
+//      said of an AI agent (C9); gone with its relationship.
 //   D. THE SURFACES (`ssf_receivers.ts`): the same through their own poll,
 //      and a full register leaves the event at the transmitter.
 //
@@ -182,10 +182,70 @@ function childMain() {
     note(took.length === 2 && stale.answered === 1 && !reg.has('b', 'b1'),
          'B4. a caller whose copy is behind takes nothing a second time',
          S([took, stale]));
+    took.length = 0;
+    keep('z1', ['dee']);
+    clock -= 1;
+    keep('a1', ['dee']);
+    await reg.answer('b', act);
+    note(S(took) === S(['z1', 'a1']),
+         'B7. two of one millisecond are taken in the order they came',
+         S(took));
+    // Two workers, each with its own register over the one store, and what
+    // they keep within one millisecond.
+    const workers = [reg, new owed.OwedSignals(Object.assign(
+      owed.OwedSignals.defaultDeps(), { now: function () {
+        return clock;
+      } }))];
+    const takenOf = async function (rows) {
+      took.length = 0;
+      clock += 1;
+      rows.forEach(function (one) {
+        const body = { iat: one.iat, events: { u: {} } };
+        if (one.when) {
+          body.events.u.event_timestamp = one.when;
+        }
+        workers[one.at].keep({ receiver: 'b', jti: one.jti, claims: body,
+          about: ['eve'], pending: { u: ['r'] }, why: 'w' });
+      });
+      await reg.answer('b', act);
+      return S(took);
+    };
+    const byEvent = await takenOf([
+      { jti: 'e-enabled', at: 0, iat: 500, when: 499.9 },
+      { jti: 'f-disabled', at: 1, iat: 500, when: 499.2 }]);
+    note(byEvent === S(['f-disabled', 'e-enabled']),
+         'B8. two workers\' of one millisecond are taken in the order the ' +
+         'events say they happened', byEvent);
+    const byIssue = await takenOf([{ jti: 'g3', at: 0, iat: 502 },
+      { jti: 'h2', at: 1, iat: 501, when: 501 },
+      { jti: 'i1', at: 0, iat: 500, when: 500000 }]);
+    note(byIssue === S(['i1', 'h2', 'g3']),
+         'B9. where one does not say when, or says what cannot be, in the ' +
+         'order the tokens were issued', byIssue);
+    const apart = JSON.parse(await takenOf([{ jti: 'n4', at: 0, iat: 500 },
+      { jti: 'm3', at: 1, iat: 500 }, { jti: 'l2', at: 0, iat: 500 },
+      { jti: 'k1', at: 1, iat: 500 }]));
+    note(apart.length === 4 && apart.indexOf('n4') < apart.indexOf('l2') &&
+         apart.indexOf('m3') < apart.indexOf('k1') &&
+         Math.abs(apart.indexOf('n4') - apart.indexOf('l2')) === 1,
+         'B10. where nothing says, each worker\'s own stay in the order it ' +
+         'kept them, and no count is held against another worker\'s',
+         S(apart));
+    cannot = ['p-disabled', 'q-enabled'];
+    const undecided = await takenOf([
+      { jti: 'p-disabled', at: 0, iat: 200, when: 100 },
+      { jti: 'q-enabled', at: 1, iat: 150, when: 150 }]);
+    cannot = [];
+    const turned = await takenOf([{ jti: 'r-other', at: 0, iat: 160 }]);
+    note(undecided === S([]) &&
+         turned === S(['p-disabled', 'q-enabled', 'r-other']),
+         'B11. a third that does not say when does not turn round two that ' +
+         'do', S([undecided, turned]));
+    took.length = 0;
     keep('b9', ['bea']);
     clock += (SsfProperties.PARTNER_SET_MAX_AGE_S + 1) * 1000;
     await reg.answer('b', act);
-    note(took.length === 2 && !reg.has('b', 'b9'),
+    note(!took.length && !reg.has('b', 'b9'),
          'B5. one that waited longer than the reactions are remembered is ' +
          'given up', S(took));
     const most = SsfProperties.OWED_SIGNALS_MAX;
@@ -213,6 +273,16 @@ function childMain() {
         { key: pair.privateKey, dsaEncoding: 'ieee-p1363' })
         .toString('base64url');
     };
+    const agentSignal = function (level) {
+      const body = signal('session-revoked');
+      body.sub_id = { format: 'complex', agent: { format: 'uri',
+                                                  uri: 'urn:uuid:agent-1' } };
+      body.events = {};
+      body.events[level ? events.CAEP_PREFIX + 'risk-level-change'
+        : 'urn:iya:sts:secevent:event-type:agent-runtime-compromised'] =
+        level ? { principal: 'AGENT', current_level: level } : {};
+      return body;
+    };
     const signal = function (name, sid) {
       const user = { format: 'iss_sub', iss: ISS, sub: 'ext-alice' };
       const body = { iss: ISS, aud: 'realm-receiver',
@@ -232,6 +302,8 @@ function childMain() {
     const grants = [];
     const polls = [];
     const asked = [];
+    const agentActs = [];
+    let agentsUnread = false;
     const deps = Object.assign(
       transmitters.SsfTransmitters.defaultDeps(), {
         jwks: function () {
@@ -260,6 +332,23 @@ function childMain() {
             return ended.indexOf(one.id) >= 0;
           }, sessionsForRelationship: function () {
             return unreadable ? null : sessions;
+          } };
+        },
+        agents: function () {
+          return { compromised: function (id) {
+            if (agentsUnread) {
+              throw new Error('no directory');
+            }
+            agentActs.push('stop ' + id);
+            return { ok: true, suspended: true };
+          }, one: function (id) {
+            return { identifier: id };
+          } };
+        },
+        agentFacts: function () {
+          return { reported: function (one) {
+            agentActs.push(one.level + ' ' + one.subject);
+            return { ok: true, changed: true };
           } };
         },
         logout: function () {
@@ -392,6 +481,29 @@ function childMain() {
          'C6. while the sessions cannot be read the block stands and their ' +
          'ending stays owed; a block lifted since is not made again', S([stood, stillThere, ended]));
     await push(signal('account-enabled'));
+
+    // What is said of an AI agent (#3028) is owed by the same rules.
+    cannotSay();
+    const stopped = agentSignal();
+    const scored = agentSignal('HIGH');
+    await push(stopped);
+    await push(scored);
+    const undecided = [agentActs.length, waits(stopped), waits(scored),
+                       rowOf(stopped).reactions[0].why];
+    builtIn();
+    agentsUnread = true;
+    await rx.answerOwed('partner');
+    const unreadAgent = [agentActs.length, waits(stopped)];
+    agentsUnread = false;
+    await Promise.all([rx.answerOwed('partner'), rx.answerOwed('partner')]);
+    note(S(undecided) === S([0, true, true, 'not decided yet']) &&
+         S(unreadAgent) === S([0, true]) &&
+         S(agentActs) === S(['stop urn:uuid:agent-1', 'HIGH agent-1']) &&
+         !waits(stopped) && !waits(scored) &&
+         rowOf(stopped).reactions[0].done === true,
+         'C9. an agent a partner calls compromised is stopped, and its risk ' +
+         'raised, once each, when the policy and the register can be read',
+         S([undecided, unreadAgent, agentActs, rowOf(stopped)]));
 
     cannotSay();
     const outside = writeScope.outside;

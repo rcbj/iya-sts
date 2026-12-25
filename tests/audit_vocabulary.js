@@ -110,6 +110,31 @@ function xacmlOwners(suffixes) {
 }
 
 const BUILT = {
+  // ---- common/agent_approvals.ts: `record()`, whose answer builds its own.
+  'common/agent_approvals.ts|action': {
+    via: { call: 'this.record', arg: 1 },
+    except: ["'agent.approval.' + state"],
+    values: ['agent.approval.approved', 'agent.approval.denied',
+             'agent.approval.cancelled'] },
+  // ---- common/agent_handover.ts: `audited()`, asked with literals.
+  'common/agent_handover.ts|action': {
+    via: { call: 'this.audited', arg: 0 } },
+  // ---- common/agent_standing.ts: `record()`, whose `stop()` builds its own.
+  'common/agent_standing.ts|action': {
+    via: { call: 'this.record', arg: 1 },
+    except: ["'agent.standing.' + state"],
+    values: ['agent.standing.ended', 'agent.standing.revoked'] },
+  // ---- mgmt-api/agent_door.ts: a refused agent operation, under the name
+  // its module passes as `refusedAs`.
+  'mgmt-api/agent_door.ts|asked.refusedAs': {
+    values: ['agent.administration.refused',
+             'agent.hold.administration.refused',
+             'agent.risk.administration.refused',
+             'agent.host.administration.refused',
+             'agent.session.administration.refused',
+             'delegation.administration.refused'] },
+  // ---- common/agents.ts: the register's one audit helper, `recorded()`.
+  'common/agents.ts|action': { via: { call: 'this.recorded', arg: 0 } },
   // ---- admin-core
   // The local `audited(name, …)` of credentialAdminAction() and the local
   // `audit(name, …)` of the passkey upgrade.
@@ -217,6 +242,19 @@ const BUILT = {
           { call: 'auditFederationDirectory', arg: 0 },
           { call: 'spiffeAuditDirectory', arg: 0 },
           { call: 'writeGroupOwners', arg: 3 }] },
+  // ---- mgmt-api: an agent's session and hold (#3028).
+  'common/agent_sessions.ts|action': {
+    via: { call: 'this.audited', arg: 0 } },
+  'mgmt-api/agent_sessions_api.ts|action': {
+    values: ['agent.session.opened', 'agent.session.terminated'] },
+  "mgmt-api/agent_hosts_api.ts|'agent.host.' + action": {
+    via: { call: 'this.recorded', arg: 1, prefix: 'agent.host.' } },
+  'mgmt-api/agent_holds_api.ts|name': {
+    values: ['agent.hold.placed', 'agent.hold.restored'] },
+  // ---- common: `follow()`'s table of what a delegation's change is called
+  'common/agent_delegations.ts|told.action': {
+    values: ['delegation.grant', 'delegation.suspend', 'delegation.resume',
+             'delegation.revoke'] },
   // ---- oauth-oidc
   "oauth-oidc/claims_providers.ts|'oauth2.claims-providers.' + action": {
     values: ['oauth2.claims-providers.add-provider',

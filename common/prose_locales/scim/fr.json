@@ -115,6 +115,10 @@
     "en": "0042ecdb060ae12e",
     "text": "Supprimer."
   },
+  "scim.endpoints.agents": {
+    "en": "43b42849d53f5848",
+    "text": "Agents (scim.agents, désactivé par défaut) : le registre des agents, au moyen des actes de /admin-api/agents et pour quiconque peut les effectuer."
+  },
   "scim.endpoints.groups": {
     "en": "228c8cdc3717f718",
     "text": "Les groupes, dont les membres sont résolus indifféremment à partir de member, uniqueMember et memberUid."

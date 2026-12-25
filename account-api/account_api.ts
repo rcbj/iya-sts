@@ -61,6 +61,7 @@ import websecurity = require('../common/websecurity');
 import accessGate = require('../common/access_gate');
 import i18n = require('../common/i18n');
 import PageLocale = require('../common/page_locale');
+import TokenStanding = require('../common/token_standing');
 import version = require('../common/version');
 import mode = require('../common/mode');
 import AccountApiSpec = require('./account_api_spec');
@@ -195,6 +196,28 @@ const PROVIDERS: Array<() => Json> = [
   function () {
     return require('../portal/portal_ciba');
   },
+  // #3028: approval tasks, notifications and agent hosts.
+  function () {
+    return require('../portal/portal_agent_approvals');
+  },
+  function () {
+    return require('../portal/portal_agent_notices');
+  },
+  function () {
+    return require('../portal/portal_agent_hosts');
+  },
+  function () {
+    return require('../portal/portal_agent_delegations');
+  },
+  function () {
+    return require('../portal/portal_agent_sponsorships');
+  },
+  function () {
+    return require('../portal/portal_agent_accountability');
+  },
+  function () {
+    return require('../portal/portal_agent_evidence');
+  },
   // #1180: /portal/access-requests, beside the sign-in requests.
   function () {
     return require('../portal/portal_access_requests');
@@ -246,11 +269,9 @@ interface AccountApiDeps {
   parseBody(req: Json): Json;
   baseUrlOf(req: Json): string;
   // The modules the gate asks, each reached when a request arrives: they
-  // are built later in the require order than this one (`oauth2` at 9).
+  // are built later in the require order than this one.
   lazy: {
-    oauth2(): Json;
     stats(): Json;
-    accountState(): Json;
     jwtAccessToken(): Json;
     opaqueAccessToken(): Json;
     dpop(): Json;
@@ -303,14 +324,8 @@ class AccountApi {
       websecurity: websecurity, accessGate: accessGate,
       parseBody: helpers.parseBody, baseUrlOf: helpers.baseUrlOf,
       lazy: {
-        oauth2: function () {
-          return require('../oauth-oidc/oauth2');
-        },
         stats: function () {
           return require('../common/admin_stats');
-        },
-        accountState: function () {
-          return require('../common/account_state');
         },
         jwtAccessToken: function () {
           return require('../oauth-oidc/jwt_access_token');
@@ -501,10 +516,18 @@ class AccountApi {
     log.debug("Entering AccountApi.writePrincipalFor().");
     const who = caller ? String(caller.username || '') : '';
     const realm = caller ? String(caller.realm || '') : '';
+    // An agent, by any party of the token, is held here to what holds it at
+    // the management API (#3028): its own client, and what limits it.
+    const actor = { name: who, kind: 'person', sub: caller ? caller.sub : '',
+      clientId: caller ? caller.clientId : '', realm: realm,
+      parties: (caller && caller.parties) || [] };
     log.debug("Leaving AccountApi.writePrincipalFor().");
     return {
       door: 'account-api',
       who: who,
+      applicationRefusal: require('../common/agent_stewards')
+        .applicationGuard(actor, 'account-api'),
+      limits: require('../common/agent_limits').guard(actor),
       holdsAdminWrite: function (): boolean {
         if (!who) {
           return false;
@@ -905,7 +928,7 @@ class AccountApi {
    */
   authenticate(req: Json, res: Json, op: AccountOperation):
       AccountCaller | null {
-    const { log, realms, accessGate, baseUrlOf } = this.deps;
+    const { log, realms, accessGate, baseUrlOf, audit } = this.deps;
     const lazy = this.deps.lazy;
     log.debug("Entering AccountApi.authenticate(). " + op.operationId);
     const presentation = this.presentedTokenOf(req);
@@ -1008,10 +1031,9 @@ class AccountApi {
         { error: 'invalid_token' });
       return null;
     }
-    // REVOKED, DISOWNED, A DISABLED PERSON, OR A SIGN-ON SESSION THAT HAS
-    // ENDED (the admin API's three checks, #36 and #446): each is a
-    // credential that stopped being one.
-    const stats = lazy.stats();
+    // REVOKED, DISOWNED, A DISABLED PERSON, A SIGN-ON SESSION THAT HAS ENDED
+    // OR AN AGENT'S DELEGATION THAT HAS (`common/token_standing.ts`): each is
+    // a credential that stopped being one.
     if (helpers.subjectIsGone(claims.sub) &&
         require('../common/mode').refusesTokenForGoneSubject()) {
       log.debug("Leaving AccountApi.authenticate(). The subject is gone.");
@@ -1022,34 +1044,46 @@ class AccountApi {
     // 10.3.3).
     const person = String(helpers.nameForSubject(claims.sub) ||
                           claims.username || '');
-    if ((claims.jti && stats.isRevoked(String(claims.jti))) ||
-        (person && lazy.accountState().isDisabled(person))) {
-      log.debug("Leaving AccountApi.authenticate(). Revoked or disabled.");
-      return this.unauthorized(res, 'STS-ACCOUNT-0007', 'invalid_token',
-        'That access token has been revoked, or the account it was issued ' +
-        'to is disabled.');
-    }
-    // A register that could not be read is not one that says there is no
-    // session (`common/token_standing.ts`, which asks it the same way).
-    let sid = '';
-    try {
-      sid = claims.jti
-        ? String(stats.sessionIdOfJtiOrThrow(String(claims.jti)) || '') : '';
-    } catch (e) {
-      log.debug("Caught in AccountApi.authenticate(): " +
-                ((e && e.message) || e));
+    // Judged where it was issued, which is this realm: `isHostedIssuer()`
+    // above. What cannot be read is not one that says it stands.
+    const standing = TokenStanding.refusal(claims,
+      String(realms.currentId()));
+    if (standing === 'unreadable') {
       log.debug("Leaving AccountApi.authenticate(). Unreadable.");
       this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-ACCOUNT-0102',
         'Whether that access token still stands could not be read. Try ' +
         'again.', { error: 'temporarily_unavailable' });
       return null;
     }
-    if (sid && !lazy.oauth2().sessionIsLive(sid)) {
+    if (standing === 'session') {
       log.debug("Leaving AccountApi.authenticate(). Session ended.");
       return this.unauthorized(res, 'STS-ACCOUNT-0008', 'invalid_token',
         'That access token was issued on a sign-on session that has since ' +
         'ended, by a sign-out or by running out. Sign in again.');
     }
+    if (standing === 'registration') {
+      // Its own code and row, as the other two APIs have it (#1395).
+      audit.audit({
+        action: 'authentication.refused', actor: String(claims.sub || ''),
+        errorCode: 'STS-SREG-0014', protocol: 'Account API',
+        channel: 'http', target: String(claims.sub || ''),
+        summary: 'an account API token was refused: the account it was ' +
+                 'issued to has a registration status that blocks ' +
+                 'authentication',
+        detail: { door: 'account-api' }
+      });
+    }
+    if (standing) {
+      log.debug("Leaving AccountApi.authenticate(). " + standing + ".");
+      return this.unauthorized(res, standing === 'registration'
+        ? 'STS-SREG-0014' : 'STS-ACCOUNT-0007', 'invalid_token',
+        'That access token has been revoked, or the account it was issued ' +
+        'to is disabled.');
+    }
+    // The session it stood on just now, in the same turn: the register holds
+    // the row it was answered from.
+    const sid = String(lazy.stats().sessionIdOfJti(
+      String(claims.jti || '')) || '');
     // RFC 8705 SECTION 3.1: a certificate-bound token only on a connection
     // made with its certificate.
     const mtls = lazy.mtls();
@@ -1202,6 +1236,9 @@ class AccountApi {
       sub: String(claims.sub || ''),
       realm: realms.currentId(),
       clientId: issuedTo,
+      delegated: !!(claims.act || claims.relationshipId || claims.sts_agent),
+      // Every other party its token names, for the two rules about an agent.
+      parties: require('../common/agents').Agents.partiesOf(claims),
       scopes: carried,
       expiresAt: claims.exp ? Number(claims.exp) : null,
       sessionId: sid,
