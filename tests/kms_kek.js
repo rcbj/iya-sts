@@ -88,7 +88,8 @@ function childMain() {
   }
 
   // ------------------------------------------------------------- TRANSIT
-  const transit = { keys: {}, calls: [] };
+  // `failEncrypt`: how many encrypt calls to refuse (section A6).
+  const transit = { keys: {}, calls: [], failEncrypt: 0 };
   function transitKey(name, type) {
     transit.keys[name] = { type: type || 'aes256-gcm96',
                            versions: [nodeCrypto.randomBytes(32)] };
@@ -141,6 +142,10 @@ function childMain() {
       }
       const ad = json.associated_data
         ? Buffer.from(json.associated_data, 'base64') : null;
+      if (m[1] === 'encrypt' && transit.failEncrypt > 0) {
+        transit.failEncrypt -= 1;
+        return reply(500, { errors: ['Transit is unavailable'] });
+      }
       if (m[1] === 'encrypt') {
         const v = k.versions.length;
         const blob = gcm(k.versions[v - 1],
@@ -521,6 +526,24 @@ function childMain() {
     delete process.env.STS_DATABASE_PASSWORD_PROVIDER;
     note(dbAt.indexOf('dek-key') < 0 && !/"shared":true/.test(dbAt),
          'A5. a secret with no location borrows none from a KMS key', dbAt);
+
+    // A6. NOTHING IS STORED UNDER A KEY THE SERVICE COULD NOT WRAP (#3344).
+    transit.failEncrypt = 1000;
+    const a6 = keystore.seal('a6', 'wrap-reject', undefined, { realm: '' });
+    const a6code = await keystore.settleDeks().then(function () {
+      return '';
+    }, function (e) {
+      return require(ROOT + '/common/error_codes').codeOf(e) || e.message;
+    });
+    note(!!a6 && a6code === 'STS-KEYS-0301' && transit.failEncrypt < 1000 &&
+         !/wrap-reject/.test(rows.get('dek:service:default') || ''),
+         'A6. a new key the service cannot wrap fails the wait for it, so ' +
+         'nothing sealed under it is written', a6code);
+    transit.failEncrypt = 0;
+    await keystore.settleDeks();
+    note(/wrap-reject/.test(rows.get('dek:service:default') || '') &&
+         keystore.open(a6, 'wrap-reject') === 'a6',
+         'A6b. and once the service answers, the key is stored first');
 
     // ------------------------------------------------------------ B
     transit.keys['dek-key'].versions.push(nodeCrypto.randomBytes(32));

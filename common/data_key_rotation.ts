@@ -673,7 +673,9 @@ class DataKeyRotation {
                             'STS-KEYS-0106');
     }
     const keys = ks.recordCounts(counts, { at: now(), complete: true });
-    await ks.settleDeks();
+    // Whatever the answer: a count is not undone by a new key elsewhere that
+    // could not be stored (#3344), and nothing is sealed here.
+    await ks.awaitDekRows();
     const values = Object.keys(counts).reduce(function (sum: number,
                                                         id: string): number {
       return sum + (Number(counts[id]) || 0);
@@ -720,7 +722,10 @@ class DataKeyRotation {
       log.debug("Leaving DataKeyRotation.rotateKek(). Refused.");
       throw errorCodes.mark(new Error(done.why), 'STS-KEYS-0104');
     }
-    await keystore().settleDeks();
+    // Whatever the answer: the rotation is made, and is recorded as made. A
+    // row that could not be written is tried again, and nothing is sealed
+    // here (#3344).
+    await keystore().awaitDekRows();
     this.deps.audit().record({
       action: 'keys.kek-rotate', protocol: 'Keys',
       channel: String(p.channel || 'console'), outcome: 'success', realm: '',

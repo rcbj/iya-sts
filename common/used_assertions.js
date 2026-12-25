@@ -814,13 +814,26 @@ function openedRowOf(row) {
   return out;
 }
 
+// SEALS A ROW, AND WAITS FOR THE KEY IT WAS SEALED UNDER (#3344): the key is
+// in the store before what it sealed. Where it could not be stored this
+// rejects, and the claim is refused as with the store down.
+async function sealedForClaim(row) {
+  log.debug("Entering sealedForClaim().");
+  const keystore = require('./keystore');
+  const sealed = sealedRowOf(row);
+  if (keystore.persists() && keystore.sealed()) {
+    await keystore.settleDeks();
+  }
+  log.debug("Leaving sealedForClaim().");
+  return sealed;
+}
+
 function claimInDatabase(row, cap, now) {
   log.debug("Entering claimInDatabase().");
   ensurePurgeJob();
   log.debug("Leaving claimInDatabase().");
-  return Promise.resolve().then(function () {
-    return store.driver.claimUsedAssertion(sealedRowOf(row),
-                                           { cap: cap, now: now });
+  return sealedForClaim(row).then(function (sealed) {
+    return store.driver.claimUsedAssertion(sealed, { cap: cap, now: now });
   }).then(function (answer) {
     const a = answer || {};
     if (typeof a.live === 'number') {
