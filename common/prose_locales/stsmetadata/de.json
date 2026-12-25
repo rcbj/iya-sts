@@ -1928,8 +1928,8 @@
     "text": "KEINE SPEZIFIKATION. Alles, was /admin/secrets zeichnet, als JSON: `secrets` — ein Feld je Geheimnis mit dem Anbieter, dem Ort, dem Feld, ob es den Ort des anderen Geheimnisses teilt, `lastRead` und seinen eigenen Prüfungen — und `stores`, ein Feld je SPEICHER statt je Geheimnis, weil zwei an einem Ort gehaltene Geheimnisse dessen Zustand teilen. **EINE FEHLGESCHLAGENE PRÜFUNG IST EIN FELD UND KEINE ABWESENHEIT**, mit ok:false und dem HTTP-Status des Speichers in `status`, und hier SOLLEN die Hälfte von ihnen fehlschlagen: die Identität, die dieser Dienst hält, ist an zwei Lesepfade gebunden, sodass ein 403 gegen alles andere die Nur-Lese-Richtlinie ist, die greift. **NICHTS IN DER ANTWORT IST EIN GEHEIMNIS UND NICHTS DARIN STAMMT AUS DEM LESEN EINES SOLCHEN** — jede Prüfung ist ein Lesen von Metadaten, und common/secrets.js löscht eine Verbotsliste von Feldnamen aus dem, was ein Anbieter antwortet, bevor es dieses Modul verlässt. admin:read, und daneben gibt es bewusst kein Schreiben. Spiegelt GET /admin/secrets."
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "KEINE SPEZIFIKATION. Alles, was /admin/debugger zeichnet, als JSON: `embedded` und die Einstellung und der Modus, die es entschieden haben, der `port` des Listeners und ob er `listening` ist, der Client, der Ressourcenserver, die Berechtigung und ihre Audience sowie unter `api` der Kindprozess — Zustand, pid, Socket, Starts, Fehlschläge, letzter Exit und letzter Fehler und die erlaubten Adressbereiche im Produktmodus. admin:read und nur lesend: die Einstellungen sind config/set, und wer den Debugger verwenden darf, sind die zwei Konsolenrollen. Beantwortet vom Frontprozess, der als einziger den Listener hält. Spiegelt GET /admin/debugger."
+    "en": "788b6fd9eacdbe0c",
+    "text": "KEINE SPEZIFIKATION. Alles, was /admin/debugger zeichnet, als JSON: `embedded` und die Einstellung und der Modus, die es entschieden haben, der `port` des Listeners und ob er `listening` ist, der Client, der Ressourcenserver, die Berechtigung und ihre Audience sowie unter `api` der Kindprozess — Zustand, pid, Socket, Starts, Fehlschläge, letzter Exit und letzter Fehler und die erlaubten Adressbereiche im Produktmodus. admin:read und nur lesend: die Einstellungen sind config/set, und wer den Debugger verwenden darf, ist, wer Admin Read oder Admin Write hat. Beantwortet vom Frontprozess, der als einziger den Listener hält. Spiegelt GET /admin/debugger."
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2068,8 +2068,8 @@
     "text": "legt einen Eintrag unter ou=users im eingebetteten LDAP-Verzeichnis an und setzt die mitgegebenen Anmeldedaten oder stellt sie aus"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "KEINE SPEZIFIKATION. Jede Gruppe im eingebetteten LDAP-Verzeichnis; ?group=<dn> ist die Detailansicht. Ein Prozess ohne Verzeichnis antwortet 200 mit directory:false, und eine Gruppe, die nicht vorhanden ist, mit found:false, weil beides Antworten und keine Fehler sind. EINE GRUPPE HIER GEWÄHRT NICHTS, mit zwei Ausnahmen: kein Endpunkt entscheidet irgendetwas anhand einer Gruppe, und die einzigen zwei, die es tun, sind admin.readGroup und admin.writeGroup, die sagen, wer die Konsole verwenden darf. Ein Token KANN eine tragen — groups.claim ist standardmäßig an — und eine Tatsache zu tragen heißt nicht, nach ihr zu handeln. Spiegelt GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "KEINE SPEZIFIKATION. Jede Gruppe im eingebetteten LDAP-Verzeichnis; ?group=<dn> ist die Detailansicht. Ein Prozess ohne Verzeichnis antwortet 200 mit directory:false, und eine Gruppe, die nicht vorhanden ist, mit found:false, weil beides Antworten und keine Fehler sind. EINE GRUPPE HIER GEWÄHRT NICHTS, mit drei Ausnahmen: kein Endpunkt entscheidet irgendetwas anhand einer Gruppe, und die einzigen drei, die es tun, sind admin.readGroup, admin.writeGroup und admin.securityGroup, die sagen, wer die Konsole verwenden darf. Ein Token KANN eine tragen — groups.claim ist standardmäßig an — und eine Tatsache zu tragen heißt nicht, nach ihr zu handeln. Spiegelt GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
     "en": "5e7c0af16b4ed7e2",
