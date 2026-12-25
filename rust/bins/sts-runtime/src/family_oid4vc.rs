@@ -371,6 +371,7 @@ macro_rules! at {
             let me = me.clone();
             async move {
                 me.shared.deps.oauth.reload_directory();
+                me.shared.door.refresh();
                 me.shared.deps.oauth.ensure_keys().await;
                 let arrived = me.arrived(&request);
                 work(me, arrived).await.into_response()
