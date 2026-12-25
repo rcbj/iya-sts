@@ -27705,6 +27705,16 @@ const CODES = [
       'an agent host. The host is named alone, so nothing was placed ' +
       '(#3404).',
     spec: '' },
+  { code: 'STS-AGENT-0745',
+    summary: 'An approval of an agent\'s transaction was not taken or not ' +
+      'spent: it is of a weaker kind than the delegation asks for now ' +
+      '(#3404).',
+    spec: '' },
+  { code: 'STS-AGENT-0746',
+    summary: 'An answer to an agent\'s transaction was refused because the ' +
+      'delegation, which says what kind of approval it asks for, could not ' +
+      'be read (#3404).',
+    spec: '' },
   // How many agents a person may let act in a row: 0770 to 0789.
   { code: 'STS-AGENT-0770',
     summary: 'A person was refused a delegation in the user portal because ' +

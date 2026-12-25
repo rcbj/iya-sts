@@ -284,8 +284,9 @@ class PortalAgentApprovals {
     const code = ctx.errorCodes.codeOf(refusal) || 'STS-AGENT-0499';
     log.debug("Leaving PortalAgentApprovals.refused(). " + code);
     // error-code: none — the refusal's own code, read off it
-    return ctx.refuse(res, OVER.indexOf(code) >= 0
-      ? HttpStatus.BAD_REQUEST : HttpStatus.FORBIDDEN, code,
+    return ctx.refuse(res, code === 'STS-AGENT-0746'
+      ? HttpStatus.SERVICE_UNAVAILABLE : OVER.indexOf(code) >= 0
+        ? HttpStatus.BAD_REQUEST : HttpStatus.FORBIDDEN, code,
     refusal.errors, extra);
   }
 
@@ -389,7 +390,8 @@ class PortalAgentApprovals {
                  caller: who });
     if (answered.ok !== true) {
       const code = ctx.errorCodes.codeOf(answered) || 'STS-AGENT-0499';
-      const unsaved = code === 'STS-AGENT-0501';
+      const unsaved = code === 'STS-AGENT-0501' ||
+        code === 'STS-AGENT-0746';
       if (unsaved) {
         res.set('Retry-After',
           String(PortalProperties.ANSWER_RETRY_AFTER_S));

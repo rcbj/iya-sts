@@ -64,7 +64,7 @@ function world(over) {
   const w = {
     at: 1000000, mails: [], audits: [], gone: [], out: [],
     who: { person: 'alice', group: '' }, group: ['bob', 'carol'],
-    ended: null, refused: null, outside: false,
+    ended: null, refused: null, outside: false, kind: 'ciba',
     rel: 'rel-' + run + '-' + Date.now(),
     // The access-control policy's part, which `agent_portal_approval.js` has
     // the real one play.
@@ -120,6 +120,9 @@ function world(over) {
     },
     covers: function () {
       return !w.outside;
+    },
+    kindOf: function () {
+      return typeof w.kind === 'function' ? w.kind() : w.kind;
     },
     sessions: function () {
       return {
@@ -445,6 +448,83 @@ async function spending(t) {
   t.equal(errorCodes.codeOf(await w.book.answer(w.id(), 'alice', false,
     {})), 'STS-AGENT-0499', 'E. and it cannot be withdrawn any more');
   log.debug('Leaving spending().');
+}
+
+// What the delegation asks for when an approval is given and when it is used.
+async function strengths(t) {
+  log.debug('Entering strengths().');
+  const code = function (said) {
+    return errorCodes.codeOf(said);
+  };
+  // The kind that is read before a claim is `first`, and after it `then`.
+  const turning = function (first, then) {
+    let reads = 0;
+    return function () {
+      reads += 1;
+      return reads === 1 ? first : then;
+    };
+  };
+  let w = world();
+  await w.settle();
+  w.permits = function (question) {
+    w.kindAsked = question.approval;
+    return true;
+  };
+  for (const [kind, expected] of [['ciba', 'ciba'], ['none', 'ciba'],
+    ['webauthn', 'webauthn']]) {
+    w.kind = kind;
+    w.book.refusalOf(w.id(), { name: 'alice' }, 'approve', {});
+    t.equal(w.kindAsked, expected, 'K. asked for as ciba, of a delegation ' +
+      'that says ' + kind + ': the policy is told ' + expected);
+    t.equal(w.book.requestFor(w.id(), 'alice').approval, expected,
+      'K. and so is the person');
+  }
+  for (const kind of ['', 'unknown', function () {
+    throw new Error('the directory cannot be read');
+  }]) {
+    w.kind = kind;
+    const said = w.book.refusalOf(w.id(), { name: 'alice' }, 'approve', {});
+    t.check(said && code(said) === 'STS-AGENT-0746',
+      'K. a delegation nobody can read takes no approval',
+      JSON.stringify(said));
+    t.equal(w.book.refusalOf(w.id(), { name: 'alice' }, 'deny', {}), null,
+      'K. and can still be denied');
+    t.equal(code(await w.book.answer(w.id(), 'alice', true, {})),
+      'STS-AGENT-0746', 'K. nor is one written down');
+  }
+  w.kind = turning('ciba', 'webauthn');
+  const id = w.id();
+  w.kind = turning('ciba', 'webauthn');
+  t.equal(code(await w.book.answer(id, 'alice', true, {})),
+    'STS-AGENT-0745', 'K. nor one whose kind changed while it was claimed');
+  w.kind = 'webauthn';
+  t.equal((await w.book.answer(id, 'alice', true, {})).state, 'approved',
+    'K. which is then given as what is asked for');
+  t.equal((await w.settle({ approval: 'webauthn' })).ok, true,
+    'K. and spent as that');
+
+  w = world();
+  await w.settle();
+  await w.book.answer(w.id(), 'alice', true, {});
+  const hash = w.book.transactionHash(w.asking());
+  const approved = function () {
+    return w.book.isApproved({ agentId: AGENT, relationshipId: w.rel,
+                               transactionHash: hash });
+  };
+  t.equal(approved(), true, 'K. an approval given as ciba is one');
+  w.kind = 'webauthn';
+  says(t, await w.settle(), 'invalid_grant', 'STS-AGENT-0745',
+    'K. and is not spent where webauthn is asked for now');
+  says(t, await w.settle({ approval: 'webauthn' }), 'invalid_grant',
+    'STS-AGENT-0745', 'K. however the request was made');
+  t.equal(approved(), false, 'K. nor does a decision rest on it');
+  w.kind = '';
+  t.equal(code(await w.settle()), 'STS-AGENT-0496',
+    'K. nor is it spent while the delegation cannot be read');
+  w.kind = 'ciba';
+  t.equal((await w.settle()).ok, true,
+    'K. and it was not used up by any of them');
+  log.debug('Leaving strengths().');
 }
 
 async function ending(t) {
@@ -777,6 +857,7 @@ async function runAll(t) {
   await asking(t);
   await answering(t);
   await spending(t);
+  await strengths(t);
   await ending(t);
   await groups(t);
   await reading(t);

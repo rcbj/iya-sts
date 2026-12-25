@@ -78,7 +78,7 @@ function asking(over) {
   return Object.assign({ id: 'approval-1', agentId: AGENT,
     relationshipId: 'rel-1', sessionId: 'session-1', scopes: ['pay', 'read'],
     audiences: ['https://bank.example'], subject: ALICE, hostId: 'host-1',
-    risk: 'LOW' }, o, { transaction: Object.assign({ transaction_id: 'one',
+    risk: 'LOW', approval: 'ciba' }, o, { transaction: Object.assign({ transaction_id: 'one',
     actions: ['pay'], identifier: 'https://bank.example/accounts/1',
     payee: 'Contractor', amount: '400.00', currency: 'USD' },
   o.transaction || {}) });

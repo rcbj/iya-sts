@@ -107,6 +107,12 @@ const ANSWERED = 'That request has already been answered.';
 
 const ENDED = 'That request has ended.';
 
+const WEAKER = 'The delegation asks for a stronger approval than the one ' +
+  'given. Name the transaction under a new transaction_id.';
+
+const STRONGER = 'The delegation asks for a stronger sign-in now. Sign in ' +
+  'again to answer.';
+
 const UNSAVED = 'The answer could not be recorded. Try again.';
 
 type State = 'pending' | 'expired' | 'approved' | 'denied' | 'cancelled' |
@@ -184,6 +190,8 @@ interface ApprovalRow extends Bound {
   hostId: string;
   /** The standing approval this was a run of, or ''. */
   standingId: string;
+  /** The kind it was approved as, which is `approval` where it is absent. */
+  given?: string;
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -239,6 +247,8 @@ interface ApprovalDeps {
   setting(key: string): number;
   /** Why a waiting request can no longer be used, or null. */
   ended(row: ApprovalRow): Json;
+  /** The kind of approval a delegation asks for now, or '' if unreadable. */
+  kindOf(relationshipId: string): string;
   /** The standing approvals (`agent_standing.ts`). */
   standing(): Json;
   /** Whether the delegation covers one operation on one resource. */
@@ -294,6 +304,9 @@ class AgentApprovals {
   static readonly CODE_ENDED = 'STS-AGENT-0502';
   static readonly CODE_OUTSIDE = 'STS-AGENT-0505';
 
+  static readonly CODE_WEAKER = 'STS-AGENT-0745';
+  static readonly CODE_KIND_UNREAD = 'STS-AGENT-0746';
+
   static readonly CODE_NOT_ENDED_BY = 'STS-AGENT-0515';
 
   static readonly CODE_NOT_ENDED = 'STS-AGENT-0516';
@@ -337,6 +350,11 @@ class AgentApprovals {
       covers: function (relationshipId: string, operation: string,
           resource: string): boolean {
         return AgentApprovals.coversNow(relationshipId, operation, resource);
+      },
+      kindOf: function (relationshipId: string): string {
+        const read = require('./agent_delegations').read(relationshipId);
+        return read && read.ok === true
+          ? String(read.relationship.approval || '') : '';
       },
       standing: function (): Json {
         return require('./agent_standing');
@@ -395,6 +413,55 @@ class AgentApprovals {
       questions: [{ operation: operation, resource: resource }] }).ok;
     helpers.log.debug("Leaving AgentApprovals.coversNow(). " + yes);
     return yes;
+  }
+
+  /**
+   * Whether one kind of approval is at least as strong as another, by the
+   * policy's own order.
+   *
+   * @param given - the kind that was given
+   * @param needed - the kind that is asked for
+   * @returns false for a kind this service does not know, too
+   */
+  asStrong(given: string, needed: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.asStrong().");
+    const kinds = require('../xacml/agent_boundary').APPROVALS;
+    log.debug("Leaving AgentApprovals.asStrong().");
+    return kinds.indexOf(needed) >= 0 &&
+      kinds.indexOf(given) >= kinds.indexOf(needed);
+  }
+
+  // The kind an approval needs now: the stronger of what was asked for and
+  // what the delegation says. '' where the delegation cannot be read.
+  private needed(relationshipId: string, asked: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.needed().");
+    let kind = '';
+    try {
+      kind = this.deps.kindOf(relationshipId);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.needed(): " +
+        ((e && (e as Error).message) || e));
+    }
+    // Only a kind this service knows is as strong as itself.
+    const out = !this.asStrong(kind, kind) ? ''
+      : (this.asStrong(asked, kind) ? asked : kind);
+    log.debug("Leaving AgentApprovals.needed(). " + out);
+    return out;
+  }
+
+  // Why an approval of one kind cannot be used for a transaction, or null.
+  private kindRefusal(given: string, asked: Asked): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.kindRefusal().");
+    const needed = this.needed(asked.relationshipId, asked.approval);
+    const out = !needed
+      ? this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED)
+      : (this.asStrong(given, needed) ? null
+        : this.refuse(AgentApprovals.CODE_WEAKER, WEAKER, 'invalid_grant'));
+    log.debug("Leaving AgentApprovals.kindRefusal(). " + !!out);
+    return out;
   }
 
   /**
@@ -556,12 +623,14 @@ class AgentApprovals {
     const at = now();
     const yes = !!asked && typeof q.transactionHash === 'string' &&
       q.transactionHash !== '' &&
-      store.keys('hash:' + q.transactionHash).some(function (key) {
+      store.keys('hash:' + q.transactionHash).some((key) => {
         const row = store.get(key);
         const held = row ? party(row.agentId) : null;
         return !!row && !!held && held.identity === asked.identity &&
           row.relationshipId === q.relationshipId &&
-          ((row.state === 'approved' && row.expiresAt > at) ||
+          ((row.state === 'approved' && row.expiresAt > at &&
+            this.asStrong(row.given || row.approval,
+              this.needed(row.relationshipId, row.approval))) ||
            (row.state === 'spent' && row.goodUntil > at));
       });
     log.debug("Leaving AgentApprovals.isApproved(). " + yes);
@@ -1017,7 +1086,8 @@ class AgentApprovals {
     const row = store.get(key);
     const refused = !row || row.hash !== hash
       ? this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH)
-      : (this.stateRefusal(row) || asked.refusal());
+      : (this.stateRefusal(row) || asked.refusal() ||
+         this.kindRefusal(row.given || row.approval, asked));
     if (refused) {
       // A hold placed while the claim was asked for: nothing was issued, so
       // the approval is still there when the hold is lifted.
@@ -1071,7 +1141,8 @@ class AgentApprovals {
       refused = this.stateRefusal(held) || this.refuse(
         AgentApprovals.CODE_PENDING, PENDING, 'authorization_pending');
     } else {
-      refused = asked.refusal();
+      refused = asked.refusal() ||
+        (run.ok === true ? this.kindRefusal(run.given, asked) : null);
     }
     if (refused || run.ok !== true) {
       await claimStore.release(claimed.handle);
@@ -1092,7 +1163,7 @@ class AgentApprovals {
       expiresAt: at + setting('agents.approvalLifetimeS') * 1000,
       state: 'spent', answeredBy: run.chosenBy, answeredAt: at, amr: [],
       goodUntil: at + setting('agents.approvedTokenLifetimeS') * 1000,
-      hostId: asked.hostId || '', standingId: id
+      hostId: asked.hostId || '', standingId: id, given: run.given
     };
     store.put(key, row);
     standing.ran(id, asked);
@@ -1216,6 +1287,8 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.answer(). No standing approval.");
       return terms;
     }
+    // The kind the policy was asked about, just before this.
+    const kind = this.needed(found.row.relationshipId, found.row.approval);
     const key = found.row.key;
     const claimed = await this.claim(was === 'approved'
       ? AgentApprovals.SPEND_SCOPE : AgentApprovals.ANSWER_SCOPE, key);
@@ -1233,6 +1306,14 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.answer(). Changed meanwhile.");
       return again.refused || this.refuse(AgentApprovals.CODE_ENDED, ENDED);
     }
+    const strong = approve ? this.needed(again.row.relationshipId,
+                                         again.row.approval) : kind;
+    if (approve && !this.asStrong(kind, strong)) {
+      await claimStore.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.answer(). Another kind now.");
+      return strong ? this.refuse(AgentApprovals.CODE_WEAKER, STRONGER)
+        : this.refuse(AgentApprovals.CODE_KIND_UNREAD, UNSAVED);
+    }
     const state: State = approve ? 'approved'
       : (was === 'approved' ? 'cancelled' : 'denied');
     const written = store.change(key, function (copy) {
@@ -1240,6 +1321,9 @@ class AgentApprovals {
       copy.answeredBy = username;
       copy.answeredAt = now();
       copy.amr = ((facts && facts.amr) || []).map(String);
+      if (approve) {
+        copy.given = kind;
+      }
     }) as ApprovalRow;
     this.record(written, 'agent.approval.' + state, username,
       approve ? 'success' : 'refused', username + ' ' +
@@ -1265,7 +1349,8 @@ class AgentApprovals {
   /**
    * Asks the access-control policy whether a person may answer a request:
    * who asks, whether they are one of its approvers now, what became of it,
-   * and how they signed in. `answer()` reads the request again under its
+   * how they signed in, and the stronger of the kind of approval asked for
+   * and the one the delegation says now. `answer()` reads the request again under its
    * claim, so what was decided here still holds when it is written.
    *
    * @param id - the request
@@ -1284,14 +1369,17 @@ class AgentApprovals {
     const relations = row ? this.relationsTo(row, caller.name) : [];
     // What has expired or was answered is nobody's to decide any more, and
     // only its approvers are told so.
-    const over = relations.length
-      ? this.answerable(id, caller.name).refused : null;
+    const needed = row ? this.needed(row.relationshipId, row.approval) : '';
+    const over = !relations.length ? null
+      : (this.answerable(id, caller.name).refused ||
+         (act === 'approve' && !needed
+           ? this.refuse(AgentApprovals.CODE_KIND_UNREAD, UNSAVED) : null));
     const out = over || this.deps.administration().decide({
       kind: 'agent-approval', id: row ? row.id : '',
       act: act === 'deny' && row && row.state === 'approved' ? 'withdraw'
         : act,
       caller: caller, relations: relations, state: row ? [row.state] : [],
-      approval: row ? row.approval : undefined, signIn: signIn });
+      approval: row ? needed || row.approval : undefined, signIn: signIn });
     log.debug("Leaving AgentApprovals.refusalOf(). " + !out);
     return out;
   }
@@ -1390,7 +1478,8 @@ class AgentApprovals {
       id: row.id, state: row.state, agentId: row.agentId,
       relationshipId: row.relationshipId, sessionId: row.sessionId,
       agents: row.agents.slice(),
-      subject: row.subject, approval: row.approval,
+      subject: row.subject,
+      approval: this.needed(row.relationshipId, row.approval) || row.approval,
       transactionId: t.transaction_id, operation: t.actions[0],
       resource: t.identifier,
       details: Object.keys(t.details || {}).map(function (name) {

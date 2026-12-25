@@ -155,7 +155,7 @@ function engineOf(policy) {
       transaction_id: 'x', actions: ['delete'],
       identifier: 'https://a.example/r' }, askedAt: Date.now(),
     expiresAt: Date.now() + 600000 });
-  const made = { ran: [], audits: [], session: { id: 'session-1',
+  const made = { ran: [], audits: [], kind: policy, session: { id: 'session-1',
     delegationId: 'rel', agentId: real.agent.id, live: true,
     endedAt: '' } };
   made.book = new Approvals({ store: store, approvers: {
@@ -184,6 +184,8 @@ function engineOf(policy) {
     } };
   }, ended: function () {
     return null;
+  }, kindOf: function () {
+    return made.kind;
   }, standing: function () {
     return { withdrawn: function () {
       return Promise.resolve();
@@ -459,6 +461,20 @@ async function answers(t) {
   }
   sent = await w.send('deny');
   t.equal(sent.status, HttpStatus.OK, 'B. and still lets a password deny');
+  w = world('ciba');
+  w.engine.kind = 'webauthn';
+  sent = await w.send('approve');
+  t.check(sent.code === 'STS-AGENT-0503' && !w.answers.length &&
+    sent.body.stepUp.acrValues === 'phr',
+  'B. so does a request made before the delegation asked for webauthn',
+  JSON.stringify(sent));
+  w.engine.kind = '';
+  sent = await w.send('approve');
+  t.check(sent.code === 'STS-AGENT-0746' && !w.answers.length &&
+    sent.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    JSON.stringify(sent.body).indexOf('STS-') < 0,
+  'B. and none is taken for a delegation nobody can read',
+  JSON.stringify(sent));
   w = world('ciba');
   w.result = errorCodes.mark({ ok: false, errors: ['Gone.'] },
     'STS-AGENT-0500');
