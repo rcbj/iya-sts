@@ -139,7 +139,8 @@ class CommonProperties {
   // common/cell_channel.ts
   static readonly CHECK_MS = 60 * 60 * 1000;
   // How long an operation another cell asked waits to have read what its own
-  // cell has stored. Shorter than anybody waits for its answer.
+  // cell has stored. The cell that asked waits `cells.relayTimeoutMs`: with
+  // that set below this, it has given up before a slow read is.
   static readonly CELL_CATCH_UP_MS = 2000;
   // common/cell_channel.ts
   static readonly MAX_OP_BYTES = 1024 * 1024;

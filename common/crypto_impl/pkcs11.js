@@ -1140,8 +1140,8 @@ function drained(entry) {
 // any thread of the process has initialised it again, and the HOLDS (below).
 // A session remembers the generation it was opened under (`gen`). A thread
 // that must re-initialise takes the lock (`Atomics.compareExchange`, waiting
-// with `Atomics.waitAsync`, which arms no timer of ours), and holding it looks at
-// the generation: MOVED since its session was opened (or since it noticed
+// with `Atomics.waitAsync`, which arms no timer of ours), and holding it looks
+// at the generation: MOVED since its session was opened (or since it noticed
 // the outage) means another thread re-initialised in between, so it does
 // not finalize — it ADOPTS that result (its sessions from before are
 // forgotten, its slots found again) and its one retry runs on the module the
@@ -1817,9 +1817,10 @@ function catchUp(entry, gen) {
 // A SESSION is held as `{ h, epoch, gen }`: the binding's handle, the
 // module's epoch it was opened under in this thread (`newEntry()`) and the
 // process's generation of the module then (`sharedGeneration()`). `open`
-// counts this token's sessions that exist — idle, lent, and the one blocking session — and is
-// only ever moved one session at a time, never reset while sessions are
-// lent: a session from an earlier epoch is forgotten when it comes back.
+// counts this token's sessions that exist — idle, lent, and the one blocking
+// session — and is only ever moved one session at a time, never reset while
+// sessions are lent: a session from an earlier epoch is forgotten when it
+// comes back.
 // ---------------------------------------------------------------------------
 class Pkcs11Token {
   /**
