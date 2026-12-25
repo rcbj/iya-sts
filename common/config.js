@@ -12961,17 +12961,20 @@ const SETTINGS = [
                  'administrator (admin.bootstrapUsername): ON, every ' +
                  'signed-in person may use the whole console UNTIL that ' +
                  'account first signs in to /admin, after which only members ' +
-                 'of the two role groups may; OFF, only members may from the ' +
-                 'start. Where no bootstrap administrator was seeded (a ' +
+                 'of the three role groups may; OFF, only members may from ' +
+                 'the start. Where no bootstrap administrator was seeded (a ' +
                  'process that never ran the startup step) the older rule ' +
-                 'below applies. The older rule: what happens while NEITHER ' +
-                 'role group has a single member: ' +
-                 'ON, anybody who signs in holds both roles and the console ' +
+                 'below applies. The older rule: what happens while NONE ' +
+                 'of the three role groups has a single member: ' +
+                 'ON, anybody who signs in holds the console roles (all ' +
+                 'three in the default realm, Admin Read and Admin Write in ' +
+                 'a trust realm) and the console ' +
                  'says so in a banner on every page; OFF, nobody can get in ' +
                  'at all. The moment the FIRST grant is made the older rule ' +
                  'enforces the roster. With the bootstrap administrator ' +
                  'seeded, turning this off is safe — that account is a ' +
-                 'member of both roles. If you are locked out anyway, ' +
+                 'member of Admin Read and Admin Write. If ' +
+                 'you are locked out anyway, ' +
                  '/admin-api is the way back in: POST /admin-api/rbac/grant ' +
                  'with an access token carrying admin:write, or — if nobody ' +
                  'can get one of those either — adminApi.authRequired=false ' +

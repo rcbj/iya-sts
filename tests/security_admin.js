@@ -368,6 +368,13 @@ function roster(t, realm) {
   });
   const granted = adminRbac.grant(holder, 'security',
                                   { via: 'test', realm: realm.id });
+  const alone = adminRbac.rolesOf('sa-anybody-' + RUN, realm.id);
+  t.check(ownWindow.empty === true && ownWindow.open === true &&
+          alone.empty === false && alone.open === false &&
+          !alone.roles.length,
+          'C1b. one Security Administrator, and nobody else, closes the ' +
+          'console to everybody as a holder of any other role does',
+          JSON.stringify([ownWindow, alone]));
   adminRbac.grant(writer, 'write', { via: 'test', realm: realm.id });
   t.check(granted.ok, 'precondition: the role was granted',
           JSON.stringify(granted));
