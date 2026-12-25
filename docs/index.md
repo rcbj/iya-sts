@@ -24,7 +24,7 @@ page it searches the latest.
 
 | Version | |
 |---|---|
-| [1.3.x](v1.3.x/index.md) | **Pre-release: 1.3.0 is not released yet.** The documentation of the version in development. New in it: [identities for AI agents](v1.3.x/agent-identity.md), and [Envoy external authorization](v1.3.x/external-authorization.md) for gateways. |
+| [1.3.x](v1.3.x/index.md) | **Prerelease.** 1.3.0 is not released yet. The documentation of the version in development. New in it: [identities for AI agents](v1.3.x/agent-identity.md), and [Envoy external authorization](v1.3.x/external-authorization.md) for gateways. |
 | [1.2.x](v1.2.x/index.md) | **LTS.** The 1.2.x line: release 1.2.0 and its patch releases. It is the first long-term support line: see the [support policy](v1.2.x/support-policy.md). |
 | [1.1.x](v1.1.x/index.md) | The 1.1.x line, a standard line: release 1.1.0 and its patch releases. Its text is not changed after the release; its patch releases have their own release notes. |
 | [1.0.0](v1.0.0/index.md) | The 1.0.0 release, as it was published. It is not changed after the release. |
