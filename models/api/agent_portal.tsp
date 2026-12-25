@@ -290,7 +290,8 @@ model AgentPortalDelegationGranted {
   @js(#{`description`:"The new delegation's id."})
   `id`: string;
   `message`: string;
-  `view`?: AgentPortalDelegationList;
+  @js(#{`description`:"The portal page that lists it."})
+  `go`: string;
 }
 
 model AgentPortalDelegationChanged {
