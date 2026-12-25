@@ -850,13 +850,24 @@ async function theHierarchyAndTheStoreAreSeparate() {
             return one.subject.indexOf(CA_CN) >= 0;
           }), "the pane's CA went when the hierarchy was built");
         });
-  check("the three tiers are now offered as issuers beside it", function () {
+  check("the realm's own two tiers are now offered as issuers beside it, " +
+        "and the service Root is not (#3269)", function () {
     const ids = after.body.workbench.issuers.map(
         function (one) { return one.id; });
-    ["tier:root", "tier:intermediate", "tier:issuing"].forEach(function (id) {
+    ["tier:intermediate", "tier:issuing"].forEach(function (id) {
       assert.ok(ids.indexOf(id) >= 0,
                 "no issuer " + id + " in " + ids.join(", "));
     });
+    assert.ok(ids.indexOf("tier:root") < 0, ids.join(", "));
+  });
+  const named = await postJson(api("/pki/issue-certificate"),
+    { pki_profile: "intermediate-ca", pki_key_alg: "ec-p256",
+      pki_dn_cn: "Named Issuer", pki_issuer: "tier:root" });
+  // This caller is not a realm's administrator, whose 403 is in
+  // sts_realm_administrators.js: the Workbench refuses it whoever asks.
+  check("naming the service Root as the issuer is refused", function () {
+    assert.strictEqual(named.status, 400,
+                       named.text.slice(0, 300));
   });
 
   const cleared = await postJson(api("/pki/clear-store"), {});

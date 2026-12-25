@@ -153,6 +153,10 @@ async function childMain(packageRoot) {
       BlockDeviceMappings: [{ DeviceName: '/dev/xvda', Ebs: {
         AttachTime: new Date(now.getTime() - 3600 * 1000) } }] }
   };
+  ['i-once', 'i-there', 'i-unread'].forEach(function (id) {
+    instances[id] = Object.assign({}, instances['i-good'],
+                                  { InstanceId: id });
+  });
   instances['i-untimed'] = Object.assign({}, instances['i-moved'], {
     InstanceId: 'i-untimed',
     BlockDeviceMappings: [{ DeviceName: '/dev/xvda',
@@ -511,6 +515,31 @@ async function childMain(packageRoot) {
   out.awsSelectors = selectorsOf(out.aws);
   out.awsAgain = await attest(withFakes.agent, 'aws_iid',
                               await awsPayload(iid('i-good')));
+  // One agent at two nodes: `tools/other_node_first.js`.
+  const agents = require(p('spiffe/spiffe_registry'));
+  const once = async function (id) {
+    return attest(withFakes.agent, 'aws_iid', await awsPayload(iid(id)));
+  };
+  out.awsAtOnce = await Promise.all([once('i-once'), once('i-once')]);
+  const attested = out.awsAtOnce.filter(function (r) { return r.ok; })[0];
+  agents.deleteAgent('spiffe://' + td + attested.path);
+  out.awsLetBack = await once('i-once');
+  const node = require(p('tests/tools/other_node_first')).install();
+  node.wrote(function () {
+    agents.recordAttestation('spiffe://' + td +
+      attested.path.replace('i-once', 'i-there'),
+      { attestationType: 'aws_iid', selectors: [], canReattest: false });
+  });
+  out.awsThere = await once('i-there');
+  node.unread(true);
+  out.awsUnread = await once('i-unread');
+  node.unread(false);
+  node.away(true);
+  out.awsAway = await once('i-unread');
+  node.away(false);
+  out.awsRetry = await once('i-unread');
+  out.awsHeld = node.held('spiffe.agent-attest');
+  node.restore();
   const signedDoc = iid('i-good', { imageId: 'ami-2' });
   const forged = JSON.parse(await awsPayload(signedDoc));
   forged.document = iid('i-good', { imageId: 'ami-EVIL' });
@@ -682,6 +711,7 @@ function run(t) {
   }
   const INVALID_ARGUMENT = 3;
   const PERMISSION_DENIED = 7;
+  const UNAVAILABLE = 14;
   const FAILED_PRECONDITION = 9;
   const INTERNAL = 13;
   function refused(result, code, pattern) {
@@ -774,6 +804,22 @@ function run(t) {
           'with SPIRE\'s selectors, IAM role included', show(out.awsSelectors));
   t.check(refused(out.awsAgain, PERMISSION_DENIED),
           'the same instance again is refused (TOFU)', show(out.awsAgain));
+  t.check(out.awsAtOnce.filter(function (r) { return r.ok; }).length === 1 &&
+          out.awsAtOnce.some(function (r) {
+            return refused(r, PERMISSION_DENIED, /already attested/);
+          }), 'of two attestations of one instance at once, one is accepted',
+          show(out.awsAtOnce));
+  t.check(out.awsLetBack.ok, 'and it may attest again once an operator ' +
+          'deleted it', show(out.awsLetBack));
+  t.check(refused(out.awsThere, PERMISSION_DENIED, /already attested/),
+          'an instance another node has just attested is refused, its ' +
+          'record not read here before', show(out.awsThere));
+  t.check(refused(out.awsUnread, UNAVAILABLE) &&
+          refused(out.awsAway, UNAVAILABLE) && out.awsRetry.ok &&
+          out.awsHeld === 0,
+          'a store that cannot be asked refuses for now, and the retry ' +
+          'attests, with nothing left held',
+          show([out.awsUnread, out.awsAway, out.awsRetry, out.awsHeld]));
   t.check(refused(out.awsForged, INVALID_ARGUMENT),
           'a document that is not the one signed is refused',
           show(out.awsForged));

@@ -657,7 +657,7 @@ function holdUntilCommitted(res, arrival, req) {
       if (!failed.length) {
         stats.checkRefusals += 1;
         const what = res.req ? res.req.method + ' ' +
-          String(res.req.originalUrl || res.req.url || '').split('?')[0]
+          require('../common/audit').requestPath(res.req)
           : '';
         log.error(errorCodes.tag('STS-CLUSTER-0166') + 'persistence: ' +
                   (what || 'a response') + ' committed, and a check it ' +
@@ -668,7 +668,7 @@ function holdUntilCommitted(res, arrival, req) {
       }
       stats.commitFailures += 1;
       const url = res.req ? res.req.method + ' ' +
-        String(res.req.originalUrl || res.req.url || '').split('?')[0] : '';
+        require('../common/audit').requestPath(res.req) : '';
       log.error(errorCodes.tag('STS-STORE-0066') + 'persistence: ' +
                 (url || 'a response') + ' changed the store and the commit ' +
                 'of that change failed (' + failed.join('; ') + '); it is ' +
@@ -1083,9 +1083,10 @@ function middleware() {
       } else if (answer && answer.coordinating !== false) {
         stats.gaveUp += 1;
         log.warn(errorCodes.tag('STS-CLUSTER-0018') + 'cluster barrier: ' +
-                 req.method + ' ' + String(req.originalUrl || req.url)
-                   .split('?')[0] + ' is served before this node caught up ' +
-                 'with the others (' + JSON.stringify(answer) + ').');
+                 req.method + ' ' +
+                 require('../common/audit').requestPath(req) +
+                 ' is served before this node caught up with the ' +
+                 'others (' + JSON.stringify(answer) + ').');
       }
       log.debug("Leaving clusterBarrier().");
       held();

@@ -1570,7 +1570,17 @@ class PkiAuthoring {
     // --- the issuer --------------------------------------------------------
     let issuer = null;
     if (!p.selfSigned) {
-      issuer = pki.issuerFor(realmId, self.textOf(draft, 'pki_issuer'));
+      const chosen = self.textOf(draft, 'pki_issuer');
+      if (!pki.isServiceOrDefault(realmId) &&
+          pki.issuerIsTheRoots(realmId, chosen)) {
+        log.debug('Leaving PkiAuthoring.issue(). The Root, in a realm.');
+        return errorCodes.mark({ ok: false,
+                 errors: ['The service Root, and an authority directly under ' +
+                          'it, sign in the default realm. Choose this ' +
+                          'realm\'s Intermediate or Issuing CA, or an ' +
+                          'authority issued under them.'] }, 'STS-PKI-0341');
+      }
+      issuer = pki.issuerFor(realmId, chosen);
       if (!issuer) {
         log.debug('Leaving PkiAuthoring.issue(). No issuer.');
         return errorCodes.mark({ ok: false,
@@ -2007,15 +2017,15 @@ class PkiAuthoring {
       if (!current.issuerId) {
         break;
       }
-      const next = pki.issuerFor(realmId, current.issuerId);
+      const next = pki.chainAuthorityFor(realmId, current.issuerId);
       if (!next) {
         log.debug('PkiAuthoring.chainFor(): the issuer of "' +
                   current.subject + '" is not in this realm any more, so ' +
                   'the chain stops there.');
         break;
       }
-      // A tier knows its own parent implicitly; `issuers()` answers tiers with
-      // no `issuerId`, so the walk continues through the hierarchy by ORDER.
+      // A tier knows its own parent implicitly; `authoritiesIn()` answers them
+      // with no `issuerId`, so the walk continues up the hierarchy by ORDER.
       current = Object.assign({}, next,
                               { issuerId: self.parentTierOf(realmId, next) });
     }

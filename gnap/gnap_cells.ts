@@ -842,10 +842,10 @@ const gnapCells = new GnapCells();
 const channelForOps = require('../common/cell_channel');
 channelForOps.registerOp('gnap-locate', function (body: any) {
   return gnapCells.locate(body);
-});
+}, { reads: true });
 channelForOps.registerOp('gnap-surrender-grant', function (body: any) {
   return gnapCells.surrender(body);
-});
+}, { reads: true });
 channelForOps.registerOp('gnap-grant-moved', function (body: any) {
   return gnapCells.moved(body);
 });
