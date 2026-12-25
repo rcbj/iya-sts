@@ -976,6 +976,13 @@ async function test() {
   const expected = recorded.wire.filter(function (one) {
     return one.step !== "the callback";
   }).map(placeless).map(function (one) {
+    // The approval is this job's own client's, through /admin-api, where
+    // the in-process file decided as azbob (see (d) in the header).
+    const state = one.body && one.body.result && one.body.result.approval &&
+      one.body.result.approval.state;
+    if (state && state.jwt && state.jwt.claims.approver === "azbob") {
+      state.jwt.claims.approver = "sts-api-client";
+    }
     if (!hsts || !one.headers || /^\/realm\//.test(String(one.path))) {
       return one;
     }

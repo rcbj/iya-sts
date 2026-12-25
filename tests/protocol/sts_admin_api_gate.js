@@ -227,14 +227,19 @@ async function codeRows(realmBase, code) {
   return found;
 }
 
-function newestSeq(list) {
-  log.debug("Entering newestSeq().");
-  let top = 0;
+// WHERE THE LOG STANDS, to tell the rows written after it: the newest row's
+// time, and the rows seen. Not the largest `seq`: each process of a service
+// numbers its rows from a block of its own, so a later row of another request
+// worker may carry a smaller one (`common/audit.js`).
+function markOf(list) {
+  log.debug("Entering markOf().");
+  const mark = { at: 0, seen: new Set() };
   list.forEach(function (row) {
-    top = Math.max(top, Number(row.seq) || 0);
+    mark.at = Math.max(mark.at, new Date(row.at).getTime() || 0);
+    mark.seen.add(row.seq);
   });
-  log.debug("Leaving newestSeq().");
-  return top;
+  log.debug("Leaving markOf().");
+  return mark;
 }
 
 // The rows naming `actor` written after `since`, waited for briefly: the
@@ -245,7 +250,8 @@ async function rowsSince(realmBase, actor, since, wanted) {
   let found = [];
   for (let i = 0; i < 20; i += 1) {
     found = (await rows(realmBase, { actor: actor })).filter(function (row) {
-      return (Number(row.seq) || 0) > since;
+      return new Date(row.at).getTime() >= since.at &&
+        !since.seen.has(row.seq);
     });
     if (!wanted || found.some(wanted)) {
       break;
@@ -270,7 +276,7 @@ async function sectionA(ctx) {
   log.debug("Entering sectionA().");
   log.info("=== A. the audit actor is the token's subject ===");
   const aBase = ctx.aBase;
-  let since = newestSeq(await rows(aBase, {}));
+  let since = markOf(await rows(aBase, {}));
   const read = await ctx.writer.api("GET", "/admin-api/config");
   assert.strictEqual(read.status, HttpStatus.OK, "the writer's read answered " +
                      read.status);
@@ -286,7 +292,7 @@ async function sectionA(ctx) {
     }), brief(named));
   });
 
-  since = newestSeq(await rows(aBase, {}));
+  since = markOf(await rows(aBase, {}));
   const group = "gg-" + STAMP.slice(0, 20);
   const made = await ctx.writer.api("POST", "/admin-api/groups/create",
                                     { group: group });
@@ -326,7 +332,7 @@ async function sectionA(ctx) {
     assert.strictEqual(nominatedRows.length, 0, brief(nominatedRows));
   });
 
-  since = newestSeq(await rows(aBase, {}));
+  since = markOf(await rows(aBase, {}));
   const clientGroup = group + "-c";
   const byClient = await call("POST", aBase + "/admin-api/groups/create",
                               ctx.clientA, { group: clientGroup });
@@ -343,7 +349,7 @@ async function sectionA(ctx) {
     }), brief(named));
   });
 
-  since = newestSeq(await rows(aBase, {}));
+  since = markOf(await rows(aBase, {}));
   const granted = await ctx.writer.api("POST", "/admin-api/rbac/grant",
                                        { username: VICTIM, role: "read" });
   named = await rowsSince(aBase, WRITER, since, function (row) {
@@ -367,7 +373,7 @@ async function sectionA(ctx) {
 // One act by the writer; its own row (not the HTTP one) names the writer.
 async function actNamed(ctx, label, path, payload, action, target) {
   log.debug("Entering actNamed(). " + label);
-  const since = newestSeq(await rows(ctx.aBase, {}));
+  const since = markOf(await rows(ctx.aBase, {}));
   const got = await ctx.writer.api("POST", path, payload);
   const named = await rowsSince(ctx.aBase, WRITER, since, function (row) {
     return row.action === action;
@@ -426,7 +432,7 @@ async function sectionB(ctx) {
     assert.ok(/"actor" is not a member/.test(errorsOf(withActor)),
               withActor.text.slice(0, 300));
   });
-  const since = newestSeq(await rows(ctx.aBase, {}));
+  const since = markOf(await rows(ctx.aBase, {}));
   const saved = await ctx.writer.api("POST", "/admin-api/policies/" +
                                      "save-passkey-policy", fields);
   const named = await rowsSince(ctx.aBase, WRITER, since, function (row) {
