@@ -1,0 +1,2 @@
+sts_setting_entries_console.js
+sts_admin_console.js
