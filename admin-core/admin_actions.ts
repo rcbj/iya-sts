@@ -1915,11 +1915,25 @@ class AdminActions {
         return this.refused('STS-ADMIN-0509', { ok: false, errors: ['Give a ' +
             'subject or a username.'] });
       }
-      const count = stats.revokeWhere(function (record) {
-        return record.sub === subject || record.username === subject;
-      }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
-      // Exactly where those are filed (#820 part 3).
-      ['s:' + subject, 'u:' + subject]);
+      let count = 0;
+      try {
+        count = stats.revokeWhere(function (record) {
+          return record.sub === subject || record.username === subject;
+        }, 'the admin console (everything for ' + subject + ')', ADMIN_ACT,
+        // Exactly where those are filed (#820 part 3).
+        ['s:' + subject, 'u:' + subject]);
+      } catch (e) {
+        log.debug("Caught in AdminActions.tokenAction(): " +
+                  ((e && e.message) || e));
+        if (!e || e.unread !== true) {
+          throw e;
+        }
+        const done = Number(e.revoked) || 0;
+        log.debug("Leaving AdminActions.tokenAction(). Not all read.");
+        return this.refused('STS-ADMIN-1139', { ok: false, errors: ['Not ' +
+          'every token of ' + subject + ' could be read, so not all of them ' +
+          'are revoked; ' + done + ' are. Do it again.'] });
+      }
       log.debug("Leaving AdminActions.tokenAction(). Revoked " + count +
                 " for a subject.");
       return { ok: true, revoked: count,
@@ -8653,7 +8667,13 @@ class AdminActions {
   // every one of them is asked about first, so that a refusal leaves the
   // application as it was. They permit nothing: the policy does. Each write
   // has the registry's own audit row.
-  private mcpGatewayRules(identifier: string, body: any): any {
+  //
+  // ALL OR NONE, ALSO WHEN TWO ACT AT ONCE. They are written in one turn and
+  // under the store's guard, as `writeDidKeyPair()` does it. Overtaken, this
+  // reads what is there now and adds to that, so that two sets both stay, and
+  // one that would not stand beside the other is refused.
+  private mcpGatewayRules(identifier: string, body: any,
+                          attempt = 1): any {
     const { log, applications } = this.deps;
     log.debug("Entering AdminActions.mcpGatewayRules().");
     const rules = require('../authzen/ext_authz_rules');
@@ -8672,21 +8692,48 @@ class AdminActions {
         ? read.problems[0] : 'There is no application called "' +
           identifier + '".'] });
     }
-    for (const value of wanted) {
-      const added = applications.updateApplication(identifier, {
-        mode: 'add', attribute: 'appExtAuthzRule', value: value });
+    const change = function (mode: string, value: string): any {
+      log.debug("Entering change(). " + mode);
+      log.debug("Leaving change().");
+      return applications.updateApplication(identifier, {
+        mode: mode, attribute: 'appExtAuthzRule', value: value });
+    };
+    for (let i = 0; i < wanted.length; i += 1) {
+      const added = change('add', wanted[i]);
       if (!added.ok) {
+        wanted.slice(0, i).forEach(function (one: string): void {
+          change('remove', one);
+        });
         log.debug("Leaving AdminActions.mcpGatewayRules(). Not written.");
         return added;
       }
     }
-    log.debug("Leaving AdminActions.mcpGatewayRules(). " + wanted.length);
-    return { ok: true, application: identifier, changed: wanted.length > 0,
+    const done = { ok: true, application: identifier,
+      changed: wanted.length > 0,
       message: '"' + identifier + '" has the gateway rules of an MCP server ' +
         'at ' + path + ': ' + wanted.length + ' added. They permit nothing ' +
         'by themselves. Create a policy from the template "mcp-server" on ' +
         'the XACML page, with this application and the tools that may be ' +
         'called, and make it the root policy or refer to it from there.' };
+    if (!wanted.length) {
+      log.debug("Leaving AdminActions.mcpGatewayRules(). There already.");
+      return done;
+    }
+    const self = this;
+    // In the same turn as the writes.
+    const decided = applications.guardApplicationWrite(identifier,
+                                                       ['appExtAuthzRule']);
+    log.debug("Leaving AdminActions.mcpGatewayRules(). " + wanted.length);
+    return decided.then(function (verdict: any): any {
+      log.debug("Entering AdminActions.mcpGatewayRules()'s verdict.");
+      const held = !!verdict && verdict.held === true;
+      log.debug("Leaving AdminActions.mcpGatewayRules()'s verdict. " + held);
+      return held ? done : (attempt < AdminCoreProperties.MCP_RULES_ATTEMPTS
+        ? self.mcpGatewayRules(identifier, body, attempt + 1)
+        : self.refused('STS-AUTHZEN-0199', { ok: false, errors: ['The ' +
+          'gateway rules of "' + identifier + '" were changed by other ' +
+          'requests at the same time, so nothing was added. Try again.'] }));
+    });
   }
 
   // ---------------------------------------------------------------------
@@ -12945,7 +12992,7 @@ class AdminActions {
     const resetKey = body && body.reset !== undefined
       ? String(body.reset || '').trim() : '';
     // The answer is the one of the action that was posted, whose model it is
-    // held to: `set-many` has no `key` (#3256).
+    // held to: `set-many` has no `key`.
     const ofSection = !!resetKey && String(body.action || '') === 'set-many';
     if (resetKey) {
       body = { action: 'reset', key: resetKey, from: body.from };

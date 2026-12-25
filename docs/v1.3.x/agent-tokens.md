@@ -178,9 +178,10 @@ first. With none registered, no grant is accepted. Then a request needs:
   grant with a `cnf` names the key that has to be used;
 * one `resource`, unless the grant or the registration names exactly one.
 
-No client authentication is needed, and with no client the permissions the
-registration lists are the ones the grant may ask for. A request that names a
-client is also held to the permissions granted to that client. An agent's own client may present a grant
+No client is needed, and with none the permissions the registration lists are
+the ones the grant may ask for. A client that the request names has to
+authenticate, and the request is also held to the permissions granted to that
+client. An agent's own client may present a grant
 about that agent and no other.
 
 An agent is known by the issuer and the `sub` together, with the tenant where

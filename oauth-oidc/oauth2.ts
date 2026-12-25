@@ -1075,6 +1075,9 @@ class AccessTokenRefused extends Error {
 const AGENT_UNDELEGATED = 'This client is an agent\'s own. It is issued ' +
   'a token for a person by a grant that reads their delegation to it.';
 
+const TOKEN_UNREAD = 'The token presented could not be read now. Try again ' +
+  'later.';
+
 // A refusal by one of the two REFRESH TOKEN sender-constraint settings (#34,
 // 2026-09-15), carried the same way and for the same reason. It is thrown from
 // `issue()` rather than checked once at the top of the token endpoint because
@@ -4887,6 +4890,8 @@ class OAuth2Server {
       ? scopeClaims.combineResource(clientClaims, resourceLayer.claims,
                                     resourceLayer.mode)
       : clientClaims;
+    // A resource server's claims cannot say that it is an agent's (#3028).
+    stats.withoutAgentClaims(combined);
     // A claim a GRANTED permission of the resource server maps is granted by
     // that permission, a standard one included (rcbj, 2026-10-09).
     scopeClaims.gate(combined, granted, 'access token',
@@ -9499,12 +9504,15 @@ class OAuth2Server {
    * read off the token register by the token's jti, once and before anything
    * is spent. A token this service did not issue on a session has none.
    *
-   * @param claims - the verified token's claims
+   * ONLY OF A TOKEN THIS REALM ISSUED: `sid` is believed as it stands, and in
+   * another issuer's token it names a session of somebody the issuer chose.
+   *
+   * @param claims - the claims of a token of this realm's own
    * @returns `sessionId`, `sessionAuthenticated` and `assertedBy`, or null
    *   where the register could not be read: nothing is issued then
    */
   private restsOn(claims: Json): Json | null {
-    const { log, stats, errorCodes } = this.deps;
+    const { log, stats } = this.deps;
     log.debug("Entering OAuth2Server.restsOn().");
     try {
       const out = stats.restsOnOrThrow(claims.jti);
@@ -9515,9 +9523,7 @@ class OAuth2Server {
     } catch (e: any) {
       log.debug("Caught in OAuth2Server.restsOn(): " +
                 ((e && e.message) || e));
-      log.warn(errorCodes.tag('STS-AGENT-0871') + 'oauth2: what a token ' +
-               'rests on could not be read from the token register, so ' +
-               'nothing was issued from it.');
+      // Not a line per refused request: the store reports its outage.
       log.debug("Leaving OAuth2Server.restsOn(). Unread.");
       return null;
     }
@@ -9530,8 +9536,7 @@ class OAuth2Server {
     errorCodes.mark(res, 'STS-AGENT-0871');
     log.debug("Leaving OAuth2Server.restsUnread().");
     return this.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
-      'temporarily_unavailable', 'The token presented could not be read ' +
-      'now. Try again later.');
+      'temporarily_unavailable', TOKEN_UNREAD);
   }
 
   /**
@@ -14456,7 +14461,7 @@ class OAuth2Server {
     return { ok: true, sub: String(claims.sub || ''), claims: claims };
   }
 
-  private authorizeRequest(req: Req, res: Res): Json {
+  private async authorizeRequest(req: Req, res: Res): Promise<Json> {
     const { log, hasScope, issuerStates, authn, bcp, applications,
             errorCodes, stepUp, richAuthorization, consent, consentScreen,
             sessionOf, nameForSubject } = this.deps;
@@ -14950,8 +14955,9 @@ class OAuth2Server {
         consent.alwaysAsks(String(q.client_id || '').trim())
         ? richAuthorization.scopeAnswerDigestOf(q.scope) : '';
       const scopesAnswered = !!scopeAnswerDigest && !wantsConsent &&
-        richAuthorization.consumeConsented((session.user || {}).username,
-                                           q.client_id, scopeAnswerDigest);
+        await richAuthorization.consumeConsented((session.user || {}).username,
+                                                 q.client_id,
+                                                 scopeAnswerDigest);
       const decision: Json = consent.required()
         ? consent.outstanding({ username: (session.user || {}).username,
                                 clientId: q.client_id,
@@ -14978,8 +14984,8 @@ class OAuth2Server {
         richAuthorization.needsConsent(consentDetails.details)
         ? richAuthorization.digestOf(consentDetails.details) : '';
       const detailsAllowed = detailsDigest
-        ? richAuthorization.consumeConsent((session.user || {}).username,
-                                           q.client_id, detailsDigest)
+        ? await richAuthorization.consumeConsent((session.user || {}).username,
+                                                 q.client_id, detailsDigest)
         : null;
       const detailsOutstanding = !!detailsDigest && !detailsAllowed;
       // THE LIMITS THE PERSON LOWERED ON THE SCREEN (#432 phase 5) are what
@@ -19909,9 +19915,13 @@ class OAuth2Server {
       const homeSays = await cellSessions.confirmSubject(
         realms.currentId(), String(claims.username || ''), true);
       if (!homeSays.ok) {
-        errorCodes.mark(res, 'STS-CELL-0056');
         log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
-        return self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+        // No answer is not a refusal: the token is good for another try.
+        errorCodes.mark(res, 'STS-CELL-0056');
+        return homeSays.unanswered
+          ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                            'temporarily_unavailable', homeSays.why)
+          : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
       }
       // RFC 9700 section 2.2.2, ABOVE the revocation check and deliberately so.
       // Rotation revokes the token it retires, so a replayed one is also a
@@ -20234,8 +20244,10 @@ class OAuth2Server {
 
       const rests = self.restsOn(claims);
       if (!rests) {
+        errorCodes.mark(res, 'STS-OAUTH-1034');
         log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
-        return self.restsUnread(res);
+        return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+          'temporarily_unavailable', TOKEN_UNREAD);
       }
 
       const refreshedUser = self.refreshedPerson(claims);
@@ -21736,9 +21748,13 @@ class OAuth2Server {
         const homeSays = await cellSessions.confirmSubject(
           realms.currentId(), String(subject.username), true);
         if (!homeSays.ok) {
-          errorCodes.mark(res, 'STS-CELL-0056');
           log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
-          return self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+          // No answer is not a refusal: the token is good for another try.
+          errorCodes.mark(res, 'STS-CELL-0056');
+          return homeSays.unanswered
+            ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                              'temporarily_unavailable', homeSays.why)
+            : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
         }
       }
       // Key Binding section 7 (#150), whether or not it verified: a token
@@ -22726,11 +22742,12 @@ class OAuth2Server {
                    'access token at ' + lifetimeCapS + ' seconds, so no ' +
                    'refresh token is issued beside it.');
         }
-        const rests = self.restsOn(subject);
-        if (!rests) {
-          log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
-          return self.restsUnread(res);
-        }
+        // Another issuer's token rests on no session of this realm, whatever
+        // its claims say. Only an agent's exchange asks what this one rests
+        // on, so only an agent's is refused where that cannot be read.
+        const ownToken = ownSubject && !subjectAssertion && !subjectKerberos;
+        const rests = ownToken ? self.restsOn(subject)
+          : { sessionId: '', assertedBy: null };
         // THE AGENT PROJECTION (#3028). After the issuance policy and
         // after the external PDP, which replaces the scope and would
         // undo a projection that ran first. applies false leaves this
@@ -22757,6 +22774,14 @@ class OAuth2Server {
           agentSession: body.agent_session,
           mayMint: function (finished: Json): void {
             log.debug("Entering mayMint().");
+            // Before an approval is spent on it.
+            if (!rests) {
+              log.debug("Leaving mayMint(). Unread.");
+              throw new AccessTokenRefused(log, errorCodes.mark(
+                { error: 'temporarily_unavailable',
+                  status: HttpStatus.SERVICE_UNAVAILABLE,
+                  description: TOKEN_UNREAD }, 'STS-AGENT-0871'));
+            }
             mayMint({
               jkt: dpopJkt, sub: subject.sub || 'urn:sts:exchanged',
               user: Object.assign(userFor(subject.username),
@@ -22782,6 +22807,10 @@ class OAuth2Server {
             'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE : 400,
                                  String(projected.error || 'invalid_request'),
                                  String(projected.sentence || ''));
+        }
+        if (projected.skip !== true && !rests) {
+          log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
+          return self.restsUnread(res);
         }
         if (projected.skip !== true) {
           issuedScope = String(projected.scope || '');
@@ -22812,8 +22841,7 @@ class OAuth2Server {
         }
         // WORK THAT BEGAN AT ANOTHER ISSUER keeps its originator, and lives
         // no longer than that issuer's word for it.
-        const ownToken = ownSubject && !subjectAssertion && !subjectKerberos;
-        const began = ownToken ? rests.assertedBy : null;
+        const began = rests ? rests.assertedBy : null;
         const origin = AgentPlatformGrant.originOf(ownToken ? subject : null,
                                                    agentName ? began : null);
         if (origin) {
@@ -24124,7 +24152,7 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.asDelegatedNow().");
     const bound = claims.typ === 'Refresh' && claims.agent_binding
       ? Object.assign({ scope: claims.scope, aud: claims.resources },
-                      claims.agent_binding) : claims;
+                      claims.agent_binding, { renews: true }) : claims;
     const now = require('./agent_renewal').use(bound);
     let out = claims;
     if (now.code) {
@@ -25701,7 +25729,8 @@ class OAuth2Server {
       // so a member minted on another node at this moment is refused at its
       // first use.
       const family = bcp.familyOfRefresh(claims);
-      bcp.grantMembersOf(family, claims.jti).forEach(function (jti: string) {
+      const members = bcp.grantMembersRead(family, claims.jti);
+      members.jtis.forEach(function (jti: string) {
         if (stats.revoke(jti, via + ', with the refresh token of its grant',
                          how)) {
           revoked.push(jti);
@@ -25709,6 +25738,22 @@ class OAuth2Server {
       });
       if (family) {
         await bcp.revokeFamily(family, owner);
+      }
+      if (members.unread) {
+        // SECTION 2.2.1: the client assumes the token still exists, and asks
+        // again.
+        audit.record({
+          action: 'oauth.token.revoke', actor: caller.clientId || '',
+          target: owner || '(no client)', protocol: 'OAuth 2.0 / OIDC',
+          channel: 'http', outcome: 'error', errorCode: 'STS-OAUTH-1035',
+          detail: 'not every token of the grant could be read; ' +
+                  revoked.length + ' jti(s) newly revoked'
+        });
+        errorCodes.mark(res, 'STS-OAUTH-1035');
+        log.debug("Leaving OAuth2Server.revokeRequest(). Not all read.");
+        return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+          'temporarily_unavailable', 'Not every token of this grant could ' +
+          'be read now. Send the request again later.');
       }
     }
     audit.record({
@@ -27070,9 +27115,16 @@ class OAuth2Server {
       return undefined;
     });
 
-    app.get('/oauth2/authorize', self.authorizeEndpoint.bind(self));
+    // What it rejects with goes where a throw goes: express awaits nothing.
+    const authorize = function (req: Req, res: Res,
+                                next: (e?: unknown) => void): void {
+      log.debug("Entering authorize().");
+      Promise.resolve(self.authorizeEndpoint(req, res)).catch(next);
+      log.debug("Leaving authorize().");
+    };
+    app.get('/oauth2/authorize', authorize);
     // OIDC Core section 3.1.2.1: GET and POST (#118).
-    app.post('/oauth2/authorize', self.authorizeEndpoint.bind(self));
+    app.post('/oauth2/authorize', authorize);
 
     // -------------------------------------------------------------------------
     // GET /oauth2/rfc9700 — what this mode is, and whether it is on.

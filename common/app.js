@@ -677,6 +677,7 @@ app.use(function extAuthzRealm(req, res, next) {
     return;
   }
   const realm = require('../authzen/ext_authz').realmOf(req);
+  // On that path: no Entering/Leaving pair either.
   const listener = function () {
     enterListener(req, res, next);
   };

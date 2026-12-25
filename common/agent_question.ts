@@ -105,6 +105,9 @@ interface AgentFacts {
   // How each sponsor stands: of every link, and of the agent.
   sponsors: string[];
   lifecycles: string[];
+  // Of the agent that would delegate, for a question about a grant; '' where
+  // a person delegates.
+  delegatorLifecycle: string;
   hostIds: string[];
   hostCount: number;
   holds: number;
@@ -177,6 +180,9 @@ interface Asking {
   rows?: Json[];
   // `chain` stops at the delegation, `agent` at the agent and its chain.
   only?: 'chain' | 'agent';
+  // Whether it asks if the first row may be granted: how the agent that
+  // delegates stands is read then, and at no other time.
+  grants?: boolean;
   sessionId?: string;
   // Whether the caller chose that session and the request did not name it.
   sessionGuessed?: boolean;
@@ -771,6 +777,10 @@ class AgentQuestion {
     }
     facts.agentId = facts.agentId || String((rows[0] && rows[0].delegate) ||
       '');
+    if (asking.grants && rows.length) {
+      facts.delegatorLifecycle = String(
+        this.deps.agents().lifecycleOf(rows[0].delegator) || '');
+    }
     if (asking.only === 'chain') {
       log.debug("Leaving AgentQuestion.read(). The chain.");
       return;
@@ -816,6 +826,7 @@ class AgentQuestion {
     const { log } = this.deps;
     log.debug("Entering AgentQuestion.gather().");
     const facts: Partial<AgentFacts> = {
+      delegatorLifecycle: '',
       agentId: String(asking.agentId || ''), basis: 'itself',
       door: String(asking.door || ''), grant: String(asking.grant || ''),
       audience: String(asking.audience || ''),

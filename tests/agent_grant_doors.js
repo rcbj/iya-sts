@@ -517,21 +517,55 @@ function childMain() {
       return as(renewing.client, { grant_type: 'refresh_token',
         refresh_token: next });
     };
-    for (const [what, ask] of [['a refresh', renew],
-      ['an exchange by an agent', function () {
+    for (const [what, code, ask] of [['a refresh', 'STS-OAUTH-1034', renew],
+      ['an exchange by an agent', 'STS-AGENT-0871', function () {
         return exchange(renewing.client, 'access_token');
       }]]) {
-      const told = coded('STS-AGENT-0871');
+      const told = coded(code);
       const unread = await away(ask);
       note(refusedAs(unread, HttpStatus.SERVICE_UNAVAILABLE,
                      'temporarily_unavailable') &&
-        coded('STS-AGENT-0871') === told + 1,
+        coded(code) === told + 1,
       '3. ' + what + ' whose token cannot be looked up is refused, to be ' +
         'asked again', brief(unread));
       const later = await ask();
       note(later.status === HttpStatus.OK, '3. and ' + what + ' with the ' +
         'same token is answered once it can be', brief(later));
     }
+    // Nor is a person's approval spent on it.
+    const approvals = require(ROOT_DIR + '/common/agent_approvals');
+    const paying = agentOf('paying');
+    delegate(paying, { approval: 'ciba', operations: ['pay'] });
+    // One token is exchanged by one agent.
+    alice = await personToken();
+    const pay = function () {
+      return exchange(paying.client, 'access_token', { scope: READ,
+        authorization_details: JSON.stringify([{ type: 'agent_transaction',
+          transaction_id: 'agd-' + stamp, actions: ['pay'],
+          identifier: AUDIENCE, payee: 'Acme Ltd', amount: '10.00',
+          currency: 'USD' }]) });
+    };
+    const pending = await pay();
+    const waiting = approvals.waitingFor(ALICE)[0] || {};
+    const agreed = await approvals.answer(waiting.id, ALICE, true, {});
+    note(refusedAs(pending, HttpStatus.BAD_REQUEST,
+                   'authorization_pending') && agreed.ok === true,
+    'fixture: a person approves a transaction', brief(pending) +
+      JSON.stringify(agreed));
+    const kept = await away(pay);
+    const spent = await pay();
+    note(refusedAs(kept, HttpStatus.SERVICE_UNAVAILABLE,
+                   'temporarily_unavailable') &&
+      spent.status === HttpStatus.OK &&
+      claimsOf(spent).operations.join() === 'pay',
+    '3. an approval is not spent on a token that cannot be looked up',
+    brief(kept) + ' then ' + brief(spent));
+    // No agent is a party to it, and it is answered as it always was.
+    const plainly = await away(function () {
+      return swap({ subject_token: alice.json.access_token });
+    });
+    note(plainly.status === HttpStatus.OK, '3. an exchange between two ' +
+      'ordinary parties does not ask, and is answered', brief(plainly));
     delegations.revoke(relationship);
     const gone = await as(renewing.client, { grant_type: 'refresh_token',
       refresh_token: next });

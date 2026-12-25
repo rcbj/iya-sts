@@ -453,6 +453,22 @@ function subjectForName(name) {
   }
 }
 
+/**
+ * `subjectForName()` for a caller that must tell nobody from a directory that
+ * could not be read.
+ *
+ * @param name - the person's name
+ * @returns the subject, or `''` where the name is nobody's; throws where the
+ *   directory could not be read
+ */
+function subjectForNameOrThrow(name) {
+  log.debug("Entering subjectForNameOrThrow().");
+  const sub = subjectResolver && name
+    ? String(subjectResolver.subjectFor(String(name)) || '') : '';
+  log.debug("Leaving subjectForNameOrThrow().");
+  return sub;
+}
+
 // ---------------------------------------------------------------------------
 // WHICH PERSON A NAME IS (#3215). THREE QUESTIONS, THREE FUNCTIONS, and a
 // caller picks the one it is asking:
@@ -1186,7 +1202,7 @@ function requestObjectJwkOf(privateKey, kind) {
   });
 }
 
-function makeRequestObjectEncryptionKeys(madeRsa) {
+function makeRequestObjectEncryptionKeys(madeRsa, madeEc) {
   log.debug("Entering makeRequestObjectEncryptionKeys().");
   const bits = rsaBitsFor('oauth2.requestObjectEncryptionKeyBits');
   const curveName = String(config.value(
@@ -1195,7 +1211,8 @@ function makeRequestObjectEncryptionKeys(madeRsa) {
                 REFRESH_TOKEN_CURVES['P-256'];
   const rsa = madeRsa ||
               stsCrypto.generateKeyPairSync('rsa', { modulusLength: bits });
-  const ec = stsCrypto.generateKeyPairSync('ec', { namedCurve: curve });
+  const ec = madeEc ||
+             stsCrypto.generateKeyPairSync('ec', { namedCurve: curve });
   const out = {
     rsa: { privateKey: rsa.privateKey,
            publicJwk: requestObjectJwkOf(rsa.privateKey, 'rsa') },
@@ -1233,12 +1250,13 @@ function browserDeviceJwkOf(privateKey, use) {
   });
 }
 
-function makeBrowserDeviceKeys() {
+function makeBrowserDeviceKeys(made) {
   log.debug("Entering makeBrowserDeviceKeys().");
-  const sign = stsCrypto.generateKeyPairSync('ec',
-                                             { namedCurve: 'prime256v1' });
-  const enc = stsCrypto.generateKeyPairSync('ec',
-                                            { namedCurve: 'prime256v1' });
+  const pairs = made || [];
+  const sign = pairs[0] || stsCrypto.generateKeyPairSync('ec',
+    { namedCurve: 'prime256v1' });
+  const enc = pairs[1] || stsCrypto.generateKeyPairSync('ec',
+    { namedCurve: 'prime256v1' });
   const out = {
     sign: { privateKey: sign.privateKey,
             publicJwk: browserDeviceJwkOf(sign.privateKey, 'sig') },
@@ -1296,11 +1314,12 @@ function vcApiJwkOf(privateKey, spec) {
   });
 }
 
-function makeVcApiKeys() {
+function makeVcApiKeys(made) {
   log.debug("Entering makeVcApiKeys().");
   const out = {};
-  VC_API_KEY_SPECS.forEach(function (spec) {
-    const pair = stsCrypto.generateKeyPairSync(spec.gen[0], spec.gen[1]);
+  VC_API_KEY_SPECS.forEach(function (spec, i) {
+    const pair = (made && made[i]) ||
+                 stsCrypto.generateKeyPairSync(spec.gen[0], spec.gen[1]);
     out[spec.name] = { privateKey: pair.privateKey,
                        publicJwk: vcApiJwkOf(pair.privateKey, spec) };
   });
@@ -1748,16 +1767,18 @@ function makeStsKeys(made) {
     vciRequestEncKey: makeRequestEncryptionKey(pre.vci),
     // THE REFRESH-TOKEN ENCRYPTION KEYS, made with the set for the same reason
     // as the request-encryption key: the set is what the key channel agrees.
-    refreshTokenEncKeys: makeRefreshTokenEncryptionKeys(pre.refresh),
+    refreshTokenEncKeys: makeRefreshTokenEncryptionKeys(pre.refresh,
+                                                        pre.refreshEc),
     // THE REQUEST OBJECT ENCRYPTION KEYS (RFC 9101), made with the set for the
     // same reason — see makeRequestObjectEncryptionKeys().
-    requestObjectEncKeys: makeRequestObjectEncryptionKeys(pre.requestObject),
+    requestObjectEncKeys: makeRequestObjectEncryptionKeys(pre.requestObject,
+                                                          pre.requestObjectEc),
     // THE BROWSER DEVICE KEYS (#265), made with the set for the same reason —
     // see makeBrowserDeviceKeys().
-    browserDeviceKeys: makeBrowserDeviceKeys(),
+    browserDeviceKeys: makeBrowserDeviceKeys(pre.browserDevice),
     // THE VC-API KEYS (#598), made with the set for the same reason — see
     // makeVcApiKeys().
-    vcApiKeys: makeVcApiKeys(),
+    vcApiKeys: makeVcApiKeys(pre.vcApi),
     // THE XML SIGNING KEY (2026-09-22, #42, D2), a member made with the set for
     // the reason the others are: the set is what the key channel agrees and
     // the keystore seals. See makeRsaSigningKey(). Its view — the certificate
@@ -3684,9 +3705,18 @@ function prepareKeySet(realmId, options) {
       signing: require('./mode').defaultRsaBits(),
       vci: rsaBitsFor('oid4vci.requestEncryptionKeyBits'),
       refresh: rsaBitsFor('oauth2.refreshTokenEncryptionKeyBits'),
-      requestObject: rsaBitsFor('oauth2.requestObjectEncryptionKeyBits')
+      requestObject: rsaBitsFor('oauth2.requestObjectEncryptionKeyBits'),
+      refreshCurve: REFRESH_TOKEN_CURVES[String(config.value(
+        'oauth2.refreshTokenEncryptionCurve'))] ||
+        REFRESH_TOKEN_CURVES['P-384'],
+      requestObjectCurve: REFRESH_TOKEN_CURVES[String(config.value(
+        'oauth2.requestObjectEncryptionCurve'))] ||
+        REFRESH_TOKEN_CURVES['P-256']
     };
   });
+  const ecPair = function (curve) {
+    return stsCrypto.generateKeyPairAsync('ec', { namedCurve: curve });
+  };
   const inRealm = function (fn) {
     return realms.run(realm, fn);
   };
@@ -3714,15 +3744,19 @@ function prepareKeySet(realmId, options) {
         return { privateKey: ref, cert: cert };
       });
     }) : generateRsaPairAsync(bits.signing, true),
-    // And the curve keys, in the HSM only: in software they are a few
-    // milliseconds on the loop, as they always were.
-    hsm ? Promise.all(CURVE_KEY_SPECS.map(function (spec) {
+    // And every curve pair (#3251): no key pair of a prepared set is made on
+    // the event loop, in software or in the HSM.
+    Promise.all(CURVE_KEY_SPECS.map(function (spec) {
       return inRealm(function () {
-        const hsmSpec = hsmCurveSpec(spec);
-        return hsmSpec && hsm.token.canGenerate(hsmSpec)
-          ? curvePairForAsync(spec, hsm) : null;
+        return curvePairForAsync(spec, hsm);
       });
-    })) : Promise.resolve(null)
+    })),
+    ecPair(bits.refreshCurve),
+    ecPair(bits.requestObjectCurve),
+    Promise.all([ecPair('prime256v1'), ecPair('prime256v1')]),
+    Promise.all(VC_API_KEY_SPECS.map(function (spec) {
+      return stsCrypto.generateKeyPairAsync(spec.gen[0], spec.gen[1]);
+    }))
   ]).then(function (pairs) {
     // Somebody may have made or adopted the set while the threads worked; the
     // factory's order decides, and a prepared set it does not use is dropped.
@@ -3735,7 +3769,11 @@ function prepareKeySet(realmId, options) {
                                    requestObject: pairs[3],
                                    xmlPem: pairs[4].privateKey,
                                    xmlCert: pairs[4].cert,
-                                   curvePairs: pairs[5] });
+                                   curvePairs: pairs[5],
+                                   refreshEc: pairs[6],
+                                   requestObjectEc: pairs[7],
+                                   browserDevice: pairs[8],
+                                   vcApi: pairs[9] });
       stsKeysFor.of(id);
       preparedSets.delete(realm.id);
     }
@@ -3758,6 +3796,27 @@ function prepareKeySet(realmId, options) {
   preparing.set(id, work);
   log.debug("Leaving prepareKeySet(). Generating.");
   return awaitCertificate ? thenCertified(id, work) : work;
+}
+
+// THE FIRST SIGNER IN A NEW REALM NEED NOT BE A REQUEST TO IT (#3251). The
+// create of a product realm gives its administrator a password, and the Shared
+// Signals event of that is signed in the new realm by a request to another
+// one, whose key set the middleware had prepared instead. So a signer that can
+// wait asks here first. Null where the ambient realm's keys are held or have
+// only to be read. A hot path, asked for each signature: a map lookup, and no
+// Entering/Leaving pair, which would drown the log.
+function keySetInTheMaking() {
+  const id = realms.currentId();
+  const held = stsKeysFor.existing();
+  if ((held && held.has(id)) || !keySetNeedsMaking(id)) {
+    return null;
+  }
+  return prepareKeySet(id).then(function (made) {
+    // A set that could not be prepared is made by the read, as it was.
+    if (made === false) {
+      stsKeysFor.of(id);
+    }
+  });
 }
 
 // `answer` once the certification `certifyLater()` has in flight for the
@@ -7784,7 +7843,9 @@ async function ensureNextGenerationsNow(realmId, options) {
     (made.length ? made : dropping).map(function (one) {
       return one.unit;
     }).join(', '));
-  if (answer.certification) {
+  // Not for a caller that only publishes (`scheduleNextGenerations()`): the
+  // certification is in flight in `certifying`, where a signer waits for it.
+  if (answer.certification && o.awaitCertificate !== false) {
     await answer.certification;
   }
   // ANOTHER NODE'S MINT WAS FIRST (#1392). This process has adopted its set,
@@ -7807,9 +7868,15 @@ async function ensureNextGenerationsNow(realmId, options) {
 // Mint, and record the failure without throwing it at a caller that has
 // already published the current keys. `certifyLater()` awaits this so a
 // request waits for the next keys; a lazy unit fires it and goes on.
+//
+// **FOR THE KEYS, NOT FOR THEIR CERTIFICATES (#3251).** Current and next are
+// published together, so a reader waits for the mint. Issuing a certificate
+// for each of twelve post-quantum keys takes seconds more, and the first
+// reader of a realm's JWKS waited for all of them, with no limit.
 function scheduleNextGenerations(realmId, options) {
   log.debug("Entering scheduleNextGenerations().");
-  const pending = ensureNextGenerations(realmId, options)
+  const pending = ensureNextGenerations(realmId,
+    Object.assign({ awaitCertificate: false }, options))
     .catch(function (e) {
       // The current keys still sign. The next mint — the hourly job in
       // product, or the next act that asks — tries again.
@@ -11082,6 +11149,13 @@ function signingKeyForAsync(alg, useCaseId) {
     log.debug("Leaving signingKeyForAsync(). Post-quantum signing is off.");
     return Promise.reject(refused);
   }
+  const making = keySetInTheMaking();
+  if (making) {
+    log.debug("Leaving signingKeyForAsync(). The realm's keys come first.");
+    return making.then(function () {
+      return signingKeyForAsync(alg, useCaseId);
+    });
+  }
   let direct;
   try {
     // A pinned key first (#263), then a signer-group key (#68) — see
@@ -11110,8 +11184,15 @@ function signingKeyForAsync(alg, useCaseId) {
     }
   }
   log.debug("Leaving signingKeyForAsync(). Waiting on the key list.");
+  const realmId = realms.currentId();
   return allSigningKeysAsync().then(function (list) {
-    return signingKeyFromList(alg, list);
+    const signer = signingKeyFromList(alg, list);
+    // The first signature under a key made a moment ago carries its
+    // certificate too, where the use case asks for one: the list no longer
+    // waits for it (#3251), so the signer does, within the usual limit.
+    const named = useCaseId ? certificateSignerFor(alg, signer.kid) : null;
+    return named && certificateHeader.awaitsCertificate(useCaseId, named)
+      ? thenCertified(realmId, Promise.resolve(signer)) : signer;
   });
 }
 
@@ -11463,6 +11544,14 @@ function signJwtAsync(payload, context, opts) {
   // keeps `ownSignerFor()`'s key, which `signJwt()` signs with, so the two
   // doors cannot pick different keys for it.
   const pq = stsCrypto.isPqJwsAlg(alg);
+  const making = keySetInTheMaking();
+  if (making) {
+    log.debug("Leaving signJwtAsync(). The realm's keys come first.");
+    return making.then(function () {
+      // certificate-header: none — `opts` is the caller's, use case and all.
+      return signJwtAsync(payload, context, opts);
+    });
+  }
   let found;
   if (pq) {
     found = signingKeyForAsync(alg, opts && opts.certificateHeader);
@@ -12416,6 +12505,7 @@ module.exports = {
   setSubjectResolver: setSubjectResolver,
   hasSubjectResolver: hasSubjectResolver,
   subjectForName: subjectForName,
+  subjectForNameOrThrow: subjectForNameOrThrow,
   personKeyOf: personKeyOf,
   principalNameOf: principalNameOf,
   signInNameOf: signInNameOf,

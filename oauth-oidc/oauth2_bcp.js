@@ -3427,11 +3427,45 @@ function familyForIssuance(jti, parentJti, parentFamily) {
   return familyId;
 }
 
+// The records a store files under a family, `[jti, record]` each. With
+// `unreadOut` the store is read strictly and what could not be is put there.
+function recordsOfFamily(store, familyId, unreadOut) {
+  log.debug("Entering recordsOfFamily().");
+  let jtis = [];
+  if (!unreadOut) {
+    jtis = store.lookup(familyId);
+    log.debug("Leaving recordsOfFamily().");
+    return jtis.map(function (jti) {
+      return [jti, store.get(jti)];
+    });
+  }
+  try {
+    jtis = store.lookupOrThrow(familyId);
+  } catch (e) {
+    log.debug("Caught in recordsOfFamily(): " + ((e && e.message) || e));
+    unreadOut.push(e);
+    jtis = (e && e.keys) || [];
+  }
+  const out = [];
+  jtis.forEach(function (jti) {
+    try {
+      out.push([jti, store.getOrThrow(jti)]);
+    } catch (e) {
+      log.debug("Caught in recordsOfFamily(): " + ((e && e.message) || e));
+      unreadOut.push(e);
+    }
+  });
+  log.debug("Leaving recordsOfFamily(). " + unreadOut.length + " unread.");
+  return out;
+}
+
 // Every jti this node knows to be in a family: the per-token records, and a
 // legacy `members` array where a restored row still carries one. `accessOut`,
 // where given, also collects the access tokens the records name (#820: what a
 // grant issued is on the refresh token's own row when rotation is on).
-function membersOf(familyId, alsoJti, accessOut) {
+// `unreadOut`, where given, collects what could not be read; the members that
+// could be are answered all the same.
+function membersOf(familyId, alsoJti, accessOut, unreadOut) {
   log.debug("Entering membersOf().");
   const wanted = String(familyId || '');
   const out = new Set();
@@ -3442,8 +3476,9 @@ function membersOf(familyId, alsoJti, accessOut) {
     // BY THE FAMILY INDEX (#820), not a walk of every record: the store is
     // not held whole on demand, and the walk was O(every token) at every
     // revocation and rotation check either way.
-    refreshTokens.lookup(wanted).forEach(function (jti) {
-      const record = refreshTokens.get(jti);
+    recordsOfFamily(refreshTokens, wanted, unreadOut).forEach(function (pair) {
+      const jti = pair[0];
+      const record = pair[1];
       if (record && record.family === wanted) {
         out.add(String(jti));
         if (accessOut && record.access) {
@@ -3750,22 +3785,24 @@ function familyOfRefresh(claims) {
  *
  * @param familyId - the family
  * @param alsoJti - the presented token's own jti
+ * @param unreadOut - optional: an array given what could not be read
  * @returns the jtis
  */
-function grantMembersOf(familyId, alsoJti) {
+function grantMembersOf(familyId, alsoJti, unreadOut) {
   log.debug("Entering grantMembersOf().");
   const wanted = String(familyId || '');
   // The access tokens the refresh tokens' own rows name (#820), beside the
   // older `grantTokens` rows below.
   const access = new Set();
-  const out = new Set(membersOf(wanted, alsoJti, access));
+  const out = new Set(membersOf(wanted, alsoJti, access, unreadOut));
   access.forEach(function (jti) {
     out.add(jti);
   });
   if (wanted) {
     // By the family index (#820), as `membersOf()`.
-    grantTokens.lookup(wanted).forEach(function (jti) {
-      const record = grantTokens.get(jti);
+    recordsOfFamily(grantTokens, wanted, unreadOut).forEach(function (pair) {
+      const jti = pair[0];
+      const record = pair[1];
       if (record && record.family === wanted) {
         out.add(String(jti));
         if (record.access) {
@@ -3776,6 +3813,22 @@ function grantMembersOf(familyId, alsoJti) {
   }
   log.debug("Leaving grantMembersOf(). " + out.size + " jti(s).");
   return Array.from(out);
+}
+
+/**
+ * `grantMembersOf()` for a door that says whether it is done.
+ *
+ * @param familyId - the family
+ * @param alsoJti - the presented token's own jti
+ * @returns `jtis`, those that could be read, and `unread`, true where some
+ *   could not be
+ */
+function grantMembersRead(familyId, alsoJti) {
+  log.debug("Entering grantMembersRead().");
+  const unread = [];
+  const jtis = grantMembersOf(familyId, alsoJti, unread);
+  log.debug("Leaving grantMembersRead().");
+  return { jtis: jtis, unread: unread.length > 0 };
 }
 
 // How long a family revoked by a replay stays revoked: as long as any member
@@ -4985,6 +5038,7 @@ module.exports = {
   noteGrantTokens: noteGrantTokens,
   familyOfRefresh: familyOfRefresh,
   grantMembersOf: grantMembersOf,
+  grantMembersRead: grantMembersRead,
   // #34: re-exported so that `oauth2.js` asks ONE name whether refresh tokens
   // rotate, whatever turned it on. The answer lives in sender_constraints.js,
   // which this file may require and which may never require this file back.

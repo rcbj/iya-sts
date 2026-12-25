@@ -134,6 +134,10 @@ interface ItemResult {
   context?: any;
   error?: { status: number; message: string };
   code?: string;
+  // A `false` because it could not be decided: Indeterminate, or a register
+  // about an agent that could not be read. For a door inside this service:
+  // it is in no answer of the AuthZEN API.
+  undecided?: boolean;
 }
 
 // A decision about an AI agent on its way through an evaluation: its id,
@@ -640,6 +644,7 @@ class AuthzenSurface {
         detail: AuthzenSurface.agentDetail(gate)
       });
       gate.denied = { status: HttpStatus.OK, decision: false,
+        undecided: answer.verdict.code === 'STS-AGENT-0442',
         context: Object.assign({ sts_agent: AuthzenSurface.agentContext(
           gate) }, obligations.length ? { obligations: obligations } : {}) };
     }
@@ -843,7 +848,8 @@ class AuthzenSurface {
                     'The PDP could not evaluate the request.');
     }
     const out: ItemResult = { status: HttpStatus.OK, decision: outcome
-      .decision };
+      .decision, undecided: !outcome.decision &&
+      outcome.xacmlDecision === 'Indeterminate' };
     if (config.value('authzen.returnReasons') === true) {
       out.context = map.reasons(outcome);
     }

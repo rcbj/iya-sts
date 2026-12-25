@@ -541,7 +541,7 @@ class SettingsForms {
     // hidden `action` and two named submit buttons would submit the FIRST one
     // on Enter, a Reset, and leaving the name out does not change that: Enter
     // presses the first submit button, `formaction` and all. So
-    // `defaultButton()` comes first (#3256).
+    // `defaultButton()` comes first.
     //
     // `form-action` is deliberately absent from this service's CSP (see
     // `common/app.js`), so nothing here is relaxed to allow it.

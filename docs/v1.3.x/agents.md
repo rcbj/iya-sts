@@ -78,6 +78,10 @@ activated. After that activation the stored lifecycle is active and a
 reader sees it as expired until the expiry is changed or the agent is
 suspended.
 
+**Only an active agent delegates to another.** A restricted agent is refused,
+and so is one that was never activated, through whichever door the delegation
+is asked for.
+
 **Only an active or restricted agent is issued anything.** The lifecycle is
 read each time a token is issued, for the agent and for every agent above it
 on its delegation chain, so an agent whose expiry passes stops at that

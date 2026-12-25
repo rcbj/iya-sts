@@ -3304,7 +3304,8 @@ class AdminViews {
     const { log, stats } = this.deps;
     log.debug("Entering AdminViews.claimsJson(). previewUser=" + previewUser);
     const json = Object.assign(
-      { reservedJwtClaims: stats.RESERVED_JWT_CLAIMS },
+      { reservedJwtClaims: stats.RESERVED_JWT_CLAIMS.concat(
+        stats.AGENT_TOKEN_CLAIMS) },
       this.claimSetsJson(stats.JWT_CLAIM_SET_IDS, previewUser));
     log.debug("Leaving AdminViews.claimsJson(). " + json.sets.length +
               " set(s).");

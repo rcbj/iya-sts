@@ -132,6 +132,8 @@ const GROUP_CODE = 'STS-AGENT-0706';
 const CHILD_GROUP_CODE = 'STS-AGENT-0707';
 const NO_OPERATIONS_CODE = 'STS-AGENT-0708';
 const COMPLETE_CODE = 'STS-AGENT-0709';
+const RESTRICTED_CODE = 'STS-AGENT-0160';
+const INACTIVE_CODE = 'STS-AGENT-0302';
 const DELEGATE_CODE = 'STS-AGENT-0717';
 const UNATTENDED_CODE = 'STS-AGENT-0790';
 const SEVERAL_CODE = 'STS-AGENT-0792';
@@ -204,6 +206,8 @@ const RANKS: Record<string, number> = {
 // What each of the policy's codes tells the caller (`agent_verdicts.ts`).
 const SENTENCES: Record<string, string> = {
   [DIRECTION_CODE]: NOT_LIVE,
+  [RESTRICTED_CODE]: 'A restricted agent cannot delegate further.',
+  [INACTIVE_CODE]: 'That agent is not active.',
   [WIDEN_CODE]: WIDEN,
   [LONG_CODE]: LONG,
   [DEPTH_CODE]: DEPTH,
@@ -354,6 +358,7 @@ interface Deps {
   errorCodes: {
     mark(target: object, code: string): object;
     tag(code: string): string;
+    codeOf(target: unknown): string;
   };
   store: Store | null;
   authority: Authority;
@@ -1130,22 +1135,40 @@ class AgentDelegations {
 
   /**
    * @param id - the relationship id
-   * @returns the stored row, or null when the store misses or throws
+   * @returns the stored row, or null when there is none
+   * @throws what the store threw. "There is no such delegation" is an answer
+   *   a caller acts on, and an outage is not that answer
    */
   private readRow(id: string): Row | null {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.readRow().");
+    const row = this.activeStore().read(id);
+    log.debug("Leaving AgentDelegations.readRow().");
+    return row || null;
+  }
+
+  /**
+   * The row a public method is about, or its refusal: one for a delegation
+   * that is not there, and another for a register that cannot be read.
+   *
+   * @param where - the method, for the log
+   * @param id - the relationship id
+   * @returns the row, or the refusal
+   */
+  private rowFor(where: string, id: unknown): { row: Row | null;
+      refused: Json } {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.rowFor(). " + where);
+    let row: Row | null = null;
+    let refused: Json = null;
     try {
-      const row = this.activeStore().read(id);
-      log.debug("Leaving AgentDelegations.readRow().");
-      return row || null;
+      row = this.readRow(String(id || ''));
+      refused = row ? null : this.refuse(DIRECTION_CODE, DIRECTION);
     } catch (e) {
-      const err = e as { message?: string };
-      log.debug("Caught in AgentDelegations.readRow(): " +
-        ((err && err.message) || e));
-      log.debug("Leaving AgentDelegations.readRow(). Threw.");
-      return null;
+      refused = this.unreadable(where, e);
     }
+    log.debug("Leaving AgentDelegations.rowFor(). " + !!row);
+    return { row: row, refused: refused };
   }
 
   /**
@@ -1621,9 +1644,15 @@ class AgentDelegations {
   chainOf(id: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.chainOf().");
-    const leaf = this.readRow(String(id || ''));
-    const out = leaf ? this.linksFrom(leaf)
-      : this.refuse(DIRECTION_CODE, DIRECTION);
+    const { row: leaf, refused } = this.rowFor('chainOf', id);
+    let out: Json = refused;
+    if (leaf) {
+      try {
+        out = this.linksFrom(leaf);
+      } catch (e) {
+        out = this.unreadable('chainOf', e);
+      }
+    }
     log.debug("Leaving AgentDelegations.chainOf(). " + out.ok);
     return out;
   }
@@ -1679,7 +1708,7 @@ class AgentDelegations {
         delegations: () => Object.assign(Object.create(self),
           { AgentDelegations: AgentDelegations }),
         authority: () => self.deps.authority
-      })).gather({ rows: rows, only: 'chain' });
+      })).gather({ rows: rows, only: 'chain', grants: action !== 'stand' });
     if (claimed && about.ok === true) {
       about.facts.holders.push({ id: 'claimed', scopes: claimed });
     }
@@ -2415,6 +2444,10 @@ class AgentDelegations {
       return Object.prototype.hasOwnProperty.call(req, key);
     });
     const chain = rel ? this.chainOf(rel.id) : null;
+    if (chain && this.deps.errorCodes.codeOf(chain) === UNREADABLE_CODE) {
+      log.debug("Leaving AgentDelegations.intersect(). Unreadable.");
+      return chain;
+    }
     const lists: Json = {};
     asked.forEach(function (key) {
       lists[key] = [].concat(req[key] || []).map(String);
@@ -2497,11 +2530,10 @@ class AgentDelegations {
   suspend(id: string, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.suspend().");
-    const row = this.readRow(String(id || ''));
+    const { row, refused: missing } = this.rowFor('suspend', id);
     if (!row) {
-      const refused = this.refuse(DIRECTION_CODE, DIRECTION);
       log.debug("Leaving AgentDelegations.suspend(). Missing.");
-      return refused;
+      return missing;
     }
     if (row.status === 'revoked' ||
         AgentDelegations.past(row.expiresAt, Date.now())) {
@@ -2557,11 +2589,10 @@ class AgentDelegations {
   resume(id: string, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.resume().");
-    const row = this.readRow(String(id || ''));
+    const { row, refused: missing } = this.rowFor('resume', id);
     if (!row) {
-      const refused = this.refuse(DIRECTION_CODE, DIRECTION);
       log.debug("Leaving AgentDelegations.resume(). Missing.");
-      return refused;
+      return missing;
     }
     if (row.status === 'revoked' ||
         AgentDelegations.past(row.expiresAt, Date.now())) {
@@ -2654,11 +2685,14 @@ class AgentDelegations {
   private completed(id: string, operations: Json, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.completed().");
-    const row = this.readRow(String(id || ''));
-    let refused: Json = null;
+    const found = this.rowFor('completed', id);
+    const row = found.row;
+    let refused: Json = found.refused;
     if (!row) {
-      refused = this.refuse(DIRECTION_CODE, DIRECTION);
-    } else if (row.status === 'revoked' ||
+      log.debug("Leaving AgentDelegations.completed(). Missing.");
+      return refused;
+    }
+    if (row.status === 'revoked' ||
         AgentDelegations.past(row.expiresAt, Date.now())) {
       refused = this.refuse(EXPIRED_CODE, EXPIRED);
     } else if (row.operations.length) {
@@ -2712,12 +2746,11 @@ class AgentDelegations {
   narrow(id: string, terms: Json, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.narrow().");
-    const row = this.readRow(String(id || ''));
+    const { row, refused: missing } = this.rowFor('narrow', id);
     if (!row || row.status === 'revoked' ||
         AgentDelegations.past(row.expiresAt, Date.now())) {
       log.debug("Leaving AgentDelegations.narrow(). Over.");
-      return row ? this.refuse(EXPIRED_CODE, EXPIRED)
-        : this.refuse(DIRECTION_CODE, DIRECTION);
+      return row ? this.refuse(EXPIRED_CODE, EXPIRED) : missing;
     }
     const form = terms || {};
     const sent = (name: string): boolean =>
@@ -2778,11 +2811,11 @@ class AgentDelegations {
   takeSponsor(id: string, sponsor: string, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.takeSponsor().");
-    const row = this.readRow(String(id || ''));
+    const { row, refused: missing } = this.rowFor('takeSponsor', id);
     const party = AgentDelegations.party(sponsor);
     if (!row || row.status === 'revoked' || !party ||
         party.kind !== 'person') {
-      const refused = this.refuse(DIRECTION_CODE, DIRECTION);
+      const refused = missing || this.refuse(DIRECTION_CODE, DIRECTION);
       log.debug("Leaving AgentDelegations.takeSponsor(). Refused.");
       return refused;
     }
@@ -2843,8 +2876,9 @@ class AgentDelegations {
 
   /**
    * Stores revoked on this row and on every descendant. A missing id is
-   * refused, and a register that cannot be read throws before anything is
-   * stored. Calling it again leaves the rows revoked.
+   * refused, and so is a register that cannot be read, before anything is
+   * stored; one that fails later throws. Calling it again leaves the rows
+   * revoked.
    *
    * @param id - the relationship id
    * @param by - who changes it, and by which door
@@ -2853,9 +2887,8 @@ class AgentDelegations {
   revoke(id: string, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.revoke().");
-    const root = this.readRow(String(id || ''));
+    const { row: root, refused } = this.rowFor('revoke', id);
     if (!root) {
-      const refused = this.refuse(DIRECTION_CODE, DIRECTION);
       log.debug("Leaving AgentDelegations.revoke(). Missing.");
       return refused;
     }
@@ -2900,9 +2933,8 @@ class AgentDelegations {
   read(id: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.read().");
-    const row = this.readRow(String(id || ''));
+    const { row, refused } = this.rowFor('read', id);
     if (!row) {
-      const refused = this.refuse(DIRECTION_CODE, DIRECTION);
       log.debug("Leaving AgentDelegations.read(). Missing.");
       return refused;
     }
@@ -2913,6 +2945,29 @@ class AgentDelegations {
     };
     log.debug("Leaving AgentDelegations.read().");
     return out;
+  }
+
+  /**
+   * Whether a delegation is known not to be there. A register that cannot be
+   * read does not know, and nor does the Map of a process that has no
+   * directory: it holds this process's rows only.
+   *
+   * @param id - the relationship id
+   * @returns true only where the realm's register says so
+   */
+  isGone(id: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.isGone().");
+    let gone = false;
+    try {
+      const store = this.activeStore();
+      gone = store !== this.memory() && !store.read(String(id || ''));
+    } catch (e) {
+      log.debug("Caught in AgentDelegations.isGone(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentDelegations.isGone(). " + gone);
+    return gone;
   }
 
   /**
@@ -3183,6 +3238,7 @@ export = {
   narrow: slot.forward('narrow'),
   revoke: slot.forward('revoke'),
   read: slot.forward('read'),
+  isGone: slot.forward('isGone'),
   list: slot.forward('list'),
   suspendedThrough: slot.forward('suspendedThrough'),
   childrenOf: slot.forward('childrenOf'),

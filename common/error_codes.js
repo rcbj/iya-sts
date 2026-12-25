@@ -2086,8 +2086,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-STORE-0052',
     summary: 'A directory entry this process added was already in the store ' +
-      'as a DIFFERENT entry another node created first; the stored entry ' +
-      'was kept and this process\'s copy replaced by it.',
+      'as a DIFFERENT entry another node created first, or it changed an ' +
+      'entry another node had deleted and made again (STS-STORE-0216); the ' +
+      'stored entry was kept and this process\'s copy replaced by it.',
     spec: 'none — logged' },
   { code: 'STS-STORE-0053',
     summary: 'A change to a directory entry was not written because another ' +
@@ -2731,6 +2732,13 @@ const CODES = [
       'on the change was about to end. The result was not recorded, and ' +
       'the change is undone there (#1590).',
     spec: 'none — carried on the refusal' },
+  { code: 'STS-STORE-0216',
+    summary: 'A request changed a directory entry that another process had ' +
+      'deleted, or deleted and made again, before the change was stored. ' +
+      'The change is not stored, what else the request wrote is put back, ' +
+      'and it is answered 503 with Retry-After (LDAP: unavailable, 52). ' +
+      'Sent again, it meets the entry that is there now (#3327).',
+    spec: 'none — a 503 with Retry-After' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -3387,6 +3395,11 @@ const CODES = [
       'deleted here, because that cell did not finish the hand-over: the ' +
       'flow that sent it did not restart here (#1590).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-CELL-0229',
+    summary: 'An operation another cell asked was not answered: this process ' +
+      'could not read in time what its own cell had stored. The other cell ' +
+      'refuses what depends on it, or asks again.',
+    spec: '' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +
@@ -4969,6 +4982,12 @@ const CODES = [
       'signing.retire run, or revoking it again, tries again (#1392, ' +
       'rcbj\'s D4).',
     spec: 'none — the revocation stands' },
+  { code: 'STS-KEYS-0301',
+    summary: 'Something sealed under a new data key was not written, ' +
+      'because the key\'s own row could not be (STS-KEYS-0093 says why). ' +
+      'What was to be written is kept, and is tried again after the key ' +
+      'row, so nothing is stored that a restart could not open (#3344).',
+    spec: 'HTTP 503 where a response waited for the write' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -6803,6 +6822,18 @@ const CODES = [
       'the list was changed; a write that failed is retried, and the next ' +
       'start looks again (#3228).',
     spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0341',
+    summary: 'A certificate asked for in a realm named the service Root, or ' +
+      'an authority directly under it, as its issuer. Those sign in the ' +
+      'default realm (#3269). Nothing was issued.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
+  { code: 'STS-PKI-0342',
+    summary: 'An imported service Root was asked for in the scope of a realm ' +
+      'or of the process branch. It is imported for the whole service ' +
+      '(#3269). Nothing was stored.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
   { code: 'STS-PKI-0343',
     summary: 'GET /admin-api/pki/run named a run this realm does not have: ' +
       'an unknown id, another realm\'s run or another job\'s, or one the ' +
@@ -7181,7 +7212,9 @@ const CODES = [
     summary: 'An ACME keyChange oldKey is not the account\'s current key.',
     spec: 'HTTP 400, ACME malformed problem' },
   { code: 'STS-ACME-0073',
-    summary: 'An ACME keyChange new key is already the key of another account.',
+    summary: 'An ACME keyChange new key is already the key of another ' +
+      'account, or a key is being given to another account by a request ' +
+      'that did not finish in time.',
     spec: 'HTTP 409 with Location, ACME malformed problem' },
   { code: 'STS-ACME-0074',
     summary: 'An ACME keyChange new key is the account\'s current key.',
@@ -7224,9 +7257,9 @@ const CODES = [
       'being finalized by another request, on this node or another.',
     spec: 'HTTP 403, ACME orderNotReady problem' },
   { code: 'STS-ACME-0099',
-    summary: 'An ACME Replay-Nonce or an order\'s finalize could not be ' +
-      'claimed because the cluster store could not be asked, so the request ' +
-      'was refused.',
+    summary: 'An ACME Replay-Nonce, an order\'s finalize or an account\'s ' +
+      'key could not be claimed because the cluster store could not be ' +
+      'asked, so the request was refused.',
     spec: 'HTTP 500, ACME serverInternal problem' },
   { code: 'STS-ACME-0100',
     summary: 'An ACME answer or problem document carried a member its model ' +
@@ -9036,8 +9069,9 @@ const CODES = [
     summary: 'A request carried an account selection ticket (sts_account) ' +
       'that is unknown, already spent, expired, issued to another ' +
       'browser\'s account set, for another address, or naming a session no ' +
-      'longer live. It was taken off the request and ignored: the request ' +
-      'resolves its account as if it carried none.',
+      'longer live, or one the store could not say was unspent. It was ' +
+      'taken off the request and ignored: the request resolves its account ' +
+      'as if it carried none, or acts as nobody.',
     spec: 'none — the parameter is removed before the protocol sees it' },
   { code: 'STS-AUTHN-0347',
     summary: 'The account picker was asked to forget an account that is ' +
@@ -13757,8 +13791,10 @@ const CODES = [
     summary: 'The outstanding tokens carrying an authorization that was ' +
       'taken away (a role, a role or group membership, a delegated ' +
       'permission, an allowed scope) could not all be revoked ' +
-      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2). The change ' +
-      'stands; the tokens not revoked are accepted until they expire.',
+      '(oauth2.revokeOnAuthorizationChange, ASVS 5.0.0 8.3.2), or not all ' +
+      'read. The change stands, and the oauth2.authorization-revocation job ' +
+      'tries the rest again until it is done; the audit row it then writes ' +
+      'says so.',
     spec: 'none (recorded only)' },
   { code: 'STS-OAUTH-1023',
     summary: 'A slice of the tokens to revoke after a large authorization ' +
@@ -13774,11 +13810,12 @@ const CODES = [
       'revocation goes when its token expires. Raise the setting.',
     spec: 'none — logged, at most once a minute per process' },
   { code: 'STS-OAUTH-1025',
-    summary: 'The subjects left after the first slice of a large ' +
-      'authorization change could not be written down for the ' +
-      'oauth2.authorization-revocation job (#2321): their tokens are not ' +
-      'revoked and are accepted until they expire. The change stands; ' +
-      'the audit row of the change carries this code.',
+    summary: 'Subjects whose tokens are still to be revoked could not be ' +
+      'written down in the store (#2321). The change stands, and its audit ' +
+      'row carries this code. Where the oauth2.authorization-revocation job ' +
+      'met it, they are not written down yet and the job tries them again. ' +
+      'Where the change itself met it, nothing is kept to try from: what it ' +
+      'did not revoke is accepted until it expires.',
     spec: 'none (recorded only)' },
   { code: 'STS-OAUTH-1026',
     summary: 'A chunk of subjects a pending authorization change names was ' +
@@ -13835,7 +13872,18 @@ const CODES = [
       'fails closed: nothing is recorded, and the person may try again.',
     spec: 'none — the portal answers HTTP 503 with Retry-After under ' +
       'this code; the console test control (STS-ADMIN-0813) refuses' },
-  // STS-OAUTH-1034 through STS-OAUTH-1055 were numbered for the
+  { code: 'STS-OAUTH-1034',
+    summary: 'A refresh was refused for now because the token register, ' +
+      'which says what the refresh token rests on, could not be read. ' +
+      'Nothing was spent or issued, and the same refresh token works once ' +
+      'the store answers.',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-OAUTH-1035',
+    summary: 'Not every token of the grant could be read at the revocation ' +
+      'endpoint. Those that could be read are revoked, and the client sends ' +
+      'its request again.',
+    spec: 'RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable' },
+  // STS-OAUTH-1036 through STS-OAUTH-1055 were numbered for the
   // identity-assertion and workload grants of #3028 and dropped
   // before they shipped. Those numbers are not reused.
   { code: 'STS-SAML-0001',
@@ -20183,9 +20231,9 @@ const CODES = [
       'realm changed.',
     spec: '' },
   { code: 'STS-SPIFFE-0075',
-    summary: 'A join token at AttestAgent could not be proved unspent ' +
-      'because the cluster store could not be asked, so the attestation was ' +
-      'refused.',
+    summary: 'A join token at AttestAgent, or other evidence that is not ' +
+      're-attestable, could not be proved unspent because the cluster store ' +
+      'could not be asked, so the attestation was refused.',
     spec: 'gRPC UNAVAILABLE' },
   { code: 'STS-SPIFFE-0076',
     summary: 'A realm\'s SPIFFE JWT authority or self-signed X.509 authority ' +
@@ -26657,9 +26705,9 @@ const CODES = [
   { code: 'STS-AGENT-0395',
     summary: 'A token issued to an agent was answered as inactive, because ' +
       'its delegation, its agent or its execution session has ended, or ' +
-      'the delegator has lost every scope or API it is for; or a token that ' +
-      'names no agent was presented, and its client has become an agent\'s ' +
-      'since it was issued (#3028).',
+      'the delegator has lost every scope, or an API, it is for; or a ' +
+      'token that names no agent was presented, and its client has become ' +
+      'an agent\'s since it was issued (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0396',
     summary: 'A request named an execution session that is not a string, or ' +
@@ -27208,9 +27256,9 @@ const CODES = [
       'be fetched (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0621',
-    summary: 'An identity assertion authorization grant was refused ' +
-      'because it was issued to another client, or its own did not ' +
-      'authenticate (#3028).',
+    summary: 'An agent platform\'s assertion was refused because the ' +
+      'client that presented it did not authenticate, or it was issued to ' +
+      'another client (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0622',
     summary: 'An identity assertion authorization grant was refused ' +
@@ -32510,6 +32558,16 @@ const CODES = [
       'answered: a fault, or the record of the approved calls that ' +
       'were made could not be read.',
     spec: 'the gateway answers its client 503' },
+  { code: 'STS-AUTHZEN-0198',
+    summary: 'A gateway\'s request rested on a person\'s approval, or ' +
+      'needed one, and its gateway rule is not for tools/call, so what ' +
+      'was approved cannot be compared with what is sent.',
+    spec: 'the gateway answers its client 403' },
+  { code: 'STS-AUTHZEN-0199',
+    summary: 'The gateway rules of an MCP server were not written, ' +
+      'because other requests changed the application\'s rules each ' +
+      'time they were.',
+    spec: 'HTTP 400 at the door' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
@@ -34737,14 +34795,16 @@ const CODES = [
       'the person is the last one holding it in the realm, and the last ' +
       'one is never removed, by anybody (rcbj, 2026-12-19, #3072). The ' +
       'same for a write or delete of the realm\'s Security Administrator ' +
-      'group, or a delete of its last person, by any door.',
+      'group, or a delete of its last person, by any door, and for the ' +
+      'last one who can sign in closing their own account (#3345).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
   { code: 'STS-ADMIN-1136',
     summary: 'A revoke of the Security Administrator\'s role was refused: ' +
       'another removal from the same roster held the claim that keeps two ' +
       'removals of the last two apart across nodes, or the claim store ' +
-      'could not be asked. Nothing was changed (#3072).',
+      'could not be asked. Nothing was changed (#3072). The same for a ' +
+      'Security Administrator closing their own account (#3345).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
   { code: 'STS-ADMIN-1137',
@@ -34760,6 +34820,11 @@ const CODES = [
       'administrators decide the two, so nothing was changed; send them ' +
       'apart (#3174).',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1139',
+    summary: 'Revoking every token of a subject was not finished, because ' +
+      'not every token could be read. Those that could be are revoked, and ' +
+      'the answer says how many; do it again.',
+    spec: 'HTTP 400 { ok: false, errors } (API)' },
   { code: 'STS-ADMIN-1140',
     summary: 'An approved administrator act was not run: the administrator ' +
       'role, group or members it concerns changed after it was asked for, ' +

@@ -49,6 +49,9 @@ class AdminCoreProperties {
   // Open verifications the verifier request tab lists (#587).
   static readonly VERIFICATIONS_SHOWN = 25;
 
+  // How many times `mcpGatewayRules()` writes before it gives up.
+  static readonly MCP_RULES_ATTEMPTS = 8;
+
   // Every list on `/admin/delegation`. Argued in `admin_views.ts`.
   static readonly DELEGATION_PER_PAGE = 10;
 

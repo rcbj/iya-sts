@@ -544,7 +544,7 @@ class CellsAdmin {
     channel.registerOp('directory-people', function (body: Json,
                                                      ctx: { peer: string }) {
       return self.answerPeople(body, ctx);
-    });
+    }, { reads: true });
     channel.registerOp('cluster-summary', function () {
       return self.clusterSummaryHere();
     });

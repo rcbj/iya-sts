@@ -329,6 +329,15 @@ edits the row as it is held NOW; there is no `saveAccount()`.
   change is rolled back (`writeScope.compensate()`), and not when only its
   answer failed. With `persistence.atomicUnits` off there is no rollback, so
   it is given back with any answer but a success, which is a weaker rule.
+* **One account per key, across the cluster**: an account that opens with a
+  key or changes to it holds the key's lock (`Acme.lockNewKey()`,
+  `common/holder_lock.js`, scope `acme.new-key`) in the realm it was asked
+  in, until its unit has ended and its handler has too (a client that hangs
+  up ends the first and not the second). Who comes second waits, catches up
+  with the store and finds the key's account. The lock is
+  not kept after that, so a key an account has left is free at once. Neither
+  claim may be made for the service instead of the realm: an account's id
+  comes from its key alone, and one key may have an account in two realms.
 * **The account's own key is the proof, not the key index**, two separate
   rows: `accountByThumbprint()` answers only an account whose `thumbprint` is
   the one asked about.

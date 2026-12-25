@@ -4641,7 +4641,7 @@ class AdminConsole {
       // form there. Off-screen rather than `display:none`, which some
       // browsers skip when choosing the button Enter presses.
       // Off the START edge, where a page does not scroll: `left` made one read
-      // from right to left ten thousand pixels wide.
+      // from right to left ten thousand pixels wide (#3353).
       '.default-submit{position:absolute;inset-inline-start:-10000px;' +
       'width:1px;height:1px;' +
       'overflow:hidden}' +

@@ -1378,7 +1378,8 @@ whose text names an operator error code, refused at the write (#3020).
 0180–0197 external authorization (#3257): 0180–0181 a gateway rule's write,
 0182–0185 the gateway's own problem, 0186–0191 the token, 0192–0194 the
 request and the rules, 0195 a yes with an obligation, 0196 an approved call,
-0197 a fault.
+0197 a fault, 0198 an approval under a rule that compares no arguments,
+0199 an MCP server's rules overtaken each time.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 
@@ -1505,9 +1506,19 @@ user's page.
   claim scope of its own (`ext-authz-proof`).
 * **AN APPROVAL COMES IN THE TOKEN AND IS GOOD FOR ONE CALL.** Over AuthZEN the
   gateway spends it by exchanging the token. This form exchanges nothing, so
-  after a Permit `once()` claims [delegation, session, transaction id] in
-  `cluster_claims`, and the arguments of a tool must be what was shown, both
-  ways round. The claim is taken at the yes, not when the tool has run.
+  after a Permit `once()` claims [agent, delegation, session, transaction id]
+  in `cluster_claims`, until both the token and the approval have run out, and
+  the arguments of a tool must be what was shown, both ways round. The claim is
+  taken at the yes, not when the tool has run. **Only a `tools/call` rule has
+  arguments to compare, so no approval counts under another** (0198).
+* **A FAULT IS A 503 IN THE PROTOCOL'S MESSAGE** (0197, `fault()`), never an
+  HTTP 500 or a gRPC error, both of which a gateway may take for a service it
+  could not ask. `registerRoutes()` has an error handler for what fails before
+  the route. An Indeterminate and an unreadable register are `undecided` on
+  the item's result, which is 503 too; the AuthZEN API does not send it.
+* **`add-mcp-gateway-rules` writes under the store's guard**
+  (`guardApplicationWrite()`), so that two at once both stay. A single `add`
+  of one rule is unguarded, as every value of an entry.
 * **A YES WITH AN OBLIGATION IS A NO** (0195): the protocol cannot hand one on.
 
 `tests/ext_authz_reading.js` holds the reading and the rules,

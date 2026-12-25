@@ -30,7 +30,8 @@ class GrpcTrailers {
    * @param answer - the answer being passed on
    * @param res - the response it is passed on to
    */
-  // Once per relayed answer, and it has no logger: a leaf.
+  // A HOT PATH, every relayed answer, in a leaf that has no logger: no
+  // Entering/Leaving pair.
   static relay(answer: any, res: any): void {
     const type = String((answer.headers || {})['content-type'] || '');
     if (type.indexOf('application/grpc') !== 0) {

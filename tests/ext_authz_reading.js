@@ -58,7 +58,8 @@ function heads(t) {
     return Request.read(http(over)).why || '';
   };
   t.equal(why(), '', '2. a plain request is read');
-  ['X-HTTP-Method-Override', 'x-original-url', 'X-Rewrite-Url']
+  ['X-HTTP-Method-Override', 'x-original-url', 'X-Rewrite-Url',
+    'X-Forwarded-Prefix', 'x-forwarded-uri', 'x-forwarded-method']
     .forEach(function (name) {
       t.check(why({ headers: { [name]: 'x' } }), '2. refused: ' + name);
     });
@@ -74,6 +75,21 @@ function heads(t) {
     why({ path: '/a?b=1&%61ccess_token=x' }) &&
     why({ path: '/a', query: 'access_token=x' }),
   '2. refused: a token in the query');
+  t.check(why({ path: '/a?b=1;access_token=x' }),
+    '2. refused: a token in a query that is parted at ";"');
+  const form = function (text, headers, over) {
+    return why(Object.assign({ raw_body: Buffer.from(text),
+      headers: Object.assign({ 'content-type':
+        'application/x-www-form-urlencoded; charset=UTF-8' }, headers || {})
+    }, over || {}));
+  };
+  t.equal(form('a=1&b=access_token'), '', '2. a form with no token is read');
+  t.check(form('a=1&access_token=x') && form('%61ccess_token=x') &&
+    form('', {}, { body: 'access_token=x' }),
+  '2. refused: a token in a form');
+  t.check(form('a=1', { 'x-envoy-auth-partial-body': 'true' }) &&
+    form('a=1', { 'content-encoding': 'gzip' }),
+  '2. refused: a form that cannot be read whole');
   t.check(Request.read(http({ path: '/a?' })).query === true &&
     Request.read(http({ path: '/a' })).query === false,
   '2. an empty query is a query');
@@ -95,6 +111,13 @@ function bodies(t) {
     good.args.a === 1, '3. one call is read', JSON.stringify(good));
   t.check(!read(call, { size: '-1' }).message &&
     !read(call, { size: '4' }).message, '3. refused: another size');
+  const whole = { 'x-envoy-auth-partial-body': 'false' };
+  t.check(read(call, { size: '-1' }, whole).message, '3. a whole body whose ' +
+    'length the request did not say is read');
+  t.check(!read(call, { size: '-1' }, { 'x-envoy-auth-partial-body':
+    'true' }).message && !read(call, { size: '-1' }, Object.assign({
+    'content-length': String(call.length) }, whole)).message,
+  '3. refused: a part of one, and one whose length was said');
   const refused = {
     'a batch': '[' + call + ']',
     'nothing': '',

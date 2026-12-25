@@ -27,7 +27,12 @@
 //      spent for the server behind
 //   H. an agent: its delegation, an approval that is needed, and an approved
 //      call, good once and for its arguments, twenty asked at once
-//      L. (#3328) with authzen.extAuthzHoldCalls on, a call that needs an
+//      Its claim is the agent's and lasts as long as the approval; under a
+//      rule that is not for tools/call an approval is good for nothing
+//   L. a fault anywhere is a 503 in the protocol's message, never an HTTP
+//      status or a gRPC error, and so is a policy that cannot be decided
+//   M. an unknown opaque token is counted for the gateway
+//   N. (#3328) with authzen.extAuthzHoldCalls on, a call that needs an
 //      approval is answered "input required" to a client that says it speaks
 //      MCP 2026-07-28 in its header and its body; approved, the same call is
 //      a yes once; the policy is asked again when it is spent
@@ -36,7 +41,8 @@
 //      decided and audited in its own realm
 //   K. the ready set for an MCP server: one act writes its rules, once, and
 //      the policy from the template permits what it says; a relay hands a
-//      gRPC answer's trailers on, and no other answer's
+//      gRPC answer's trailers on, and no other answer's. Two such acts at
+//      once both stay, and one overtaken each time writes nothing
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -70,6 +76,8 @@ const POLICY = [
   '    attribute resourceId { category = resourceCat',
   '        id = "urn:oasis:names:tc:xacml:1.0:resource:resource-id"',
   '        type = string }',
+  '    attribute absent { category = subjectCat id = "urn:test:absent"',
+  '        type = string }',
   '    policy extgateRoot {',
   '        id = "urn:test:extgate-root"',
   '        apply firstApplicable',
@@ -77,6 +85,8 @@ const POLICY = [
   '        rule connect { permit target clause act == "mcp.connect" }',
   '        rule look { permit target clause act == "mcp.call"',
   '            target clause resourceId == "look" or resourceId == "pay" }',
+  '        rule odd { permit target clause act == "odd.ask"',
+  '            target clause absent[mustbepresent] == "x" }',
   '        rule read { permit target clause act == "invoice.read"',
   '            target clause resourceId == "inv-1" }',
   '    }',
@@ -163,7 +173,10 @@ async function childBody() {
   });
   rules.mcpSet('/mcp', APP).map(rules.valueOf).concat([
     '{"path":"/invoices/{id}","method":"GET","action":"invoice.read",' +
-      '"type":"invoice","id":"{id}"}'
+      '"type":"invoice","id":"{id}"}',
+    '{"path":"/odd","method":"GET","action":"odd.ask","type":"x","id":"x"}',
+    '{"path":"/plain/{id}","method":"POST","action":"mcp.call",' +
+      '"type":"tool","id":"{id}"}'
   ]).forEach(function (one) {
     const got = write(one);
     t.check(got && got.ok, 'setup: a rule is written', JSON.stringify(got));
@@ -231,7 +244,7 @@ async function childBody() {
           const out = e ? { grpc: e.code, details: e.details }
             : { ok: value.http_response === 'ok_response',
                 status: (value.denied_response || { status: {} }).status.code,
-                body: value.denied_response
+                body: value.denied_response && value.denied_response.body
                   ? JSON.parse(value.denied_response.body) : null,
                 headers: value.denied_response
                   ? value.denied_response.headers : [],
@@ -548,6 +561,16 @@ async function childBody() {
   const spent = await settle();
   t.check(spent && spent.ok !== false, 'setup: the exchange spends it',
     JSON.stringify(spent));
+  const about = { payer: as(withIt, { method: 'POST', path: '/plain/pay' }),
+                  none: as(await agentToken(w), { method: 'POST',
+                                                  path: '/plain/pay' }) };
+  for (const name of Object.keys(about)) {
+    r = await call({ http: about[name] });
+    t.check(r.status === HttpStatus.FORBIDDEN &&
+      r.body.error === 'access_denied', 'H. under a rule that is not for ' +
+      'tools/call: no, ' + (name === 'payer' ? 'though it was approved'
+      : 'and nobody is told to have it approved'), brief(r));
+  }
   r = await call({ http: as(withIt, tool('pay', Object.assign({}, shown,
     { amount: '99.00' }))) });
   t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
@@ -561,9 +584,28 @@ async function childBody() {
   t.check(r.status === HttpStatus.SERVICE_UNAVAILABLE,
     'H. whether it was made cannot be read: 503',
     brief(r));
-  const many = await Promise.all(Array.from({ length: 20 }, function () {
-    return call({ http: as(withIt, tool('pay', shown)) });
+  // The first of them is made with a token that ends long before the approval.
+  const short = await agentToken(w, { authorization_details: [transaction],
+    exp: Math.floor(Date.now() / 1000) + 30 });
+  const good2 = inRealm(function () {
+    return approvals.evidence({ agentId: w.agent.urn,
+      relationshipId: w.relationship, sessionId: w.session,
+      transactionId: 'ext-1' });
+  });
+  const kept = [];
+  claims.claim = function (options) {
+    kept.push(Object.assign({ until: Date.now() + options.ttlMs }, options));
+    return claim.apply(this, arguments);
+  };
+  const many = await Promise.all(Array.from({ length: 20 }, function (_o, i) {
+    return call({ http: as(i % 2 ? withIt : short, tool('pay', shown)) });
   }));
+  claims.claim = claim;
+  t.check(kept.length === 20 && good2.goodUntil > Date.now() + 100000 &&
+    kept.every(function (one) {
+      return one.until >= good2.goodUntil;
+    }), 'H. the claim lasts as long as the approval, whichever token is ' +
+    'sent', JSON.stringify([good2, kept[0]]));
   t.check(many.filter(function (one) {
     return one.ok;
   }).length === 1 && many.every(function (one) {
@@ -575,7 +617,87 @@ async function childBody() {
   t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
     'H. and called again: no', brief(r));
 
+  // Tokens with an actor and nothing else of a delegation, whose agents both
+  // chose one transaction id.
+  const alike = [];
+  for (const each of inRealm(function () {
+    return ['extone', 'exttwo'].map(function (name) {
+      const owner = world.person(k, name);
+      const it = world.agent(k, owner);
+      world.session(k, it.urn, world.grant(k, owner.dn, it.urn, terms).id,
+                    audience);
+      return { owner: owner, agent: it };
+    });
+  })) {
+    r = await call({ http: as(await agentToken(each,
+      { authorization_details: [transaction] }), tool('pay', shown)) });
+    alike.push(r);
+  }
+  t.check(alike.every(function (one) {
+    return one.ok === true;
+  }), 'H. two agents that chose one transaction id do not use up each ' +
+    'other\'s', alike.map(brief).join());
+
   // -- L ------------------------------------------------------------------
+  r = await call({ http: as(alice, { path: '/odd' }) });
+  t.check(r.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    r.body.error === 'temporarily_unavailable',
+  'L. a policy that cannot be decided: 503', brief(r));
+  const door = require(ROOT + '/authzen/ext_authz').ExtAuthz.prototype;
+  const asker = require(ROOT + '/authzen/authzen_caller').AuthzenCaller
+    .prototype;
+  const placement = require(ROOT + '/common/cell_placement');
+  const lines = function () {
+    return inRealm(function () {
+      return audit.list().filter(function (row) {
+        return row.errorCode === 'STS-AUTHZEN-0197';
+      }).length;
+    });
+  };
+  const faults = {
+    'reading the check': [door, 'enabled', alice],
+    'admitting the caller': [door, 'callerOf', alice],
+    'asking for its applications': [asker, 'gatewayApplicationOf', alice],
+    'passing it to another cell': [placement, 'relayByToken', alice],
+    'judging it': [door, 'judge', alice],
+    'writing the audit row': [audit, 'audit', 'a.b.c'],
+    'writing the answer': [door, 'send', alice]
+  };
+  for (const name of Object.keys(faults)) {
+    const [owner, method, token] = faults[name];
+    const real = owner[method];
+    const rows = lines();
+    owner[method] = function () {
+      throw new Error('a fault of the test');
+    };
+    r = await call({ http: as(token) });
+    owner[method] = real;
+    t.check(r.grpc === undefined && r.ok === false &&
+      r.status === HttpStatus.SERVICE_UNAVAILABLE,
+    'L. a fault in ' + name + ': 503', brief(r));
+    t.check(method === 'audit' || lines() === rows + 1,
+      'L. a fault in ' + name + ' has its audit row', lines() - rows);
+  }
+  r = await call({ http: as(alice) });
+  t.check(r.ok === true, 'L. and then it answers again', brief(r));
+
+  // -- M ------------------------------------------------------------------
+  const web = require(ROOT + '/common/websecurity');
+  const share = web.attemptAndShare;
+  const misses = [];
+  web.attemptAndShare = function (what, from) {
+    misses.push(String(from && from.url));
+    return share.apply(this, arguments);
+  };
+  set('oauth2.accessTokenFormat', 'opaque');
+  r = await call({ http: as('a-handle-nobody-was-given') });
+  set('oauth2.accessTokenFormat', 'jwt');
+  web.attemptAndShare = share;
+  t.check(r.status === HttpStatus.UNAUTHORIZED && misses.join() === CHECK,
+    'M. an unknown opaque token is refused, and counted for the gateway',
+    brief(r) + misses.join());
+
+  // -- N ------------------------------------------------------------------
   const h = inRealm(function () {
     const owner = world.person(k, 'extholds');
     const it = world.agent(k, owner);
@@ -603,7 +725,7 @@ async function childBody() {
     const got = await call({ http: http });
     t.check(got.status === HttpStatus.FORBIDDEN &&
       got.body.error === 'approval_required' && !listed().length,
-    'L. ' + what + ' is refused as before, and nobody is asked', brief(got));
+    'N. ' + what + ' is refused as before, and nobody is asked', brief(got));
   };
   await refusedAsBefore('a call while the setting is off', held(shown));
   set('authzen.extAuthzHoldCalls', true);
@@ -616,24 +738,24 @@ async function childBody() {
     held(shown, {}, {}, ''));
   r = await call({ http: held({ payee: 'Acme' }) });
   t.check(r.status === HttpStatus.FORBIDDEN && !listed().length,
-    'L. a call that a person cannot be shown is refused', brief(r));
+    'N. a call that a person cannot be shown is refused', brief(r));
   r = await call({ http: held({}, {}, {}, '', 'remove') });
   t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'access_denied',
-    'L. so is one that no approval would permit', brief(r));
+    'N. so is one that no approval would permit', brief(r));
   r = await call({ http: held(shown) });
   const state = ((r.body || {}).result || {}).requestState;
   t.check(r.status === HttpStatus.OK && r.body.id === 7 &&
     r.body.jsonrpc === '2.0' && !!state &&
     r.body.result.resultType === 'input_required' &&
     Object.keys(r.body.result).length === 2 && r.raw.status.code === 7,
-  'L. a call that needs an approval waits', brief(r));
+  'N. a call that needs an approval waits', brief(r));
   t.check(listed().length === 1 && listed()[0].payee === 'Acme' &&
     listed()[0].amount === '10.00' && listed()[0].operation === 'mcp.call' &&
     listed()[0].details[0].value === 'inv-1',
-  'L. the person is shown all of it', JSON.stringify(listed()));
+  'N. the person is shown all of it', JSON.stringify(listed()));
   r = await call({ http: held(shown, { requestState: state }) });
   t.check(r.status === HttpStatus.OK && listed().length === 1 &&
-    r.body.result.requestState === state, 'L. it still waits', brief(r));
+    r.body.result.requestState === state, 'N. it still waits', brief(r));
   const yes = await inRealm(function () {
     return approvals.answer(listed()[0].id, h.owner.name, true,
                             { amr: ['pwd'] });
@@ -642,19 +764,19 @@ async function childBody() {
   r = await call({ http: held(Object.assign({}, shown, { amount: '99.00' }),
                               { requestState: state }) });
   t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'not_approved',
-    'L. approved, and another amount: no', brief(r));
+    'N. approved, and another amount: no', brief(r));
   const once = await Promise.all(Array.from({ length: 10 }, function () {
     return call({ http: held(shown, { requestState: state }) });
   }));
   t.check(once.filter(function (one) {
     return one.ok;
-  }).length === 1, 'L. sent ten times at once, it is let through once',
+  }).length === 1, 'N. sent ten times at once, it is let through once',
   once.map(function (one) {
     return one.ok ? 'yes' : one.status;
   }).join());
   r = await call({ http: held(shown, { requestState: state }) });
   t.check(r.status === HttpStatus.FORBIDDEN && r.body.error === 'not_approved',
-    'L. and not again', brief(r));
+    'N. and not again', brief(r));
   r = await call({ http: held(shown) });
   const later = r.body.result.requestState;
   await inRealm(function () {
@@ -665,7 +787,7 @@ async function childBody() {
       h.relationship), 'the delegation revoked');
   });
   r = await call({ http: held(shown, { requestState: later }) });
-  t.check(!r.ok, 'L. approved, and the delegation then revoked: no',
+  t.check(!r.ok, 'N. approved, and the delegation then revoked: no',
     brief(r));
   set('authzen.extAuthzHoldCalls', false);
 
@@ -679,7 +801,7 @@ async function childBody() {
     return row.errorCode;
   }).filter(Boolean);
   ['0186', '0187', '0188', '0189', '0190', '0192', '0193', '0194', '0196',
-    '0197'].forEach(function (one) {
+    '0197', '0198'].forEach(function (one) {
     t.check(codes.indexOf('STS-AUTHZEN-' + one) >= 0,
       'I. an audit row has STS-AUTHZEN-' + one, codes.slice(0, 12).join());
   });
@@ -811,6 +933,55 @@ async function childBody() {
   const refusedPath = await act({ application: APP, path: 'tools' });
   t.check(!refusedPath.ok && rulesOf().length === before + 8,
     'K. a path that is not one is refused', JSON.stringify(refusedPath));
+  // Two at once, and one that another node overtakes.
+  const paths = function () {
+    return new Set(rulesOf().map(function (one) {
+      return JSON.parse(one).path;
+    }));
+  };
+  const pair2 = await Promise.all(['/one/mcp', '/two/mcp', '/two/mcp'].map(
+    function (at) {
+      return act({ application: APP, path: at });
+    }));
+  t.check(pair2.every(function (one) {
+    return one.ok;
+  }) && rulesOf().length === before + 24, 'K. acts at once all stay, each ' +
+    'rule once', JSON.stringify(pair2) + rulesOf().length);
+  const guard = k.applications.guardApplicationWrite;
+  let overtaken = 0;
+  // The store puts back what the other node wrote, and drops what was here.
+  k.applications.guardApplicationWrite = function (id, compared) {
+    overtaken += 1;
+    t.check(compared.join() === 'appExtAuthzRule', 'K. the rules are what ' +
+      'is guarded', compared.join());
+    rulesOf().filter(function (one) {
+      return JSON.parse(one).path === '/late/mcp';
+    }).forEach(function (one) {
+      world.must(k.applications.updateApplication(APP, { mode: 'remove',
+        attribute: 'appExtAuthzRule', value: one }), 'put back');
+    });
+    if (overtaken === 1) {
+      rules.mcpSet('/other/mcp', APP).map(rules.valueOf).forEach(write);
+    }
+    return Promise.resolve({ held: false, conflicts: compared });
+  };
+  const lost = await act({ application: APP, path: '/late/mcp' });
+  t.check(!lost.ok && k.errorCodes.codeOf(lost) === 'STS-AUTHZEN-0199' &&
+    !paths().has('/late/mcp') && paths().has('/other/mcp'),
+  'K. overtaken each time, it is refused and wrote nothing',
+  JSON.stringify(lost));
+  const always = k.applications.guardApplicationWrite;
+  let first = true;
+  k.applications.guardApplicationWrite = function () {
+    const real = first ? always : guard;
+    first = false;
+    return real.apply(this, arguments);
+  };
+  const late = await act({ application: APP, path: '/late/mcp' });
+  k.applications.guardApplicationWrite = guard;
+  t.check(late.ok && paths().has('/late/mcp') && paths().has('/other/mcp'),
+    'K. overtaken once, it adds to what is there now',
+    JSON.stringify(late));
   inRealm(function () {
     const built = templates.build('mcp-server',
       { application: APP, tools: 'look' }, { name: 'ext-mcp' });
@@ -824,6 +995,19 @@ async function childBody() {
     ready.push((await call({ http: as(mine, Object.assign(one,
       { path: '/tools/mcp' })) })).ok === true);
   }
+  const types = [];
+  for (const type of ['tool', 'mcp-server']) {
+    types.push((await inRealm(function () {
+      return require(ROOT + '/authzen/authzen').evaluateInside({
+        subject: { type: 'user', id: 'extalice' },
+        action: { name: 'mcp.call' }, resource: { type: type, id: 'look' },
+        context: { application: APP } },
+      { kind: 'entry', name: k.applications.get(GATEWAY).dn, door: 'mtls',
+        identifier: '', clientId: '', roles: [] }, '', 'a test');
+    })).decision);
+  }
+  t.check(types.join() === 'true,false', 'K. and a call of a tool alone, not ' +
+    'of another thing with its name', types.join());
   t.check(ready.join() === 'true,true,true,false', 'K. the template permits ' +
     'a session, the list and the tool it names', ready.join());
 

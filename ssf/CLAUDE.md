@@ -2472,7 +2472,13 @@ store and the directory they describe are too, so every realm's
 `/admin/caep-sessions` listed every realm's sessions and a deletion in `acme`'s
 directory put a `purged` row on the default realm's `/admin/risc-accounts`. They
 are `realms.map({ persist: 'caep.register' })` and `'risc.register'`, merged by
-replacement (a row is whole-valued), and the cap is per realm. **The ambient
+replacement (a row is whole-valued), and the cap is per realm. CAEP's is
+`independent` of the operation that writes it (#3295), so it counts what was
+SIGNED: an automatic emission whose operation rolls back after the signature
+is counted and never sent (`tests/caep_two_operations.js`). RISC's is not,
+because its row holds the holder's opt-out, which must go back with the
+operation that made it; two operations at once about one account can still
+roll one of them back. **The ambient
 realm is the right one on every path**: `observe()` is reached from inside the
 request or the realm-scoped expiry sweep, `noteTransmitted()` from `transmit()`,
 and a directory write on the LDAP socket runs inside

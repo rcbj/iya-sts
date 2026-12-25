@@ -53,6 +53,7 @@
 // ---------------------------------------------------------------------------
 
 const { log, setJwtRecorder, nameForSubject, subjectForName,
+        subjectForNameOrThrow,
         personKeyOf, principalNameOf,
         namesForSubjects, namesForSubjectsAsync, subjectsForNamesAsync,
         namesFellBack,
@@ -4819,12 +4820,41 @@ const RESERVED_JWT_CLAIMS = [
   // draft-ietf-oauth-status-list section 6.1's reference (#432): where a
   // resource server checking an access token on its own reads whether it was
   // revoked. A settable one would point every token at a list somebody chose.
-  'status',
-  // Who an agent's work began with at another issuer (#3028), and the
-  // delegation it is done on with those above it. A tool tells by these two
-  // that one token was issued below another.
-  'sts_origin', 'relationshipId', 'relationshipAncestors'
+  'status'
 ];
+
+// WHAT ONLY THIS SERVICE SAYS OF AN AGENT'S TOKEN (#3028): which agent, the
+// delegation it acts on with those above it, its execution session, what it
+// may do, and who the work began with at another issuer. A token that carries
+// one of the first three is decided again as an agent's at every use, so one
+// from a claim set would refuse a person's token or describe it as something
+// it is not. A name an operator configured before there were agents is left
+// off a token when it is minted (`withoutAgentClaims()`) and refused when the
+// set is next saved. UserInfo is no token and keeps it. `subject` and `actor`
+// are not here: nothing decides on them, and this service's own win.
+const AGENT_TOKEN_CLAIMS = [
+  'sts_agent', 'relationshipId', 'relationshipAncestors', 'sessionId',
+  'situation', 'operations', 'sts_origin'
+];
+
+// Several times a token, so no Entering/Leaving pair: the hot-path exception.
+// Its callers bracket it.
+/**
+ * Takes the names only this service states about an agent off configured
+ * claims, before the protocol's own are put over them.
+ *
+ * @param claims - the configured claims; changed in place
+ * @returns the same object
+ */
+function withoutAgentClaims(claims) {
+  AGENT_TOKEN_CLAIMS.forEach(function (name) {
+    if (Object.prototype.hasOwnProperty.call(claims, name)) {
+      log.debug("withoutAgentClaims(): " + name + " is not configurable.");
+      delete claims[name];
+    }
+  });
+  return claims;
+}
 
 // Names a GNAP access-token JWT sets itself, beside the JWT list (#1250).
 // RFC 9635 section 3.2.1 leaves the token opaque to the client; the payload
@@ -5567,10 +5597,10 @@ function recordClaimSetChange(id, set, added, removed, count, ok, errors,
  */
 function reservedNames(set) {
   log.debug("Entering reservedNames().");
-  const names = (set.kind === 'jwt' || set.kind === 'userinfo')
-    ? RESERVED_JWT_CLAIMS
-    : (set.kind === 'gnap'
-      ? RESERVED_JWT_CLAIMS.concat(GNAP_RESERVED_CLAIMS) : []);
+  const names = set.kind === 'userinfo' ? RESERVED_JWT_CLAIMS
+    : (set.kind === 'jwt' ? RESERVED_JWT_CLAIMS.concat(AGENT_TOKEN_CLAIMS)
+      : (set.kind === 'gnap' ? RESERVED_JWT_CLAIMS.concat(AGENT_TOKEN_CLAIMS,
+        GNAP_RESERVED_CLAIMS) : []));
   log.debug("Leaving reservedNames().");
   return names;
 }
@@ -6126,7 +6156,7 @@ function configuredClaimObject(id, context) {
  */
 function configuredJwtClaims(id, context) {
   log.debug("Entering configuredJwtClaims(). id=" + id);
-  const out = configuredClaimObject(id, context);
+  const out = withoutAgentClaims(configuredClaimObject(id, context));
   applyClaimRelease(out, context, 'custom claim(s)');
   const names = Object.keys(out);
   if (names.length) {
@@ -6193,6 +6223,9 @@ function jwtClaims(id, context) {
   // The configured rows over the three layers above, so a name somebody
   // typed still wins (configuredClaimObject(), #1250's extraction).
   Object.assign(out, configuredClaimObject(id, context));
+  if (id !== 'userinfo') {
+    withoutAgentClaims(out);
+  }
   // ---------------------------------------------------------------------
   // AND THE FOURTH LAYER, WHICH ONLY EVER REMOVES: the federation release
   // policy for this audience, if there is one.
@@ -8727,13 +8760,61 @@ function grantOfJti(jti) {
 // subject" buttons, which exist because revoking one jti at a time is not how
 // anybody tests a resource server's behaviour when its tokens go bad.
 // `how` is passed to `revoke()` for its observer, as the door stated it.
+// WHAT COULD NOT BE READ IS NOT "REVOKED NONE". A revocation by index reads
+// strictly: every record it can read is revoked, and then it throws, with
+// `revoked` saying how many. The caller says the act is not finished, or
+// leaves the rest to `oauth-oidc/authorization_revocation.ts`' job.
+function revocationUnread(why, revoked) {
+  log.debug("Entering revocationUnread().");
+  const out = new Error('not every token could be read to be revoked: ' +
+                        ((why && why.message) || why));
+  log.debug("Leaving revocationUnread().");
+  return Object.assign(out, { revoked: revoked, unread: true });
+}
+
+// The records filed under index keys, each once, and the first thing that
+// could not be read, or null.
+function recordsUnder(indexKeys) {
+  log.debug("Entering recordsUnder().");
+  const keys = new Set();
+  let unread = null;
+  indexKeys.forEach(function (indexKey) {
+    let found = [];
+    try {
+      found = tokens.lookupOrThrow(String(indexKey));
+    } catch (e) {
+      log.debug("Caught in recordsUnder(): " + ((e && e.message) || e));
+      unread = unread || e;
+      found = (e && e.keys) || [];
+    }
+    found.forEach(function (key) {
+      keys.add(key);
+    });
+  });
+  const records = [];
+  keys.forEach(function (key) {
+    try {
+      const record = tokens.getOrThrow(key);
+      if (record) {
+        records.push(record);
+      }
+    } catch (e) {
+      log.debug("Caught in recordsUnder(): " + ((e && e.message) || e));
+      unread = unread || e;
+    }
+  });
+  log.debug("Leaving recordsUnder(). " + records.length + " record(s).");
+  return { records: records, unread: unread };
+}
+
 /**
  * Revokes every token a predicate picks.
  *
  * @param predicate - chooses the token records to revoke
  * @param via - which door revoked them
  * @param how - the door's statement of the act, passed to `revoke()`
- * @returns how many were newly revoked
+ * @returns how many were newly revoked; throws, with `revoked`, where what
+ *   was to be revoked could not all be read
  */
 // ---------------------------------------------------------------------------
 // ON DEMAND (#820 part 3) THE REGISTER IS NOT HELD WHOLE, so a predicate
@@ -8756,15 +8837,12 @@ function revokeWhere(predicate, via, how, candidates) {
   if (!tokens.onDemandLive()) {
     tokens.forEach(visit);
   } else if (Array.isArray(candidates)) {
-    const keys = new Set();
-    candidates.forEach(function (indexKey) {
-      tokens.lookup(String(indexKey)).forEach(function (key) {
-        keys.add(key);
-      });
-    });
-    keys.forEach(function (key) {
-      visit(tokens.get(key));
-    });
+    const under = recordsUnder(candidates);
+    under.records.forEach(visit);
+    if (under.unread) {
+      log.debug("Leaving revokeWhere(). Not all read; thrown.");
+      throw revocationUnread(under.unread, count);
+    }
   } else {
     // Collected first: revoking writes the register a walk is reading. Each
     // is then held, so `revoke()` does not read it from the store again.
@@ -8802,7 +8880,8 @@ function revokeWhere(predicate, via, how, candidates) {
  * Lists the token records still held for tokens one signing key signed.
  *
  * @param kid - the signing key's id
- * @returns the records
+ * @returns the records; throws where one could not be read, with `records`,
+ *   the ones that could be
  */
 function recordsSignedBy(kid) {
   log.debug("Entering recordsSignedBy(). " + kid);
@@ -8819,12 +8898,17 @@ function recordsSignedBy(kid) {
       }
     });
   } else {
-    tokens.lookup('k:' + wanted).forEach(function (key) {
-      const record = tokens.get(key);
-      if (record && record.kid === wanted) {
+    const under = recordsUnder(['k:' + wanted]);
+    under.records.forEach(function (record) {
+      if (record.kid === wanted) {
         out.push(record);
       }
     });
+    if (under.unread) {
+      log.debug("Leaving recordsSignedBy(). Not all read; thrown.");
+      throw Object.assign(revocationUnread(under.unread, 0),
+                          { records: out });
+    }
   }
   log.debug("Leaving recordsSignedBy(). " + out.length + " record(s).");
   return out;
@@ -8933,7 +9017,8 @@ async function revokeWhereAsync(predicate, via, how) {
  * @param how - the door's statement of the act, passed to `revoke()`
  * @param predicate - which of the person's records to revoke; all when
  *   omitted
- * @returns how many were newly revoked
+ * @returns how many were newly revoked; throws, with `revoked`, where one
+ *   could not be read
  */
 function revokeHeldBy(name, kinds, via, how, predicate) {
   log.debug("Entering revokeHeldBy().");
@@ -8943,7 +9028,29 @@ function revokeHeldBy(name, kinds, via, how, predicate) {
   };
   const nowMs = Date.now();
   let count = 0;
-  recordsHeldBy(name).forEach(function (record) {
+  // The rows `recordsHeldBy()` answers from, read strictly.
+  const given = String(name || '').trim();
+  const key = wholeIdentityOf(given).key;
+  // A subject is where its tokens are filed, whether or not the directory can
+  // say whose it is now; a name's has to be asked.
+  let subject = /^urn:uuid:/i.test(given) ? given : '';
+  let unasked = null;
+  try {
+    subject = subject || subjectForNameOrThrow(key);
+  } catch (e) {
+    log.debug("Caught in revokeHeldBy(): " + ((e && e.message) || e));
+    unasked = e || new Error('the directory did not answer');
+  }
+  const under = recordsUnder([given, key].filter(Boolean)
+    .map(function (one) {
+      return 'u:' + one;
+    }).concat(subject ? ['s:' + subject] : []));
+  const unread = under.unread || unasked;
+  under.records.forEach(function (record) {
+    if (holderKeyOf(record.username, record.sub) !== key &&
+        !(subject && record.sub === subject)) {
+      return;
+    }
     if (!record || !record.revocable || record.revoked ||
         wanted.indexOf(record.kind) < 0 || applicationOfToken(record) ||
         !picks(record)) {
@@ -8958,6 +9065,10 @@ function revokeHeldBy(name, kinds, via, how, predicate) {
       count++;
     }
   });
+  if (unread) {
+    log.debug("Leaving revokeHeldBy(). Not all read; thrown.");
+    throw revocationUnread(unread, count);
+  }
   log.debug("Leaving revokeHeldBy(). Revoked " + count + " token(s).");
   return count;
 }
@@ -9000,25 +9111,24 @@ function outstanding(record, predicate, nowMs) {
  * @param predicate - chooses the token records to revoke
  * @param via - which door revoked them
  * @param how - the door's statement of the act, passed to `revoke()`
- * @returns how many were newly revoked
+ * @returns how many were newly revoked; throws, with `revoked`, where one
+ *   could not be read
  */
 function revokeFiledUnder(indexKeys, predicate, via, how) {
   log.debug("Entering revokeFiledUnder().");
   const nowMs = Date.now();
-  const keys = new Set();
-  (Array.isArray(indexKeys) ? indexKeys : []).forEach(function (indexKey) {
-    tokens.lookupOrThrow(String(indexKey)).forEach(function (key) {
-      keys.add(key);
-    });
-  });
+  const under = recordsUnder(Array.isArray(indexKeys) ? indexKeys : []);
   let count = 0;
-  keys.forEach(function (key) {
-    const record = tokens.getOrThrow(key);
+  under.records.forEach(function (record) {
     if (outstanding(record, predicate, nowMs) &&
         revoke(record.jti, via, how, record.exp)) {
       count++;
     }
   });
+  if (under.unread) {
+    log.debug("Leaving revokeFiledUnder(). Not all read; thrown.");
+    throw revocationUnread(under.unread, count);
+  }
   log.debug("Leaving revokeFiledUnder(). Revoked " + count + " token(s).");
   return count;
 }
@@ -9555,6 +9665,8 @@ module.exports = {
   reservedNames: reservedNames,
   CLAIM_SETS: CLAIM_SETS,
   RESERVED_JWT_CLAIMS: RESERVED_JWT_CLAIMS,
+  AGENT_TOKEN_CLAIMS: AGENT_TOKEN_CLAIMS,
+  withoutAgentClaims: withoutAgentClaims,
   GNAP_RESERVED_CLAIMS: GNAP_RESERVED_CLAIMS,
   PLACEHOLDERS: PLACEHOLDERS,
   DEFAULT_SAML11_NAMESPACE: DEFAULT_SAML11_NAMESPACE,
