@@ -3362,6 +3362,27 @@ const JOBS = [
   // "no risk".
   { file: 'sts_risk_conditional_access.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444, phase 12): what /scim/v2 answers: the published schemas,
+  // references, filters, If-Match, pages, instants, and a text a filter
+  // tokeniser would work on for seconds (scim_conformance_fixes,
+  // scim_created_equals_last_modified, scim_filter_backtracking).
+  { file: 'sts_scim_wire.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444, phase 12): who /scim/v2 answers: open or closed discovery,
+  // Digest, HOBA, an application's certificate, the protected
+  // administrators, the counters (scim_auth_discovery,
+  // scim_application_certificate, scim_protect_administrators,
+  // scim_monitor, ssf_spiffe_scim_hardening's SCIM part).
+  { file: 'sts_scim_doors.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444, phase 12): what one realm's /Schemas marks required and
+  // lists of its own, and what a write is held to (scim_realm_schema).
+  { file: 'sts_scim_realm_schema.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444, phase 12): the outbound client against a service provider on
+  // the runner that refuses, pages, demands and forgets (scim_client).
+  { file: 'sts_scim_provider.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): what a document says — every condition type, missing facts,
   // modes, windows and networks through simulate, the refusals the job above
   // has not, and a group, a network and a client's own grant at the doors
@@ -3683,6 +3704,10 @@ const LOCAL_HELPERS = [
   // resource-owner harness, entries with gnap_client.js's keys, a
   // resource server introspecting, a scheduler job run and waited for.
   'gnap_wire_kit.js',
+  // D12 (#444, phase 12): a caller of /scim/v2 with any credential, a TLS
+  // client certificate among them, and a SCIM 2.0 service provider on the
+  // runner whose refusals a case scripts.
+  'scim_wire_kit.js',
   // LOCALISED (#571, rcbj's decision): it signs in at /authn/login, a
   // static surface over /authn-api since #571, through `authn_signin.js`;
   // it was a copy of the parent's (listed in HELPERS until then).
