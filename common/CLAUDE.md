@@ -18541,7 +18541,9 @@ owning to holding this service's permissions are closed as a FACT:
   — the console's, the portal's, the management API's, the debugger's), one
   that is a member of such a role, or one DECLARING a protected scope — its
   owner regenerating the secret would hold what it holds;
-* a service account holding such a role (or REMOTE_PEPS, XACML_USER) — its
+* a service account holding such a role, or a built-in one held through a
+  group a setting names (`groupSetting`: REMOTE_PEPS, XACML_USER,
+  AUTHZEN_PEPS, PIV_KEY_RECOVERY) — its
   owner pushing the rotated password to a destination they read would be the
   same;
 * and anything an administrator MARKED: `stsOwnerProtected` TRUE on the entry

@@ -273,9 +273,14 @@ function sectionE(t, k) {
   roles.directoryInstalled().writeRole('sel-pager', Object.assign({}, {
     objectClass: ['top', 'stsRole'], roleName: 'sel-pager',
     roleMemberUser: ['sel-op'], roleMembershipMode: ['dynamic-selectable'],
+    roleConferredBy: ['sel-app'],
     roleEligibilityPolicy: [row.eligibilityPolicy] }));
   t.check(claimOf({}).split(',').indexOf('sel-pager') < 0,
           'E6. a member written onto a dynamic role is not a holder');
+  t.check((roles.read('sel-pager').conferredBy || []).join() === 'sel-app' &&
+          roles.conferredBy('sel-app').indexOf('sel-pager') < 0,
+          'E6b. and a client written onto one confers it on nobody',
+          roles.conferredBy('sel-app').join());
   sessions.set('s3', { id: 's3', user: { username: 'sel-op' },
                        expires: Date.now() + 3600 * 1000, selectedRoles: [] });
   t.equal(claimOf({ sessionId: 's3' }), 'sel-static',
