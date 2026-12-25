@@ -6223,6 +6223,20 @@ class AdminViews {
     if (!(options && options.links === false)) {
       model.chooser = this.delegationChooser('user', query, listed,
         WebKit.listViewOf('/admin/delegation', query || {}));
+      // THE PEOPLE THE PAGE DRAWS (#3398): the ones on the chooser's pane,
+      // and nobody once a person is chosen, when no table is drawn. Every
+      // identity of a held-whole register is over a megabyte. Building the
+      // list is still a walk of that register, which has no order or search
+      // of its own to read a page by; on demand `userCatalogue()` reads
+      // only the rows it lists.
+      if (WebKit.queryOne(query || {}, 'rows') === 'shown') {
+        const onPane = new Set(model.chooser.entries.map(function (one) {
+          return one.key;
+        }));
+        model.users = activity ? [] : catalogue.filter(function (one) {
+          return onPane.has(one.key);
+        });
+      }
       model.mapKey = this.delegationMapKey({ issuance: true });
       model.facts = this.delegationFacts(model);
     }
