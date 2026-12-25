@@ -9399,9 +9399,7 @@ class OAuth2Server {
     } catch (e: any) {
       log.debug("Caught in OAuth2Server.restsOn(): " +
                 ((e && e.message) || e));
-      log.warn(errorCodes.tag('STS-AGENT-0871') + 'oauth2: what a token ' +
-               'rests on could not be read from the token register, so ' +
-               'nothing was issued from it.');
+      // Not a line per refused request: the store reports its outage.
       log.debug("Leaving OAuth2Server.restsOn(). Unread.");
       return null;
     }
@@ -19793,9 +19791,13 @@ class OAuth2Server {
       const homeSays = await cellSessions.confirmSubject(
         realms.currentId(), String(claims.username || ''), true);
       if (!homeSays.ok) {
-        errorCodes.mark(res, 'STS-CELL-0056');
         log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
-        return self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+        // No answer is not a refusal: the token is good for another try.
+        errorCodes.mark(res, 'STS-CELL-0056');
+        return homeSays.unanswered
+          ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                            'temporarily_unavailable', homeSays.why)
+          : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
       }
       // RFC 9700 section 2.2.2, ABOVE the revocation check and deliberately so.
       // Rotation revokes the token it retires, so a replayed one is also a
@@ -20118,8 +20120,11 @@ class OAuth2Server {
 
       const rests = self.restsOn(claims);
       if (!rests) {
+        errorCodes.mark(res, 'STS-OAUTH-1034');
         log.debug("Leaving OAuth2Server.tokenGrant(). Unread.");
-        return self.restsUnread(res);
+        return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+          'temporarily_unavailable', 'The token presented could not be read ' +
+          'now. Try again later.');
       }
 
       const refreshedUser = self.refreshedPerson(claims);
@@ -21605,9 +21610,13 @@ class OAuth2Server {
         const homeSays = await cellSessions.confirmSubject(
           realms.currentId(), String(subject.username), true);
         if (!homeSays.ok) {
-          errorCodes.mark(res, 'STS-CELL-0056');
           log.debug("Leaving OAuth2Server.tokenGrant(). Home refused.");
-          return self.oauthError(res, 400, 'invalid_grant', homeSays.why);
+          // No answer is not a refusal: the token is good for another try.
+          errorCodes.mark(res, 'STS-CELL-0056');
+          return homeSays.unanswered
+            ? self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+                              'temporarily_unavailable', homeSays.why)
+            : self.oauthError(res, 400, 'invalid_grant', homeSays.why);
         }
       }
       // Key Binding section 7 (#150), whether or not it verified: a token
@@ -25507,7 +25516,8 @@ class OAuth2Server {
       // so a member minted on another node at this moment is refused at its
       // first use.
       const family = bcp.familyOfRefresh(claims);
-      bcp.grantMembersOf(family, claims.jti).forEach(function (jti: string) {
+      const members = bcp.grantMembersRead(family, claims.jti);
+      members.jtis.forEach(function (jti: string) {
         if (stats.revoke(jti, via + ', with the refresh token of its grant',
                          how)) {
           revoked.push(jti);
@@ -25515,6 +25525,22 @@ class OAuth2Server {
       });
       if (family) {
         await bcp.revokeFamily(family, owner);
+      }
+      if (members.unread) {
+        // SECTION 2.2.1: the client assumes the token still exists, and asks
+        // again.
+        audit.record({
+          action: 'oauth.token.revoke', actor: caller.clientId || '',
+          target: owner || '(no client)', protocol: 'OAuth 2.0 / OIDC',
+          channel: 'http', outcome: 'error', errorCode: 'STS-OAUTH-1035',
+          detail: 'not every token of the grant could be read; ' +
+                  revoked.length + ' jti(s) newly revoked'
+        });
+        errorCodes.mark(res, 'STS-OAUTH-1035');
+        log.debug("Leaving OAuth2Server.revokeRequest(). Not all read.");
+        return self.oauthError(res, HttpStatus.SERVICE_UNAVAILABLE,
+          'temporarily_unavailable', 'Not every token of this grant could ' +
+          'be read now. Send the request again later.');
       }
     }
     audit.record({

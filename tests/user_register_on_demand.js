@@ -300,7 +300,7 @@ function child() {
          JSON.stringify(indexed.map(function (r) {
            return { key: r.key, origin: r.origin, own: r.own };
          })));
-    // Asked strictly, what could not be read is thrown (#3028).
+    // Asked strictly, what could not be read is thrown.
     const strictly = function (answer) {
       minted.setDemandBridge(answer ? { query: answer } : null);
       const plain = minted.onDemandByIndex(HANDLE, REALM, BOB);

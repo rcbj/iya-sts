@@ -4661,8 +4661,8 @@ memory mode, development, and every in-process test.
   change and the realm's removal forget it. Both codes are logged once per
   row in the same time (`sayUnread()`). A reader to whom absent lets
   something in asks `getOrThrow()`, and one that acts on "there are none"
-  asks the index with `lookupOrThrow()` (#3028): a failed query and a row
-  that will not open throw there.
+  asks the index with `lookupOrThrow()`: a failed query and a row that will
+  not open throw there, with what was read on the error (`keys`).
 * **An indexed store is not on demand until its index is COMPLETE.** A row
   stored before schema version 24 has no index row, so a lookup would miss
   it — a revoked family's older tokens among them. Until the store's

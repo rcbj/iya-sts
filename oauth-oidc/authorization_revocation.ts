@@ -113,18 +113,25 @@
 //
 //   * the scheduler runs one run of the job per realm at a time;
 //   * each slice is CLAIMED (`cluster/cluster_claims.js`, scope
-//     `oauth2.authorization-revocation`, value `<row>|<cursor>`) before it is
-//     revoked, so a node whose run claim lapsed while it worked meets `used`
-//     and stops; the claim LAPSES after `SLICE_CLAIM_MS`, so a slice a dead
-//     node claimed and never finished is done by the next run once it has;
+//     `oauth2.authorization-revocation`, value `<row>|<cursor>`, and how
+//     often it was tried where it was) before it is revoked, so a node whose
+//     run claim lapsed while it worked meets `used` and stops; the claim
+//     LAPSES after `SLICE_CLAIM_MS`, so a slice a dead node claimed and never
+//     finished is done by the next run once it has;
 //   * the cursor is moved by COMPARE AND SET: the header is read again after
 //     the slice and written only when its cursor is still the one the slice
 //     began at.
 //
 // Revoking twice is harmless (`stats.revoke()` answers false for a jti
 // already revoked). The audit row of a change is written when its last
-// slice is done. A pending row that cannot be written is audited at once
-// under `STS-OAUTH-1025`.
+// slice is done.
+//
+// **A WRITE THE STORE REFUSES** is `STS-OAUTH-1025` on the change's audit row.
+// Where the job meets it, the slice stays where it is with a wait and the
+// next run after that does it again; the rest of that change waits behind
+// it, and the realm's other changes go on. Where the act itself meets it
+// there is no row to come back to, so nobody tries again: what the act did
+// not revoke stands until it expires.
 //
 // **WHAT IT CANNOT REACH, SAID.**
 //   * A JWT access token a third-party resource server validates by its
@@ -219,6 +226,26 @@
 // the write stands. A slice the drain cannot claim because the claim store
 // cannot be asked is `STS-OAUTH-1023`: the row stays, and the next run asks
 // again.
+//
+// **WHAT COULD NOT BE READ IS TRIED AGAIN.** The register is read strictly
+// here: an index or a row that cannot be read is not "revoked none". A unit
+// that failed is written down as a change of its own (`left`, `leave()`), so
+// it never holds up the subjects after it, and the job does it again after
+// `RETRY_BASE_MS`, then twice that each time up to `RETRY_MAX_MS`
+// (`tries`, `notBefore`), held to the first change's instant. The change it
+// came from is audited as an error, and what was left is audited when nothing
+// of it is. A row that will never open leaves the register when its token
+// expires, and the retry ends with it. An act that ends tokens by itself and
+// could not read them all hands its rest here too (`revocationLeft()`), in
+// every mode: a sign-out, a withdrawal of consent, a compromised device, a
+// received signal, a withdrawn signing key.
+//
+// **A NODE OF AN EARLIER RELEASE LEAVES THOSE ALONE.** It knows neither the
+// wait nor the units that name an act, and would count a unit it cannot carry
+// out as done. It asks the store for a row by the row's `id`; one that is
+// `left` is kept under `LEFT` and its id, so that finds nothing, and it goes
+// on. Its chunks name the key, so its sweep keeps them. A node of this release
+// does them once it leads.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -254,6 +281,14 @@ const SLICE_CLAIM_MS = OauthOidcProperties.SLICE_CLAIM_MS;
 // realm with none, so this costs a map's size per realm per tick.
 const DRAIN_EVERY_MS = OauthOidcProperties.DRAIN_EVERY_MS;
 
+// How long failed units wait for their first retry, and the longest any
+// waits for its next.
+const RETRY_BASE_MS = OauthOidcProperties.RETRY_BASE_MS;
+const RETRY_MAX_MS = OauthOidcProperties.RETRY_MAX_MS;
+
+// What the key of a `left` change begins with (see the header).
+const LEFT = '~';
+
 // How far after a change a token's claims may have been read from a
 // lagging copy of the directory and still be held to it (see the header):
 // twice `workers.readBarrierTimeoutMs`' default.
@@ -282,6 +317,8 @@ interface Carried {
   roles?: string[];
   groups?: string[];
   scopes?: string[];
+  // Beside `scopes`: an access token audienced to any of these carries it.
+  audiences?: string[];
   // For a delegated permission: the base an ACCESS token carrying it is
   // audienced to (a refresh token is matched on its scope alone).
   audience?: string;
@@ -328,6 +365,29 @@ interface Unit {
   index?: string[];
   redecide?: boolean;
   carried: Carried;
+  // A sign-out's: every token `authn` says ends with this session.
+  signOut?: { session: string; access: boolean };
+  // A compromised device's: the tokens bound to its keys (`devices.ts`).
+  bound?: Json;
+  // A received signal's: the surface's tokens it names (`ssf_receivers.ts`).
+  signal?: Json;
+  // A withdrawn signing key's: the withdrawal is done again, since the
+  // sessions of what is read by then end too (`signing_rotation.ts`).
+  signer?: { unit: string; kid: string; compromised: boolean;
+             requestedBy: string };
+  // CAEP's initiating entity, where it is not the administrator's act.
+  entity?: string;
+}
+
+// What a chunk row holds: a slice's units, or the units that failed, to be
+// tried again at `notBefore`.
+interface Chunk {
+  // The key of the change's header.
+  id: string;
+  createdAt: number;
+  units: Unit[];
+  tries?: number;
+  notBefore?: number;
 }
 
 // What `token_redecision.ts` hands `redecisionStarted()`.
@@ -355,6 +415,8 @@ interface PendingRow {
   cursor: number;
   revoked: number;
   failed: string;
+  // What an act could not finish; kept under `LEFT` and the id.
+  left?: boolean;
   // A realm-wide re-decision: the cursor into the token register, and how
   // many records the pages have tested.
   scan?: boolean;
@@ -385,6 +447,7 @@ interface AuthorizationRevocationDeps {
   mode: { revokesTokensOnAuthorizationChange(): boolean };
   realms: {
     DEFAULT_ID: string;
+    current(): unknown;
     currentId(): string;
     run(realm: unknown, fn: () => unknown): unknown;
   };
@@ -408,6 +471,14 @@ interface AuthorizationRevocationDeps {
   // in a process without it.
   redecider(): { refusal(record: Json, memo?: Map<string, string>):
                  string } | null;
+  // The sessions, for a sign-out's tokens.
+  authn(): { endsWithSession(record: Json, session: string,
+                             access: boolean): boolean };
+  // What the other acts pick their tokens by.
+  isBoundTo(record: Json, keys: Json): boolean;
+  signalTokens(signal: Json): { keys: string[]; unread: unknown;
+                                test: (record: Json) => boolean };
+  withdrawSigner(realm: string, signer: Json): Json;
   // The pending stores, the slice claims, the scheduler, a row id, the
   // clock.
   rows: PendingStore;
@@ -1049,8 +1120,12 @@ class AuthorizationRevocation {
       scopeHit = String(record.audience || '').split(/\s+/)
         .indexOf(carried.audience) >= 0;
     }
+    const audienceHit = record.kind === 'access_token' &&
+      (carried.audiences || []).some(function (one) {
+        return String(record.audience || '').split(/\s+/).indexOf(one) >= 0;
+      });
     log.debug("Leaving AuthorizationRevocation.carries().");
-    return roleHit || groupHit || scopeHit;
+    return roleHit || groupHit || scopeHit || audienceHit;
   }
 
   /**
@@ -1069,6 +1144,14 @@ class AuthorizationRevocation {
     // question once (`token_redecision.ts`).
     const memo = new Map<string, string>();
     const redecider = unit.redecide ? this.deps.redecider() : null;
+    const signOut = unit.signOut;
+    if (signOut) {
+      const authn = this.deps.authn();
+      log.debug("Leaving AuthorizationRevocation.predicateOf(). Sign-out.");
+      return function (record: Json): boolean {
+        return authn.endsWithSession(record, signOut.session, signOut.access);
+      };
+    }
     log.debug("Leaving AuthorizationRevocation.predicateOf().");
     return function (record: Json): boolean {
       if (KINDS.indexOf(String(record.kind)) < 0) {
@@ -1079,6 +1162,9 @@ class AuthorizationRevocation {
                    Number(record.issuedAt);
       if (!(read > 0) || read >= before + CHANGE_MARGIN_MS) {
         return false;
+      }
+      if (unit.bound) {
+        return self.deps.isBoundTo(record, unit.bound);
       }
       if (unit.redecide) {
         return !!redecider && !!redecider.refusal(record, memo);
@@ -1142,7 +1228,18 @@ class AuthorizationRevocation {
     log.debug("Entering AuthorizationRevocation.revokeUnit().");
     const predicate = this.predicateOf(unit, before);
     let count = 0;
-    if (unit.index && unit.index.length) {
+    if (unit.signer) {
+      const done = this.deps.withdrawSigner(this.deps.realms.currentId(),
+                                            unit.signer);
+      count = Number(done && done.tokensRevoked) || 0;
+      if (done && done.unread) {
+        log.debug("Leaving AuthorizationRevocation.revokeUnit(). Unread.");
+        throw Object.assign(new Error('not every token the key signed could ' +
+          'be read'), { revoked: count });
+      }
+    } else if (unit.signal) {
+      count = this.revokeSignalled(unit.signal, before, via, how);
+    } else if (unit.index && unit.index.length) {
       count = register.revokeFiledUnder(unit.index, predicate, via, how);
     } else if (unit.person) {
       count = register.revokeHeldBy(unit.person, KINDS, via, how, predicate);
@@ -1154,37 +1251,107 @@ class AuthorizationRevocation {
     return count;
   }
 
-  // A slice of units, each revoked on its own: a subject that cannot be is
-  // logged and the others go on.
-  private revokeSlice(units: Unit[], before: number, why: string):
-      { revoked: number; failed: string } {
-    const { log, errorCodes: codes } = this.deps;
+  // The tokens a received signal names, looked for anew: the directory may
+  // not have said whose address it is before.
+  private revokeSignalled(signal: Json, before: number, via: string,
+                          how: Json): number {
+    const { log, stats: register } = this.deps;
+    log.debug("Entering AuthorizationRevocation.revokeSignalled().");
+    const picked = this.deps.signalTokens(signal);
+    const count = picked.keys.length
+      ? register.revokeFiledUnder(picked.keys, function (record: Json) {
+        // Held to when the signal was acted on, whatever it says of itself.
+        return Number(record.issuedAt || 0) < before + CHANGE_MARGIN_MS &&
+               picked.test(record);
+      }, via, how) : 0;
+    if (picked.unread) {
+      log.debug("Leaving AuthorizationRevocation.revokeSignalled(). Unread.");
+      throw Object.assign(new Error('not every person the signal names could ' +
+        'be looked up'), { revoked: count });
+    }
+    log.debug("Leaving AuthorizationRevocation.revokeSignalled(). " + count);
+    return count;
+  }
+
+  // A slice of units, each revoked on its own: the others go on where one
+  // cannot be. `left` is the ones to try again. What failed is said once by
+  // its caller: the act's audit row, or the run's line.
+  private revokeSlice(units: Unit[], before: number,
+                      why: string): { revoked: number; left: Unit[] } {
+    const { log } = this.deps;
     log.debug("Entering AuthorizationRevocation.revokeSlice(). " +
               units.length);
     const self = this;
     let revoked = 0;
-    let failed = '';
+    const left: Unit[] = [];
     units.forEach(function (unit) {
       // A re-decision is the policy's act; a taking away the
       // administrator's.
       const via = unit.redecide
         ? 'a policy that now refuses it (' + why + ')'
-        : 'an authorization taken away (' + why + ')';
-      const how = { initiatingEntity: unit.redecide ? 'policy' : 'admin' };
+        : (unit.signOut || unit.bound || unit.signal || unit.signer
+          ? why : 'an authorization taken away (' + why + ')');
+      const how = { initiatingEntity: unit.entity ||
+                      (unit.redecide ? 'policy' : 'admin') };
       try {
         revoked += self.revokeUnit(unit, before, via, how);
       } catch (e: any) {
         log.debug("Caught in AuthorizationRevocation.revokeSlice(): " +
                   ((e && e.message) || e));
-        failed = String((e && e.message) || e);
-        log.error(codes.tag('STS-OAUTH-1022') + 'oauth2: the tokens of ' +
-                  (unit.person || unit.client ||
-                   (unit.index || []).join(', ')) + ' could not be ' +
-                  'revoked after ' + via + '; the change stands: ' + failed);
+        // What could be read of the subject's was revoked.
+        revoked += Number(e && e.revoked) || 0;
+        left.push(unit);
       }
     });
-    log.debug("Leaving AuthorizationRevocation.revokeSlice(). " + revoked);
-    return { revoked: revoked, failed: failed };
+    log.debug("Leaving AuthorizationRevocation.revokeSlice(). " + revoked +
+              " revoked, " + left.length + " subject(s) left.");
+    return { revoked: revoked, left: left };
+  }
+
+  // The chunk that has failed units done again: `tries` of them so far.
+  private retryChunk(id: string, units: Unit[], tries: number): Chunk {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.retryChunk().");
+    const now = this.deps.now();
+    const wait = Math.min(RETRY_MAX_MS,
+                          RETRY_BASE_MS * Math.pow(2, Math.min(tries, 16)));
+    log.debug("Leaving AuthorizationRevocation.retryChunk(). " + wait);
+    return { id: id, createdAt: now, units: units, tries: tries + 1,
+             notBefore: now + wait };
+  }
+
+  /**
+   * Hands the job what an act could not revoke because the register could
+   * not be read: a sign-out's tokens, a withdrawn consent's. Whatever the
+   * setting says, because the act was made already.
+   *
+   * @param notice - the act, and the units left
+   */
+  revocationLeft(notice: Redecided): void {
+    const { log, realms: realmTable } = this.deps;
+    log.debug("Entering AuthorizationRevocation.revocationLeft(). " +
+              notice.change);
+    const self = this;
+    if (!notice.units.length) {
+      log.debug("Leaving AuthorizationRevocation.revocationLeft(). Nothing.");
+      return;
+    }
+    realmTable.run(notice.realm || realmTable.current(), function () {
+      const why = String(notice.why || '');
+      const actor = String(notice.actor || '');
+      try {
+        self.leave({ change: notice.change, target: notice.target, why: why,
+                     actor: actor,
+                     createdAt: Number(notice.at) || self.deps.now() },
+                   notice.units, false);
+      } catch (e: any) {
+        log.debug("Caught in AuthorizationRevocation.revocationLeft(): " +
+                  ((e && e.message) || e));
+        self.notWritten(notice.change, notice.target, actor, why,
+                        notice.units.length, 0, e);
+      }
+    });
+    log.debug("Leaving AuthorizationRevocation.revocationLeft().");
   }
 
   // A realm's partition id: the default realm is `realms.DEFAULT_ID`,
@@ -1202,7 +1369,7 @@ class AuthorizationRevocation {
   // Answers what the first slice revoked.
   private start(change: string, target: string, actor: string, why: string,
                 at: number, units: Unit[], deferAll?: boolean): number {
-    const { log, errorCodes: codes, realms: realmTable } = this.deps;
+    const { log, realms: realmTable } = this.deps;
     log.debug("Entering AuthorizationRevocation.start(). " + units.length +
               " subject(s)" + (deferAll ? ", all for the job." : "."));
     if (!units.length) {
@@ -1212,49 +1379,111 @@ class AuthorizationRevocation {
     const size = this.deps.slice;
     // DEFERRED WHOLE (#2321's policy half): a policy write's units are the
     // job's alone, so the save answers without deciding a token.
-    const first = deferAll ? { revoked: 0, failed: '' }
+    const first = deferAll ? { revoked: 0, left: [] as Unit[] }
       : this.revokeSlice(units.slice(0, size), at, why || change);
+    let unwritten: Unit[] = [];
+    if (first.left.length) {
+      try {
+        this.leave({ change: change, target: target, why: why, actor: actor,
+                     createdAt: at }, first.left, true);
+      } catch (e: any) {
+        log.debug("Caught in AuthorizationRevocation.start(): " +
+                  ((e && e.message) || e));
+        unwritten = first.left;
+        if (!deferAll && units.length <= size) {
+          this.notWritten(change, target, actor, why, unwritten.length,
+                          first.revoked, e, units.length);
+          log.debug("Leaving AuthorizationRevocation.start(). Not written.");
+          return first.revoked;
+        }
+      }
+    }
+    const failed = first.left.length ? 'STS-OAUTH-1022' : '';
     if (!deferAll && units.length <= size) {
       this.record(change, target, actor, why, units.length, first.revoked,
-                  first.failed ? 'STS-OAUTH-1022' : '');
+                  failed);
       log.debug("Leaving AuthorizationRevocation.start(). " + first.revoked);
       return first.revoked;
     }
     const realm = this.partition(realmTable.currentId());
     const id = this.deps.newId();
-    const rest = deferAll ? units : units.slice(size);
-    const chunks = Math.ceil(rest.length / size);
-    // The chunks written so far, taken back if the header cannot be
-    // written; what cannot be taken back the job removes as an orphan.
-    const written: string[] = [];
+    // With what could not be written down by itself, which has a row to be
+    // tried from so.
+    const rest = deferAll ? units : units.slice(size).concat(unwritten);
     try {
-      const chunkStore = this.deps.chunks.realmMap(realm);
-      for (let i = 0; i < chunks; i++) {
-        written.push(id + '#' + i);
-        chunkStore.set(id + '#' + i,
-                       { id: id, createdAt: this.deps.now(),
-                         units: rest.slice(i * size, (i + 1) * size) });
-      }
-      const row: PendingRow = {
-        id: id, change: change, target: target, why: why, actor: actor,
-        createdAt: at, subjects: units.length, chunks: chunks, cursor: 0,
-        revoked: first.revoked, failed: first.failed
-      };
-      this.deps.rows.realmMap(realm).set(id, row);
+      this.writeDown(realm, id, { id: id, change: change, target: target,
+        why: why, actor: actor, createdAt: at, subjects: units.length,
+        chunks: 0, cursor: 0, revoked: first.revoked, failed: failed },
+      rest, false);
     } catch (e: any) {
       log.debug("Caught in AuthorizationRevocation.start(): " +
                 ((e && e.message) || e));
-      log.error(codes.tag('STS-OAUTH-1025') + 'oauth2: the ' + rest.length +
-                ' subject(s) left after ' + (why || change) + ' could not ' +
-                'be written down for the drain, and keep their tokens until ' +
-                'they expire: ' + ((e && e.message) || e));
-      this.record(change, target, actor, why, units.length, first.revoked,
-                  'STS-OAUTH-1025');
-      this.dropChunks(realm, written);
+      this.notWritten(change, target, actor, why, rest.length, first.revoked,
+                      e, units.length);
     }
     log.debug("Leaving AuthorizationRevocation.start(). " + first.revoked +
-              " now, " + rest.length + " subject(s) pending.");
+              " now, " + (rest.length + first.left.length -
+                           unwritten.length) + " subject(s) pending.");
     return first.revoked;
+  }
+
+  // Writes a change down for the job, a chunk per slice and then the header,
+  // under a key of its realm. `again` says that its units failed already, so
+  // they wait. It throws where the store does not take it, with no chunk left
+  // behind; what cannot be taken back the job removes as an orphan.
+  private writeDown(realm: string, key: string, row: PendingRow,
+                    units: Unit[], again: boolean): void {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.writeDown(). " + key);
+    const size = this.deps.slice;
+    const written: string[] = [];
+    try {
+      const chunkStore = this.deps.chunks.realmMap(realm);
+      for (let i = 0; i * size < units.length; i++) {
+        const slice = units.slice(i * size, (i + 1) * size);
+        written.push(key + '#' + i);
+        chunkStore.set(key + '#' + i, again ? this.retryChunk(key, slice, 0)
+          : { id: key, createdAt: this.deps.now(), units: slice });
+      }
+      this.deps.rows.realmMap(realm).set(key, Object.assign({}, row,
+        { chunks: written.length }));
+    } catch (e: any) {
+      log.debug("Caught in AuthorizationRevocation.writeDown(): " +
+                ((e && e.message) || e));
+      this.dropChunks(realm, written);
+      log.debug("Leaving AuthorizationRevocation.writeDown(). Thrown.");
+      throw e;
+    }
+    log.debug("Leaving AuthorizationRevocation.writeDown().");
+  }
+
+  // Writes down what an act could not finish, as a change of its own: see
+  // the header. Throws where it cannot.
+  private leave(of: Json, units: Unit[], again: boolean): void {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationRevocation.leave(). " + units.length);
+    const id = this.deps.newId();
+    this.writeDown(this.partition(this.deps.realms.currentId()), LEFT + id,
+      { id: id, left: true, change: of.change, target: of.target,
+        why: of.why, actor: of.actor, createdAt: of.createdAt,
+        subjects: units.length, chunks: 0, cursor: 0, revoked: 0,
+        failed: '' }, units, again);
+    log.debug("Leaving AuthorizationRevocation.leave().");
+  }
+
+  // Subjects that could not be written down keep their tokens.
+  private notWritten(change: string, target: string, actor: string,
+                     why: string, left: number, revoked: number, e: any,
+                     subjects?: number): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering AuthorizationRevocation.notWritten(). " + left);
+    log.error(codes.tag('STS-OAUTH-1025') + 'oauth2: the ' + left +
+              ' subject(s) left after ' + (why || change) + ' could not ' +
+              'be written down for the drain, and keep their tokens until ' +
+              'they expire: ' + ((e && e.message) || e));
+    this.record(change, target, actor, why, subjects || left, revoked,
+                'STS-OAUTH-1025');
+    log.debug("Leaving AuthorizationRevocation.notWritten().");
   }
 
   // One audit row per change, with its count and, where it failed, its
@@ -1319,21 +1548,29 @@ class AuthorizationRevocation {
    *   failed }`
    */
   async drain(realmId: string, ctx?: Json): Promise<Json> {
-    const { log, errorCodes: codes, realms: realmTable } = this.deps;
+    const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AuthorizationRevocation.drain(). " + realmId);
-    const self = this;
     const realm = this.partition(realmId);
     const store = this.deps.rows.realmMap(realm);
-    const chunkStore = this.deps.chunks.realmMap(realm);
     const out = { changes: 0, slices: 0, revoked: 0, finished: 0,
                   waiting: 0, failed: 0 };
     const ids = Array.from(store.values()).sort(function (a: Json, b: Json) {
       return Number(a.createdAt) - Number(b.createdAt);
     }).map(function (row: Json) {
-      return String(row.id);
+      return (row.left ? LEFT : '') + String(row.id);
     });
+    const run = { left: 0, unwritten: 0, owner: true };
     // THE REALM-WIDE RE-DECISIONS FIRST, AS ONE WALK (`drainScans()`).
-    if (!(await this.drainScans(realm, ctx, out))) {
+    try {
+      run.owner = await this.drainScans(realm, ctx, out);
+    } catch (e: any) {
+      // The walk stays at its cursor for the next run.
+      log.debug("Caught in AuthorizationRevocation.drain(): " +
+                ((e && e.message) || e));
+      out.failed++;
+      run.unwritten++;
+    }
+    if (!run.owner) {
       log.debug("Leaving AuthorizationRevocation.drain(). No longer " +
                 "the run's owner.");
       return out;
@@ -1344,87 +1581,198 @@ class AuthorizationRevocation {
       if (head && head.scan) {
         continue;
       }
-      for (;;) {
-        if (ctx && typeof ctx.stillOwner === 'function' &&
-            !ctx.stillOwner()) {
-          log.debug("Leaving AuthorizationRevocation.drain(). No longer " +
-                    "the run's owner.");
-          return out;
-        }
-        const row: PendingRow | undefined = store.get(id);
-        if (!row) {
-          break;
-        }
-        const cursor = Number(row.cursor) || 0;
-        const claimed = await this.deps.claims().claim({
-          scope: SLICE_SCOPE, value: id + '|' + cursor,
-          ttlMs: SLICE_CLAIM_MS, realm: realm });
-        if (!claimed || !claimed.ok) {
-          if (claimed && claimed.reason === 'used') {
-            // Another node holds this slice, or held it and died: its
-            // claim lapses, and the next run does it.
-            out.waiting++;
-            break;
-          }
-          out.failed++;
-          log.error(codes.tag('STS-OAUTH-1023') + 'oauth2: a slice of the ' +
-                    'tokens to revoke after ' + (row.why || row.change) +
-                    ' could not be claimed; it stays for the next run: ' +
-                    String((claimed && claimed.why) || 'no answer'));
-          break;
-        }
-        const chunk = chunkStore.get(id + '#' + cursor);
-        const missing = !(chunk && Array.isArray(chunk.units));
-        if (missing) {
-          // A chunk the header names and the store does not hold: those
-          // subjects cannot be revoked. Said, coded and carried onto the
-          // change's audit row; the cursor moves on, since waiting cannot
-          // bring the chunk back.
-          log.error(codes.tag('STS-OAUTH-1026') + 'oauth2: slice ' + cursor +
-                    ' of the tokens to revoke after ' +
-                    (row.why || row.change) + ' is missing from the store; ' +
-                    'its subjects keep their tokens until they expire.');
-        }
-        const units: Unit[] = missing ? [] : chunk.units;
-        const slice = realmTable.run(realm, function () {
-          return self.revokeSlice(units, Number(row.createdAt),
-                                  row.why || row.change);
-        }) as { revoked: number; failed: string };
-        out.slices++;
-        out.revoked += slice.revoked;
-        // COMPARE AND SET: written only while the cursor is still where
-        // this slice began.
-        const now: PendingRow | undefined = store.get(id);
-        if (!now || Number(now.cursor) !== cursor) {
-          log.debug("AuthorizationRevocation.drain(): the cursor of " + id +
-                    " moved under this slice; leaving it to its mover.");
-          break;
-        }
-        const next = cursor + 1;
-        const revoked = Number(now.revoked || 0) + slice.revoked;
-        const failed = missing ? 'STS-OAUTH-1026'
-          : (slice.failed || now.failed || '');
-        chunkStore.delete(id + '#' + cursor);
-        if (next >= Number(now.chunks)) {
-          store.delete(id);
-          out.finished++;
-          realmTable.run(realm, function () {
-            self.record(now.change, now.target, now.actor, now.why,
-                        now.subjects, revoked,
-                        failed === 'STS-OAUTH-1026' ? failed
-                          : (failed ? 'STS-OAUTH-1022' : ''));
-          });
-          break;
-        }
-        store.set(id, Object.assign({}, now, { cursor: next,
-                                               revoked: revoked,
-                                               failed: failed }));
+      try {
+        run.owner = await this.drainChange(realm, id, ctx, out, run);
+      } catch (e: any) {
+        // The store refused a write of the change's own rows: it stays where
+        // it was for the next run, and the others are done.
+        log.debug("Caught in AuthorizationRevocation.drain(): " +
+                  ((e && e.message) || e));
+        out.failed++;
+        run.unwritten++;
       }
+      if (!run.owner) {
+        break;
+      }
+    }
+    // One line for a run, however much of it could not be done.
+    if (run.left) {
+      log.error(codes.tag('STS-OAUTH-1022') + 'oauth2: the tokens of ' +
+                run.left + ' subject(s) could not all be revoked in this ' +
+                'run in realm ' + realm + '; they are tried again.');
+    }
+    if (run.unwritten) {
+      log.error(codes.tag('STS-OAUTH-1025') + 'oauth2: ' + run.unwritten +
+                ' time(s) in this run a pending token revocation of realm ' +
+                realm + ' could not be written down; they are tried again.');
+    }
+    if (!run.owner) {
+      log.debug("Leaving AuthorizationRevocation.drain(). No longer " +
+                "the run's owner.");
+      return out;
     }
     (out as Json).orphans = this.sweepOrphans(realm);
     log.debug("Leaving AuthorizationRevocation.drain(). " +
               JSON.stringify(out));
     return out;
+  }
+
+  // Does one change as far as it will go now. False where this node is no
+  // longer the run's owner; throws where the store refuses the change's own
+  // rows.
+  private async drainChange(realm: string, id: string, ctx: Json, out: Json,
+                            run: { left: number; unwritten: number }):
+                            Promise<boolean> {
+    const { log, errorCodes: codes, realms: realmTable } = this.deps;
+    log.debug("Entering AuthorizationRevocation.drainChange(). " + id);
+    const self = this;
+    const store = this.deps.rows.realmMap(realm);
+    const chunkStore = this.deps.chunks.realmMap(realm);
+    for (;;) {
+      if (ctx && typeof ctx.stillOwner === 'function' &&
+          !ctx.stillOwner()) {
+        log.debug("Leaving AuthorizationRevocation.drainChange(). No longer " +
+                  "the run's owner.");
+        return false;
+      }
+      const row: PendingRow | undefined = store.get(id);
+      if (!row) {
+        break;
+      }
+      const cursor = Number(row.cursor) || 0;
+      const due: Chunk | undefined = chunkStore.get(id + '#' + cursor);
+      if (due && Number(due.notBefore) > this.deps.now()) {
+        // Failed units waiting for their next try, and nothing after them
+        // but others.
+        out.waiting++;
+        break;
+      }
+      const before = Number(due && due.tries) || 0;
+      const claimed = await this.deps.claims().claim({
+        scope: SLICE_SCOPE, value: id + '|' + cursor +
+          (before ? '|' + before : ''),
+        ttlMs: SLICE_CLAIM_MS, realm: realm });
+      if (!claimed || !claimed.ok) {
+        if (claimed && claimed.reason === 'used') {
+          // Another node holds this slice, or held it and died: its
+          // claim lapses, and the next run does it.
+          out.waiting++;
+          break;
+        }
+        out.failed++;
+        log.error(codes.tag('STS-OAUTH-1023') + 'oauth2: a slice of the ' +
+                  'tokens to revoke after ' + (row.why || row.change) +
+                  ' could not be claimed; it stays for the next run: ' +
+                  String((claimed && claimed.why) || 'no answer'));
+        break;
+      }
+      const chunk = chunkStore.get(id + '#' + cursor);
+      const missing = !(chunk && Array.isArray(chunk.units));
+      if (!missing && (Number(chunk.tries) || 0) !== before) {
+        // Tried by another run since it was read, and waiting again.
+        out.waiting++;
+        break;
+      }
+      if (missing) {
+        // A chunk the header names and the store does not hold: those
+        // subjects cannot be revoked. Said, coded and carried onto the
+        // change's audit row; the cursor moves on, since waiting cannot
+        // bring the chunk back.
+        log.error(codes.tag('STS-OAUTH-1026') + 'oauth2: slice ' + cursor +
+                  ' of the tokens to revoke after ' +
+                  (row.why || row.change) + ' is missing from the store; ' +
+                  'its subjects keep their tokens until they expire.');
+      }
+      const units: Unit[] = missing ? [] : chunk.units;
+      const slice = realmTable.run(realm, function () {
+        return self.revokeSlice(units, Number(row.createdAt),
+                                row.why || row.change);
+      }) as { revoked: number; left: Unit[] };
+      out.slices++;
+      out.revoked += slice.revoked;
+      run.left += slice.left.length;
+      // COMPARE AND SET: written only while the cursor is still where
+      // this slice began.
+      const now: PendingRow | undefined = store.get(id);
+      if (!now || Number(now.cursor) !== cursor) {
+        log.debug("AuthorizationRevocation.drain(): the cursor of " + id +
+                  " moved under this slice; leaving it to its mover.");
+        break;
+      }
+      const next = cursor + 1;
+      const revoked = Number(now.revoked || 0) + slice.revoked;
+      let failed = missing ? 'STS-OAUTH-1026' : (now.failed || '');
+      // What failed is written down before the cursor moves past the chunk
+      // it came from: as a change of its own, or, of one that is that
+      // already, as its last chunk. Where the store refuses that, the cursor
+      // does not move.
+      let chunks = Number(now.chunks);
+      if (slice.left.length) {
+        try {
+          if (now.left) {
+            chunkStore.set(id + '#' + chunks,
+                           this.retryChunk(id, slice.left, before));
+            chunks++;
+          } else {
+            failed = failed || 'STS-OAUTH-1022';
+            realmTable.run(realm, function () {
+              self.leave(now, slice.left, true);
+            });
+          }
+        } catch (e: any) {
+          log.debug("Caught in AuthorizationRevocation.drainChange(): " +
+                    ((e && e.message) || e));
+          run.unwritten++;
+          this.keepSlice(realm, id, now, slice, before);
+          break;
+        }
+      }
+      // The header before the chunk: a chunk without one is swept, and a
+      // header naming a chunk that is gone would be a subject missed.
+      if (next >= chunks) {
+        store.delete(id);
+        out.finished++;
+        realmTable.run(realm, function () {
+          self.record(now.change, now.target, now.actor, now.why,
+                      now.subjects, revoked, failed);
+        });
+        chunkStore.delete(id + '#' + cursor);
+        break;
+      }
+      store.set(id, Object.assign({}, now, { cursor: next,
+                                             chunks: chunks,
+                                             revoked: revoked,
+                                             failed: failed }));
+      chunkStore.delete(id + '#' + cursor);
+    }
+    log.debug("Leaving AuthorizationRevocation.drainChange().");
+    return true;
+  }
+
+  // A slice whose rest the store would not take: its change's row says so,
+  // and it stays under the cursor, with only what is left of it and a wait
+  // where the store takes that. Where it does not, the slice is as it was and
+  // waits for its claim to lapse; what of it is revoked is not revoked again.
+  private keepSlice(realm: string, id: string, row: PendingRow,
+                    slice: { revoked: number; left: Unit[] },
+                    tries: number): void {
+    const { log, realms: realmTable } = this.deps;
+    log.debug("Entering AuthorizationRevocation.keepSlice(). " + id);
+    const self = this;
+    realmTable.run(realm, function () {
+      self.record(row.change, row.target, row.actor, row.why,
+                  slice.left.length, slice.revoked, 'STS-OAUTH-1025');
+    });
+    try {
+      this.deps.rows.realmMap(realm).set(id, Object.assign({}, row, {
+        revoked: Number(row.revoked || 0) + slice.revoked }));
+      this.deps.chunks.realmMap(realm).set(id + '#' + Number(row.cursor),
+        this.retryChunk(id, slice.left, tries));
+    } catch (e: any) {
+      log.debug("Caught in AuthorizationRevocation.keepSlice(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving AuthorizationRevocation.keepSlice().");
   }
 
   // Chunks this process wrote for a change whose header it could not
@@ -1557,6 +1905,20 @@ class AuthorizationRevocation {
       redecider: function (): Json {
         return require('./token_redecision');
       },
+      authn: function (): Json {
+        return require('../authn/authn');
+      },
+      isBoundTo: function (record: Json, keys: Json): boolean {
+        return require('../common/devices').Devices.isBoundTo(record, keys);
+      },
+      signalTokens: function (signal: Json): Json {
+        return require('../ssf/ssf_receivers').surfaceTokens(signal);
+      },
+      withdrawSigner: function (realm: string, signer: Json): Json {
+        return require('../common/signing_rotation').withdrawSigner(realm,
+          signer.unit, signer.kid, { compromised: signer.compromised,
+            requestedBy: signer.requestedBy, again: true });
+      },
       now: function (): number {
         return Date.now();
       },
@@ -1605,6 +1967,7 @@ export = {
   SLICE_SCOPE: SLICE_SCOPE,
   SLICE_CLAIM_MS: SLICE_CLAIM_MS,
   CHANGE_MARGIN_MS: CHANGE_MARGIN_MS,
+  RETRY_BASE_MS: RETRY_BASE_MS,
   ORPHAN_AGE_MS: ORPHAN_AGE_MS,
   /**
    * Installs the instance the composition root built.
@@ -1627,6 +1990,7 @@ export = {
   clientHolds: slot.forward('clientHolds'),
   redecisionStarted: slot.forward('redecisionStarted'),
   scanStarted: slot.forward('scanStarted'),
+  revocationLeft: slot.forward('revocationLeft'),
   pendingIn: slot.forward('pendingIn'),
   drain: slot.forward('drain')
 };
