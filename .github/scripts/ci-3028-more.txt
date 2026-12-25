@@ -1,0 +1,12 @@
+admin_api
+sts_admin_api_auth
+sts_admin_api_gate
+sts_admin_api_operations
+sts_realm_administrators
+sts_realm_rules
+sts_authzen
+sts_authzen_admin_view
+sts_authzen_conformance
+sts_authzen_search_access
+sts_delegated_permissions_example
+sts_scim_client
