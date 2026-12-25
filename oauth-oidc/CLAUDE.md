@@ -2185,8 +2185,8 @@ so must `admin-ui/admin.ts`.
    persisted `realms.map` entry the consent POST writes
    (`noteConsented()`) and this pass SPENDS, once across the cluster
    (`cluster_claims`, scope `oauth.consent-answer`; an answer the store cannot
-   say is unspent is none, and the person is asked again). The digest is a SHA-256 of the
-   canonical array, so an Allow for 12.50 is not one for 13.00, and a query
+   say is unspent is none, and the person is asked again). The digest is a
+   SHA-256 of the canonical array, so an Allow for 12.50 is not one for 13.00, and a query
    marker a client could add itself was refused as the mechanism. Scopes are
    recorded as before; details never are. `openid_credential` keeps the scope
    rules, which is what every OpenID4VCI wallet already meets. `prompt=none`

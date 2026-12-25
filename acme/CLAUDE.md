@@ -332,8 +332,9 @@ edits the row as it is held NOW; there is no `saveAccount()`.
 * **One account per key, across the cluster**: an account that opens with a
   key or changes to it holds the key's lock (`Acme.lockNewKey()`,
   `common/holder_lock.js`, scope `acme.new-key`) in the realm it was asked
-  in, until its change has committed or been rolled back. Who comes second
-  waits, catches up with the store and finds the key's account. The lock is
+  in, until its unit has ended and its handler has too (a client that hangs
+  up ends the first and not the second). Who comes second waits, catches up
+  with the store and finds the key's account. The lock is
   not kept after that, so a key an account has left is free at once. Neither
   claim may be made for the service instead of the realm: an account's id
   comes from its key alone, and one key may have an account in two realms.

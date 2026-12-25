@@ -619,6 +619,30 @@ function childMain() {
          'nor does such a key open a second account, and the binding ' +
          'presented with it is not spent',
          opens.status + ' ' + opens.text + unspent.text);
+    // A client that hangs up does not give the lock back for its request.
+    const asOnce = global.fetch;
+    const hangUp = new AbortController();
+    const leaver = await open();
+    const quits = await hold('acme.key-change', 1, function () {
+      global.fetch = function (url, opts) {
+        return asOnce(url, Object.assign({ signal: hangUp.signal }, opts));
+      };
+      return [client.keyChange(leaver.key, leaver.kid,
+                               C.generateAccountKey('ES256'))
+        .catch(function (e) { return { gone: String(e.name) }; })];
+    });
+    global.fetch = asOnce;
+    hangUp.abort();
+    await new Promise(function (resolve) { setTimeout(resolve, 200); });
+    const during = node.held('acme.new-key');
+    const quit = (await quits.finish())[0];
+    for (let i = 0; i < 200 && node.held('acme.new-key'); i += 1) {
+      await new Promise(function (resolve) { setTimeout(resolve, 10); });
+    }
+    note(quit.gone === 'AbortError' && during === 1 &&
+         node.held('acme.new-key') === 0,
+         'the key stays locked for a request whose client hung up until it ' +
+         'has ended', quit.gone + ' ' + during);
     const free = C.generateAccountKey('ES256');
     node.unread(true);
     const unread = await client.keyChange(mine.key, mine.kid, free);

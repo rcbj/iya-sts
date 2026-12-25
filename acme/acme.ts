@@ -641,7 +641,9 @@ class Acme {
     log.debug("Entering Acme.contextOf().");
     log.debug("Leaving Acme.contextOf().");
     return { req: req, res: res, operation: operation, urls: this.urlsFor(req),
-             identity: '', principal: null, target: null };
+             identity: '', principal: null, target: null,
+             // Gives a key's lock back, once the handler has ended.
+             unlock: null as (() => void) | null };
   }
 
   // Turned off, over plain HTTP in product mode, or throttled. Answers true
@@ -714,6 +716,9 @@ class Acme {
           self.acmeProblem(ctx, 500, 'serverInternal', 'STS-ACME-0095', 'The ' +
                            'server could not complete the request.');
         }
+      }).then(function () {
+        // The lock of a key, whatever ended the request (`lockNewKey()`).
+        return ctx.unlock ? ctx.unlock() : null;
       });
     };
   }
@@ -749,8 +754,10 @@ class Acme {
   // ONE ACCOUNT TAKES A KEY AT A TIME, ACROSS THE CLUSTER, whether it opens
   // with the key or changes to it: who comes second waits, catches up with
   // the store and finds the key's account. The lock is given back once the
-  // account has committed or been rolled back; with no unit of work, once
-  // the request has been answered. False when the refusal has been sent.
+  // handler has ended AND its unit of work has committed or been rolled back.
+  // Either may come first: a client that hangs up ends the unit, and what the
+  // handler writes after that is written all the same. False when the refusal
+  // has been sent.
   private async lockNewKey(ctx, thumbprint: string): Promise<boolean> {
     const { log, writeScope } = this.deps;
     log.debug("Entering Acme.lockNewKey().");
@@ -766,15 +773,19 @@ class Acme {
       log.debug("Leaving Acme.lockNewKey(). Refused.");
       return false;
     }
+    let waitsFor = 1;
     const unlock = function (): void {
       log.debug("Entering unlock().");
-      NEW_KEY_LOCK.release(lock);
-      log.debug("Leaving unlock().");
+      waitsFor -= 1;
+      if (waitsFor === 0) {
+        NEW_KEY_LOCK.release(lock);
+      }
+      log.debug("Leaving unlock(). Waits for " + waitsFor + ".");
     };
+    ctx.unlock = unlock;
     if (writeScope.compensate(unlock)) {
       writeScope.afterCommit(unlock);
-    } else {
-      ctx.res.once('close', unlock);
+      waitsFor += 1;
     }
     log.debug("Leaving Acme.lockNewKey().");
     return true;
