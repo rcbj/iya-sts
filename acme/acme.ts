@@ -155,7 +155,6 @@ const PROFILE_DESCRIPTIONS = {
                      'user principal name (userPrincipalName, else mail).'
 };
 
-// Rows per page of an account's orders list (section 7.1.2.1).
 // The lock of the key an account opens with or changes to
 // (`common/holder_lock.js`), and how long a second request for it waits.
 const NEW_KEY_LOCK = holderLock.create(undefined, {
@@ -180,6 +179,7 @@ const NEW_KEY_LOCK = holderLock.create(undefined, {
     }
   }
 });
+// Rows per page of an account's orders list (section 7.1.2.1).
 const ORDERS_PER_PAGE = 100;
 
 // A path segment this service minted: base64url, bounded. Anything else in an
