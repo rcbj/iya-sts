@@ -5213,6 +5213,7 @@ Scope: `admin:read`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `rows` | query | one of `all`, `shown` |  | `shown` leaves out `endpoints`, whose paths `rows` lists too and which the console does not draw; the default is `all`, the whole answer. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 

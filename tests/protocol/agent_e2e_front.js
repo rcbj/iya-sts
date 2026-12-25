@@ -20,7 +20,11 @@
 // file it can read (`outbound_test_ca.js`, whose directory both sides see).
 // The browsers trust the one key, by its pin.
 //
-// Requests pass through as they are. What is under test is at either end.
+// Requests pass through as they are, but for what a proxy in front of a plain
+// http service has to do: it says that the browser came over https, and it
+// corrects a redirect to the same place that says http. Bifrost builds each of
+// its redirects from the connection it sees itself, whatever it is told. What
+// is under test is at either end.
 //
 // Not a job.
 // ---------------------------------------------------------------------------
@@ -70,10 +74,16 @@ async function start(name) {
     log.debug('Entering listen(). ' + origin);
     const target = new URL(origin);
     const listener = https.createServer(leaf, function (req, res) {
+      const plain = 'http://' + req.headers.host + '/';
       const onward = http.request({ host: target.hostname, port: target.port,
-        method: req.method, path: req.url, headers: req.headers },
+        method: req.method, path: req.url, headers: Object.assign({},
+          req.headers, { 'x-forwarded-proto': 'https' }) },
       function (answer) {
-        res.writeHead(answer.statusCode, answer.headers);
+        const headers = Object.assign({}, answer.headers);
+        if (String(headers.location || '').startsWith(plain)) {
+          headers.location = headers.location.replace('http:', 'https:');
+        }
+        res.writeHead(answer.statusCode, headers);
         answer.pipe(res);
       });
       onward.on('error', function (e) {

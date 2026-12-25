@@ -6,13 +6,14 @@
 // File: tests/agent_gateways_compose.js
 //
 // ===========================================================================
-// THE FOUR MCP GATEWAYS ARE STARTED AS THEIR PROJECTS SHIP THEM (#3028,
-// section 19).
+// THE MCP GATEWAYS ARE STARTED AS THEIR PROJECTS SHIP THEM (#3028, section
+// 19; #3257).
 //
 // docker-compose-agent-gateways.yml brings agentgateway, ContextForge, Obot
 // and Bifrost up beside the test stack, and tests/agent-gateways/ holds what
-// configures them. This holds those files to what the jobs that drive the
-// gateways cannot see from a passing run:
+// configures them. Envoy and a second agentgateway, which ask by external
+// authorization (#3257), are there too. This holds those files to what the
+// jobs that drive the gateways cannot see from a passing run:
 //
 //   * a digest names each image, and no variable stands anywhere in it;
 //   * a gateway is only ever started by asking: every service is behind the
@@ -40,12 +41,23 @@ const ROOT = path.join(__dirname, '..');
 const FILE = 'docker-compose-agent-gateways.yml';
 const PROFILE = 'agent-gateways';
 const PREPARE = 'agent-gateways-prepare';
-// The four the ticket names, and the registry each project publishes to.
+// The gateways, and the registry each project publishes to.
 const GATEWAYS = {
   agentgateway: 'cr.agentgateway.dev/agentgateway',
   contextforge: 'ghcr.io/ibm/mcp-context-forge',
   obot: 'ghcr.io/obot-platform/obot',
-  bifrost: 'docker.io/maximhq/bifrost'
+  bifrost: 'docker.io/maximhq/bifrost',
+  envoy: 'docker.io/envoyproxy/envoy',
+  agentgatewaygrpc: 'cr.agentgateway.dev/agentgateway'
+};
+// The job of each. The last two ask by external authorization (#3257).
+const JOBS = {
+  agentgateway: 'sts_agent_gateway_agentgateway.js',
+  contextforge: 'sts_agent_gateway_contextforge.js',
+  obot: 'sts_agent_gateway_obot.js',
+  bifrost: 'sts_agent_gateway_bifrost.js',
+  envoy: 'sts_ext_authz_envoy.js',
+  agentgatewaygrpc: 'sts_ext_authz_agentgateway.js'
 };
 // How each of these products, or the languages they are written in, spells
 // "do not verify the certificate".
@@ -84,7 +96,7 @@ function checkTheFile(t) {
   const all = services(read(FILE));
   t.equal(Object.keys(all).sort().join(','), Object.keys(GATEWAYS)
     .concat([PREPARE, 'companion', 'tests']).sort().join(','),
-  'the file has the four gateways, what prepares them, the runner, and ' +
+  'the file has the gateways, what prepares them, the runner, and ' +
     'the companion whose agents call them');
   Object.keys(all).forEach(function (name) {
     if (name !== 'tests' && name !== 'companion') {
@@ -154,14 +166,16 @@ function checkOptIn(t) {
 function checkConfiguration(t) {
   log.debug('Entering checkConfiguration().');
   const jobs = Object.keys(GATEWAYS).map(function (name) {
-    return 'tests/protocol/sts_agent_gateway_' + name + '.js';
+    return 'tests/protocol/' + JOBS[name];
   });
   const given = fs.readdirSync(path.join(ROOT, 'tests/agent-gateways'))
     .map(function (name) {
       return 'tests/agent-gateways/' + name;
     });
   t.check(given.length > 0, 'there is a configuration to read', '');
-  [FILE, 'tests/protocol/agent_gateway_kit.js'].concat(given, jobs)
+  [FILE, 'tests/protocol/agent_gateway_kit.js',
+   'tests/protocol/ext_authz_kit.js',
+   'tests/protocol/ext_authz_gateway_kit.js'].concat(given, jobs)
     .forEach(function (name) {
       const found = UNVERIFIED.exec(read(name));
       t.check(!found, name + ' turns no certificate check off',
@@ -195,7 +209,7 @@ function checkJobs(t) {
   t.equal(rows.map(function (row) {
     return row.agentGateway + '=' + row.file;
   }).sort().join(','), Object.keys(GATEWAYS).map(function (name) {
-    return name + '=sts_agent_gateway_' + name + '.js';
+    return name + '=' + JOBS[name];
   }).sort().join(','), 'each gateway has one job, which names it');
   log.debug('Leaving checkJobs().');
 }
@@ -211,7 +225,7 @@ function run(t) {
 
 module.exports = {
   name: 'agent_gateways_compose',
-  describe: 'the four MCP gateways are pinned, opt-in, unprivileged and ' +
+  describe: 'the MCP gateways are pinned, opt-in, unprivileged and ' +
     'configured with verification on (#3028)',
   run: run
 };

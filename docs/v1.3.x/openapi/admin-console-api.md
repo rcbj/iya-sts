@@ -2814,6 +2814,7 @@ Scope: `admin:console`.
 | `groupsPage` | query | integer |  | Which page of `groups` to return, clamped as `page` is. |
 | `groupGrantsPage` | query | integer |  | Which page of `groupGrants` to return, clamped as `page` is. |
 | `groupPermissionsPage` | query | integer |  | Which page of `groupPermissions` to return, clamped as `page` is. |
+| `rows` | query | one of `all`, `shown` |  | `shown` answers in `users` only the people the console draws: the 20 that match `userq` from `userfrom`, and none once `user` names somebody. The default is `all`, every identity known. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
