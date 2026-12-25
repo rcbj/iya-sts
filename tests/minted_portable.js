@@ -12,8 +12,8 @@
 //      every MariaDB spelling of `minted_queries.js` and `session_queries.js`,
 //      compiled for MariaDB, carries none of PostgreSQL's syntax; and the
 //      PostgreSQL text of those two modules is what it was.
-//   B. AGAINST A REAL POSTGRESQL (STS_TEST_POSTGRES_URL; a schema of the
-//      test's own, made by the driver's open() and dropped), the driver under
+//   B. AGAINST A REAL POSTGRESQL (STS_TEST_POSTGRES_URL; a database of the
+//      test's own, its schema made by the driver's open()), the driver under
 //      `persistence.sqlDialect=portable`, so the library runs on the
 //      reference engine.
 //   C. AGAINST A REAL MARIADB (STS_TEST_MARIADB_URL; a database of the
@@ -910,7 +910,7 @@ async function againstPostgres(t) {
   }
   t.log.info('=== B. the driver, portable, against a real PostgreSQL ===');
   const knexStore = require('../persistence/knex_store');
-  const schema = 'minted_portable_' + process.pid;
+  const scratch = 'minted_portable_' + process.pid;
   // VERIFIED, through the driver's own reading of a connection string
   // (`dialOptions()`): the chain and the host name, against the CA file
   // STS_TEST_POSTGRES_CA names (`tests/bulk_import.js`'s variable) or, with
@@ -925,20 +925,30 @@ async function againstPostgres(t) {
   const admin = knexStore.openConnection({
     connectionString: dial.connectionString, ssl: dial.ssl });
   await admin.connect();
-  await admin.query('CREATE SCHEMA ' + schema);
-  const scoped = url + (url.indexOf('?') >= 0 ? '&' : '?') +
-    'options=' + encodeURIComponent('-c search_path=' + schema);
+  // A DATABASE OF ITS OWN, as C has, and not a schema (#3425). `open()` makes
+  // `pg_trgm` IF NOT EXISTS, which is once a DATABASE: where it was already
+  // in `public`, as `postgres/schema.sql` leaves it, a search_path of the
+  // scratch schema alone could not see its operator class. With `public` on
+  // the path as well, open() would find the stack's own tables there.
+  await admin.query('CREATE DATABASE ' + scratch);
+  const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
+  let own = null;
   try {
     const opener = driverFor(scoped, 'postgres');
     await opener.open();
     await opener.close();
+    own = knexStore.openConnection({
+      connectionString: dial.connectionString.replace(
+        /\/[^/?]*(\?|$)/, '/' + scratch + '$1'), ssl: dial.ssl });
+    await own.connect();
     await contracts(t, 'B', scoped, 'postgres', function (text) {
-      return admin.query('SET search_path = ' + schema).then(function () {
-        return admin.query(text);
-      });
+      return own.query(text);
     });
   } finally {
-    await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
+    if (own) {
+      await own.end();
+    }
+    await admin.query('DROP DATABASE ' + scratch + ' WITH (FORCE)');
     await admin.end();
   }
   log.debug("Leaving againstPostgres().");
