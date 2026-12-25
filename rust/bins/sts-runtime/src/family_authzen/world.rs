@@ -39,6 +39,8 @@ use super::Authzen;
 /// The grant an exchange's questions are asked as.
 const GRANT: &str = "token exchange";
 const RESOURCE_SERVER: &str = "oauth2-resource-server";
+/// How many people are read before the directory is let go of.
+const PEOPLE_PAGE: usize = 1000;
 const NOBODY: &str = "the delegation policy is not available";
 
 fn text(value: &Json) -> String {
@@ -338,21 +340,31 @@ impl ExchangeWorld for Authzen {
 }
 
 impl Candidates for Authzen {
-    // `personNames()`, in its order: by the entry's name.
+    // `personNamesUpTo()`: the first by the entry's name, a page at a time,
+    // so nobody past the last one asked for is read.
     fn people(&self, most: usize) -> Vec<String> {
-        let named = self.shared.door.read(|t, r| {
-            // `in_container()` lists no people, so the tree is read.
-            let mut all: Vec<(String, String)> = t.realms()[r]
-                .entries
-                .values()
-                .filter(|e| t.is_person_dn(r, &e.dn))
-                .map(|e| (e.dn.to_lowercase(), Directory::person_name_of(e)))
-                .filter(|(_, name)| !name.is_empty())
-                .collect();
-            all.sort();
-            all.into_iter().take(most).map(|(_, name)| name).collect()
-        });
-        named.unwrap_or_default()
+        let (mut names, mut after) = (Vec::new(), String::new());
+        while names.len() < most {
+            let count = (most - names.len()).min(PEOPLE_PAGE);
+            let page = self.shared.door.read(|t, r| {
+                let entries = &t.realms()[r].entries;
+                let keys = entries.people(&after, count);
+                let people: Vec<String> = keys
+                    .iter()
+                    .filter_map(|key| entries.get(key))
+                    .filter(|e| t.is_person_dn(r, &e.dn))
+                    .map(Directory::person_name_of)
+                    .filter(|name| !name.is_empty())
+                    .collect();
+                (people, keys.last().cloned())
+            });
+            let Some((people, Some(last))) = page else {
+                break;
+            };
+            names.extend(people);
+            after = last;
+        }
+        names
     }
 
     fn applications(&self) -> Vec<SearchedApplication> {

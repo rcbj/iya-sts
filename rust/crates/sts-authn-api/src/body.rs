@@ -145,6 +145,31 @@ fn takes(schema: &Json, kind: &str) -> bool {
     })
 }
 
+/// The patterns that name members beside the declared ones.
+fn patterns_of(schema: &Json) -> Vec<(Regex, &Json)> {
+    let named = schema.get("patternProperties").and_then(Json::as_object);
+    named
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Regex::new(k).ok().map(|r| (r, v)))
+        .collect()
+}
+
+/// WHAT A MEMBER NAMED BY A PATTERN MAY HOLD WHERE THE PATTERN SAYS NO MORE:
+/// a short text, or the short texts of the boxes that are ticked.
+fn text_or_texts() -> Json {
+    let text = serde_json::json!({ "type": "string", "maxLength": 1024 });
+    serde_json::json!({ "oneOf": [text,
+        { "type": "array", "maxItems": 64, "items": text }] })
+}
+
+// Whether a schema says what its value is.
+fn says_what(schema: &Json) -> bool {
+    ["type", "oneOf", "anyOf", "const", "enum"]
+        .iter()
+        .any(|k| schema.get(*k).is_some())
+}
+
 /// A member refused for its name alone.
 fn polluting(key: &str) -> Problem {
     tracing::warn!(
@@ -168,10 +193,12 @@ fn polluting(key: &str) -> Problem {
 /// order.
 fn flatten(
     input: &Json,
-    properties: Option<&Map<String, Json>>,
+    schema: &Json,
     allow_text: bool,
 ) -> Result<IndexMap<String, Json>, Problem> {
     let mut out = IndexMap::new();
+    let properties = schema.get("properties").and_then(Json::as_object);
+    let patterns = patterns_of(schema);
     let Some(source) = input.as_object() else {
         return Ok(out);
     };
@@ -180,8 +207,13 @@ fn flatten(
             return Err(polluting(key));
         }
         let declared = properties.and_then(|p| p.get(key));
-        let repeats = declared.is_some_and(is_array_schema);
-        if repeats {
+        // A member a pattern names is one value or a list as it was sent.
+        let listed = declared.is_none()
+            && value.is_array()
+            && patterns.iter().any(|(name, one)| {
+                name.is_match(key) && (!says_what(one) || is_array_schema(one))
+            });
+        if listed || declared.is_some_and(is_array_schema) {
             let list: Vec<Json> = match value {
                 Json::Array(l) => l.clone(),
                 one => vec![one.clone()],
@@ -439,7 +471,7 @@ fn member_issues(schema: &Json, value: Option<&Json>, at: &str) -> Vec<Issue> {
             out
         }
         ("boolean", Some(Json::Bool(_))) => Vec::new(),
-        ("object" | "boolean", Some(other))
+        ("array" | "object" | "boolean", Some(other))
         | (_, Some(other @ (Json::Object(_) | Json::Bool(_)))) => {
             vec![wrong_type(kind, other, at)]
         }
@@ -498,15 +530,7 @@ fn first_issue(
             return Some(first);
         }
     }
-    let patterns: Vec<(Regex, &Json)> = schema
-        .get("patternProperties")
-        .and_then(Json::as_object)
-        .map(|p| {
-            p.iter()
-                .filter_map(|(k, v)| Regex::new(k).ok().map(|r| (r, v)))
-                .collect()
-        })
-        .unwrap_or_default();
+    let patterns = patterns_of(schema);
     if schema.get("additionalProperties") == Some(&Json::Bool(false)) {
         let unknown: Vec<&String> = members
             .keys()
@@ -538,7 +562,11 @@ fn first_issue(
             continue;
         }
         for (_, one) in patterns.iter().filter(|(p, _)| p.is_match(name)) {
-            let found = member_issues(one, Some(held), name);
+            let found = if says_what(one) {
+                member_issues(one, Some(held), name)
+            } else {
+                member_issues(&text_or_texts(), Some(held), name)
+            };
             if let Some(first) = found.into_iter().next() {
                 return Some(first);
             }
@@ -556,7 +584,7 @@ pub fn check_parsed(
     schema: &Json,
 ) -> Result<Map<String, Json>, Problem> {
     let properties = schema.get("properties").and_then(Json::as_object);
-    let members = flatten(value, properties, where_ == "body")?;
+    let members = flatten(value, schema, where_ == "body")?;
     if let Some(issue) = first_issue(schema, &members) {
         let field = issue.path.clone().unwrap_or_else(|| "(request)".into());
         let missing = issue.missing && issue.code == "invalid_type";
@@ -678,6 +706,32 @@ mod tests {
         let long = ask(json!({ "lim_count": "12345" })).unwrap_err();
         assert_eq!(long.field, "lim_count");
         assert!(ask(json!({ "other": "1" })).is_err());
+        assert!(ask(json!({ "lim_count": ["1"] })).is_err());
+    }
+
+    /// A pattern that says no more takes a text or a list of texts, and a
+    /// member it does not name is no list.
+    #[test]
+    fn a_pattern_takes_the_boxes_that_are_ticked() {
+        let schema = json!({ "type": "object",
+            "properties": { "shown": { "type": "string" } },
+            "patternProperties": { "^lim_": { "description": "a limit" } } });
+        let ask = |v: Json| check_parsed(&v, "body", &schema);
+        for held in [json!("a"), json!(["a", "b"]), json!(["a"]), json!([])] {
+            let sent = json!({ "lim_receiver": held });
+            assert_eq!(ask(sent.clone()).map(Json::Object), Ok(sent));
+        }
+        for wrong in [
+            json!({ "lim_receiver": [{ "x": 1 }, "a"] }),
+            json!({ "lim_receiver": [["a"]] }),
+            json!({ "lim_receiver": { "x": "a" } }),
+            json!({ "lim_receiver": ["a".repeat(1025)] }),
+            json!({ "lim_receiver": vec!["a"; 65] }),
+            json!({ "shown": ["a", "b"] }),
+            json!({ "other": ["a", "b"] }),
+        ] {
+            assert!(ask(wrong.clone()).is_err(), "{wrong}");
+        }
     }
 
     #[test]

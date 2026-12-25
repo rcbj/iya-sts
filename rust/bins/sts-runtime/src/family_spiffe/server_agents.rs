@@ -6,11 +6,15 @@
 //! or refused**; an attestor that needs something this runtime does not
 //! have yet refuses.
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
+use sts_cluster::scheduler::{release_unless_committed, ClaimRefused};
 use sts_core::errors::codes;
+use sts_core::log::tag;
+use sts_core::unit;
 use sts_spiffe::attest::aws_iid::AwsIid;
 use sts_spiffe::attest::azure_imds::AzureImds;
 use sts_spiffe::attest::gcp_iit::GcpIit;
@@ -99,7 +103,76 @@ fn may_attest(
     }
 }
 
+/// The claim an agent is attested under by evidence that attests it once.
+const ATTESTING: &str = "spiffe.agent-attest";
+/// How long it stands where nobody gives it back.
+const ATTESTING_MS: f64 = 120_000.0;
+
 impl Spiffe {
+    /// EVIDENCE THAT ATTESTS AN AGENT ONCE DOES SO AT ONE NODE. Each node
+    /// asks its own copy of the register whether the agent is there, so the
+    /// agent is claimed first, and the register read as whoever had the
+    /// claim before left it. The claim is given back once the agent is
+    /// stored or is known not to be; from then on the register answers.
+    async fn attest_alone<T>(
+        self: &Arc<Self>,
+        id: &str,
+        work: impl Future<Output = Result<T, Fault>>,
+    ) -> Result<T, Fault> {
+        let deps = &self.shared.deps;
+        let realm = sts_core::realm::current_id();
+        let asked = deps.claims.claim(ATTESTING, id, &realm, ATTESTING_MS);
+        let claim = match asked.await {
+            Ok(claim) => claim,
+            Err(ClaimRefused::Held) => {
+                return Err(Fault::new(
+                    Code::PermissionDenied,
+                    codes::STS_SPIFFE_0083,
+                    format!(
+                        "The agent {id} is being attested by another call, \
+                         and this evidence attests it once."
+                    ),
+                ))
+            }
+            Err(ClaimRefused::Store(why)) => {
+                tracing::error!(
+                    "{}spiffe: whether an agent is being attested elsewhere \
+                     could not be asked ({why}); the attestation is refused.",
+                    tag(codes::STS_SPIFFE_0075)
+                );
+                return Err(Fault::new(
+                    Code::Unavailable,
+                    codes::STS_SPIFFE_0075,
+                    "This server could not check the evidence just now. \
+                     Retry.",
+                ));
+            }
+        };
+        if deps.persistence.sync_now().await.is_none() {
+            tracing::debug!("spiffe: no other node to have heard from.");
+        }
+        if unit::inside() {
+            release_unless_committed(&deps.claims, &claim);
+            let claims = deps.claims.clone();
+            unit::after_commit(move || {
+                drop(unit::background(
+                    "an attested agent's claim",
+                    async move {
+                        claims.release(&claim.handle).await;
+                    },
+                ));
+            });
+            return work.await;
+        }
+        let done = work.await;
+        // Where the store did not take it the claim runs out by itself.
+        match deps.persistence.settle_writes().await {
+            Ok(()) => deps.claims.release(&claim.handle).await,
+            Err(e) => tracing::debug!("spiffe: an agent's claim stays: {e}"),
+        }
+        done
+    }
+
     fn agents_kept(
         &self,
         filter: Option<AgentFilter>,
@@ -216,7 +289,8 @@ impl Spiffe {
 
     /// What follows a verified attestation: the agent's SVID is signed and
     /// the agent recorded.
-    async fn admit(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn admit(
         self: &Arc<Self>,
         kind: &str,
         csr: Vec<u8>,
@@ -239,7 +313,8 @@ impl Spiffe {
             svid_hash: svid_hash(&svid),
             expires_at: svid.expires_at,
         };
-        self.change(move |me| {
+        let of = id.clone();
+        let recorded = self.change(move |me| {
             let _one = me.directory.alone();
             // Looked at again: another attestation of the same agent may
             // have been recorded while this one was being signed.
@@ -250,8 +325,11 @@ impl Spiffe {
                 }
                 Recorded::Agent { .. } => Ok(()),
             }
-        })
-        .await?;
+        });
+        match again {
+            true => recorded.await?,
+            false => self.attest_alone(&of, recorded).await?,
+        }
         Ok(svid)
     }
 }
