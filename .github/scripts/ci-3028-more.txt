@@ -1,0 +1,5 @@
+sts_agent_e2e_discovery.js
+sts_agent_e2e_outside_agent.js
+sts_authzen_ext_authz.js
+sts_ext_authz_agentgateway.js
+sts_ext_authz_envoy.js
