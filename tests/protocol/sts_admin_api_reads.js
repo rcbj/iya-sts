@@ -8,7 +8,10 @@
 // ===========================================================================
 // THREE READS OF THE MANAGEMENT API AND THE CONSOLE, OVER HTTP (D12, #444).
 //
-// In throwaway realms this job creates:
+// In throwaway realms this job creates: one in the service's own mode, one in
+// product, and one in DEVELOPMENT, for A (its person's token comes from the
+// password grant, which product does not offer) and B2 (its completion page
+// is registered nowhere, which product refuses: B4).
 //
 //   A. `GET /admin-api/console/delegation/map`, the delegation picture as
 //      one answer: an RFC 8693 delegation recorded by a real token exchange
@@ -52,6 +55,7 @@
 const assert = require("assert");
 const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
+const facts = require("./service_facts.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -76,6 +80,7 @@ var base = String(process.env.OID4VCI_ISSUER_URL ||
                   stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
 const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "");
 const REALM = ("rds" + STAMP).slice(0, 31);
+const DEVELOPMENT = ("rdd" + STAMP).slice(0, 31);
 const PRODUCT = ("rdp" + STAMP).slice(0, 31);
 const READER = ("rr" + STAMP).slice(0, 30);
 const TX = "urn:ietf:params:oauth:grant-type:token-exchange";
@@ -139,7 +144,8 @@ async function token(realmBase, params) {
 async function delegationMap(ctx) {
   log.debug("Entering delegationMap().");
   log.info("=== A. the delegation picture as one answer ===");
-  const rb = ctx.realmBase;
+  const rb = ctx.developmentBase;
+  const reader = ctx.developmentReader;
   const audience = "https://api-" + STAMP.slice(0, 16) + ".example.com";
   const person = ("dm" + STAMP).slice(0, 30);
   await ok(rb + "/admin-api/applications/create", { identifier: "dmapi",
@@ -160,7 +166,7 @@ async function delegationMap(ctx) {
     client_secret: "dev", subject_token: subject, subject_token_type: AT,
     actor_token: actor, actor_token_type: AT, audience: audience });
 
-  const r = await ctx.reader.api("GET", MAP);
+  const r = await reader.api("GET", MAP);
   const j = r.json || {};
   const nodes = Array.isArray(j.nodes) ? j.nodes : [];
   check("A1. the answer is the graph of the act: its parties and the line " +
@@ -190,7 +196,7 @@ async function delegationMap(ctx) {
       matched: j.matched, held: j.held }));
     assert.strictEqual(typeof (j.summary || {}).byType, "object");
   });
-  const svg = await ctx.reader.api("GET", MAP + "?format=svg");
+  const svg = await reader.api("GET", MAP + "?format=svg");
   check("A5. format=svg answers the SVG document alone, with no links in " +
         "it", function () {
     assert.strictEqual(svg.status, HttpStatus.OK, svg.text.slice(0, 200));
@@ -199,15 +205,15 @@ async function delegationMap(ctx) {
               "the document carries a link");
   });
   const svgType = await call("GET", rb + MAP + "?format=svg", undefined,
-    { authorization: "DPoP " + ctx.reader.token,
-      dpop: ctx.reader.key.proof("GET", rb + MAP, ctx.reader.token) });
+    { authorization: "DPoP " + reader.token,
+      dpop: reader.key.proof("GET", rb + MAP, reader.token) });
   check("A5. as image/svg+xml", function () {
     assert.strictEqual(svgType.status, HttpStatus.OK, svgType.text.slice(0,
       200));
     assert.ok(/^image\/svg\+xml/.test(String(svgType.headers
       .get("content-type"))), svgType.headers.get("content-type"));
   });
-  const none = await ctx.reader.api("GET", MAP + "?q=" +
+  const none = await reader.api("GET", MAP + "?q=" +
     encodeURIComponent("dm-nobody-" + STAMP));
   check("A6. text matching nobody leaves no act in the picture",
         function () {
@@ -215,13 +221,13 @@ async function delegationMap(ctx) {
     assert.strictEqual(none.json.matched, 0);
     assert.ok(JSON.stringify(none.json.nodes || []).indexOf(person) < 0);
   });
-  const closed = await ctx.reader.api("GET", MAP + "?type=not-a-mechanism");
+  const closed = await reader.api("GET", MAP + "?type=not-a-mechanism");
   check("A7. a mechanism outside its closed set is refused 400",
         function () {
     assert.strictEqual(closed.status, HttpStatus.BAD_REQUEST, closed.text
       .slice(0, 200));
   });
-  const ops = await ctx.reader.api("GET", "/admin-api/console/operations");
+  const ops = await reader.api("GET", "/admin-api/console/operations");
   const listed = ((ops.json || {}).operations || []).filter(function (one) {
     return one.path === MAP;
   })[0] || null;
@@ -272,10 +278,10 @@ async function verifications(ctx) {
   });
   const byValueState = j.state;
   const DONE = "https://rp.example/verified";
-  r = await call("POST", api + "/verifications/start",
+  r = await call("POST", ctx.developmentBase + "/admin-api/verifications/start",
                  { mode: "same-device", redirect_uri: DONE });
-  check("B2. a start may name the page its wallet is sent to afterwards",
-        function () {
+  check("B2. in development a start may name the page its wallet is sent to " +
+        "afterwards", function () {
     assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.redirectUri, DONE);
   });
@@ -391,13 +397,16 @@ async function verifications(ctx) {
   const krbtgt = ((r.json && r.json.database) || []).filter(function (row) {
     return /^krbtgt\//.test(row.principal);
   })[0];
+  // Which names the KDC would create is development's: product creates none.
+  const product = await facts.isProduct(base + "/admin-api");
   check("B13. GET /admin-api/kerberos/principals answers the account " +
         "policy, without either shared password", function () {
     assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
-    assert.strictEqual(policy.anyUsernameAuthenticates, true);
+    assert.strictEqual(policy.anyUsernameAuthenticates, !product);
     assert.ok(Array.isArray(policy.neverCreated));
     assert.ok(Array.isArray(policy.serviceHosts) &&
-              policy.serviceHosts.length > 0, JSON.stringify(policy));
+              (policy.serviceHosts.length > 0) === !product,
+              JSON.stringify(policy));
     assert.ok(!("userPassword" in policy) &&
               !("autoServicePassword" in policy), JSON.stringify(policy));
   });
@@ -530,19 +539,24 @@ async function removeRealms(ids) {
 
 async function test() {
   log.debug("Entering test().");
-  log.info("=== 0. throwaway realms " + REALM + " and " + PRODUCT + " ===");
-  for (const id of [REALM, PRODUCT]) {
+  log.info("=== 0. throwaway realms " + [REALM, DEVELOPMENT,
+    PRODUCT].join(", ") + " ===");
+  for (const id of [REALM, DEVELOPMENT, PRODUCT]) {
     await ok(base + "/admin-api/realms/create", { id: id,
-      domain: id + ".example.net", name: "Management API reads " + STAMP },
+      domain: id + ".example.net", name: "Management API reads " + STAMP,
+      overrides: id === DEVELOPMENT ? { "global.mode": "development" } : {} },
       "created the realm " + id);
   }
   await ok(base + "/realm/" + PRODUCT + "/admin-api/config/set",
            { key: "global.mode", value: "product" },
            "switched " + PRODUCT + " to product");
   const ctx = { realmBase: base + "/realm/" + REALM,
+                developmentBase: base + "/realm/" + DEVELOPMENT,
                 productBase: base + "/realm/" + PRODUCT };
   ctx.reader = await consoleSignIn.signInToTheConsole(ctx.realmBase, READER,
     log, { grant: "read" });
+  ctx.developmentReader = await consoleSignIn.signInToTheConsole(
+    ctx.developmentBase, READER, log, { grant: "read" });
   await delegationMap(ctx);
   await verifications(ctx);
   await listsPaging(ctx);
@@ -556,7 +570,7 @@ let failure = null;
 test().catch(function (e) {
   failure = e;
 }).then(function () {
-  return removeRealms([REALM, PRODUCT]);
+  return removeRealms([REALM, DEVELOPMENT, PRODUCT]);
 }).then(function () {
   if (failure) {
     log.error(failure.stack || failure.message);

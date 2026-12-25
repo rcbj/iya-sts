@@ -28,17 +28,19 @@
 //      owner, global consent, SAML metadata — writes a row naming the
 //      person; a back-channel retry of no delivery is refused in words.
 //   D. `GET /admin-api/me`: Admin Write, Admin Read (held ∩ carried), a
-//      role revoked after the token was minted, a client token, a realm's
-//      own administrator (the `realm` authority, no service page) and the
-//      realm's token under another realm's prefix.
+//      role revoked after the token was minted (in product the token is
+//      revoked with it, D4p), a client token, a realm's own administrator
+//      (the `realm` authority, no service page) and the realm's token under
+//      another realm's prefix.
 //   E. THE OBJECT CHECK ON EVERY OPERATION (ASVS 5.0.0 8.2.2): the index
 //      walked, every operation 401 with no token, 403 with a token without
 //      its scope, refused at another realm and at the default realm with a
 //      realm's token; a person made in A visible to A and not to B.
 //   F. A TOKEN DIES WITH ITS SIGN-ON SESSION: two sessions of one person
 //      in a third realm, the first ended by `/logout`'s selective sign-out
-//      — its token 401 `invalid_token` recorded STS-API-0126, the second's
-//      still 200, a client token unaffected.
+//      — its token 401 `invalid_token` recorded STS-API-0126 (in product,
+//      where the sign-out revokes it, STS-API-0122), the second's still 200,
+//      a client token unaffected.
 //
 // D12 (#444): carries over tests/admin_api_actor.js (1-4; 5, the gate off,
 // is sts_admin_api_auth_required_mode.js's), tests/admin_api_nominated_
@@ -81,8 +83,6 @@ if (appconfigProblem) {
 var stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
 var base = String(process.env.OID4VCI_ISSUER_URL ||
                   stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
-const SECRET = process.env.STS_ADMIN_API_CLIENT_SECRET ||
-               process.env.ADMIN_API_CLIENT_SECRET || "";
 const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "");
 
 function realmId(prefix) {
@@ -167,15 +167,34 @@ async function ok(url, payload, what) {
   return r.json;
 }
 
+// The secret of each realm's own seeded API client. In product a realm's is
+// its own, and never the one the suite was started with, so the job asks for
+// a new one: its answer is the one time it is shown.
+const SECRETS = {};
+
+async function clientSecret(realmBase) {
+  log.debug("Entering clientSecret().");
+  if (!SECRETS[realmBase]) {
+    const made = await ok(realmBase +
+      "/admin-api/applications/regenerate-secret",
+      { application: "sts-api-client" }, "given the realm's API client a " +
+      "secret this job knows");
+    SECRETS[realmBase] = made.clientSecret;
+  }
+  log.debug("Leaving clientSecret().");
+  return SECRETS[realmBase];
+}
+
 // A client_credentials token for the seeded API client, audienced to a
 // realm's management API, carrying `scope`.
 async function clientToken(realmBase, scope) {
   log.debug("Entering clientToken().");
+  const secret = await clientSecret(realmBase);
   const r = await fetch(realmBase + "/oauth2/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded",
                authorization: "Basic " + Buffer.from("sts-api-client:" +
-                 SECRET).toString("base64") },
+                 secret).toString("base64") },
     body: new URLSearchParams({ grant_type: "client_credentials",
       scope: scope, resource: realmBase + "/admin-api" }).toString() });
   const text = await r.text();
@@ -210,14 +229,19 @@ async function codeRows(realmBase, code) {
   return found;
 }
 
-function newestSeq(list) {
-  log.debug("Entering newestSeq().");
-  let top = 0;
+// WHERE THE LOG STANDS, to tell the rows written after it: the newest row's
+// time, and the rows seen. Not the largest `seq`: each process of a service
+// numbers its rows from a block of its own, so a later row of another request
+// worker may carry a smaller one (`common/audit.js`).
+function markOf(list) {
+  log.debug("Entering markOf().");
+  const mark = { at: 0, seen: new Set() };
   list.forEach(function (row) {
-    top = Math.max(top, Number(row.seq) || 0);
+    mark.at = Math.max(mark.at, new Date(row.at).getTime() || 0);
+    mark.seen.add(row.seq);
   });
-  log.debug("Leaving newestSeq().");
-  return top;
+  log.debug("Leaving markOf().");
+  return mark;
 }
 
 // The rows naming `actor` written after `since`, waited for briefly: the
@@ -228,7 +252,8 @@ async function rowsSince(realmBase, actor, since, wanted) {
   let found = [];
   for (let i = 0; i < 20; i += 1) {
     found = (await rows(realmBase, { actor: actor })).filter(function (row) {
-      return (Number(row.seq) || 0) > since;
+      return new Date(row.at).getTime() >= since.at &&
+        !since.seen.has(row.seq);
     });
     if (!wanted || found.some(wanted)) {
       break;
@@ -253,7 +278,7 @@ async function sectionA(ctx) {
   log.debug("Entering sectionA().");
   log.info("=== A. the audit actor is the token's subject ===");
   const aBase = ctx.aBase;
-  let since = newestSeq(await rows(aBase, {}));
+  let since = markOf(await rows(aBase, {}));
   const read = await ctx.writer.api("GET", "/admin-api/config");
   assert.strictEqual(read.status, HttpStatus.OK, "the writer's read answered " +
                      read.status);
@@ -269,7 +294,7 @@ async function sectionA(ctx) {
     }), brief(named));
   });
 
-  since = newestSeq(await rows(aBase, {}));
+  since = markOf(await rows(aBase, {}));
   const group = "gg-" + STAMP.slice(0, 20);
   const made = await ctx.writer.api("POST", "/admin-api/groups/create",
                                     { group: group });
@@ -309,7 +334,7 @@ async function sectionA(ctx) {
     assert.strictEqual(nominatedRows.length, 0, brief(nominatedRows));
   });
 
-  since = newestSeq(await rows(aBase, {}));
+  since = markOf(await rows(aBase, {}));
   const clientGroup = group + "-c";
   const byClient = await call("POST", aBase + "/admin-api/groups/create",
                               ctx.clientA, { group: clientGroup });
@@ -326,7 +351,7 @@ async function sectionA(ctx) {
     }), brief(named));
   });
 
-  since = newestSeq(await rows(aBase, {}));
+  since = markOf(await rows(aBase, {}));
   const granted = await ctx.writer.api("POST", "/admin-api/rbac/grant",
                                        { username: VICTIM, role: "read" });
   named = await rowsSince(aBase, WRITER, since, function (row) {
@@ -350,7 +375,7 @@ async function sectionA(ctx) {
 // One act by the writer; its own row (not the HTTP one) names the writer.
 async function actNamed(ctx, label, path, payload, action, target) {
   log.debug("Entering actNamed(). " + label);
-  const since = newestSeq(await rows(ctx.aBase, {}));
+  const since = markOf(await rows(ctx.aBase, {}));
   const got = await ctx.writer.api("POST", path, payload);
   const named = await rowsSince(ctx.aBase, WRITER, since, function (row) {
     return row.action === action;
@@ -409,7 +434,7 @@ async function sectionB(ctx) {
     assert.ok(/"actor" is not a member/.test(errorsOf(withActor)),
               withActor.text.slice(0, 300));
   });
-  const since = newestSeq(await rows(ctx.aBase, {}));
+  const since = markOf(await rows(ctx.aBase, {}));
   const saved = await ctx.writer.api("POST", "/admin-api/policies/" +
                                      "save-passkey-policy", fields);
   const named = await rowsSince(ctx.aBase, WRITER, since, function (row) {
@@ -547,20 +572,48 @@ async function sectionD(ctx) {
   const before = await demoted.api("GET", "/admin-api/me");
   assert.ok(before.status === HttpStatus.OK && before.json.write === true,
             "precondition: " + before.text.slice(0, 300));
+  const minted = demoted.token;
   const revoked = await call("POST", ctx.aBase + "/admin-api/rbac/revoke",
     undefined, { username: ("gd" + STAMP).slice(0, 30), role: "write" });
   assert.strictEqual(revoked.status, HttpStatus.OK, revoked.text.slice(0, 200));
+  // IN PRODUCT THE TOKEN IS REVOKED WITH THE ROLE
+  // (`oauth2.revokeOnAuthorizationChange`, `auto`): it is refused at once,
+  // and the one it is renewed into no longer carries the scope. In
+  // development it stands, and only what it reaches is less.
+  if (ctx.product) {
+    const stale = await withToken(demoted, minted, "GET",
+                                  ctx.aBase + "/admin-api/me");
+    const staleRows = await codeRows(ctx.aBase, "STS-API-0122");
+    check("D4p. product: Admin Write revoked after the token was minted " +
+          "revokes the token, 401 invalid_token on the next call, recorded " +
+          "STS-API-0122 and never sent", function () {
+      assert.strictEqual(stale.status, HttpStatus.UNAUTHORIZED,
+                         stale.text.slice(0, 300));
+      assert.ok(/invalid_token/.test(stale.challenge), stale.challenge);
+      assert.ok(stale.text.indexOf("STS-API-0122") < 0, "the code was sent");
+      assert.ok(staleRows.some(function (row) {
+        return /\/admin-api\/me$/.test(row.target);
+      }), brief(staleRows));
+    });
+  }
   const after = await demoted.api("GET", "/admin-api/me");
+  const answering = demoted.token;
   const afterWrite = await demoted.api("POST", "/admin-api/groups/create",
     { group: "gd-refused-" + STAMP.slice(0, 12) });
   check("D4. Admin Write revoked after the token was minted shows on the " +
-        "next call: the same token still reads and no longer writes",
+        "next call: " + (ctx.product
+          ? "the token it is renewed into reads, carries no admin:write and " +
+            "does not write"
+          : "the same token still reads and no longer writes"),
         function () {
     assert.strictEqual(after.status, HttpStatus.OK, after.text.slice(0, 300));
     assert.strictEqual(after.json.read, true);
     assert.strictEqual(after.json.write, false);
-    assert.ok(after.json.scopes.indexOf("admin:write") >= 0,
-              "the token itself still carries admin:write");
+    assert.strictEqual(answering === minted, !ctx.product,
+                       "whether the token was renewed");
+    assert.strictEqual(after.json.scopes.indexOf("admin:write") >= 0,
+                       !ctx.product, "whether the token carries admin:write: " +
+                       JSON.stringify(after.json.scopes));
     assert.strictEqual(afterWrite.status, HttpStatus.FORBIDDEN, afterWrite.text
       .slice(0, 300));
   });
@@ -600,6 +653,27 @@ async function sectionD(ctx) {
     assert.ok(/DPoP-bound/.test(errorsOf(bare)), errorsOf(bare));
   });
   log.debug("Leaving sectionD().");
+}
+
+// ONE CALL WITH EXACTLY THIS TOKEN of a console sign-in, its DPoP proof with
+// it. The sign-in's own `api()` renews a refused token and asks again, as the
+// console does, so it cannot show what became of the token it had.
+async function withToken(signedIn, token, method, url) {
+  log.debug("Entering withToken().");
+  let answer = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const r = await fetch(url, { method: method, headers: {
+      accept: "application/json", authorization: "DPoP " + token,
+      dpop: signedIn.key.proof(method, url, token) } });
+    signedIn.key.keepNonce(r);
+    answer = { status: r.status, text: await r.text(), headers: r.headers,
+               challenge: String(r.headers.get("www-authenticate") || "") };
+    if (!/use_dpop_nonce/.test(answer.challenge)) {
+      break;
+    }
+  }
+  log.debug("Leaving withToken(). " + answer.status);
+  return answer;
 }
 
 // Every operation the index lists, with its parameters filled. A path
@@ -672,7 +746,8 @@ async function sectionE(ctx) {
 
   const person = ("go" + STAMP).slice(0, 30);
   await ok(ctx.aBase + "/admin-api/users/create", { username: person,
-    invent: false, attributes: { cn: "Only In A", sn: "A" } },
+    invent: false, attributes: { cn: "Only In A", sn: "A",
+      givenName: "Only", mail: person + "@gate.test" } },
     "created a person in realm A");
   const inA = await ctx.writer.api("GET", "/admin-api/users?user=" + person);
   const inB = await ctx.bWriter.api("GET", "/admin-api/users?user=" + person);
@@ -706,21 +781,31 @@ async function sectionF(ctx) {
   log.debug("Entering sectionF().");
   log.info("=== F. a token dies with its sign-on session ===");
   const fBase = ctx.fBase;
-  const first = await consoleSignIn.signInToTheConsole(fBase, SESSIONS,
-                                                       log, { grant: "write" });
-  const firstIds = await sessionIds(fBase);
+  // A SIGN-IN BEFORE THE TWO THAT ARE ASKED ABOUT makes the person, which in
+  // product leaves a session of its own (they choose their password at the
+  // screen, `own_password.js`). After it each sign-in adds exactly one.
+  await consoleSignIn.signInToTheConsole(fBase, SESSIONS, log,
+                                         { grant: "write" });
+  const older = await sessionIds(fBase);
+  const first = await consoleSignIn.signInToTheConsole(fBase, SESSIONS, log);
+  const ofFirst = (await sessionIds(fBase)).filter(function (id) {
+    return older.indexOf(id) < 0;
+  });
   const second = await consoleSignIn.signInToTheConsole(fBase, SESSIONS,
                                                         log);
+  const ofBoth = await sessionIds(fBase);
   const live = await first.api("GET", "/admin-api/me");
-  check("F1. a token issued on a live session is accepted, and the realm " +
-        "held that one session before the second sign-in", function () {
+  check("F1. a token issued on a live session is accepted, and the second " +
+        "sign-in added a session of its own", function () {
     assert.strictEqual(live.status, HttpStatus.OK, live.text.slice(0, 300));
-    assert.strictEqual(firstIds.length, 1, JSON.stringify(firstIds));
+    assert.strictEqual(ofFirst.length, 1, JSON.stringify(ofFirst));
+    assert.strictEqual(ofBoth.length, older.length + 2,
+                       JSON.stringify(ofBoth));
   });
   // /logout's selective sign-out of the FIRST session alone: a sign-out
   // with no selection ends every session the person holds and disowns
   // their tokens, which is a different refusal (STS-API-0122).
-  const out = await authnSignin.signOut(fBase, { select: firstIds },
+  const out = await authnSignin.signOut(fBase, { select: ofFirst },
                                         { cookie: first.cookie });
   const left = await sessionIds(fBase);
   check("F2. the selective sign-out ends that session and only it",
@@ -730,21 +815,27 @@ async function sectionF(ctx) {
     assert.ok(out.json && out.json.ok === true &&
               out.json.scope === "selected",
               JSON.stringify(out.json || {}).slice(0, 300));
-    assert.strictEqual(left.length, 1, JSON.stringify(left));
-    assert.ok(left[0] !== firstIds[0], JSON.stringify(left));
+    assert.deepStrictEqual(left.slice().sort(), ofBoth.filter(function (id) {
+      return id !== ofFirst[0];
+    }).sort());
   });
   const dead = await first.api("GET", "/admin-api/me");
-  const coded = await codeRows(fBase, "STS-API-0126");
+  // In product a sign-out REVOKES the session's access tokens (#1449), which
+  // is asked before whether the session lives: another code, other words.
+  const code = ctx.product ? "STS-API-0122" : "STS-API-0126";
+  const words = ctx.product ? /has been revoked/
+    : /sign-on session that has since ended/;
+  const coded = await codeRows(fBase, code);
   check("F3. the same token is now refused 401 invalid_token, in words " +
-        "naming the ended sign-on session, recorded STS-API-0126 and never " +
-        "sent", function () {
+        (ctx.product ? "saying it is revoked"
+                     : "naming the ended sign-on session") +
+        ", recorded " + code + " and never sent", function () {
     assert.strictEqual(dead.status, HttpStatus.UNAUTHORIZED, dead.text.slice(0,
       300));
     assert.ok(/invalid_token/.test(String(dead.headers
       .get("www-authenticate") || "")), dead.text.slice(0, 300));
-    assert.ok(/sign-on session that has since ended/.test(errorsOf(dead)),
-              errorsOf(dead));
-    assert.ok(dead.text.indexOf("STS-API-0126") < 0, "the code was sent");
+    assert.ok(words.test(errorsOf(dead)), errorsOf(dead));
+    assert.ok(dead.text.indexOf(code) < 0, "the code was sent");
     assert.ok(coded.some(function (row) {
       return /\/admin-api\/me$/.test(row.target);
     }), brief(coded));
@@ -800,8 +891,14 @@ async function test() {
   }
   const ctx = { aBase: base + "/realm/" + A, bBase: base + "/realm/" + B,
                 fBase: base + "/realm/" + F };
+  const mode = await call("GET", ctx.aBase + "/admin-api/mode");
+  assert.strictEqual(mode.status, HttpStatus.OK, mode.text.slice(0, 200));
+  ctx.product = mode.json.isProduct === true;
+  log.info("The realms are in " + (ctx.product ? "product" : "development") +
+           ".");
   await ok(ctx.aBase + "/admin-api/users/create", { username: VICTIM,
-    invent: false, attributes: { cn: "Gate Victim", sn: "Victim" } },
+    invent: false, attributes: { cn: "Gate Victim", sn: "Victim",
+      givenName: "Gate", mail: VICTIM + "@gate.test" } },
     "created the person the acts name");
   ctx.writer = await consoleSignIn.signInToTheConsole(ctx.aBase, WRITER, log,
     { grant: ["write", "security"] });

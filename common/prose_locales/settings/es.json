@@ -5648,16 +5648,16 @@
     "text": "Caché del jwks_uri del cliente (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "Cuánto tiempo se usa el conjunto de claves con el que respondió el jwks_uri registrado de un cliente antes de volver a obtenerlo. CERO lo obtiene en cada solicitud que necesita una clave. Un conjunto de claves al que le falta el kid que nombra una aserción se vuelve a obtener antes (oauth2.clientJwksRefetchS)."
+    "en": "d4b9e84664c1fb2b",
+    "text": "Cuánto tiempo se usa el conjunto de claves con el que respondió el jwks_uri registrado de un cliente antes de volver a obtenerlo. CERO lo conserva un segundo. Un conjunto de claves al que le falta el kid que nombra una aserción se vuelve a obtener antes (oauth2.clientJwksRefetchS). Cada proceso de este servicio guarda su propia copia."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "Intervalo de nueva obtención del jwks_uri del cliente (s)"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "El tiempo mínimo entre dos obtenciones de un mismo jwks_uri que puede forzar un kid desconocido, para que se detecte pronto a un cliente que rotó sus claves y una serie de kid inventados no pueda hacer que este servicio lo obtenga en cada solicitud."
+    "en": "e50612cd379bbda6",
+    "text": "El tiempo mínimo entre dos obtenciones de un mismo jwks_uri que puede forzar un kid desconocido, para que se detecte pronto a un cliente que rotó sus claves y una serie de kid inventados no pueda hacer que este servicio lo obtenga en cada solicitud. Cada proceso de este servicio cuenta este tiempo por su cuenta."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
