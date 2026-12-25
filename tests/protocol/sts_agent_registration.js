@@ -20,6 +20,8 @@
 // 4. Each refusal, under its own code and with no code sent.
 // 5. The registration access token reads, and changes and deletes nothing.
 // 6. One instance sent several times at once is one agent.
+// 7. A statement that was altered, or that nobody trusted signed, registers
+//    nothing, and a registration that describes no agent is as it was.
 //
 // `local: true`: the extension is ours. The realm is removed.
 // ===========================================================================
@@ -269,6 +271,44 @@ async function atOnce() {
   log.debug('Leaving atOnce().');
 }
 
+async function statements() {
+  log.debug('Entering statements().');
+  const send = function (text) {
+    return kit.call('POST', BASE + '/oauth2/register', {
+      client_name: 'Night assistant', grant_types: ['client_credentials'],
+      token_endpoint_auth_method: 'client_secret_post',
+      software_statement: text });
+  };
+  const claims = { aud: state.about.issuer, software_id: 'agr-software',
+    agent_registration: described() };
+  const parts = state.publisher.sign(claims, { typ: 'JWT' }).split('.');
+  const body = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
+  body.agent_registration.name = 'Altered';
+  parts[1] = Buffer.from(JSON.stringify(body)).toString('base64url');
+  const altered = await send(parts.join('.'));
+  const stranger = await send(platforms.issuer('https://stranger-' + STAMP +
+    '.example.com').sign(claims, { typ: 'JWT' }));
+  job.check('7. an altered statement, and a stranger\'s, register nothing',
+    function () {
+      assert.ok(refused(HttpStatus.BAD_REQUEST,
+        'invalid_software_statement')(altered), altered.text.slice(0, 300));
+      assert.ok(refused(HttpStatus.BAD_REQUEST,
+        'unapproved_software_statement')(stranger),
+      stranger.text.slice(0, 300));
+    });
+  const usual = await kit.call('POST', BASE + '/oauth2/register', {
+    client_name: 'No agent', grant_types: ['client_credentials'],
+    token_endpoint_auth_method: 'client_secret_post' });
+  job.check('7. a registration that describes no agent makes none',
+    function () {
+      assert.strictEqual(usual.status, HttpStatus.CREATED,
+        usual.text.slice(0, 300));
+      assert.ok(usual.json.client_id && usual.json.client_secret);
+      assert.strictEqual(usual.json.agent_registration, undefined);
+    });
+  log.debug('Leaving statements().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await setUp();
@@ -278,7 +318,8 @@ async function main() {
   await refusals();
   await managed();
   await atOnce();
-  assert.ok(job.checks >= 14, 'only ' + job.checks + ' checks ran');
+  await statements();
+  assert.ok(job.checks >= 16, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');
