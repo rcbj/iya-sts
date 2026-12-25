@@ -361,7 +361,7 @@ async function drafts(t) {
     const policy = templates.build('rbac', answers, { name: 'x' }).policy;
     log.debug('Leaving made().');
     return [fields.xroles === undefined].concat(policy.rules.map((rule) => {
-      const match = rule.target[0][0][0];
+      const match = rule.target.anyOf[0].allOf[0].matches[0];
       return match.reference.attributeId + '=' + match.value.lexical;
     }));
   };

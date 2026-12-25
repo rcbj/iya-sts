@@ -176,8 +176,12 @@ async function template(who, w) {
     who.script(`const box = document.querySelector('[name=p_roleAttribute]');
       const find = document.querySelector('[id="fgc-${token}"] .fg-find');
       box.closest('details').open = true;
-      const seen = () => [box, find].map((one) =>
-        getComputedStyle(one).display !== 'none');
+      // A search is shown while its field is in use.
+      const seen = () => {
+        find.parentNode.querySelector('[name=p_adminRoles]').focus();
+        return [box, find].map((one) =>
+          getComputedStyle(one).display !== 'none');
+      };
       const first = seen();
       document.querySelector('[name=xroles][value=attribute]').click();
       return first.concat(seen());`));
