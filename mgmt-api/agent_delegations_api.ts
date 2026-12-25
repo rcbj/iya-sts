@@ -63,6 +63,8 @@ interface AgentDelegationsApiDeps {
   loadStanding(): Json;
   // The entry a name is, or ''.
   dnOf(name: string): string;
+  // The first people whose username has a text in it, and whether more do.
+  peopleNamed(text: string): Promise<{ people: Json[], more: boolean }>;
 }
 
 const UNKNOWN_CODE = 'STS-AGENT-0180';
@@ -75,10 +77,17 @@ const NAME = 'Name the relationship.';
 const REASONED = ['suspend', 'resume', 'revoke'];
 // The most relationships, and standing approvals, on the page of one.
 const PART_MAX = 50;
+// The most agents whose name matches a search that are looked under.
+const NAMED_MAX = 50;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const ACTIONS = ['grant', 'suspend', 'resume', 'complete', 'revoke'];
 
 const BASE = '/admin-api/agent-delegations';
+
+const Q = 'Only relationships that name an agent with this text in its name ' +
+  'or id, or a person with it in their username, on any side. Of the people ' +
+  'the first ten are looked for, by three characters or more, and a whole ' +
+  'username always. On its own, the id of one relationship finds that one.';
 
 /**
  * Grant, suspend, resume, revoke and read for one delegation
@@ -131,6 +140,10 @@ class AgentDelegationsApi {
         const facts = require('../common/credentials')
           .delegationFactsFor(name);
         return facts && facts.found ? String(facts.dn) : '';
+      },
+      peopleNamed: function (text: string): Promise<Json> {
+        return require('../ldap/ldap_server').delegateCandidates(text,
+          { everybody: true });
       }
     };
   }
@@ -233,14 +246,31 @@ class AgentDelegationsApi {
     });
   }
 
+  // Whom a search is for: the agents with the text in their name or id, the
+  // person of that username, and the first people with it in theirs.
+  private async among(q: string): Promise<{ names: string[],
+                                            more: boolean }> {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegationsApi.among().");
+    const found = this.deps.loadAgents().list({ q: q, per: NAMED_MAX });
+    const exact = this.deps.dnOf(q);
+    const people = await this.deps.peopleNamed(q);
+    const names = (found.agents || []).map((one: Json) => 'urn:uuid:' +
+      one.id).concat(exact ? [exact] : [],
+      people.people.map((one: Json) => String(one.dn)));
+    log.debug("Leaving AgentDelegationsApi.among(). " + names.length);
+    return { names: names, more: people.more === true ||
+      Number(found.matched) > NAMED_MAX };
+  }
+
   /**
    * One page of the relationships.
    *
-   * @param query - `agent`, `person`, `state`, `page` and `per`
-   * @returns `{ ok: true, filter, relationships, more, paging }`, or a
-   *   refusal when the register cannot be read
+   * @param query - `q`, `agent`, `person`, `state`, `page` and `per`
+   * @returns a promise of `{ ok: true, filter, relationships, more, paging }`,
+   *   or of a refusal when the register cannot be read
    */
-  pageOf(query: Json): Json {
+  async pageOf(query: Json): Promise<Json> {
     const { log, dnOf } = this.deps;
     log.debug("Entering AgentDelegationsApi.pageOf().");
     const engine = this.deps.loadDelegations();
@@ -250,22 +280,34 @@ class AgentDelegationsApi {
     };
     const agent = text('agent');
     const person = text('person');
-    const filter = { agent: agent, person: person, state: text('state') };
+    const q = text('q');
+    const filter = { q: q, agent: agent, person: person,
+                     state: text('state') };
     const cut = agents.pageOf(query, Infinity);
     // A name that is nobody's matches nothing, never everything.
     const who = person && person.indexOf(',') < 0 ? dnOf(person) : person;
-    const found = person && !who ?
-      { ok: true, relationships: [], total: 0, more: false } :
-      engine.page({ agent: UUID.test(agent) ? 'urn:uuid:' + agent : agent,
-                    person: who, state: filter.state },
-                  cut.offset, cut.perPage);
+    // On its own, the id of one is that one.
+    const named = UUID.test(q) && !agent && !person && !filter.state
+      ? engine.read(q) : null;
+    const among = q && !(named && named.ok === true) ? await this.among(q)
+      : null;
+    const found = named && named.ok === true ?
+      { ok: true, relationships: [named.relationship], total: 1,
+        more: false } :
+      person && !who ?
+        { ok: true, relationships: [], total: 0, more: false } :
+        engine.page({ agent: UUID.test(agent) ? 'urn:uuid:' + agent : agent,
+                      person: who, state: filter.state,
+                      among: among ? among.names : undefined },
+                    cut.offset, cut.perPage);
     if (found.ok !== true) {
       log.debug("Leaving AgentDelegationsApi.pageOf(). Refused.");
       return found;
     }
     log.debug("Leaving AgentDelegationsApi.pageOf(). " + found.total);
     return { ok: true, authority: false, filter: filter,
-      relationships: this.summaries(found.relationships), more: found.more,
+      relationships: this.summaries(found.relationships),
+      more: found.more || !!among && among.more,
       // The offset is this module's, and JSON leaves out what is undefined.
       paging: Object.assign(agents.pageOf(query, found.total),
                             { noun: '', offset: undefined }) };
@@ -405,6 +447,9 @@ class AgentDelegationsApi {
             schema: { type: 'string', maxLength: 128 },
             description: 'One relationship, by the id this service ' +
               'assigned. Empty is the list.' },
+          { name: 'q', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 256 },
+            description: Q },
           { name: 'agent', in: 'query', required: false,
             schema: { type: 'string', maxLength: 1024 },
             description: 'Only relationships that this agent delegates or ' +
@@ -432,10 +477,10 @@ class AgentDelegationsApi {
         ],
         handler: function (req, res): Promise<void> {
           log.debug("Entering the management API delegation read.");
-          return Promise.resolve().then(function (): void {
+          return Promise.resolve().then(async function (): Promise<void> {
             const query = (req && req.query) || {};
             const id = String(query.relationship || '').trim();
-            const result = id ? self.oneOf(id) : self.pageOf(query);
+            const result = id ? self.oneOf(id) : await self.pageOf(query);
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;
               const status = code === 'STS-AGENT-0072' ?

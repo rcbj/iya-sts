@@ -599,19 +599,32 @@ async function theWidths(driver, name) {
   log.debug("Leaving theWidths().");
 }
 
-// Chosen on the page: a person's own language goes before the browser's.
+// Chosen on the page: a person's own language goes before the browser's. In
+// the realm the person is of, where their entry is that keeps it.
 async function inArabic(driver) {
   log.debug("Entering inArabic().");
-  await openInRealm(driver, "/admin/config");
-  await driver.executeScript(`
+  await driver.get(base + "/admin/config?realm=default");
+  await waitForDrawn(driver);
+  const chosen = await driver.executeScript(`
     const list = document.getElementById('console-language');
-    list.value = 'ar';
+    list.value = 'ar-EG';
     list.dispatchEvent(new Event('change', { bubbles: true }));
+    return list.value;
   `);
-  await driver.wait(function () {
-    return driver.executeScript(
-      "return document.documentElement.dir === 'rtl';");
-  }, 20000, "the page was not drawn in Arabic");
+  assert.strictEqual(chosen, "ar-EG", "the chooser offers no ar-EG");
+  try {
+    await driver.wait(function () {
+      return driver.executeScript(
+        "return document.documentElement.dir === 'rtl';");
+    }, 20000, "the page was not drawn in Arabic");
+  } catch (e) {
+    throw new Error(e.message + ": " + (await driver.getAllWindowHandles())
+      .length + " window(s), and the page says " + await driver.executeScript(
+      "return location.href + ' ' + document.documentElement.lang + ' ' + " +
+      "Array.from(document.querySelectorAll('.err, .ok, .warn'))" +
+      ".map(function (one) { return one.innerText; }).join(' | ');"),
+    { cause: e });
+  }
   await waitForDrawn(driver);
   log.debug("Leaving inArabic().");
 }
@@ -653,7 +666,9 @@ async function setUp() {
   log.debug("Entering setUp().");
   await apiOk("POST", "/admin-api/realms/create", {
     id: REALM, domain: REALM + ".example.net",
-    name: "Setting entries test realm",
+    // Longer than a narrow window is wide, in the chooser of the realms.
+    name: "Setting entries test realm, whose name is a whole sentence so " +
+      "that the list of realms is wider than a narrow window is",
     description: "Created by tests/protocol/sts_setting_entries_console.js " +
                  "(#3256); the runner removes it once the job passes."
   });

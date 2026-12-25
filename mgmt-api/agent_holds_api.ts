@@ -478,6 +478,7 @@ class AgentHoldsApi {
     log.debug("Leaving AgentHoldsApi.pageOf(). " + found.total);
     return { ok: true, holds: holds, total: found.total, filter: filter,
       hosts: hosts, person: where.person,
+      hostsMore: (where.hosts || []).length > HOSTS_MAX,
       // The offset is this module's, and JSON leaves out what is undefined.
       paging: Object.assign(agents.pageOf(query, found.total),
                             { noun: '', offset: undefined }) };

@@ -67,15 +67,16 @@ class AgentsPage {
    * @param label - the label as HTML
    * @param value - the current value
    * @param max - the maximum length
+   * @param more - optional; other attributes of the box
    * @returns the HTML
    */
   static textRow(id: string, name: string, label: string, value: string,
-                 max: number): string {
+                 max: number, more: string = ''): string {
     const esc = WebKit.esc;
     return '<div class="formrow"><label for="' + esc(id) + '">' + label +
       '</label><input type="text" id="' + esc(id) + '" name="' +
       esc(name) + '" size="32" maxlength="' + String(max) + '" value="' +
-      esc(value || '') + '"></div>';
+      esc(value || '') + '"' + more + '></div>';
   }
 
   /**
@@ -141,7 +142,9 @@ class AgentsPage {
     }
     const nav = WebKit.pageNavPair(PAGE, params, v.agentsPaging ||
       { pages: 1 }, t);
-    const life = String(filter.lifecycle || '');
+    // What the filter held when a search was pressed, or else what was asked.
+    const now = AgentPeople.draftOf(v.state, '', 'owner') || filter;
+    const life = String(now.lifecycle || '');
     const options = ['<option value="">' + t.html('consoleAgents.all') +
       '</option>'].concat(LIFECYCLES.map(function (state: string): string {
       return '<option value="' + esc(state) + '"' +
@@ -149,19 +152,19 @@ class AgentsPage {
         AgentsPage.stateText(t, state) + '</option>';
     })).join('');
     const form = '<form method="get" action="' + PAGE + '">' +
+      AgentPeople.defaultButton(t.html('consoleAgents.apply')) +
       (v.perPage ? '<input type="hidden" name="per" value="' +
         esc(String(v.perPage)) + '">' : '') +
       '<div class="formrow"><label for="agents-q">' +
       t.html('consoleAgents.filter') + '</label>' +
       '<input type="text" id="agents-q" name="q" size="24" ' +
-      'maxlength="256" value="' + esc(filter.q || '') + '">' +
+      'maxlength="256" value="' + esc(now.q || '') + '">' +
       '<label for="agents-lifecycle">' +
       t.html('consoleAgents.lifecycle') + '</label>' +
       '<select id="agents-lifecycle" name="lifecycle">' + options +
-      '</select><label for="agents-owner">' +
-      t.html('consoleAgents.owner') + '</label>' +
-      '<input type="text" id="agents-owner" name="owner" size="24" ' +
-      'maxlength="1024" value="' + esc(filter.owner || '') + '">' +
+      '</select></div><div class="fg">' + AgentPeople.cell(t, 'owner',
+        t.html('consoleAgents.owner'), now.owner, PAGE,
+        (v.state || {}).finds, '') + '</div><div class="formrow">' +
       '<button type="submit">' + t.html('consoleAgents.apply') +
       '</button></div></form>';
     const agents: Json[] = v.agents || [];
@@ -226,7 +229,9 @@ class AgentsPage {
           operators: who('operators',
                          t.html('consoleAgents.governance.operators')),
           deputy: who('deputy', t.html('consoleAgents.governance.deputy')),
-          displayName: text('displayName', 256),
+          displayName: { label: t.html('consoleAgents.displayName'),
+                         attrs: { maxlength: 256,
+                                  'data-existing': 'agents' } },
           purpose: text('purpose', 1024),
           description: text('description', 1024),
           expiresAt: Object.assign(text('expires', 64),
@@ -246,7 +251,7 @@ class AgentsPage {
    */
   static peopleForm(t: Json, agent: Json, state: Json): string {
     const s = state || {};
-    const draft = (s.drafts || {}).update;
+    const draft = AgentPeople.draftOf(s, 'update', 'owner');
     const button = t.html('consoleAgents.people.save');
     const cell = (name: string, label: string): string => AgentPeople.cell(t,
       name, label, draft ? AgentPeople.held(draft, name) : agent[name], PAGE,
@@ -341,10 +346,10 @@ class AgentsPage {
         forms.offer : ''],
       ['credentials', WebKit.frame(AgentsPage.credentialTable(t, agent) +
         AgentsPage.attestationTable(t, agent)) +
-        (forms ? AgentsPage.credentialForms(t, agent) : '')],
+        (forms ? AgentsPage.credentialForms(t, agent, state) : '')],
       ['limits', WebKit.frame(GovernancePage.table(t, agent)) +
         (forms ? forms.change : '') +
-        (c.security ? AgentsPage.policyForm(t, agent) +
+        (c.security ? AgentsPage.policyForm(t, agent, state) +
           AgentsPage.riskForm(t, agent) : '')],
       ['schemas', WebKit.frame(AgentsPage.schemaTable(t, schemas)) +
         (c.security ? AgentsPage.schemaForm(t, agent) : '')],
@@ -435,18 +440,22 @@ class AgentsPage {
 
   /**
    * Which policy decides the agent's standing approvals: a Security
-   * Administrator's to say. A name, because a realm can hold as many
-   * policies as applications, and the operation refuses one it lacks.
+   * Administrator's to say. Searched for, because a realm can hold as many
+   * policies as applications; the operation refuses one it lacks.
    *
    * @param t - the translator
    * @param agent - the agent
+   * @param state - the page's state after a search
    * @returns the HTML
    */
-  static policyForm(t: Json, agent: Json): string {
+  static policyForm(t: Json, agent: Json, state?: Json): string {
+    const draft = AgentPeople.draftOf(state, 'setApprovalPolicy', 'policy') ||
+      { policy: agent.approvalPolicy };
     return WebKit.frame(AgentsPage.form(String(agent.id || ''),
-      'setApprovalPolicy', AgentsPage.textRow('agents-approval-policy',
-        'policy', t.html('consoleAgents.approvalPolicy'),
-        agent.approvalPolicy || '', 64) + '<p>' +
+      'setApprovalPolicy', AgentPeople.defaultButton(
+        t.html('consoleAgents.setApprovalPolicy')) + '<div class="fg">' +
+        AgentPeople.cell(t, 'policy', t.html('consoleAgents.approvalPolicy'),
+          draft.policy, PAGE, (state || {}).finds, '') + '</div><p>' +
         t.html('consoleAgents.approvalPolicyHelp') + '</p>',
       t.html('consoleAgents.setApprovalPolicy')));
   }
@@ -484,7 +493,8 @@ class AgentsPage {
    */
   static updateForm(t: Json, agent: Json): string {
     const fields = AgentsPage.textRow('agents-name', 'displayName',
-      t.html('consoleAgents.displayName'), agent.displayName || '', 256) +
+      t.html('consoleAgents.displayName'), agent.displayName || '', 256,
+      ' data-existing="agents"') +
       AgentsPage.textRow('agents-purpose', 'purpose',
         t.html('consoleAgents.purpose'), agent.purpose || '', 1024) +
       AgentsPage.textRow('agents-description', 'description',
@@ -623,19 +633,25 @@ class AgentsPage {
   }
 
   /**
-   * The fields that name an outside platform's workload.
+   * The fields that name an outside platform's workload. The issuer is
+   * searched for among the registered platforms; the subject and the tenant
+   * are the platform's own words.
    *
    * @param t - the translator
    * @param prefix - the start of the fields' element ids
+   * @param token - the issuer's search
+   * @param draft - what the form held when a search was pressed, or nothing
+   * @param finds - the state's results
    * @returns the HTML
    */
-  static pairRows(t: Json, prefix: string): string {
-    return AgentsPage.textRow(prefix + '-issuer', 'issuer',
-      t.html('consoleAgents.issuer'), '', 1024) +
-      AgentsPage.textRow(prefix + '-subject', 'subject',
-        t.html('consoleAgents.subject'), '', 1024) +
+  static pairRows(t: Json, prefix: string, token: string, draft: Json,
+                  finds: Json): string {
+    return '<div class="fg">' + AgentPeople.cell(t, token,
+      t.html('consoleAgents.issuer'), draft.issuer, PAGE, finds, '') +
+      '</div>' + AgentsPage.textRow(prefix + '-subject', 'subject',
+      t.html('consoleAgents.subject'), draft.subject, 1024) +
       AgentsPage.textRow(prefix + '-tenant', 'tenant',
-        t.html('consoleAgents.tenant'), '', 1024);
+        t.html('consoleAgents.tenant'), draft.tenant, 1024);
   }
 
   /**
@@ -686,27 +702,35 @@ class AgentsPage {
 
   /**
    * The forms that record and change a credential. Each posts to the
-   * same page as the lifecycle acts.
+   * same page as the lifecycle acts. What a client's or a SPIFFE credential
+   * refers to is searched for; a certificate's thumbprint is typed.
    *
    * @param t - the translator
    * @param agent - the agent
+   * @param state - the page's state after a search
    * @returns the HTML
    */
-  static credentialForms(t: Json, agent: Json): string {
+  static credentialForms(t: Json, agent: Json, state?: Json): string {
     const esc = WebKit.esc;
+    const finds = (state || {}).finds;
+    const held = AgentPeople.draftOf(state, 'issueCredential', 'ref') || {};
+    const reference = (token: string, value: unknown): string =>
+      '<div class="fg">' + AgentPeople.cell(t, token,
+        t.html('consoleAgents.ref'), value, PAGE, finds, '') + '</div>';
     const id = String(agent.id || '');
     const kinds = ['oauth-client', 'certificate', 'spiffe', 'workload'];
     const options = kinds.map(function (kind: string): string {
-      return '<option value="' + esc(kind) + '">' + esc(kind) +
+      return '<option value="' + esc(kind) + '"' +
+        (kind === held.kind ? ' selected' : '') + '>' + esc(kind) +
         '</option>';
     }).join('');
     const issue = AgentsPage.form(id, 'issueCredential',
+      AgentPeople.defaultButton(t.html('consoleAgents.issueCredential')) +
       '<div class="formrow"><label for="agents-kind">' +
       t.html('consoleAgents.kind') + '</label><select id="agents-kind" ' +
       'name="kind">' + options + '</select></div>' +
-      AgentsPage.textRow('agents-ref', 'ref',
-        t.html('consoleAgents.ref'), '', 1024) +
-      AgentsPage.pairRows(t, 'agents'),
+      reference('ref', held.ref) +
+      AgentsPage.pairRows(t, 'agents', 'issuer', held, finds),
       t.html('consoleAgents.issueCredential'));
     const rows = Array.isArray(agent.credentials) ? agent.credentials : [];
     const each = rows.map(function (cred: Json): string {
@@ -719,12 +743,19 @@ class AgentsPage {
           t.html('consoleAgents.suspendCredential')) +
         AgentsPage.form(id, 'revokeCredential', hidden,
           t.html('consoleAgents.revokeCredential'), true);
+      // One such form for each credential, so its searches carry its id.
+      const token = (cred.kind === 'oauth-client' ? 'client' : cred.kind ===
+        'workload' ? 'issuer' : 'spiffe') + '.' + credId;
+      const draft = AgentPeople.draftOf(state, 'rotateCredential', token) ||
+        {};
+      const button = t.html('consoleAgents.rotateCredential');
       const rotate = AgentsPage.form(id, 'rotateCredential', hidden +
-        (cred.kind === 'workload' ?
-          AgentsPage.pairRows(t, 'agents-rot-' + credId) :
-          AgentsPage.textRow('agents-rot-' + credId, 'ref',
-            t.html('consoleAgents.ref'), '', 1024)),
-        t.html('consoleAgents.rotateCredential'));
+        AgentPeople.defaultButton(button) + (cred.kind === 'workload' ?
+          AgentsPage.pairRows(t, 'agents-rot-' + credId, token, draft, finds)
+          : cred.kind === 'certificate' ?
+            AgentsPage.textRow('agents-rot-' + credId, 'ref',
+              t.html('consoleAgents.ref'), '', 1024) :
+            reference(token, draft.ref)), button);
       let attest = '';
       if (cred.kind === 'spiffe' && cred.status !== 'revoked') {
         attest = AgentsPage.form(id, 'attestWorkload', hidden +

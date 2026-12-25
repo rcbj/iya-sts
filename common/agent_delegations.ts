@@ -3039,9 +3039,11 @@ class AgentDelegations {
     log.debug("Entering AgentDelegations.page().");
     const named = [asked.agent, asked.person].filter(Boolean);
     const parties = named.map((name) => AgentDelegations.party(name));
+    const among = asked.among ? asked.among.map((name: string) =>
+      AgentDelegations.party(name)).filter(Boolean) : null;
     let out: Json;
     try {
-      if (parties.some((party) => !party)) {
+      if (parties.some((party) => !party) || (among && !among.length)) {
         out = { ok: true, authority: false, relationships: [], total: 0,
                 more: false };
       } else {
@@ -3049,7 +3051,9 @@ class AgentDelegations {
           party: parties[0] ? (parties[0] as Party).identity : '',
           other: parties[1] ? (parties[1] as Party).identity : '',
           parent: String(asked.parent || ''),
-          state: String(asked.state || '') }, offset, limit);
+          state: String(asked.state || ''),
+          among: among ? among.map((one: Party) => one.identity)
+            : undefined }, offset, limit);
         out = { ok: true, authority: false,
                 relationships: page.rows.map((row) => this.view(row)),
                 total: page.total, more: page.more };

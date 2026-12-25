@@ -101,29 +101,6 @@ class AgentHostsPage {
   }
 
   /**
-   * The boxes of a list of texts: one for each value and two empty ones. The
-   * runtime sends nothing for one empty box, so with two a list can be
-   * emptied.
-   *
-   * @param name - the field
-   * @param values - what it holds
-   * @param label - what each box is called, as text
-   * @param id - the first box's element id
-   * @param max - the maximum length
-   * @returns the HTML
-   */
-  static boxes(name: string, values: unknown, label: string, id: string,
-               max: number): string {
-    const esc = WebKit.esc;
-    const held = ([] as unknown[]).concat(values === undefined ||
-      values === null ? [] : values as Json).map(String).filter(Boolean);
-    return held.concat(['', '']).map((one, i) =>
-      '<input type="text" name="' + name + '" size="32" maxlength="' +
-      String(max) + '" value="' + esc(one) + '" aria-label="' + esc(label) +
-      '"' + (i ? '' : ' id="' + esc(id) + '"') + '>').join(' ');
-  }
-
-  /**
    * The register: the way to the create page for a writer, the search and
    * the page.
    *
@@ -187,47 +164,43 @@ class AgentHostsPage {
                                     clientId: String(asked.client || '') } };
     const button = word(t, 'create');
     const label = (name: string): string => AgentHostsPage.field(t, name);
-    const text = (name: string): Json => ({ label: label(name),
-                                            attrs: { maxlength: 256 } });
-    const who = (name: string): Json => AgentPeople.words(t, name,
-      label(name), NEW, v.state.finds, word(t, 'gone'));
-    const many = (name: string): Json => ({ label: label(name),
-      type: 'drawn', many: true, draw: (id: string, value: unknown): string =>
-        AgentHostsPage.boxes(name, value, t.text('consoleAgentHosts.field',
-          { name: name }), id, 256) });
+    const words: Json = { displayName: { label: label('displayName'),
+      attrs: { maxlength: 256, 'data-existing': 'hosts' } } };
+    ['clientId', 'owners', 'operators', 'spiffeIds', 'roles'].forEach(
+      (name) => {
+        words[name] = AgentPeople.words(t, name, label(name), NEW,
+          v.state.finds, word(t, 'gone'));
+      });
     return WebKit.note(word(t, 'lead')) + WebKit.createForm(v, {
       post: NEW, action: 'create', heading: word(t, 'newHost'),
       button: button,
       before: AgentPeople.defaultButton(button) +
         WebKit.note(word(t, 'newNote')),
-      words: { displayName: text('displayName'), clientId: text('clientId'),
-               owners: who('owners'), operators: who('operators'),
-               spiffeIds: many('spiffeIds'), roles: many('roles') }
+      words: words
     }, t);
   }
 
   /**
-   * The form of the name, the client, the SPIFFE IDs and the roles.
+   * The form of the name, the client, the SPIFFE IDs and the roles, the last
+   * three searched for.
    *
    * @param t - the translator
    * @param host - the host
+   * @param state - the page's state after a search
    * @returns the HTML
    */
-  static settingsForm(t: Json, host: Json): string {
-    const esc = WebKit.esc;
-    const row = (name: string, control: string): string =>
-      '<div class="formrow"><label for="host-' + name + '">' +
-      AgentHostsPage.field(t, name) + '</label>' + control + '</div>';
-    const text = (name: string, more: string): string => row(name,
-      '<input type="text" id="host-' + name + '" name="' + name +
-      '" size="32" maxlength="256" value="' + esc(host[name] || '') + '"' +
-      more + '>');
-    const many = (name: string): string => row(name, AgentHostsPage.boxes(
-      name, host[name], t.text('consoleAgentHosts.field', { name: name }),
-      'host-' + name, 256));
+  static settingsForm(t: Json, host: Json, state?: Json): string {
+    const now = AgentPeople.draftOf(state, 'update', 'clientId') || host;
+    const button = AgentHostsPage.word(t, 'save');
     return WebKit.frame(AgentHostsPage.form(host.id, 'update',
-      text('displayName', ' required') + text('clientId', '') +
-      many('spiffeIds') + many('roles'), AgentHostsPage.word(t, 'save')));
+      AgentPeople.defaultButton(button) + '<div class="formrow"><label ' +
+      'for="host-displayName">' + AgentHostsPage.field(t, 'displayName') +
+      '</label><input type="text" id="host-displayName" name="displayName" ' +
+      'size="32" maxlength="256" data-existing="hosts" value="' +
+      WebKit.esc(now.displayName || '') + '" required></div>' +
+      '<div class="fg">' + ['clientId', 'spiffeIds', 'roles'].map((name) =>
+        AgentPeople.cell(t, name, AgentHostsPage.field(t, name), now[name],
+          PAGE, (state || {}).finds, '')).join('') + '</div>', button));
   }
 
   /**
@@ -240,7 +213,7 @@ class AgentHostsPage {
    */
   static peopleForm(t: Json, host: Json, state: Json): string {
     const s = state || {};
-    const draft = (s.drafts || {}).update;
+    const draft = AgentPeople.draftOf(s, 'update', 'owners');
     const button = AgentHostsPage.word(t, 'savePeople');
     return WebKit.frame(WebKit.note(AgentHostsPage.word(t, 'peopleNote')) +
       AgentHostsPage.form(host.id, 'update',
@@ -374,7 +347,7 @@ class AgentHostsPage {
       '</tbody></table></div>';
     const panels: [string, string][] = [
       ['overview', WebKit.frame(table) +
-        (c.write ? AgentHostsPage.settingsForm(t, host) : '')],
+        (c.write ? AgentHostsPage.settingsForm(t, host, v.state) : '')],
       ['agents', AgentHostsPage.agents(t, v, params)],
       ['sessions', AgentHostsPage.sessions(t, v, params, c)],
       ['people', c.write ? AgentHostsPage.peopleForm(t, host, v.state) : ''],

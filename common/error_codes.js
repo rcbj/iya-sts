@@ -27739,6 +27739,11 @@ const CODES = [
     summary: 'How many tokens recording an OAuth client for an agent would ' +
       'revoke could not be read. Nothing was changed (#3028).',
     spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0832',
+    summary: 'The operations a realm has named for its agents ' +
+      '(agents.operationClasses, agents.neverOperations) could not be read ' +
+      'for a list of them (#3028).',
+    spec: 'HTTP 503' },
   // One credential reference bound by two processes at once: 0850 to 0869.
   { code: 'STS-AGENT-0850',
     summary: 'A credential reference was not bound to an agent because ' +

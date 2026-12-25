@@ -16,7 +16,8 @@
 //      as that administrator's words and as text;
 //   2. the hold stops the agent for that person and for nobody else;
 //   3. the delegation's page leads there too, and names the person;
-//   4. the filters, by host, person and state;
+//   4. the filters, by host, person and state; the person is searched for,
+//      there and where a hold is placed, and a search lists or places none;
 //   5. a reader sees the hold and is offered no act; an administrator who is
 //      held is not offered their own, and another one is;
 //   6. a restore, with its reason, lets the agent carry on; and one that is
@@ -136,6 +137,44 @@ async function proceeds(w, username) {
   return r.status === HttpStatus.OK && r.json.ok === true;
 }
 
+// Finds a person, or what has this `id`, in a form's own search and takes it.
+async function choose(who, form, field, username, id) {
+  log.debug('Entering choose(). ' + field);
+  const cell = '#fgc-' + field;
+  await who.press('the search of ' + field, { form: form,
+    values: { ['fgfind.' + field]: username },
+    button: cell + ' [name=fgsearch]' });
+  const got = await who.script('return Array.from(document' +
+    '.querySelectorAll(arguments[0] + " [name=fgadd]")).map(function (b) {' +
+    ' return b.value; });', cell);
+  // A person is chosen by their entry, and anything else by its id.
+  const one = got.find((value) => id ? value === field + '|' + id
+    : value.toLowerCase().indexOf('uid=' + username.toLowerCase()) >= 0);
+  assert.ok(one, username + ' was not found: ' + got.join(' '));
+  await who.press('choosing the ' + field, { form: form, button: cell +
+    ' [name=fgadd][value="' + one + '"]' });
+  const value = await who.script('return document.getElementById(' +
+    'arguments[0]).value;', 'fgv-' + field);
+  log.debug('Leaving choose().');
+  return value;
+}
+
+// The name beside the box of an id, once it is there: it is looked up.
+async function named(who, field) {
+  log.debug('Entering named(). ' + field);
+  let name = '';
+  for (let i = 0; i < 40 && !name; i += 1) {
+    name = await who.script('const b = document.getElementById(' +
+      'arguments[0]); const line = b && b.nextElementSibling;' +
+      ' return line ? line.textContent : "";', 'fgv-' + field);
+    if (!name) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  log.debug('Leaving named(). ' + name);
+  return name;
+}
+
 async function place(who, w, on, reason) {
   log.debug('Entering place().');
   await who.open(PAGE + '?agent=' + w.agent.id);
@@ -199,7 +238,7 @@ async function delegation(w, who) {
   await who.open(path(await link(who, PAGE + '?delegation=')));
   const rows = await listed(who);
   const named = await who.script('const i = document.getElementById(' +
-    '"hold-person"); return i ? i.value : "";');
+    '"fgv-userId"); return i ? i.value : "";');
   const more = await link(who, 'agent-delegations?relationship=');
   check('3. the page of the delegation leads there, and names the person',
     function () {
@@ -223,13 +262,85 @@ async function filters(w, who) {
   log.debug('Leaving filters().');
 }
 
+async function searched(w, who) {
+  log.debug('Entering searched().');
+  const filter = 'form[method="get"][action$="' + PAGE + '"]';
+  await who.open(PAGE + '?agent=' + w.agent.id);
+  const chosen = await choose(who, filter, 'person', w.bob.username);
+  const kept = await who.script('return document.getElementById(' +
+    '"fgv-agent").value;');
+  const before = await listed(who);
+  await who.press('the filter', { form: filter });
+  const after = await listed(who);
+  const address = await who.script('return location.search;');
+  check('4. a person found for the filter lists nothing until it is applied',
+    function () {
+      assert.ok(chosen.toLowerCase().indexOf('uid=' +
+        w.bob.username.toLowerCase()) >= 0, chosen);
+      assert.strictEqual(kept, w.agent.id);
+      assert.deepStrictEqual([before, after], [[w.hold], []]);
+      assert.ok(address.indexOf('fgfind') < 0, address);
+    });
+  // By their names: nobody types an id.
+  const names = [['agent', 'Payments cl', w.agent.id],
+    ['host', w.host.displayName, w.host.id],
+    ['delegation', w.alice.username, w.delegation]];
+  const by = [];
+  const shown = [];
+  for (const [field, name, id] of names) {
+    await who.open(PAGE);
+    by.push(await choose(who, filter, field, name, id));
+    const chosen = await named(who, field);
+    await who.press('the filter', { form: filter });
+    by.push((await listed(who)).join(' '));
+    shown.push([chosen, await named(who, field)]);
+  }
+  await who.open(PAGE + '?agent=nobody-' + STAMP);
+  const nobody = await named(who, 'agent');
+  check('4. an agent, a host and a delegation are found by name', function () {
+    assert.deepStrictEqual(by, [w.agent.id, w.hold, w.host.id, w.hold,
+                                w.delegation, w.hold]);
+  });
+  check('4. the name stands by the id, after Use and on the filtered page',
+    function () {
+      assert.deepStrictEqual(shown.slice(0, 2), [
+        ['Payments clerk', 'Payments clerk'],
+        [w.host.displayName, w.host.displayName]]);
+      assert.ok(shown[2].every((one) => one.indexOf('Payments clerk') >= 0),
+                shown[2].join(' | '));
+      assert.strictEqual(nobody, 'Nothing in this realm has this id.');
+    });
+  await who.open(PAGE + '?agent=' + w.agent.id);
+  await tab(who, 'place');
+  const post = POST + ':has([name=userId])';
+  const on = await choose(who, post, 'userId', w.bob.username);
+  const placed = await kit.call('GET', BASE + '/admin-api/agent-holds?' +
+    'person=' + encodeURIComponent(w.bob.username));
+  await who.press('the hold', { form: post, values: { reason: 'Found' } });
+  const problem = (await who.told()).error;
+  const rows = await find(who, { person: w.bob.username });
+  check('4. a person found for a hold is held when it is placed, not before',
+    function () {
+      assert.strictEqual(problem, '');
+      assert.ok(on.toLowerCase().indexOf('uid=' +
+        w.bob.username.toLowerCase()) >= 0, on);
+      assert.deepStrictEqual([placed.json.holds.length, rows.length], [0, 1]);
+    });
+  await who.press('restore', { form: POST,
+    hidden: { action: 'restore', holdId: rows[0] },
+    values: { reason: 'Only a search' } });
+  w.lifted = rows[0];
+  log.debug('Leaving searched().');
+}
+
 async function roles(w) {
   log.debug('Entering roles().');
   await w.auditor.open(PAGE + '?agent=' + w.agent.id);
   const seen = await listed(w.auditor);
   const forms = await count(w.auditor, POST);
   check('5. a reader sees the hold and is offered no act', function () {
-    assert.deepStrictEqual(seen, [w.hold]);
+    // The one that searched() placed and lifted is listed too.
+    assert.deepStrictEqual(seen.slice().sort(), [w.hold, w.lifted].sort());
     assert.strictEqual(forms, 0);
   });
   const own = (await place(w.admin, w, w.held.username, 'A review'))[0];
@@ -331,6 +442,7 @@ async function main() {
     await incident(w, w.admin);
     await delegation(w, w.admin);
     await filters(w, w.admin);
+    await searched(w, w.admin);
     await roles(w);
     await restored(w);
   } finally {
@@ -342,7 +454,7 @@ async function main() {
   }
   assert.deepStrictEqual(failed, [], failed.length + ' of ' + checks +
     ' checks failed');
-  assert.ok(checks >= 15, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 19, 'only ' + checks + ' checks ran');
   log.info('sts_agent_holds_console: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

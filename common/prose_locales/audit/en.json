@@ -365,6 +365,8 @@
   "audit.actions.agent.host.administration.refused.label": "A write to an agent host was refused",
   "audit.actions.agent.hold.administration.refused.label": "A write to an agent hold was refused",
   "audit.actions.agent.risk.administration.refused.label": "A write to the risk of an agent was refused",
+  "audit.actions.agent.people.search.label": "A person searched for somebody to name on an agent page",
+  "audit.actions.agent.groups.search.label": "A person searched for a group to ask in their place",
   "audit.actions.spiffe.agent.create.label": "An agent attested for the first time",
   "audit.actions.spiffe.agent.attest.label": "An agent attested again",
   "audit.actions.spiffe.agent.ban.label": "An agent was banned",

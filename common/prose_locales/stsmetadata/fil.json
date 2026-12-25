@@ -2495,6 +2495,10 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028). Ang iginuguhit ng Directory → Mga ahente: ang mga ahenteng nirehistro ng realm na ito, bawat isa ay sariling entry sa ilalim ng ou=agents, naka-page at sinasala ayon sa isang substring, isang lifecycle at isang may-ari. Ang ahente ay hindi tao, kliyente, service account o device. Isang id ay isang ahente. Sinasalamin ang GET /admin/agents."
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "HINDI SPEC (#3028). Ang mga operasyong pinangalanan ng realm na ito para sa mga ahente nito, bawat isa may klase at kung ipinagbabawal. Katumbas ng GET /admin/agents."
+  },
   "stsmetadata.endpoints./admin-api/agents/new.what": {
     "en": "e58ffd5c81572f2e",
     "text": "HINDI SPEC (#3256). Kung ano ang maaaring ipangrehistro ng ahente, bilang JSON: bawat field ng paglikha at kung tatanggihan ito kapag wala — kailangan ang may-ari at ang sponsor, hindi ang iba. WALA ITONG NIREREHISTRO: ang paglikha ay POST /admin-api/agents/create. Katumbas ng GET /admin/agents/new."

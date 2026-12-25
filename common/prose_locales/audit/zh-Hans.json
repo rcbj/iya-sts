@@ -1463,6 +1463,14 @@
     "en": "7ef03eba412a7ce4",
     "text": "对代理风险的写入被拒绝"
   },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "有人搜索了要在代理页面上指定的人员"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "有人搜索了代替自己接受询问的组"
+  },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",
     "text": "代理首次完成证明"

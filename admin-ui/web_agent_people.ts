@@ -6,11 +6,20 @@
 // File: web_agent_people.ts
 //
 // ---------------------------------------------------------------------------
-// WHO ANSWERS FOR AN AGENT, CHOSEN BY A SEARCH (#3256): the owner, the
+// WHAT AN AGENT PAGE NAMES, CHOSEN BY A SEARCH (#3256, #3028). First the people
+// who answer for an agent: the owner, the
 // sponsor, the deputy and the operators, on the agent's page and on
 // `/admin/agents/new`; and the owners and the operators of an agent host
 // (#3271), on its page and on `/admin/agent-hosts/new`. An outside platform's
-// sponsor too. Each field has the console's own field search
+// sponsor too, and the person a hold is placed on or looked for (#3028).
+//
+// AND EVERY OTHER FIELD THERE THAT NAMES SOMETHING THIS REALM HAS: an agent, a
+// delegation, a platform, a host, a client, a role, a SPIFFE ID, a policy, an
+// operation. `FIELDS` is the whole list and `web_agent_finds.ts` says where
+// each kind is found; `tests/agent_console_fields.js` fails on a text box of
+// these pages that is neither here nor named there with its reason.
+//
+// Each field has the console's own field search
 // (`WebKit.fieldSearchOf()`): Find, five results, Previous and Next.
 //
 // EACH FIELD OFFERS WHAT THE REGISTER ACCEPTS FOR IT (`common/agents.ts`,
@@ -23,6 +32,7 @@
 //
 // A static utility class, on `web_kit.ts`'s terms: no state, no log.
 // ---------------------------------------------------------------------------
+import AgentFinds = require('./web_agent_finds');
 import WebKit = require('./web_kit');
 
 type Json = any;
@@ -30,8 +40,15 @@ type Json = any;
 interface Field {
   // The name it is posted under.
   name: string;
-  kinds: string[];
+  // People, groups and applications, by their entry; or one other kind.
+  kinds?: string[];
+  kind?: string;
   many?: boolean;
+  // Whether a value this realm does not have is as good, which is said.
+  typed?: boolean;
+  // Which of a page's forms it is in, where two post the same action.
+  form?: string;
+  max?: number;
 }
 
 // By the name its search is told apart by. `offer` is the person asked to
@@ -43,8 +60,53 @@ const FIELDS: Record<string, Field> = {
   operators: { name: 'operators', kinds: ['people', 'groups'], many: true },
   // An agent host's, which has several.
   owners: { name: 'owners', kinds: ['people', 'groups'], many: true },
-  offer: { name: 'sponsor', kinds: ['people'] }
+  offer: { name: 'sponsor', kinds: ['people'] },
+  // The person a hold is placed on, and the one the holds are listed for.
+  userId: { name: 'userId', kinds: ['people'] },
+  person: { name: 'person', kinds: ['people'] },
+  agent: { name: 'agent', kind: 'agents' },
+  delegation: { name: 'delegation', kind: 'delegations' },
+  platform: { name: 'platform', kind: 'platforms' },
+  host: { name: 'host', kind: 'hosts' },
+  // Where a hold is placed.
+  hostId: { name: 'hostId', kind: 'hosts' },
+  // An agent host's own.
+  clientId: { name: 'clientId', kind: 'applications', form: 'settings',
+              max: 256 },
+  spiffeIds: { name: 'spiffeIds', kind: 'spiffe', many: true, typed: true,
+               form: 'settings', max: 256 },
+  roles: { name: 'roles', kind: 'roles', many: true, form: 'settings',
+           max: 256 },
+  // An outside platform's.
+  audiences: { name: 'audiences', kind: 'applications', many: true,
+               typed: true },
+  operations: { name: 'operations', kind: 'operations', many: true,
+                typed: true },
+  federation: { name: 'federation', kind: 'federations' },
+  // An agent's limits.
+  forbiddenOperations: { name: 'forbiddenOperations', kind: 'operations',
+                         many: true, typed: true, form: 'limits' },
+  forbiddenResources: { name: 'forbiddenResources', kind: 'applications',
+                        many: true, typed: true, form: 'limits' },
+  operationClasses: { name: 'operationClasses', kind: 'classes', many: true,
+                      typed: true, form: 'limits' },
+  policy: { name: 'policy', kind: 'policies', max: 64 },
+  // An agent's credential: what its kind says it is, and on a rotation, whose
+  // kind is known, a client or a SPIFFE ID. The issuer is a workload's.
+  ref: { name: 'ref', kind: 'references', typed: true },
+  client: { name: 'ref', kind: 'applications' },
+  spiffe: { name: 'ref', kind: 'spiffe', typed: true },
+  issuer: { name: 'issuer', kind: 'issuers', typed: true }
 };
+
+// What the reference of a credential being issued is, by its kind. The other
+// kinds have no list: a certificate's is its thumbprint.
+const REFERENCES: Record<string, string> = { 'oauth-client': 'applications',
+                                             spiffe: 'spiffe' };
+
+// A page with several forms of one field tells them apart by what follows
+// the first full stop of the token.
+const base = (token: string): string => String(token).split('.')[0];
 
 // How a name is shown whose entry is not in the directory
 // (`common/agent_party.ts`).
@@ -61,7 +123,7 @@ class AgentPeople {
    * @returns true for one of them
    */
   static accepts(token: string): boolean {
-    return Object.prototype.hasOwnProperty.call(FIELDS, token);
+    return Object.prototype.hasOwnProperty.call(FIELDS, base(token));
   }
 
   /**
@@ -71,7 +133,57 @@ class AgentPeople {
    * @returns true for the operators
    */
   static many(token: string): boolean {
-    return AgentPeople.accepts(token) && !!FIELDS[token].many;
+    return AgentPeople.accepts(token) && !!FIELDS[base(token)].many;
+  }
+
+  /**
+   * The kind a field is searched for as.
+   *
+   * @param token - the search's attribute
+   * @param fields - the form's fields: a reference is what its kind says
+   * @returns `principals`, a kind of `web_agent_finds.ts`, or one it does not
+   *   have, which finds nothing
+   */
+  static kindOf(token: string, fields: Json): string {
+    const kind = FIELDS[base(token)].kind || 'principals';
+    return kind === 'references'
+      ? REFERENCES[String((fields || {}).kind || '')] || kind : kind;
+  }
+
+  /**
+   * Under what a page keeps the draft of the form a search is in.
+   *
+   * @param action - the form's action
+   * @param token - the search's attribute
+   * @returns the key in `state.drafts`
+   */
+  static draftKey(action: string, token: string): string {
+    const form = FIELDS[base(token)].form;
+    const own = String(token).slice(base(token).length);
+    return action + (action && form ? ':' + form : '') + own;
+  }
+
+  /**
+   * What the form of a field held when a search in it was pressed.
+   *
+   * @param state - the page's state
+   * @param action - the form's action, '' for a filter
+   * @param token - the search's attribute, one of the form's
+   * @returns the fields, or null where there was none
+   */
+  static draftOf(state: Json, action: string, token: string): Json {
+    return ((state || {}).drafts || {})[AgentPeople.draftKey(action, token)] ||
+      null;
+  }
+
+  /**
+   * The name a field is posted under.
+   *
+   * @param token - the search's attribute
+   * @returns the name
+   */
+  static nameOf(token: string): string {
+    return FIELDS[base(token)].name;
   }
 
   /**
@@ -82,7 +194,7 @@ class AgentPeople {
    * @returns the values, without the empty ones
    */
   static held(fields: Json, token: string): string[] {
-    const raw = (fields || {})[FIELDS[token].name];
+    const raw = (fields || {})[FIELDS[base(token)].name];
     return ([] as unknown[]).concat(raw === undefined || raw === null ? []
       : raw).map((one) => String(one).trim()).filter(Boolean);
   }
@@ -103,7 +215,7 @@ class AgentPeople {
     const draft = Object.assign({}, fields);
     if (asked.add) {
       const held = AgentPeople.held(fields, token);
-      draft[FIELDS[token].name] = !AgentPeople.many(token) ? asked.add
+      draft[FIELDS[base(token)].name] = !AgentPeople.many(token) ? asked.add
         : held.some((one) => one.toLowerCase() === asked.add.toLowerCase())
           ? held : held.concat([asked.add]);
     }
@@ -112,7 +224,8 @@ class AgentPeople {
       error: [],
       draft: draft,
       drafts: Object.assign({}, was.drafts,
-        { [String(fields.action || '')]: draft }),
+        { [AgentPeople.draftKey(String(fields.action || ''), token)]:
+          draft }),
       finds: found ? { [token]: found } : {}
     });
   }
@@ -125,29 +238,51 @@ class AgentPeople {
    * @param value - what it holds: a text, or a list
    * @param o - `label` (HTML), `post` (where the form posts), `finds` (the
    *   state's results), and optionally `id` and `attrs` of the box and
-   *   `gone` (HTML), the sentence about a name that is not there any more
+   *   `gone` (HTML), the sentence about a name that is not there any more,
+   *   '' for none
    * @returns the HTML
    */
   static control(t: Json, token: string, value: unknown, o: Json): string {
     const esc = WebKit.esc;
-    const field = FIELDS[token];
+    const field = FIELDS[base(token)];
+    const kind = field.kind || 'principals';
+    const found = (o.finds || {})[token];
+    // A reference is searched for as its kind says, which only the results
+    // know: until then it is either.
+    const of = AgentFinds.of(found ? found.kind : kind);
     const values = ([] as unknown[]).concat(value === undefined ||
       value === null ? [] : value as Json).map(String).filter(Boolean);
     const label = esc(WebKit.unescapeText(WebKit.plainTextOf(o.label)));
+    const gone = o.gone === undefined
+      ? t.html('consoleAgents.people.gone') : o.gone;
+    // AN ID IS SHOWN WITH ITS NAME, which the runtime puts in the line after
+    // the box (`nameField()`), whichever way the value got there.
+    const named = kind === 'references' || AgentFinds.named(kind);
     // Of several boxes the first is the one a required field needs.
     const box = (one: string, id: string, first: boolean): string =>
       '<input type="text" name="' + field.name + '" size="32" ' +
-      'maxlength="1024" value="' + esc(one) + '"' +
+      'maxlength="' + String(field.max || 1024) + '" value="' + esc(one) +
+      '"' +
       (id ? ' id="' + esc(id) + '"' : '') +
       (field.many ? ' aria-label="' + label + '"' : '') +
-      (first && o.attrs || '') + '>' + (GONE.test(one) ? '<div class="warn fg-warn">' +
-        (o.gone || t.html('consoleAgents.people.gone')) + '</div>' : '');
+      (named ? ' data-named="' + esc(token) + '"' : '') +
+      (first && o.attrs || '') + '>' + (named
+        ? '<span class="fg-named" dir="auto" aria-live="polite"></span>'
+        : '') + (gone && GONE.test(one)
+        ? '<div class="warn fg-warn">' + gone + '</div>' : '');
     return (field.many
-      ? values.concat(['']).map((one, i) => box(one, i === values.length
-        ? 'fgv-' + token : '', !i)).join(' ')
+      // One empty box more, and two in a list that may be emptied: the
+      // runtime sends nothing for one empty box alone.
+      ? values.concat(field.kind ? ['', ''] : ['']).map((one, i) =>
+        box(one, i === values.length ? 'fgv-' + token : '', !i)).join(' ')
       : box(values[0] || '', o.id || 'fgv-' + token, true)) +
-      WebKit.fieldSearchOf(token, 'principals', (o.finds || {})[token],
-        o.post, t, { kinds: field.kinds, many: !!field.many });
+      WebKit.fieldSearchOf(token, kind, found, o.post, t,
+        { kinds: field.kinds, many: !!field.many,
+          word: field.kind ? (kind === 'references' ? kind
+            : (of as Json).word) : '',
+          noun: of ? of.noun : 'application' }) +
+      (field.typed ? '<span class="state-none fg-hint">' +
+        t.html('consoleKit.find.typed') + '</span>' : '');
   }
 
   /**
@@ -160,18 +295,22 @@ class AgentPeople {
    * @param post - where the form posts
    * @param finds - the state's results
    * @param gone - optional; `control()`'s
+   * @param attrs - optional; `control()`'s
    * @returns the HTML
    */
   static cell(t: Json, token: string, label: string, value: unknown,
-              post: string, finds: Json, gone?: string): string {
+              post: string, finds: Json, gone?: string,
+              attrs?: string): string {
     const open = !!(finds || {})[token];
-    return '<div id="fgc-' + token + '" class="fg-cell fg-search' +
+    return '<div id="fgc-' + WebKit.esc(token) + '" class="fg-cell fg-search' +
       (open ? ' fg-search-open' : '') + '" tabindex="-1">' +
       (AgentPeople.many(token) ? '<span class="fg-name">' + label + '</span>'
-        : '<label class="fg-name" for="fgv-' + token + '">' + label +
+        : '<label class="fg-name" for="fgv-' + WebKit.esc(token) + '">' +
+          label +
           '</label>') +
       AgentPeople.control(t, token, value, { label: label, post: post,
-                                             finds: finds, gone: gone }) +
+                                             finds: finds, gone: gone,
+                                             attrs: attrs }) +
       '</div>';
   }
 

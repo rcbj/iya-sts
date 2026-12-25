@@ -29,6 +29,11 @@ const LEVELS = ['', 'autonomous', 'semiAutonomous', 'supervised'];
 const LISTS = ['forbiddenOperations', 'forbiddenResources',
   'operationClasses', 'pauseConditions', 'pauseRules'];
 
+// Those of them that name something, which is searched for. The other two are
+// sentences and rules, in the words `agent_pause_rules.ts` gives.
+const NAMED = ['forbiddenOperations', 'forbiddenResources',
+  'operationClasses'];
+
 const RECORD = '/admin/agent-accountability';
 
 /**
@@ -142,9 +147,18 @@ class AgentGovernancePage {
     const input = AgentGovernancePage.input;
     const form = AgentGovernancePage.form;
     const text = 'type="text" size="32" maxlength="1024"';
-    const level = String(agent.autonomyLevel || '');
-    const drafts = (state || {}).drafts || {};
-    const rules = input('validFrom', word('validFrom'), agent.validFrom,
+    const finds = (state || {}).finds;
+    const offered = AgentPeople.draftOf(state, 'askSponsor', 'offer');
+    const button = t.html('consoleAgents.update');
+    // What the form held when a search was pressed, or else the agent's.
+    const now = AgentPeople.draftOf(state, 'update', NAMED[0]) ||
+      Object.assign({}, agent,
+                    { reviewEveryDays: (agent.review || {}).everyDays });
+    const level = String(now.autonomyLevel || '');
+    const texts = (name: string): string[] => ([] as unknown[])
+      .concat(now[name] || []).map(String).filter(Boolean);
+    const rules = AgentPeople.defaultButton(button) +
+      input('validFrom', word('validFrom'), now.validFrom,
       'type="text" size="32" maxlength="64"') +
       '<div class="formrow"><label for="agents-gov-level">' +
       word('autonomyLevel') + '</label><select id="agents-gov-level" ' +
@@ -153,11 +167,13 @@ class AgentGovernancePage {
         (one ? word('level', { value: one }) : word('noLevel')) +
         '</option>').join('') + '</select></div>' +
       input('reviewEveryDays', word('everyDays'),
-        (agent.review || {}).everyDays || 0,
+        now.reviewEveryDays || 0,
         'type="number" min="0" max="3650"') +
-      LISTS.map((name) =>
+      '<div class="fg">' + NAMED.map((name) => AgentPeople.cell(t, name,
+        word(name), texts(name), PAGE, finds, '')).join('') + '</div>' +
+      LISTS.filter((name) => NAMED.indexOf(name) < 0).map((name) =>
         '<fieldset><legend>' + word(name) + '</legend>' +
-        (agent[name] || []).concat(['', '']).map((value: string) =>
+        texts(name).concat(['', '']).map((value: string) =>
           '<input type="text" name="' + name + '" size="32" ' +
           'maxlength="1024" aria-label="' + word(name) + '" value="' +
           esc(value) + '">').join(' ') + '</fieldset>').join('');
@@ -172,13 +188,13 @@ class AgentGovernancePage {
         '</option>').join('') + '</select></div>').join('');
     return { change: WebKit.frame('<h3>' + word('change') + '</h3>' +
       WebKit.note(word('changeNote')) + form(id, 'update', rules,
-        t.html('consoleAgents.update'))),
+        button)),
       offer: WebKit.frame('<h3>' + word('sponsorOffer') + '</h3>' +
         WebKit.note(word('askNote')) + form(id, 'askSponsor',
           AgentPeople.defaultButton(word('ask')) + '<div class="fg">' +
           AgentPeople.cell(t, 'offer', t.html('consoleAgents.sponsor'),
-            drafts.askSponsor ? AgentPeople.held(drafts.askSponsor, 'offer')
-              : '', PAGE, (state || {}).finds) + '</div>', word('ask'))),
+            offered ? AgentPeople.held(offered, 'offer') : '', PAGE, finds) +
+          '</div>', word('ask'))),
       quarantine: WebKit.frame('<h3>' + word('quarantine') + '</h3>' +
         WebKit.note(word('quarantineNote')) +
         (agent.lifecycle === 'quarantined'

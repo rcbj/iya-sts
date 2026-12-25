@@ -2495,6 +2495,10 @@
     "en": "3cd1a73dcbd1ea5b",
     "text": "NON-SPEC (#3028)。目录 → 代理 所显示的内容：本领域已登记的代理，每一个都是 ou=agents 下的独立条目，可分页并按子串、生命周期和所有者筛选。代理不是人、客户端、服务帐户或设备。一个 id 是一个代理。对应 GET /admin/agents。"
   },
+  "stsmetadata.endpoints./admin-api/agent-operations.what": {
+    "en": "273326c475447bbd",
+    "text": "非规范（#3028）。此领域为其代理命名的操作，每个都附有其类别以及是否被禁止。对应 GET /admin/agents。"
+  },
   "stsmetadata.endpoints./admin-api/agents/new.what": {
     "en": "e58ffd5c81572f2e",
     "text": "非规范（#3256）。以 JSON 说明注册代理可以使用什么：创建的每个字段，以及缺少它时创建是否会被拒绝——所有者和发起人为必填，其余不是。它不注册任何内容：创建是 POST /admin-api/agents/create。对应 GET /admin/agents/new。"

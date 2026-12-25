@@ -1401,6 +1401,12 @@ const ACTIONS = [
     label: 'A write to an agent hold was refused' },
   { action: 'agent.risk.administration.refused', category: 'admin',
     label: 'A write to the risk of an agent was refused' },
+  // THE TWO SEARCHES BEHIND THE PORTAL'S AGENT FORMS (#3322): answered,
+  // refused or failed, as `portal.delegation.search` is.
+  { action: 'agent.people.search', category: 'authentication',
+    label: 'A person searched for somebody to name on an agent page' },
+  { action: 'agent.groups.search', category: 'authentication',
+    label: 'A person searched for a group to ask in their place' },
   { action: 'spiffe.agent.create', category: 'spiffe',
     label: 'An agent attested for the first time' },
   { action: 'spiffe.agent.attest', category: 'spiffe',

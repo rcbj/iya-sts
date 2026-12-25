@@ -20,8 +20,9 @@
 // NOBODY TYPES WHAT AN ADMINISTRATOR SET UP. The person picks the agent by
 // its name, and `offerForm()` draws what may be passed to it from the
 // answer's `offer`: check boxes in the applications' own words, with what
-// happens at each use, and drop-down lists. An id, a scope and an address are
-// in `byHand()` alone, folded, for an agent that is not in the list.
+// happens at each use, and drop-down lists. An agent that is not in the list
+// is found by its id (`otherAgent()`). Exact values are in `byHand()` alone,
+// folded on the agent's own page, with lists to add what is known from.
 //
 // Every sentence is a message of the `portalAgents` catalogs. An agent's
 // name and id, a scope, an audience and an operation are DATA, drawn as
@@ -32,6 +33,7 @@
 
 import kit = require('./web_portal_kit');
 import GroupField = require('./web_group_field');
+import AddsField = require('./web_adds_field');
 import WebLocalized = require('../common/web_localized');
 
 type Json = any;
@@ -140,15 +142,18 @@ class AgentDelegationPages {
    *
    * @param view - the list's answer; `agents`
    * @param t - the translator
+   * @param asked - the agent that was asked for and is not here, or ''
    * @returns the HTML
    */
-  static picker(view: Json, t: Json): string {
-    const say = (name: string): string =>
-      t.html('portalAgents.offer.' + name);
+  static picker(view: Json, t: Json, asked: string): string {
+    const say = (name: string, values?: Json): string =>
+      t.html('portalAgents.offer.' + name, values);
     const agents: Json[] = (view && view.agents) || [];
     return '<div class="card" id="agent-pick"><h2>' +
       t.html('portalAgents.delegation.grantHeading') + '</h2><p class="sub">' +
-      t.html('portalAgents.delegation.grantLead') + '</p>' + (agents.length
+      t.html('portalAgents.delegation.grantLead') + '</p>' + (asked
+      ? '<div class="err">' + say('unknown', { agent: asked }) + '</div>'
+      : '') + (agents.length
       ? '<form method="get" action="' + AgentDelegationPages.LIST + '">' +
         AgentDelegationPages.choice(say('which'), 'agent', '',
           agents.map(function (one: Json): string[] {
@@ -157,8 +162,7 @@ class AgentDelegationPages {
           })) + '<p><button type="submit">' + say('next') +
         '</button></p></form>'
       : '<p>' + say('noAgents') + '</p>') +
-      AgentDelegationPages.byHand(t, Number(view && view.depthLimit)) +
-      '</div>';
+      AgentDelegationPages.otherAgent(t, !!asked) + '</div>';
   }
 
   /**
@@ -188,7 +192,8 @@ class AgentDelegationPages {
       '<p><a href="' + AgentDelegationPages.LIST + '">' + say('other') +
       '</a></p>';
     if (!permissions.length) {
-      return head + '<p>' + say('nothing') + '</p></div>';
+      return head + '<p>' + say('nothing') + '</p>' +
+        AgentDelegationPages.byHand(view, t) + '</div>';
     }
     const boxes = permissions.map(function (one: Json): string {
       const words = WebLocalized.text(one.descriptions, t) ||
@@ -241,41 +246,78 @@ class AgentDelegationPages {
       (more ? '<details><summary>' + say('more') + '</summary>' + more +
         '</details>' : '') +
       '<p><button type="submit">' + say('allow', { agent: offer.name }) +
-      '</button></p></form></div>';
+      '</button></p></form>' + AgentDelegationPages.byHand(view, t) +
+      '</div>';
   }
 
   /**
-   * The form with every value typed, folded: for an agent that is not in the
-   * list, or a value no application of the realm defines.
+   * An agent that is not in the list, found by the id its owner gave.
    *
    * @param t - the translator
-   * @param limit - the most agents in a row this realm lets a person allow
+   * @param open - whether it is unfolded
    * @returns the HTML
    */
-  static byHand(t: Json, limit: number): string {
+  static otherAgent(t: Json, open: boolean): string {
+    return '<details id="agent-other"' + (open ? ' open' : '') +
+      '><summary>' + t.html('portalAgents.offer.byHand') + '</summary>' +
+      '<form method="get" data-typed action="' + AgentDelegationPages.LIST + '">' +
+      AgentDelegationPages.field(t.html('portalAgents.delegation.agentId'),
+        'agent', t.html('portalAgents.delegation.agentHint'), ' required') +
+      '<p><button type="submit">' + t.html('portalAgents.offer.next') +
+      '</button></p></form></details>';
+  }
+
+  /**
+   * The form with exact values, folded: for a value no application of the
+   * realm defines, or limits closer than the choices above it. What is known
+   * is added from a list.
+   *
+   * @param view - the list's answer; `offer`, `agents` and `depthLimit`
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static byHand(view: Json, t: Json): string {
     const several = t.html('portalAgents.delegation.several');
+    const offer = view.offer;
+    const limit = Number(view.depthLimit);
+    const scopes: string[][] = (offer.permissions || []).filter(
+      (one: Json): boolean => one.held).map((one: Json): string[] =>
+      [one.scopes.join(' '), WebLocalized.text(one.descriptions, t) ||
+        one.description || one.name]);
+    const operations: string[][] = (offer.operations || []).map(
+      (one: Json): string[] => [one.name, one.name]);
+    const agents: string[][] = [];
+    (offer.agents || []).concat(view.agents || []).forEach(
+      function (one: Json): void {
+        if (one.id !== offer.agent &&
+            !agents.some((had: string[]) => had[0] === one.id)) {
+          agents.push([one.id, one.name]);
+        }
+      });
     return '<details id="agent-by-hand"><summary>' +
-      t.html('portalAgents.offer.byHand') + '</summary>' +
+      t.html('portalAgents.offer.details') + '</summary>' +
       '<form method="post" action="' + AgentDelegationPages.LIST +
       '" data-array="scopes audiences resources operations delegates" ' +
       'data-integer="expiresInDays depth" data-boolean="unattended">' +
-      AgentDelegationPages.field(t.html('portalAgents.delegation.agentId'),
-        'agent', t.html('portalAgents.delegation.agentHint'), ' required') +
+      '<input type="hidden" name="agent" value="' + kit.esc(offer.agent) +
+      '">' +
       AgentDelegationPages.field(t.html('portalAgents.delegation.scopes'),
         'scopes', t.html('portalAgents.delegation.scopesHint'),
-        ' required') +
+        ' required') + AddsField.list('scopes', scopes, t) +
       AgentDelegationPages.field(
         t.html('portalAgents.delegation.audiences'), 'audiences',
-        t.html('portalAgents.delegation.audiencesHint'), ' required') +
+        t.html('portalAgents.delegation.audiencesHint'), '') +
       AgentDelegationPages.field(
         t.html('portalAgents.delegation.resources'), 'resources',
         t.html('portalAgents.delegation.resourcesHint'), '') +
       AgentDelegationPages.field(
         t.html('portalAgents.delegation.operations'), 'operations',
         several, ' required') +
+      AddsField.list('operations', operations, t) +
       AgentDelegationPages.field(
         t.html('portalAgents.delegation.delegates'), 'delegates',
         t.html('portalAgents.delegation.delegatesHint'), '') +
+      AddsField.list('delegates', agents, t) +
       '<p><label>' + t.html('portalAgents.delegation.depth') +
       '<br><input type="number" name="depth" min="1" max="' + limit +
       '"></label><br><span class="sub">' +
@@ -290,7 +332,7 @@ class AgentDelegationPages {
         return '<option value="' + one + '">' +
           AgentDelegationPages.approval(one, t) + '</option>';
       }).join('') + '</select></label></p>' +
-      GroupField.field([], '', t) +
+      GroupField.field(offer.groups, offer.backupGroup, t) +
       '<p><label><input type="checkbox" name="unattended"> ' +
       t.html('portalAgents.delegation.unattended') + '</label><br>' +
       '<span class="sub">' +
@@ -381,7 +423,8 @@ class AgentDelegationPages {
       kit.pageNav(AgentDelegationPages.LIST, ctx.query || {},
         view && view.paging, 'page', t, true) + '</div>' +
       (view && view.offer ? AgentDelegationPages.offerForm(view, t)
-        : AgentDelegationPages.picker(view, t));
+        : AgentDelegationPages.picker(view, t,
+          String((ctx.query || {}).agent || '')));
   }
 
   /**
