@@ -2913,6 +2913,24 @@ function sessionDetail(info) {
   return copy;
 }
 
+// THE REALM OF AN ACTOR WHO IS NOT OF THIS ONE (#539). A row is in the log of
+// the realm it is about, and says `actorRealm` in its detail where the actor
+// is of another. Read off the caller the gate verified, and only where the
+// row's actor IS that caller.
+function actorRealmOf(info) {
+  log.debug("Entering actorRealmOf().");
+  const req = ambientRequest();
+  const res = req && req.res;
+  const caller = (info && info.caller) ||
+    (res && res.locals && res.locals.apiCaller);
+  const realm = String((caller && caller.realm) || '');
+  const other = !!realm && !!(info && info.actor) &&
+    String(info.actor) === String(caller.name || '') &&
+    realm !== realms.currentId();
+  log.debug("Leaving actorRealmOf(). " + other);
+  return other ? realm : '';
+}
+
 // What `record()` stores. A string the caller passed, and that
 // `sessionDetail()` did not turn into an object, stays today's reading:
 // the summary, or `note` beside one.
@@ -2920,12 +2938,19 @@ function storedDetail(info) {
   log.debug("Entering storedDetail().");
   const given = info ? info.detail : undefined;
   const attached = sessionDetail(info);
+  const realm = actorRealmOf(info);
   if (typeof given === 'string' && attached === given) {
     const out = info.summary ? detailOf({ note: given }) : {};
+    if (realm) {
+      out.actorRealm = realm;
+    }
     log.debug("Leaving storedDetail(). A sentence.");
     return out;
   }
   const out = detailOf(attached);
+  if (realm) {
+    out.actorRealm = realm;
+  }
   log.debug("Leaving storedDetail().");
   return out;
 }
@@ -3529,6 +3554,8 @@ function recordHttp(req, res, detail) {
               statusOutcome,
     errorCode: errorCode,
     actor: actor,
+    // For `actorRealm`: `finish` may run outside the request's context.
+    caller: caller || undefined,
     target: path,
     channel: 'http',
     // Named from the request rather than left to the ambient source: a
@@ -3577,8 +3604,9 @@ function recordHttp(req, res, detail) {
 // line records has those values replaced too (`REDACTED_CAPABILITIES`).
 // THE PENDING CONSENT'S ID (#576) is one more: `/authn-api/consent/{id}`,
 // the capability `/oauth2/consent?consent=` always carried.
+// CASE-INSENSITIVE, as express matches a path.
 const REDACTED_PATHS =
-  /(\/authn-api\/(?:pending|password-change|wallet|mfa|consent)\/)[^/?#]+/g;
+  /(\/authn-api\/(?:pending|password-change|wallet|mfa|consent)\/)[^/?#]+/gi;
 // And a mailed sign-in link's token (#573, `/authn/email-link/open?t=`),
 // which is a credential rather than a capability over a step.
 const REDACTED_CAPABILITIES = ['authn', 'mfa', 'state', 'response_code',
@@ -3597,6 +3625,20 @@ function redactedPath(path) {
   log.debug("Leaving redactedPath().");
   return String(path || '').replace(REDACTED_PATHS, '$1(redacted)')
     .replace(REDACTED_QUERY_VALUES, '$1(redacted)');
+}
+
+/**
+ * The path of a request as any log line writes it (#3372): without its query,
+ * and with every capability in it replaced. Never throws: a log line may be
+ * the last thing a request does. A hot path (the barrier's line), so no
+ * Entering/Leaving pair, which would drown the log.
+ *
+ * @param req - the request, node's or express's
+ * @returns the path
+ */
+function requestPath(req) {
+  return redactedPath(String((req && (req.originalUrl || req.url)) || '')
+    .split('?')[0]);
 }
 
 /**
@@ -4353,6 +4395,7 @@ module.exports = {
   restoreFromStore: restoreFromStore,
   CATEGORIES: CATEGORIES,
   redactedPath: redactedPath,
+  requestPath: requestPath,
   redactedQuery: redactedQuery,
   loggedPath: loggedPath,
   loggedQuery: loggedQuery,

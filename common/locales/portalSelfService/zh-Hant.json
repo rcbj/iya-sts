@@ -56,6 +56,7 @@
   "say.signInAgainConnect": "連線提供者之前請重新登入。",
   "say.returnAddress": "該返回位址不屬於此服務。",
   "say.confirmDeletion": "請確認以要求刪除。",
+  "say.lastSecurityAdministrator": "您是此 realm 中最後一位可以登入的安全管理員，因此您的帳戶未被關閉。請先請人將該角色授予其他人。",
   "say.marketingWithdrawn": "已撤回行銷同意。",
   "say.marketingAccepted": "已給予行銷同意。",
   "say.busy": "此帳戶正在進行另一項變更。請重試。",

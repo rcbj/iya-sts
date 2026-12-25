@@ -445,13 +445,14 @@ class WebSurface extends WebPage {
    *
    * @param title - what went wrong
    * @param detail - the detail
+   * @param more - optional; markup drawn after the detail
    * @returns nothing
    */
-  drawProblem(title: string, detail: string): void {
+  drawProblem(title: string, detail: string, more?: string): void {
     const ctx = this.context(this.pageQuery());
     this.put(title, '<div class="card"><h1>' + WebSurface.esc(title) +
-      '</h1><div class="err">' + WebSurface.esc(detail) + '</div></div>',
-      ctx);
+      '</h1><div class="err">' + WebSurface.esc(detail) + '</div>' +
+      (more || '') + '</div>', ctx);
   }
 
   /**
@@ -787,13 +788,13 @@ class WebSurface extends WebPage {
             self.drawnAt) {
           return;
         }
-        self.route();
+        self.open();
       });
     }
     // THE BROWSER'S ACCOUNTS (#561), before the first page: their words are
     // loaded with the page's where the list is on.
     await this.loadAccounts();
-    await this.route();
+    await this.open();
   }
 
   /**

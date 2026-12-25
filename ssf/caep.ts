@@ -261,7 +261,21 @@ const ACR_NAMESPACE = 'urn:sts:acr';
 // `transmit()`, whose streams are per realm already. `caep.maxSessionsTracked`
 // caps each realm's partition rather than the process, which is what a cap
 // read in a realm means.
-const register = realms.map({ persist: 'caep.register' });
+//
+// INDEPENDENT OF THE OPERATION THAT WRITES IT (#3295). An event is counted
+// once per stream it goes to, with a wait between, so two operations about
+// one session took its row from each other in turn: a cycle of write
+// dependencies, and one was answered 503. So this counts what was SIGNED and
+// not what was sent: where an automatic emission's operation rolls back
+// after the signature, its SET leaves the queue and is never pushed, and the
+// row still counts it. A rollback gave nothing back of a held row before
+// either: the image it restored was the row, edited in place. For the same
+// reason a row MADE by an operation that then rolls back stays: it is listed
+// on /admin/caep-sessions, and an administrator's own event can be sent about
+// it.
+const register = realms.map({ persist: 'caep.register',
+                              independent: 'an event about a session is ' +
+                                           'counted when it is signed' });
 
 /**
  * The CAEP session register: what state CAEP holds each session in, and how

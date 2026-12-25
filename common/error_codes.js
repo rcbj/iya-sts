@@ -1532,6 +1532,12 @@ const CODES = [
       'signs with saml.signatureAlgorithm instead; logged once per realm, ' +
       'surface and reason (#2696).',
     spec: 'none — the document is signed with the realm-wide algorithm' },
+  { code: 'STS-CORE-0195',
+    summary: 'What is about a management API caller\'s own entry was not ' +
+      'done, because the realm that issued their token is not known here: ' +
+      'it was deleted while the request ran ' +
+      '(common/caller_identity.ts, #539).',
+    spec: 'HTTP 403, error forbidden' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -2079,8 +2085,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-STORE-0052',
     summary: 'A directory entry this process added was already in the store ' +
-      'as a DIFFERENT entry another node created first; the stored entry ' +
-      'was kept and this process\'s copy replaced by it.',
+      'as a DIFFERENT entry another node created first, or it changed an ' +
+      'entry another node had deleted and made again (STS-STORE-0216); the ' +
+      'stored entry was kept and this process\'s copy replaced by it.',
     spec: 'none — logged' },
   { code: 'STS-STORE-0053',
     summary: 'A change to a directory entry was not written because another ' +
@@ -2724,6 +2731,13 @@ const CODES = [
       'on the change was about to end. The result was not recorded, and ' +
       'the change is undone there (#1590).',
     spec: 'none — carried on the refusal' },
+  { code: 'STS-STORE-0216',
+    summary: 'A request changed a directory entry that another process had ' +
+      'deleted, or deleted and made again, before the change was stored. ' +
+      'The change is not stored, what else the request wrote is put back, ' +
+      'and it is answered 503 with Retry-After (LDAP: unavailable, 52). ' +
+      'Sent again, it meets the entry that is there now (#3327).',
+    spec: 'none — a 503 with Retry-After' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -23129,8 +23143,8 @@ const CODES = [
   { code: 'STS-SSF-0173',
     summary: 'Signals this service received are still to be decided on: the ' +
       'signal-response policy, what the person holds or the cluster\'s ' +
-      'claim store could not be read. They are kept in the order they ' +
-      'arrived, and the ssf.owed-signals job asks again every minute.',
+      'claim store could not be read. They are answered in the order ' +
+      'they happened, and the ssf.owed-signals job asks again every minute.',
     spec: 'none (logged)' },
   { code: 'STS-SSF-0174',
     summary: 'A received signal nobody could decide on was not accepted, ' +
@@ -30334,6 +30348,12 @@ const CODES = [
       'account it belongs to is disabled, has a registration status that ' +
       'blocks sign-in, or could not be read.',
     spec: 'HTTP 401, an error message' },
+  { code: 'STS-AUTHZEN-0200',
+    summary: 'An access request was not made, because the directory could ' +
+      'not be read and so the entries it is about are not known (#539). ' +
+      'Nothing was recorded; the same request can be sent again.',
+    spec: 'HTTP 503, application/problem+json; the hosted form\'s ' +
+      'answer in the portal' },
 
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
@@ -32562,14 +32582,16 @@ const CODES = [
       'the person is the last one holding it in the realm, and the last ' +
       'one is never removed, by anybody (rcbj, 2026-12-19, #3072). The ' +
       'same for a write or delete of the realm\'s Security Administrator ' +
-      'group, or a delete of its last person, by any door.',
+      'group, or a delete of its last person, by any door, and for the ' +
+      'last one who can sign in closing their own account (#3345).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
   { code: 'STS-ADMIN-1136',
     summary: 'A revoke of the Security Administrator\'s role was refused: ' +
       'another removal from the same roster held the claim that keeps two ' +
       'removals of the last two apart across nodes, or the claim store ' +
-      'could not be asked. Nothing was changed (#3072).',
+      'could not be asked. Nothing was changed (#3072). The same for a ' +
+      'Security Administrator closing their own account (#3345).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
   { code: 'STS-ADMIN-1137',

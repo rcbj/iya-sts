@@ -76,6 +76,7 @@ import HttpStatus = require('./http_status');
 type Json = any;
 
 import CommonProperties = require('./properties');
+import CallerIdentity = require('./caller_identity');
 const MAX_PEM = CommonProperties.MAX_PEM;
 
 interface PivEnrolmentDeps {
@@ -247,7 +248,7 @@ class PivEnrolment {
    *
    * @param spec - `username` (whose), `serialHex`, `actor`, `door`
    *   ('portal' or 'admin-api'), `roles` (the administrator's, for the
-   *   policy)
+   *   policy), `caller` (the administrator as the gate verified them)
    * @returns `{ ok, privateKeyPem, certificatePem, chainPem, record }`, or a
    *   refusal
    */
@@ -258,6 +259,9 @@ class PivEnrolment {
     const username = String(s.username || '');
     const actor = String(s.actor || '');
     const admin = s.door !== 'portal';
+    // Who the policy is asked about: the administrator as this realm knows
+    // them (`common/caller_identity.ts`), where the door says who they are.
+    const asked = s.caller ? CallerIdentity.principal(s.caller) : actor;
     if (!admin && actor !== username) {
       log.debug("Leaving PivEnrolment.recover(). Not the holder.");
       return this.refuse('STS-PIV-0022', HttpStatus.NOT_FOUND,
@@ -275,9 +279,9 @@ class PivEnrolment {
           requiredRoles: ['PIV_KEY_RECOVERY'],
           // The actor's GROUPS, looked up here: the access PEP resolves a
           // built-in group role only from the groups it is handed.
-          subject: { name: actor, authenticated: true,
+          subject: { name: asked, label: actor, authenticated: true,
                      roles: Array.isArray(s.roles) ? s.roles : [],
-                     groups: this.groupsOf(actor), sessionId: null },
+                     groups: this.groupsOf(asked), sessionId: null },
           // NO `owner`: the built-in document gives a resource that names
           // one to its owner alone, and the owner here is the person whose
           // key it is, never the administrator asking. The holder rides in
