@@ -1228,8 +1228,8 @@
     "text": "Återkallelse av fästa certifikat"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "Det som senast hämtades om ett fäst certifikat, för de dörrar som svarar i ett enda varv under paranoid PKI-läge. Nyckel: certifikatets fingeravtryck."
+    "en": "044dbdae4fcf6128",
+    "text": "Det som senast hämtades om ett fäst certifikat, för de dörrar som svarar i ett enda varv under paranoid PKI-läge. Nyckel: sfären, dess spärrinställningar och certifikatets fingeravtryck."
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",
