@@ -1,0 +1,1 @@
+memory sts_authzen_conformance
