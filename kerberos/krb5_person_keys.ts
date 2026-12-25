@@ -1659,8 +1659,12 @@ class Krb5PersonKeys {
       return null;
     }
     const found = directory.peopleNamed(kind, value);
-    log.debug('Leaving Krb5PersonKeys.peopleNamed(). ' +
-              (found ? found.length : 'not asked'));
+    if (!found) {
+      // NOT KNOWN YET IS NOT "NOBODY": the client is told to ask again.
+      log.debug('Leaving Krb5PersonKeys.peopleNamed(). Not to be asked yet.');
+      throw new Error('the index of ' + kind + ' is not complete yet');
+    }
+    log.debug('Leaving Krb5PersonKeys.peopleNamed(). ' + found.length);
     return found;
   }
 
