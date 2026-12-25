@@ -9791,6 +9791,14 @@
     "en": "b64cf448640f6909",
     "text": "När den är på besvarar huvudlyssnaren gRPC-metoden envoy.service.auth.v3.Authorization/Check, som Envoy och andra gateways anropar för varje begäran de har. Varje kontroll blir en AuthZEN-utvärdering, namngiven av programmets gatewayregler (appExtAuthzRule), och avgörs av samma policyer. Gatewayen autentiserar sig som en AuthZEN-anropare. När den är av svarar metoden UNIMPLEMENTED."
   },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "Låt ett anrop som kräver godkännande vänta"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "När detta är på avvisas inte ett verktygsanrop från en agent som en gateway frågar om och som en person måste godkänna: personen tillfrågas, och agenten ombeds att skicka anropet igen (MCP 2026-07-28, ”input required”). Godkännandet gäller bara det anropet, en gång. En agent som talar en äldre version av MCP avvisas som tidigare."
+  },
   "authzen.extAuthzMaxMessageBytes|label": {
     "en": "22e427dd61ab9cec",
     "text": "Största externa auktoriseringskontroll (byte)"

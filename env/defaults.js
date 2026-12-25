@@ -1444,6 +1444,7 @@ var config = {
     maxEvaluations: 64,                    // Evaluations one batch may carry
     maxBodyBytes: 262144,                  // Largest batch request (bytes)
     extAuthz: false,                       // Answer a gateway's external authorization checks
+    extAuthzHoldCalls: false,              // Let a call that needs an approval wait
     extAuthzMaxMessageBytes: 1048576,      // Largest external authorization check (bytes)
     signedMetadata: true,                  // Sign the AuthZEN metadata
     obligationsProfile: true,              // Hand obligations to a PEP that declares them

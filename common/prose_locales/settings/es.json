@@ -9791,6 +9791,14 @@
     "en": "b64cf448640f6909",
     "text": "Si está activado, el listener principal responde al método gRPC envoy.service.auth.v3.Authorization/Check, que Envoy y otras pasarelas llaman por cada solicitud que tienen. Cada comprobación se convierte en una evaluación AuthZEN, nombrada por las reglas de pasarela de la aplicación (appExtAuthzRule), y la deciden las mismas políticas. La pasarela se autentica como un llamante de AuthZEN. Desactivado, el método responde UNIMPLEMENTED."
   },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "Dejar en espera una llamada que necesita aprobación"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "Si está activado, no se rechaza la llamada a una herramienta que hace un agente, por la que pregunta una pasarela y que una persona debe aprobar: se pregunta a la persona y se indica al agente que vuelva a enviar la llamada (MCP 2026-07-28, «input required»). La aprobación vale solo para esa llamada y una sola vez. Un agente que usa una versión anterior de MCP se rechaza como antes."
+  },
   "authzen.extAuthzMaxMessageBytes|label": {
     "en": "22e427dd61ab9cec",
     "text": "Mayor comprobación de autorización externa (bytes)"

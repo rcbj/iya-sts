@@ -9791,6 +9791,14 @@
     "en": "b64cf448640f6909",
     "text": "Kapag naka-on, sinasagot ng pangunahing listener ang gRPC method na envoy.service.auth.v3.Authorization/Check, na tinatawag ng Envoy at ng ibang gateway para sa bawat request na hawak nila. Bawat check ay nagiging isang AuthZEN evaluation, na pinapangalanan ng mga gateway rule ng application (appExtAuthzRule), at pinagpapasyahan ng parehong mga policy. Nag-o-authenticate ang gateway tulad ng isang AuthZEN caller. Kapag naka-off, UNIMPLEMENTED ang sagot ng method."
   },
+  "authzen.extAuthzHoldCalls|label": {
+    "en": "0fa785a8ac003056",
+    "text": "Hayaang maghintay ang tawag na kailangan ng pag-apruba"
+  },
+  "authzen.extAuthzHoldCalls|description": {
+    "en": "e4ce7a8866fa2f94",
+    "text": "Kapag naka-on, hindi tinatanggihan ang tawag ng ahente sa tool na itinatanong ng gateway at kailangang aprubahan ng isang tao: tinatanong ang tao, at sinasabihan ang ahente na ipadala muli ang tawag (MCP 2026-07-28, \"input required\"). Para sa tawag na iyon lamang ang pag-apruba, at isang beses lang. Tinatanggihan pa rin gaya ng dati ang ahenteng gumagamit ng mas lumang bersyon ng MCP."
+  },
   "authzen.extAuthzMaxMessageBytes|label": {
     "en": "22e427dd61ab9cec",
     "text": "Pinakamalaking external authorization check (bytes)"
