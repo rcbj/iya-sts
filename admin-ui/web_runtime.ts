@@ -3585,7 +3585,7 @@ class ConsoleRuntime extends SpaClient {
     this.view.json = Object.assign({}, this.view.json, {
       state: AgentPeople.stateAfter((this.view.json || {}).state, fields,
                                     asked, found) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     const doc = this.env.document;
     const refocus = function () {
       const box = doc.getElementById(found ? 'fgq-' + token
