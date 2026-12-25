@@ -3178,6 +3178,65 @@ const JOBS = [
   // (oidfed_trust_chain 3-5, oidfed_extensions 5e, oidfed_rp 1-4).
   { file: 'sts_oidfed_peers.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): what a chain's metadata policies and constraints make of a
+  // leaf, the entities the job's own: section 6.1.5's example, table 1, each
+  // operator merged, combined and critical, scope and 6.2
+  // (tests/oidfed_metadata_policy.js).
+  { file: 'sts_oidfed_metadata_policy.js', browser: false, local: true,
+    optIn: '444' },
+  // ---------------------------------------------------------------------
+  // #444's D12, PHASE 9: SHARED SIGNALS, CAEP AND RISC (2026-12-24). What
+  // the in-process tests of this service's own transmitter held, carried
+  // over the wire. `ssf_wire_kit.js` has the receivers, the streams, the
+  // endpoint that is pushed to and the sign-ins. The conformance, signature,
+  // allowed-event, receiver and partner jobs keep their rows; these are new.
+  // Each works in a development realm of its own; the one that writes a
+  // process setting puts it back and is `exclusive`.
+  //
+  // In process still, each with its reason in the header of the job that
+  // carries the rest: the sweeps' history, an owner that is pairwise or
+  // ephemeral, how a queue's rows are held, a door that states no
+  // initiating entity, and an event raised by an operation rolled back.
+  // ---------------------------------------------------------------------
+  // D12 (#444): a stream sent with its owning application's settings, beside
+  // one with the realm's (tests/ssf_application_settings.js).
+  { file: 'sts_ssf_application_settings.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): a stream made with a person's credential is about that
+  // person only (tests/ssf_person_streams.js).
+  { file: 'sts_ssf_person_streams.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): dead letters, dead streams, their revival, and the cap on
+  // pushes, which is the process's as the sweep's interval is: exclusive
+  // (tests/ssf_dead_letters.js).
+  { file: 'sts_ssf_dead_letters.js', browser: false, local: true,
+    exclusive: true, optIn: '444' },
+  // D12 (#444): the dead-letter report's counts, filters, pages and buckets
+  // (tests/ssf_dead_letter_report.js).
+  { file: 'sts_ssf_dead_letter_report.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): the lists of the Shared Signals, CAEP and RISC pages, a page
+  // at a time (tests/ssf_streams_paging.js, ssf_oidfed_paging.js).
+  { file: 'sts_ssf_paging.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): an administrator's event is answered with what the receiver
+  // said, twenty at once, a slow receiver, and a stream paused and enabled
+  // (tests/ssf_operator_emit.js).
+  { file: 'sts_ssf_operator_emit.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): what waits on a poll stream: its cap, a page of it, asked
+  // again, acknowledged once (tests/ssf_on_demand.js F4).
+  { file: 'sts_ssf_poll_queue.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): who ended a session, as session-revoked says it, at each
+  // door; it waits a minute for a lifetime to run out
+  // (tests/caep_initiating_entity.js).
+  { file: 'sts_caep_initiating_entity.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): one session presented at OAuth 2.0, SAML 2.0, SAML 1.1 and
+  // WS-Federation, each told once (tests/caep_presented_every_protocol.js).
+  { file: 'sts_caep_presented_every_protocol.js', browser: false,
+    local: true, optIn: '444' },
   // D12 (#444): what both SAML identity providers answer, held to
   // tests/saml_model_wire.snapshot.json's development AND product passes,
   // over the wire (saml_model_wire).
@@ -3381,6 +3440,11 @@ const JOBS = [
   // issuance policy, an obligation nobody can discharge, a withdrawal
   // (uma_grant F, I, X2, R1, N4).
   { file: 'sts_uma_layers.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): what a person shares and with whom: the cards read back, whom
+  // each permits and until when, the refusals, a rule written by hand, the
+  // owner removed (tests/uma_owner_policy.js).
+  { file: 'sts_uma_owner_policy.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
   // /admin-api, in a development and a product realm — the device grant
@@ -3889,7 +3953,14 @@ const LOCAL_HELPERS = [
   'test_peer.js',
   // Maps a client_credentials application onto SSF_READ and SSF_MANAGE
   // before a job mints ssf.read or ssf.manage. Idempotent.
-  'ssf_roles.js'
+  'ssf_roles.js',
+  // WHAT THE D12 SHARED SIGNALS JOBS SHARE (#444): receivers, streams, a
+  // poll drained, the endpoint pushed to, a person signed in to several
+  // receivers in one session. Given the job's own oauth_wire_kit.
+  'ssf_wire_kit.js',
+  // OPENID FEDERATION ENTITIES THAT ARE A JOB'S OWN (#444), on one https
+  // listener that counts what it is asked for.
+  'oidfed_peer_kit.js'
 ];
 
 // ---------------------------------------------------------------------------
