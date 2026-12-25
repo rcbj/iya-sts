@@ -524,7 +524,7 @@ function ldapAdd(url, bindDn, dn, entry) {
   return new Promise(function (resolve) {
     const client = ldapjs.createClient({ url: url, reconnect: false,
       timeout: 15000, connectTimeout: 10000,
-      tlsOptions: { rejectUnauthorized: true, servername: "localhost" } });
+      tlsOptions: { rejectUnauthorized: true, servername: new URL(url).hostname } });
     client.on("error", function (e) {
       // ldapjs emits on the client as well as calling back; the operation in
       // flight reports it.
@@ -725,8 +725,8 @@ async function partDelegate() {
   const bobAttrs = await valuesOf(R_DELEG, BOB, "stsProvisionedBy");
   assert.deepStrictEqual(bobAttrs, []);
   const usersDn = String(aliceMade.dn).replace(/^[^,]+,/, "");
-  const ldapUrl = process.env.STS_LDAPS_URL || ("ldaps://localhost:" +
-    (process.env.STS_LDAPS_PORT || 636));
+  const ldapUrl = process.env.STS_LDAPS_URL || ("ldaps://" +
+    new URL(base).hostname + ":" + (process.env.STS_LDAPS_PORT || 636));
   const defaultCount = async function () {
     log.debug("Entering defaultCount().");
     const r = await send("GET", base + "/admin-api/audit?per=500&code=" +

@@ -1214,7 +1214,11 @@ async function sectionAudit(rb, app) {
     body: "authn_id=" + encodeURIComponent(authnSignin.pendingIdOf(at)) +
           "&username=" + user("old") + "&password=x&action=login" });
   check("H1. POST /authn/login is gone", function () {
-    assert.strictEqual(old.status, HttpStatus.NOT_FOUND, String(old.status));
+    // 405, as F11: a GET is still served the shell.
+    const allow = String(old.headers.get("allow"));
+    assert.strictEqual(old.status, HttpStatus.METHOD_NOT_ALLOWED,
+                       String(old.status));
+    assert.ok(/\bGET\b/.test(allow) && !/\bPOST\b/.test(allow), allow);
   });
   const rows = await send(rb + "/admin-api/audit?per=500");
   const text = rows.raw;

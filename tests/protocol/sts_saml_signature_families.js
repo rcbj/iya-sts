@@ -25,7 +25,8 @@
 //      a metadata document signed with the key verifies against
 //      `set-metadata-signing-certificate` (`samlSpMetadataSignature`
 //      verified), its KeyDescriptor certificate is consumed, and a tampered
-//      one is refused.
+//      one is refused. The two SHA-224 families are refused first
+//      (STS-SAML-0062) and then named in saml.acceptedSignatureAlgorithms.
 //   2. Single Logout for ECDSA P-384, Ed25519 and ML-DSA-44: a signed
 //      LogoutRequest accepted, a tampered one refused ending nothing, a
 //      signed LogoutResponse verified, another key's refused.
@@ -188,6 +189,11 @@ function refused(label, c, status) {
   log.debug("Leaving refused().");
 }
 
+// The families product refuses until the operator names them in
+// `saml.acceptedSignatureAlgorithms` (#3037): each is asked for both.
+const WEAK = { "rsa-sha224": "RSA-SHA224",
+               "ecdsa-p256-sha224": "ECDSA-SHA224" };
+
 // --------------------------------------------------------------------- 1
 async function families() {
   log.debug("Entering families().");
@@ -205,6 +211,15 @@ async function families() {
     const spF = await sp(P, "fam-" + slug(row[0]));
     await K.ok(K.rb(P) + "/admin-api/saml2/set-signing-certificate",
                { sp: spF, value: key.cert.pem }, row[0] + ": registered");
+    const weakId = WEAK[row[0]];
+    if (weakId) {
+      const unnamed = await coded(P, "STS-SAML-0062", function () {
+        return postSso(P, kit.signEnveloped(ENGINE, authn(P, spF), key));
+      });
+      refused(row[0] + ": a weak method no accept list names is REFUSED, " +
+              "403, STS-SAML-0062", unnamed, HttpStatus.FORBIDDEN);
+      await K.set(P, "saml.acceptedSignatureAlgorithms", weakId);
+    }
     const post = await postSso(P, kit.signEnveloped(ENGINE, authn(P, spF),
                                                     key));
     let f = await fieldsOf(P, spF);
@@ -277,6 +292,9 @@ async function families() {
       assert.ok([].concat(f.samlSigningCertificate || [])
         .indexOf(key.cert.b64) >= 0);
     });
+    if (weakId) {
+      await K.unset(P, "saml.acceptedSignatureAlgorithms");
+    }
   }
   log.debug("Leaving families(). " + Object.keys(keys).length);
   return keys;
@@ -410,4 +428,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 6 * kit.FAMILIES.length + 16);
+K.main(test, 6 * kit.FAMILIES.length + 18);

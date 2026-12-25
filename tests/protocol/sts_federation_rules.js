@@ -156,9 +156,12 @@ async function federatedSignIn(who) {
         }).join("; ");
         const opened = await authnSignin.screen(screenBase, next,
                                                 { cookie: jar });
-        const a = await authnSignin.submit(screenBase, next,
-          { action: "login", username: who, password: PASSWORD },
-          { screen: opened, cookie: jar });
+        // A console role's holder is OFFERED a second factor (#246), which
+        // is ignored: the partner's roster member is one.
+        const a = await authnSignin.ignoreOffer(screenBase,
+          await authnSignin.submit(screenBase, next,
+            { action: "login", username: who, password: PASSWORD },
+            { screen: opened, cookie: jar }));
         (a.setCookies || []).concat(opened.setCookies || []).forEach(
           function (line) {
             const pair = String(line).split(";")[0];
