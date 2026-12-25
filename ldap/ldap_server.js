@@ -22372,7 +22372,8 @@ function answerCellBind(body, ctx) {
   return answer;
 }
 
-require('../common/cell_channel').registerOp('ldap-bind', answerCellBind);
+require('../common/cell_channel').registerOp('ldap-bind', answerCellBind,
+  { reads: 'unless-current' });
 
 // ---------------------------------------------------------------------------
 // THE CERTIFICATE BIND: SASL EXTERNAL OVER LDAPS (#1047, from #520; rcbj

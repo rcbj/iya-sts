@@ -340,6 +340,13 @@ const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k',
                              'priv', 'seed'];
 const MAX_LABEL = CommonProperties.MAX_LABEL;
 
+/** The thumbprints of a device's keys, by how a token names one. */
+interface BoundKeys {
+  jkt: string[];
+  x5t: string[];
+  spki: string[];
+}
+
 interface Attestation {
   level: string;
   format: string;
@@ -436,6 +443,8 @@ interface Device {
 }
 
 interface DevicesDeps {
+  // The job that revokes what could not be read, found at the moment of use.
+  leftovers: () => { revocationLeft(notice: any): void };
   log: typeof helpers.log;
   config: typeof config;
   credentials: typeof credentials;
@@ -567,6 +576,9 @@ class Devices {
     return { log: helpers.log, config: config, credentials: credentials,
              stsCrypto: stsCrypto, errorCodes: errorCodes, audit: audit,
              now: Date.now, signals: accountSignals, keyLock: KEY_LOCK,
+             leftovers: function (): Json {
+               return require('../oauth-oidc/authorization_revocation');
+             },
              findAuthn: Devices.loadedAuthn,
              loadEnrollment: function (): Json {
                return require('./cert_enrollment');
@@ -3487,7 +3499,7 @@ class Devices {
   // -------------------------------------------------------------------------
   private endGrantsBoundTo(device: Device, entity: string, actor: string,
                            why: string): { gnap: number; tokens: number } {
-    const { log, errorCodes, findGnapRevocation, loadStats } = this.deps;
+    const { log, errorCodes, findGnapRevocation } = this.deps;
     log.debug("Entering Devices.endGrantsBoundTo(). " + device.id);
     const thumbprints = device.keys.filter(function (key) {
       return key.kind === 'jwk' || key.kind === 'x509';
@@ -3548,20 +3560,9 @@ class Devices {
       }
       if (jwkThumbprints.length || certThumbprints.length ||
           spkiThumbprints.length) {
-        out.tokens = loadStats().revokeWhere(function (record: Json) {
-          return (!!record.jkt && jwkThumbprints.indexOf(record.jkt) >= 0) ||
-                 (!!record.x5t && certThumbprints.indexOf(record.x5t) >= 0) ||
-                 (!!record.x5tSpki &&
-                  spkiThumbprints.indexOf(record.x5tSpki) >= 0);
-        }, why, { initiatingEntity: entity },
-        // Where tokens bound to those keys are filed (#820 part 3).
-        jwkThumbprints.map(function (one: string): string {
-          return 'jkt:' + one;
-        }).concat(certThumbprints.map(function (one: string): string {
-          return 'x5t:' + one;
-        }), spkiThumbprints.map(function (one: string): string {
-          return 'spki:' + one;
-        })));
+        out.tokens = this.revokeBoundTo({ jkt: jwkThumbprints,
+          x5t: certThumbprints, spki: spkiThumbprints }, device.id, entity,
+        actor, why);
       }
     } catch (e) {
       log.error(errorCodes.tag('STS-DEVICE-0046') + 'devices: what the keys ' +
@@ -3571,6 +3572,56 @@ class Devices {
     log.debug("Leaving Devices.endGrantsBoundTo(). " + out.gnap +
               " grant(s), " + out.tokens + " token(s).");
     return out;
+  }
+
+  // Revokes the tokens bound to a device's keys. What could not be read is
+  // left to the job of `oauth-oidc/authorization_revocation.ts`.
+  private revokeBoundTo(keys: BoundKeys, deviceId: string, entity: string,
+                        actor: string, why: string): number {
+    const { log, loadStats } = this.deps;
+    log.debug("Entering Devices.revokeBoundTo(). " + deviceId);
+    // Where tokens bound to those keys are filed (#820 part 3).
+    const filed = keys.jkt.map(function (one: string): string {
+      return 'jkt:' + one;
+    }).concat(keys.x5t.map(function (one: string): string {
+      return 'x5t:' + one;
+    }), keys.spki.map(function (one: string): string {
+      return 'spki:' + one;
+    }));
+    let revoked = 0;
+    try {
+      revoked = loadStats().revokeWhere(function (record: Json) {
+        return Devices.isBoundTo(record, keys);
+      }, why, { initiatingEntity: entity }, filed);
+    } catch (e) {
+      log.debug("Caught in Devices.revokeBoundTo(): " +
+                ((e && e.message) || e));
+      if (!e || e.unread !== true) {
+        throw e;
+      }
+      revoked = Number(e.revoked) || 0;
+      this.deps.leftovers().revocationLeft({
+        change: 'device-compromised', target: deviceId, actor: actor,
+        why: why, units: [{ index: filed, carried: {}, entity: entity,
+                            bound: keys }] });
+    }
+    log.debug("Leaving Devices.revokeBoundTo(). " + revoked);
+    return revoked;
+  }
+
+  /**
+   * Whether a token is bound to one of a device's keys, by its thumbprint, a
+   * certificate over it, or the key under any certificate.
+   *
+   * @param record - the token's record in the register
+   * @param keys - the thumbprints of each kind
+   * @returns true when it is
+   */
+  static isBoundTo(record: Json, keys: BoundKeys): boolean {
+    // A hot path (once per token read): no Entering/Leaving pair.
+    return (!!record.jkt && keys.jkt.indexOf(record.jkt) >= 0) ||
+           (!!record.x5t && keys.x5t.indexOf(record.x5t) >= 0) ||
+           (!!record.x5tSpki && keys.spki.indexOf(record.x5tSpki) >= 0);
   }
 
   // -------------------------------------------------------------------------

@@ -42,6 +42,10 @@ class OauthOidcProperties {
   // oauth-oidc/authorization_revocation.ts
   static readonly DRAIN_EVERY_MS = 5000;
   // oauth-oidc/authorization_revocation.ts
+  static readonly RETRY_BASE_MS = 5000;
+  // oauth-oidc/authorization_revocation.ts
+  static readonly RETRY_MAX_MS = 5 * 60 * 1000;
+  // oauth-oidc/authorization_revocation.ts
   static readonly CHANGE_MARGIN_MS = 60 * 1000;
   // oauth-oidc/authorization_revocation.ts
   static readonly SCAN_PAGES_PER_RUN = 20;

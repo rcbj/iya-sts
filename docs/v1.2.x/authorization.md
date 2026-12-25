@@ -178,7 +178,10 @@ the last hundred is done, and `STS-OAUTH-1023` is logged when a run cannot
 claim a hundred because the store cannot be asked (the next run tries again).
 If the rest cannot be written down at all, the change is audited at once
 with `STS-OAUTH-1025`: those people's tokens are not revoked and expire as
-before, and whatever part of it was written is removed. A part the job
+before, and whatever part of it was written is removed. Where the job itself
+meets a store that refuses a write, the same code is on the change's audit
+row, that hundred stays and is tried again, and the realm's other changes go
+on. A part the job
 finds missing is logged as `STS-OAUTH-1026` and named on the change's audit
 row.
 
