@@ -465,6 +465,10 @@ class OathTokens {
              imported.length + ' token(s), ' + skipped.length + ' skipped.');
     log.debug("Leaving OathTokens.importPskc().");
     return { ok: true, protection: opened.protection, imported: imported,
+             // Nothing ties these to a device already recorded (#3195).
+             noMaker: imported.filter(function (r: Json): boolean {
+               return !r.vendor;
+             }).length,
              skipped: skipped.map(function (r: Json): Json {
                return { index: r.index, serial: r.serial, keyId: r.keyId,
                         errorCode: r.errorCode || '', why: r.why };

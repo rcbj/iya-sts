@@ -890,6 +890,8 @@ class CommonProperties {
   static readonly NONCE_MS = 5 * 60 * 1000;
   // common/yubiotp_store.ts and others
   static readonly MAX_PAGE = 500;
+  // common/hardware_tokens.ts: the records of one serial a loss report names
+  static readonly SAME_SERIAL_NAMED = 20;
   // common/yubiotp_store.ts and others
   static readonly NEWEST_CAP = 1000;
   // common/yubiotp_store.ts

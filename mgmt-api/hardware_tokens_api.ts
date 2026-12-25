@@ -427,7 +427,14 @@ class HardwareTokensApi {
         // skipped says why in English; its code is on the audit row.
         self.sendJson(res, 200, { ok: true,
           message: result.imported.length + ' token(s) imported, ' +
-                   result.skipped.length + ' skipped.',
+                   result.skipped.length + ' skipped.' +
+                   (result.noMaker
+                     ? ' WARNING: the file does not name the maker of ' +
+                       result.noMaker + ' of them, so a loss report ' +
+                       'cannot tell whether one is a device already ' +
+                       'recorded here. Remove them, add the Manufacturer ' +
+                       'to the file and import it again before you hand ' +
+                       'them out.' : ''),
           protection: String(result.protection || ''),
           imported: result.imported,
           skipped: (result.skipped || []).map(function (r: Json): Json {
@@ -955,7 +962,17 @@ class HardwareTokensApi {
                   ? ' A recovery is now pending for ' +
                     result.recoveryNoted.join(', ') + ': their next ' +
                     'sign-in a passkey does not answer is held to the ' +
-                    'passkey policy\'s recoveryAssurance.' : ''),
+                    'passkey policy\'s recoveryAssurance.' : '') +
+                ((result.sameSerial || []).length
+                  ? ' The same serial number is also recorded, in use, on ' +
+                    result.sameSerial.join(', ') + '. If it is the same ' +
+                    'device, report that one too.' : '') +
+                (result.sameSerialCheck === 'more'
+                  ? ' That number is on more records than are named: ' +
+                    'search the list for it.' : '') +
+                (result.sameSerialCheck === 'unchecked'
+                  ? ' Whether that serial number is on another record in ' +
+                    'use could not be checked just now.' : ''),
               token: result.token,
               // NO ERROR CODE IN THE ANSWER (the root CLAUDE.md's rule): a
               // credential not retired says why in English; its code is on

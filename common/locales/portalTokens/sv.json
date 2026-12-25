@@ -15,6 +15,7 @@
   "lost.what": "När du anmäler en nyckel som förlorad tas dess nycklar bort direkt, dess certifikat återkallas och de sessioner de loggade in avslutas. Om du hittar den igen registrerar du den på nytt.",
   "done.lost": "Nyckeln är anmäld som förlorad, och {n} av dina inloggningsuppgifter på den har återkallats.",
   "done.notAll": "{n} kunde inte återkallas: be din administratör att ta bort dem.",
+  "done.sameSerial": "En annan av dina enheter har samma serienummer: {keys}. Om det är samma enhet ska du anmäla även den.",
   "done.sessionsEnded": "{n} sessioner som den loggade in avslutades.",
   "done.recovery": "Nästa gång du loggar in utan nyckel ombeds du registrera en ny innan du kan använda någon applikation.",
   "done.noWayIn": "Det var ditt enda sätt att logga in: be din administratör om en aktiveringslänk, eller använd dina återställningskoder.",

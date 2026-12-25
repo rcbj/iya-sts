@@ -274,6 +274,89 @@ async function checkMakers(t) {
   log.debug("Leaving checkMakers().");
 }
 
+// 1b-v. ONE SERIAL WHATEVER ITS CASE, and a loss report that names a record
+// in use nothing ties to the device (#3195).
+async function checkSerials(t) {
+  log.debug("Entering checkSerials().");
+  t.log.info('=== 1b-v. one serial, two cases, and no maker ===');
+  const Cls = tokens.HardwareTokens;
+  const own = new Cls(Cls.defaultDeps());
+  own.registerRetirer('hotp', { label: 'HOTP secret', retire: function () {
+    return { ok: true };
+  } });
+  const lose = function (key, who) {
+    log.debug("Entering lose().");
+    log.debug("Leaving lose().");
+    return own.markLost({ key: key, actor: who || 'admin-' + RUN,
+                          via: 'test', onlyHolder: who });
+  };
+  const one = 'ab-' + RUN;
+  seed(CAROL, one, 'Example Keys');
+  const joined = seed(CAROL, one.toUpperCase(), 'Example Keys');
+  t.check(!joined.created && joined.token.key === 'example-keys/' + one &&
+          joined.token.credentials.length === 2, '1b-v. A SERIAL IN CAPITALS ' +
+          'IS THE SAME DEVICE', JSON.stringify(joined.token));
+  t.equal(seed(CAROL, '0' + one, 'Example Keys').created, true,
+          '1b-vi. and a leading zero is another');
+  t.equal((await own.list({ q: one.toUpperCase() })).tokens.map(function (r) {
+    return r.key;
+  }).join(), 'example-keys/' + one, '1b-vii. the list finds it by either');
+
+  const mixed = 'Kl-' + RUN + 'X';
+  seed(CAROL, mixed, 'Example Keys');
+  t.check(!seed(CAROL, mixed.toLowerCase(), 'Example Keys').created,
+          '1b-vii-b. one stored in mixed case is found by its small letters');
+  t.equal(Cls.serialIndexes('Ab1').join(), 's:ab1,s:Ab1,s:AB1',
+          '1b-vii-c. A ROW AN EARLIER RELEASE INDEXED in capitals is asked ' +
+          'for too');
+
+  // Two records an earlier release made.
+  const handle = realms.handleFor('hardware_tokens.register');
+  const old = 'CD-' + RUN.toUpperCase();
+  seed(CAROL, old.toLowerCase(), 'Example Keys');
+  const row = JSON.parse(JSON.stringify(handle.read('',
+    'example-keys/' + old.toLowerCase()).value));
+  row.serial = old;
+  row.credentials[0].ref = 'example-keys/' + old + '/1';
+  handle.restore('default', 'example-keys/' + old, row);
+  const both = await lose('example-keys/' + old.toLowerCase());
+  t.check(both.ok && both.retired.length === 2 && !both.sameSerial.length &&
+          tokens.byKey('example-keys/' + old).status === 'lost',
+          '1b-viii. A LOSS REPORT REACHES BOTH RECORDS OF ONE FILED TWICE',
+          JSON.stringify(both));
+
+  // A seed file that names no maker.
+  const two = 'ef-' + RUN;
+  seed(CAROL, two, 'Example Keys');
+  seed(CAROL, two.toUpperCase(), 'unknown');
+  const said = await lose('example-keys/' + two);
+  const nameless = 'unknown/' + two.toUpperCase();
+  t.check(said.ok && said.sameSerial.join() === nameless &&
+          said.sameSerialCheck === '' &&
+          tokens.byKey(nameless).status === 'active',
+          '1b-ix. A RECORD THAT NAMES NO MAKER IS NAMED, and left as it is',
+          JSON.stringify(said));
+  t.check(!(await lose(nameless)).sameSerial.length,
+          '1b-x. and one already reported is not named');
+  const three = 'gh-' + RUN;
+  seed(CAROL, three, 'Example Keys');
+  seed(BOB, three, 'unknown');
+  t.equal((await lose('example-keys/' + three, CAROL)).sameSerial.length, 0,
+          '1b-xi. A PERSON IS NOT TOLD OF SOMEBODY ELSE\'S');
+  const four = 'ij-' + RUN;
+  seed(CAROL, four, 'Example Keys');
+  seed(BOB, four, 'unknown');
+  own.rowsOfSerial = function () {
+    return Promise.reject(new Error('the store cannot be read'));
+  };
+  const blind = await lose('example-keys/' + four);
+  t.check(blind.ok && blind.sameSerialCheck === 'unchecked' &&
+          blind.sameSerial.join() === 'unknown/' + four, '1b-xii. WHERE THE ' +
+          'STORE CANNOT BE READ the report stands and says so',
+          JSON.stringify(blind));
+  log.debug("Leaving checkSerials().");
+}
+
 // 1c. A LOSS REPORT REACHES EVERY CREDENTIAL ON THE DEVICE (#3146), and two
 // nodes writing one token at once lose nothing.
 async function checkTogether(t) {
@@ -924,6 +1007,7 @@ async function run(t) {
     const writerKey = checkWriter(t);
     checkCodeHolder(t);
     await checkMakers(t);
+    await checkSerials(t);
     await checkTogether(t);
     const key = await checkWiring(t);
     await checkLost(t, key);

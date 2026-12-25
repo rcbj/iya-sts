@@ -14894,6 +14894,12 @@ this directory has to know beside it:
   `attachCredential()` (P2, D7) adds a credential to a token that is
   ALREADY in the register and held by the caller, with `hardware: false`
   evidence; it records no serial.
+* **One device, two records, on this line (#3195, a smaller port)**: a serial
+  is compared without its case (`serialIndexes()`; a row stored in mixed case
+  by an earlier release is found only as written until its next write), and a
+  loss report names the records in use with the same serial that nothing ties
+  to the device (`sameSerialAs()`), in the message and on the audit row and
+  not as an API member. The list, the merge and naming a maker are 1.3.0's.
 * **It is NOT the device register, and the header says why**: a roaming key
   identifies no device (`device_enrolment.ts`, STS-DEVICE-0022), and filing
   one there would make every sign-in with it "from a registered device" for
