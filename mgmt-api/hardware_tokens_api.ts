@@ -887,9 +887,10 @@ class HardwareTokensApi {
    * @param actor - the token's subject
    * @param body - the request body
    * @param roles - the roles the caller's token carries
+   * @param caller - the caller the gate verified, or null
    */
   pivAct(res: Json, action: string, actor: string, body: Json,
-         roles: string[]): void {
+         roles: string[], caller: Json): void {
     const { log, errorCodes: codes } = this.deps;
     const self = this;
     log.debug("Entering HardwareTokensApi.pivAct(). " + action);
@@ -904,6 +905,7 @@ class HardwareTokensApi {
                       attestationPem: String(body.attestationIssuer || ''),
                       via: 'api:piv' })
         : piv.recover({ username: username, actor: actor, door: 'admin-api',
+                        caller: caller || null,
                         serialHex: String(body.serial || ''),
                         roles: roles });
     }).then(function (done: Json): void {
@@ -1117,7 +1119,7 @@ class HardwareTokensApi {
           if (action !== 'lost') {
             self.pivAct(res, action, actor, body,
                         (caller && Array.isArray(caller.roles))
-                          ? caller.roles : []);
+                          ? caller.roles : [], caller);
             log.debug("Leaving the management API hardware tokens " +
                       "action. A PIV act.");
             return;

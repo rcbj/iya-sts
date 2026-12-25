@@ -1419,6 +1419,11 @@ is who did it.
   type, so an act whose body is not JSON names the caller too, where the
   body's carrier left it nobody; and with no token (development's open API)
   an open schema's `actor` is no longer read, so nobody is named.
+* **THE NAME IS FOR THE ROW (#539).** Whatever needs the caller as a PERSON (a
+  role, a group, an ownership, a registration, their entry) passes the caller
+  itself and asks `common/caller_identity.ts`. `tests/admin_other_realm.js`'s
+  guard lists the uses that are neither. The row says the realm of an actor of
+  another one in `detail.actorRealm`, which `audit.js` adds.
 * **`common/audit.js`'s HTTP row reads `res.locals.apiCaller` first**, before
   the sign-on cookie's resolver: the credential that let the call in is the
   token.

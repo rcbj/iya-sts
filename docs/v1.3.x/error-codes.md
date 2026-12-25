@@ -302,6 +302,7 @@ Raised from: server.js, common/protocol_stack.ts, common/config.js, common/confi
 | `STS-CORE-0188` | A cloud provider SDK (AWS, Google or Azure) was not allowed to open a connection under the outbound policy: its host is neither one of that provider's own service domains nor in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). The SDK call fails, and its caller reports it. Recorded once per provider and host per process. | none — the SDK call fails |
 | `STS-CORE-0189` | The ECS task metadata endpoint was not read because ECS_CONTAINER_METADATA_URI_V4 does not name the ECS agent the way it may: plain http to an IP address that is not link-local or a cloud metadata address other than the agent's own 169.254.170.2 (#2481). The reader behaves as if the endpoint did not answer. | none — handled as an endpoint that did not answer |
 | `STS-CORE-0190` | An XML surface's <surface>.signatureAlgorithm names a composite (ML-DSA-65-ES384 or ML-DSA-87-ES384) and it could not sign with it: the surface's xmlComposites does not list it, the realm's XML signing key cannot be read to derive the composite from (a key in an HSM), or its certificate is still being made. The surface signs with saml.signatureAlgorithm instead; logged once per realm, surface and reason (#2696). | none — the document is signed with the realm-wide algorithm |
+| `STS-CORE-0195` | What is about a management API caller's own entry was not done, because the realm that issued their token is not known here: it was deleted while the request ran (common/caller_identity.ts, #539). | HTTP 403, error forbidden |
 
 ## STS-WORKER
 
@@ -6318,6 +6319,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0171` | An access request's Shared Signals event could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again from this process. | logged; the event is not sent now and is tried again by the job |
 | `STS-AUTHZEN-0172` | An AuthZEN attribute catalogue row was refused because one of its members contains an operator error code. The row is returned on every page and answer that lists the catalogue, and a code is recorded rather than sent (#3020). | the write is refused; the sentence does not quote the value |
 | `STS-AUTHZEN-0173` | An AuthZEN caller's client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401, an error message |
+| `STS-AUTHZEN-0200` | An access request was not made, because the directory could not be read and so the entries it is about are not known (#539). Nothing was recorded; the same request can be sent again. | HTTP 503, application/problem+json; the hosted form's answer in the portal |
 
 ## STS-FGA
 
