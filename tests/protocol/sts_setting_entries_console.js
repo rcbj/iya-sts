@@ -621,6 +621,10 @@ async function sentSince(driver) {
       row.said = about.response.status + " after " +
         (entry.timestamp - row.from) + " ms";
     }
+    if (event.method === "Network.loadingFinished") {
+      row.said += ", whole after " + (entry.timestamp - row.from) + " ms (" +
+        about.encodedDataLength + " bytes)";
+    }
     if (event.method === "Network.loadingFailed") {
       row.said = about.errorText + " after " +
         (entry.timestamp - row.from) + " ms";
