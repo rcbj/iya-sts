@@ -62,6 +62,9 @@ const ROLE_ID = 'urn:sts:xacml:role';
 // searches while the keyboard is in a search.
 const OWN = 'button[type=submit]:not([name]):not(.default-submit)';
 
+// And that of a form on another page, which says no type.
+const PLAIN = 'button:not([type]):not([name]):not([formaction])';
+
 let checks = 0;
 const failed = [];
 
@@ -146,9 +149,11 @@ async function chooseHere(who, token, text, value) {
     ' === arguments[1]); if (b) { b.click(); } return !!b;',
   [cell, (token + '|' + value).toLowerCase()]),
   text + ' was not found for ' + token);
-  assert.ok(await wait('return !document.querySelector(arguments[0])' +
-    '.classList.contains("fg-search-open");', [cell]),
-  'the choice for ' + token + ' did not close its search');
+  // A list's search stays open, for the next one.
+  assert.ok(await wait('return document.querySelector(arguments[0] + ' +
+    '" input[type=text]").value.toLowerCase().indexOf(arguments[1]) >= 0;',
+  [cell, value.toLowerCase()]),
+  'the choice for ' + token + ' is not in its box');
   log.debug('Leaving chooseHere().');
 }
 
@@ -364,7 +369,7 @@ async function elsewhere(who, w) {
   await chooseHere(who, 'sProtected', GROUP, GROUP);
   const before = await boxes();
   await who.press('the settings', { form: formOf('sActorRole'),
-                                    button: OWN + ':not([formaction])' });
+                                    button: PLAIN });
   await who.open('/admin/delegation-settings');
   const after = await boxes();
   check('7. a setting takes a group and a role, and keeps what was typed',
@@ -374,7 +379,7 @@ async function elsewhere(who, w) {
       assert.deepStrictEqual(after.slice(0, 2).map((one) =>
         String(one).replace(/, */g, ', ')), want);
     });
-  await who.open('/admin/risc');
+  await who.open('/admin/ssf#ssf-tab-risc');
   await chooseHere(who, 'lAccount', w.ann.username, w.ann.username);
   await who.script('const list = document.querySelector(' +
     '"select[data-field=reason_user]"); list.value = "reported"; ' +
@@ -383,7 +388,7 @@ async function elsewhere(who, w) {
     'arguments[0]); return [f.elements.account_id.value, ' +
     'f.elements.reason_admin.value, f.elements.reason_user.value];',
   formOf('lAccount'));
-  await who.press('the event', { form: formOf('lAccount'), button: OWN });
+  await who.press('the event', { form: formOf('lAccount'), button: PLAIN });
   const said = await who.told();
   check('7. an event is about the person found, for a reason of the list',
     function () {
