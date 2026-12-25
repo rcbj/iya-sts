@@ -271,7 +271,9 @@ function world(policy) {
     return one.method === 'POST';
   })[0];
   w.page = async function () {
-    await operations[0].handler({}, {}, { username: 'alice' },
+    await operations[0].handler({}, { set: function (name, value) {
+      w.headers[name] = value;
+    } }, { username: 'alice' },
       { query: {} });
     return w.sent.body;
   };
@@ -475,6 +477,7 @@ async function answers(t) {
   sent = await w.send('approve');
   t.check(sent.code === 'STS-AGENT-0746' && !w.answers.length &&
     sent.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    w.headers['Retry-After'] &&
     JSON.stringify(sent.body).indexOf('STS-') < 0,
   'B. and none is taken for a delegation nobody can read',
   JSON.stringify(sent));
@@ -482,7 +485,8 @@ async function answers(t) {
   w.unread = true;
   await w.page();
   t.check(w.sent.code === 'STS-AGENT-0746' &&
-    w.sent.status === HttpStatus.SERVICE_UNAVAILABLE && !w.sent.body.rows,
+    w.sent.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    !w.sent.body.rows && w.headers['Retry-After'],
   'C. a list that cannot be read is not an empty one',
   JSON.stringify(w.sent));
   w = world('ciba');

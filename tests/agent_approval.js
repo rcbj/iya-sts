@@ -531,6 +531,23 @@ async function strengths(t) {
   t.equal((await w.settle()).ok, true,
     'K. and it was not used up by any of them');
 
+  // An approval that does not say what it was given as.
+  for (const given of [undefined, '', 'a word']) {
+    w = world();
+    await w.settle();
+    await w.book.answer(w.id(), 'alice', true, {});
+    const key = w.store.keys('hash:' +
+      w.book.transactionHash(w.asking()))[0];
+    const row = w.store.get(key);
+    t.equal(row.given, 'ciba', 'K. an approval says what it was given as');
+    w.store.put(key, Object.assign({}, row, { given: given }));
+    says(t, await w.settle(), 'invalid_grant', 'STS-AGENT-0745',
+      'K. one given as ' + given + ' is not spent');
+    t.equal(w.book.isApproved({ agentId: AGENT, relationshipId: w.rel,
+      transactionHash: w.book.transactionHash(w.asking()) }), false,
+    'K. and no decision rests on it');
+  }
+
   w = world();
   await w.settle();
   const asked = w.id();

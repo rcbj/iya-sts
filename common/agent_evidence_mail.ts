@@ -407,6 +407,8 @@ class AgentEvidenceMail {
       }), 'submit');
       changed = again.ok === true ? register.evidenceRefusal(form) : again;
     } catch (e) {
+      logger.debug("Caught in AgentEvidenceMail.submit(): " +
+        ((e && (e as Error).message) || e));
       await this.deps.claims.release(claimed.handle);
       logger.debug("Leaving AgentEvidenceMail.submit(). Unreadable.");
       throw e;

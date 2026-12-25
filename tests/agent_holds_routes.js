@@ -476,7 +476,6 @@ async function roundTrip(t) {
     body: {
       agentId: 'agent-1',
       userId: 'alice',
-      hostId: 'host-1',
       hosts: hostList(),
       holdId: hold ? hold.id : ''
     }

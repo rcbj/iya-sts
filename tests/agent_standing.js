@@ -78,7 +78,8 @@ function asking(over) {
   return Object.assign({ id: 'approval-1', agentId: AGENT,
     relationshipId: 'rel-1', sessionId: 'session-1', scopes: ['pay', 'read'],
     audiences: ['https://bank.example'], subject: ALICE, hostId: 'host-1',
-    risk: 'LOW', approval: 'ciba' }, o, { transaction: Object.assign({ transaction_id: 'one',
+    risk: 'LOW', approval: 'ciba', given: 'ciba' }, o, {
+    transaction: Object.assign({ transaction_id: 'one',
     actions: ['pay'], identifier: 'https://bank.example/accounts/1',
     payee: 'Contractor', amount: '400.00', currency: 'USD' },
   o.transaction || {}) });
@@ -273,6 +274,15 @@ async function activityCases(t) {
   t.equal(await w.engine.covering(another()), '',
     'B. nor is one at a risk nobody knows');
   w.risk = 'LOW';
+  t.equal(await w.engine.covering(another({ approval: 'webauthn' })), '',
+    'B. nor one that asks for a stronger approval');
+  const held = w.store.get(id);
+  for (const given of [undefined, '', 'a word']) {
+    w.store.put(id, Object.assign({}, held, { given: given }));
+    t.equal(await w.engine.covering(another()), '',
+      'B. nor does one given as ' + given + ' cover any');
+  }
+  w.store.put(id, held);
   t.equal(await w.engine.covering(another()), id, 'B. which ended nothing');
   w.policy = null;
   t.equal(await w.engine.covering(another()), '',

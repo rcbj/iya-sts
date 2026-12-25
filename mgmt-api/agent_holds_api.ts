@@ -105,6 +105,9 @@ const NO_USER = 'No such user.';
 const HOST_ALONE = 'Name the agent host in hostId alone. A holdId names a ' +
   'hold that is there already.';
 
+const ONE_OF_THEM = 'Name the agent host in hostId, or a hold in holdId, and ' +
+  'not both. A hold says which host it is on.';
+
 const LIST_PATH = '/admin-api/agent-holds';
 
 const PLACE_PATH = '/admin-api/agent-holds/place';
@@ -365,12 +368,16 @@ class AgentHoldsApi {
         reason: AgentDoor.reasonOf(body)
       }, actor);
     } else {
-      result = holds.check({
+      // A check that names a hold is of the host that hold is on.
+      const held = body.holdId === undefined ? null : holds.get(body.holdId);
+      const hostId = held && held.ok === true ? held.hold.hostId
+        : body.hostId;
+      result = held && held.ok !== true ? held : holds.check({
         agentId: body.agentId,
         userId: body.userId,
         holdId: body.holdId,
-        hostId: body.hostId,
-        hosts: this.hostList(body.hostId)
+        hostId: hostId,
+        hosts: this.hostList(hostId)
       });
     }
     log.debug("Leaving AgentHoldsApi.ask().");
@@ -589,10 +596,12 @@ class AgentHoldsApi {
         log.debug("Leaving AgentHoldsApi.perform(). Reason.");
         return;
       }
-      if (action === 'place' && body.holdId !== undefined) {
+      if (body.holdId !== undefined && (action === 'place' ||
+          (action === 'check' && body.hostId !== undefined))) {
         this.deps.errorCodes.mark(res, 'STS-AGENT-0744');
         this.sendJson(res, HttpStatus.BAD_REQUEST,
-          { ok: false, errors: [HOST_ALONE] });
+          { ok: false, errors: [action === 'place' ? HOST_ALONE
+            : ONE_OF_THEM] });
         log.debug("Leaving AgentHoldsApi.perform(). It names a hold.");
         return;
       }

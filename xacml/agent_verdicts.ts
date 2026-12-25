@@ -186,6 +186,7 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
   'unassessed': { default: 'STS-AGENT-0537', use: 'STS-AGENT-0537' },
   'answerable': { default: UNKNOWN },
   'unknown': { default: UNKNOWN, use: UNKNOWN },
+  'approval-strength': { default: 'STS-AGENT-0745' },
   'approval': { default: 'STS-AGENT-0443', issue: 'STS-AGENT-0353',
                 renew: 'STS-AGENT-0352' },
   'first-use-off': { default: 'STS-AGENT-0625' },
@@ -423,6 +424,8 @@ class AgentVerdicts {
     env(FACT.FIRST_USE, one(facts.firstUse), TYPE.BOOLEAN);
     env(AGENT.APPROVAL, one(facts.approval));
     env(AGENT.APPROVAL_KIND, one(facts.approvalKind));
+    env(FACT.APPROVAL_GIVEN, one(facts.approvalGiven || undefined));
+    env(FACT.APPROVAL_NEEDED, facts.approvalNeeded || []);
     env(FACT.APPROVED_FOR, facts.approvedFor ? AgentVerdicts.acting(
       [{ operation: facts.approvedFor.operation,
          resource: facts.approvedFor.resource }]) : []);
@@ -678,6 +681,28 @@ class AgentVerdicts {
   }
 
   /**
+   * Asks whether an approval given as one kind may be recorded, or stand for
+   * an act. The boundary alone is asked: no realm's policy makes a weaker one
+   * enough, and one stored from before the rule changes nothing.
+   *
+   * @param given - the kind it was given as
+   * @param needed - every kind that is asked for
+   * @returns the verdict
+   */
+  acceptsApproval(given: string, needed: string[]): Verdict {
+    const { log } = this.deps;
+    log.debug("Entering AgentVerdicts.acceptsApproval().");
+    const facts: Partial<Facts> = { basis: 'approval', chain: [], holders: [],
+      semantics: [], allowedSemantics: [], approvedFor: null,
+      forbidden: { operations: [], resources: [] },
+      approvalGiven: given, approvalNeeded: needed };
+    const out = this.ask({ action: ACTION.ACCEPT_APPROVAL,
+                           about: { ok: true, facts: facts as Facts } });
+    log.debug("Leaving AgentVerdicts.acceptsApproval(). " + out.ok);
+    return out;
+  }
+
+  /**
    * Whether the realm's policy ends a live execution session, now that the
    * risk of its agent was assessed: only where it answers Deny. The boundary
    * is not asked, because what it refuses it refuses at the next use.
@@ -878,6 +903,8 @@ const api = {
   ask: (asked: Parameters<AgentVerdicts['ask']>[0]): Verdict =>
     shared.ask(asked),
   endsSession: (about: Gathered): boolean => shared.endsSession(about),
+  acceptsApproval: (given: string, needed: string[]): Verdict =>
+    shared.acceptsApproval(given, needed),
   approvedEachTime: (about: Gathered, questions: Question[]): Question[] =>
     shared.approvedEachTime(about, questions),
   refusal: (verdict: Verdict, sentence?: string): Json =>

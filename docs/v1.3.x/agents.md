@@ -1005,7 +1005,8 @@ the agent already holds is not active. It is active again once the hold is
 lifted, if it has not expired. A hold on any host of the agent stops it.
 `restore` takes the `holdId` and lifts that hold, whose `status` is then
 `cleared`. A hold already lifted is refused, and of several such requests at
-once one succeeds. `check` answers whether an agent may proceed; a check that
+once one succeeds. `check` answers whether an agent may proceed on the host
+in `hostId`, or on the host of the hold in `holdId`, and not both; a check that
 names no user is refused while anybody is held on that host, and so is one
 that names a user the directory cannot identify.
 

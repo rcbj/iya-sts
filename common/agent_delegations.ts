@@ -200,11 +200,6 @@ const NOT_SPONSOR = 'Only the sponsor of the agent lets it run with nobody ' +
 const COMPLETE = 'That delegation already lists its operations.';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const RANKS: Record<string, number> = {
-  none: 0,
-  ciba: 1,
-  webauthn: 2
-};
 
 // What each of the policy's codes tells the caller (`agent_verdicts.ts`).
 const SENTENCES: Record<string, string> = {
@@ -1974,7 +1969,8 @@ class AgentDelegations {
       return { ok: true, value: value };
     }
     if (typeof form.approval !== 'string' ||
-        RANKS[form.approval] === undefined) {
+        require('../xacml/agent_boundary').APPROVALS
+          .indexOf(form.approval) < 0) {
       const refused = this.refuse(WIDEN_CODE, REJECTED);
       log.debug("Leaving AgentDelegations.approvalOf(). Unknown.");
       return refused;

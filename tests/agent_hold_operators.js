@@ -251,6 +251,25 @@ async function confined(t, cast, id) {
     both.code === 'STS-AGENT-0744' && both.body.ok === false,
   '5. one that names a hold as well is refused', JSON.stringify(both));
   t.equal(count(), before, '5. and nothing is stored');
+  const admin = ['admin:read', 'admin:write'];
+  const check = { agentId: 'a', userId: 'nell' };
+  const two = await call('check', Object.assign({ hostId: cast.other,
+    holdId: id }, check), 'nell', admin);
+  t.check(two.status === HttpStatus.BAD_REQUEST &&
+    two.code === 'STS-AGENT-0744',
+  '5. a check names a host or a hold and not both', JSON.stringify(two));
+  const held = await call('check', Object.assign({}, check,
+    { userId: 'hal', holdId: id }), 'nell', admin);
+  t.check(held.code === 'STS-AGENT-0223' && held.body.ok === false,
+    '5. a check of a hold is of the host it is on', JSON.stringify(held));
+  const free = await call('check', Object.assign({ holdId: id }, check),
+    'nell', admin);
+  t.check(free.status === HttpStatus.OK && free.body.holdId === id,
+    '5. where nobody else is held', JSON.stringify(free));
+  const none = await call('check', Object.assign({ holdId: 'no-such' },
+    check), 'nell', admin);
+  t.check(none.body.ok === false, '5. an unknown hold is a refusal',
+    JSON.stringify(none));
   const gate = new adminApi.AdminApi(adminApi.AdminApi.defaultDeps());
   const asked = function (method, path, given) {
     const got = gate.ownedOperationOf({ method: method,

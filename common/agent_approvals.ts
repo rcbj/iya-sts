@@ -416,49 +416,59 @@ class AgentApprovals {
   }
 
   /**
-   * Whether one kind of approval is at least as strong as another, by the
-   * policy's own order.
+   * Whether an approval given as one kind is enough, as the policy says it
+   * (`xacml/agent_boundary.ts`, `approval-strength`).
    *
-   * @param given - the kind that was given
-   * @param needed - the kind that is asked for
-   * @returns false for a kind this service does not know, too
+   * @param given - the kind it was given as
+   * @param needed - every kind that is asked for
+   * @returns true only where the policy permits it
    */
-  asStrong(given: string, needed: string): boolean {
+  accepts(given: unknown, needed: string[]): boolean {
     const { log } = this.deps;
-    log.debug("Entering AgentApprovals.asStrong().");
-    const kinds = require('../xacml/agent_boundary').APPROVALS;
-    log.debug("Leaving AgentApprovals.asStrong().");
-    return kinds.indexOf(needed) >= 0 &&
-      kinds.indexOf(given) >= kinds.indexOf(needed);
+    log.debug("Entering AgentApprovals.accepts().");
+    const verdict = require('../xacml/agent_verdicts').acceptsApproval(
+      String(given || ''), needed);
+    log.debug("Leaving AgentApprovals.accepts(). " + (verdict.ok ||
+      verdict.refused.why));
+    return verdict.ok === true;
   }
 
-  // The kind an approval needs now: the stronger of what was asked for and
-  // what the delegation says. '' where the delegation cannot be read.
+  // The kind the delegation asks for now, or '' where it cannot be read.
+  private kindNow(relationshipId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.kindNow().");
+    let kind = '';
+    try {
+      kind = require('../xacml/agent_boundary')
+        .strongest([this.deps.kindOf(relationshipId)]);
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.kindNow(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentApprovals.kindNow(). " + kind);
+    return kind;
+  }
+
+  // The kind an approval is asked for as: the stronger of the request's and
+  // the delegation's. '' where the delegation cannot be read.
   private needed(relationshipId: string, asked: string): string {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.needed().");
-    let kind = '';
-    try {
-      kind = this.deps.kindOf(relationshipId);
-    } catch (e) {
-      log.debug("Caught in AgentApprovals.needed(): " +
-        ((e && (e as Error).message) || e));
-    }
-    // Only a kind this service knows is as strong as itself.
-    const out = !this.asStrong(kind, kind) ? ''
-      : (this.asStrong(asked, kind) ? asked : kind);
+    const now = this.kindNow(relationshipId);
+    const out = now ? require('../xacml/agent_boundary')
+      .strongest([now, asked]) : '';
     log.debug("Leaving AgentApprovals.needed(). " + out);
     return out;
   }
 
   // Why an approval of one kind cannot be used for a transaction, or null.
-  private kindRefusal(given: string, asked: Asked): Json {
+  private kindRefusal(given: unknown, asked: Asked): Json {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.kindRefusal().");
-    const needed = this.needed(asked.relationshipId, asked.approval);
-    const out = !needed
+    const now = this.kindNow(asked.relationshipId);
+    const out = !now
       ? this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED)
-      : (this.asStrong(given, needed) ? null
+      : (this.accepts(given, [asked.approval, now]) ? null
         : this.refuse(AgentApprovals.CODE_WEAKER, WEAKER, 'invalid_grant'));
     log.debug("Leaving AgentApprovals.kindRefusal(). " + !!out);
     return out;
@@ -629,8 +639,8 @@ class AgentApprovals {
         return !!row && !!held && held.identity === asked.identity &&
           row.relationshipId === q.relationshipId &&
           ((row.state === 'approved' && row.expiresAt > at &&
-            this.asStrong(row.given || row.approval,
-              this.needed(row.relationshipId, row.approval))) ||
+            this.accepts(row.given, [row.approval,
+              this.kindNow(row.relationshipId)])) ||
            (row.state === 'spent' && row.goodUntil > at));
       });
     log.debug("Leaving AgentApprovals.isApproved(). " + yes);
@@ -1107,7 +1117,7 @@ class AgentApprovals {
     const refused = !row || row.hash !== hash
       ? this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH)
       : (this.stateRefusal(row) || asked.refusal() ||
-         this.kindRefusal(row.given || row.approval, asked));
+         this.kindRefusal(row.given, asked));
     if (refused) {
       // A hold placed while the claim was asked for: nothing was issued, so
       // the approval is still there when the hold is lifted.
@@ -1331,7 +1341,7 @@ class AgentApprovals {
     }
     const strong = approve ? this.needed(again.row.relationshipId,
                                          again.row.approval) : kind;
-    if (approve && !this.asStrong(kind, strong)) {
+    if (approve && !this.accepts(kind, [strong])) {
       await claimStore.release(claimed.handle);
       log.debug("Leaving AgentApprovals.answer(). Another kind now.");
       return strong ? this.refuse(AgentApprovals.CODE_WEAKER, STRONGER)
@@ -1373,8 +1383,8 @@ class AgentApprovals {
    * Asks the access-control policy whether a person may answer a request:
    * who asks, whether they are one of its approvers now, what became of it,
    * how they signed in, and the stronger of the kind of approval asked for
-   * and the one the delegation says now. `answer()` reads the request again under its
-   * claim, so what was decided here still holds when it is written.
+   * and the one the delegation says now. `answer()` reads the request again
+   * under its claim, so what was decided here still holds when it is written.
    *
    * @param id - the request
    * @param caller - who asks, as `agent_administration.ts` describes them

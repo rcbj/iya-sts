@@ -4594,6 +4594,13 @@ issue ask through `common/agent_issuance.ts`, a renewal and a use through
 * **The approval is the last thing a door spends** and it covers one
   operation on one resource: what was approved is a fact, and `mayIssue()`
   asks about exactly that.
+* **HOW STRONG AN APPROVAL IS is the rule `approval-strength`** (#3404), under
+  the action `accept-approval`: the kind it was given as, against every kind
+  asked for (the request's and the delegation's own). `common/agent_approvals.ts`
+  asks it when an answer is recorded, a decision rests on an approval and one
+  is spent; `agent_standing.ts` when a standing one would cover a run. A kind
+  that is missing or not known refuses. `APPROVALS` is the one order, and
+  `strongest()` only tells a person what is asked of them.
 * **A permitted use is not recorded**, because it is asked at every request;
   every other answer is in `agent_explanations.ts`.
 

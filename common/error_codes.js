@@ -27730,9 +27730,9 @@ const CODES = [
       'agent runs could not be read (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0744',
-    summary: 'A request to place a restriction hold named a hold as well as ' +
-      'an agent host. The host is named alone, so nothing was placed ' +
-      '(#3404).',
+    summary: 'A request to place a restriction hold, or to check one, named ' +
+      'a hold as well as an agent host. Only one of them says which host it ' +
+      'is about, so nothing was placed or answered (#3404).',
     spec: '' },
   { code: 'STS-AGENT-0745',
     summary: 'An approval of an agent\'s transaction was not taken or not ' +

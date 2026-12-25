@@ -276,15 +276,27 @@ class PortalAgentApprovals {
       : '', prompt: 'login', maxAge: signIn.limit };
   }
 
+  // Says when to try again what could not be read or stored.
+  private retryLater(res: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.retryLater().");
+    res.set('Retry-After', String(PortalProperties.ANSWER_RETRY_AFTER_S));
+    log.debug("Leaving PortalAgentApprovals.retryLater().");
+  }
+
   // A refusal of the policy's or the register's, at this door.
   private refused(ctx: AccountContext, res: Json, refusal: Json,
                   extra?: Json): unknown {
     const { log } = this.deps;
     log.debug("Entering PortalAgentApprovals.refused().");
     const code = ctx.errorCodes.codeOf(refusal) || 'STS-AGENT-0499';
+    const unread = code === 'STS-AGENT-0746';
+    if (unread) {
+      this.retryLater(res);
+    }
     log.debug("Leaving PortalAgentApprovals.refused(). " + code);
     // error-code: none — the refusal's own code, read off it
-    return ctx.refuse(res, code === 'STS-AGENT-0746'
+    return ctx.refuse(res, unread
       ? HttpStatus.SERVICE_UNAVAILABLE : OVER.indexOf(code) >= 0
         ? HttpStatus.BAD_REQUEST : HttpStatus.FORBIDDEN, code,
     refusal.errors, extra);
@@ -393,8 +405,7 @@ class PortalAgentApprovals {
       const unsaved = code === 'STS-AGENT-0501' ||
         code === 'STS-AGENT-0746';
       if (unsaved) {
-        res.set('Retry-After',
-          String(PortalProperties.ANSWER_RETRY_AFTER_S));
+        this.retryLater(res);
       }
       log.debug("Leaving PortalAgentApprovals.answer(). Refused.");
       // error-code: none — the engine's own code, read off the refusal
@@ -449,6 +460,7 @@ class PortalAgentApprovals {
           } catch (e) {
             self.deps.log.debug("Caught in getAgentApprovalTasks: " +
               ((e && (e as Error).message) || e));
+            self.retryLater(res);
             return ctx.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
               'STS-AGENT-0746', ['What waits for you could not be read. ' +
                 'Try again.']);

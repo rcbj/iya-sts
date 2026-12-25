@@ -759,7 +759,7 @@ class AgentStanding {
       hosts: request.hostId ? [request.hostId] : [],
       chosenBy: person, giver: AgentStanding.personKey(person),
       scheduledBy: terms.scheduledBy,
-      approvalId: request.id, given: request.given || request.approval,
+      approvalId: request.id, given: request.given || '',
       used: [AgentStanding.usedKey(request)], taken: 1, state: 'active',
       reason: '', knownErrors: [], generation: 0, revision: 0
     };
@@ -787,13 +787,13 @@ class AgentStanding {
       row.taken < row.maxRuns;
   }
 
-  // Whether it was given as strongly as the request asks for.
+  // Whether the policy accepts it as the kind the request asks for.
   private strongEnough(row: StandingRow, asked: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentStanding.strongEnough().");
     log.debug("Leaving AgentStanding.strongEnough().");
-    return require('./agent_approvals').asStrong(
-      String(row.given || ''), String(asked.approval || ''));
+    return require('./agent_approvals').accepts(row.given,
+      [String(asked.approval || '')]);
   }
 
   /**
