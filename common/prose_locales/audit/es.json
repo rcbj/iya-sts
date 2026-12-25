@@ -1447,6 +1447,14 @@
     "en": "7ef03eba412a7ce4",
     "text": "Se rechazó una escritura en el riesgo de un agente"
   },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "Una persona buscó a alguien para nombrar en una página de agentes"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "Una persona buscó un grupo al que preguntar en su lugar"
+  },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",
     "text": "Un agente se atestó por primera vez"

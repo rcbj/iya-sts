@@ -1447,6 +1447,14 @@
     "en": "7ef03eba412a7ce4",
     "text": "對代理程式風險的寫入被拒絕"
   },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "有人搜尋了要在代理程式頁面上指定的人員"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "有人搜尋了代替自己接受詢問的群組"
+  },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",
     "text": "代理程式首次證明"
