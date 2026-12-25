@@ -19188,6 +19188,15 @@ const CODES = [
       'role is given on the console, where a second administrator approves ' +
       'it (#3279).',
     spec: 'RFC 4511 resultCode unwillingToPerform (53)' },
+  { code: 'STS-LDAP-0311',
+    summary: 'A person or an application was not written because an ' +
+      'administrator role already names it, and two-person approval ' +
+      '(admin.dualControl) is on in the realm: it would have held the role ' +
+      'with nobody\'s approval. Any door that makes one can meet it: the ' +
+      'console, a first sign-in, a registration. Take the name off the ' +
+      'role\'s group or entry first (#3279).',
+    spec: 'the door\'s own refusal (HTTP 400, or 403 for a federated ' +
+      'sign-in)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +

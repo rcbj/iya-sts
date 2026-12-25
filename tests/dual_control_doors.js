@@ -23,7 +23,9 @@
 //   D. the doors that need no row refuse, or give nobody a role
 //   F. LDAP and SCIM, which nobody can approve at, refuse whatever would make
 //      somebody hold a console role, in each shape a write has, and nothing
-//      else; with the control off they do what they did
+//      else; with the control off they do what they did. And no door that
+//      makes a person or an application makes one a console role names
+//      already: the console, an import, a registration, a first sign-in
 //   E. every caller of what writes a membership or a setting, and every
 //      management API operation whose body names a group, a role or a
 //      setting, is listed here: a new one fails until it is judged
@@ -83,6 +85,10 @@ const WRITERS = {
   'roleHolderAdded': {
     'ldap/ldap_server.js': [2, 'roleHolderLdapRefusal(), and putEntry() for ' +
       'SCIM']
+  },
+  'entryNamedByRole': {
+    'ldap/ldap_server.js': [2, 'roleHolderAdded(), and putEntry() for every ' +
+      'other door that makes a person or an application']
   },
   'adoptEntry': {
     'common/cell_rehome.ts': [2, 'a person and their devices, moved']
@@ -893,6 +899,90 @@ async function run(t) {
               'F3. nor is an entry made at, or moved to, a name a role\'s ' +
               'group holds already',
               JSON.stringify([direct, made, moved, scimMade]).slice(0, 900));
+
+      // THE OTHER DOORS THAT MAKE ONE, each with its own answer.
+      const applications = require('../common/applications');
+      const scimAuth = require('../scim/scim_auth');
+      const stats = require('../common/admin_stats');
+      const taken = 'dcd-listed';
+      const pem = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
+        .publicKey.export({ type: 'spki', format: 'pem' });
+      const before311 = recorded('STS-LDAP-0311');
+      const signIn = { id: 'dcd-partner', create: true, attributes: {
+        cn: 'G', sn: 'G' } };
+      const console1 = await adminActions.usersAction({ action: 'create',
+        username: 'dcd-ghost', invent: false,
+        attributes: { cn: 'G', sn: 'G' } }, { via: 'api', actor: ann });
+      const doors = {
+        console: console1,
+        import: await adminActions.usersAction({ action: 'import-ldif',
+          ldif: ['dn: ' + ghost, 'objectClass: inetOrgPerson',
+                 'uid: dcd-ghost', 'cn: G', 'sn: G', ''].join('\n') },
+          { via: 'api', actor: ann }),
+        registration: ldap.createUser('dcd-ghost', { invent: false,
+          origin: 'self-registration', provisionedBy: 'self-registration' }),
+        hoba: scimAuth.registerHobaKey({ method: 'POST', headers: {
+          'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ pub: pem, username: 'dcd-ghost',
+                                      kid: 'dcd-kid' }).toString() })
+      };
+      stats.recordAuthentication({ presented: 'dcd-ghost',
+        protocol: 'OpenID Connect', federation: signIn });
+      const saidNo = Object.keys(doors).filter(function (door) {
+        const one = doors[door];
+        const text = String((one.errors || [one.detail]).join(' '));
+        return one.ok !== false || !/already names/.test(text) ||
+          /STS-/.test(text) || (one.status || 400) !== 400;
+      });
+      t.check(saidNo.length === 0 && !ldap.existingUserEntry('dcd-ghost') &&
+              signIn.refusedWith === 'STS-LDAP-0311' &&
+              recorded('STS-LDAP-0311') >= before311 + 5,
+              'F3a. nor by the console, an import, a registration, a HOBA ' +
+              'key or a first federated sign-in, each recorded and answered',
+              saidNo.join(' ') + ' ' + signIn.refusedWith + ' ' +
+              JSON.stringify(doors).slice(0, 900));
+
+      const role = roles.read('ADMIN_WRITE');
+      const wrote = roles.write('ADMIN_WRITE', Object.assign({}, role, {
+        applications: role.applications.concat(taken),
+        conferredBy: undefined }));
+      const byHand = applications.createApplication({ identifier: taken,
+        kind: 'oauth2-client' });
+      const registered = applications.register(taken, {
+        client_name: 'Listed', redirect_uris: ['https://dcd.example/cb'] });
+      applications.createApplication({ identifier: 'dcd-plain',
+        kind: 'oauth2-client' });
+      const renamed = applications.updateApplication('dcd-plain', {
+        attribute: 'oauthClientId', value: taken, mode: 'set' });
+      t.check(wrote.ok && byHand.ok === false &&
+              /already names/.test(byHand.errors.join(' ')) &&
+              registered === null && renamed.ok === false &&
+              !applications.get(taken),
+              'F3b. nor is an application made, registered or renamed onto ' +
+              'an identifier a console role lists',
+              JSON.stringify([wrote.errors, byHand, registered, renamed])
+                .slice(0, 900));
+      roles.write('ADMIN_WRITE', Object.assign({}, role, {
+        conferredBy: undefined }));
+      const afterwards = applications.createApplication({ identifier: taken,
+        kind: 'oauth2-client' });
+
+      // LET THROUGH: an entry that arrives from the store or another cell,
+      // and the service's own bootstrap administrator.
+      const arrived = ldap.adoptEntry(ghost, { objectClass: ['top',
+        'inetOrgPerson'], uid: ['dcd-ghost'], cn: ['G'], sn: ['G'] }, 'test');
+      ldap.deletePerson(ghost, { undo: true });
+      const again311 = ldap.readGroupEntry(ldap.groupDnFor(free));
+      ldap.adoptEntry(again311.dn, Object.assign({}, again311.attributes,
+        { member: [ghost] }), 'test');
+      const own = ldap.createUser('dcd-ghost', { invent: false,
+                                                 byService: true });
+      ldap.deletePerson(ghost, { undo: true });
+      t.check(afterwards.ok && arrived && own.ok,
+              'F3c. the application is made once the role does not list it; ' +
+              'an entry from the store or another cell, and the service\'s ' +
+              'own administrator, are not refused',
+              JSON.stringify([afterwards.errors, !!arrived, own.errors]));
 
       // WHAT GIVES NOBODY A ROLE IS UNCHANGED.
       const write = ldap.groupDnFor(names['admin.writeGroup']);

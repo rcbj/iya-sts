@@ -5133,8 +5133,18 @@ rcbj, 2026-12-24, to the merger: "Refuse at LDAP and SCIM". Neither protocol can
 answer "held", so while `admin.dualControl` is on `roleHolderAdded(before,
 after)` refuses the write: `STS-LDAP-0310` (53) from the add, modify and
 modifyDN handlers, `STS-SCIM-0097` from `putEntry()` when the principal's door
-is `scim`. Every other caller of `putEntry()` is the management API, held
-already, or this service itself.
+is `scim`. The management API holds a grant already.
+
+**Every other door is asked one part of it, `entryNamedByRole()`**: is this new
+person, or this application's new identifier, one a console role lists already?
+A first sign-in, a registration and an import make entries too, so it is asked
+in `putEntry()`, which writes the audit row itself (`STS-LDAP-0311`) because
+several of those doors tell their caller only that nothing was made. Not asked,
+on purpose (`asksWhetherNamed()`): a seed, and the bootstrap administrator
+(`byService`). An entry read from the store, replicated or moved from another
+cell never reaches `putEntry()`. `applications.js`'s `save()` hands the refusal
+back on `how.refused`, so `register()` answers null and not a client nobody
+holds.
 
 * **It compares two states of ONE entry, not the operation**, so an attribute
   or an operation added later is judged with nothing to list: a role group's

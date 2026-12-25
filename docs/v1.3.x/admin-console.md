@@ -260,6 +260,13 @@ in it, or an application added to the role. LDAP answers `unwillingToPerform`
 make the change on the console, where it is held. Everything else about those
 groups is written as before, and with two-person approval off nothing changes.
 
+**A name an administrator role already lists is not given to a new person or
+application** while two-person approval is on, whichever door makes it: the
+console, the management API, an import, a registration or a first federated
+sign-in. It is refused and recorded as `STS-LDAP-0311` (`STS-LDAP-0310` over
+LDAP, `STS-SCIM-0097` over SCIM). Take the name off the role's group, or off
+the role, and make the entry again.
+
 An act that a realm's own administrator may not make, such as re-keying the
 Root CA or rotating the key-encryption key, waits in the default realm
 whichever realm's address it was asked at, and a service administrator

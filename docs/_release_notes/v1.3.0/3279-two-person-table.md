@@ -20,6 +20,9 @@ With [two-person approval](admin-console.md#two-person-approval)
   `STS-SCIM-0097`). The answer says to make the change on the console, where it
   is held. Provisioning that puts people in those groups over LDAP or SCIM has
   to be changed to the console or the management API.
+* A person or an application is not made under a name an administrator role
+  already lists, by any door (`STS-LDAP-0311`). Take the name off the role
+  first.
 * Turning `scim.protectAdministrators` off waits for a second administrator.
 
 An approval is checked again when it is given:
