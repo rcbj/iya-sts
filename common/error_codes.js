@@ -2086,8 +2086,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-STORE-0052',
     summary: 'A directory entry this process added was already in the store ' +
-      'as a DIFFERENT entry another node created first; the stored entry ' +
-      'was kept and this process\'s copy replaced by it.',
+      'as a DIFFERENT entry another node created first, or it changed an ' +
+      'entry another node had deleted and made again (STS-STORE-0216); the ' +
+      'stored entry was kept and this process\'s copy replaced by it.',
     spec: 'none — logged' },
   { code: 'STS-STORE-0053',
     summary: 'A change to a directory entry was not written because another ' +
@@ -2731,6 +2732,13 @@ const CODES = [
       'on the change was about to end. The result was not recorded, and ' +
       'the change is undone there (#1590).',
     spec: 'none — carried on the refusal' },
+  { code: 'STS-STORE-0216',
+    summary: 'A request changed a directory entry that another process had ' +
+      'deleted, or deleted and made again, before the change was stored. ' +
+      'The change is not stored, what else the request wrote is put back, ' +
+      'and it is answered 503 with Retry-After (LDAP: unavailable, 52). ' +
+      'Sent again, it meets the entry that is there now (#3327).',
+    spec: 'none — a 503 with Retry-After' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -4974,6 +4982,12 @@ const CODES = [
       'signing.retire run, or revoking it again, tries again (#1392, ' +
       'rcbj\'s D4).',
     spec: 'none — the revocation stands' },
+  { code: 'STS-KEYS-0301',
+    summary: 'Something sealed under a new data key was not written, ' +
+      'because the key\'s own row could not be (STS-KEYS-0093 says why). ' +
+      'What was to be written is kept, and is tried again after the key ' +
+      'row, so nothing is stored that a restart could not open (#3344).',
+    spec: 'HTTP 503 where a response waited for the write' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -6808,6 +6822,18 @@ const CODES = [
       'the list was changed; a write that failed is retried, and the next ' +
       'start looks again (#3228).',
     spec: 'none (logged at start)' },
+  { code: 'STS-PKI-0341',
+    summary: 'A certificate asked for in a realm named the service Root, or ' +
+      'an authority directly under it, as its issuer. Those sign in the ' +
+      'default realm (#3269). Nothing was issued.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
+  { code: 'STS-PKI-0342',
+    summary: 'An imported service Root was asked for in the scope of a realm ' +
+      'or of the process branch. It is imported for the whole service ' +
+      '(#3269). Nothing was stored.',
+    spec: 'the caller\'s refusal: /admin-api HTTP 400 with {ok:false, ' +
+      'errors}, or 403 to a realm\'s administrator (STS-ADMIN-0787)' },
   { code: 'STS-PKI-0343',
     summary: 'GET /admin-api/pki/run named a run this realm does not have: ' +
       'an unknown id, another realm\'s run or another job\'s, or one the ' +
@@ -7186,7 +7212,9 @@ const CODES = [
     summary: 'An ACME keyChange oldKey is not the account\'s current key.',
     spec: 'HTTP 400, ACME malformed problem' },
   { code: 'STS-ACME-0073',
-    summary: 'An ACME keyChange new key is already the key of another account.',
+    summary: 'An ACME keyChange new key is already the key of another ' +
+      'account, or a key is being given to another account by a request ' +
+      'that did not finish in time.',
     spec: 'HTTP 409 with Location, ACME malformed problem' },
   { code: 'STS-ACME-0074',
     summary: 'An ACME keyChange new key is the account\'s current key.',
@@ -7229,9 +7257,9 @@ const CODES = [
       'being finalized by another request, on this node or another.',
     spec: 'HTTP 403, ACME orderNotReady problem' },
   { code: 'STS-ACME-0099',
-    summary: 'An ACME Replay-Nonce or an order\'s finalize could not be ' +
-      'claimed because the cluster store could not be asked, so the request ' +
-      'was refused.',
+    summary: 'An ACME Replay-Nonce, an order\'s finalize or an account\'s ' +
+      'key could not be claimed because the cluster store could not be ' +
+      'asked, so the request was refused.',
     spec: 'HTTP 500, ACME serverInternal problem' },
   { code: 'STS-ACME-0100',
     summary: 'An ACME answer or problem document carried a member its model ' +
@@ -9041,8 +9069,9 @@ const CODES = [
     summary: 'A request carried an account selection ticket (sts_account) ' +
       'that is unknown, already spent, expired, issued to another ' +
       'browser\'s account set, for another address, or naming a session no ' +
-      'longer live. It was taken off the request and ignored: the request ' +
-      'resolves its account as if it carried none.',
+      'longer live, or one the store could not say was unspent. It was ' +
+      'taken off the request and ignored: the request resolves its account ' +
+      'as if it carried none, or acts as nobody.',
     spec: 'none — the parameter is removed before the protocol sees it' },
   { code: 'STS-AUTHN-0347',
     summary: 'The account picker was asked to forget an account that is ' +
@@ -20202,9 +20231,9 @@ const CODES = [
       'realm changed.',
     spec: '' },
   { code: 'STS-SPIFFE-0075',
-    summary: 'A join token at AttestAgent could not be proved unspent ' +
-      'because the cluster store could not be asked, so the attestation was ' +
-      'refused.',
+    summary: 'A join token at AttestAgent, or other evidence that is not ' +
+      're-attestable, could not be proved unspent because the cluster store ' +
+      'could not be asked, so the attestation was refused.',
     spec: 'gRPC UNAVAILABLE' },
   { code: 'STS-SPIFFE-0076',
     summary: 'A realm\'s SPIFFE JWT authority or self-signed X.509 authority ' +
@@ -23119,8 +23148,8 @@ const CODES = [
   { code: 'STS-SSF-0173',
     summary: 'Signals this service received are still to be decided on: the ' +
       'signal-response policy, what the person holds or the cluster\'s ' +
-      'claim store could not be read. They are kept in the order they ' +
-      'arrived, and the ssf.owed-signals job asks again every minute.',
+      'claim store could not be read. They are answered in the order ' +
+      'they happened, and the ssf.owed-signals job asks again every minute.',
     spec: 'none (logged)' },
   { code: 'STS-SSF-0174',
     summary: 'A received signal nobody could decide on was not accepted, ' +
@@ -34565,14 +34594,16 @@ const CODES = [
       'the person is the last one holding it in the realm, and the last ' +
       'one is never removed, by anybody (rcbj, 2026-12-19, #3072). The ' +
       'same for a write or delete of the realm\'s Security Administrator ' +
-      'group, or a delete of its last person, by any door.',
+      'group, or a delete of its last person, by any door, and for the ' +
+      'last one who can sign in closing their own account (#3345).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
   { code: 'STS-ADMIN-1136',
     summary: 'A revoke of the Security Administrator\'s role was refused: ' +
       'another removal from the same roster held the claim that keeps two ' +
       'removals of the last two apart across nodes, or the claim store ' +
-      'could not be asked. Nothing was changed (#3072).',
+      'could not be asked. Nothing was changed (#3072). The same for a ' +
+      'Security Administrator closing their own account (#3345).',
     spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
       'mutability; LDAP constraintViolation (19)' },
   { code: 'STS-ADMIN-1137',

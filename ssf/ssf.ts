@@ -1078,6 +1078,8 @@ class SharedSignals {
       // event on a poll stream has been said. Whether it arrived is the
       // stream's own counters, three lines down, and conflating the two would
       // make a poll stream look like a transmitter that never says anything.
+      // An automatic event whose operation rolls back after this line is
+      // withdrawn from the queue and is still counted here (#3295).
       this.deps.caep.noteTransmitted(record, claims);
       // AND THE ACCOUNT REGISTER, on exactly the same terms. Neither call
       // knows about the other and each answers null for an event of the

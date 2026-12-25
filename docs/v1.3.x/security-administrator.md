@@ -88,6 +88,12 @@ together take out the last two, only one of them is made. The other is
 refused, with `STS-ADMIN-1136` when it came from the same roster at the
 same moment, and can be retried a few seconds later.
 
+**Nor can they close their own account.** Where people may ask in the user
+portal for their account to be deleted (`selfService.accountDeletion`), the
+last Security Administrator who can sign in is refused, and nothing is
+changed. Grant the role to somebody else first. A holder whose account is
+disabled does not count as somebody who is left.
+
 Where [two-person approval](admin-console.md#two-person-approval)
 (`admin.dualControl`) is on in the realm, a grant of the role, and a revoke
 that would leave fewer than two holders, waits for a second, different

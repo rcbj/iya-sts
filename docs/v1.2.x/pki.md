@@ -1316,7 +1316,7 @@ every policy but `off` (`STS-PKI-0189`).
 | | |
 |---|---|
 | OCSP freshness | `thisUpdate` not in the future and `nextUpdate` not past, within `pki.revocationClockSkewS`; a response with no `nextUpdate` is fresh for `pki.revocationOcspMaxAgeS` |
-| OCSP nonce | always sent; a response echoing a **different** one is a replay and refused; one echoing **none** is believed (RFC 5019 responders cannot echo one) unless `pki.revocationOcspRequireNonce` is on |
+| OCSP nonce | always sent; a response echoing a **different** one is a replay and refused; one echoing **none** is believed (RFC 5019 responders cannot echo one) unless `pki.revocationOcspRequireNonce` is on. A **stapled** response was not asked for by this service, so a nonce in it is compared with nothing: it is treated as one that echoes none, and reported as `not-ours` |
 | A responder's `unknown` | is **unknown** — refused under hard-fail, and not turned into good by a CRL that does not list the certificate. A CRL that lists it still wins |
 | A delta CRL | fetched from the `freshestCRL` on the certificate or its base; merged only when it is from the same issuer and scope, its `BaseCRLNumber` is no newer than the base's `cRLNumber` and its own number is greater. `removeFromCRL` takes an entry off. A delta that cannot be applied leaves a base's **permanent** revocation standing and makes everything else unknown |
 | An indirect CRL | must declare `indirectCRL`; each entry belongs to the `certificateIssuer` before it, so a serial is matched only under the right issuer |
@@ -2030,6 +2030,11 @@ instants. A serial is **refilled after every issue**: one that stayed put would
 be re-used by the next certificate the same authority signs, and two
 certificates from one issuer sharing a serial are indistinguishable to anything
 that revokes, caches or pins by (issuer, serial).
+
+**A realm signs with its own branch**: its Intermediate, its Issuing CA, and any
+authority it issued under them or made self-signed. The service Root, and an
+authority directly under it, are offered in the default realm. The Root is
+imported there too, or from any realm by a service administrator.
 
 **Key Pair** — the algorithm, a PEM/JWK toggle, *Generate a key pair* on its
 own, the pair itself, the PKCS#10 request, the alternative key a hybrid

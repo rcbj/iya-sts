@@ -201,6 +201,14 @@ async function runBody(t) {
           '8. where the mode cannot turn insecure algorithms on, RS1 is ' +
           'never ticked, whatever the form reads');
 
+  const form = SettingsForms.section({ group: 'WebAuthn', settings: [
+    Object.assign({}, described, { overridden: true })] }, '/admin/webauthn',
+  {});
+  t.check(form.indexOf('formaction=') > 0 &&
+          form.indexOf('class="default-submit"') > 0 &&
+          form.indexOf('default-submit') < form.indexOf('formaction='),
+          '8. Enter in a box presses Save, and not the Reset of a row');
+
   try {
     t.log.info('=== 3. a save stores the ticked values in number order ===');
     const saved = await post(fieldsFor({ 'ES256': 3, 'ML-DSA-65': 1,

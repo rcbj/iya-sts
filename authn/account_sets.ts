@@ -66,6 +66,9 @@ import config = require('../common/config');
 import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
+// The atomic "once" a selection ticket is spent through across nodes. A
+// LIBRARY that reaches `persistence.js` lazily.
+import claims = require('../cluster/cluster_claims');
 
 type Json = any;
 
@@ -735,12 +738,15 @@ class AccountSets {
 
   /**
    * Spends a ticket: it is deleted whatever it held, and its row is
-   * answered only while it has not expired.
+   * answered only while it has not expired and to ONE caller across the
+   * cluster (`cluster/cluster_claims.js`): the delete reaches another node a
+   * moment after it is made here.
    *
    * @param ticket - the ticket
-   * @returns `{ setId, sid, path, pendingId, username }`, or null
+   * @returns `{ setId, sid, path, pendingId, username }`, with `unproved`
+   *   where the store could not say whether it was spent, or null
    */
-  static spendTicket(ticket: string): Json {
+  static async spendTicket(ticket: string): Promise<Json> {
     helpers.log.debug("Entering AccountSets.spendTicket().");
     const key = String(ticket || '');
     const row = key ? tickets.get(key) : null;
@@ -751,8 +757,15 @@ class AccountSets {
       helpers.log.debug("Leaving AccountSets.spendTicket(). None live.");
       return null;
     }
+    const claimed = await claims.claim({ scope: 'authn.account-ticket',
+      value: key, ttlMs: Number(row.expires) - Date.now() +
+        AuthnProperties.CLAIM_SKEW_MS });
+    if (!claimed.ok && claimed.reason === 'used') {
+      helpers.log.debug("Leaving AccountSets.spendTicket(). Spent elsewhere.");
+      return null;
+    }
     helpers.log.debug("Leaving AccountSets.spendTicket().");
-    return row;
+    return claimed.ok ? row : Object.assign({ unproved: true }, row);
   }
 
   /**
