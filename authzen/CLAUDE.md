@@ -1522,10 +1522,15 @@ user's page.
 * **`add-mcp-gateway-rules` writes under the store's guard**
   (`guardApplicationWrite()`), because the rules are read and judged together
   (no clash, a limit) before they are written. That two at once both stay is
-  not the guard's: the store merges a list value by value. Two that meet at two
-  nodes may have one rolled back whole and answered 503 (STS-STORE-0195), and
-  the caller tries again. A single `add` of one rule is unguarded, as every
-  value of an entry.
+  not the guard's: the store merges a list value by value. **The acts on one
+  application take turns in a process** (`mcpRulesInTurn`): one that is
+  overtaken writes twice, and another that wrote between closed a cycle with
+  it, which the store ended by rolling one back (STS-STORE-0195, 503). A turn
+  is given back however the act ended, and after `MCP_RULES_TURN_MS` if it has
+  not; who waited that long is refused, 0199, with nothing written. A
+  DIFFERENT act on the same entry, in that moment, still can: a single `add`
+  of one rule is unguarded and in no line, as every value of an entry. The one
+  rolled back wrote nothing and may be sent again.
 * **A YES WITH AN OBLIGATION IS A NO** (0195): the protocol cannot hand one on.
 
 `tests/ext_authz_reading.js` holds the reading and the rules,

@@ -32,6 +32,10 @@ example names them `files-mcp` and `edge-gateway`, in the realm `acme`.
    {"application": "files-mcp", "path": "/mcp"}
    ```
 
+   All of the rules are added or none. When other requests change the same
+   application at that moment, the answer can be an error that says so, or a
+   503. Nothing was added then; send it again.
+
 3. **The policy.** Create one from the template *MCP server behind a gateway*
    and name the tools that may be called:
 

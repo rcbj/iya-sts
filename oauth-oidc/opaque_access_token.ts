@@ -512,8 +512,17 @@ class OpaqueAccessToken {
       log.debug("Leaving OpaqueAccessToken.noteMissFrom(). Not counted.");
       return;
     }
-    const from = { headers: {}, socket: { remoteAddress: kind === 4 ? address
-      : new URL('http://[' + address + ']').hostname.slice(1, -1) } };
+    let one = address;
+    if (kind === 6) {
+      one = new URL('http://[' + address + ']').hostname.slice(1, -1);
+      const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(one);
+      const high = mapped ? parseInt(mapped[1], 16) : 0;
+      const low = mapped ? parseInt(mapped[2], 16) : 0;
+      // An IPv4 client on a dual-stack socket is that IPv4 client.
+      one = mapped ? [high >> 8, high & 255, low >> 8, low & 255].join('.')
+        : one;
+    }
+    const from = { headers: {}, socket: { remoteAddress: one } };
     if (!websecurity.blocked(BUCKET, from)) {
       websecurity.attemptAndShare(BUCKET, from);
     }

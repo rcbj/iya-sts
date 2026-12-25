@@ -824,16 +824,44 @@ async function childBody() {
           words.join());
   const Verdicts = require(ROOT + '/xacml/agent_verdicts').AgentVerdicts;
   const ask = verdicts.ask;
-  // The realm's policy has one word and a code for each: there is none, it
-  // is disabled, it denied, no rule applies, an obligation nobody can carry
-  // out, a class that needs an approval or evidence. And: it does not load,
-  // it could not be evaluated.
+  // EVERY CODE, for a reason that has none of its own: the policy's word is
+  // one. A code in the source of what decides that is in neither list fails,
+  // and so does one of a register whose summary says it was not read.
+  const missed = ['0330', '0350', '0432', '0434', '0436', '0442'];
+  const decided =
+    ['0072', '0073', '0074', '0075', '0076', '0077', '0078', '0079', '0092',
+      '0106', '0107', '0112', '0121', '0122', '0123', '0124', '0160', '0215',
+      '0223', '0288', '0302', '0331', '0352', '0353', '0372', '0394', '0395',
+      '0397', '0398', '0416', '0417', '0418', '0419', '0420', '0421', '0430',
+      '0431', '0433', '0435', '0438', '0439', '0440', '0441', '0443', '0445',
+      '0446', '0537', '0625', '0626', '0710', '0711', '0713', '0714', '0715',
+      '0716', '0790', '0791', '0793', '0795'];
+  // Said of a register, and not a refusal of the agent, or one that reaches
+  // the decision as `unreadable`, which is a fault whatever the code.
+  const apart = ['0469', '0522'];
+  const codesIn = function (file) {
+    return Array.from(new Set((require('fs').readFileSync(ROOT + file,
+      'utf8').match(/STS-AGENT-\d{4}/g) || []).map((one) => one.slice(-4))));
+  };
+  const listed = missed.concat(decided);
+  const unlisted = ['/authzen/agent_decision.js', '/xacml/agent_verdicts.js',
+    '/xacml/agent_tool_policy.js'].flatMap(codesIn).filter((one) =>
+    listed.indexOf(one) < 0);
+  const unreadCodes = ['/common/agent_question.js',
+    '/common/agent_delegations.js', '/common/agents.js',
+    '/common/agent_holds.js', '/common/agent_hosts.js',
+    '/common/agent_sessions.js', '/common/agent_approvals.js',
+    '/risk/agent_facts.js'].flatMap(codesIn).filter((one) =>
+    /not be (read|evaluated|said)|cannot be read|not load/.test(
+      k.errorCodes.describe('STS-AGENT-' + one).summary) &&
+      listed.concat(apart).indexOf(one) < 0);
+  t.check(!unlisted.length && !unreadCodes.length, 'L. every code that can ' +
+    'refuse an agent here is a fault or a decision',
+  unlisted.join() + ' ' + unreadCodes.join());
   const cases = notNow.map((one) => [one, '', true])
     .concat(decisions.map((one) => [one, '', false]))
-    .concat(['0430', '0431', '0122', '0433', '0435', '0711', '0795'].map(
-      (one) => ['policy', 'STS-AGENT-' + one, false]))
-    .concat(['0432', '0434'].map(
-      (one) => ['policy', 'STS-AGENT-' + one, true]));
+    .concat(decided.map((one) => ['policy', 'STS-AGENT-' + one, false]))
+    .concat(missed.map((one) => ['policy', 'STS-AGENT-' + one, true]));
   const wrong = [];
   for (const [reason, code, fault] of cases) {
     verdicts.ask = function (asked) {
@@ -851,8 +879,8 @@ async function childBody() {
       wrong.push(reason + ' ' + code + ' ' + r.status);
     }
   }
-  t.check(cases.length === 59 && !wrong.length, 'L. a fault is 503 and a ' +
-          'decision 403, for each reason', cases.length + ' ' + wrong.join());
+  t.check(!wrong.length, 'L. a fault is 503 and a decision 403, for each ' +
+          'reason and each code', cases.length + ' ' + wrong.join());
   r = await call({ http: as(alice) });
   t.check(r.ok === true, 'L. and then it answers again', brief(r));
 
@@ -883,7 +911,8 @@ async function childBody() {
       return share.apply(this, arguments);
     };
     ['', 'x'.repeat(5000), '192.0.2.7, 192.0.2.8', 'fe80::1%' +
-      'z'.repeat(5000), '2001:DB8:0:0::1', '2001:db8::1'].forEach((one) =>
+      'z'.repeat(5000), '2001:DB8:0:0::1', '2001:db8::1', '::ffff:192.0.2.7',
+      '::FFFF:c000:207'].forEach((one) =>
       handles.noteMissFrom(one));
     const spelled = seen.splice(0).join();
     for (let i = 0; i < 2000; i += 1) {
@@ -893,8 +922,8 @@ async function childBody() {
     set('oauth2.accessTokenFormat', 'jwt');
     return { spelled: spelled, many: seen.length };
   });
-  t.check(counted.spelled === '2001:db8::1,2001:db8::1' && counted.many > 0 &&
-    counted.many < 2000, 'M. only an address is counted, and up to its limit',
+  t.check(counted.spelled === '2001:db8::1,2001:db8::1,192.0.2.7,' +
+    '192.0.2.7' && counted.many > 0 && counted.many < 2000, 'M. only an address is counted, and up to its limit',
           JSON.stringify(counted));
 
   // -- I ------------------------------------------------------------------
@@ -1088,6 +1117,151 @@ async function childBody() {
   t.check(late.ok && paths().has('/late/mcp') && paths().has('/other/mcp'),
     'K. overtaken once, it adds to what is there now',
     JSON.stringify(late));
+  // WHAT THE GUARD IS FOR: rules that are each good and together are not.
+  // The store's verdict is played here, one process being all there is;
+  // tests/directory_guarded_writes.js has the store's own comparison.
+  const drop = function (at) {
+    rulesOf().filter((one) => JSON.parse(one).path === at).forEach((one) =>
+      world.must(inRealm(() => k.applications.updateApplication(APP, {
+        mode: 'remove', attribute: 'appExtAuthzRule', value: one })), 'drop'));
+  };
+  const overtakenBy = async function (at, theirs) {
+    let once = false;
+    k.applications.guardApplicationWrite = function () {
+      if (once) {
+        return guard.apply(this, arguments);
+      }
+      once = true;
+      drop(at);
+      theirs.forEach(write);
+      return Promise.resolve({ held: false, conflicts: ['appExtAuthzRule'] });
+    };
+    const said = await act({ application: APP, path: at });
+    k.applications.guardApplicationWrite = guard;
+    return said;
+  };
+  const whole = rules.mcpSet('/clash/mcp', APP).filter((one) => one.rpc)[0];
+  const bare = rules.valueOf(Object.assign({}, whole, { rpc: '', tool: '' }));
+  const clashed = await overtakenBy('/clash/mcp', [bare]);
+  t.check(!clashed.ok && rulesOf().filter((one) =>
+    JSON.parse(one).path === '/clash/mcp').join() === bare &&
+    rules.listOf(rulesOf()).problems.length === 0,
+  'K. overtaken by a rule it clashes with, it is refused and wrote nothing',
+  JSON.stringify(clashed));
+  drop('/clash/mcp');
+  const fill = [];
+  while (rulesOf().length + 16 <= rules.MOST) {
+    fill.push('/fill-' + fill.length + '/mcp');
+    world.must(await act({ application: APP, path: fill[fill.length - 1] }),
+               'fill');
+  }
+  const theirs = rules.mcpSet('/theirs/mcp', APP).map(rules.valueOf);
+  const most = rulesOf().length;
+  t.check(rules.listOf(rulesOf().concat(theirs, rules.mcpSet('/ours/mcp',
+    APP).map(rules.valueOf))).problems.length > 0,
+  'K. fixture: there is room for one of two servers', String(most));
+  const tooMany = await overtakenBy('/ours/mcp', theirs);
+  t.check(!tooMany.ok && !paths().has('/ours/mcp') &&
+    rulesOf().length === most + 8 &&
+    rules.listOf(rulesOf()).problems.length === 0,
+  'K. overtaken by the last there is room for, it is refused and wrote ' +
+    'nothing', JSON.stringify(tooMany) + rulesOf().length);
+  fill.concat('/theirs/mcp').forEach(drop);
+  // TWO OPERATIONS AT ONCE, the first overtaken while the second is asked:
+  // it writes again, and must not then stand on the second's write.
+  const scope = require(ROOT + '/persistence/write_scope');
+  const cycles = scope.unitStats().cycles;
+  let waited = false;
+  // With no store nothing is noted of a directory write, so it is noted here
+  // as persistence.js does: that is what makes one operation stand on another.
+  const update = k.applications.updateApplication;
+  k.applications.updateApplication = function () {
+    scope.wrote('d', APP);
+    return update.apply(this, arguments);
+  };
+  k.applications.guardApplicationWrite = async function () {
+    if (waited) {
+      return guard.apply(this, arguments);
+    }
+    waited = true;
+    for (let i = 0; i < 50; i += 1) {
+      await new Promise((go) => setImmediate(go));
+    }
+    drop('/turn-1/mcp');
+    return { held: false, conflicts: ['appExtAuthzRule'] };
+  };
+  const turns = await Promise.all(['/turn-1/mcp', '/turn-2/mcp'].map((at) =>
+    scope.unit(at, async function () {
+      const said = await act({ application: APP, path: at });
+      // The second is still open when the first writes again, as it is while
+      // it waits for the store.
+      for (let i = 0; at === '/turn-2/mcp' && i < 200; i += 1) {
+        await new Promise((go) => setImmediate(go));
+      }
+      return said;
+    }).then((said) => String(said.ok),
+            (e) => String((e && e.code) || e))));
+  k.applications.guardApplicationWrite = guard;
+  k.applications.updateApplication = update;
+  t.check(turns.join() === 'true,true' && scope.unitStats().cycles ===
+    cycles && paths().has('/turn-1/mcp') && paths().has('/turn-2/mcp'),
+  'K. two operations at once, one overtaken: both are done',
+  turns.join() + ' cycles ' + (scope.unitStats().cycles - cycles));
+  ['/turn-1/mcp', '/turn-2/mcp'].forEach(drop);
+  // THE TURN IS GIVEN BACK: by one that threw, and by one whose verdict
+  // never comes, as when its request is cut off with the store gone.
+  const known = require(ROOT + '/admin-core/properties');
+  const turnMs = known.MCP_RULES_TURN_MS;
+  const from = function (at, verdict) {
+    k.applications.guardApplicationWrite = verdict;
+    const said = act({ application: APP, path: at });
+    k.applications.guardApplicationWrite = guard;
+    return said;
+  };
+  const threw = from('/threw/mcp', () =>
+    Promise.reject(new Error('a fault of the test'))).then(() => 'answered',
+    (e) => e.message);
+  const nextIn = await act({ application: APP, path: '/behind/mcp' });
+  t.check(await threw === 'a fault of the test' && nextIn.ok &&
+    paths().has('/behind/mcp'), 'K. one that threw gives its turn back',
+  JSON.stringify(nextIn));
+  known.MCP_RULES_TURN_MS = 400;
+  const never = () => new Promise(() => {});
+  from('/never/mcp', never);
+  const began = Date.now();
+  inRealm(() => world.must(k.applications.createApplication({
+    identifier: 'extgate-aside', protocols: ['oauth2'],
+    fields: { oauthClientId: 'extgate-aside' } }), 'aside'));
+  const aside = await act({ application: 'extgate-aside', path: '/mcp' });
+  const asideMs = Date.now() - began;
+  const after = await act({ application: APP, path: '/after/mcp' });
+  const afterMs = Date.now() - began;
+  t.check(aside.ok && asideMs < 350, 'K. another application does not wait',
+          JSON.stringify(aside) + asideMs);
+  t.check(after.ok && afterMs >= 350 && paths().has('/after/mcp'),
+    'K. one whose verdict never comes gives its turn back in time',
+    JSON.stringify(after) + afterMs);
+  // THE WAIT HAS A BOUND: the second takes the turn when the first one's is
+  // over and keeps it, so the third's time is up before its turn.
+  from('/never-1/mcp', never);
+  let asked = 0;
+  k.applications.guardApplicationWrite = function () {
+    asked += 1;
+    return asked === 1 ? never() : guard.apply(this, arguments);
+  };
+  act({ application: APP, path: '/never-2/mcp' });
+  const late3 = await act({ application: APP, path: '/late-3/mcp' });
+  const wrote = paths().has('/late-3/mcp');
+  known.MCP_RULES_TURN_MS = turnMs;
+  const last = await act({ application: APP, path: '/last/mcp' });
+  k.applications.guardApplicationWrite = guard;
+  t.check(!late3.ok && k.errorCodes.codeOf(late3) === 'STS-AUTHZEN-0199' &&
+    !wrote, 'K. one that waited too long is refused and wrote nothing',
+  JSON.stringify(late3));
+  t.check(last.ok && paths().has('/last/mcp'), 'K. and lets nobody past, ' +
+    'nor keeps anybody out', JSON.stringify(last));
+  ['/threw/mcp', '/behind/mcp', '/never/mcp', '/after/mcp', '/never-1/mcp',
+    '/never-2/mcp', '/last/mcp'].forEach(drop);
   inRealm(function () {
     const built = templates.build('mcp-server',
       { application: APP, tools: 'look' }, { name: 'ext-mcp' });

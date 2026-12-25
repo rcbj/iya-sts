@@ -201,30 +201,21 @@ async function approval(w, client) {
   log.debug('Leaving approval().');
 }
 
-// What is added at once stays, whichever process each act is served by. Two
-// acts that meet over one entry at two nodes are not both committed: the store
-// rolls one back, whole, and answers it 503 with "try again", which is what
-// is done here. The values of a list are merged one by one, so this holds
-// without the guard of the act as well; the guard is for what the rules have
-// to be together (tests/authzen_ext_authz.js, K).
+// SIX ACTS AT ONCE, two of them for one server, are each done, and nothing of
+// any is lost, whichever process each is served by. It does not prove the
+// guard of the act: the store merges the values of a list one by one, so they
+// stay without it. What the guard is for, rules that together clash or are
+// too many, is in tests/authzen_ext_authz.js, K.
 async function rules(w) {
   log.debug('Entering rules().');
   const at = Array.from({ length: 6 }, function (_one, i) {
     return '/at-once-' + (i % 5) + '/mcp';
   });
-  const add = async function (one) {
-    log.debug('Entering add(). ' + one);
-    let r = null;
-    for (let i = 0; i < 10 && (!r ||
-        r.status === HttpStatus.SERVICE_UNAVAILABLE); i += 1) {
-      r = await kit.call('POST', w.base +
-        '/admin-api/applications/add-mcp-gateway-rules',
-      { application: w.application, path: one });
-    }
-    log.debug('Leaving add(). ' + r.status);
-    return r;
-  };
-  const said = await Promise.all(at.map(add));
+  const said = await Promise.all(at.map(function (one) {
+    return kit.call('POST', w.base +
+      '/admin-api/applications/add-mcp-gateway-rules',
+    { application: w.application, path: one });
+  }));
   const entry = await kit.call('GET', w.base +
     '/admin-api/applications?application=' +
     encodeURIComponent(w.application));
@@ -233,10 +224,24 @@ async function rules(w) {
       said.forEach(function (one) {
         assert.strictEqual(one.status, HttpStatus.OK, one.text.slice(0, 300));
       });
-      at.forEach(function (one) {
-        const count = entry.text.split('\\"path\\":\\"' + one + '\\"')
-          .length - 1;
-        assert.ok(count >= 8 && count % 8 === 0, one + ': ' + count);
+      // The list as it is stored, wherever the answer has it.
+      const lists = [];
+      JSON.stringify(entry.json, function (_key, value) {
+        if (Array.isArray(value) && value.some(function (one) {
+          return typeof one === 'string' && one.indexOf('/at-once-') > 0;
+        })) {
+          lists.push(value);
+        }
+        return value;
+      });
+      assert.ok(lists.length > 0, entry.text.slice(0, 300));
+      lists.forEach(function (list) {
+        assert.strictEqual(new Set(list).size, list.length, 'a rule twice');
+        new Set(at).forEach(function (one) {
+          assert.strictEqual(list.filter(function (rule) {
+            return String(rule).indexOf('"' + one + '"') > 0;
+          }).length, 8, one);
+        });
       });
     });
   log.debug('Leaving rules().');

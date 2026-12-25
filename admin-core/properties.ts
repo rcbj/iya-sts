@@ -52,6 +52,10 @@ class AdminCoreProperties {
   // How many times `mcpGatewayRules()` writes before it gives up.
   static readonly MCP_RULES_ATTEMPTS = 8;
 
+  // How long one such act keeps the others of its application waiting, and
+  // how long one waits, in milliseconds. The one that waited is refused.
+  static readonly MCP_RULES_TURN_MS = 15000;
+
   // Every list on `/admin/delegation`. Argued in `admin_views.ts`.
   static readonly DELEGATION_PER_PAGE = 10;
 

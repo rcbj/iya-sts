@@ -388,7 +388,6 @@ class AgentDecision {
     }
     const asks = this.deps.verdicts;
     let found = '';
-    let unsure = '';
     (listed.relationships || []).forEach(function (row: Json): void {
       const id = String(row.id);
       if (row.status !== 'active') {
@@ -402,8 +401,11 @@ class AgentDecision {
         questions: [{ operation: facts.operation,
                       resource: facts.resource }] });
       if (stands.ok !== true) {
-        unsure = unsure || (AgentDecision.faulty(stands.refused)
-          ? String(stands.refused.why) : '');
+        // One that cannot be decided may cover the call as well, so another
+        // that does is not known to be the only one.
+        if (AgentDecision.faulty(stands.refused)) {
+          throw new Refusal(UNREADABLE, String(stands.refused.why));
+        }
         return;
       }
       if (found) {
@@ -412,9 +414,6 @@ class AgentDecision {
       }
       found = id;
     });
-    if (!found && unsure) {
-      throw new Refusal(UNREADABLE, unsure);
-    }
     if (!found) {
       throw new Refusal('STS-AGENT-0124', 'no live delegation to the agent ' +
         'covers the request');
