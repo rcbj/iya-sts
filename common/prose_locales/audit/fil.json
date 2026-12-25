@@ -1447,6 +1447,14 @@
     "en": "7ef03eba412a7ce4",
     "text": "Tinanggihan ang isang pagsusulat sa panganib ng ahente"
   },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "Naghanap ang isang tao ng itatalaga sa isang page ng agent"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "Naghanap ang isang tao ng grupong tatanungin bilang kapalit niya"
+  },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",
     "text": "May agent na nag-attest sa unang pagkakataon"

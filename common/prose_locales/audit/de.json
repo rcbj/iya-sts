@@ -1447,6 +1447,14 @@
     "en": "7ef03eba412a7ce4",
     "text": "Ein Schreibvorgang am Risiko eines Agenten wurde abgelehnt"
   },
+  "audit.actions.agent.people.search.label": {
+    "en": "700d26c766462eed",
+    "text": "Eine Person suchte jemanden, um ihn auf einer Agentenseite zu benennen"
+  },
+  "audit.actions.agent.groups.search.label": {
+    "en": "4d8980fb0b704bc7",
+    "text": "Eine Person suchte eine Gruppe, die an ihrer Stelle gefragt wird"
+  },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",
     "text": "Ein Agent hat sich zum ersten Mal attestiert"

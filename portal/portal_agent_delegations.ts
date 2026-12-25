@@ -1008,7 +1008,9 @@ class PortalAgentDelegations {
             function (): unknown {
             return require('./portal_delegate').lookUp(ctx, req, res, caller,
               input.query, { action: 'agent.groups.search',
-                groups: self.deps.delegations().AgentDelegations.mayBackUp,
+                find: (typed: string): Json => Object.assign({ ok: true },
+                  require('../ldap/ldap_server').groupCandidates(typed,
+                    self.deps.delegations().AgentDelegations.mayBackUp)),
                 bucket: 'portal-agent-groups', looking: 'a group',
                 page: 'the portal\'s agent pages',
                 failed: 'portalAgents.groups.failed' });
