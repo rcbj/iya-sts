@@ -46,6 +46,8 @@ const mintedPortable = require('../persistence/minted_portable');
 const mintedQueries = require('../persistence/minted_queries');
 const sessionQueries = require('../persistence/session_queries');
 
+const { onDatabase } = require('./tools/database_url');
+
 const log = require('bunyan').createLogger({ name: 'minted_portable',
   level: process.env.LOG_LEVEL || 'info' });
 
@@ -946,15 +948,15 @@ async function againstPostgres(t) {
   // scratch schema alone could not see its operator class. With `public` on
   // the path as well, open() would find the stack's own tables there.
   await admin.query('CREATE DATABASE ' + scratch);
-  const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
+  const scoped = onDatabase(url, scratch);
   let own = null;
   try {
     const opener = driverFor(scoped, 'postgres');
     await opener.open();
     await opener.close();
     own = knexStore.openConnection({
-      connectionString: dial.connectionString.replace(
-        /\/[^/?]*(\?|$)/, '/' + scratch + '$1'), ssl: dial.ssl });
+      connectionString: onDatabase(dial.connectionString, scratch),
+      ssl: dial.ssl });
     await own.connect();
     await contracts(t, 'B', scoped, 'postgres', function (text) {
       return own.query(text);
@@ -984,7 +986,7 @@ async function againstMariadb(t) {
   const admin = knexStore.openConnection({ connectionString: url });
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
-  const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
+  const scoped = onDatabase(url, scratch);
   const pool = knexStore.openPool({ connectionString: scoped }, { max: 2 });
   try {
     for (const object of schemaMariadb.SCHEMA_OBJECTS) {
