@@ -269,7 +269,10 @@ const ACR_NAMESPACE = 'urn:sts:acr';
 // not what was sent: where an automatic emission's operation rolls back
 // after the signature, its SET leaves the queue and is never pushed, and the
 // row still counts it. A rollback gave nothing back of a held row before
-// either: the image it restored was the row, edited in place.
+// either: the image it restored was the row, edited in place. For the same
+// reason a row MADE by an operation that then rolls back stays: it is listed
+// on /admin/caep-sessions, and an administrator's own event can be sent about
+// it.
 const register = realms.map({ persist: 'caep.register',
                               independent: 'an event about a session is ' +
                                            'counted when it is signed' });
