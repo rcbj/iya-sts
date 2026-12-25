@@ -226,7 +226,13 @@ const register = realms.map({
       out.push('h:' + String(record.holder));
     }
     if (record.serial) {
-      out.push('s:' + String(record.serial));
+      // Without its case, and as written, which is all an earlier release
+      // looks for (#3195).
+      const serial = String(record.serial);
+      out.push('s:' + serial.toLowerCase());
+      if (serial !== serial.toLowerCase()) {
+        out.push('s:' + serial);
+      }
     }
     (record.credentials || []).forEach(function (c: Json) {
       if (c && c.kind && c.ref) {
@@ -796,13 +802,10 @@ class HardwareTokens {
     const asked = { vendor: vendor, models: HardwareTokens.modelsOf(
       { evidence: [{ aaguid: HardwareTokens.text(aaguid) }] }) };
     const found: Array<{ key: string; record: Json }> = [];
-    for (const key of register.lookup('s:' + serial)) {
-      const record = register.get(key);
-      // A stale index row answers a record of another serial, or none.
-      if (record && String(record.serial) === serial &&
-          HardwareTokens.oneDevice(asked, { vendor: String(record.vendor),
-            models: HardwareTokens.modelsOf(record) })) {
-        found.push({ key: String(key), record: record });
+    for (const r of this.heldOfSerial(serial)) {
+      if (HardwareTokens.oneDevice(asked, { vendor: String(r.value.vendor),
+            models: HardwareTokens.modelsOf(r.value) })) {
+        found.push({ key: String(r.key), record: r.value });
       }
     }
     const out = found.sort(HardwareTokens.activeThenOldest)[0] || null;
@@ -822,28 +825,127 @@ class HardwareTokens {
     return x < y ? -1 : (x > y ? 1 : 0);
   }
 
+  // -------------------------------------------------------------------------
+  // ONE SERIAL WHATEVER ITS CASE (#3195): `AB12` and `ab12` filed one device
+  // twice. Leading zeros still count. A row an earlier release wrote is
+  // indexed as it was written until its next write, so the serial is asked
+  // for as given and in capitals too; one stored in mixed case is found only
+  // as written until then.
+  // -------------------------------------------------------------------------
+  private static serialIndexes(serial: unknown): string[] {
+    helpers.log.debug("Entering HardwareTokens.serialIndexes().");
+    const given = HardwareTokens.text(serial);
+    const out = [given.toLowerCase(), given, given.toUpperCase()];
+    helpers.log.debug("Leaving HardwareTokens.serialIndexes().");
+    return out.filter(function (one, i) {
+      return !!one && out.indexOf(one) === i;
+    }).map(function (one) {
+      return 's:' + one;
+    });
+  }
+
+  // The rows of one serial, each once. A stale index row answers a record of
+  // another serial, or none.
+  private static ofSerial(rows: Json[], serial: unknown): Json[] {
+    helpers.log.debug("Entering HardwareTokens.ofSerial().");
+    const seen: Record<string, boolean> = {};
+    const asked = HardwareTokens.text(serial).toLowerCase();
+    helpers.log.debug("Leaving HardwareTokens.ofSerial().");
+    return rows.filter(function (r: Json) {
+      const ok = !!r && !!r.value && !seen[String(r.key)] &&
+        String(r.value.serial).toLowerCase() === asked;
+      seen[String(r && r.key)] = true;
+      return ok;
+    });
+  }
+
+  // The rows of one serial from the store. It rejects where that cannot be
+  // asked.
+  private async rowsOfSerial(serial: unknown): Promise<Json[]> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.rowsOfSerial().");
+    let rows: Json[] = [];
+    for (const index of HardwareTokens.serialIndexes(serial)) {
+      rows = rows.concat(await register.lookupEntriesAsync(index));
+    }
+    log.debug("Leaving HardwareTokens.rowsOfSerial().");
+    return HardwareTokens.ofSerial(rows, serial);
+  }
+
+  // The same, of what this process can read at once.
+  private heldOfSerial(serial: unknown): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.heldOfSerial().");
+    const keys: Json[] = [].concat.apply([],
+      HardwareTokens.serialIndexes(serial).map(function (index) {
+        return register.lookup(index);
+      }));
+    log.debug("Leaving HardwareTokens.heldOfSerial().");
+    return HardwareTokens.ofSerial(keys.map(function (k: Json) {
+      return { key: k, value: register.get(k) };
+    }), serial);
+  }
+
+  // THE SAME SERIAL ON ANOTHER RECORD IN USE (#3195): another maker's device
+  // with the same number, or this one under a name nothing ties to it, such
+  // as one from a seed file that names no maker. Nothing here can tell
+  // which, so a loss report leaves it alone and names it, for a person to
+  // decide. `check` is '' where `keys` is all of them, `more` where it is
+  // not, and `unchecked` where the store could not be asked.
+  //
+  // WITH `onlyHolder` IT NAMES ONLY WHAT THAT PERSON HOLDS, and `check` says
+  // nothing of the rest: somebody else's device is not theirs to know of.
+  private async sameSerialAs(key: string, record: Json, onlyHolder: string):
+      Promise<{ keys: string[]; check: string }> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.sameSerialAs().");
+    let check = '';
+    let rows: Json[] = [];
+    try {
+      rows = await this.rowsOfSerial(record.serial);
+    } catch (e) {
+      log.debug("Caught in HardwareTokens.sameSerialAs(): " +
+                ((e && e.message) || e));
+      check = 'unchecked';
+      rows = this.heldOfSerial(record.serial);
+    }
+    const mine = { vendor: String(record.vendor),
+                   models: HardwareTokens.modelsOf(record) };
+    const keys = rows.filter(function (r: Json) {
+      return String(r.key) !== key && r.value.status === 'active' &&
+        !HardwareTokens.oneDevice(mine, { vendor: String(r.value.vendor),
+          models: HardwareTokens.modelsOf(r.value) }) &&
+        (!onlyHolder || r.value.holder === onlyHolder ||
+         (r.value.credentials || []).some(function (c: Json) {
+           return c && c.holder === onlyHolder;
+         }));
+    }).map(function (r: Json) {
+      return String(r.key);
+    }).sort();
+    const most = CommonProperties.SAME_SERIAL_NAMED;
+    log.debug("Leaving HardwareTokens.sameSerialAs(). " + keys.length);
+    return { keys: keys.slice(0, most),
+             check: check || (keys.length > most ? 'more' : '') };
+  }
+
   // The other records of a record's device: registered by two nodes at once,
   // or filed apart by an earlier release. Read from the store.
   private async siblingsOf(key: string, record: Json): Promise<string[]> {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.siblingsOf().");
-    const index = 's:' + String(record.serial);
     let rows: Json[] = [];
     try {
-      rows = await register.lookupEntriesAsync(index);
+      rows = await this.rowsOfSerial(record.serial);
     } catch (e) {
       log.debug("Caught in HardwareTokens.siblingsOf(): " +
                 ((e && e.message) || e));
       // The read pool cannot be asked: what this process holds.
-      rows = register.lookup(index).map(function (k: Json) {
-        return { key: k, value: register.get(k) };
-      });
+      rows = this.heldOfSerial(record.serial);
     }
     const mine = { vendor: String(record.vendor),
                    models: HardwareTokens.modelsOf(record) };
     const out = rows.filter(function (r: Json) {
-      return r && r.value && String(r.key) !== key &&
-        String(r.value.serial) === String(record.serial) &&
+      return String(r.key) !== key &&
         HardwareTokens.oneDevice(mine, { vendor: String(r.value.vendor),
           models: HardwareTokens.modelsOf(r.value) });
     }).map(function (r: Json) {
@@ -1435,18 +1537,14 @@ class HardwareTokens {
       // A serial is one indexed question (`s:`), never a walk.
       let found: Json[] = [];
       try {
-        found = await register.lookupEntriesAsync('s:' + q);
+        found = await this.rowsOfSerial(q);
       } catch (e) {
         log.debug("Caught in HardwareTokens.list(): " +
                   ((e && e.message) || e));
         // The read pool cannot be asked: what this process holds.
-        found = register.lookup('s:' + q).map(function (k: Json) {
-          return { key: k, value: register.get(k) };
-        });
+        found = this.heldOfSerial(q);
       }
-      const bySerial: Json[] = found.filter(function (r: Json) {
-        return r && r.value && String(r.value.serial) === q;
-      }).map((r: Json) => {
+      const bySerial: Json[] = found.map((r: Json) => {
         return this.view(String(r.key), r.value);
       });
       rows = byPerson.concat(bySerial.filter(function (one) {
@@ -2041,11 +2139,13 @@ class HardwareTokens {
     });
     this.put(key, done, latest);
     const target = ctx.holderName;
+    const sameSerial = await this.sameSerialAs(key, record, '');
     this.recordAudit('hardware-token.lost', actor, target,
       'Hardware token ' + key + ' was reported lost: ' + retired.length +
       ' credential(s) retired, ' + notRetired.length + ' not',
       { key: key, via: ctx.via, retired: retired, notRetired: notRetired,
-        recoveryNoted: recoveries,
+        recoveryNoted: recoveries, sameSerial: sameSerial.keys,
+        sameSerialCheck: sameSerial.check,
         errorCode: notRetired.length ? notRetired[0].errorCode : undefined });
     if (notRetired.length) {
       // The first row's own code (STS-HWTOKEN-0007, -0009 or -0010, the
@@ -2058,8 +2158,11 @@ class HardwareTokens {
     }
     log.debug("Leaving HardwareTokens.markRecordLost(). " + retired.length +
               ' retired, ' + notRetired.length + ' not.');
+    const told = onlyHolder
+      ? await this.sameSerialAs(key, record, onlyHolder) : sameSerial;
     return { ok: true, token: this.view(key, done), retired: retired,
-             notRetired: notRetired, recoveryNoted: recoveries };
+             notRetired: notRetired, recoveryNoted: recoveries,
+             sameSerial: told.keys, sameSerialCheck: told.check };
   }
 
   // The holders a lost token leaves with no other passkey, each noted as a

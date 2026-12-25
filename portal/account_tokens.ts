@@ -389,6 +389,9 @@ class AccountTokens {
       ((done.notRetired || []).length
         ? ' ' + t.text('portalTokens.done.notAll',
                        { n: done.notRetired.length }) : '') +
+      ((done.sameSerial || []).length
+        ? ' ' + t.text('portalTokens.done.sameSerial',
+                       { keys: done.sameSerial.join(', ') }) : '') +
       (ended ? ' ' + t.text('portalTokens.done.sessionsEnded',
                             { n: ended }) : '') +
       (recovering ? ' ' + t.text('portalTokens.done.recovery')

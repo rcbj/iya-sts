@@ -98,6 +98,32 @@ async function checkImport(t) {
   log.debug("Leaving checkImport().");
 }
 
+// A seed file that names no maker (#3195), and what the warning says to do.
+async function checkNoMaker(t) {
+  log.debug("Entering checkNoMaker().");
+  const file = fixtures.FIGURES.fig3.replace(/<SerialNo>[^<]*</,
+                                             '<SerialNo>nm-' + RUN + '<');
+  const load = function (pskc) {
+    log.debug("Entering load().");
+    log.debug("Leaving load().");
+    return tokens.importPskc({ pskc: pskc, actor: ADMIN, via: 'test' });
+  };
+  const bare = await load(file.replace(
+    /<Manufacturer>[^<]*<\/Manufacturer>/, ''));
+  t.check(bare.ok && bare.imported.length === 1 && bare.noMaker === 1,
+          'A FILE THAT NAMES NO MAKER is imported, and its tokens counted',
+          JSON.stringify(bare));
+  const key = bare.imported[0].key;
+  const gone = await tokens.remove({ key: key, actor: ADMIN, via: 'test' });
+  const named = await load(file);
+  t.check(gone.ok && named.imported.length === 1 && named.noMaker === 0 &&
+          named.imported[0].key !== key, 'removed, it is imported again with ' +
+          'its maker, and no warning', JSON.stringify(named));
+  await tokens.remove({ key: named.imported[0].key, actor: ADMIN,
+                        via: 'test' });
+  log.debug("Leaving checkNoMaker().");
+}
+
 async function checkAssign(t) {
   log.debug("Entering checkAssign().");
   t.log.info('=== 2. assignment by an administrator ===');
@@ -367,6 +393,7 @@ async function run(t) {
       ldap.createUser(name, { invent: false, attributes: {} });
     });
     await checkImport(t);
+    await checkNoMaker(t);
     await checkAssign(t);
     await checkClaim(t);
     await checkLost(t);

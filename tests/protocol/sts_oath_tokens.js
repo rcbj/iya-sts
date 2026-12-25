@@ -132,7 +132,7 @@ function cbc(key, plain) {
 }
 
 // One HOTP key in an RFC 6030 section 6.1 container, made in the run.
-function container(serial, key) {
+function container(serial, key, maker) {
   log.debug("Entering container().");
   const macKey = nodeCrypto.randomBytes(20);
   const secret = nodeCrypto.randomBytes(20);
@@ -152,7 +152,8 @@ function container(serial, key) {
       "<MACKey><xenc:EncryptionMethod Algorithm=\"" + enc + "\"/>" +
       "<xenc:CipherData><xenc:CipherValue>" + sealedMac.toString("base64") +
       "</xenc:CipherValue></xenc:CipherData></MACKey></MACMethod>",
-    "<KeyPackage><DeviceInfo><Manufacturer>Run Vendor</Manufacturer>" +
+    "<KeyPackage><DeviceInfo>" + (maker === "" ? ""
+      : "<Manufacturer>Run Vendor</Manufacturer>") +
       "<SerialNo>" + serial + "</SerialNo></DeviceInfo>",
     "<Key Id=\"1\" Algorithm=\"urn:ietf:params:xml:ns:keyprov:pskc:hotp\">",
     "<AlgorithmParameters><ResponseFormat Length=\"6\" " +
@@ -325,6 +326,28 @@ async function test() {
       }), after.raw.slice(0, 400));
     });
 
+    log.info("=== c-ii. the same serial from a file that names no maker ===");
+    const bare = container(serial, key, "");
+    const nameless = await send("POST", OPERATION + "/import-pskc",
+      { json: { pskc: bare.xml, preSharedKey: key.toString("hex") } });
+    const namelessKey = "unknown/" + serial;
+    const other = person + "-b";
+    await send("POST", "/admin-api/users/create", { json: {
+      username: other, invent: false,
+      attributes: { cn: "OATH " + other, sn: other, givenName: "OATH",
+                    mail: other + "@oath-tokens.example.net" } } });
+    const given = await send("POST", OPERATION + "/assign-oath",
+      { json: { key: namelessKey + "/1", username: other } });
+    check("a file that names no maker is imported with a warning (#3195)",
+          function () {
+      assert.strictEqual(nameless.status, HttpStatus.OK,
+                         nameless.raw.slice(0, 400));
+      assert.ok(/WARNING: .*maker of 1 of them/.test(nameless.json.message),
+                nameless.json.message);
+      assert.ok(!/WARNING/.test(right.json.message), right.json.message);
+      assert.strictEqual(given.status, HttpStatus.OK, given.raw.slice(0, 400));
+    });
+
     log.info("=== d. lost, retired and removed ===");
     const lost = await send("POST", OPERATION + "/lost",
       { json: { key: "run-vendor/" + serial } });
@@ -332,6 +355,18 @@ async function test() {
                                encodeURIComponent(serial));
     const removed = await send("POST", OPERATION + "/remove-oath",
       { json: { key: tokenKey } });
+    const lostToo = await send("POST", OPERATION + "/lost",
+      { json: { key: namelessKey } });
+    await send("POST", OPERATION + "/remove-oath",
+      { json: { key: namelessKey + "/1" } });
+    check("the report names the record with the same serial that is still in " +
+          "use, which takes a report of its own (#3195)", function () {
+      assert.ok(lost.json.message.indexOf(namelessKey) > 0, lost.json.message);
+      assert.strictEqual(lostToo.status, HttpStatus.OK,
+                         lostToo.raw.slice(0, 400));
+      assert.ok(lostToo.json.message.indexOf("same serial") < 0,
+                lostToo.json.message);
+    });
     check("reporting its hardware token lost retires it, and the retired " +
           "row is removed", function () {
       assert.strictEqual(lost.status, HttpStatus.OK, lost.raw.slice(0, 400));

@@ -110,12 +110,19 @@ for a device whose certificate says "Example Technologies Co., Ltd." makes a
 second record of the same device.
 
 **A loss report covers every record of the device** that names the same maker
-or model. A record an earlier release filed under a model alone, and one from
-a seed file, share neither: report each of them lost.
-So do records whose makers' names differ by more than a legal form, such as
+or model. Serial numbers are compared without upper and lower case; leading
+zeros count.
+
+**It names the others and leaves them alone.** Two makers can use one serial
+number, so a record in use that has the same number under another name, or
+under no maker at all, is not reported with it. The answer lists each one: if
+it is the same device, report it too. This is the case for a record an earlier
+release filed under a model alone, for a token from a seed file that names no
+maker, and for makers' names that differ by more than a legal form, such as
 "Example" in a seed file and "Example Technologies Co., Ltd." in the device's
-certificate. Search the hardware token list for the serial number to see every
-record that has it.
+certificate. A person reporting their own device is told only of records that
+hold a credential of theirs. You can also search the hardware token list for
+the serial number to see every record that has it.
 
 **A credential added at the moment of the report** at another server is
 retired by the `token.entries` job a few minutes later. Reporting the token a
