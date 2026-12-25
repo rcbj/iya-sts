@@ -1532,6 +1532,12 @@ const CODES = [
       'signs with saml.signatureAlgorithm instead; logged once per realm, ' +
       'surface and reason (#2696).',
     spec: 'none — the document is signed with the realm-wide algorithm' },
+  { code: 'STS-CORE-0195',
+    summary: 'What is about a management API caller\'s own entry was not ' +
+      'done, because the realm that issued their token is not known here: ' +
+      'it was deleted while the request ran ' +
+      '(common/caller_identity.ts, #539).',
+    spec: 'HTTP 403, error forbidden' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -30310,6 +30316,12 @@ const CODES = [
       'account it belongs to is disabled, has a registration status that ' +
       'blocks sign-in, or could not be read.',
     spec: 'HTTP 401, an error message' },
+  { code: 'STS-AUTHZEN-0200',
+    summary: 'An access request was not made, because the directory could ' +
+      'not be read and so the entries it is about are not known (#539). ' +
+      'Nothing was recorded; the same request can be sent again.',
+    spec: 'HTTP 503, application/problem+json; the hosted form\'s ' +
+      'answer in the portal' },
 
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',

@@ -78,6 +78,7 @@ const APPLICATION_CALLBACK_CONFIG = 'appAuthzenCallbackConfig';
 
 // The most callback URLs one caller may have registered.
 import AuthzenProperties = require('./properties');
+import CallerIdentity = require('../common/caller_identity');
 const MAX_CALLBACKS = AuthzenProperties.MAX_CALLBACKS;
 
 // The most access requests the tab lists.
@@ -1220,7 +1221,12 @@ class AuthzenAdmin {
       out = requests.cancelByAdministratorOnce(id, String(who.actor));
     } else {
       out = requests.decideOnce(id, action.replace(/-access-request$/, ''),
-                            { username: String(who.actor),
+                            { username: who.caller
+                                ? CallerIdentity.principal(who.caller)
+                                : String(who.actor),
+                              label: who.caller
+                                ? CallerIdentity.label(who.caller) : '',
+                              actor: String(who.actor),
                               door: 'admin-api',
                               roles: Array.isArray(who.roles)
                                 ? who.roles.map(String) : [] });
