@@ -649,7 +649,8 @@ class Ownership {
           const closing = held.filter(function (role: string) {
             return protectedNames.indexOf(role) >= 0 ||
                    role === 'REMOTE_PEPS' || role === 'XACML_USER' ||
-                   role === 'AUTHZEN_PEPS';
+                   role === 'AUTHZEN_PEPS' ||
+                   role === 'PIV_KEY_RECOVERY';
           });
           if (closing.length) {
             reasons.push('it holds ' + closing.join(', ') + ', which no ' +
