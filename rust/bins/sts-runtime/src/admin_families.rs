@@ -960,7 +960,7 @@ impl AdminFamilies {
     ) -> Answered {
         let id = text(body, "account");
         let store = f.acme.store();
-        let Some(mut account) = store.get_account(&id) else {
+        let Some(account) = store.get_account(&id) else {
             return refused(
                 codes::STS_ACME_0092,
                 vec![format!(
@@ -971,11 +971,11 @@ impl AdminFamilies {
         };
         let status = text(&account, "status");
         let already = status != "valid";
+        let account = match already {
+            true => account,
+            false => f.acme.end_account(&account),
+        };
         if !already {
-            account["status"] = json!("deactivated");
-            account["deactivatedAt"] = json!(chrono::Utc::now()
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-            store.save_account(&account);
             let target = account
                 .get("entry")
                 .and_then(Entry::from_json)

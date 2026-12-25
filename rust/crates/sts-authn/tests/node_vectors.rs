@@ -99,6 +99,7 @@ fn service(replay: &Arc<Replay>) -> Sessions {
             session_management: Some(r.clone()),
             risk: Some(r.clone()),
             claims: None,
+            shared_claims: None,
             clock: r.clone(),
         },
         &lifecycle,

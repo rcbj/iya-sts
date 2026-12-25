@@ -29,7 +29,7 @@ pub struct Spend {
     pub amount: i64,
     pub count: i64,
     /// The most the row may come to, an amount and a count; `None` for no
-    /// limit.
+    /// limit, and `i64::MAX` for none on one of the two.
     pub limit: Option<(i64, i64)>,
     /// When the row may be deleted, in milliseconds.
     pub expires_at: i64,
@@ -55,13 +55,19 @@ impl Spend {
 }
 
 /// What a set of spends came to.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spent {
-    #[default]
-    All,
+    /// All of them: the amount and the count each row came to.
+    All(Vec<(i64, i64)>),
     /// None of them: this one, by its place in the set, would pass its
     /// limit.
     Over(usize),
+}
+
+impl Default for Spent {
+    fn default() -> Spent {
+        Spent::All(Vec::new())
+    }
 }
 
 /// The totals.
@@ -164,6 +170,7 @@ pub(super) async fn spend<H: Held>(
             None => return Ok(Spent::Over(at)),
         }
     }
+    let came_to = writes.iter().map(|(_, total)| *total).collect();
     for (one, (amount, count)) in writes {
         let sql = format!(
             "UPDATE sts_cluster_budgets SET period = ?, amount = ?, {} = ?, \
@@ -183,7 +190,7 @@ pub(super) async fn spend<H: Held>(
         ];
         held.run(sql, args).await?;
     }
-    Ok(Spent::All)
+    Ok(Spent::All(came_to))
 }
 
 /// The statement a refund is, with a value for each `?`.
@@ -234,6 +241,7 @@ impl InProcess {
                 None => return Spent::Over(at),
             }
         }
+        let came_to = writes.iter().map(|(_, total)| *total).collect();
         for (one, (amount, count)) in writes {
             let before = self.0.get(&key_of(one)).map_or(0, |r| r.expires_at);
             let row = Row {
@@ -244,7 +252,7 @@ impl InProcess {
             };
             self.0.insert(key_of(one), row);
         }
-        Spent::All
+        Spent::All(came_to)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

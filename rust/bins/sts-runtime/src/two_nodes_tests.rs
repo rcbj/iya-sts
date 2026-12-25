@@ -20,6 +20,8 @@ use tower::ServiceExt as _;
 use crate::admin_api::first_start::tests::started;
 use crate::stack::Stack;
 
+mod once_tests;
+
 struct Nodes {
     both: [Stack; 2],
     run: String,
@@ -28,6 +30,11 @@ struct Nodes {
 
 async fn nodes(atomic: bool) -> Option<Nodes> {
     let url = Database::Services.address()?;
+    Some(nodes_over(("postgres", &url), atomic).await)
+}
+
+/// `store` is the store's mode and address.
+async fn nodes_over((mode, url): (&str, &str), atomic: bool) -> Nodes {
     let run = sts_crypto::random::random_uuid().unwrap();
     let kek = std::env::temp_dir().join(format!("sts-two-kek-{run}"));
     // The same at every run: the store keeps what it sealed.
@@ -35,7 +42,7 @@ async fn nodes(atomic: bool) -> Option<Nodes> {
     let more = |name: &str| {
         json!({
             "persistence": {
-                "mode": "postgres", "databaseUrl": url,
+                "mode": mode, "databaseUrl": url,
                 "databaseTlsRejectUnauthorized": false,
                 "atomicUnits": atomic,
             },
@@ -52,7 +59,7 @@ async fn nodes(atomic: bool) -> Option<Nodes> {
     };
     let first = started(more("one")).await;
     let both = [first, started(more("two")).await];
-    Some(Nodes { both, run, kek })
+    Nodes { both, run, kek }
 }
 
 impl Nodes {

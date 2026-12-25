@@ -450,6 +450,12 @@ what the runtime runs, 2026-12-22). Each step leaves the runtime working.
 **What is on when.** `persistence.atomicUnits` counts only where somebody SET
 it: the row's own default is Node's, `true`. Off, `Units::run()` runs the
 operation as it is and every store writes at once, as before.
+**`Units::run_stored()` and `run_stored_blocking()` are units whatever the
+setting says**, for what is written under a claim: a person's first sign-in
+through a partner, a federation link, a sign-in name, a realm's first
+Federation Entity Key. Another node does such a thing as soon as it finds it
+not done, so it is stored first and held here after that, and what the store
+refused is held nowhere. Only then is the claim given back.
 
 **Where steps 2 to 4 are, and what they leave:**
 

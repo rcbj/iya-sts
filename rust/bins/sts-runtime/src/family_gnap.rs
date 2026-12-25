@@ -46,6 +46,7 @@ use sts_gnap::proof::{IssuedIdentity, NotVouched, Revoked, TlsPeer};
 use sts_gnap::push::{push_finish, Delivery, PushDoor};
 use sts_gnap::refusal::Refusal;
 use sts_gnap::service::{Finish, Incoming};
+use sts_gnap::spend::SharedTotals;
 use sts_http::express;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
@@ -77,6 +78,8 @@ pub const PROTOCOL: &str = "GNAP";
 const BISCUIT_REVOCATIONS: &str = "/gnap/biscuit/revocations";
 const EXPIRY_JOB: &str = "gnap.grant-expiry";
 const EXPIRY_EVERY_MS: f64 = 300_000.0;
+const SPEND_PURGE_JOB: &str = "gnap.spend-purge";
+const SPEND_PURGE_EVERY_MS: f64 = 3_600_000.0;
 const JSON_TYPE: HeaderValue =
     HeaderValue::from_static("application/json; charset=utf-8");
 const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
@@ -688,6 +691,57 @@ impl Gnap {
         job
     }
 
+    /// Runs `work` on this realm's totals of what grants' limits have been
+    /// used for, which every node spends in.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn with_totals<R>(
+        &self,
+        work: impl AsyncFnOnce(&SharedTotals<'_>) -> R,
+    ) -> R {
+        let deps = &self.shared().deps;
+        let digest = |scope: &str, key: &str| {
+            deps.persistence
+                .shared_digest("cluster-counter", scope, key)
+        };
+        let totals = SharedTotals {
+            tables: deps.risk.store.datasets(),
+            realm: ambient::current_id(),
+            digest: &digest,
+        };
+        work(&totals).await
+    }
+
+    fn spend_purge_job(self: &Arc<Self>) -> JobSpec {
+        let mut job = JobSpec::new(
+            SPEND_PURGE_JOB,
+            "GNAP: limits of ended grants",
+            "Deletes the running totals kept for each GNAP grant's limits \
+             once the grant has ended, when no token of it can be presented \
+             (#432).",
+            "gnap/gnap_spend.ts",
+            Schedule::Every(Arc::new(|| SPEND_PURGE_EVERY_MS)),
+        );
+        let family = Arc::downgrade(self);
+        job.run = Some(Arc::new(move |_ctx| {
+            let family = family.clone();
+            Box::pin(async move {
+                let Some(family) = family.upgrade() else {
+                    return Ok(Json::Null);
+                };
+                let mut said = Vec::new();
+                for realm in family.shared().deps.registry.list() {
+                    let id = realm.id.clone();
+                    let one = family.with_totals(async |t| t.purge().await);
+                    let gone = ambient::run(realm, one).await;
+                    let gone = gone.map_err(|e| e.to_string())?;
+                    said.push(format!("{id}: {gone} total(s) deleted"));
+                }
+                Ok(json!({ "summary": said.join("; ") }))
+            })
+        }));
+        job
+    }
+
     // One realm's grants, in nobody's unit: a run that stops half way is
     // finished by the next, which ends what is still over.
     async fn expire(self: &Arc<Self>) -> Result<String, String> {
@@ -1080,6 +1134,6 @@ impl Family for Gnap {
     }
 
     fn jobs(self: Arc<Self>) -> Vec<JobSpec> {
-        vec![self.expiry_job()]
+        vec![self.expiry_job(), self.spend_purge_job()]
     }
 }

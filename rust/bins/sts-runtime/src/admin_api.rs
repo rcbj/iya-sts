@@ -212,6 +212,7 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
+    pub units: Arc<sts_core::unit::Units>,
     /// Where a person stands, for their page.
     pub(crate) risk: Arc<crate::risk::Risk>,
     /// The register of devices.
@@ -3305,6 +3306,7 @@ impl AdminStack {
             writer: person_writer.clone(),
             claims: parts.claims.clone(),
             persistence: parts.persistence.clone(),
+            units: parts.units.clone(),
         });
         let resolver = crate::claim_sets::Resolver::new(
             parts.claim_sets.clone(),

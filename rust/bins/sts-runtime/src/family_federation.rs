@@ -171,7 +171,7 @@ impl Turn<'_> {
     fn leaves(&self, status: StatusCode, to: &str) -> Response {
         match &self.request {
             Some(request) => {
-                let visit = self.fed.browser.visit(request);
+                let visit = self.fed.browser.passing(request);
                 self.fed.browser.redirect(&visit, status.as_u16(), to)
             }
             None => sts_http::redirect_with(status, to),
@@ -182,7 +182,7 @@ impl Turn<'_> {
     /// person is asked first.
     fn held(&self, t: &Translator<'_>, to: &str, form: &str) -> String {
         let held = self.request.as_ref().and_then(|request| {
-            let visit = self.fed.browser.visit(request);
+            let visit = self.fed.browser.passing(request);
             self.fed.browser.held_form(&visit, t, to, form)
         });
         held.unwrap_or_default()

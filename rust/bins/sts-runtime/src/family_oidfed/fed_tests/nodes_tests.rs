@@ -13,6 +13,11 @@ use sts_guards::databases::Database;
 
 use super::*;
 use crate::admin_api::{Database as Own, Engine};
+use crate::table_lock_tests::{Keeps, Lock};
+
+/// The tests here share a database, and what one writes or locks in it is in
+/// the way of the other.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn node(name: &str, url: &str, kek: &str, units: bool) -> Json {
     let mut out = plain(units);
@@ -41,6 +46,7 @@ async fn soon<F: std::future::Future<Output = bool>>(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn two_nodes_are_one_entity() {
+    let _turn = TURN.lock().await;
     for units in [false, true] {
         one_entity_on_two_nodes(units).await;
     }
@@ -160,6 +166,88 @@ async fn one_entity_on_two_nodes(units: bool) {
     one.stop().await;
     two.stop().await;
     std::fs::remove_file(kek).unwrap();
+}
+
+/// The keys a node holds for a realm, as the entry has them.
+#[tracing::instrument(level = "debug", skip(on))]
+pub(super) fn keys_of(on: &Service, id: &str) -> Vec<String> {
+    let all = on.stack.directory.realm_entries(id).into_values();
+    all.filter_map(|e| e.attributes.get("stsoidfedkeys").cloned())
+        .flatten()
+        .collect()
+}
+
+/// A realm's first key that the store refused signs nothing and is held
+/// nowhere, so the key the next request makes, at any node, is the only one.
+async fn no_key_until_it_is_stored(units: bool) {
+    let Some(url) = Database::Oidfed.address() else {
+        return;
+    };
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let id = format!("k{}", &run.replace('-', "")[..12]);
+    let kek = std::env::temp_dir().join(format!("sts-oidfed-kek-{run}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    let path = kek.to_str().unwrap();
+    let mut first = node("one", &url, path, units);
+    first["persistence"]["statementTimeoutMs"] = json!(1500);
+    first["scheduler"] = no_key_by_a_job();
+    let one = Service::start(first).await;
+    let mut second = node("two", &url, path, units);
+    second["scheduler"] = no_key_by_a_job();
+    let two = Service::start(second).await;
+    one.realm(&id, json!({ "oidfed.realmsAreSubordinates": false }));
+    one.stack.persistence.flush().await.unwrap();
+    soon("the other node has the realm", || async {
+        two.stack.registry.get(&id).is_some()
+    })
+    .await;
+
+    let own = format!("/realm/{id}/.well-known/openid-federation");
+    assert!(
+        keys_of(&one, &id).is_empty(),
+        "units {units}: made too early"
+    );
+    let store = ("postgres", url.as_str());
+    let held = Lock::taken(store, "sts_changes", Keeps::Writers).await;
+    let said = one.get(&own, &[]).await;
+    assert_eq!(said.status, 503, "units {units}: {}", said.text);
+    assert!(
+        keys_of(&one, &id).is_empty(),
+        "units {units}: held, not stored"
+    );
+    held.let_go().await;
+
+    one.stack.persistence.flush().await.unwrap();
+    // The first question at either node is held to the anchor's own keys.
+    let me = format!("{ROOT}/realm/{id}");
+    let asked = [("sub", me.as_str()), ("trust_anchor", me.as_str())];
+    for at in [&two, &one] {
+        let resolve = format!("/realm/{id}/oidfed/resolve");
+        let said = at.get(&resolve, &asked).await;
+        let said = said.signed("resolve-response+jwt");
+        assert_eq!(said["sub"], json!(me), "units {units}");
+    }
+    let made = two.get(&own, &[]).await.signed(STATEMENT)["jwks"].clone();
+    assert_eq!(made["keys"].as_array().unwrap().len(), 1, "units {units}");
+    soon("the first node has the key", || async {
+        !keys_of(&one, &id).is_empty()
+    })
+    .await;
+    let there = one.get(&own, &[]).await.signed(STATEMENT)["jwks"].clone();
+    assert_eq!(there, made, "units {units}: one key");
+    assert!(one.stack.lifecycle.remove(&id).is_ok());
+    one.stack.persistence.flush().await.unwrap();
+    one.stop().await;
+    two.stop().await;
+    std::fs::remove_file(kek).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_first_key_that_is_not_stored_is_nobodys() {
+    let _turn = TURN.lock().await;
+    for units in [false, true] {
+        no_key_until_it_is_stored(units).await;
+    }
 }
 
 const ENTRIES: &str = "sts_ldap_entries";
