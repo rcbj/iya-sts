@@ -18150,7 +18150,8 @@ const CODES = [
   { code: 'STS-KRB-0275',
     summary: 'The directory could not be asked who a client name is, an ' +
       'NT-ENTERPRISE name (#2705) or a user name holding an "@" (#3349), so ' +
-      'the request was refused.',
+      'the request was refused. The index of userPrincipalName values that ' +
+      'is not complete yet is one reason.',
     spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
       'KDC_ERR_SVC_UNAVAILABLE (29)' },
   { code: 'STS-KRB-0276',

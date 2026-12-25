@@ -502,6 +502,36 @@ async function childBody() {
     personKeys.setDirectory(directory);
   }
 
+  // The same through the index's own answer, for each step after the username.
+  const backfill = require('../persistence/granting_index_backfill');
+  const complete = backfill.keysComplete;
+  const NED = 'ned-' + RUN;
+  const nedMail = NED + '@mail-' + RUN + '.test';
+  await person(NED, { mail: nedMail });
+  const asked = [['the implicit UPN', NED + '@' + DOMAIN],
+                 ['a mail', nedMail],
+                 ['a name nobody has', 'nobody-' + RUN + '@mail-' + RUN +
+                                       '.test']];
+  backfill.keysComplete = function () {
+    return false;
+  };
+  try {
+    for (const [what, name] of asked) {
+      r = await as(name, true);
+      check(r.code === 29 && /could not be asked/.test(r.eText), 'E12. an ' +
+            'index that is not complete, and ' + what + ': refused as that',
+            says(r));
+    }
+    r = await as(NED);
+    check(r.name === NED, 'E13. the username is not asked of it', says(r));
+  } finally {
+    backfill.keysComplete = complete;
+  }
+  r = [await as(asked[0][1], true), await as(asked[1][1], true),
+       await as(asked[2][1], true)];
+  check(r[0].name === NED && r[1].name === NED && r[2].code === 6, 'E14. and ' +
+        'complete, each has its answer', r.map(says).join(' | '));
+
   // --- F. what a refusal says ---------------------------------------------
   r = await as(UPN_A, true);
   check(r.eText.indexOf('other-a') < 0 && !/STS-/.test(r.eText),
