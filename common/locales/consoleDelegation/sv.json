@@ -26,6 +26,7 @@
   "shapeBoth": "person <strong>och</strong> program",
   "shapePerson": "person",
   "shapeApplication": "program",
+  "shapeAgent": "AI-agent",
   "shapeDashedTitle": "Varken ou=users eller ou=applications har en post för detta. Formen är den som dess roll antyder.",
   "shapeDashed": "ritad utifrån sin roll &mdash; inget av lagren känner till den",
   "selfTargetTitle": "S4U2Self är en begäran om en biljett till dig själv, så mellanhanden och målet är samma part. Det finns ingen linje för det i bilden eftersom en pil som lämnar en ruta och kommer tillbaka är en teckning av ingenting.",

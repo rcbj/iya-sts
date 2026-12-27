@@ -208,43 +208,69 @@ function walk(dir, out) {
   return out;
 }
 
-// The last character of `text` that is not white space, or ''.
-// Walked backwards, so a long file costs a few characters per `/`.
-function lastSignificant(text) {
-  log.debug('Entering lastSignificant().');
-  for (let j = text.length - 1; j >= 0; j--) {
-    if (!/\s/.test(text[j])) {
-      log.debug('Leaving lastSignificant().');
-      return text[j];
-    }
-  }
-  log.debug('Leaving lastSignificant(). Nothing.');
-  return '';
-}
-
 // Comments, string contents and regex literals blanked, same length, so
-// offsets still match.
+// offsets still match. Template expressions remain code: only the literal
+// portions of a template are blanked, and nested templates keep their own
+// expression depth.
 function blank(src) {
   log.debug('Entering blank().');
   let out = '';
   let i = 0;
   const n = src.length;
+  const templates = [];
+  let previousSignificant = '';
+  function append(text, code) {
+    out += text;
+    if (code) {
+      for (let j = text.length - 1; j >= 0; j--) {
+        if (!/\s/.test(text[j])) {
+          previousSignificant = text[j];
+          break;
+        }
+      }
+    }
+  }
   while (i < n) {
     const c = src[i];
     const d = src[i + 1];
+    const template = templates[templates.length - 1];
+    if (template && !template.expression) {
+      if (c === '`') {
+        append(c, true);
+        i++;
+        templates.pop();
+        continue;
+      }
+      if (c === '$' && d === '{') {
+        append('${', true);
+        i += 2;
+        template.expression = true;
+        template.braces = 0;
+        continue;
+      }
+      if (c === '\\') {
+        const count = Math.min(2, n - i);
+        append(' '.repeat(count), false);
+        i += count;
+        continue;
+      }
+      append(c === '\n' ? '\n' : ' ', false);
+      i++;
+      continue;
+    }
     if (c === '/' && d === '/') {
       while (i < n && src[i] !== '\n') {
-        out += ' ';
+        append(' ', false);
         i++;
       }
       continue;
     }
     if (c === '/' && d === '*') {
       while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
-        out += src[i] === '\n' ? '\n' : ' ';
+        append(src[i] === '\n' ? '\n' : ' ', false);
         i++;
       }
-      out += '  ';
+      append('  ', false);
       i += 2;
       continue;
     }
@@ -254,15 +280,36 @@ function blank(src) {
     // apostrophe. A `/` where an expression may start is a regex; the rule
     // is the usual one, the previous non-blank character being an operator,
     // an opening bracket, or nothing.
-    if (c === '/' && /^[(,=:[!&|?{};+\-*%<>~^]?$/.test(lastSignificant(out))) {
-      out += c;
+    const previous = previousSignificant;
+    let wordEnd = i;
+    while (wordEnd > 0 && /\s/.test(src[wordEnd - 1])) {
+      wordEnd--;
+    }
+    let wordStart = wordEnd;
+    while (wordStart > 0 && /[A-Za-z0-9_$]/.test(src[wordStart - 1])) {
+      wordStart--;
+    }
+    const previousWord = src.slice(wordStart, wordEnd);
+    const regexAfterWord =
+      /^(?:return|throw|case|delete|void|typeof|instanceof|in|of|yield|await|else|do)$/.test(
+        previousWord);
+    if (c === '/' &&
+        (/^[(,=:[!&|?{};+\-*%<>~^]?$/.test(previous) || regexAfterWord)) {
+      append(' ', false);
       i++;
       let inClass = false;
-      while (i < n && src[i] !== '\n' &&
-             !(src[i] === '/' && !inClass)) {
+      let closed = false;
+      while (i < n && src[i] !== '\n') {
+        if (src[i] === '/' && !inClass) {
+          append(' ', false);
+          i++;
+          closed = true;
+          break;
+        }
         if (src[i] === '\\') {
-          out += '  ';
-          i += 2;
+          const count = Math.min(2, n - i);
+          append(' '.repeat(count), false);
+          i += count;
           continue;
         }
         if (src[i] === '[') {
@@ -270,30 +317,53 @@ function blank(src) {
         } else if (src[i] === ']') {
           inClass = false;
         }
-        out += ' ';
+        append(' ', false);
         i++;
       }
-      out += '/';
-      i++;
+      if (closed) {
+        previousSignificant = '/';
+        while (i < n && /[A-Za-z]/.test(src[i])) {
+          append(' ', false);
+          i++;
+        }
+      }
       continue;
     }
-    if (c === '"' || c === '\'' || c === '`') {
-      out += c;
+    if (c === '"' || c === '\'') {
+      append(c, true);
       i++;
       while (i < n && src[i] !== c) {
         if (src[i] === '\\') {
-          out += '  ';
-          i += 2;
+          const count = Math.min(2, n - i);
+          append(' '.repeat(count), false);
+          i += count;
           continue;
         }
-        out += src[i] === '\n' ? '\n' : ' ';
+        append(src[i] === '\n' ? '\n' : ' ', false);
         i++;
       }
-      out += c;
+      append(c, true);
       i++;
       continue;
     }
-    out += c;
+    if (c === '`') {
+      append(c, true);
+      i++;
+      templates.push({ expression: false, braces: 0 });
+      continue;
+    }
+    if (template && template.expression) {
+      if (c === '{') {
+        template.braces++;
+      } else if (c === '}') {
+        if (template.braces === 0) {
+          template.expression = false;
+        } else {
+          template.braces--;
+        }
+      }
+    }
+    append(c, true);
     i++;
   }
   log.debug('Leaving blank().');
@@ -464,12 +534,20 @@ function run(t) {
     ['class C {\n  scheduleSweep(): void {\n    const again = () => {\n' +
      '      this.scheduleSweep();\n    };\n    setTimeout(() => ' +
      '{ again(); }, 5);\n  }\n}', 'x.js|scheduleSweep|timeout'],
+    ['function nestedTemplate() { const text = `outer ${`inner ${setTimeout(nestedTemplate, 5)}`} tail`; }',
+     'x.js|nestedTemplate|timeout'],
+    ['function regexAfterReturn() { const pattern = /[\'"\\/]/g; setTimeout(regexAfterReturn, 5); }',
+     'x.js|regexAfterReturn|timeout'],
+    ['function escapedQuote() { const text = "escaped \\" quote"; setTimeout(escapedQuote, 5); }',
+     'x.js|escapedQuote|timeout'],
     ['function once() { setTimeout(done, 5); } // setInterval(x)', null]
   ];
   shapes.forEach(function (shape) {
     const got = repeatingTimersIn('x.js', shape[0]).map(function (one) {
       return one.key;
     });
+    t.check(blank(shape[0]).length === shape[0].length,
+            'blank() preserves offsets for ' + shape[0].slice(0, 45));
     t.check(shape[1] ? got.indexOf(shape[1]) >= 0 : got.length === 0,
             'the detector ' + (shape[1] ? 'finds ' + shape[1]
               : 'ignores a one-shot timeout and a timer in a comment'),

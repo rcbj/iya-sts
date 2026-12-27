@@ -579,8 +579,8 @@ async function notAPayment(w, alice) {
     function () {
       assert.deepStrictEqual([row.operation, row.resource, row.details],
         ['delete_record', records + '/4711',
-         [{ name: 'name', value: 'Old <Acme>' },
-          { name: 'reason', value: 'Copy' }]]);
+         [{ name: 'name', value: 'Old <Acme>', checked: false },
+          { name: 'reason', value: 'Copy', checked: false }]]);
       assert.ok(!('payee' in row) && !('amount' in row),
                 JSON.stringify(row));
     });

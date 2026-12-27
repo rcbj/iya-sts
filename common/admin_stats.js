@@ -1792,7 +1792,12 @@ function revoke(jti, via, how, expSec, byGrant) {
     // on the next, which is the one report an operator must be able to trust.
     tokens.set(jti, record);
   }
-  log.info('admin: the token with jti ' + jti + ' is revoked (' +
+  // A revocation may be performed while an SSF receiver is acting inside a
+  // scheduler job. Its routine info lines are demoted unless they carry an
+  // STS code (`common/job_log.ts`), so keep this operator-visible event at
+  // info in both request and job contexts.
+  log.info(errorCodes.tag('STS-ADMIN-0612') +
+           'admin: the token with jti ' + jti + ' is revoked (' +
            (via || 'unstated') + '). ' +
            revokedJtis.size + ' revoked in total.');
   if (first) {

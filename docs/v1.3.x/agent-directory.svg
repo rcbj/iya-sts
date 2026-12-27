@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 460" width="1100" height="460"
+     font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
+     aria-labelledby="title desc">
+  <title id="title">Directory objects around one agent</title>
+  <desc id="desc">A person owns and sponsors an agent and delegates to it. The delegation is its own entry. An application is the agent's OAuth client, not the agent. An agent host is where that client runs. A platform registration names an outside issuer.</desc>
+  <style>
+    .person { fill: #fdf0dc; stroke: #b9770e; stroke-width: 1.5; }
+    .agent { fill: #e6f4ea; stroke: #2e7d46; stroke-width: 1.5; }
+    .record { fill: #ffffff; stroke: #1f5fbf; stroke-width: 1.5; }
+    .head { font-weight: bold; font-size: 15px; fill: #1b2733; }
+    .text { fill: #33475b; font-size: 13px; }
+    .edge { fill: #33475b; font-size: 12px; }
+    .line { stroke: #33475b; stroke-width: 1.6; fill: none; }
+    .tip { fill: #33475b; }
+  </style>
+  <rect width="1100" height="460" fill="#ffffff"/>
+  <text class="head" x="40" y="32">Directory objects around one agent</text>
+  <rect class="person" x="40" y="70" width="200" height="78" rx="8"/>
+  <text class="head" x="140" y="98" text-anchor="middle">Person</text>
+  <text class="text" x="140" y="120" text-anchor="middle">owner, sponsor, operator</text>
+  <rect class="agent" x="450" y="70" width="200" height="78" rx="8"/>
+  <text class="head" x="550" y="98" text-anchor="middle">Agent</text>
+  <text class="text" x="550" y="120" text-anchor="middle">ou=agents</text>
+  <rect class="record" x="450" y="230" width="200" height="78" rx="8"/>
+  <text class="head" x="550" y="258" text-anchor="middle">Delegation</text>
+  <text class="text" x="550" y="280" text-anchor="middle">ou=delegations</text>
+  <rect class="record" x="860" y="70" width="200" height="78" rx="8"/>
+  <text class="head" x="960" y="98" text-anchor="middle">Application</text>
+  <text class="text" x="960" y="120" text-anchor="middle">the OAuth client</text>
+  <rect class="record" x="860" y="230" width="200" height="78" rx="8"/>
+  <text class="head" x="960" y="258" text-anchor="middle">Agent host</text>
+  <text class="text" x="960" y="280" text-anchor="middle">where the client runs</text>
+  <rect class="record" x="40" y="340" width="280" height="78" rx="8"/>
+  <text class="head" x="180" y="368" text-anchor="middle">Platform registration</text>
+  <text class="text" x="180" y="390" text-anchor="middle">an outside WAG or ID-JAG issuer</text>
+  <polyline class="line" points="240,109 450,109"/>
+  <polygon class="tip" points="450,109 438,103 438,115"/>
+  <text class="edge" x="280" y="100">owns, sponsors</text>
+  <polyline class="line" points="140,148 140,269 450,269"/>
+  <polygon class="tip" points="450,269 438,263 438,275"/>
+  <text class="edge" x="160" y="258">delegates</text>
+  <polyline class="line" points="550,148 550,230"/>
+  <polygon class="tip" points="550,230 544,218 556,218"/>
+  <text class="edge" x="560" y="196">records</text>
+  <polyline class="line" points="650,109 860,109"/>
+  <polygon class="tip" points="860,109 848,103 848,115"/>
+  <text class="edge" x="680" y="100">credential</text>
+  <polyline class="line" points="650,130 800,130 800,269 860,269"/>
+  <polygon class="tip" points="860,269 848,263 848,275"/>
+  <text class="edge" x="760" y="250">runs on</text>
+</svg>

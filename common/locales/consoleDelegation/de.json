@@ -26,6 +26,7 @@
   "shapeBoth": "Person <strong>und</strong> Anwendung",
   "shapePerson": "Person",
   "shapeApplication": "Anwendung",
+  "shapeAgent": "KI-Agent",
   "shapeDashedTitle": "Weder ou=users noch ou=applications hält einen Eintrag dafür. Die Form ist die, die seine Rolle nahelegt.",
   "shapeDashed": "aus seiner Rolle gezeichnet &mdash; keiner der beiden Speicher kennt es",
   "selfTargetTitle": "S4U2Self ist die Anforderung eines Tickets an sich selbst, daher sind der Vermittler und das Ziel eine Partei. Dafür gibt es im Bild keine Linie, weil ein Pfeil, der einen Kasten verlässt und zurückkommt, eine Zeichnung von nichts ist.",
