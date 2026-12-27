@@ -58,7 +58,8 @@ const SKIP = new RegExp('(^|/)(node_modules|tests|coverage|debugger/embedded|' +
 // pacing, not work this service does, so there is no scheduler for them to
 // be jobs on. `.dockerignore` keeps them out of the image. The rest of
 // utilities/ stays walked, so a timer added to a tool the image does ship
-// (`config-dump.js`, `register-remote-pep.js`) is still found.
+// (`config-dump.js`, `register-remote-pep.js`, `keycloak_migrate.js`)
+// is still found.
 const OUTSIDE_THE_SERVICE = new RegExp('^utilities/(load-users\\.js|' +
                                        'sessions-1m)(/|$)');
 

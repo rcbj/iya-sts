@@ -1,15 +1,18 @@
 # Utilities
 
 Load and soak scripts used against a running iya-sts (8081 by default), and
-two operator tools. Apart from `config-dump.js` and
-`register-remote-pep.js` (with `pep-assertion-request.js`, which it needs),
-they are not part of the service: `.dockerignore` keeps them out of the
-image, and no test runs them. `tests/register_remote_pep.js` runs the
-remote PEP tool.
+three operator tools. Apart from `config-dump.js`,
+`register-remote-pep.js` (with `pep-assertion-request.js`, which it needs)
+and `keycloak_migrate.js`, they are not part of the service:
+`.dockerignore` keeps them out of the image, and no test runs them.
+`tests/register_remote_pep.js` runs the remote PEP tool.
+`tests/keycloak_migrate.js` plans a Keycloak export in process and does
+not connect to a service.
 
 | Script | What it does |
 |---|---|
 | `config-dump.js` | Saves the masked configuration dump (`docs/v1.3.x/configuration-dump.md`). Ships in the image. |
+| `keycloak_migrate.js` | Copies a Keycloak realm export into an iya-sts realm: OpenID Connect and OAuth clients, SAML 2.0 service providers, UMA resource servers, and authorization services as permissions and roles. People and groups go over SCIM. Passwords, one-time passwords, sessions and federated identities are left behind. `plan` does not connect. It is not a console page. Ships in the image. `docs/v1.3.x/keycloak-migration.md`. |
 | `register-remote-pep.js` | Registers a new remote XACML PEP through the management API: its entry, its membership of the remote PEPs group, its service account, its assertion key (generated locally; only a certificate request is sent), optionally its cluster membership and HTTPS listener pair, and the container's `pep.env` and compose service. With `--cluster` that compose is every member whose `--out` shares one directory, one load balancer published on `127.0.0.1` only, and the companion; the tool starts those containers and registers `/pep-app` on the cluster, protected by a single role. It does not start the identity service. No TCP forwarder; a `localhost` PDP URL is pointed at the `sts` container. Safe to run again; `--dry-run` writes nothing and starts nothing. Ships in the image. `docs/v1.3.x/remote-pep.md`, *Registering a new remote PEP, step by step*. |
 | `pep-assertion-request.js` | The key pair and PKCS #10 request the tool above and `tests/tools/pep-credential.js --assertion` both make. A library. |
 | `load-users.js` (`run.sh`) | Adds people to a realm's directory over LDAPS, resumably, through a bind identity it creates and then takes Admin Write back from. |
