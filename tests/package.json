@@ -73,7 +73,7 @@
     "@stoplight/spectral-rulesets": "1.23.1",
     "@types/express": "4.17.25",
     "@types/node": "24.13.5",
-    "@typespec/compiler": "1.17.0",
+    "@typespec/compiler": "1.18.1",
     "acorn": "^8.18.0",
     "commander": "^14.0.2",
     "esbuild": "0.28.2",
