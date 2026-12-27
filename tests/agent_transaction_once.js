@@ -132,6 +132,21 @@ function cell(name, shared) {
     kindOf: function () {
       return 'ciba';
     },
+    // This test has no directory. An unreadable schema refuses before
+    // the claim, which is a different question from one transaction
+    // being one in the realm.
+    schemas: function () {
+      return {
+        check: async function () {
+          return { ok: true, used: {
+            request: { version: 1, digest: 'd' },
+            issued: { version: 1, digest: 'd' },
+            pending: { version: 1, digest: 'd' } },
+            unchecked: [], warned: false };
+        },
+        used: function () {}
+      };
+    },
     mail: function () {
       return { send: function () {
         w.mails += 1;

@@ -43,5 +43,9 @@ class PortalProperties {
   static readonly SENT_PER_PAGE = 20;
   // portal/portal_sign_ins.ts
   static readonly DAYS = 30;
+  // portal/portal_agent_supervision.ts: how often, and how long apart, an
+  // act asks for its turn while another one on the same thing runs.
+  static readonly TURN_TRIES = 10;
+  static readonly TURN_WAIT_MS = 200;
 }
 export = PortalProperties;

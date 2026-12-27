@@ -162,8 +162,9 @@ function theColumnAndOperations(t) {
   }).join() === ['roles', 'groups', 'service-accounts', 'applications']
     .map(function (k) {
       return '/portal/owned/' + k;
-    }).join() && OwnedPages.PAGES.length === 4,
-  'B2. Resources I own is one section of the column, four pages under it');
+    }).concat('/portal/agents').join() && OwnedPages.PAGES.length === 4,
+  'B2. Resources I own is one section of the column, four pages and Agents under ' +
+  'it');
   const ops = new owned.PortalOwned(owned.PortalOwned.defaultDeps())
     .accountOperations({ BASE: '/account-api', PORTAL: '/portal',
                          json: function () {

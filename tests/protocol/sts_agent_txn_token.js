@@ -232,7 +232,8 @@ async function whatItSays(w, agent) {
     assert.strictEqual(claims.exp - claims.iat, r.json.expires_in);
     assert.ok(Math.abs(claims.iat - Date.now() / 1000) < 60);
   });
-  const hosts = await kit.call('GET', BASE + '/admin-api/agent-hosts');
+  const hosts = await kit.call('GET', BASE +
+    '/admin-api/agent-hosts?q=' + encodeURIComponent(claims.tctx.host));
   job.check('2. its context is the register\'s: session, delegation, ' +
     'agent, host and risk', function () {
     assert.strictEqual(claims.tctx.session, agent.claims.sessionId);
@@ -448,7 +449,8 @@ async function ended(w, gateway) {
   log.debug('Entering ended().');
   let held = '';
   const hosts = async function (client) {
-    const r = await kit.call('GET', BASE + '/admin-api/agent-hosts');
+    const r = await kit.call('GET', BASE +
+      '/admin-api/agent-hosts?q=' + encodeURIComponent(client));
     return (r.json.rows || r.json.hosts || []).filter(function (one) {
       return JSON.stringify(one).indexOf(client) >= 0;
     })[0].id;

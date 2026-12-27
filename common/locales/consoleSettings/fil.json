@@ -50,5 +50,20 @@
   "forms.fixed": "<strong>{fixed} sa {all} na ito ang hindi mababago habang tumatakbo ang serbisyong ito.</strong> Ipinapakita ang mga ito na naka-disable ang mga input at may dahilan sa tabi ng bawat isa, sa halip na itago: nagamit na ang mga ito nang magsimulang makinig ang serbisyong ito — isang naka-bind na socket, ang mga pangalan ng isang certificate, ang Kerberos principal database at ang mga pangmatagalang key nito, ang base DN ng directory — at ang pagtanggap ng pagbabago sa isa ay walang gagawin pero magmumukhang gumana.",
   "forms.overridden": "{n} sa mga ito ang may runtime override na umiiral: ",
   "forms.overriddenEnd": ". Ibinabalik ng Reset ng bawat row ang value na ibinibigay ng file o environment variable nito.",
-  "forms.tail": " ang may hawak ng buong table — bawat setting ng serbisyong ito, anumang page ang nag-e-edit nito — at ang mga row na hindi kabilang sa anumang protocol. Ang parehong mga setting sa JSON ay nasa <code>{path}?format=json</code> at <code>GET /admin-api/config</code>; ang apat na action ay <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> at <code>/reset-all</code>."
+  "forms.tail": " ang may hawak ng buong table — bawat setting ng serbisyong ito, anumang page ang nag-e-edit nito — at ang mga row na hindi kabilang sa anumang protocol. Ang parehong mga setting sa JSON ay nasa <code>{path}?format=json</code> at <code>GET /admin-api/config</code>; ang apat na action ay <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> at <code>/reset-all</code>.",
+  "entries.asStored": "Gaya ng nakaimbak",
+  "entries.unread": "Hindi mabasa ng editor na ito ang entry, kaya ipinapakita ito gaya ng nakaimbak at pinananatiling ganoon.",
+  "entries.laterIdle": "Walang bisa ang entry na ito: ang mas naunang may parehong pangalan ang sinusunod.",
+  "entries.earlierIdle": "Walang bisa ang entry na ito: ang mas huling may parehong pangalan ang sinusunod.",
+  "entries.entry": "Entry {n}",
+  "entries.remove": "Alisin",
+  "entries.removeEntry": "Alisin ang entry {n}",
+  "entries.choose": "(pumili)",
+  "entries.optional": "(opsyonal)",
+  "entries.none": "Walang entry.",
+  "entries.add": "Magdagdag ng entry",
+  "boxes.legend": "Lagyan ng tsek ang naaangkop.",
+  "boxes.outside": "hindi isa sa mga kilalang value",
+  "unsaved": "hindi pa naka-save",
+  "nothingChanged": "Walang nabagong setting, kaya walang na-save."
 }

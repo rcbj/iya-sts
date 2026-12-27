@@ -226,14 +226,14 @@ class GnapRs {
     let inactiveWhy = problem;
     // THE RESOURCE OWNER DISABLED, OR THE CLIENT'S ENTRY GONE OR NO LONGER
     // NAMING ITS KEY (#432): inactive at the next check, whichever door made
-    // the change and on a node it has not reached yet. The code is the
-    // operator's, on the log line below; the answer is section 3.3's.
+    // the change and on a node it has not reached yet. ended.code is the
+    // operator's when this check named one. The audit row below records it,
+    // or STS-GNAP-0547 when it did not. The HTTP answer stays section 3.3's
+    // { active: false } and does not carry the code.
     const ended = inactiveWhy ? null
       : this.deps.revocation.tokenProblem(record);
     if (ended) {
       inactiveWhy = ended.why;
-      log.info(this.deps.errorCodes.tag(ended.code) + 'gnap: a token ' +
-               'introspected while ' + ended.why);
     }
     // AN AGENT'S TOKEN HAS THE RIGHTS ITS DELEGATION STILL PASSES ON (#3028):
     // the person may have lost one since. The stored record is unchanged.
@@ -268,19 +268,31 @@ class GnapRs {
         inactiveWhy = 'not appropriate for the access indicated';
       }
     }
-    audit.audit({ action: 'gnap.rs.introspect', category: 'protocol',
+    // RFC 9767 section 3.3 answers an inactive token with { active: false }
+    // and no other fields. The operator code is on this row. audit() logs
+    // it once from the row, so this function does not log it again. A token
+    // ended by its owner, client or agent delegation keeps that code;
+    // every other inactive answer is STS-GNAP-0547.
+    const inactiveCode = !inactiveWhy ? ''
+      : (ended && ended.code ? ended.code : 'STS-GNAP-0547');
+    const event: any = { action: 'gnap.rs.introspect', category: 'protocol',
       protocol: 'GNAP',
-      channel: 'http', outcome: 'success', actor: rs.identifier,
+      channel: 'http',
+      outcome: inactiveCode ? 'refused' : 'success',
+      actor: rs.identifier,
       target: rs.identifier,
-      summary: 'A resource server introspected a GNAP access token',
-      detail: { active: !inactiveWhy, why: inactiveWhy || '' } });
+      summary: inactiveCode
+        ? 'A resource server introspected a GNAP access token as ' +
+          'inactive: ' + inactiveWhy
+        : 'A resource server introspected a GNAP access token',
+      detail: { active: !inactiveWhy, why: inactiveWhy || '' } };
+    if (inactiveCode) {
+      event.errorCode = inactiveCode;
+    }
+    audit.audit(event);
     if (inactiveWhy) {
-      // RFC 9767 section 3.3: "the value is set to false and other fields are
-      // omitted". The reason is logged for the operator and never sent.
       // The stored situation and sessionId stay on the record. They are
       // not copied here: this answer is exactly { active: false }.
-      log.info('gnap: introspection by ' + rs.identifier +
-               ' answered inactive: ' + inactiveWhy);
       log.debug("Leaving GnapRs.introspect(). Inactive.");
       return { ok: true, status: HttpStatus.OK, body: { active: false } };
     }

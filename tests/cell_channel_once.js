@@ -91,23 +91,33 @@ async function reads(t) {
     'F. read, nobody to hear from, no shared store; behind, no store, late');
   t.check(Date.now() - began < 5000, 'F. and it does not wait for ever');
 
-  const channel = require('../common/cell_channel');
-  const kept = { registerOp: channel.registerOp, upToDate: channel.upToDate };
+  // The refusal lives on the channel's read gate, not in the raw
+  // handler. `registerOp({ reads: true })` wraps it, and that wrap
+  // calls `CellChannel.upToDate`, which the export does not.
+  const people = require('../common/cell_people');
+  const kept = { upToDate: CellChannel.upToDate,
+                 registerOp: CellChannel.prototype.registerOp };
   let handler = null;
   let error = null;
+  CellChannel.prototype.registerOp = function (name, fn, opts) {
+    kept.registerOp.call(this, name, fn, opts);
+    if (name === people.STANDING_OP) {
+      handler = this.ops.get(name);
+    }
+  };
+  CellChannel.upToDate = async function () {
+    return false;
+  };
   try {
-    channel.registerOp = function (name, fn) {
-      handler = fn;
-    };
-    channel.upToDate = async () => false;
-    require('../common/cell_people').install();
+    people.install();
     await handler({ realm: 'default', people: [{ kind: 'name',
       value: 'somebody' }] }, { peer: 'cella' });
   } catch (e) {
     log.debug('Caught in reads(): ' + ((e && e.message) || e));
     error = e;
   } finally {
-    Object.assign(channel, kept);
+    CellChannel.prototype.registerOp = kept.registerOp;
+    CellChannel.upToDate = kept.upToDate;
   }
   t.check(error && /not read what it stored/.test(error.message),
     'F. whether people stand is not said by a process that is behind',
