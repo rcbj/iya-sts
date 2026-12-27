@@ -367,6 +367,27 @@ Issuance is an audit record. The used-assertion history keeps the spent
 Cross-app access is the delegation that already has to exist. Retiring
 that delegation is how the access ends.
 
+Alice's own sign-in is a different set of tokens. The application she
+signed in to holds her access token, her ID token, her refresh token and
+the session those belong to. The exchange does not give her the agent's
+token, the gateway's token, or the tool's token. Each of those is
+addressed to the next party and stays there.
+
+The assertion is good once. Its `jti` is reserved in the
+[used-assertion history](jwt-assertions.md), one row the cluster shares when
+the store is postgres, so a second presentation is `invalid_grant` on
+every node. A token response spends the reservation. Any other response
+releases it, and the same assertion can be presented again. An issuer
+with one tenant sends no `tenant` claim, and the realm does not look for
+one. The claim is there only when that issuer's registration says it has
+several tenants, because the same `sub` is then a different person in
+each.
+
+The tool never sees the assertion. Redeeming it returns an access token,
+and the tool is shown only that token. The one-time use is enforced on
+the assertion's `jti` at the authorization server that accepts it, before
+that token exists.
+
 ## Transaction Tokens
 
 One request to a gateway can become a dozen calls between services. A

@@ -136,8 +136,8 @@
     "text": "要到達的是什麼——後端服務、AppliesTo、對象或資源。它是應用程式而不是人，而且是決定這一切是否重要的那一層。"
   },
   "delegation.mapKey.table": {
-    "en": "4db151f5c8c7b7ac",
-    "text": "<table class=\"key\"><tr><th>形狀</th><th>含義</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr></table>"
+    "en": "bec559d29d7ec041",
+    "text": "<table class=\"key\"><tr><th>形狀</th><th>含義</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr><tr><td class=\"art\">{{art14}}</td><td>{{what14}}</td></tr></table>"
   },
   "delegation.mapKey.tail": {
     "en": "f364a7825f8f3e5f",
@@ -206,6 +206,10 @@
   "delegation.mapKey.param.row13": {
     "en": "98bf6ee6df94528f",
     "text": "<strong>從六角形出發的灰色虛線：本服務已「簽發」給該當事方。</strong>它指向「提出要求」的一方——鏈中有中介者時為中介者，沒有時為初始身分。"
+  },
+  "delegation.mapKey.param.row14": {
+    "en": "c0cbbe3c3fc5d67e",
+    "text": "<strong>一個 AI 代理程式。</strong>由 <code>ou=agents</code> 下的項目指明為其用戶端的應用程式。軟體以該代理程式的身分行事，沒有人坐在它前面。第一行小字說明該代理程式處於其生命週期的哪個階段。"
   },
   "delegation.mapKey.param.issuance0": {
     "en": "03efeb293124715d",

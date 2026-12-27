@@ -16,6 +16,7 @@
   "approvals.currency": "Valuta",
   "approvals.transaction": "Transaktion",
   "approvals.details": "Uppgifter som agenten skickade",
+  "approvals.detailsUnchecked": "Uppgifter som agenten skickade och som ingen har beskrivit för den här tjänsten, så de är inte kontrollerade",
   "approvals.agent": "Agent",
   "approvals.through": "Via",
   "approvals.for": "För",
