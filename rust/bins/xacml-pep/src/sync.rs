@@ -2292,6 +2292,14 @@ impl Sync {
         (state.proxy.pulled.clone(), state.proxy.loaded)
     }
 
+    /// Whether this Sync has written its first waiting announcement.
+    /// Kept on the harness's own state so parallel tests need not count
+    /// matching entries in the process-wide test log.
+    #[cfg(test)]
+    pub fn waiting_announced(&self) -> bool {
+        self.lock().proxy_waiting.last_line.is_some()
+    }
+
     /// One request refused (403) before the first configuration. Logged
     /// when the state is first met, then as a count at most once per
     /// [`WAITING_SUMMARY_EVERY`] — a browser retrying, a health probe of
