@@ -3389,12 +3389,13 @@ impersonate, so the S4U2Proxy after it failed on non-forwardable evidence.
   referral, and this realm's own suffix as the user part. A step naming two
   people REFUSES (`STS-KRB-0274`, KDC_ERR_PRINCIPAL_NOT_UNIQUE) rather than
   falling through; nobody is `STS-KRB-0273`; a directory that threw is
-  `STS-KRB-0275`. The lookups are the key source's `peopleNamed()`, over the
-  directory hook `ldap/ldap_server.js` gives `krb5_person_keys.ts`, which
-  asks `certificateBindingHolders()` — the answer a certificate's UPN and
-  address get at sign-in. A UPN is not asked until the index backfill has
-  given every entry its `upn:` key (`common/certificate_binding.ts`'s
-  reason).
+  `STS-KRB-0275`, and so is a UPN index that is not complete yet: not known yet
+  is not "nobody". The lookups are the key source's
+  `peopleNamed()`, over the directory hook `ldap/ldap_server.js` gives
+  `krb5_person_keys.ts`, which asks `certificateBindingHolders()` — the answer a
+  certificate's UPN and address get at sign-in. A UPN is not asked until the
+  index backfill has given every entry its `upn:` key
+  (`common/certificate_binding.ts`'s reason).
 * **THE CANONICAL NAME IS WHAT IS ANSWERED.** The AS exchange goes on as the
   resolved person, over a COPY of the request that carries `REQUEST_BYTES`
   and `raw`, so FAST's and PKINIT's checksums are over what was sent. MIT

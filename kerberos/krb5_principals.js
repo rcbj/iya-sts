@@ -3498,7 +3498,8 @@ function resolveEnterpriseName(principal, realm) {
                    ' has an empty user or suffix');
   }
   // Who the directory says holds a name: an array of usernames, or null
-  // when it cannot be asked (no source, or an index not yet complete).
+  // where there is no source. Throws where it cannot be asked, an index that
+  // is not complete yet included.
   const ask = function (kind, value) {
     log.debug('Entering ask(). ' + kind);
     if (!keySource || typeof keySource.peopleNamed !== 'function') {
