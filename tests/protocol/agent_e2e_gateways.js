@@ -87,7 +87,7 @@ const CAPABILITIES = {
                   model: true, modelTakesToken: true, a2a: true,
                   a2aCarries: true, a2aChecks: true, unattended: true,
                   retrieves: false, approves: false,
-                  checksKey: false, hearsSignals: false, rereadsAtModel: false,
+                  checksKey: true, hearsSignals: false, rereadsAtModel: false,
                   asksOtherwise: false, keepsGrant: true },
   contextforge: { takesToken: true, exchanges: true, asksAuthzen: false,
                   model: true, modelTakesToken: true, a2a: true,
@@ -685,6 +685,47 @@ const lab = {
 // ---------------------------------------------------------------------------
 const AGW = 'agentgateway';
 
+// EXTERNAL AUTHORIZATION CANNOT SHORTEN A LIST. Where the agent must not see
+// what it may not call (`shortens` of a world), the list alone is asked about
+// by AuthZEN, every tool in one request, and each tool is shown by its own
+// answer. The calls stay with external authorization.
+function shortenedList(w, at, enforcement) {
+  log.debug('Entering shortenedList().');
+  const literal = JSON.stringify;
+  const listing = 'mcp.methodName == "tools/list"';
+  const tools = [].concat.apply([], services(w).map(function (service) {
+    return service.tools;
+  }));
+  const seen = {};
+  tools.forEach(function (tool, i) {
+    seen['t' + i] = 'json(response.body).evaluations[' + i + '].decision';
+  });
+  // A person's agent is the actor of its token. One that works for nobody
+  // but its sponsor is the subject.
+  const body = '{"subject": {"type": "agent", "id": ' +
+    'has(jwt.act) ? jwt.act.sub : jwt.sub}, "action": {"name": "list"}, ' +
+    '"context": {"application": ' + literal(w.gatewayApi) +
+    ', "sts_agent": {"session": jwt.sessionId, ' +
+    '"delegation": jwt.relationshipId}}, "evaluations": [' +
+    tools.map(function (tool) {
+      return '{"resource": {"type": "tool", "id": ' +
+        literal(w.resource(tool.name)) + '}}';
+    }).join(', ') + ']}';
+  log.debug('Leaving shortenedList(). ' + tools.length);
+  return {
+    asks: { condition: listing, host: at.host, policies: enforcement,
+      protocol: { http: {
+        path: '"' + at.pathname + '/access/v1/evaluations"',
+        addRequestHeaders: { 'content-type': '"application/json"',
+                             ':method': '"POST"' },
+        body: body, metadata: seen } } },
+    rules: ['mcp.methodName != "tools/list"'].concat(tools.map(
+      function (tool, i) {
+        return listing + ' && mcp.tool.name == ' + literal(tool.name) +
+          ' && extauthz.t' + i + ' == true';
+      })) };
+}
+
 // What a configuration of it says for this world. YAML has JSON in it.
 function agentgatewayConfiguration(w) {
   log.debug('Entering agentgatewayConfiguration().');
@@ -697,32 +738,12 @@ function agentgatewayConfiguration(w) {
   };
   const enforcement = { backendTLS: { root: '/gateway/ca.pem',
     cert: '/gateway/pep.crt', key: '/gateway/pep.key' } };
-  const tools = [].concat.apply([], services(w).map(function (service) {
-    return service.tools.map(function (tool) {
-      return { name: tool.name, operation: tool.operation,
-               resource: w.resource(tool.name) };
-    });
-  }));
-  const literal = JSON.stringify;
-  const post = { 'content-type': '"application/json"', ':method': '"POST"' };
-  const context = '"context": {"application": ' + literal(w.gatewayClient) +
-    ', "sts_agent": {"session": jwt.sessionId, ' +
-    '"delegation": jwt.relationshipId}}';
-  // A person's agent is the actor of its token. One that works for nobody
-  // but its sponsor is the subject.
-  const subject = '"subject": {"type": "agent", "id": ' +
-    'has(jwt.act) ? jwt.act.sub : jwt.sub}';
-  const map = function (member) {
-    log.debug('Entering map().');
-    log.debug('Leaving map().');
-    return '{' + tools.map(function (tool) {
-      return literal(tool.name) + ': ' + literal(tool[member]);
-    }).join(', ') + '}[mcp.tool.name]';
-  };
-  const seen = {};
-  tools.forEach(function (tool, i) {
-    seen['t' + i] = 'json(response.body).evaluations[' + i + '].decision';
-  });
+  // Iya-STS decides about every request, and without its answer none goes
+  // through.
+  const extAuthz = { host: at.host, policies: enforcement,
+    protocol: { grpc: {} }, failureMode: 'deny',
+    includeRequestBody: { maxRequestBytes: 65536, packAsBytes: true } };
+  const list = w.spec.shortens ? shortenedList(w, at, enforcement) : null;
   const peers = Object.keys(w.peers).map(function (name) {
     return w.peers[name];
   });
@@ -732,32 +753,14 @@ function agentgatewayConfiguration(w) {
     mcp: { gateways: 'default', statefulMode: 'stateless',
       prefixMode: 'never', failureMode: 'failClosed',
       policies: {
-        jwtAuth: jwt(w.audience),
-        extAuthz: { conditional: [
-          { condition: 'mcp.methodName == "tools/list"', host: at.host,
-            policies: enforcement, protocol: { http: {
-              path: '"' + at.pathname + '/access/v1/evaluations"',
-              addRequestHeaders: post,
-              body: '{' + subject + ', "action": {"name": "list"}, ' +
-                context + ', "evaluations": [' + tools.map(function (tool) {
-                return '{"resource": {"type": "tool", "id": ' +
-                  literal(tool.resource) + '}}';
-              }).join(', ') + ']}', metadata: seen } } },
-          { condition: 'mcp.methodName == "tools/call"', host: at.host,
-            policies: enforcement, protocol: { http: {
-              path: '"' + at.pathname + '/access/v1/evaluation"',
-              addRequestHeaders: post,
-              body: '{' + subject + ', "action": {"name": ' +
-                map('operation') + '}, "resource": {"type": "tool", "id": ' +
-                map('resource') + '}, ' + context + '}',
-              metadata: { permit: 'json(response.body).decision' } } } }] },
-        authorization: { rules: [{ require: 'mcp.methodName != ' +
-          '"tools/call" || extauthz.permit == true' }] },
-        mcpAuthorization: { rules: ['mcp.methodName == "tools/call" && ' +
-          'extauthz.permit == true'].concat(tools.map(function (tool, i) {
-          return 'mcp.methodName == "tools/list" && mcp.tool.name == ' +
-            literal(tool.name) + ' && extauthz.t' + i + ' == true';
-        })) } },
+        // The token stays on the request, since external authorization
+        // reads it there. It may be one that is bound to a key, which is
+        // sent under another word: Iya-STS then asks for the key's proof.
+        jwtAuth: Object.assign(jwt(w.audience), { preserveToken: true,
+          location: { expression: 'request.headers["authorization"]' +
+            '.regexReplace("(?i)^(bearer|dpop) +", "")' } }),
+        extAuthz: list ? { conditional: [list.asks, extAuthz] } : extAuthz,
+        ...(list ? { mcpAuthorization: { rules: list.rules } } : {}) },
       endpoints: services(w).map(function (service) {
         return { path: '/' + service.name + '/mcp', targets: [{
           name: service.name, mcp: { host: service.url }, policies: {
@@ -806,12 +809,15 @@ function agentgatewayConfiguration(w) {
 
 const agentgateway = {
   name: AGW, tag: 'ag', title: 'agentgateway',
-  asksWithCertificate: true,
+  asksByEnvoy: true,
   // It refuses a JWK Set whole for one key of a type it does not know, so
   // the realm signs with, and publishes keys for, what it does know.
-  overrides: { 'keys.signingAlgorithms': 'RS256,ES256' },
+  overrides: { 'keys.signingAlgorithms': 'RS256,ES384',
+               'authzen.extAuthz': true },
   limits: ['It takes no JWK Set with a key type it does not know in it, so ' +
-    'the realm signs with RS256 and ES256 alone.'],
+    'the realm signs with RS256 and ES384 alone.',
+    'By external authorization alone its list of tools shows each one, ' +
+    'also what the agent may not call. The call is refused.'],
   here: function () {
     log.debug('Entering here().');
     log.debug('Leaving here().');
@@ -881,7 +887,7 @@ const agentgateway = {
       '/.well-known/agent-card.json' };
   },
   proofs: { retrieves: readsNothing, approves: neverWaits,
-    checksKey: anybodyHolds, hearsSignals: hearsNothing,
+    hearsSignals: hearsNothing,
     rereadsAtModel: modelGoesOn, asksOtherwise: noOther }
 };
 

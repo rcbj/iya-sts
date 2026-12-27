@@ -162,6 +162,50 @@ function run(t) {
   t.equal(Kinds.ids()[0], PQC, 'A. the passkey migration is the first row');
   t.equal(Kinds.rowOf(PQC).exposure, 'forgery',
     'its credential is exposed to forgery, not to later decryption');
+  t.equal(Kinds.rowOf(Kinds.CODE_TO_PASSKEY).exposure, 'other',
+    'U8 is ordered as a phishing exposure, not a quantum migration');
+  t.equal(Kinds.rowOf(Kinds.LOST_TOKEN_REPLACEMENT).exposure, 'other',
+    'U9 is an independent post-login activity');
+  t.check(Kinds.startableIds().indexOf(Kinds.CODE_TO_PASSKEY) >= 0 &&
+          Kinds.startableIds().indexOf(Kinds.LOST_TOKEN_REPLACEMENT) >= 0,
+    'U8 and U9 can be started, mailed and reported by the shared framework');
+  const codeCredentials = {
+    secondFactorDemand: function () {
+      return { totp: true, key: false };
+    },
+    keysOf: function () { return []; }
+  };
+  const codeKind = require('../common/post_login_code').kindOf(
+    codeCredentials);
+  t.check(codeKind.due('ann') &&
+          codeKind.due('ann').method === 'register',
+    'U8 asks a code-only person to register a passkey');
+  codeCredentials.secondFactorDemand = function () {
+    return { totp: false, key: false };
+  };
+  t.equal(codeKind.due('ann'), null,
+    'U8 does not ask a person without a one-time-code factor');
+  codeCredentials.secondFactorDemand = function () {
+    return { totp: true, key: true };
+  };
+  t.equal(codeKind.due('ann'), null,
+    'U8 does not ask a person who already has a key second factor');
+  codeCredentials.secondFactorDemand = function () {
+    return { totp: true, key: false };
+  };
+  codeCredentials.keysOf = function () {
+    return [{ credentialId: 'existing-key' }];
+  };
+  t.equal(codeKind.due('ann'), null,
+    'U8 does not ask a person who already has a passkey');
+
+  const postLoginApi = require('../common/post_login');
+  t.check(postLoginApi.noteLostToken('U9-Ann'),
+    'U9 records a lost-token replacement trigger');
+  t.check(postLoginApi.clearLostToken('U9-Ann'),
+    'U9 clears the trigger after replacement enrollment');
+  t.equal(postLoginApi.clearLostToken('U9-Ann'), false,
+    'U9 has no trigger after it has been cleared');
   t.equal(Kinds.rowOf('no-such-activity'), null,
     'an activity not in the table has no row');
   const row = { id: 'x', exposure: 'decrypt-later', module: './x' };
