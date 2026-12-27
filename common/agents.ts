@@ -1402,7 +1402,8 @@ class Agents {
    * an agent distinguished name was already refused.
    *
    * @param value - a display name or a distinguished name
-   * @returns the group's distinguished name, or empty
+   * @returns the group's distinguished name, or empty; it throws where the
+   *   directory cannot be read
    */
   groupDn(value: string): string {
     const { log } = this.deps;
@@ -1424,10 +1425,10 @@ class Agents {
         ldap.readGroupEntry(ldap.groupDnFor(text));
       dn = entry && entry.dn ? String(entry.dn) : '';
     } catch (e) {
-      // A directory that cannot be asked does not invent a group.
+      // Nobody can say that it is no group.
       log.debug("Caught in Agents.groupDn(): " +
         ((e && (e as Error).message) || e));
-      dn = '';
+      throw e;
     }
     log.debug("Leaving Agents.groupDn(). " + (dn ? 'Found.' : 'None.'));
     return dn;
@@ -2498,7 +2499,7 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.barred(). " + act);
     const administration = require('./agent_administration');
-    const held = administration.objectFacts(caller, 'agent', id);
+    const held = administration.objectFacts(caller, 'agent', id, act);
     const refused = administration.decide(Object.assign({ kind: 'agent',
       id: id, act: act, caller: caller, relations: held.relations }, more,
     { state: held.state.concat(more.state || []) }));

@@ -72,6 +72,12 @@ Approving needs a sign-in of the last five minutes, and with `webauthn` one
 with a passkey or a security key. An approval that the agent has not used yet
 can be withdrawn on the same page.
 
+What counts is what the delegation asks for when the approval is given and
+again when it is used. Where a delegation has come to ask for `webauthn`, an
+approval that was given as `ciba` is not used, and neither is a standing one:
+the agent names the transaction under a new `transaction_id`, and the person
+is asked again.
+
 ### Stopping the agent
 
 *Deny* refuses one action, and the agent goes on with the rest. **Deny and end

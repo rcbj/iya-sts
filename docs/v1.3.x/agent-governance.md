@@ -34,6 +34,12 @@ for the people who are bound by it to decide.
 The sponsor of a delegation is one enabled person as well. A team is named
 among the operators.
 
+**How a group counts.** Where a group is an owner or an operator, its own
+members have that role's rights. The members of a group inside that group do
+not. The rule that an owner does not [review](#periodic-review) their agent
+counts both, at any depth. An application that owns an agent has none of an
+owner's rights in the management API, and cannot review the agent either.
+
 ### When a sponsor leaves
 
 When a sponsor is disabled or deleted, every agent they sponsor and every
@@ -186,8 +192,11 @@ A review has one answer for the agent and one for **each live delegation**:
 | `end` | It is revoked | It is revoked |
 
 A review that leaves a live delegation out is refused. The owner, the deputy
-and the operators cannot review the agent. A review gives no right: each act
-in it is allowed only to somebody who could make it alone.
+and the operators cannot review the agent, and nor can a member of a group
+that is one of them, however the groups are nested. The review is decided on
+the agent, its delegations and the reviewer's roles as they are when it is
+recorded. A review gives no right: each act in it is allowed only to somebody
+who could make it alone.
 
 ## What is kept, and for how long
 
@@ -219,6 +228,13 @@ review.
 `/portal/agent-sponsorships/record` and sign what they were shown, with a
 passkey or a security key used within `agents.approvalAuthenticationAgeS`. The
 setting gives no right over any agent.
+
+The setting holds a username, and the realm keeps the directory entry that had
+it when it was set. The person stays the same when they are renamed, although
+the setting still shows the name that was written. When their entry is deleted
+nobody signs, and somebody who is given the username later does not either. To
+name a new person of the same username, empty the setting first. A name from a
+configuration file is matched to an entry the first time it is needed.
 
 The signature is made with a key of the realm, over a statement of who signed,
 when, and the digests of the rows. **A row that changes afterwards shows as

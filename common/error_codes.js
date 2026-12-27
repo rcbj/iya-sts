@@ -27773,6 +27773,22 @@ const CODES = [
       'listed: the credentials, the hosts or the chain that say where the ' +
       'agent runs could not be read (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0744',
+    summary: 'A request to place a restriction hold, or to check one, named ' +
+      'a hold as well as an agent host. Only one of them says which host it ' +
+      'is about, so nothing was placed or answered (#3404).',
+    spec: '' },
+  { code: 'STS-AGENT-0745',
+    summary: 'An approval of an agent\'s transaction was not taken or not ' +
+      'spent: it is of a weaker kind than the delegation asks for now ' +
+      '(#3404).',
+    spec: '' },
+  { code: 'STS-AGENT-0746',
+    summary: 'A request for the approval of an agent\'s transaction, an ' +
+      'answer to one or a delegation that names a backup approver group ' +
+      'was refused because the directory could not say who approves, or ' +
+      'what kind of approval the delegation asks for (#3404).',
+    spec: '' },
   // How many agents a person may let act in a row: 0770 to 0789.
   { code: 'STS-AGENT-0770',
     summary: 'A person was refused a delegation in the user portal because ' +

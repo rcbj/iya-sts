@@ -109,6 +109,12 @@ interface MailRequest {
   actor?: string;
 }
 
+interface Claimed {
+  ok?: boolean;
+  reason?: string;
+  handle?: Json;
+}
+
 interface EvidenceDeps {
   log: { debug(message: string): void; warn(message: string): void };
   errorCodes: {
@@ -122,8 +128,8 @@ interface EvidenceDeps {
   };
   claims: {
     claim(opts: { scope: string, value: string, ttlMs: number,
-                  realm: string }): Promise<{ ok?: boolean,
-                                              reason?: string }>;
+                  realm: string }): Promise<Claimed>;
+    release(handle: Json): Promise<unknown>;
   };
   // Whether a caller may have a link sent, or use one, is the
   // access-control policy's.
@@ -386,11 +392,33 @@ class AgentEvidenceMail {
       logger.debug("Leaving AgentEvidenceMail.submit(). The evidence.");
       return stopped;
     }
-    const unclaimed = await this.spend(row);
-    if (unclaimed) {
+    const claimed = await this.claim(row);
+    if (claimed.ok !== true) {
       logger.debug("Leaving AgentEvidenceMail.submit(). Not claimed.");
-      return unclaimed;
+      return claimed;
     }
+    // The person, the agent and the link can change while the claim is asked
+    // for. What is true now is what the evidence is recorded on.
+    let changed: Json = null;
+    try {
+      const who: Json = record.caller;
+      const again = this.open(Object.assign({}, record, {
+        caller: who && typeof who.again === 'function' ? who.again() : who
+      }), 'submit');
+      changed = again.ok === true ? register.evidenceRefusal(form) : again;
+    } catch (e) {
+      logger.debug("Caught in AgentEvidenceMail.submit(): " +
+        ((e && (e as Error).message) || e));
+      await this.deps.claims.release(claimed.handle);
+      logger.debug("Leaving AgentEvidenceMail.submit(). Unreadable.");
+      throw e;
+    }
+    if (changed) {
+      await this.deps.claims.release(claimed.handle);
+      logger.debug("Leaving AgentEvidenceMail.submit(). Changed meanwhile.");
+      return changed;
+    }
+    this.spent(row);
     const done = await register.act('attestWorkload', form,
       { name: opened.name, kind: 'person' });
     logger.debug("Leaving AgentEvidenceMail.submit(). " +
@@ -576,16 +604,16 @@ class AgentEvidenceMail {
   }
 
   /**
-   * Spends the link, once in the cluster. An answer that is not known
-   * leaves the row unspent and refuses.
+   * Claims the link, once in the cluster. The row is
+   * marked by whoever spends it.
    *
    * @param row - the link
-   * @returns the refusal, or null when this caller spent it
+   * @returns `{ ok, handle }`, or the refusal
    */
-  private async spend(row: EvidenceLink): Promise<Refusal | null> {
-    const { log: logger, claims: store, links } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.spend().");
-    let claimed: { ok?: boolean, reason?: string } | null = null;
+  private async claim(row: EvidenceLink): Promise<Json> {
+    const { log: logger, claims: store } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.claim().");
+    let claimed: Claimed | null = null;
     try {
       claimed = await store.claim({
         scope: AgentEvidenceMail.CLAIM_SCOPE,
@@ -596,20 +624,29 @@ class AgentEvidenceMail {
         realm: row.realm
       });
     } catch (e) {
-      logger.debug("Caught in AgentEvidenceMail.spend(): " +
+      logger.debug("Caught in AgentEvidenceMail.claim(): " +
         ((e && (e as Error).message) || e));
     }
     const won = !!claimed && claimed.ok === true;
     const used = !won && !!claimed && claimed.reason === 'used';
-    if (won || used) {
-      links.change(row.offerId, function (copy) {
-        copy.spent = true;
-      });
-    }
-    logger.debug("Leaving AgentEvidenceMail.spend(). " + won);
-    return won ? null : used ?
+    logger.debug("Leaving AgentEvidenceMail.claim(). " + won);
+    return won ? { ok: true, handle: (claimed as Claimed).handle } : used ?
       this.refuse(AgentEvidenceMail.CODE_SPENT, SPENT) :
       this.refuse(AgentEvidenceMail.CODE_UNCONFIRMED, UNCONFIRMED);
+  }
+
+  /**
+   * Marks a claimed link spent.
+   *
+   * @param row - the link
+   */
+  private spent(row: EvidenceLink): void {
+    const { log: logger, links } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.spent().");
+    links.change(row.offerId, function (copy) {
+      copy.spent = true;
+    });
+    logger.debug("Leaving AgentEvidenceMail.spent().");
   }
 
   /**

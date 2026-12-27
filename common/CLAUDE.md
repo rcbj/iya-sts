@@ -20520,7 +20520,9 @@ header has its own argument. What holds across them:
 * **The accountability record** (`agent_accountability.ts`) is signed over a
   digest of each row, and the row is compared again whenever it is shown. The
   person who signs is a setting's (`agents.accountablePerson`), and the policy
-  permits the act. The statement is no token: its `typ` is its own.
+  permits the act. The setting holds a username; a row beside the record holds
+  the entry that had it when it was written, and that entry decides. The
+  statement is no token: its `typ` is its own.
 * **The audit trail** (`agent_audit_trail.ts`) follows an individual draft, so
   it is off and the setting names the revision. The chain is made at the
   EXPORT and says so. `tests/protocol/agent_trail_verifier.js` is a second

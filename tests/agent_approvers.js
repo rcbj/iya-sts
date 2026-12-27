@@ -18,6 +18,7 @@
 //   D  nobody, for a chain that cannot be read or has ended
 //   E  a disabled or unknown person is not available
 //   F  a member without an address, or disabled, is not asked
+//   I  a directory that cannot be read is not "nobody" (#3404)
 //   G  what a delegation covers: its own lists, or those above it
 //   H  the agents of a chain, the one that acts for the person first, for as
 //      long as the register has it, and on the session list and its log row
@@ -36,6 +37,7 @@ const { AgentSessionsApi } = require('../mgmt-api/agent_sessions_api');
 const applications = require('../common/applications');
 const approvals = require('../common/agent_approvals');
 const delegations = require('../common/agent_delegations');
+const credentials = require('../common/credentials');
 const errorCodes = require('../common/error_codes');
 const ldap = require('../ldap/ldap_server');
 
@@ -147,6 +149,59 @@ function covering(t, from, next) {
   log.debug('Leaving covering().');
 }
 
+// Whether `fn` throws while a member of `holder` does.
+function throwsWithout(holder, member, fn) {
+  log.debug('Entering throwsWithout(). ' + member);
+  const real = holder[member];
+  let thrown = false;
+  holder[member] = function () {
+    throw new Error('the directory is down');
+  };
+  try {
+    fn();
+  } catch (e) {
+    log.debug('Caught in throwsWithout(): ' + e.message);
+    thrown = true;
+  } finally {
+    holder[member] = real;
+  }
+  log.debug('Leaving throwsWithout(). ' + thrown);
+  return thrown;
+}
+
+function unread(t, id, groupDn, delegator, agentId) {
+  log.debug('Entering unread().');
+  const register = new agents.Agents(
+    agents.Agents.defaultDeps());
+  t.check(throwsWithout(credentials.directoryInstalled(),
+    'readDelegationFacts', () => AgentApprovers.of(id)),
+  'I. a person who cannot be read is not nobody');
+  const who = AgentApprovers.of(id).person;
+  for (const [holder, member] of [
+    [credentials.directoryInstalled(), 'readDelegationFacts'],
+    [credentials, 'accountDisabledState']]) {
+    t.check(throwsWithout(holder, member,
+      () => AgentApprovers.available(who)),
+    'I. whether they can answer is not no: ' + member);
+  }
+  t.check(throwsWithout(ldap, 'readGroupEntry',
+    () => register.groupDn(groupDn)), 'I. nor is a group');
+  let granted = null;
+  throwsWithout(ldap, 'readGroupEntry', function () {
+    granted = delegations.grant({ delegator: delegator, delegate: agentId,
+      sponsor: delegator, expiresAt: FUTURE, operations: ['read'],
+      approval: 'ciba', audiences: [AUDIENCE],
+      backupApproverGroup: groupDn });
+  });
+  t.equal(errorCodes.codeOf(granted || {}), 'STS-AGENT-0746',
+    'I. nor a backup approver group, when a delegation names it');
+  t.check(throwsWithout(ldap, 'readGroupEntry',
+    () => agents.principal(groupDn)), 'I. nor is whoever has a name');
+  t.equal(register.groupDn('apr-none-' + STAMP), '',
+    'I. a group that is not there is none');
+  log.debug('Leaving unread().');
+}
+
 async function cases(t) {
   log.debug('Entering cases().');
   const alice = person('alice', true);
@@ -171,6 +226,8 @@ async function cases(t) {
     return agent(t, alice.name, 'a' + made);
   };
   covering(t, alice.dn, next);
+  unread(t, delegate(t, alice.dn, next(), bob.dn), groupDn, alice.dn,
+    next());
   same(t, delegate(t, alice.dn, next(), bob.dn), alice.name, '',
     'A. the person who made it, and not its sponsor');
   const upper = next();

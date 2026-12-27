@@ -38,6 +38,7 @@ const HttpStatus = require('../common/http_status');
 const ownership = require('../common/ownership');
 const realms = require('../common/realms');
 const api = require('../mgmt-api/agent_holds_api');
+const adminApi = require('../mgmt-api/admin_api');
 const { gated } = require('./tools/agent_callers');
 
 const log = require('bunyan').createLogger({ name: 'agent_hold_operators',
@@ -233,6 +234,64 @@ function policy(t, cast) {
   log.debug('Leaving policy().');
 }
 
+// The host the policy is asked about is the host that is changed.
+async function confined(t, cast, id) {
+  log.debug('Entering confined().');
+  t.log.info('=== 5. their own host alone ===');
+  const count = function () {
+    return holds.list({ hosts: [cast.host, cast.other] }, 0, 100).total;
+  };
+  const before = count();
+  const body = { userId: 'nell', hostId: cast.other, holdId: id };
+  forbidden(t, await call('place', body, 'opal', OWNS), WRITE,
+    '5. a hold on another host is placed by its own stewards');
+  const both = await call('place', Object.assign({}, body,
+    { hostId: cast.host }), 'opal', OWNS);
+  t.check(both.status === HttpStatus.BAD_REQUEST &&
+    both.code === 'STS-AGENT-0744' && both.body.ok === false,
+  '5. one that names a hold as well is refused', JSON.stringify(both));
+  t.equal(count(), before, '5. and nothing is stored');
+  const admin = ['admin:read', 'admin:write'];
+  const check = { agentId: 'a', userId: 'nell' };
+  const two = await call('check', Object.assign({ hostId: cast.other,
+    holdId: id }, check), 'nell', admin);
+  t.check(two.status === HttpStatus.BAD_REQUEST &&
+    two.code === 'STS-AGENT-0744',
+  '5. a check names a host or a hold and not both', JSON.stringify(two));
+  const held = await call('check', Object.assign({}, check,
+    { userId: 'hal', holdId: id }), 'nell', admin);
+  t.check(held.code === 'STS-AGENT-0223' && held.body.ok === false,
+    '5. a check of a hold is of the host it is on', JSON.stringify(held));
+  const free = await call('check', Object.assign({ holdId: id }, check),
+    'nell', admin);
+  t.check(free.status === HttpStatus.OK && free.body.holdId === id,
+    '5. where nobody else is held', JSON.stringify(free));
+  const none = await call('check', Object.assign({ holdId: 'no-such' },
+    check), 'nell', admin);
+  t.check(none.body.ok === false, '5. an unknown hold is a refusal',
+    JSON.stringify(none));
+  const gate = new adminApi.AdminApi(adminApi.AdminApi.defaultDeps());
+  const asked = function (method, path, given) {
+    const got = gate.ownedOperationOf({ method: method,
+      path: '/admin-api/agent-holds' + path,
+      query: method === 'GET' ? given : {},
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(given) });
+    return got && got.id;
+  };
+  t.equal(asked('POST', '/place', body), cast.other,
+    '5. the gate asks about the host a hold is placed at');
+  t.equal(asked('POST', '/restore', body), cast.host,
+    '5. and about the host of the hold that is restored');
+  t.equal(asked('POST', '/restore', { hostId: cast.host }), null,
+    '5. a restore that names no hold is about no host');
+  t.equal(asked('GET', '', { host: cast.host }), cast.host,
+    '5. a list is of the host it names');
+  t.equal(asked('GET', '', { host: [cast.host] }), null,
+    '5. and of none where that is not one name');
+  log.debug('Leaving confined().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const made = realms.create({ id: REALM, domain: REALM + '.example.net',
@@ -257,6 +316,7 @@ async function run(t) {
     const id = await stewards(t, cast);
     await never(t, cast, id);
     policy(t, cast);
+    await confined(t, cast, id);
   });
   realms.remove(REALM);
   log.debug('Leaving run().');

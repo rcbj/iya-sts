@@ -82,6 +82,9 @@ function world() {
       covers: function () {
         return true;
       },
+      kindOf: function () {
+        return w.kind || 'ciba';
+      },
       mail: function () {
         return { send: function () {
           w.mails += 1;
@@ -213,6 +216,27 @@ async function repeating(t) {
   log.debug('Leaving repeating().');
 }
 
+// One given as ciba covers nothing where webauthn is asked for.
+async function stronger(t) {
+  log.debug('Entering stronger().');
+  const w = world();
+  const node = w.node();
+  await w.given(node, { runs: 5 });
+  const asked = next();
+  t.equal(errorCodes.codeOf(await node.book.settle(w.asking(asked,
+    { approval: 'webauthn' }))), PENDING,
+  'H. a delegation that asks for webauthn now asks the person');
+  // It is changed after the request was read.
+  w.kind = 'webauthn';
+  const late = next();
+  t.equal(errorCodes.codeOf(await node.book.settle(w.asking(late))),
+    'STS-AGENT-0745', 'H. also where it changed during the request');
+  w.kind = 'ciba';
+  t.equal((await node.book.settle(w.asking(late))).ok, true,
+    'H. and that transaction was not spent by it');
+  log.debug('Leaving stronger().');
+}
+
 async function nodes(t) {
   log.debug('Entering nodes().');
   const w = world();
@@ -262,6 +286,7 @@ async function run(t) {
   await given(t);
   await repeating(t);
   await nodes(t);
+  await stronger(t);
   await withdrawn(t);
   log.debug('Leaving run().');
 }

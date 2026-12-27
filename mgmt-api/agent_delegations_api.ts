@@ -69,6 +69,7 @@ const UNKNOWN_CODE = 'STS-AGENT-0180';
 const STORE_CODE = 'STS-AGENT-0181';
 const NAME_CODE = 'STS-AGENT-0182';
 const UNREADABLE_CODE = 'STS-AGENT-0330';
+const UNREAD_GROUP_CODE = 'STS-AGENT-0746';
 const REASON_CODE = 'STS-AGENT-0741';
 const STORE = 'The delegation could not be stored.';
 const NAME = 'Name the relationship.';
@@ -507,7 +508,7 @@ class AgentDelegationsApi {
           }).then(function (result: Json): void {
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;
-              const status = [STORE_CODE, UNREADABLE_CODE]
+              const status = [STORE_CODE, UNREADABLE_CODE, UNREAD_GROUP_CODE]
                 .indexOf(code) >= 0 ?
                 HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST;
               self.sendRefusal(res, code,

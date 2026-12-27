@@ -349,6 +349,10 @@ model AgentPortalAnswered {
         `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `503`:#{
+        `description`:"Who approves could not be read, so nothing is listed. Try again after `Retry-After`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `default`:#{
         `description`:"A refusal or a failure.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -370,6 +374,9 @@ op getAgentApprovalTasks(
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
@@ -410,7 +417,7 @@ op getAgentApprovalTasks(
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `503`:#{
-        `description`:"Whether the request had already been answered could not be asked, so nothing was recorded. Try again after `Retry-After`.",
+        `description`:"Whether the request had already been answered, who approves or what the delegation asks for could not be read, so nothing was recorded. Try again after `Retry-After`.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
