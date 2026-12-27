@@ -190,7 +190,10 @@ function walk(dir, out) {
   fs.readdirSync(dir, { withFileTypes: true }).forEach(function (entry) {
     const full = path.join(dir, entry.name);
     const rel = path.relative(ROOT, full).split(path.sep).join('/');
-    if (SKIP.test(rel) || OUTSIDE_THE_SERVICE.test(rel)) {
+    // `model_typespec.js` compiles in a directory of its own here, which can
+    // be gone before a file in it is read.
+    if (SKIP.test(rel) || OUTSIDE_THE_SERVICE.test(rel) ||
+        /^\.model-classes-/.test(entry.name)) {
       return;
     }
     if (entry.isDirectory()) {

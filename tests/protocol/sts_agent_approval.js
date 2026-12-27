@@ -337,7 +337,8 @@ async function bound(w, alice, agent) {
 async function stopped(w, alice, agent) {
   log.debug('Entering stopped().');
   const four = await approved(w, alice, agent, 'four');
-  const hosts = await kit.call('GET', BASE + '/admin-api/agent-hosts');
+  const hosts = await kit.call('GET', BASE +
+    '/admin-api/agent-hosts?q=' + encodeURIComponent(agent.client));
   const host = (hosts.json.rows || hosts.json.hosts || [])
     .filter(function (one) {
       return JSON.stringify(one).indexOf(agent.client) >= 0;

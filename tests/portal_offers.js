@@ -71,6 +71,7 @@ async function run(t) {
   const Offers = require('../portal/portal_offers');
   const PortalKit = require('../portal/web_portal_kit');
   const PortalShell = require('../portal/web_portal_shell');
+const PortalAgentTabs = require('../portal/web_agent_tabs');
   const Overview = require('../portal/web_overview');
   const WalletPages = require('../portal/web_wallet');
   const DelegatePages = require('../portal/web_delegate');
@@ -283,7 +284,8 @@ async function run(t) {
       const heldAll = {
         passkey: true, appPassword: true, hardware: true, hotp: true,
         yubiotp: true, piv: true, openpgp: true, smime: true,
-        selfIssued: true
+        selfIssued: true,
+        supervisor: true
       };
       // Protocols a fresh realm leaves off are turned on first, so every
       // column page can be shown. Kerberos needs its own name before it
@@ -327,6 +329,11 @@ async function run(t) {
             key: PortalShell.offerKeyOf(item.path), path: item.path
           });
         });
+      });
+      // The tabs of Agents have a switch each, as pages do (#3272).
+      const tabKeys = PortalAgentTabs.TABS.map(function (one) {
+        column.push({ key: one.key, path: one.path });
+        return one.key;
       });
       const settingKeys = {};
       const missing = [];
@@ -388,7 +395,7 @@ async function run(t) {
           extra.push('pages.' + key);
         }
       });
-      t.check(column.length === 39 && missing.length === 0 &&
+      t.check(column.length === 41 && missing.length === 0 &&
         extra.length === 0,
         'D1. the column, the Portal pages settings and offers.pages ' +
         'name the same pages, and each is shown with no override (the ' +
@@ -403,6 +410,7 @@ async function run(t) {
           ownedKeys.push(PortalShell.offerKeyOf(item.path));
         });
       });
+      ownedKeys.push(...tabKeys);
       ownedKeys.forEach(function (key) {
         set('portalPages.' + key, true);
       });
@@ -483,7 +491,14 @@ async function run(t) {
         if (PortalShell.pageHidden(path, onOffers) !== false) {
           parts.push('hidden-on');
         }
-        if (onNav.indexOf(href) < 0) {
+        // A tab is not in the column; its own bar leaves it out (#3272).
+        const tabbed = tabKeys.indexOf(key) >= 0;
+        const barred = function (offers) {
+          return PortalAgentTabs.shown(offers).some(function (one) {
+            return one.key === key;
+          });
+        };
+        if (tabbed ? !barred(onOffers) : onNav.indexOf(href) < 0) {
           parts.push('nav-on');
         }
         if (!offCat.pages || offCat.pages[key] !== false) {
@@ -493,7 +508,7 @@ async function run(t) {
         if (PortalShell.pageHidden(path, offOffers) !== true) {
           parts.push('hidden-off');
         }
-        if (offNav.indexOf(href) >= 0) {
+        if (tabbed ? barred(offOffers) : offNav.indexOf(href) >= 0) {
           parts.push('nav-off');
         }
         if (offNav.indexOf(neighborHref) < 0) {
@@ -785,6 +800,11 @@ async function run(t) {
 
       set('oid4vp.signInSelfIssued', false);
       set('did.personPublishing', false);
+      t.check(at(Offers.decide({}), 'pages', 'agentSupervision') === false &&
+        at(Offers.decide({ supervisor: true }), 'pages',
+           'agentSupervision') === true,
+      'D. agent supervision is offered to a supervisor and to nobody else ' +
+      '(#3271)');
       t.check(at(Offers.decide({}), 'pages', 'selfIssued') === false &&
         at(Offers.decide({ selfIssued: true }), 'pages', 'selfIssued') ===
           true,

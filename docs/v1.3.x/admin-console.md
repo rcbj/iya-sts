@@ -240,6 +240,7 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Removing a trust realm | always |
 | Granting an administrator role (`/admin/rbac`, a member of `ADMIN_READ`, `ADMIN_WRITE` or `SECURITY_ADMIN` on `/admin/roles` or a client conferring one, a member of one of their groups) | always, for those roles |
 | Changing which group holds an administrator role (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`) | always, whoever is in the group |
+| Naming the realm's [Agent Supervisors](agent-governance.md#the-agent-supervisor) (`roles.agentSupervisorGroup`), or adding a member to their group | always |
 | Revoking Admin Write or Security Administrator from one of its last two holders | when it would leave fewer than two |
 | Re-keying the Root, an Intermediate's branch or an Issuing CA | always |
 | Revoking a CA certificate (a serial on the Root's or an Intermediate's list) | always |
@@ -319,9 +320,9 @@ program calling `/admin-api` gets HTTP **202** with `pending: true`,
   administrator role if the role, its group, or the members of a group about
   to hold it have changed since it was asked for: it is listed as `failed`
   (`STS-ADMIN-1140`), and is asked for again.
-* **An administrator role's group is created with nobody in it.** With members
-  the create is refused (`STS-ADMIN-1142`). Each member is added afterwards,
-  and each waits for the second administrator.
+* **An administrator role's group, or the Agent Supervisors', is created with
+  nobody in it.** With members the create is refused (`STS-ADMIN-1142`). Each
+  member is added afterwards, and each waits for the second administrator.
 * **Withdraw.** Only the administrator who asked may withdraw the act.
 * **Expiry.** An act nobody decides expires after
   `admin.dualControlLifetimeHours` (24 by default) and never runs. Ask
@@ -1685,6 +1686,9 @@ issued to.
 * A **stick figure** is a party with an entry under `ou=users`, a **rectangle**
   one under `ou=applications`, a **rectangle with a figure inside** a party that
   is both, and a **hexagon** this service, labelled with the trust realm.
+* A **rectangle with a robot's head inside** is an [AI agent](agents.md),
+  under its display name, with where it is in its lifecycle. An agent and the
+  client it authenticates as are one box, which leads to the agent's page.
 * *Acts for* is the delegation relationship — amber for an impersonation,
   green for a delegation. *Reaches* is what the credential was FOR: its
   audience. A dashed grey line from the hexagon is this service having issued

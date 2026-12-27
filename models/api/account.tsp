@@ -396,7 +396,7 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
       `description`:"Which directory values the portal draws masked in this realm (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value, and Show reveals it with no audit row, since it is the person's own."
     }) `masking`?: {`on`: boolean; `attributes`: (string)[]};
     @js(#{
-      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column."
+      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column. `waiting` is how many requests wait for the person on a tab of Agents, absent where it could not be read."
     }) `offers`?: {
       `pages`?: {
         `overview`?: boolean;
@@ -430,11 +430,13 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `ciba`?: boolean;
         `accessRequests`?: boolean;
         `accessRequest`?: boolean;
+        `agents`?: boolean;
         `agentApprovals`?: boolean;
         `agentNotifications`?: boolean;
         `agentHosts`?: boolean;
         `agentDelegations`?: boolean;
         `agentSponsorships`?: boolean;
+        `agentSupervision`?: boolean;
         `device`?: boolean;
         `claimSources`?: boolean;
         `connectedAccounts`?: boolean
@@ -445,7 +447,9 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `yubiotp`?: boolean;
         `piv`?: boolean;
         `ssh`?: boolean;
-        `openpgp`?: boolean
+        `openpgp`?: boolean;
+        `agentHosts`?: boolean;
+        `agentSponsorships`?: boolean
       };
       `cards`?: {
         `deviceBound`?: boolean;
@@ -470,6 +474,11 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `smime`?: boolean;
         `openpgpEnrol`?: boolean;
         `pivEnrol`?: boolean
+      };
+      `waiting`?: {
+        `agentApprovals`?: integer;
+        `agentSponsorships`?: integer;
+        `agentSupervision`?: integer
       }
     }
   },
@@ -487,13 +496,27 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+model AccountAnnouncements {
+  `now`: numeric;
+  `everyMs`: numeric;
+  `announcements`: (WithIdAtMessage)[];
+  @js(#{`description`:"What waits for you (`waiting`), and what was answered since your tab first asked (`settled`). `path` is the page, below the portal."})
+  `attention`: {
+    `id`: string;
+    `at`: string;
+    `kind`: string;
+    `state`: "waiting" | "settled";
+    `path`: string;
+  }[];
+}
+
 @endpoint("/account-api/announcements",
   "get",
   #{
     `operationId`:"getAnnouncements",
     `tags`:#["API"],
     `summary`:"Announcements for everybody signed in to the portal",
-    `description`:"What an administrator broadcast to the user portal after `since` — the `now` this operation answered your tab's first ask with — within `ssf.announcementKeepS`, oldest first. With no `since` it answers only `now`, so a tab shows what arrived after it signed in. `everyMs` is how often to ask again.",
+    `description`:"What an administrator broadcast to the user portal after `since` — the `now` this operation answered your tab's first ask with — within `ssf.announcementKeepS`, oldest first. With no `since` it answers only `now`, so a tab shows what arrived after it signed in. `everyMs` is how often to ask again. `attention` is what waits for you: a request to answer, or a notice to read, with the portal page it is on.",
     `parameters`:#[
       #{
         `name`:"since",
@@ -529,7 +552,7 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
     `x-access`:"person"
   })
 op `getAnnouncements`(@js(#{`pattern`:"^[0-9]{1,16}$"}) `parameters/0/schema`: string,
-  `responses/200/content/application~1json/schema`: WithNowEveryMsAnnouncements,
+  `responses/200/content/application~1json/schema`: AccountAnnouncements,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,

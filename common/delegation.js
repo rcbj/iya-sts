@@ -1086,6 +1086,33 @@ function kerberosApplicationOf(name) {
   return resolved.via === 'listed' ? resolved.application : null;
 }
 
+// AN AGENT ACTS THROUGH ITS CLIENT (#3028). A token exchange names the agent,
+// `urn:uuid:<id>`, and a configured pair names the agent's client: one party,
+// so one box, the client's. A person's `urn:uuid:` is no agent's and is left.
+/**
+ * Returns the application an agent authenticates as, or '' when the value is
+ * no registered agent or it has no client.
+ *
+ * @param value - the identity as the act recorded it
+ * @returns the registered application's identifier, or ''
+ */
+function agentApplicationOf(value) {
+  log.debug("Entering agentApplicationOf().");
+  if (!/^urn:uuid:[0-9a-f-]{36}$/i.test(value)) {
+    log.debug("Leaving agentApplicationOf(). Not a uuid.");
+    return '';
+  }
+  let out = '';
+  try {
+    out = applicationNameOf(require('./agents').clientOf(value));
+  } catch (e) {
+    log.debug("Caught in agentApplicationOf(): " + ((e && e.message) || e));
+    out = '';
+  }
+  log.debug("Leaving agentApplicationOf(). " + (out || 'None.'));
+  return out;
+}
+
 /**
  * Returns the application a presented identity names when it is a client's
  * own subject, or '' when it is not one.
@@ -1105,6 +1132,11 @@ function clientApplicationOf(presented) {
   if (!value) {
     log.debug("Leaving clientApplicationOf(). Nothing presented.");
     return '';
+  }
+  const agent = agentApplicationOf(value);
+  if (agent) {
+    log.debug("Leaving clientApplicationOf(). An agent's client.");
+    return agent;
   }
   let found = null;
   try {

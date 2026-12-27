@@ -246,6 +246,39 @@ function childMain() {
          (me ? me.status + ' ' + JSON.stringify(me.json).slice(0, 160)
              : 'no answer'));
 
+    // --- 2b, 2c. a start that fails says so ---
+    // Until 2026-12-24 the page stood on "Signing in…" and said nothing.
+    const busy = makeEnv('/admin/users', '', async function (url, init) {
+      return String(url).indexOf('/admin-api/console/operations') >= 0
+        ? new Response('{"error":"temporarily_unavailable"}', {
+          status: HttpStatus.SERVICE_UNAVAILABLE })
+        : fetch(url, init);
+    });
+    runtime = new ConsoleRuntime(busy.env);
+    await signedIn(runtime);
+    await runtime.route();
+    note(/answered 503/.test(busy.env.document.body.innerHTML),
+         '2b. a list of operations that is refused is said on the page',
+         busy.env.document.body.innerHTML.slice(0, 300));
+    const cut = makeEnv('/admin/users', '', async function (url, init) {
+      if (String(url).indexOf('/admin-api/me') >= 0) {
+        throw new TypeError('the connection was closed');
+      }
+      return fetch(url, init);
+    });
+    runtime = new ConsoleRuntime(cut.env);
+    await signedIn(runtime);
+    let thrown = '';
+    await runtime.start().catch(function (e) {
+      thrown = String((e && e.message) || e);
+    });
+    note(/connection was closed/.test(thrown) &&
+         /could not be opened/.test(cut.env.document.body.innerHTML) &&
+         /connection was closed/.test(cut.env.document.body.innerHTML),
+         '2c. and so is a request that got no answer, which the browser ' +
+         'still records', thrown + ' ' +
+         cut.env.document.body.innerHTML.slice(0, 300));
+
     // --- 3. a nonce is asked for once, and sent ---
     let refused = false;
     const proofs = [];

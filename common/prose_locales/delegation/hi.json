@@ -136,8 +136,8 @@
     "text": "जहाँ पहुँचा जा रहा है — बैक-एंड सेवा, AppliesTo, audience या संसाधन। यह व्यक्ति नहीं बल्कि अनुप्रयोग है, और यही वह परत है जो निर्णय करती है कि इसमें से कुछ मायने रखता था या नहीं।"
   },
   "delegation.mapKey.table": {
-    "en": "4db151f5c8c7b7ac",
-    "text": "<table class=\"key\"><tr><th>आकार</th><th>इसका अर्थ</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr></table>"
+    "en": "bec559d29d7ec041",
+    "text": "<table class=\"key\"><tr><th>आकार</th><th>इसका अर्थ</th></tr><tr><td class=\"art\">{{art0}}</td><td>{{what0}}</td></tr><tr><td class=\"art\">{{art1}}</td><td>{{what1}}</td></tr><tr><td class=\"art\">{{art2}}</td><td>{{what2}}</td></tr><tr><td class=\"art\">{{art3}}</td><td>{{what3}}</td></tr><tr><td class=\"art\">{{art4}}</td><td>{{what4}}</td></tr><tr><td class=\"art\">{{art5}}</td><td>{{what5}}</td></tr><tr><td class=\"art\">{{art6}}</td><td>{{what6}}</td></tr><tr><td class=\"art\">{{art7}}</td><td>{{what7}}</td></tr><tr><td class=\"art\">{{art8}}</td><td>{{what8}}</td></tr><tr><td class=\"art\">{{art9}}</td><td>{{what9}}</td></tr><tr><td class=\"art\">{{art10}}</td><td>{{what10}}</td></tr><tr><td class=\"art\">{{art11}}</td><td>{{what11}}</td></tr><tr><td class=\"art\">{{art12}}</td><td>{{what12}}</td></tr><tr><td class=\"art\">{{art13}}</td><td>{{what13}}</td></tr><tr><td class=\"art\">{{art14}}</td><td>{{what14}}</td></tr></table>"
   },
   "delegation.mapKey.tail": {
     "en": "f364a7825f8f3e5f",
@@ -206,6 +206,10 @@
   "delegation.mapKey.param.row13": {
     "en": "98bf6ee6df94528f",
     "text": "<strong>धूसर और डैश वाला, षट्भुज से: इस सेवा ने उस पक्ष को जारी किया।</strong> यह उसके पास जाता है जिसने माँगा — मध्यस्थ जहाँ श्रृंखला में एक हो, आरंभिक पहचान जहाँ न हो।"
+  },
+  "delegation.mapKey.param.row14": {
+    "en": "c0cbbe3c3fc5d67e",
+    "text": "<strong>एक AI एजेंट।</strong> ऐसा अनुप्रयोग जिसे <code>ou=agents</code> के अंतर्गत कोई प्रविष्टि अपना क्लाइंट बताती है। सॉफ़्टवेयर उस एजेंट की पहचान से काम करता है, और उसके सामने कोई व्यक्ति नहीं बैठा है। पहली छोटी पंक्ति बताती है कि एजेंट अपने जीवनचक्र में कहाँ है।"
   },
   "delegation.mapKey.param.issuance0": {
     "en": "03efeb293124715d",
