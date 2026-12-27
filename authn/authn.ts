@@ -13659,8 +13659,10 @@ class Authn {
     }
     // REGISTER IS THE PASSKEY MIGRATION'S ACT (#2009 P2): another
     // activity's step has acts of its own (`postLoginMailAct()`).
-    if (String(due.activity || postLogin.PQC_MIGRATION) !==
-        postLogin.PQC_MIGRATION) {
+    const passkeyActivities = [postLogin.PQC_MIGRATION,
+      postLogin.CODE_TO_PASSKEY, postLogin.LOST_TOKEN_REPLACEMENT];
+    if (passkeyActivities.indexOf(String(due.activity ||
+        postLogin.PQC_MIGRATION)) < 0) {
       errorCodes.mark(res, 'STS-AUTHN-0602');
       this.stepRefused(res,
         Sentence.say('refusals.authn.postLoginOtherActivityPasskey'));
@@ -20456,6 +20458,10 @@ class Authn {
     // registration, not the sign-in, and are not used.
     if (step.postLogin) {
       this.deps.postLogin.noteDone(step.username, step.postLogin);
+      if (String(step.postLogin.activity || '') ===
+          this.deps.postLogin.LOST_TOKEN_REPLACEMENT) {
+        this.deps.postLogin.clearLostToken(step.username);
+      }
       this.deps.audit.audit({
         action: 'authn.post-login.done', outcome: 'success',
         actor: step.username, target: step.username, channel: 'http',

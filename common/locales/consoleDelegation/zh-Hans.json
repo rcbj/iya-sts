@@ -26,6 +26,7 @@
   "shapeBoth": "人员<strong>兼</strong>应用",
   "shapePerson": "人员",
   "shapeApplication": "应用",
+  "shapeAgent": "AI 代理",
   "shapeDashedTitle": "ou=users 和 ou=applications 都没有它的条目。其形状取决于它所扮演的角色。",
   "shapeDashed": "按其角色绘制&mdash;&mdash;两个存储都不认识它",
   "selfTargetTitle": "S4U2Self 是为自己请求票据，因此中间方和目标是同一方。图中没有为它画线，因为一条离开方框又回到原处的箭头什么也表达不了。",

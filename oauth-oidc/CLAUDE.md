@@ -7054,7 +7054,7 @@ and no `protected_resources` on discovery. The document's
 `authorization_servers` is this server's issuer. A resource on another
 origin is stored and left out of every document this response serves.
 The trust list stays unpublished. Nothing is fetched. A path that names
-no configured resource is Express's 404 (`STS-OAUTH-1056`). Setting,
+no configured resource is Express's 404 (`STS-OAUTH-1058`). Setting,
 removing or resetting the name `protected_resources` is
 `STS-ADMIN-1145`; a list that cannot be stored is `STS-ADMIN-1144`.
 
