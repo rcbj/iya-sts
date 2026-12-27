@@ -28,6 +28,8 @@ model AgentPortalPaging {
 model AgentPortalApprovalDetail {
   `name`: string;
   `value`: string;
+  @js(#{`description`:"Whether the agent's schema for the operation says what this detail holds. One it does not name is only what the agent wrote."})
+  `checked`: boolean;
 }
 
 @js(#{`description`:"What a person who approves this may let the agent repeat. Absent where the agent's policy allows none."})

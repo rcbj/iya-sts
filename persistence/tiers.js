@@ -621,6 +621,9 @@ const CELL_MINTED = [
   // When a person was first asked a post-login activity, until when they put
   // it off, and when they did it (#1096): somebody's, minted at their sign-in.
   'post_login.progress',
+  // A hardware-token loss that left no passkey or PIV credential (#2013):
+  // one person's marker, written at the loss and read at the next sign-in.
+  'post_login.lost_token',
   // The learned passkey clients (#1112): which browsers failed an ML-DSA
   // registration here, with a digest of each person who failed. An
   // OBSERVATION of this cell's own traffic, as `attribute_sources.status`

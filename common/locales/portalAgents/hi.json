@@ -16,6 +16,7 @@
   "approvals.currency": "मुद्रा",
   "approvals.transaction": "लेन-देन",
   "approvals.details": "एजेंट के भेजे विवरण",
+  "approvals.detailsUnchecked": "एजेंट के भेजे वे विवरण जिनका वर्णन इस सेवा को किसी ने नहीं दिया, इसलिए वे जाँचे नहीं गए हैं",
   "approvals.agent": "एजेंट",
   "approvals.through": "के माध्यम से",
   "approvals.for": "किसकी ओर से",

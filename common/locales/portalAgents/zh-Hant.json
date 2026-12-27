@@ -16,6 +16,7 @@
   "approvals.currency": "貨幣",
   "approvals.transaction": "交易",
   "approvals.details": "代理程式傳送的詳細資料",
+  "approvals.detailsUnchecked": "代理程式傳送、但沒有人向此服務說明過的詳細資料，因此未經檢查",
   "approvals.agent": "代理程式",
   "approvals.through": "經由",
   "approvals.for": "代表",
