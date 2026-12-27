@@ -46,7 +46,10 @@ function caller(who, roles, over, deps) {
     AgentAdministration.defaultDeps(), { effectiveRoles: () =>
       ({ roles: roles }) }, deps || {}));
   const gate = Object.assign({ name: who, kind: 'person', scopes: [],
-    clientId: 'a-client', roles: roles }, over || {});
+    clientId: 'a-client', roles: roles,
+    // The management gate records the realm that issued the token.
+    // A caller that carries none is nobody in this realm.
+    realm: require('../common/realms').currentId() }, over || {});
   log.debug('Leaving caller().');
   return asker.fromManagement({}, { locals: { apiCaller: gate,
     apiTokenClaims: { sub: gate.sub || '', client_id: gate.clientId } } });

@@ -47,6 +47,15 @@ const OTHER = 'urn:uuid:22222222-2222-4222-8222-222222222222';
 const GROUP = 'cn=payers,ou=groups,dc=example,dc=com';
 const HOUR = 3600;
 const CALLER = { kind: 'person', name: 'alice' };
+
+// A person of the ambient realm, as a verified caller carries it. One with
+// no realm is nobody here, and these checks are about the person.
+function here(name) {
+  log.debug('Entering here().');
+  log.debug('Leaving here().');
+  return { name: name, realm: require('../common/realms').currentId() };
+}
+
 const PAYMENT = { transaction_id: 'inv-1', actions: ['pay'],
                   identifier: 'https://bank.example/accounts/1',
                   payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' };
@@ -482,7 +491,7 @@ async function strengths(t) {
   for (const [kind, expected] of [['ciba', 'ciba'], ['none', 'ciba'],
     ['webauthn', 'webauthn']]) {
     w.kind = kind;
-    w.book.refusalOf(w.id(), { name: 'alice' }, 'approve', {});
+    w.book.refusalOf(w.id(), here('alice'), 'approve', {});
     t.equal(w.kindAsked, expected, 'K. asked for as ciba, of a delegation ' +
       'that says ' + kind + ': the policy is told ' + expected);
     t.equal(w.book.requestFor(w.id(), 'alice').approval, expected,
@@ -492,11 +501,11 @@ async function strengths(t) {
     throw new Error('the directory cannot be read');
   }]) {
     w.kind = kind;
-    const said = w.book.refusalOf(w.id(), { name: 'alice' }, 'approve', {});
+    const said = w.book.refusalOf(w.id(), here('alice'), 'approve', {});
     t.check(said && code(said) === 'STS-AGENT-0746',
       'K. a delegation nobody can read takes no approval',
       JSON.stringify(said));
-    t.equal(w.book.refusalOf(w.id(), { name: 'alice' }, 'deny', {}), null,
+    t.equal(w.book.refusalOf(w.id(), here('alice'), 'deny', {}), null,
       'K. and can still be denied');
     t.equal(code(await w.book.answer(w.id(), 'alice', true, {})),
       'STS-AGENT-0746', 'K. nor is one written down');
@@ -555,7 +564,7 @@ async function strengths(t) {
   await w.settle();
   const asked = w.id();
   w.unread = true;
-  t.equal(code(w.book.refusalOf(asked, { name: 'alice' }, 'approve', {})),
+  t.equal(code(w.book.refusalOf(asked, here('alice'), 'approve', {})),
     'STS-AGENT-0746', 'K. whom a request waits for has to be read');
   t.equal(code(await w.book.answer(asked, 'alice', true, {})),
     'STS-AGENT-0746', 'K. when it is answered as well');
