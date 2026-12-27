@@ -213,19 +213,17 @@ class CellApprovals {
     const self = this;
     const channel = require('./cell_channel');
     const peer = (ctx: Json): string => String((ctx && ctx.peer) || '');
+    // Each rests on a row a worker wrote. A process that has not read it
+    // answers 503 (STS-CELL-0229), and a delivery is tried again.
     channel.registerOp(WAITING_OP, function (body: Json, ctx: Json) {
       return self.opWaiting(body, peer(ctx));
-    });
+    }, { reads: true });
     channel.registerOp(ANSWER_OP, function (body: Json, ctx: Json) {
       return self.opAnswer(body, peer(ctx));
-    });
-    channel.registerOp(NOTICE_OP, async function (body: Json, ctx: Json) {
-      if (!(await self.deps.synced())) {
-        // The delivery is tried again.
-        throw new Error('this cell has not read what it stored');
-      }
+    }, { reads: true });
+    channel.registerOp(NOTICE_OP, function (body: Json, ctx: Json) {
       return self.opNotice(body, peer(ctx));
-    });
+    }, { reads: true });
     log.debug("Leaving CellApprovals.install().");
   }
 

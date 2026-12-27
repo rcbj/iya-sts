@@ -219,15 +219,13 @@ class CellPeople {
   install(): void {
     log.debug("Entering CellPeople.install().");
     const self = this;
+    // Somebody disabled at home a moment ago was written by another
+    // process. Without that read, nobody can be said to stand, and the
+    // asking cell is answered 503 (STS-CELL-0229).
     require('./cell_channel').registerOp(STANDING_OP,
       async function (body: Json, ctx: Json) {
-        // Somebody disabled at home a moment ago was disabled by another
-        // process. Without that read, nobody can be said to stand.
-        if (!(await require('./cell_channel').upToDate())) {
-          throw new Error('this cell has not read what it stored');
-        }
         return self.answer(body, String((ctx && ctx.peer) || ''));
-      });
+      }, { reads: true });
     log.debug("Leaving CellPeople.install().");
   }
 
@@ -902,9 +900,12 @@ class CellPeople {
   private refuse(req: Json, res: Json, send: Json, code: string,
       body: Json): unknown {
     log.debug("Entering CellPeople.refuse(). " + code);
+    // The path can carry a credential. `loggedPath` is what a log line may
+    // say of a request's own URL (#2403).
     log.warn(errorCodes.tag(code) + 'cells: ' + req.method + ' ' +
-             String(req.path || '') + ' is refused as unavailable: the home ' +
-             'cell of a person it depends on did not say whether they stand.');
+             require('./audit').loggedPath(String(req.path || '')) +
+             ' is refused as unavailable: the home cell of a person it ' +
+             'depends on did not say whether they stand.');
     errorCodes.mark(res, code);
     const type = typeof res.get === 'function' ? res.get('Content-Type') : '';
     if (!/json/i.test(String(type || 'json'))) {

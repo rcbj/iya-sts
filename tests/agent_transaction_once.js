@@ -127,6 +127,11 @@ function cell(name, shared) {
     covers: function () {
       return true;
     },
+    // No delegation is registered, so the kind is said here. '' is not
+    // an approval, and answer() would leave the request pending (#3282).
+    kindOf: function () {
+      return 'ciba';
+    },
     mail: function () {
       return { send: function () {
         w.mails += 1;
