@@ -1180,6 +1180,9 @@ async function run(t) {
                                      unset]));
       dualControl.resetForTests();
     });
+    // While ann and ben still hold Admin Write. The finally below removes
+    // them, and with one administrator an act runs at once.
+    await supervisors(t, 'dcs' + stamp, ann, ben);
   } finally {
     before.forEach(function (one) {
       if (one.set) {
@@ -1217,7 +1220,6 @@ async function run(t) {
   }));
   t.check(left.length === 0, 'D6. the people, groups and settings of the ' +
           'default realm are as they were', left.join(' '));
-  await supervisors(t, 'dcs' + stamp, ann, ben);
 
   // E. NOTHING NEW GOES UNJUDGED
   const files = sources(ROOT, []);
