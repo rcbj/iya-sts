@@ -89,6 +89,11 @@ const FIELDS: Record<string, Field> = {
                typed: true },
   operations: { name: 'operations', kind: 'operations', many: true,
                 typed: true },
+  // One schema's operation, posted as `operation`. `*` can be typed: the
+  // register does not list it, and with no schema it makes every
+  // consequential operation require a reason.
+  schemaOperation: { name: 'operation', kind: 'operations', typed: true,
+                     form: 'registerSchema', max: 128 },
   federation: { name: 'federation', kind: 'federations' },
   // An agent's limits.
   forbiddenOperations: { name: 'forbiddenOperations', kind: 'operations',

@@ -352,7 +352,7 @@ class AgentsPage {
         (forms ? forms.change : '') +
         (c.security ? AgentsPage.policyForm(t, agent, state) +
           AgentsPage.riskForm(t, agent) +
-          AgentsPage.schemaForm(t, agent) : '')],
+          AgentsPage.schemaForm(t, agent, state) : '')],
       ['state', forms ? AgentsPage.acts(t, agent) + forms.quarantine +
         forms.review + forms.drill : ''],
       ['record', WebKit.frame(AgentsPage.sessionTable(t, sessions) +
@@ -385,8 +385,9 @@ class AgentsPage {
           t.html('consoleAgents.schemaCurrent') : '') + '</td><td>' +
         t.html('consoleAgents.schemaSource', { source: one.source }) +
         '</td><td>' + t.html('consoleAgents.schemaReason',
-          { reason: one.reason }) + '</td><td>' + esc(one.at) + ' ' +
-        esc(one.by) + '</td><td><details><summary><code>' +
+          { reason: one.reason }) + '</td><td>' +
+        esc(WebKit.instantText(one.at)) + ' ' + esc(one.by) +
+        '</td><td><details><summary><code>' +
         esc(one.digest) + '</code></summary><pre>' + esc(one.schema) +
         '</pre></details></td></tr>';
     }).join('');
@@ -408,12 +409,17 @@ class AgentsPage {
 
   /**
    * Registers the next version of one schema: a Security Administrator's.
+   * The operation is searched for, as the other operations on these pages
+   * are. `*` can still be typed: the register does not list it, and with
+   * no schema it makes every consequential operation require a reason.
+   * The schema text is not a name of anything this realm holds.
    *
    * @param t - the translator
    * @param agent - the agent
+   * @param state - the page's state after a search
    * @returns the HTML
    */
-  static schemaForm(t: Json, agent: Json): string {
+  static schemaForm(t: Json, agent: Json, state?: Json): string {
     const pick = function (name: string, label: string,
                            values: string[], key: string): string {
       return '<div class="formrow"><label for="agents-schema-' + name +
@@ -423,9 +429,14 @@ class AgentsPage {
           t.html('consoleAgents.' + key, { [name]: one }) + '</option>')
           .join('') + '</select></div>';
     };
+    const draft = AgentPeople.draftOf(state, 'registerSchema',
+      'schemaOperation') || {};
     return WebKit.frame(AgentsPage.form(String(agent.id || ''),
-      'registerSchema', AgentsPage.textRow('agents-schema-operation',
-        'operation', t.html('consoleAgents.schemaOperation'), '', 128) +
+      'registerSchema', AgentPeople.defaultButton(
+        t.html('consoleAgents.registerSchema')) + '<div class="fg">' +
+        AgentPeople.cell(t, 'schemaOperation',
+          t.html('consoleAgents.schemaOperation'), draft.operation, PAGE,
+          (state || {}).finds, '') + '</div>' +
         pick('use', 'schemaUseHead', ['request', 'result'], 'schemaUse') +
         pick('source', 'schemaSourceHead', ['administrator', 'mcp'],
              'schemaSource') +
