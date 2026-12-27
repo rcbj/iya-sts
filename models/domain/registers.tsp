@@ -763,6 +763,26 @@ model PostLoginPolicy {
   @fromAttr(#{attr: "stsPostLoginPivTarget"})
   `pivTarget`?: string;
 
+  // #2013 U8: the independent one-time-code-to-passkey activity.
+  @fromAttr(#{attr: "stsPostLoginCodeEnabled"})
+  `codeEnabled`?: string;
+
+  @fromAttr(#{attr: "stsPostLoginCodeSnoozeDays"})
+  `codeSnoozeDays`?: string;
+
+  @fromAttr(#{attr: "stsPostLoginCodeGraceDays"})
+  `codeGraceDays`?: string;
+
+  // #2013 U9: replacement following the loss of the last hardware key.
+  @fromAttr(#{attr: "stsPostLoginLostTokenEnabled"})
+  `lostTokenEnabled`?: string;
+
+  @fromAttr(#{attr: "stsPostLoginLostTokenSnoozeDays"})
+  `lostTokenSnoozeDays`?: string;
+
+  @fromAttr(#{attr: "stsPostLoginLostTokenGraceDays"})
+  `lostTokenGraceDays`?: string;
+
   @fromAttr(#{attr: "stsPostLoginPrecedence"})
   `precedence`?: integer;
 
