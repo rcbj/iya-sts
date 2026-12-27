@@ -123,6 +123,8 @@ Scope: `admin:read`.
 | `capabilities.grant_management_endpoint` | string |  |  |
 | `capabilities.grant_types_supported` | list |  |  |
 | `capabilities.grant_types_supported[]` | string |  |  |
+| `capabilities.identity_chaining_requested_token_types_supported` | list |  |  |
+| `capabilities.identity_chaining_requested_token_types_supported[]` | string |  |  |
 | `capabilities.introspection_encryption_alg_values_supported` | list |  |  |
 | `capabilities.introspection_encryption_alg_values_supported[]` | string |  |  |
 | `capabilities.introspection_encryption_enc_values_supported` | list |  |  |
