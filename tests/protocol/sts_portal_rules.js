@@ -76,6 +76,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password.js");
 const portal = require("./portal_signin.js");
 const HttpStatus = require('../../common/http_status');
 
@@ -186,13 +187,22 @@ async function makeRealm(id, mode) {
 
 async function person(realm, username, attributes) {
   log.debug("Entering person(). " + username);
+  // A password an administrator set is a temporary one in product.
+  const temporary = ownPassword.temporaryFor(PASSWORD);
   const made = await ok(rb(realm) + "/admin-api/users/create", {
     username: username, invent: false, credential: "password",
-    password: PASSWORD,
+    password: temporary,
     attributes: Object.assign({ cn: "Person " + username, givenName: "Pr",
                                 sn: username, mail: username +
                                   "@pr.example.test" }, attributes || {}) },
     "created " + username + " in " + realm);
+  await ownPassword.chooseOwn(rb(realm), username, temporary, PASSWORD,
+    function (who, value) {
+      log.debug("Entering setPassword().");
+      log.debug("Leaving setPassword().");
+      return send("POST", rb(realm) + "/admin-api/users/set-password",
+                  { user: who, password: value });
+    });
   log.debug("Leaving person().");
   return made;
 }
@@ -715,8 +725,8 @@ async function partDelegate() {
   const bobAttrs = await valuesOf(R_DELEG, BOB, "stsProvisionedBy");
   assert.deepStrictEqual(bobAttrs, []);
   const usersDn = String(aliceMade.dn).replace(/^[^,]+,/, "");
-  const ldapUrl = process.env.STS_LDAPS_URL || ("ldaps://localhost:" +
-    (process.env.STS_LDAPS_PORT || 636));
+  const ldapUrl = process.env.STS_LDAPS_URL || ("ldaps://" +
+    new URL(base).hostname + ":" + (process.env.STS_LDAPS_PORT || 636));
   const defaultCount = async function () {
     log.debug("Entering defaultCount().");
     const r = await send("GET", base + "/admin-api/audit?per=500&code=" +
@@ -726,7 +736,12 @@ async function partDelegate() {
   };
   const c76 = await codeCount(R_DELEG, "STS-LDAP-0076") +
     await defaultCount();
-  const added = await ldapAdd(ldapUrl, aliceMade.dn,
+  // Somebody who may write the directory in product too, where anybody else
+  // is refused for that before the attribute is looked at.
+  const writer = await person(R_DELEG, TOKEN + "-writer");
+  await ok(api + "/rbac/grant", { username: TOKEN + "-writer",
+    role: "write" }, "granted Admin Write");
+  const added = await ldapAdd(ldapUrl, writer.dn,
     "uid=" + TOKEN + "-ldapforged," + usersDn,
     { objectClass: ["inetOrgPerson"], uid: TOKEN + "-ldapforged",
       cn: "Forged", sn: "Forged", stsProvisionedBy: "federation:x" });
@@ -742,7 +757,7 @@ async function partDelegate() {
   check("B10. an LDAP add naming stsProvisionedBy is refused " +
         "(STS-LDAP-0076), and no entry is made", function () {
     assert.strictEqual(added.ok, false, JSON.stringify(added));
-    assert.ok(n76 > c76, c76 + " -> " + n76);
+    assert.ok(n76 > c76, c76 + " -> " + n76 + " " + added.error);
     assert.ok(!/stsprovisionedby/i.test(ldapThere.raw),
               ldapThere.raw.slice(0, 300));
   });

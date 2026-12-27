@@ -442,6 +442,17 @@ model BackchannelAuthenticationRequest {
   @param(#{ maxLength: 4096, cite: "FAPI-CIBA section 5.3" })
   request_context?: string;
 
+  /** One `agent_transaction`: an agent asks for an approval (#3322). */
+  @param(#{ cap: "TEXT", cite: "RFC 9396 section 2" })
+  authorization_details?: string;
+
+  /** MAY be repeated. Read with an `agent_transaction` only. */
+  @param(#{ kind: "uri", cite: "RFC 8707 section 2" })
+  resource?: string[];
+
+  @param(#{ maxLength: 256, cite: "this service's own (#3028)" })
+  agent_session?: string;
+
   @param(#{ maxLength: 128, cite: "Grant Management for OAuth 2.0 section 4.1" })
   grant_id?: string;
 

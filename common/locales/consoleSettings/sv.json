@@ -50,5 +50,20 @@
   "forms.fixed": "<strong>{fixed} av dessa {all} kan inte ändras medan tjänsten körs.</strong> De visas med inaktiverade fält och orsaken bredvid var och en, i stället för att döljas: de förbrukades när tjänsten började lyssna — en bunden socket, ett certifikats namn, Kerberos principaldatabas och dess långtidsnycklar, katalogens bas-DN — och att godta en ändring av en av dem skulle inte göra något men se ut som om det fungerat.",
   "forms.overridden": "{n} av dessa har en körtidsåsidosättning i kraft: ",
   "forms.overriddenEnd": ". Varje rads Reset sätter tillbaka den till värdet som dess fil eller miljövariabel ger den.",
-  "forms.tail": " har hela tabellen — varje inställning tjänsten har, oavsett vilken sida som redigerar den — och raderna som inte hör till något protokoll. Samma inställningar som JSON finns på <code>{path}?format=json</code> och <code>GET /admin-api/config</code>; de fyra åtgärderna är <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> och <code>/reset-all</code>."
+  "forms.tail": " har hela tabellen — varje inställning tjänsten har, oavsett vilken sida som redigerar den — och raderna som inte hör till något protokoll. Samma inställningar som JSON finns på <code>{path}?format=json</code> och <code>GET /admin-api/config</code>; de fyra åtgärderna är <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> och <code>/reset-all</code>.",
+  "entries.asStored": "Som den är sparad",
+  "entries.unread": "Redigeraren kan inte läsa posten, så den visas som den är sparad och behålls oförändrad.",
+  "entries.laterIdle": "Posten har ingen verkan: en tidigare med samma namn gäller.",
+  "entries.earlierIdle": "Posten har ingen verkan: en senare med samma namn gäller.",
+  "entries.entry": "Post {n}",
+  "entries.remove": "Ta bort",
+  "entries.removeEntry": "Ta bort post {n}",
+  "entries.choose": "(välj)",
+  "entries.optional": "(valfritt)",
+  "entries.none": "Inga poster.",
+  "entries.add": "Lägg till en post",
+  "boxes.legend": "Markera det som gäller.",
+  "boxes.outside": "inte ett av de kända värdena",
+  "unsaved": "inte sparad",
+  "nothingChanged": "Ingen inställning ändrades, så inget sparades."
 }

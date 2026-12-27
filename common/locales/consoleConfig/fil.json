@@ -9,6 +9,8 @@
   "overridesInForce": "{n} runtime override ang umiiral, saanman sa serbisyo:",
   "resetAll": "I-reset lahat",
   "noOverrides": "Walang runtime override na umiiral saanman sa serbisyong ito: ang bawat value ay galing sa environment o sa isa sa dalawang appconfig file.",
+  "realmSettings": "May {n} sariling setting ang realm na ito. Ang ilan ay itinakda nang likhain ang realm. Nire-reset ang bawat isa sa sarili nitong row:",
+  "realmSettingsNone": "Walang setting na itinakda ang realm na ito: ang bawat value ay ang sa buong serbisyo.",
   "resetAllHere": "<strong>Narito ang I-reset lahat at wala sa anumang pahina ng protocol</strong>, dahil binubura nito ang bawat override sa serbisyo at hindi lang ang mga nasa ibaba nito. Ang button na ganoon kalayo ang abot mula sa pahina ng Kerberos ang magiging tanging kontrol sa console na ito na hindi makikita ang lawak ng epekto mula sa pinagpindutan nito.",
   "whereEdited": "Kung saan ine-edit ang bawat setting",
   "wholeTable": "Ang buong table, grupo-grupo, sa pagkakasunod na idineklara ng <code>config.js</code>. Ang column na <em>Pahina</em> ay kung saan ipinapakita ang form ng grupong iyon; ang mga bilang ay para sa grupo, at ang <em>Na-override</em> ay kung ilan sa mga ito ang may umiiral na runtime override ngayon.",
@@ -18,5 +20,8 @@
   "thOverridden": "Na-override",
   "thPage": "Pahina",
   "pagesAnd": " at ",
-  "overJson": "Ang buong table sa JSON — bawat setting, alinmang pahina ang nag-e-edit nito — ay nasa <code>/admin/config?format=json</code> at <code>GET /admin-api/config</code>; ang apat na aksyon sa mga pahinang ito ay <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> at <code>/reset-all</code>."
+  "overJson": "Ang buong table sa JSON — bawat setting, alinmang pahina ang nag-e-edit nito — ay nasa <code>/admin/config?format=json</code> at <code>GET /admin-api/config</code>; ang apat na aksyon sa mga pahinang ito ay <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> at <code>/reset-all</code>.",
+  "find": "Maghanap ng setting",
+  "found": "{n} setting ang nahanap.",
+  "foundMore": "{n} setting ang nahanap; ipinapakita ang unang {shown}."
 }

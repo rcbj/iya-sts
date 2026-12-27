@@ -182,8 +182,8 @@
     },
     "agent-approval-waiting": {
       "subject": "La demande d’un agent attend votre approbation sur {{service}}",
-      "text": "Bonjour {{user}},\n\nUn agent veut faire quelque chose qui nécessite une approbation, et vous êtes l’une des personnes qui peuvent répondre. Connectez-vous au portail utilisateur et ouvrez Approbations d’agent pour voir l’opération, la ressource et les détails, puis approuver ou refuser.\n\nLa demande est passée par ces agents, dans cet ordre : {{agents}}\n\nRien ne se passe tant que personne ne l’approuve.\n",
-      "html": "<p>Bonjour <strong>{{user}}</strong>,</p><p>Un agent veut faire quelque chose qui nécessite une approbation, et vous êtes l’une des personnes qui peuvent répondre. Connectez-vous au portail utilisateur et ouvrez Approbations d’agent pour voir l’opération, la ressource et les détails, puis approuver ou refuser.</p><p>La demande est passée par ces agents, dans cet ordre : <strong>{{agents}}</strong></p><p>Rien ne se passe tant que personne ne l’approuve.</p>"
+      "text": "Bonjour {{user}},\n\nUn agent veut faire quelque chose qui nécessite une approbation, et vous êtes l’une des personnes qui peuvent répondre. Connectez-vous au portail utilisateur et ouvrez Approbations d’agent pour voir l’opération, la ressource et les détails, puis approuver ou refuser.\n\nCe qu’il veut faire, selon ses propres termes : {{asks}}\n\nLa demande est passée par ces agents, dans cet ordre : {{agents}}\n\nRien ne se passe tant que personne ne l’approuve.\n\n{{link}}\n",
+      "html": "<p>Bonjour <strong>{{user}}</strong>,</p><p>Un agent veut faire quelque chose qui nécessite une approbation, et vous êtes l’une des personnes qui peuvent répondre. Connectez-vous au portail utilisateur et ouvrez Approbations d’agent pour voir l’opération, la ressource et les détails, puis approuver ou refuser.</p><p>Ce qu’il veut faire, selon ses propres termes : <strong>{{asks}}</strong></p><p>La demande est passée par ces agents, dans cet ordre : <strong>{{agents}}</strong></p><p>Rien ne se passe tant que personne ne l’approuve.</p><p><a href=\"{{link}}\">{{link}}</a></p>"
     },
     "agent-state": {
       "subject": "Un agent a changé d’état sur {{service}}",
@@ -192,8 +192,8 @@
     },
     "agent-sponsor-asked": {
       "subject": "On vous demande de parrainer un agent sur {{service}}",
-      "text": "Le parrain de l’agent {{agent}} est parti, et on vous demande de prendre le relais. Connectez-vous au portail utilisateur et ouvrez Parrainage d’agents pour accepter ou refuser. Rien ne change tant que vous n’acceptez pas.\n",
-      "html": "<p>Le parrain de l’agent <strong>{{agent}}</strong> est parti, et on vous demande de prendre le relais. Connectez-vous au portail utilisateur et ouvrez Parrainage d’agents pour accepter ou refuser. Rien ne change tant que vous n’acceptez pas.</p>"
+      "text": "Le parrain de l’agent {{agent}} est parti, et on vous demande de prendre le relais. Connectez-vous au portail utilisateur et ouvrez Parrainage d’agents pour accepter ou refuser. Rien ne change tant que vous n’acceptez pas.\n\n{{link}}\n",
+      "html": "<p>Le parrain de l’agent <strong>{{agent}}</strong> est parti, et on vous demande de prendre le relais. Connectez-vous au portail utilisateur et ouvrez Parrainage d’agents pour accepter ou refuser. Rien ne change tant que vous n’acceptez pas.</p><p><a href=\"{{link}}\">{{link}}</a></p>"
     },
     "agent-sponsor-missing": {
       "subject": "Un agent n’a pas de parrain sur {{service}}",

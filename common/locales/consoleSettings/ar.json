@@ -50,5 +50,20 @@
   "forms.fixed": "<strong>لا يمكن تغيير {fixed} من أصل {all} أثناء تشغيل هذه الخدمة.</strong> تُعرض ومدخلاتها معطّلة والسبب بجانب كل منها، لا مخفية: استُهلكت قبل أن تستمع هذه الخدمة — مقبس مرتبط، وأسماء شهادة، وقاعدة بيانات أصول Kerberos ومفاتيحها طويلة الأجل، وDN الأساسي للدليل — وقبول تغيير في أحدها لا يفعل شيئًا ويبدو كأنه نجح.",
   "forms.overridden": "{n} من هذه عليه تجاوز وقت تشغيل نافذ: ",
   "forms.overriddenEnd": ". تُعيد إعادة التعيين في كل صف القيمة التي يعطيها ملفه أو متغير بيئته.",
-  "forms.tail": " يحمل الجدول كله — كل إعداد في هذه الخدمة، أي صفحة تحرّره — والصفوف التي لا تنتمي إلى بروتوكول. الإعدادات نفسها عبر JSON عند <code>{path}?format=json</code> و<code>GET /admin-api/config</code>؛ والإجراءات الأربعة هي <code>POST /admin-api/config/set</code> و<code>/set-many</code> و<code>/reset</code> و<code>/reset-all</code>."
+  "forms.tail": " يحمل الجدول كله — كل إعداد في هذه الخدمة، أي صفحة تحرّره — والصفوف التي لا تنتمي إلى بروتوكول. الإعدادات نفسها عبر JSON عند <code>{path}?format=json</code> و<code>GET /admin-api/config</code>؛ والإجراءات الأربعة هي <code>POST /admin-api/config/set</code> و<code>/set-many</code> و<code>/reset</code> و<code>/reset-all</code>.",
+  "entries.asStored": "كما هو مخزَّن",
+  "entries.unread": "لا يمكن لهذه الأداة قراءة هذا الإدخال، ولذلك يُعرض كما هو مخزَّن ويُحفظ دون تغيير.",
+  "entries.laterIdle": "ليس لهذا الإدخال أثر: يوجد إدخال سابق بالاسم نفسه وهو المعمول به.",
+  "entries.earlierIdle": "ليس لهذا الإدخال أثر: يوجد إدخال لاحق بالاسم نفسه وهو المعمول به.",
+  "entries.entry": "الإدخال {n}",
+  "entries.remove": "إزالة",
+  "entries.removeEntry": "إزالة الإدخال {n}",
+  "entries.choose": "(اختر)",
+  "entries.optional": "(اختياري)",
+  "entries.none": "لا توجد إدخالات.",
+  "entries.add": "إضافة إدخال",
+  "boxes.legend": "حدِّد ما ينطبق.",
+  "boxes.outside": "ليست من القيم المعروفة",
+  "unsaved": "لم يُحفظ",
+  "nothingChanged": "لم يتغير أي إعداد، ولذلك لم يُحفظ شيء."
 }
