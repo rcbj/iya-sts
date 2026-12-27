@@ -247,9 +247,8 @@ async function applied(t, pair) {
                                   { max: 1 });
       } catch (e) {
         log.debug("Caught in applied(): " + ((e && e.message) || e));
-        t.log.info('B. ' + engine + ': its driver is not installed here (' +
-                   ((e && e.message) || e) + '); its settings are not ' +
-                   'asserted');
+        t.skip('B (' + engine + ')', 'its driver is not installed here (' +
+               ((e && e.message) || e) + ')');
         continue;
       }
       const held = pool.knex.client.connectionSettings;
@@ -429,8 +428,7 @@ async function realPostgres(t) {
   log.debug("Entering realPostgres().");
   const url = process.env.STS_TEST_PG_CLIENT_CERT_URL || '';
   if (!url) {
-    t.log.info('=== F. skipped: STS_TEST_PG_CLIENT_CERT_URL names no ' +
-               'database ===');
+    t.skip('F', 'STS_TEST_PG_CLIENT_CERT_URL names no database');
     log.debug("Leaving realPostgres(). Skipped.");
     return;
   }
@@ -505,8 +503,7 @@ async function realMariadb(t) {
   log.debug("Entering realMariadb().");
   const url = process.env.STS_TEST_MARIADB_CLIENT_CERT_URL || '';
   if (!url) {
-    t.log.info('=== G. skipped: STS_TEST_MARIADB_CLIENT_CERT_URL names no ' +
-               'database ===');
+    t.skip('G', 'STS_TEST_MARIADB_CLIENT_CERT_URL names no database');
     log.debug("Leaving realMariadb(). Skipped.");
     return;
   }

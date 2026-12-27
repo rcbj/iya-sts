@@ -626,6 +626,26 @@ class Krb5Trusts {
     return found;
   }
 
+  /**
+   * The realm of a configured trust, enabled or not, whose name is this one
+   * ignoring case; for a person's name, which the directory finds ignoring
+   * case (#3349). Everything else here compares a realm exactly.
+   *
+   * @param realmName - the name
+   * @returns the partner realm as configured, or ''
+   */
+  partnerNamed(realmName: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Krb5Trusts.partnerNamed().");
+    const wanted = String(realmName || '').toLowerCase();
+    const found = wanted ? this.allRead().filter(function (one: Json) {
+      return String(one.record.partnerRealm).toLowerCase() === wanted;
+    })[0] : null;
+    log.debug("Leaving Krb5Trusts.partnerNamed(). " +
+              (found ? 'Held.' : 'None.'));
+    return found ? String(found.record.partnerRealm) : '';
+  }
+
   // =========================================================================
   // THE PUBLIC VIEW: the record with its keys described, never carried.
   // =========================================================================
@@ -3089,6 +3109,7 @@ export = {
   pair: slot.forward('pair'),
   seedEntries: slot.forward('seedEntries'),
   routeHost: slot.forward('routeHost'),
+  partnerNamed: slot.forward('partnerNamed'),
   unavailableReason: slot.forward('unavailableReason'),
   trustPrincipal: slot.forward('trustPrincipal'),
   recordFor: slot.forward('recordFor'),

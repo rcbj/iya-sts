@@ -23,8 +23,9 @@
 //
 // A GROUP ITSELF CAN GRANT SOMETHING NOW, AND NONE OF IT GOES THROUGH HERE.
 // This paragraph used to say a group granted nothing at all, bar two. By now:
-// `admin.readGroup` and `admin.writeGroup` (`cn=admin-read`, `cn=admin-write`)
-// decide who may use the ADMIN CONSOLE (`admin-ui/admin_rbac.ts`);
+// `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`
+// (`cn=admin-read`, `cn=admin-write`, `cn=security-admin`) decide who may use
+// the ADMIN CONSOLE (`admin-ui/admin_rbac.ts`);
 // `roles.remotePepGroup` and `roles.xacmlUserGroup` grant the built-in
 // REMOTE_PEPS and XACML_USER roles; and a group may be a member of a
 // configured role in `ou=roles` (`common/roles.js`). Every one of those reads
@@ -830,8 +831,8 @@ class GroupClaims {
       // the API is read by people who never open the console.
       grants: 'A group here grants nothing. No endpoint in this service ' +
               'reads this claim and nothing decides anything on it; the ' +
-              'token merely carries it. The two admin-console roles are the ' +
-              'one exception and are not an exception to THIS sentence: they ' +
+              'token merely carries it. The admin-console roles are the one ' +
+              'exception and are not an exception to THIS sentence: they ' +
               'are read from the directory by /admin and never from this ' +
               'claim, so a token carrying admin-write can still do nothing a ' +
               'token without it cannot.',

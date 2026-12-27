@@ -1680,12 +1680,14 @@ class ReportRuntime extends SpaClient {
       }
       let res: any = null;
       try {
-        res = await this.env.fetch(target, {
+        res = await this.fetchAgain(target, {
           method: method,
           headers: headers,
           body: body !== undefined && body !== null ?
             JSON.stringify(body) : undefined,
           signal: this.identitySignal()
+        }, async () => {
+          headers.DPoP = await this.proof(method, target, token);
         });
       } catch (e) {
         if (identity !== this.identity) {
@@ -3581,6 +3583,18 @@ class ReportRuntime extends SpaClient {
   }
 
   /**
+   * Draws a page that says something went wrong (`WebPage.open()`).
+   *
+   * @param _title - what went wrong; the page's own heading stays
+   * @param detail - the detail
+   * @param more - optional; markup drawn after the detail
+   * @returns nothing
+   */
+  drawProblem(_title: string, detail: string, more?: string): void {
+    this.paint(problemHtml(this.t, detail) + (more || ''));
+  }
+
+  /**
    * Wires the document and draws the first page.
    *
    * @returns nothing
@@ -3647,10 +3661,10 @@ class ReportRuntime extends SpaClient {
     if (this.env.window) {
       this.env.window.addEventListener('popstate', function (): void {
         self.prefix = ReportRuntime.prefixOf(self.env.location.pathname);
-        self.route();
+        self.open();
       });
     }
-    await this.route();
+    await this.open();
   }
 }
 

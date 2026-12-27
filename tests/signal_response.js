@@ -328,6 +328,15 @@ function childMain() {
         '', { kind: 'access_token', sessionId: sessionId || '' });
       return jti;
     };
+    // #2246: event_timestamp is the start of its second and issuedAt is
+    // milliseconds, so a token recorded during that second is spared. A
+    // case that still expects revocation stamps the record earlier.
+    const stamp = function (jti, agoSeconds) {
+      const record = stats.tokenRecordOf(jti);
+      if (record) {
+        record.issuedAt = Date.now() - (agoSeconds || 0) * 1000;
+      }
+    };
     const revokedOf = function (answer) {
       return ((answer.entry && answer.entry.reactions) || [])
         .reduce(function (n, r) {
@@ -338,6 +347,10 @@ function childMain() {
     const erinPortal = token('sr-erin', 'sts-user-portal');
     const erinReport = token('sr-erin', 'sts-report');
     const frankConsole = token('sr-frank', 'sts-admin-console');
+    stamp(erinConsole, 3);
+    stamp(erinPortal, 3);
+    stamp(erinReport, 3);
+    stamp(frankConsole, 3);
     const g1 = pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
@@ -352,6 +365,7 @@ function childMain() {
                          stats.isRevoked(erinPortal),
                          stats.isRevoked(frankConsole)]));
     const g1bToken = token('sr-erin', 'sts-admin-console');
+    stamp(g1bToken, 3);
     const g1b = pushAbout('credential-change',
       { format: 'iss_sub', iss: record.iss, sub: erin },
       { initiating_entity: 'admin', credential_type: 'password',
@@ -368,8 +382,13 @@ function childMain() {
     note(revokedOf(g2) === 0 && !stats.isRevoked(g2Token),
          'G2. a token issued AFTER the event is left alone, as a session ' +
          'begun after it is', JSON.stringify(g2.entry.reactions));
+    // g2's token was issued after its event. Age it now so this session
+    // filter, not the same-second spare, is what leaves it.
+    stamp(g2Token, 3);
     const inX = token('sr-erin', 'sts-admin-console', 'sso-x');
     const inY = token('sr-erin', 'sts-admin-console', 'sso-y');
+    stamp(inX, 3);
+    stamp(inY, 3);
     const g3 = pushAbout('session-revoked', bySession('sso-x'),
                          { initiating_entity: 'user' });
     note(stats.isRevoked(inX) && !stats.isRevoked(inY) &&
@@ -420,6 +439,7 @@ function childMain() {
                                     events.signSetSync(claims));
     };
     const g7Token = token('sr-erin', 'sts-admin-console');
+    stamp(g7Token, 3);
     const g7 = pushRisc('account-disabled',
       { format: 'iss_sub', iss: record.iss, sub: erin }, {});
     note(revokedOf(g7) === 0 && !stats.isRevoked(g7Token),
@@ -441,6 +461,7 @@ function childMain() {
     const likeErin = 'sr-erin@' + String(config.value('krb5.realm'));
     ldap.createUser(likeErin, { invent: false });
     const g7aToken = token(likeErin, 'sts-admin-console');
+    stamp(g7aToken, 3);
     const g7a = pushRisc('account-disabled',
       { format: 'iss_sub', iss: record.iss,
         sub: String(helpers.subjectForName(likeErin)) }, {});
@@ -449,6 +470,12 @@ function childMain() {
          'principal is spelt like its name, is disabled',
          JSON.stringify([disabledOk, g7a.entry.reactions]));
     const g8Token = token('sr-erin', 'sts-admin-console');
+    // The earlier console tokens are still held. Put them in this event's
+    // second so the count is this one old token, not every one above.
+    [g1bToken, g2Token, inX, inY, g7Token, g7aToken].forEach(function (jti) {
+      stamp(jti, 0);
+    });
+    stamp(g8Token, 3);
     const g8 = pushRisc('account-disabled',
       { format: 'iss_sub', iss: record.iss, sub: erin }, {});
     note(disabledOk && revokedOf(g8) === 1 && stats.isRevoked(g8Token),
@@ -465,7 +492,8 @@ function childMain() {
     // token the person held when the poll collected it — one issued on a
     // sign-in made after the act included (`sts_portal_directory_attributes`,
     // product single-node). A SET issued ten seconds before the token leaves
-    // it; one issued in the token's second still revokes it.
+    // it. One issued in the token's second leaves it too (#2246): the
+    // token was recorded at or after that second's start.
     const pushUndated = function (short, subject, iatOffset) {
       const claims = events.buildSet({ uri: events.RISC_PREFIX + short,
         issuer: record.iss, audience: 'sts-user-portal',
@@ -474,6 +502,9 @@ function childMain() {
       return receivers.acceptPolled('user-portal',
                                     events.signSetSync(claims));
     };
+    // The portal token G1 left is older than this SET. Bring it forward so
+    // the SET's own iat, not an earlier stamp, is what the case holds.
+    stamp(erinPortal, 0);
     const g9Token = token('sr-erin', 'sts-user-portal');
     const g9 = pushUndated('account-credential-change-required',
       { format: 'iss_sub', iss: record.iss, sub: erin }, -10);
@@ -483,11 +514,14 @@ function childMain() {
          'event_timestamp, in a SET issued BEFORE the token, leaves the ' +
          'token: the SET\'s iat bounds what it is about',
          JSON.stringify([g9.status, g9.entry.reactions]));
+    const g9Issued = stats.tokenRecordOf(g9Token);
+    const g10Offset = Math.floor(Number(g9Issued && g9Issued.issuedAt) /
+      1000) - Math.floor(Date.now() / 1000);
     const g10 = pushUndated('account-credential-change-required',
-      { format: 'iss_sub', iss: record.iss, sub: erin }, 0);
-    note(revokedOf(g10) >= 1 && stats.isRevoked(g9Token),
+      { format: 'iss_sub', iss: record.iss, sub: erin }, g10Offset);
+    note(revokedOf(g10) === 0 && !stats.isRevoked(g9Token),
          'G10. and the same event in a SET issued in the token\'s second ' +
-         'revokes it', JSON.stringify(g10.entry.reactions));
+         'leaves it', JSON.stringify(g10.entry.reactions));
 
     // --- H. a RISC event reporting the person's OWN act (2026-11-03) ------
     // A person revoking their own key pair for keyCompromise on the portal
@@ -519,6 +553,7 @@ function childMain() {
       return queued[0] || null;
     };
     const h1Token = token('sr-erin', 'sts-user-portal');
+    stamp(h1Token, 3);
     const h1Set = await emitCompromise('user');
     const h1 = h1Set
       ? receivers.acceptPolled('user-portal', h1Set.token) : null;
@@ -536,6 +571,7 @@ function childMain() {
          JSON.stringify([!!h1Set, h1 && h1.entry && h1.entry.reactions,
                          stats.isRevoked(h1Token)]));
     const h2Token = token('sr-erin', 'sts-user-portal');
+    stamp(h2Token, 3);
     const h2Set = await emitCompromise('admin');
     const h2 = h2Set
       ? receivers.acceptPolled('user-portal', h2Set.token) : null;
@@ -546,6 +582,7 @@ function childMain() {
          'the portal token the person holds',
          JSON.stringify([!!h2Set, h2 && h2.entry && h2.entry.reactions]));
     const h3Token = token('sr-erin', 'sts-user-portal');
+    stamp(h3Token, 3);
     const h3Set = await emitCompromise('system');
     const h3 = h3Set
       ? receivers.acceptPolled('user-portal', h3Set.token) : null;
@@ -553,6 +590,7 @@ function childMain() {
          'H3. and a DETECTOR\'s (initiating entity system) still revokes it',
          JSON.stringify([!!h3Set, h3 && h3.entry && h3.entry.reactions]));
     const h4Token = token('sr-erin', 'sts-user-portal');
+    stamp(h4Token, 3);
     const forgedTxn = await emitCompromise('admin');
     let h4 = null;
     if (forgedTxn) {

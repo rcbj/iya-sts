@@ -130,6 +130,7 @@ const TARGET_CODE = 'STS-AGENT-0416';
 const LONG_CODE = 'STS-AGENT-0421';
 const GROUP_CODE = 'STS-AGENT-0706';
 const CHILD_GROUP_CODE = 'STS-AGENT-0707';
+const APPROVER_CODE = 'STS-AGENT-0746';
 const NO_OPERATIONS_CODE = 'STS-AGENT-0708';
 const COMPLETE_CODE = 'STS-AGENT-0709';
 const RESTRICTED_CODE = 'STS-AGENT-0160';
@@ -170,6 +171,8 @@ const TARGET = 'That audience or resource is not one the delegator may use.';
 const EMPTY = 'Those scopes, audiences, resources, and operations do ' +
   'not overlap the delegation.';
 const UNREADABLE = 'The delegations could not be read.';
+const UNREAD_GROUP = 'The backup approver group could not be read. ' +
+  'Try again.';
 const STANDING = 'The delegator is not an enabled entry of this realm.';
 const SPONSORED = 'Whoever answers for a delegation has to be an enabled ' +
   'entry of this realm.';
@@ -197,11 +200,6 @@ const NOT_SPONSOR = 'Only the sponsor of the agent lets it run with nobody ' +
 const COMPLETE = 'That delegation already lists its operations.';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const RANKS: Record<string, number> = {
-  none: 0,
-  ciba: 1,
-  webauthn: 2
-};
 
 // What each of the policy's codes tells the caller (`agent_verdicts.ts`).
 const SENTENCES: Record<string, string> = {
@@ -1971,7 +1969,8 @@ class AgentDelegations {
       return { ok: true, value: value };
     }
     if (typeof form.approval !== 'string' ||
-        RANKS[form.approval] === undefined) {
+        require('../xacml/agent_boundary').APPROVALS
+          .indexOf(form.approval) < 0) {
       const refused = this.refuse(WIDEN_CODE, REJECTED);
       log.debug("Leaving AgentDelegations.approvalOf(). Unknown.");
       return refused;
@@ -2002,8 +2001,16 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.approverGroupOf(). A child.");
       return this.refuse(CHILD_GROUP_CODE, CHILD_GROUP);
     }
-    const dn = typeof raw === 'string' && raw.length <= 1024 ?
-      require('./agent_governance').groupDnOf(raw) : '';
+    let dn = '';
+    try {
+      dn = typeof raw === 'string' && raw.length <= 1024 ?
+        require('./agent_governance').groupDnOf(raw) : '';
+    } catch (e) {
+      log.debug("Caught in AgentDelegations.approverGroupOf(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentDelegations.approverGroupOf(). Unreadable.");
+      return this.refuse(APPROVER_CODE, UNREAD_GROUP);
+    }
     log.debug("Leaving AgentDelegations.approverGroupOf(). " + !!dn);
     return dn ? { ok: true, value: dn } : this.refuse(GROUP_CODE, GROUP);
   }

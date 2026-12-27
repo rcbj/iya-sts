@@ -197,10 +197,12 @@ emitted (`STS-DBG-0003`..`0008`, `0030`..`0032`) are retired, not reused.
 ## Who may use it — `debugger_access.ts`
 
 **Administrator means a MEMBER of what the console means**: `admin_rbac.rolesOf()`
-in the DEFAULT realm, either role — **and the empty-roster rule is NOT honoured**
+in the DEFAULT realm, any console role — **and the empty-roster rule is NOT
+honoured**
 (rcbj, 2026-09-13, reversing the first version, which matched the console).
-`admin.openWhenEmpty` gives everybody who signs in both roles until the bootstrap
-administrator first signs in (or, with none seeded, while neither group has a
+`admin.openWhenEmpty` gives everybody who signs in the console roles until the
+bootstrap
+administrator first signs in (or, with none seeded, while no role group has a
 member), so that the first grant can be made on the console; the debugger needs no
 such bootstrap, so a role held only because nobody holds one is refused with
 `STS-DBG-0024` and the debugger stays shut until somebody really is in a group.

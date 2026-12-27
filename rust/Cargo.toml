@@ -56,7 +56,8 @@ tracing = "0.1"
 # 0.3.0 (published 2026-11-14) brought the bounded session store, the
 # receiver's health and the async API (feature `tokio`) the proxy uses; until
 # it was on crates.io this was a git commit of rcbj/oidc-caep-risc-rust.
-oidc-caep-risc = { version = "0.3.0", features = ["tokio"] }
+# 0.3.2 depends on rsa 0.10 (GHSA-c38w-74pg-36hr, #3475).
+oidc-caep-risc = { version = "0.3.2", features = ["tokio"] }
 
 [workspace.lints.rust]
 # The one exception (rust/DESIGN.md section 6) is the openssl-sys wrapper in

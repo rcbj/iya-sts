@@ -52,6 +52,7 @@
 // stand-ins.
 // ---------------------------------------------------------------------------
 
+import WebRead = require('./web_read');
 import WebSafeDom = require('./web_safe_dom');
 
 type Json = any;
@@ -235,6 +236,65 @@ class WebPage {
   }
 
   /**
+   * Sends a request; a GET as `WebRead.send()` does, so that it ends.
+   *
+   * @param target - the absolute URL
+   * @param init - `fetch()`'s own
+   * @param renew - what a second GET needs anew: a DPoP proof is for one
+   *   request
+   * @returns the response
+   */
+  async fetchAgain(target: string, init?: Json,
+                   renew?: () => Promise<void>): Promise<Json> {
+    return WebRead.send(this.env, target, init, renew);
+  }
+
+  // NEVER THE SHELL'S "SIGNING IN…" FOR EVER (2026-12-24): `route()` rejects
+  // where an answer never came or was cut off, nobody waited for that
+  // rejection, and the document stayed as the server sent it. The rejection
+  // goes on, so the browser's console still names what failed.
+  /**
+   * Draws the page the address names; where that fails, says what failed and
+   * offers the same address again.
+   *
+   * @returns nothing
+   */
+  async open(): Promise<void> {
+    const surface: Json = this;
+    const t = surface.t;
+    const said = function (key: string, english: string): string {
+      return t && t.has && t.has(key) ? t.text(key) : english;
+    };
+    try {
+      await surface.route();
+    } catch (e) {
+      const at = this.env.location;
+      // In English where no catalog has it, as the sign-in's problems are.
+      surface.drawProblem(
+        said('refusals.web.notDrawnTitle', 'This page could not be drawn'),
+        e && e.lostRead
+          ? (e.silent
+            ? 'No answer arrived from ' + e.lostRead + '.'
+            : 'The connection was lost while ' + e.lostRead + ' was read.')
+          : 'Something failed while it was drawn.',
+        '<p><a href="' + WebPage.escaped(String(at.pathname || '') +
+          String(at.search || '')) + '">Try again</a></p>');
+      throw e;
+    }
+  }
+
+  /**
+   * Text as it may stand in a quoted attribute.
+   *
+   * @param text - the text
+   * @returns it, escaped
+   */
+  private static escaped(text: string): string {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  /**
    * Calls an operation that takes no token, sending an object as JSON, and
    * reads its JSON.
    *
@@ -246,7 +306,7 @@ class WebPage {
    */
   async publicJson(method: string, path: string, body?: Json,
                    headers?: Json): Promise<Json> {
-    const res = await this.env.fetch(this.url(path), {
+    const res = await this.fetchAgain(this.url(path), {
       method: method,
       headers: Object.assign({ 'Accept': 'application/json' },
         body !== undefined ? { 'Content-Type': 'application/json' } : {},

@@ -239,6 +239,9 @@ acts for nobody. See [What an agent may do](agents.md#what-an-agent-may-do).
 
 ## Withdrawing it
 
+The states of a delegation are in
+[Object lifecycles](object-lifecycles.md#agent-delegation).
+
 Revoking a delegation revokes every delegation made under it. The next token
 request below it is refused, on every process and node of the cell.
 

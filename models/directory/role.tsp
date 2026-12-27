@@ -68,7 +68,7 @@ model Role {
   roleApplication?: string;
   @attr(#{
     kind: "multi",
-    what: "WHO MAY HOLD this role (#93): `user` (people, directly or through a group) and `application` (an application as itself). Multi-valued; absent, both may — every role written before it. A member of a kind the role does not allow is refused when the role is written. The two console roles cannot be restricted: the roster grants their people and the seed their application."
+    what: "WHO MAY HOLD this role (#93): `user` (people, directly or through a group) and `application` (an application as itself). Multi-valued; absent, both may — every role written before it. A member of a kind the role does not allow is refused when the role is written. The console roles cannot be restricted: the roster grants their people and the seed their application."
   })
   roleAllowedMemberType?: (string)[];
   @attr(#{

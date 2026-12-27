@@ -1606,10 +1606,11 @@ class AuthnSurface extends WebSurface {
    *
    * @param title - what went wrong
    * @param detail - the detail
+   * @param more - optional; markup drawn after the detail
    * @returns nothing
    */
-  drawProblem(title: string, detail: string): void {
-    super.drawProblem(title, this.actError || detail);
+  drawProblem(title: string, detail: string, more?: string): void {
+    super.drawProblem(title, this.actError || detail, more);
   }
 
   /**

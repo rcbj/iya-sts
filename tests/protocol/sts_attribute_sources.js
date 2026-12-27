@@ -61,6 +61,7 @@ try {
   appconfigProblem = e;
   appconfig = {};
 }
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_attribute_sources",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -713,7 +714,7 @@ async function test() {
   log.debug("Entering test().");
   const shared = outboundCa.caLocation();
   if (!shared || (!DB_URL && !MYSQL_URL)) {
-    log.info("SKIPPED: " + (!shared ? outboundCa.skipReason()
+    declineToRun(log, (!shared ? outboundCa.skipReason()
       : "neither STS_TEST_ATTRIBUTE_DB_URL nor " +
         "STS_TEST_ATTRIBUTE_MYSQL_URL is set, so there is no database " +
         "this job may create one in (the compose stack sets both; an AWS " +

@@ -832,6 +832,10 @@ async function censusQuestions(t, ldap, w, rows, users, bridge) {
 
 // --- F. an LDAP add asks first (#621) ---------------------------------------
 
+// The names an add asks about: its own, and the one written like it as a
+// Kerberos principal of the realm (#3349).
+const NAMES_OF_AN_ADD = 2;
+
 // An add of a person, as the socket hands it to a worker.
 function addShape(dn, uid) {
   log.debug('Entering addShape().');
@@ -861,9 +865,9 @@ async function addQuestions(t, ldap, w, rows, users, bridge) {
   t.check(asked(madeCounts.sync, 'byKeys') === 0 &&
           asked(madeCounts.sync, 'byName') === 0 &&
           asked(madeCounts.async, 'byKeys') === 1 &&
-          asked(madeCounts.async, 'byName') === 1,
+          asked(madeCounts.async, 'byName') === NAMES_OF_AN_ADD,
           'F2. ASKED FIRST: its existence and one-entry-per-person ' +
-          'questions are one byKeys and one byName, asynchronous, and the ' +
+          'questions are one byKeys and a byName per name, asynchronous; the ' +
           'body asks neither synchronously', JSON.stringify(madeCounts));
   bridge.reset();
   const taken = await add('cn=other,' + users, 'quill');
@@ -1002,7 +1006,7 @@ async function streamQuestions(t, ldap, w, rows, users, add) {
   t.check(allOk(answers), 'F9. sixteen interleaved adds of different ' +
           'names all succeed', JSON.stringify(answers));
   t.check(asked(streamCounts.sync, 'byName') === 0 &&
-          asked(streamCounts.async, 'byName') === 16,
+          asked(streamCounts.async, 'byName') === 16 * NAMES_OF_AN_ADD,
           'F10. PER NAME, NOT PER CONTAINER (#625): under a stream of ' +
           'adds of other names, no add asks byName synchronously — each ' +
           'one\'s answer asked first is kept',

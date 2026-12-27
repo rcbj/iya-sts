@@ -32,8 +32,8 @@
     "text": "此角色所属的唯一应用（#310），以其在 ou=applications 中的标识符表示；不设置时，角色适用于整个领域。应用的角色在登记簿中命名为 `<role>@<application>`，因此两个应用可以各有一个 `reader`；针对该应用的令牌或断言以 `<role>` 携带它，其他应用的令牌则根本不携带它。应用的 `appRequiredRole` 可以用 `<role>` 指明它。"
   },
   "roles.schema.attributes.roleAllowedMemberType.what": {
-    "en": "d68c39dff61cf682",
-    "text": "谁可以拥有此角色（#93）：`user`（人员，直接或通过组）和 `application`（以自身身份的应用）。多值；不设置时两者均可——在它之前写入的每个角色都是如此。写入角色时，角色不允许的类型的成员会被拒绝。两个控制台角色不能受此限制：名单授予其人员，植入授予其应用。"
+    "en": "2288bcae3cd46c01",
+    "text": "谁可以拥有此角色（#93）：`user`（人员，直接或通过组）和 `application`（以自身身份的应用）。多值；不设置时两者均可——在它之前写入的每个角色都是如此。写入角色时，角色不允许的类型的成员会被拒绝。控制台角色不能受此限制：名单授予其人员，植入授予其应用。"
   },
   "roles.schema.attributes.displayName.what": {
     "en": "96a85a48288e9845",
@@ -140,8 +140,8 @@
     "text": "Shared Signals 写入。授权 ssf.manage 权限。仅当某人属于此角色的组（种子组名为 ssf-manage），且其登录的应用程序是此角色的成员时，才会向其签发该权限。仅当应用程序本身是成员时，才会在其自身的令牌上签发该权限。该权限不授权 ssf.read。"
   },
   "roles.native.REPORT_USE.what": {
-    "en": "7457776f7906d309",
-    "text": "报表，作为用户。授权 report:use 权限：报表应用和 /report-api，范围是持有者拥有或被共享的定义和作业，由访问控制策略决定。个人通过此角色的组（初始化为 report-users）、作为直接成员，或在控制台名册上（Admin Read 或 Admin Write）持有；应用作为成员持有，并在其自身令牌上获得该权限，只能访问其自己定义的定义和作业。引导客户端 sts-api-client 作为成员预置。"
+    "en": "0b93f800b7f643e2",
+    "text": "报表，作为用户。授权 report:use 权限：报表应用和 /report-api，范围是持有者拥有或被共享的定义和作业，由访问控制策略决定。个人通过此角色的组（初始化为 report-users）、作为直接成员，或在控制台名册上（Admin Read、Admin Write 或 Security Administrator）持有；应用作为成员持有，并在其自身令牌上获得该权限，只能访问其自己定义的定义和作业。引导客户端 sts-api-client 作为成员预置。"
   },
   "roles.native.REPORT_ADMIN.what": {
     "en": "d17c8f34f20ced92",

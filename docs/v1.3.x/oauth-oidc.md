@@ -644,8 +644,8 @@ agreed each application may ask for. Whichever door is used:
   refresh grant refuses it (`invalid_grant`) when a consent it stood on was
   withdrawn at or after that instant. Consenting again does not revive it.
 * **A renewal is refused while the token register cannot be read**: HTTP 503
-  `temporarily_unavailable`. Nothing is spent, and the same refresh token
-  works when it is presented again later.
+  `temporarily_unavailable` with a `Retry-After`. Nothing is spent, and the
+  same refresh token works when it is presented again later.
 * **The refresh grant re-checks consent at every refresh**, in both modes,
   against the directory. That makes it hold on every node, including for a
   token the withdrawal's revocation never saw.
@@ -2225,7 +2225,7 @@ since [#102](https://github.com/rcbj/iya-sts/issues/102) it follows section 2.1:
   Revoking an access token revokes that token alone.
 * **503 `temporarily_unavailable` means it is not finished** (section 2.2.1):
   not every token of the grant could be read. The token presented is revoked
-  all the same. Send the request again.
+  all the same. Send the request again after the time in `Retry-After`.
 
 `revocation_endpoint_auth_methods_supported` is the same list as
 introspection's, `none` included.
@@ -2670,8 +2670,8 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.requestObjectJtiRetentionS` | `STS_OAUTH2_REQUEST_OBJECT_JTI_RETENTION_S` | `3600` | yes | How long a spent `jti` is remembered when its object has no `exp`. |
 | `oauth2.requestUriTimeoutMs` | `STS_OAUTH2_REQUEST_URI_TIMEOUT_MS` | `5000` | yes | How long a registered `request_uri` may take: the deadline for the whole fetch, from the wait for a connection to the last byte of the answer, and the longest pause while the answer arrives. |
 | `oauth2.requestUriMaxBytes` | `STS_OAUTH2_REQUEST_URI_MAX_BYTES` | `65536` | yes | The largest answer a `request_uri` may give. |
-| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a key set fetched from a client's `jwks_uri` is reused. |
-| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | The least time between two fetches of one `jwks_uri` for a `kid` the cached set lacks. |
+| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a key set fetched from a client's `jwks_uri` is reused, in each process. |
+| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | The least time between two fetches of one `jwks_uri` for a `kid` the cached set lacks, in each process. |
 | `oauth2.requestUriCacheS` | `STS_OAUTH2_REQUEST_URI_CACHE_S` | `0` | yes | How long a fetched `request_uri` answer is reused; 0 fetches every time. |
 | `oauth2.requestObjectEncryptionKeyBits` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of the RSA key each realm publishes (`use: enc`) for encrypted request objects. |
 | `oauth2.requestObjectEncryptionCurve` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE` | `P-256` | yes | The curve of the EC key each realm publishes for ECDH-ES request object encryption. |

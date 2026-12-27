@@ -55,6 +55,9 @@ const LIVE = {
       return Promise.resolve([]);
     }
   },
+  kindOf: function () {
+    return 'ciba';
+  },
   ended: function () {
     return null;
   },

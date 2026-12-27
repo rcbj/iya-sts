@@ -3066,7 +3066,9 @@ switch, a private address dialled and pinned in product when
 metadata address refused), a per-realm cache of 256 sets for
 `oauth2.clientJwksCacheS`, and a
 fetch again for a `kid` the set lacks at most every
-`oauth2.clientJwksRefetchS`. A failed fetch logs `STS-OAUTH-0599` and the
+`oauth2.clientJwksRefetchS`. **Both are each PROCESS's own**: the map is in
+memory and in no store, so N workers may fetch one set N times, and a worker
+with no copy sees a rotated key before one that has one (#3435). A failed fetch logs `STS-OAUTH-0599` and the
 verification that needed it refuses with its own code. Two kinds of reader:
 
 * **the verifiers are asynchronous and fetch for themselves** —
@@ -7161,10 +7163,11 @@ lost something.
 * **A refresh reads what its token rests on once, strictly**
   (`restsOn()`, `admin_stats.restsOnOrThrow()`): the sign-on session and
   whether it was authenticated, before anything is spent. Unread is 503
-  `temporarily_unavailable` (`STS-OAUTH-1034`). **An exchange asks it of a
-  token this realm issued, and only an agent's exchange is refused** where it
-  cannot be read (`STS-AGENT-0871`), before an approval is spent. A `sid` in
-  another issuer's token is not looked at.
+  `temporarily_unavailable` (`STS-OAUTH-1034`), with a `Retry-After` that
+  `oauthError()` adds to every such answer that names no time of its own.
+  **An exchange asks it of a token this realm issued, and only an agent's
+  exchange is refused** where it cannot be read (`STS-AGENT-0871`), before an
+  approval is spent. A `sid` in another issuer's token is not looked at.
 * **A revocation by index reads strictly** (`admin_stats.js`'s
   `recordsUnder()`): what can be read is revoked, then it throws an error with
   `unread` and `revoked`, so no caller takes the count as done. `/oauth2/revoke`

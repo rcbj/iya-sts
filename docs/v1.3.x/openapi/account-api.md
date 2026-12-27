@@ -1764,6 +1764,24 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+**503**: Who approves could not be read, so nothing is listed. Try again after `Retry-After`.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
 ## POST /account-api/agent-approvals
 
 `answerAgentApproval`
@@ -1854,7 +1872,7 @@ Scope: `account:manage`.
 | `stepUp.maxAge` | number |  |  |
 | `stepUp.prompt` | string |  |  |
 
-**503**: Whether the request had already been answered could not be asked, so nothing was recorded. Try again after `Retry-After`.
+**503**: Whether the request had already been answered, who approves or what the delegation asks for could not be read, so nothing was recorded. Try again after `Retry-After`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

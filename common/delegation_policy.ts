@@ -76,6 +76,7 @@ import credentials = require('./credentials');
 import gate = require('./issuance_gate');
 import roles = require('./roles');
 import Classes = require('./domain_classes');
+import errorCodes = require('./error_codes');
 
 type Json = any;
 
@@ -95,6 +96,8 @@ interface DelegationPolicyDeps {
   credentials: Json;
   gate: Json;
   roles: { rolesOf(who: Json): string[];
+           holdsConsoleRole(kind: string, name: string | string[],
+                            options?: Json): boolean;
            CONSOLE_GROUP_SETTINGS: readonly string[] };
 }
 
@@ -461,25 +464,36 @@ class DelegationPolicy {
   }
 
   // IS THIS PARTY NEVER ACTED FOR? (#186) — its own flag (stsNotDelegated,
-  // appNotDelegated), or a protected group: delegation.protectedGroups and
-  // the console roster. The same facts the policy's `exchange-protected-
+  // appNotDelegated), a console role it holds in any way (#3283), or a
+  // protected group: delegation.protectedGroups and the console roster. The
+  // same facts the policy's `exchange-protected-
   // subject` rule reads, asked on their own by Kerberos, where a protected
   // account is not refused a ticket but is never given a FORWARDABLE one —
   // Active Directory's NOT_DELEGATED and Protected Users.
+  //
+  // `signIn` is Kerberos asking about the ticket of whoever signs in. AN
+  // APPLICATION THAT IS PROTECTED BY ITS ROLE ALONE keeps a forwardable one:
+  // a service whose own ticket is not forwardable cannot act for a user, and
+  // the rule is about being acted FOR. Forwarding that ticket, and acting for
+  // the application, are asked without it and refused.
   /**
    * Says whether a party is protected from being acted for: its own flag,
-   * or membership of a protected group or the console roster.
+   * a console role, or membership of a protected group or the console
+   * roster.
    *
    * @param name - an application identifier or client_id, or a person's
    *   name or `urn:uuid:` subject
+   * @param signIn - true for the ticket of the party's own sign-in, where an
+   *   application's console role is left out
    * @returns true when nobody may act for it
    */
-  subjectProtected(name: string): boolean {
+  subjectProtected(name: string, signIn?: boolean): boolean {
     const { log } = this.deps;
     log.debug("Entering DelegationPolicy.subjectProtected().");
     const facts = this.partyFacts(name);
     const protectedKeys = this.protectedGroupKeys();
-    const out = !!facts.notDelegated ||
+    const out = (signIn === true && facts.kind === 'application'
+      ? !!facts.ownFlag : !!facts.notDelegated) ||
       (facts.groups || []).some(function (one: string) {
         return protectedKeys.indexOf(one) >= 0;
       });
@@ -544,6 +558,13 @@ class DelegationPolicy {
   // ONE PARTY — a subject or an actor — as the exchange question states it:
   // an application by its identifier and entry, a person by their name and
   // entry, or nobody this realm knows.
+  //
+  // **`notDelegated` IS ALSO TRUE OF WHOEVER HOLDS A CONSOLE ROLE (#3283)**:
+  // `roles.holdsConsoleRole()`, the one question, for a person and for an
+  // application. It is told through this fact because every policy reads it,
+  // the stored and the edited ones too, where the console's groups say
+  // nothing of an application. `ownFlag` is what the entry itself says.
+  // A person whose facts cannot be read is nobody known, and protected.
   /**
    * Describes one party of an act as the exchange policy reads it.
    *
@@ -551,7 +572,7 @@ class DelegationPolicy {
    *   name or `urn:uuid:` subject
    * @param issuedTo - the client a token about this party was issued to,
    *   which an agent is known by
-   * @returns `{ id, kind, registered, roles, notDelegated, groups,
+   * @returns `{ id, kind, registered, roles, notDelegated, ownFlag, groups,
    *   semantics, defaultSemantics, delegatesTo, subjectGroups, mayAct }`
    */
   partyFacts(name: string, issuedTo?: string): Json {
@@ -572,12 +593,16 @@ class DelegationPolicy {
     if (application) {
       const id = String(application.identifier);
       const held = DelegationPolicy.delegationOf(application);
+      const ownFlag = DelegationPolicy.valuesOf(held.app.notDelegated)
+        .some(function (one) { return one.toUpperCase() === 'TRUE'; });
       log.debug("Leaving DelegationPolicy.partyFacts(). An application.");
       return {
         id: id, kind: 'application', registered: true,
         roles: rolesFor('application', id),
-        notDelegated: DelegationPolicy.valuesOf(held.app.notDelegated)
-          .some(function (one) { return one.toUpperCase() === 'TRUE'; }),
+        notDelegated: ownFlag || roles.holdsConsoleRole('application',
+          [id].concat(DelegationPolicy.valuesOf(Classes.OAuthClient
+            .fromEntry(application.fields || {}).clientIds))),
+        ownFlag: ownFlag,
         groups: [],
         semantics: DelegationPolicy.valuesOf(held.app.delegationSemantics)
           .map(function (one) { return one.toLowerCase(); }),
@@ -599,15 +624,27 @@ class DelegationPolicy {
           held.kdc.foreignTgtDelegation)[0] || '').toLowerCase()
       };
     }
-    const facts = wanted ? (credentials.delegationFactsFor(wanted) || {}) : {};
+    let unread = false;
+    let facts: Json = {};
+    if (wanted) {
+      try {
+        facts = credentials.delegationFactsOf(wanted) || {};
+      } catch (e) {
+        unread = true;
+        this.noteUnread(wanted, e);
+      }
+    }
     if (facts.found && facts.person) {
       const username = String(facts.username || wanted);
+      const groups = DelegationPolicy.groupKeys(facts.groups || []);
       log.debug("Leaving DelegationPolicy.partyFacts(). A person.");
       return {
         id: username, kind: 'user', registered: true,
         roles: rolesFor('user', username),
-        notDelegated: !!facts.notDelegated,
-        groups: DelegationPolicy.groupKeys(facts.groups || []),
+        notDelegated: !!facts.notDelegated ||
+          roles.holdsConsoleRole('user', username, { groups: groups }),
+        ownFlag: !!facts.notDelegated,
+        groups: groups,
         semantics: (facts.semantics || []).map(function (one: string) {
           return String(one).toLowerCase();
         }),
@@ -620,16 +657,25 @@ class DelegationPolicy {
     // entry says what it holds and whether it may be delegated. Read as
     // nobody, it had not even EVERYBODY's role, and in product mode a gateway
     // could do nothing for an agent that runs with nobody present.
-    const client = /^urn:uuid:/i.test(wanted)
-      ? this.clientOfAgent(wanted, String(issuedTo || '')) : '';
-    if (client && this.applicationFor(client)) {
+    const agent = /^urn:uuid:/i.test(wanted)
+      ? this.clientsOfAgent(wanted, String(issuedTo || ''))
+      : { known: '', asked: [], unread: false };
+    if (agent.known && this.applicationFor(agent.known)) {
       log.debug("Leaving DelegationPolicy.partyFacts(). An agent.");
-      return Object.assign(this.partyFacts(client), { id: wanted });
+      return Object.assign(this.partyFacts(agent.known), { id: wanted });
     }
+    // KNOWN BY NONE OF ITS CLIENTS it holds nobody's roles, and it is never
+    // acted for where one of them is not (#3283).
+    unread = unread || agent.unread;
+    const never = unread || agent.asked.some((one) => {
+      return !!this.applicationFor(one) &&
+        !!this.partyFacts(one).notDelegated;
+    });
     log.debug("Leaving DelegationPolicy.partyFacts(). Nobody known.");
     return { id: wanted, kind: /^urn:uuid:/i.test(wanted) ? 'user'
                                                          : 'application',
-             registered: false, roles: [], notDelegated: false, groups: [],
+             registered: false, roles: [], notDelegated: never,
+             ownFlag: unread, groups: [],
              semantics: [], defaultSemantics: '', delegatesTo: [],
              subjectGroups: [], accepts: [], mayAct: '' };
   }
@@ -876,16 +922,39 @@ class DelegationPolicy {
     return registered;
   }
 
-  // The client an agent is known by, or '': its own one that the token was
-  // issued to, else the only one it has. A token that somebody exchanged
-  // names their client, which says nothing about the agent. It has to be one
-  // that the agent may authenticate with now, so an agent that was stopped,
-  // or whose client was, is nobody here and holds no role. So is one with two
-  // clients and nothing to say which, and one whose register cannot be read.
-  private clientOfAgent(name: string, issuedTo: string): string {
+  // The line for what could not be read: once a minute, whatever else is
+  // read meanwhile, not once per question.
+  private noteUnread(who: string, e: Json): void {
     const { log } = this.deps;
-    log.debug("Entering DelegationPolicy.clientOfAgent().");
-    let out = '';
+    log.debug("Entering DelegationPolicy.noteUnread().");
+    const more = require('./log_interval').due('STS-XACML-0361');
+    if (more !== null) {
+      log.error(errorCodes.tag('STS-XACML-0361') + 'delegation_policy: ' +
+                'what "' + who + '" allows could not be read, and ' +
+                'until it can be, nobody may act for whoever is asked ' +
+                'about: ' + ((e && e.message) || e) + more);
+    }
+    log.debug("Leaving DelegationPolicy.noteUnread().");
+  }
+
+  // `known` is the client an agent is known by, whose roles it has: its own
+  // one that the token was issued to, else the only one it has. A token that
+  // somebody exchanged names their client, which says nothing about the
+  // agent. It has to be one that the agent may authenticate with now, so an
+  // agent that was stopped, or whose client was, is known by none, and the
+  // one that was stopped is not replaced by another. So is one with two
+  // clients and nothing to say which.
+  // `asked` is who is asked instead whether it is never acted for: the one
+  // the token names and each it has, STOPPED OR NOT, since stopping a client
+  // does not take back what its entry says. With none at all nobody says so,
+  // and the answer is no: it holds no role either, as anybody unknown.
+  // `unread` is a register that cannot say.
+  private clientsOfAgent(name: string, issuedTo: string):
+      { known: string, asked: string[], unread: boolean } {
+    const { log } = this.deps;
+    log.debug("Entering DelegationPolicy.clientsOfAgent().");
+    const out: { known: string, asked: string[], unread: boolean } =
+      { known: '', asked: [], unread: false };
     try {
       const agents = require('./agents');
       const id = name.replace(/^urn:uuid:/i, '').toLowerCase();
@@ -893,18 +962,29 @@ class DelegationPolicy {
         return !!one &&
           String(agents.holderOfClient(one)).toLowerCase() === id;
       };
+      // It answers a register that it cannot read, and does not throw.
+      const usable = function (one: string): boolean {
+        const block = agents.oauthClientBlock(one);
+        if (block && errorCodes.codeOf(block) === 'STS-AGENT-0350') {
+          // error-code: none — recorded below, as what could not be read
+          throw new Error(String(block.errors));
+        }
+        return !block;
+      };
+      // First, so that records nobody can read are never "no client".
+      const each: string[] =
+        agents.clientsOf(id, Date.now(), { unread: 'throw' }).filter(own);
       const named = issuedTo.replace(/^urn:sts:client:/, '');
-      const usable = (own(named) ? [named]
-        : agents.clientsOf(id, Date.now())).filter(function (one: string):
-          boolean {
-        return own(one) && !agents.oauthClientBlock(one);
-      });
-      out = usable.length === 1 ? String(usable[0]) : '';
+      const candidates = own(named) ? [named] : each;
+      const open = candidates.filter(usable);
+      out.known = open.length === 1 ? open[0] : '';
+      out.asked = candidates.concat(each);
     } catch (e) {
-      log.debug("Caught in DelegationPolicy.clientOfAgent(): " +
-                ((e && e.message) || e));
+      out.unread = true;
+      this.noteUnread(name, e);
     }
-    log.debug("Leaving DelegationPolicy.clientOfAgent(). " + !!out);
+    log.debug("Leaving DelegationPolicy.clientsOfAgent(). " +
+              (out.unread ? 'Not read.' : !!out.known));
     return out;
   }
 
@@ -1021,10 +1101,10 @@ class DelegationPolicy {
             ? 'request defaults to the presented token\'s own audience.'
             : 'exchange defaults to the subject token\'s own audience.')),
       'subject': subject + ' is protected — its entry says it is never ' +
-        'delegated, it is in a protected group (delegation.protectedGroups, ' +
-        'the console roster), or it is outside the groups ' + actor +
-        ' may act for (appDelegationSubjectGroup) — so ' + actor +
-        ' may not act for it.',
+        'delegated, it holds a console role, it is in a protected group ' +
+        '(delegation.protectedGroups, the console roster), or it is outside ' +
+        'the groups ' + actor + ' may act for (appDelegationSubjectGroup) — ' +
+        'so ' + actor + ' may not act for it.',
       'intermediary': actor + ' may not act for anybody here: it has no ' +
         'entry in this realm, or it is a person without the role ' +
         'delegation.actorRole names.',

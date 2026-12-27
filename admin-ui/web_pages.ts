@@ -609,7 +609,7 @@ const PAGES: WebPage[] = [
       return ClaimsPage.claimsBody(ctx || WebKit.context(), view);
     } },
   { path: '/admin/config', title: 'Configuration',
-    operation: '/admin-api/config',
+    operation: '/admin-api/config', fixed: { rows: 'index' },
     render: function (view: Json, ctx?: Json): string {
       return ConfigPage.body(ctx || WebKit.context(), view);
     } },
@@ -647,7 +647,7 @@ const PAGES: WebPage[] = [
   { path: '/admin/account-api', title: 'Account API',
     operation: '/admin-api/account-api', render: AccountApiPage.render },
   { path: '/admin/sts-metadata', title: 'Service metadata',
-    operation: '/admin-api/sts-metadata',
+    operation: '/admin-api/sts-metadata', fixed: { rows: 'shown' },
     render: function (view: Json, ctx?: Json): string {
       return StsMetadataPage.body(ctx || WebKit.context(), view);
     } },
@@ -690,6 +690,7 @@ const PAGES: WebPage[] = [
     } },
   { path: '/admin/delegation/user', title: 'Delegation — one person',
     operation: '/admin-api/console/delegation/user',
+    fixed: { rows: 'shown' },
     drill: {
       param: 'user',
       sample: function (list: Json): string | null {

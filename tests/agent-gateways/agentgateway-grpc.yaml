@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# agentgateway in front of one MCP server, asking Iya-STS about every request
+# by external authorization. It keeps no policy of its own.
+# tests/protocol/sts_ext_authz_agentgateway.js fills in each name between at
+# signs. The second port asks through a relay the job runs, and cuts, so that
+# Iya-STS stops for this gateway alone.
+binds:
+- port: 3000
+  listeners:
+  - routes:
+    - policies:
+        extAuthz:
+          host: "@STS_HOST@:@STS_PORT@"
+          policies:
+            backendTLS: &tls
+              root: /gateway/ca.pem
+              hostname: "@STS_HOST@"
+              # The certificate the realm issued to this gateway, which is
+              # also how the realm is chosen.
+              cert: /gateway/gateway.crt
+              key: /gateway/gateway.key
+          protocol:
+            grpc: {}
+          # A request that could not be asked about does not go through.
+          failureMode: deny
+          includeRequestBody: &body
+            maxRequestBytes: 65536
+            packAsBytes: true
+      backends: &tools
+      - host: "@TOOLS_HOST@:@TOOLS_PORT@"
+- port: 3001
+  listeners:
+  - routes:
+    - policies:
+        extAuthz:
+          host: "@RELAY_HOST@:@RELAY_PORT@"
+          policies:
+            # Iya-STS's own address, where the relay's is what is dialled.
+            requestHeaderModifier:
+              set:
+                host: "@STS_HOST@:@STS_PORT@"
+            backendTLS: *tls
+          protocol:
+            grpc: {}
+          failureMode: deny
+          includeRequestBody: *body
+      backends: *tools

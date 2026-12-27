@@ -13,7 +13,8 @@
 // enabled at every door, and the KDC's own question (`readPerson()`, through
 // `krb5_principals.personDisabled()`) did the same. The doors fail closed
 // now: a read that throws is answered "disabled" and the door gives its own
-// disabled refusal, logged under STS-AUTHN-0642 or STS-KRB-0272.
+// disabled refusal, logged under STS-AUTHN-0642; the KDC answers
+// KDC_ERR_SVC_UNAVAILABLE under STS-KRB-0272.
 //
 // **THE DIRECTORY'S OWN READS THROW HERE**, not `accountDisabled()`: the
 // hooks `ldap/ldap_server.js` installs (`readAccountDisabled`, and the KDC's
@@ -389,8 +390,8 @@ function childMain() {
          'C7. the ISSUANCE GATE (SAML, WS-Federation, WS-Trust, GNAP, the ' +
          'TGS) refuses them', JSON.stringify(gated).slice(0, 300));
     const kdcAfter = await askKdc(ALICE);
-    note(kdcAfter.error === 18,
-         'C8. the KDC refuses their AS-REQ KDC_ERR_CLIENT_REVOKED (18)',
+    note(kdcAfter.error === 29,
+         'C8. the KDC refuses their AS-REQ KDC_ERR_SVC_UNAVAILABLE (29)',
          JSON.stringify(kdcAfter));
     const kdcOther = await askKdc(CAROL);
     note(kdcOther.error === 25 || kdcOther.asRep,
@@ -472,10 +473,9 @@ function childMain() {
          '"already disabled"', JSON.stringify(disabledNow).slice(0, 300));
 
     // --- E. the KDC's own catch -------------------------------------------
-    // `krb5_person_keys` answers "disabled" itself when its read throws, so
-    // the catch in `krb5_principals.personDisabled()` is reached only by a
-    // key source that throws. LAST, because the source installed here is a
-    // stub and nothing after it asks the KDC for keys.
+    // `krb5_principals.accountRefusal()` over a key source that throws. LAST,
+    // because the source installed here is a stub and nothing after it asks
+    // the KDC for keys.
     const throwingSource = {
       personKeys: function () {
         return { state: 'unknown' };
@@ -500,8 +500,8 @@ function childMain() {
          'E2. a key source that THROWS is answered "disabled" ' +
          '(STS-KRB-0272)');
     const kdcThrown = await askKdc(CAROL);
-    note(kdcThrown.error === 18,
-         'E3. and the KDC refuses the AS-REQ KDC_ERR_CLIENT_REVOKED (18)',
+    note(kdcThrown.error === 29,
+         'E3. and the KDC refuses the AS-REQ KDC_ERR_SVC_UNAVAILABLE (29)',
          JSON.stringify(kdcThrown));
 
     hooks.readAccountDisabled = readAccountDisabled;

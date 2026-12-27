@@ -544,8 +544,8 @@ On top of every policy, a link included:
 * **`fedSubjectPattern`** — a regular expression the entry's DN must match
   whole (anchored for you); at most 256 characters, no backreference, no
   quantifier on a quantified group.
-* **A console administrator** — a member of the Admin Read or Admin Write
-  roster, or a holder of `REMOTE_PEPS` — is refused (`STS-FED-0093`) unless the
+* **A console administrator** — a member of the Admin Read, Admin Write or
+  Security Administrator roster, or a holder of `REMOTE_PEPS` — is refused (`STS-FED-0093`) unless the
   relationship sets **`fedMayAssertAdministrators`**. **Warning:** turning it on
   makes this partner's signing key a key to the console for every administrator
   linked to it.

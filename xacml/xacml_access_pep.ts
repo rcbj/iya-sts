@@ -40,8 +40,9 @@
 // than editing a policy. One document therefore decides for every surface, and
 // there is nothing to keep in step between a rule and a fact.
 //
-// **THE CONSOLE'S TWO ROLES ARE THE EXCEPTION AND THEY STAY WHERE THEY ARE.**
-// `admin_rbac.js` reads `cn=admin-read` and `cn=admin-write` — the default
+// **THE CONSOLE'S ROLES ARE THE EXCEPTION AND THEY STAY WHERE THEY ARE.**
+// `admin_rbac.js` reads `cn=admin-read`, `cn=admin-write` and
+// `cn=security-admin` — the default
 // realm's for a service administrator, and since 2026-09-14 (#32) a realm's own
 // for that realm's administrator, whom `admin-ui/admin_scope.ts` confines to
 // the realm. What this PEP does is put the roles that module found INTO the

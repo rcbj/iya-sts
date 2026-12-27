@@ -33,22 +33,24 @@
 // seeded copy.
 //
 // **WHAT "ADMINISTRATOR" MEANS IS THE CONSOLE'S AND IS NOT RESTATED HERE.**
-// `admin-ui/admin_rbac.ts` decides who holds Admin Read or Admin Write, and it
+// `admin-ui/admin_rbac.ts` decides who holds a console role, and it
 // is asked in the DEFAULT realm, out of that realm's `ou=groups` — so a trust
 // realm's own administrators (2026-09-14, #32), who are confined to their
-// realm, are not debugger users. Holding EITHER role is enough: the debugger
+// realm, are not debugger users. Holding ANY of the three is enough: the
+// debugger
 // changes nothing in this service, so the read/write distinction the console
 // draws has no meaning at its door.
 //
 // **THE EMPTY-ROSTER RULE IS NOT HONOURED HERE, AND THAT IS THE ONE PLACE THE
 // DEBUGGER AND THE CONSOLE DISAGREE (rcbj, 2026-09-13).** `admin.openWhenEmpty`
-// hands everybody who signs in both roles until the bootstrap administrator
-// first signs in — or, where none was seeded, while neither role group has a
-// member — because the console is where the first grant is made. The
+// hands everybody who signs in the console roles until the bootstrap
+// administrator
+// first signs in — or, where none was seeded, while no role group has a member
+// — because the console is where the first grant is made. The
 // debugger needs no bootstrap: nothing about granting the first role goes
 // through it. So a role held only BECAUSE nobody holds one is
 // refused (`STS-DBG-0024`), and the debugger stays shut until somebody is
-// actually a member of Admin Read or Admin Write. "Everybody is an
+// actually a member of one of the role groups. "Everybody is an
 // administrator because nobody is" is not a reason to open a network relay —
 // the same judgement `common/cert_enrollment.ts` makes about issuing
 // certificates in somebody else's name.
@@ -171,7 +173,7 @@ class DebuggerAccess {
   // ---------------------------------------------------------------------------
   /**
    * Says whether a subject may use the debugger: a person, authenticated,
-   * holding Admin Read or Admin Write in the default realm, and allowed by
+   * holding a console role in the default realm, and allowed by
    * the access policy.
    *
    * Refused as well while the console is open only because its roster is
@@ -212,7 +214,7 @@ class DebuggerAccess {
     }
     const roles = held && Array.isArray(held.roles) ? held.roles.slice(0) : [];
     // BEFORE the role test, because under the empty-roster rule every signed-in
-    // person holds both roles and would pass it. See the header.
+    // person holds a role and would pass it. See the header.
     if (held && held.open === true) {
       log.debug("Leaving DebuggerAccess.isAdministrator(). The roster is " +
                 "empty.");
@@ -225,7 +227,7 @@ class DebuggerAccess {
                     'first' };
     }
     // THE BOOTSTRAP ADMINISTRATOR BEFORE ITS CLAIM, IN PRODUCT (2026-09-22,
-    // #103). It holds both roles by membership, and until it has claimed the
+    // #103). It holds its roles by membership, and until it has claimed the
     // console with its password those roles are honoured at the console alone,
     // from a password session. Nothing here knows how the subject signed in —
     // the gate hands it the session's user name and no more — so the debugger
@@ -247,8 +249,8 @@ class DebuggerAccess {
       log.debug("Leaving DebuggerAccess.isAdministrator(). Holds no console " +
                 "role.");
       return { allowed: false, code: 'STS-DBG-0009', roles: roles,
-               why: name + ' holds neither Admin Read nor Admin Write in the ' +
-                    'default realm, and the debugger is for console ' +
+               why: name + ' holds no console role in the default realm, ' +
+                           'and the debugger is for console ' +
                     'administrators' };
     }
     const policy = realms.run(realms.get(realms.DEFAULT_ID), function () {

@@ -1845,6 +1845,10 @@ services:
       # The #444 switch (rcbj, 2026-11-15): `on` runs the jobs #444 created,
       # `off` reports each SKIPPED. ./run-tests.sh --with-444 sets it.
       - STS_TEST_444=${STS_TEST_444:-off}
+      # Which kind of run this is and what its switches left out (#3423):
+      # tests/protocol/EXPECTED_SKIPS.js. Empty, no skip is judged.
+      - STS_TEST_RUN_KIND=${STS_TEST_RUN_KIND:-}
+      - STS_TEST_RUN_LEFT_OUT=${STS_TEST_RUN_LEFT_OUT:-}
       # TOKEN LOGGING for the token-exchange chain job: set, every token
       # request and its answer is logged in that job's log (`[token-log]`).
       # Off unless the host sets it.

@@ -53,6 +53,7 @@ const PER_PAGE = PortalProperties.PER_PAGE;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const UNREADABLE_CODE = 'STS-AGENT-0330';
+const UNREAD_GROUP_CODE = 'STS-AGENT-0746';
 const STORE_CODE = 'STS-AGENT-0181';
 const DEPTH_SETTING = 'agents.personDelegationDepth';
 
@@ -428,7 +429,8 @@ class PortalAgentDelegations {
     const { log } = this.deps;
     log.debug("Entering PortalAgentDelegations.refused().");
     const code = this.deps.errorCodes.codeOf(result || {}) || STORE_CODE;
-    const status = code === UNREADABLE_CODE || code === STORE_CODE ?
+    const status = [STORE_CODE, UNREADABLE_CODE, UNREAD_GROUP_CODE]
+      .indexOf(code) >= 0 ?
       HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST;
     log.debug("Leaving PortalAgentDelegations.refused().");
     // error-code: none — the register's own code, read off the refusal

@@ -45,7 +45,7 @@
 // **PROTECTED SINCE 2026-09-09, AND THIS HEADER SAID THE OPPOSITE UNTIL THEN.**
 // It read "NOT PROTECTED, deliberately", and gave three reasons. Every one of
 // them was true and the third is what the change was for: anybody who could
-// reach this port could grant themselves both console roles here.
+// reach this port could grant themselves every console role here.
 //
 // What gates it is an **OAuth 2.0 access token** audienced to this API —
 // `admin:read` to read, `admin:write` to change anything — which become the
@@ -285,7 +285,7 @@ import debuggerAdmin = require('../debugger/debugger_admin');
 // TYPE of each comes from the row config.js already holds for it. See
 // narrowDoorProperties() below.
 import config = require('../common/config');
-// The two console roles, for the `enum` on the role parameter and on both
+// The console roles, for the `enum` on the role parameter and on both
 // request bodies. A library that registers nothing, so requiring it here moves
 // no route; taking the ids from it rather than writing them twice is what stops
 // the OpenAPI document offering a role this service does not have.
@@ -2737,6 +2737,25 @@ class AdminApi {
       return Promise.resolve({ status: HttpStatus.BAD_REQUEST,
                                body: { ok: false, errors: checked.errors } });
     }
+    // THE AUTHORITY IT NEEDS NOW (#3279): an act held as Admin Write's that
+    // has since become a Security Administrator's is not run on Admin Write.
+    let security: any = null;
+    try {
+      security = self.securityChangeOf(req);
+    } catch (e) {
+      log.debug("Caught in AdminApi.replayHeld(): " +
+                ((e && e.message) || e));
+      security = { kind: 'unknown' };
+    }
+    if (security && row.authority !== 'SECURITY_ADMIN') {
+      // Not logged: the audit row of the approval carries the code.
+      log.debug("Leaving AdminApi.replayHeld(). Another authority now.");
+      return Promise.resolve({ status: HttpStatus.CONFLICT,
+                               errorCode: 'STS-ADMIN-1140', body: {
+        ok: false, errors: ['The act now needs a Security Administrator, ' +
+                            'and was asked for without one. Ask for it ' +
+                            'again.'] } });
+    }
     const requester = row.requester || {};
     const caller = {
       kind: requester.kind || 'person', name: requester.name,
@@ -3817,10 +3836,17 @@ class AdminApi {
       { method: 'GET', path: BASE + '/sts-metadata', tag: 'Service',
         operationId: 'getStsMetadata',
         mirrors: 'GET /admin/sts-metadata',
+        parameters: [
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'shown'] },
+            description: '`shown` leaves out `endpoints`, whose paths ' +
+                         '`rows` lists too and which the console does not ' +
+                         'draw; the default is `all`, the whole answer.' }
+        ],
         handler: function (req, res) {
           log.debug("Entering the management API metadata endpoint.");
-          self.sendJson(res, 200,
-                        require('../sts_metadata').pageJson(baseUrlOf(req)));
+          self.sendJson(res, 200, require('../sts_metadata').pageJson(
+            baseUrlOf(req), (req.query || {}).rows === 'shown'));
           log.debug("Leaving the management API metadata endpoint.");
         } },
 
@@ -5360,9 +5386,10 @@ class AdminApi {
       // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13).
       // `debuggerAdmin.debuggerView()` and nothing else — rule 7 — and
       // read-only: the debugger's settings are `config/set` like every other
-      // row, and who may USE it is the two console roles, granted at
-      // `rbac/grant`. Pinned to the front process, which is the only one
-      // holding the listener and the api child.
+      // row, and who may USE it is whoever holds Admin Read, Admin Write or
+      // Security Administrator,
+      // granted at `rbac/grant`. Pinned to the front process, which is the
+      // only one holding the listener and the api child.
       // ---------------------------------------------------------------------
       { method: 'GET', path: BASE + '/debugger', tag: 'Service',
         operationId: 'getDebugger',
@@ -6634,7 +6661,8 @@ class AdminApi {
       // on the raw socket and `POST /scim/v2/Groups`. So this API could put a
       // PERSON in the directory (`/users/create`) and could not put them in a
       // GROUP, and the console could report a dangling member, a claimed
-      // membership and the two groups that decide who may use it without being
+      // membership and the three groups that decide who may use it without
+      // being
       // able to create any of them.
       //
       // **RULE 7 COULD NOT HAVE CAUGHT IT AND THAT IS THE INTERESTING PART.**
@@ -6937,7 +6965,7 @@ class AdminApi {
       //
       // **THIS COMMENT SAID `/admin-api` WAS UNGATED AND THAT WAS TRUE UNTIL
       // 2026-09-09.** It went on: WITH THE CONSOLE PROTECTED AND THIS API OPEN,
-      // ANYBODY WHO CAN REACH THIS PORT CAN GRANT THEMSELVES BOTH ROLES — which
+      // ANYBODY WHO CAN REACH THIS PORT CAN GRANT THEMSELVES EVERY ROLE — which
       // is exactly what `adminApi.authRequired` closed. What has NOT changed is
       // that the console's gate exists so a client can be driven through 302 /
       // 401 / 403 and a role model, not to make this service safe to expose: in
@@ -7462,9 +7490,18 @@ class AdminApi {
       { method: 'GET', path: BASE + '/config', tag: 'Configuration',
         operationId: 'getConfig',
         mirrors: 'GET /admin/config',
+        parameters: [
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'index'] },
+            description: '`index` answers each setting in `groups` as its ' +
+                         '`key`, `editable` and `overridden` alone, which ' +
+                         'is what the console draws; the default is `all`, ' +
+                         'every setting described.' }
+        ],
         handler: function (req, res) {
           log.debug("Entering the management API configuration endpoint.");
-          self.sendJson(res, 200, admin.configJson());
+          self.sendJson(res, 200, admin.configJson(
+            (req.query || {}).rows === 'index'));
           log.debug("Leaving the management API configuration endpoint.");
         } },
 
@@ -8173,7 +8210,7 @@ class AdminApi {
       // `adminApi.authRequired` off) can configure a federation partner, which
       // means configuring a signing certificate this service will then believe.
       // That is not a new hole — the same caller can already grant themselves
-      // both admin roles and mint a token for any username — but it is the
+      // every admin role and mint a token for any username — but it is the
       // sharpest form of it, and the honest sentence is better than the
       // omission.
       // ---------------------------------------------------------------------
@@ -8869,6 +8906,8 @@ class AdminApi {
             operationId: 'createApplicationFgaPolicy' },
           { action: 'fga-reset-policy',
             operationId: 'resetApplicationFgaPolicy' },
+          { action: 'add-mcp-gateway-rules',
+            operationId: 'addApplicationMcpGatewayRules' },
 
           // THE CREDENTIALS SECTION'S MUTUAL TLS CONTROLS (RFC 8705,
           // 2026-09-13).
@@ -11073,6 +11112,13 @@ class AdminApi {
             description: '`svg` answers the drawing alone, as a document ' +
                          'with no links in it. `json`, the default, ' +
                          'answers everything.' }
+        ]).concat([
+          { name: 'rows', in: 'query', required: false,
+            schema: { type: 'string', enum: ['all', 'shown'] },
+            description: '`shown` answers in `users` only the people the ' +
+                         'console draws: the 20 that match `userq` from ' +
+                         '`userfrom`, and none once `user` names somebody. ' +
+                         'The default is `all`, every identity known.' }
         ]),
         handler: function (req, res) {
           log.debug("Entering the management API delegation user endpoint.");
@@ -12567,7 +12613,7 @@ class AdminApi {
   // mode.
   //
   // It cannot survive into a product. Anybody who can reach this port can grant
-  // themselves both console roles through `POST /admin-api/rbac/grant`, so an
+  // themselves every console role through `POST /admin-api/rbac/grant`, so an
   // ungated management API is not "a convenience beside a secured console" — it
   // is the console's gate with a documented way around it.
   //
@@ -13032,7 +13078,8 @@ class AdminApi {
       standing: AgentAdministration.standingOf(effective.roles, application)
     });
     const kind = owned.kind === 'agent' ? 'agent' : 'agent-hold';
-    const facts = administration.objectFacts(caller, kind, owned.id);
+    const facts = administration.objectFacts(caller, kind, owned.id,
+                                             owned.action);
     const refused = administration.decide({ kind: kind, id: owned.id,
       act: owned.action, caller: caller, relations: facts.relations,
       state: facts.state });
@@ -13238,6 +13285,16 @@ class AdminApi {
         log.debug("Leaving holdsSecurity().");
         return rbac.holdsSecurity(username, realm);
       },
+      applicationHoldsSecurity: function (identifier) {
+        log.debug("Entering applicationHoldsSecurity().");
+        // By its identifier, whichever name the body gives it.
+        const row = applications.get(identifier);
+        const names = row ? [row.identifier].concat((row.fields || {})
+          .oauthClientId || []) : [identifier];
+        log.debug("Leaving applicationHoldsSecurity().");
+        return require('../common/roles').holdsConsoleRole('application',
+          names.map(String), { role: SecurityOperations.REGISTER_ROLE });
+      },
       applicationValues: function (identifier, attribute) {
         log.debug("Entering applicationValues().");
         const row = applications.get(identifier);
@@ -13300,7 +13357,11 @@ class AdminApi {
     // A CONSOLE OPERATION (#454) mirrors the page it draws as its
     // management twin does: `/admin-api/console/delegation/map` is
     // `/admin/delegation/map`, and the frame is `/admin`.
+    // THE PATH BELOW `/admin-api`, wherever it is asked (#3279): express
+    // takes the prefix off for the gate, which is mounted on it, and leaves
+    // it on for a route's own handler.
     const path = BASE + String(req.path || '')
+      .replace(/^\/admin-api(?=\/|$)/, '')
       .replace(/^\/console(?=\/|$)/, '');
     let action = '';
     let resource = path;
@@ -15583,29 +15644,29 @@ const BASE = '/admin-api';
 
 // ---------------------------------------------------------------------------
 // THE ANSWERS SENT COMPRESSED, where the caller accepts it. Over HTTP/2,
-// Chrome sometimes stopped delivering a body of several megabytes to the page
-// part-way (run 44544256231), and the page then waited for ever: the console's
-// forms on the OpenAPI document, its *Account API* page on that API's (#3028).
-// Every GET here was asked for its size over a directory of 5000 people. Of
-// what a page loads, all that is over 1 MB is in the list, but for one.
+// Chrome sometimes never hands a page the end of a body of more than about
+// 2 MB (#3398, run 44544256231), and the page then waits for ever.
 //
 // AN ANSWER IS HERE BECAUSE OF WHAT IS IN IT, never because of its size alone:
-// BREACH reads a secret that is compressed beside text a caller chose.
+// BREACH reads a secret that is compressed beside text a caller chose. These
+// three are two OpenAPI documents and an answer that carries a third with
+// its URL and two counts, built from this service's own tables. What they
+// hold beside those is the build and the address the service was asked at,
+// and neither they nor the address is a secret from who asked;
+// `/account-api/openapi.json` gives the account API's to anybody. They hold
+// no name, no session or token, and no parameter of the request.
 //
-//   * the three API documents hold no secret, and `/account-api/openapi.json`
-//     gives the account API's to anybody;
-//   * the endpoint list describes this service's own routes;
-//   * the configuration has every sensitive value masked before it is an
-//     answer (`ConfigDump.maskGroups()`), and only an administrator writes
-//     what is beside it.
+// ANY OTHER LARGE ANSWER IS MADE SMALLER, NOT COMPRESSED: the page asks for
+// what it draws, with a parameter, and `tests/page_answer_sizes.js` holds it.
 //
-// LEFT OUT: `/delegation/user`, 1.3 MB there, which lists people. Their names
-// are theirs to choose and the rest of the list is not for them to read.
+//   * `/config` holds values an administrator typed (`rows=index`);
+//   * `/sts-metadata` names the authorization servers a caller's own request
+//     may have created (`rows=shown`);
+//   * `/delegation/user` lists people (`rows=shown`).
 // ---------------------------------------------------------------------------
 const COMPRESSED = new Set([BASE + '/openapi.json',
                             BASE + '/console/openapi.json',
-                            BASE + '/account-api', BASE + '/config',
-                            BASE + '/sts-metadata']);
+                            BASE + '/account-api']);
 
 // The device compliance feed's path below BASE (#164 phase 3): the one
 // operation whose token carries device:compliance rather than an admin scope.
@@ -15726,19 +15787,20 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
     } },
   // THE HOLDS ON ONE AGENT HOST (#3028), for its owners and its operators.
   // A restore names the hold, so its host is read from the hold as stored
-  // and never from the body.
+  // and never from the body. The list is of one host only where the
+  // parameter is one string, which is how the list reads it.
   { method: 'GET', kind: 'agent-host', path: '/agent-holds',
     target: function target(query) {
       log.debug("Entering target().");
       log.debug("Leaving target().");
-      return String(query.host || '');
+      return typeof query.host === 'string' ? query.host : '';
     } },
   { method: 'POST', kind: 'agent-host',
     pattern: /^\/agent-holds\/(place|restore)$/,
-    target: function target(query, body) {
+    target: function target(query, body, action) {
       log.debug("Entering target().");
       log.debug("Leaving target().");
-      return require('./agent_holds_api').hostOf(body);
+      return require('./agent_holds_api').hostOf(action, body);
     } },
   { method: 'GET', kind: 'service-account', path: '/service-accounts',
     target: function target(query) {

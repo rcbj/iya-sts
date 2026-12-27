@@ -427,6 +427,12 @@ const dnKey = function (dn: string): string {
  * The agent register: one directory entry under `ou=agents` per agent.
  */
 class Agents {
+  /** The lifecycles an entry may store. */
+  static readonly STATES: readonly string[] = STATES;
+  /** Each stored lifecycle, its acts, and the lifecycle each one stores. */
+  static readonly NEXT: Readonly<Record<string, Record<string, string>>> =
+    NEXT;
+
   /**
    * Builds the register from its dependencies.
    *
@@ -1400,7 +1406,8 @@ class Agents {
    * an agent distinguished name was already refused.
    *
    * @param value - a display name or a distinguished name
-   * @returns the group's distinguished name, or empty
+   * @returns the group's distinguished name, or empty; it throws where the
+   *   directory cannot be read
    */
   groupDn(value: string): string {
     const { log } = this.deps;
@@ -1422,10 +1429,10 @@ class Agents {
         ldap.readGroupEntry(ldap.groupDnFor(text));
       dn = entry && entry.dn ? String(entry.dn) : '';
     } catch (e) {
-      // A directory that cannot be asked does not invent a group.
+      // Nobody can say that it is no group.
       log.debug("Caught in Agents.groupDn(): " +
         ((e && (e as Error).message) || e));
-      dn = '';
+      throw e;
     }
     log.debug("Leaving Agents.groupDn(). " + (dn ? 'Found.' : 'None.'));
     return dn;
@@ -2551,7 +2558,7 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.barred(). " + act);
     const administration = require('./agent_administration');
-    const held = administration.objectFacts(caller, 'agent', id);
+    const held = administration.objectFacts(caller, 'agent', id, act);
     const refused = administration.decide(Object.assign({ kind: 'agent',
       id: id, act: act, caller: caller, relations: held.relations }, more,
     { state: held.state.concat(more.state || []) }));
@@ -6241,13 +6248,21 @@ class Agents {
    *
    * @param identifier - the agent
    * @param since - how far back a revoked one counts, in milliseconds
+   * @param options - `unread: 'throw'`, to be told that the agent's records
+   *   cannot be read, which otherwise reads as no client
    * @returns the client ids
    */
-  clientsOf(identifier: string, since: number): string[] {
+  clientsOf(identifier: string, since: number,
+            options?: { unread?: string }): string[] {
     const { log } = this.deps;
     log.debug("Entering Agents.clientsOf().");
     const held = this.one(identifier);
     const bundle = held ? Agents.bundle(held.records) : null;
+    if (held && !bundle && options && options.unread === 'throw') {
+      log.debug("Leaving Agents.clientsOf(). Not read; the caller is told.");
+      // error-code: none — the caller records it, with its own code
+      throw new Error(REGISTER_UNREADABLE);
+    }
     const out = (bundle ? bundle.credentials : []).filter(function (cred) {
       const last = cred.history[cred.history.length - 1];
       return cred.kind === 'oauth-client' && (cred.status !== 'revoked' ||

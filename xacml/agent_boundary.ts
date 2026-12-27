@@ -128,6 +128,10 @@ const FACT = Object.freeze({
   // that is asked at once, whichever value one question is about.
   APPROVED_FOR: NS + 'approved-for',
   ACTING: NS + 'acting',
+  // The kind an approval was given as, and every kind that is asked for:
+  // the request's and the delegation's own.
+  APPROVAL_GIVEN: NS + 'approval-given',
+  APPROVAL_NEEDED: NS + 'approval-needed',
   // "<operation or resource> <value>" with an end mark, and for a resource
   // what is beneath it: the never lists, and what this question is about.
   FORBIDDEN: NS + 'forbidden',
@@ -164,7 +168,10 @@ const ACTION = Object.freeze({
   // A standing approval's: may a person let this agent repeat an action, on
   // this schedule, and may it repeat it now.
   LET_REPEAT: 'let-repeat',
-  REPEAT: 'repeat'
+  REPEAT: 'repeat',
+  // May an approval be recorded, or stand for an act, as the kind it was
+  // given as (`common/agent_approvals.ts`). It is about that approval alone.
+  ACCEPT_APPROVAL: 'accept-approval'
 });
 
 const HOSTED: string[] = [ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW,
@@ -186,7 +193,10 @@ const OUTSIDE = NS + 'outside';
 // list, since a policy can only name what begins with none of a list.
 const CLEAR = NS + 'clear';
 
-/** The approvals a delegation may ask for, weakest first. */
+/**
+ * The approvals a delegation may ask for, weakest first. This is the one
+ * order there is: the rule `approval-strength` is made of it.
+ */
 const APPROVALS = Object.freeze(['none', 'ciba', 'webauthn']);
 
 /**
@@ -451,8 +461,10 @@ class AgentBoundary {
         'active.', when(HOSTED,
         A.not(A.within(A.bag(FACT.CREDENTIAL), A.words(['active']))))],
       ['sponsor', 'Whoever answers for a delegation, and for the agent, is ' +
-        'an enabled entry of this realm.',
-        A.not(A.within(A.env(FACT.SPONSORS), A.words(['enabled'])))],
+        'an enabled entry of this realm. How strong an approval is ' +
+        'depends on nobody.', A.both([
+        A.not(A.doing([ACTION.ACCEPT_APPROVAL])),
+        A.not(A.within(A.env(FACT.SPONSORS), A.words(['enabled'])))])],
       ['attestation', 'The agent\'s workload evidence is current, and is ' +
         'there where the realm requires it.', when(RUNS, A.any([
         same(A.one(FACT.ATTESTATION, TYPE.STRING, 'string'),
@@ -482,6 +494,17 @@ class AgentBoundary {
       ['answerable', 'An agent that acts has an owner and a sponsor.', when(
         [ACTION.ACT], A.any([AGENT.OWNER, AGENT.SPONSOR].map((one) => same(
           A.one(one, TYPE.STRING, 'string'), B.value(TYPE.STRING, '')))))],
+      // A kind that is missing, or is not known, is as strong as nothing.
+      ['approval-strength', 'An approval is of a kind at least as strong as ' +
+        'every kind that is asked for.', when([ACTION.ACCEPT_APPROVAL],
+        A.any([
+          B.apply(F1 + 'integer-equal', [A.size(A.bag(FACT.APPROVAL_NEEDED)),
+            B.value(TYPE.INTEGER, '0')]),
+          A.not(A.any(APPROVALS.map((kind, i) => A.both([
+            B.apply(F1 + 'string-is-in', [B.value(TYPE.STRING, kind),
+                                          A.bag(FACT.APPROVAL_GIVEN)]),
+            A.within(A.bag(FACT.APPROVAL_NEEDED),
+                     A.words(APPROVALS.slice(0, i + 1)))]))))]))],
       ['approval', 'What asks for an approval has one, of this operation ' +
         'on this resource and no other.', when(
         [ACTION.ISSUE, ACTION.RENEW, ACTION.ACT], chain(A.both([
@@ -494,6 +517,20 @@ class AgentBoundary {
             A.not(A.within(A.bag(FACT.ACTING), A.env(FACT.APPROVED_FOR)))
           ])])))]
     ];
+  }
+
+  /**
+   * The strongest of some kinds of approval, for a person to be told. Whether
+   * one is strong enough is the policy's to say.
+   *
+   * @param kinds - the kinds
+   * @returns the strongest that is known, or '' where none is
+   */
+  static strongest(kinds: string[]): string {
+    log.debug("Entering AgentBoundary.strongest().");
+    const known = APPROVALS.filter((one) => kinds.indexOf(one) >= 0);
+    log.debug("Leaving AgentBoundary.strongest().");
+    return known.length ? known[known.length - 1] : '';
   }
 
   /**
@@ -552,5 +589,6 @@ export = {
   REASON: REASON,
   OUTSIDE: OUTSIDE,
   CLEAR: CLEAR,
+  strongest: (kinds: string[]): string => AgentBoundary.strongest(kinds),
   build: (): Json => AgentBoundary.build()
 };

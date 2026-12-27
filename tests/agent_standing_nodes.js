@@ -65,6 +65,9 @@ function booked(engine, store) {
         return true;
       }
     },
+    kindOf: function () {
+      return 'ciba';
+    },
     ended: function () {
       return null;
     },

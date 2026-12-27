@@ -1709,7 +1709,7 @@ using IyaSts.Api.Common;
   `info`:#{
     `title`:"Iya-STS management API",
     `version`:"0.0.0",
-    `description`:"The management API of Iya-STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Every operation here requires an OAuth 2.0 access token, and this document says which scope each one needs.** Ask this service's own token endpoint for one: `grant_type=client_credentials` as the seeded client `sts-api-client` (its secret is `adminApi.clientSecret`), `scope=admin:read admin:write`, and **`resource=<this server>/admin-api`** — that last parameter is what puts this API in the token's `aud`, and a token audienced at anything else is refused however good it is. A GET needs `admin:read` and everything else needs `admin:write`; they are checked as a XACML access decision against the built-in ADMIN_READ and ADMIN_WRITE roles, so the requirement is stated in the same policy document as every other access decision in this service. **The credential is service-wide**: the token is verified against the DEFAULT realm's key and audienced without a realm prefix wherever it is presented, for the reason the console's two roles are groups in the default realm — a per-realm one would let anybody who can create a realm mint themselves an administrator. A trust realm's own administrators have a narrower token of their own: issued to that realm's `sts-api-client` client, accepted only under `/realm/<id>/admin-api`, and refused every service-wide operation. `adminApi.authRequired` turns this off and restores the open API exactly; what follows is what that means. **AND IT IS STILL WORTH STATING PLAINLY**: a holder of this token can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
+    `description`:"The management API of Iya-STS: everything the /admin console shows and everything it can change, over JSON, with no browser.\n\n**Every operation here requires an OAuth 2.0 access token, and this document says which scope each one needs.** Ask this service's own token endpoint for one: `grant_type=client_credentials` as the seeded client `sts-api-client` (its secret is `adminApi.clientSecret`), `scope=admin:read admin:write`, and **`resource=<this server>/admin-api`** — that last parameter is what puts this API in the token's `aud`, and a token audienced at anything else is refused however good it is. A GET needs `admin:read` and everything else needs `admin:write`; they are checked as a XACML access decision against the built-in ADMIN_READ and ADMIN_WRITE roles, so the requirement is stated in the same policy document as every other access decision in this service. **The credential is service-wide**: the token is verified against the DEFAULT realm's key and audienced without a realm prefix wherever it is presented, for the reason the console's roles are groups in the default realm — a per-realm one would let anybody who can create a realm mint themselves an administrator. A trust realm's own administrators have a narrower token of their own: issued to that realm's `sts-api-client` client, accepted only under `/realm/<id>/admin-api`, and refused every service-wide operation. `adminApi.authRequired` turns this off and restores the open API exactly; what follows is what that means. **AND IT IS STILL WORTH STATING PLAINLY**: a holder of this token can revoke every token this service has issued and change what the next one contains. That is fine on a laptop or a compose network and is not fine on a public address, which was already true of /oauth2/token — it will mint a token for any username asked of it.\n\n**Many operations change what the protocol endpoints do**, rather than only reporting on them; four examples. Revoking a token is the same revocation RFC 7009's /oauth2/revoke performs, so introspection, UserInfo and the refresh grant all honour it immediately. A custom claim reaches every access token, ID Token and SAML assertion issued from then on. The credential claim set reaches every Verifiable Credential AND sweeps the embedded LDAP directory. And the verifier request reaches the dcql_query of the next OID4VP Authorization Request. Nothing already issued ever changes — a signed document cannot be reached into.\n\n**Every operation here mirrors a control on the /admin console and calls the same function behind it.** They are not two implementations of one idea: admin_api.js holds no opinion about what a revocation means that the console does not. The `mirrors` line on each operation says which control it is.\n\nIn the default memory persistence mode all state is in memory and dies with the process; `GET /admin-api/persistence` says what this process writes down.",
     `license`:#{`name`:"MIT"}
   },
   `servers`:#[#{`url`:"/",`description`:"This service."}],
@@ -1819,7 +1819,7 @@ using IyaSts.Api.Common;
     #{`name`:"Delegation",`description`:""},
     #{
       `name`:"Roles",
-      `description`:"Who holds a role, and what requires one. A role is a name a person, a GROUP or an APPLICATION can be mapped into, and holding one is what an ISSUANCE is decided on — which is the whole difference from Groups above, where a group grants nothing. The decision is made by the XACML PDP against a policy, never by an `if` in an issuance site, so a refusal is a document somebody can read. It is not Admin roles either: those are two directory groups that grant the /admin console and nothing else."
+      `description`:"Who holds a role, and what requires one. A role is a name a person, a GROUP or an APPLICATION can be mapped into, and holding one is what an ISSUANCE is decided on — which is the whole difference from Groups above, where a group grants nothing. The decision is made by the XACML PDP against a policy, never by an `if` in an issuance site, so a refusal is a document somebody can read. It is not Admin roles either: those are three directory groups that grant the /admin console and nothing else."
     },
     #{`name`:"Ownership",`description`:""},
     #{
@@ -10940,9 +10940,19 @@ op `getIndex`(`responses/200/content/application~1json/schema`: `ApiIndex`,
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`shown` leaves out `endpoints`, whose paths `rows` lists too and which the console does not draw; the default is `all`, the whole answer."
+      }
+    ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getStsMetadata`(`responses/200/content/application~1json/schema`: {
+op `getStsMetadata`(`parameters/0/schema`: "all" | "shown",
+  `responses/200/content/application~1json/schema`: {
     `service`?: string;
     `version`?: string;
     `build`?: {
@@ -17794,7 +17804,7 @@ op `rotateServiceAccountPassword`(@js(#{`examples`:#[#{`user`:"svc-backup"}]}) `
   #{
     `operationId`:"setUserNotDelegated",
     `summary`:"Mark somebody as one who cannot be delegated",
-    `description`:"Sets (`value` true, the default) or clears `stsNotDelegated` on the person's entry — Kerberos's NOT_DELEGATED, \"sensitive and cannot be delegated\". While it is set nobody may act for them at WS-Trust OnBehalfOf / ActAs or the RFC 8693 token exchange, whatever any application's delegation attributes say. Enforced in product mode; development records what would have been refused on /admin/delegation. Members of the console's Admin Read and Admin Write rosters are protected the same way without it.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
+    `description`:"Sets (`value` true, the default) or clears `stsNotDelegated` on the person's entry — Kerberos's NOT_DELEGATED, \"sensitive and cannot be delegated\". While it is set nobody may act for them at WS-Trust OnBehalfOf / ActAs or the RFC 8693 token exchange, whatever any application's delegation attributes say. Enforced in product mode; development records what would have been refused on /admin/delegation. Members of the console's Admin Read, Admin Write and Security Administrator rosters are protected the same way without it.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
     `tags`:#["Users"],
     `responses`:#{
       `200`:#{
@@ -19711,7 +19721,7 @@ op `clearKerberosSignOut`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/c
   #{
     `operationId`:"getGroups",
     `summary`:"Every group in the embedded LDAP directory, or one in full",
-    `description`:"Without `group` it is the list. With it, one group: every attribute it holds, operational ones included, and every member resolved.\n\nTwo answers are easy to mistake for failures and are neither. A process with no directory loaded answers 200 with `directory: false`. A group that is not there answers 200 with `found: false`, because a client can delete or rename one through the protocol between one call and the next, and that is the interesting case rather than a routing problem.\n\nA GROUP HERE GRANTS NOTHING, with two exceptions: no endpoint in this service decides anything on a group, and the only two that do are `admin.readGroup` and `admin.writeGroup`, which say who may use the console. A token CAN carry one — `groups.claim` is on by default and puts the subject's groups in every access token, ID Token and SAML assertion — and carrying a fact is not acting on one.\n\n**Mirrors** `GET /admin/groups` on the admin console.",
+    `description`:"Without `group` it is the list. With it, one group: every attribute it holds, operational ones included, and every member resolved.\n\nTwo answers are easy to mistake for failures and are neither. A process with no directory loaded answers 200 with `directory: false`. A group that is not there answers 200 with `found: false`, because a client can delete or rename one through the protocol between one call and the next, and that is the interesting case rather than a routing problem.\n\nA GROUP HERE GRANTS NOTHING, with three exceptions: no endpoint in this service decides anything on a group, and the only three that do are `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`, which say who may use the console. A token CAN carry one — `groups.claim` is on by default and puts the subject's groups in every access token, ID Token and SAML assertion — and carrying a fact is not acting on one.\n\n**Mirrors** `GET /admin/groups` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -19804,7 +19814,7 @@ op `getGroups`(`parameters/0/schema`: string,
   #{
     `operationId`:"createGroup",
     `summary`:"Put a group in the directory",
-    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is REFUSED** (since 2026-11-10). The directory keeps group membership to entries that exist in both directions — a delete takes the entry's DN out of every group that listed it, and a create or add-member may not put in one that names nothing — and GET /admin-api/ldap/service says `referentialIntegrity: true`. /admin/groups still reports a dangling member an older store holds.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The two that do are `admin.readGroup` and `admin.writeGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those two ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
+    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is REFUSED** (since 2026-11-10). The directory keeps group membership to entries that exist in both directions — a delete takes the entry's DN out of every group that listed it, and a create or add-member may not put in one that names nothing — and GET /admin-api/ldap/service says `referentialIntegrity: true`. /admin/groups still reports a dangling member an older store holds.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The three that do are `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those three ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -19877,7 +19887,7 @@ op `getNewGroupForm`(`responses/200/content/application~1json/schema`: `NewGroup
   #{
     `operationId`:"addGroupMember",
     `summary`:"Put somebody in a group that already exists",
-    `description`:"One membership value onto one group. `group` is its `cn` or its whole DN; `member` is a user name or any DN.\n\n**IT IS IDEMPOTENT.** Adding somebody already listed answers `ok: true` with `changed: false` rather than an error, so a script that adds on every run does not fail on its second one. Membership is asked across `member`, `uniqueMember` and `memberUid` together, which is how /admin/groups and the groups claim ask it — an add that could not see a `memberUid` would write a second value for one membership.\n\n**It writes onto `member`** whatever else the entry carries, rather than extending whichever convention the group already uses: this service's groups claim, the console and RFC 4519 all read `member` first, and guessing which of three attributes was meant would be this operation deciding something the caller did not say.\n\n**It does not create the group as a side effect.** A typo in the name would then be a new group rather than an error. The PERSON's `memberOf` follows by itself: it is the directory's back-link of the groups that list them (#1622), no client may write it, and it grants nothing of its own.\n\n**Removing one is not here.** It is an `ldapmodify` or a SCIM `PATCH`, and POST /admin-api/rbac for the two groups that grant the console.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
+    `description`:"One membership value onto one group. `group` is its `cn` or its whole DN; `member` is a user name or any DN.\n\n**IT IS IDEMPOTENT.** Adding somebody already listed answers `ok: true` with `changed: false` rather than an error, so a script that adds on every run does not fail on its second one. Membership is asked across `member`, `uniqueMember` and `memberUid` together, which is how /admin/groups and the groups claim ask it — an add that could not see a `memberUid` would write a second value for one membership.\n\n**It writes onto `member`** whatever else the entry carries, rather than extending whichever convention the group already uses: this service's groups claim, the console and RFC 4519 all read `member` first, and guessing which of three attributes was meant would be this operation deciding something the caller did not say.\n\n**It does not create the group as a side effect.** A typo in the name would then be a new group rather than an error. The PERSON's `memberOf` follows by itself: it is the directory's back-link of the groups that list them (#1622), no client may write it, and it grants nothing of its own.\n\n**Removing one is not here.** It is an `ldapmodify` or a SCIM `PATCH`, and POST /admin-api/rbac for the groups of the administrator roles: Admin Read, Admin Write and Security Administrator.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -20574,7 +20584,7 @@ op `getDirectoryService`(`responses/200/content/application~1json/schema`: `Dire
   #{
     `operationId`:"getAdminRoles",
     `summary`:"Who may use the admin console, and how the gate is set",
-    `description`:"The two roles — **Admin Read** and **Admin Write** — with every grant, the settings behind the gate, and who the CALLER is (`you`).\n\nThe roles are two ORDINARY GROUPS in the embedded LDAP directory (`admin.readGroup`, `admin.writeGroup`), not a store of the console's own. So this resource, `/admin/rbac`, an `ldapmodify` on 389 or 636 and a SCIM PATCH of the group are four doors onto one membership, and a grant made through any of them is visible through all of them.\n\n**WRITE IMPLIES READ.** A member of the write group does not also need the read group.\n\n**The bootstrap administrator** (`admin.bootstrapUsername`, reported in `bootstrap`) is made a member of both groups at startup. In DEVELOPMENT mode, until it first signs in to `/admin` (`bootstrap.claimedAt`), `openToAnyone` is true and anybody who signs in holds both roles; a process that never seeded it (`bootstrap.seeded` false) keeps the older rule: open while NEITHER group has a member. **In PRODUCT mode the window never opens** (`windowOpens` false, `openToAnyone` false whatever `admin.openWhenEmpty` says), and until the bootstrap administrator has claimed the console (`bootstrapPasswordRequired` true) its roles are honoured only from a PASSWORD sign-in through its own realm, which is also the only sign-in that claims it — a federation partner, a certificate, a wallet or a Kerberos ticket naming it holds nothing. `admin.openWhenEmpty` turns the open window off, and `closedToEveryone` reports a console no browser can reach, which is what this resource is the way out of.\n\n`enforced` reports whether the roster decides anything. It is always true now — the console gate became unconditional on 2026-09-06 — and the field is kept because a client reading it should not have to know that.\n\n**EVERY LIST IN THE REPLY IS PAGED.** `grants` by `page` and `per`, with `page`, `pages`, `perPage`, `firstRow`, `lastRow` and `matched` at the top level; `candidates` by `candidatesPage` and the same `per`, answered in `candidatesPaging`. `roles` carries each role's counts (`memberCount`, `presentCount`, `danglingCount`) and, since 2026-09-13, not its `members` list: that was every membership unpaged, and they are the rows `grants` pages — `?role=read` narrows it to one role.\n\n**Mirrors** `GET /admin/rbac` on the admin console.",
+    `description`:"The three roles — **Admin Read**, **Admin Write** and **Security Administrator** — with every grant, the settings behind the gate, and who the CALLER is (`you`).\n\nThe roles are three ORDINARY GROUPS in the embedded LDAP directory (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`), not a store of the console's own. So this resource, `/admin/rbac`, an `ldapmodify` on 389 or 636 and a SCIM PATCH of the group are four doors onto one membership, and a grant made through any of them is visible through all of them.\n\n**WRITE IMPLIES READ, and so does Security Administrator**, which does not imply write. A member of either group does not also need the read group.\n\n**The bootstrap administrator** (`admin.bootstrapUsername`, reported in `bootstrap`) is made a member of the read and write groups at startup, and in the default realm of the Security Administrator group too. In DEVELOPMENT mode, until it first signs in to `/admin` (`bootstrap.claimedAt`), `openToAnyone` is true and anybody who signs in holds the console roles (all three in the default realm, Admin Read and Admin Write in a trust realm); a process that never seeded it (`bootstrap.seeded` false) keeps the older rule: open while NONE of the groups has a member. **In PRODUCT mode the window never opens** (`windowOpens` false, `openToAnyone` false whatever `admin.openWhenEmpty` says), and until the bootstrap administrator has claimed the console (`bootstrapPasswordRequired` true) its roles are honoured only from a PASSWORD sign-in through its own realm, which is also the only sign-in that claims it — a federation partner, a certificate, a wallet or a Kerberos ticket naming it holds nothing. `admin.openWhenEmpty` turns the open window off, and `closedToEveryone` reports a console no browser can reach, which is what this resource is the way out of.\n\n`enforced` reports whether the roster decides anything. It is always true now — the console gate became unconditional on 2026-09-06 — and the field is kept because a client reading it should not have to know that.\n\n**EVERY LIST IN THE REPLY IS PAGED.** `grants` by `page` and `per`, with `page`, `pages`, `perPage`, `firstRow`, `lastRow` and `matched` at the top level; `candidates` by `candidatesPage` and the same `per`, answered in `candidatesPaging`. `roles` carries each role's counts (`memberCount`, `presentCount`, `danglingCount`) and, since 2026-09-13, not its `members` list: that was every membership unpaged, and they are the rows `grants` pages — `?role=read` narrows it to one role.\n\n**Mirrors** `GET /admin/rbac` on the admin console.",
     `tags`:#["Admin roles"],
     `responses`:#{
       `200`:#{
@@ -20762,7 +20772,7 @@ op `getAdminRoles`(`parameters/0/schema`: string,
   #{
     `operationId`:"grantAdminRole",
     `summary`:"Give somebody a console role",
-    `description`:"Adds them to the role's group as a `member`, creating the group if this is the first grant — which is why \"the group does not exist\" and \"the group has no members\" are the same state everywhere in this feature.\n\n**The person must exist.** A name with no entry in this realm's directory is REFUSED with 400, `reason: \"noSuchPerson\"` and an `errors` sentence naming them, and nothing is written: create them first (POST /admin-api/users/create) and grant the role then. A role is granted only to somebody who exists, so that a person created later under the same name inherits nothing. A name carrying a character RFC 4514 reserves in a DN is refused too — the same refusal `POST /admin-api/users/create` gives, for the same reason.\n\nGranting a role somebody already holds answers 200 with `changed: false` rather than 400, so a script that grants on every run does not fail on its second one.\n\n**THE FIRST GRANT ON A SERVICE CLOSES THE DOOR BEHIND IT.** While the roster is empty anybody who signs in holds both roles; the moment one grant exists, everybody not in one of the two groups is refused at every page of the console. Grant yourself first.\n\n**Mirrors** `POST /admin/rbac` on the admin console.",
+    `description`:"Adds them to the role's group as a `member`, creating the group if this is the first grant — which is why \"the group does not exist\" and \"the group has no members\" are the same state everywhere in this feature.\n\n**The person must exist.** A name with no entry in this realm's directory is REFUSED with 400, `reason: \"noSuchPerson\"` and an `errors` sentence naming them, and nothing is written: create them first (POST /admin-api/users/create) and grant the role then. A role is granted only to somebody who exists, so that a person created later under the same name inherits nothing. A name carrying a character RFC 4514 reserves in a DN is refused too — the same refusal `POST /admin-api/users/create` gives, for the same reason.\n\nGranting a role somebody already holds answers 200 with `changed: false` rather than 400, so a script that grants on every run does not fail on its second one.\n\n**THE FIRST GRANT ON A SERVICE CLOSES THE DOOR BEHIND IT.** While the roster is empty anybody who signs in holds the console roles; the moment one grant exists, everybody not in one of the three groups is refused at every page of the console. Grant yourself first.\n\n**Mirrors** `POST /admin/rbac` on the admin console.",
     `tags`:#["Admin roles"],
     `responses`:#{
       `200`:#{
@@ -22191,7 +22201,7 @@ op `revokeAllTokens`(@js(#{`examples`:#[#{}]}) `requestBody/content/application~
   #{
     `operationId`:"getRealms",
     `summary`:"Every trust realm, its endpoints and what it sets",
-    `description`:"A TRUST REALM is a whole logical copy of this service: its own configuration, its own signing key, and its own sessions, authorization codes, tokens, credential offers, service providers, statistics and audit log — answering on the same sockets as every other realm and told apart by a segment at the front of the path.\n\nThe DEFAULT realm has no prefix, cannot be removed and cannot be renamed: every URL this service published before realms existed is a URL in it. A process with no realms defined behaves exactly as it did before this feature existed, which is a property of one predicate rather than a claim.\n\nEach row carries the realm's `domain` and `baseDn`, its `pathPrefix`, its `baseUrl`, the `kid` of its signing key — two realms showing one kid would be two names for one authorization server — the settings it sets, and the four discovery documents a client asks for first.\n\n`retiring` is null, or says the realm is being REMOVED (#262, #294): `since` and `sinceIso`, whether the removal is `inProgress` or was `interrupted` (the process doing it stopped; every new sign-in and issuance in it is refused until it is finished), `refusing`, `why` and `finish` — for an interrupted one, POST /admin-api/realms/remove again, from another realm.\n\n`support` is the part answered nowhere else: WHICH protocol families a realm actually separates, which is not a tidy answer. A realm separates what this service ISSUES and everything it holds while issuing it — keys, sessions, codes, tokens, offers, artifacts, statistics and the audit log. It does NOT separate the embedded directory: LDAP answers on a socket with no path to put a segment in, so there is one set of people, groups and applications for the whole process — which means OAuth client registrations, SAML service provider entries, the SPIFFE registry and the two admin console roles are shared. Kerberos, the certificate the main port and LDAPS 636 present, and SPIFFE's four sockets are shared for the same reason.\n\n`reserved` is the list of ids a realm may not be called, read off the live router: they are the first segments of paths this service already serves, and the refusal stands whatever `realms.pathSegment` is set to precisely so that clearing that setting cannot turn an existing realm into a shadow over the console or the authorization server.\n\n**Mirrors** `GET /admin/realms` on the admin console.",
+    `description`:"A TRUST REALM is a whole logical copy of this service: its own configuration, its own signing key, and its own sessions, authorization codes, tokens, credential offers, service providers, statistics and audit log — answering on the same sockets as every other realm and told apart by a segment at the front of the path.\n\nThe DEFAULT realm has no prefix, cannot be removed and cannot be renamed: every URL this service published before realms existed is a URL in it. A process with no realms defined behaves exactly as it did before this feature existed, which is a property of one predicate rather than a claim.\n\nEach row carries the realm's `domain` and `baseDn`, its `pathPrefix`, its `baseUrl`, the `kid` of its signing key — two realms showing one kid would be two names for one authorization server — the settings it sets, and the four discovery documents a client asks for first.\n\n`retiring` is null, or says the realm is being REMOVED (#262, #294): `since` and `sinceIso`, whether the removal is `inProgress` or was `interrupted` (the process doing it stopped; every new sign-in and issuance in it is refused until it is finished), `refusing`, `why` and `finish` — for an interrupted one, POST /admin-api/realms/remove again, from another realm.\n\n`support` is the part answered nowhere else: WHICH protocol families a realm actually separates, which is not a tidy answer. A realm separates what this service ISSUES and everything it holds while issuing it — keys, sessions, codes, tokens, offers, artifacts, statistics and the audit log. It does NOT separate the embedded directory: LDAP answers on a socket with no path to put a segment in, so there is one set of people, groups and applications for the whole process — which means OAuth client registrations, SAML service provider entries, the SPIFFE registry and the admin console roles are shared. Kerberos, the certificate the main port and LDAPS 636 present, and SPIFFE's four sockets are shared for the same reason.\n\n`reserved` is the list of ids a realm may not be called, read off the live router: they are the first segments of paths this service already serves, and the refusal stands whatever `realms.pathSegment` is set to precisely so that clearing that setting cannot turn an existing realm into a shadow over the console or the authorization server.\n\n**Mirrors** `GET /admin/realms` on the admin console.",
     `tags`:#["Trust realms"],
     `responses`:#{
       `200`:#{
@@ -22493,9 +22503,19 @@ op `removeRealm`(@js(#{`examples`:#[#{`id`:"acme"}]}) `requestBody/content/appli
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`index` answers each setting in `groups` as its `key`, `editable` and `overridden` alone, which is what the console draws; the default is `all`, every setting described."
+      }
+    ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getConfig`(`responses/200/content/application~1json/schema`: `Config`,
+op `getConfig`(`parameters/0/schema`: "all" | "index",
+  `responses/200/content/application~1json/schema`: `Config`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -27863,7 +27883,7 @@ op `setApplicationAttribute`(@js(#{
   #{
     `operationId`:"addApplicationValue",
     `summary`:"Add a value to a multi-valued attribute",
-    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appExtAuthzRule`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -28984,6 +29004,44 @@ op `enableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) 
 op `disableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors98`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors98`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/applications/add-mcp-gateway-rules",
+  "post",
+  #{
+    `operationId`:"addApplicationMcpGatewayRules",
+    `summary`:"Add the gateway rules of an MCP server to an application",
+    `description`:"Adds eight values of `appExtAuthzRule` to an application, for a gateway that asks by external authorization (envoy.service.auth.v3) about an MCP server at one path: `initialize`, `notifications/initialized`, `notifications/cancelled`, `ping`, and GET and DELETE of the path are the action `mcp.connect` on the `mcp-server` named like the application; `tools/list` is `mcp.list` on it; and `tools/call` is `mcp.call` on the `tool` that is called. The rules permit nothing: create a policy from the template `mcp-server` for that. A rule that is there already is kept. Refused, with nothing written, when a rule of the application is for the same requests (`STS-AUTHZEN-0180`), or when other requests changed the application at the same time (`STS-AUTHZEN-0199`, which can be sent again). Requests for one application are done one after the other, so an answer can take up to 15 seconds longer. One rule is added and removed with `add` and `remove`.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `tags`:#["Applications"],
+    `responses`:#{
+      `200`:#{
+        `description`:"`changed` says whether a rule was added.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The act met another one and was undone. Nothing was added; send it again, after `Retry-After` seconds where the answer has that header.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `addApplicationMcpGatewayRules`(@js(#{`examples`:#[#{`application`:"files-mcp",`path`:"/mcp"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string;
+    @js(#{`maxLength`:512,`description`:"The path of the MCP server, as the gateway receives it. Left out, it is /mcp."}) `path`?: string
+  },
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors97`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors97`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -38562,6 +38620,13 @@ op `getDelegation`(`parameters/0/schema`: "krb5-s4u2self" | "krb5-s4u2proxy-clas
         `required`:false,
         `schema`:null,
         `description`:"Which page of `groupPermissions` to return, clamped as `page` is."
+      },
+      #{
+        `name`:"rows",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`shown` answers in `users` only the people the console draws: the 20 that match `userq` from `userfrom`, and none once `user` names somebody. The default is `all`, every identity known."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
@@ -38592,6 +38657,7 @@ op `getDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema`: stri
   @js(#{`minimum`:1}) `parameters/23/schema`: integer,
   @js(#{`minimum`:1}) `parameters/24/schema`: integer,
   @js(#{`minimum`:1}) `parameters/25/schema`: integer,
+  `parameters/26/schema`: "all" | "shown",
   `responses/200/content/image~1svg+xml/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `user`?: get_admin_api_delegation_user_r200_application_json_user_h2903;
@@ -38631,6 +38697,7 @@ op `getDelegationUser`(@js(#{`examples`:#["alice"]}) `parameters/0/schema`: stri
       `chains`?: integer;
       `roles`?: WithInitialIntermediaryTarget
     })[];
+    @js(#{`description`:"Whether the register held every identity when this was answered. It is about the whole register: with `rows=shown`, `true` does not mean that `users` lists everybody."})
     `usersComplete`?: boolean;
     `drawing`?: WithWidthHeightFailed;
     `looks`?: `WithKeyNamesLabel`;
@@ -39704,7 +39771,7 @@ op `createRole`(@js(#{
       `description`:"A name for people to read (#93). The role's name is still what a token carries; this is its label. Optional."
     }) `displayName`?: string;
     @js(#{
-      `description`:"Who may hold it (#93): `user` (people, directly or through a group) and `application` (an application as itself). Empty is both. A member of an excluded kind is refused, already held or added later; the two console roles cannot be restricted. Omitted, both."
+      `description`:"Who may hold it (#93): `user` (people, directly or through a group) and `application` (an application as itself). Empty is both. A member of an excluded kind is refused, already held or added later; the console roles cannot be restricted. Omitted, both."
     }) `memberTypes`?: ("user" | "application")[];
     @js(#{
       `description`:"How the role is held (#1072): `static`, the default, is membership as roles always had it; `dynamic-selectable` is a role with no members, offered at sign-in to each person its eligibility policy permits and held for that sign-in only if chosen. A console or native role cannot be dynamic."
@@ -39791,7 +39858,7 @@ op `describeRole`(@js(#{
       `description`:"A name for people to read (#93). The role's name is still what a token carries; this is its label. Omitted, it is kept; an empty string clears it."
     }) `displayName`?: string;
     @js(#{
-      `description`:"Who may hold it (#93): `user` (people, directly or through a group) and `application` (an application as itself). Empty is both. A member of an excluded kind is refused, already held or added later; the two console roles cannot be restricted. Omitted, they are kept."
+      `description`:"Who may hold it (#93): `user` (people, directly or through a group) and `application` (an application as itself). Empty is both. A member of an excluded kind is refused, already held or added later; the console roles cannot be restricted. Omitted, they are kept."
     }) `memberTypes`?: ("user" | "application")[]
   },
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc44,
@@ -39963,7 +40030,7 @@ op `removeRolePermission`(@js(#{
   #{
     `operationId`:"addRoleConferringClient",
     `summary`:"Let a client confer a role on everybody signing in through it",
-    `description`:"Adds one value to the role's `roleConferredBy` (#454): every PERSON who signs in through that client holds the role on the access token the client is issued, beside the roles they hold themselves, and on no other token. It is how the console's client, `sts-admin-console`, gives everybody who signs in to the console ADMIN_CONSOLE. The client must be registered in this realm. A role only applications may hold, and the two console roles, cannot be conferred.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
+    `description`:"Adds one value to the role's `roleConferredBy` (#454): every PERSON who signs in through that client holds the role on the access token the client is issued, beside the roles they hold themselves, and on no other token. It is how the console's client, `sts-admin-console`, gives everybody who signs in to the console ADMIN_CONSOLE. The client must be registered in this realm. A role only applications may hold, and the console roles, cannot be conferred.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -41042,7 +41109,7 @@ op `saveAuthnPolicy`(@js(#{
       `description`:"`if-held`: a person is asked for a second factor when they hold one (or their entry says stsMfaRequired). `always`: everybody in this realm is, and somebody who holds none is sent to enrol one at their next sign-in. This replaced authn.mfaRequired. There is no \"never\": a held factor is always asked for. Default `if-held`."
     }) `requireSecondFactor`: "if-held" | "always";
     @js(#{
-      `description`:"For anybody holding a console role (Admin Read or Admin Write) who holds no second factor. `offer`: they are shown the step that sets one up, with an Ignore button, at every sign-in. `always`: they must set one up before they are signed in — except the default realm's built-in administrator (admin.bootstrapUsername), who is only ever offered one, so a service is never left with nobody who can sign in. `if-held`: as everybody else, by the field above. WEAKER THAN `always`: an administrator on a password alone is an administrator anyone with the password is. Default `offer`."
+      `description`:"For anybody holding a console role (Admin Read, Admin Write or Security Administrator) who holds no second factor. `offer`: they are shown the step that sets one up, with an Ignore button, at every sign-in. `always`: they must set one up before they are signed in — except the default realm's built-in administrator (admin.bootstrapUsername), who is only ever offered one, so a service is never left with nobody who can sign in. `if-held`: as everybody else, by the field above. WEAKER THAN `always`: an administrator on a password alone is an administrator anyone with the password is. Default `offer`."
     }) `requireSecondFactorForAdministrators`: "if-held" | "offer" | "always";
     @js(#{
       `description`:"#2031. `no`: no requirement beyond the mechanism rows. `always`: a session starts only where the credential that completed the sign-in (a passkey, a security key, a certificate or a smart card) is on an active hardware token whose attestation the register recorded; the default realm's built-in administrator is exempt. Default `no`; a save that leaves it out keeps the profile's current value."
@@ -55619,11 +55686,11 @@ op `clearAgentCompromise`(
 @hoisted model AgentHoldCheckBody {
   @js(#{`description`:"The agent that wants to proceed. A client id is not this id."})
   `agentId`?: string;
-  @js(#{`description`:"The agent-host id. It has to be a host in this realm's register. A missing host is a refusal, not a pass."})
+  @js(#{`description`:"The agent-host id. It has to be a host in this realm's register. Left out with `holdId`, it is the host of that hold; left out alone it is a refusal, not a pass."})
   `hostId`?: string;
   @js(#{`description`:"The user, when the check names one. Omitted, any hold on the host is a refusal."})
   `userId`?: string;
-  @js(#{`description`:"A hold id. An unknown id is a refusal, not a pass. Omitted checks the user and host."})
+  @js(#{`description`:"A hold id, in place of `hostId`: naming both is refused. An unknown id is a refusal, not a pass. Omitted checks the user and host."})
   `holdId`?: string
 }
 
@@ -55720,7 +55787,7 @@ op `restoreAgentHold`(
   #{
     `operationId`:"checkAgentHold",
     `summary`:"Whether an agent may proceed on a host (#3028)",
-    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared`, for a hold that was lifted, or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
+    `description`:"Whether `agentId` may proceed on `hostId`, or on the host of the hold that `holdId` names; a request that names both is refused. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared`, for a hold that was lifted, or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `no console page — a gateway or a script asks it` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The agent is not held. A held agent is not this answer.",`content`:#{`application/json`:#{`schema`:null}}},

@@ -41,7 +41,8 @@
 //       F. over the LDAP socket: each realm a naming context of its own in
 //          the root DSE, a person found under their own realm's base, a
 //          nested realm's person invisible from the parent's base, and a DN
-//          in no realm's tree answered noSuchObject;
+//          in no realm's tree answered noSuchObject (where the default
+//          realm is in product, refused unbound like every other DN);
 //       G. an invented mail address is in the realm's domain.
 //
 // Every write is a realm this job creates: nothing process-wide is changed.
@@ -55,6 +56,7 @@
 const assert = require("assert");
 const ldap = require("ldapjs");
 const names = require("./random_username.js");
+const facts = require("./service_facts.js");
 const HttpStatus = require('../../common/http_status');
 
 var appconfig;
@@ -84,6 +86,9 @@ const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "")
   .slice(-10);
 const RESTART_REFUSAL = "cannot be changed while this service is running";
 const ON_ONE_REALM = "cannot be set on one realm";
+// The two realms F and G search are DEVELOPMENT whatever the service is: the
+// searches are unbound, and G reads the people development seeds.
+const DEVELOPMENT = { "global.mode": "development" };
 
 // The in-process file's EXPECTED_REALM_RUNTIME: the restart-only rows a realm
 // may carry because each is bound with the realm rather than the process.
@@ -410,7 +415,8 @@ async function theDomain() {
   const own = "rd-own-" + STAMP;
   const ownDomain = "craptastic-" + STAMP + ".net";
   await ok(base + "/admin-api/realms/create", { id: own,
-    domain: "  Craptastic-" + STAMP + ".NET. " }, "created a domain realm");
+    domain: "  Craptastic-" + STAMP + ".NET. ",
+    overrides: DEVELOPMENT }, "created a domain realm");
   const idn = "rd-idn-" + STAMP;
   await ok(base + "/admin-api/realms/create", { id: idn,
     domain: "bücher-" + STAMP + ".example" }, "created an IDN realm");
@@ -511,7 +517,7 @@ async function theDomain() {
   });
   const child = "rd-child-" + STAMP;
   const nested = await postJson(base + "/admin-api/realms/create",
-    { id: child, domain: "dev." + ownDomain });
+    { id: child, domain: "dev." + ownDomain, overrides: DEVELOPMENT });
   check("D. ONE INSIDE ANOTHER'S IS ALLOWED", function () {
     assert.strictEqual(nested.status, HttpStatus.OK, nested.raw.slice(0, 300));
   });
@@ -543,11 +549,13 @@ async function theDomain() {
   const kid = "rdk" + STAMP;
   await ok(base + "/realm/" + own + "/admin-api/users/create",
            { username: person, invent: false,
-             attributes: { cn: "Realm Rules", sn: "Rules" } },
+             attributes: { cn: "Realm Rules", sn: "Rules",
+                           givenName: "Realm", mail: person + "@rd.test" } },
            "created a person in " + own);
   await ok(base + "/realm/" + child + "/admin-api/users/create",
            { username: kid, invent: false,
-             attributes: { cn: "Realm Kid", sn: "Kid" } },
+             attributes: { cn: "Realm Kid", sn: "Kid",
+                           givenName: "Realm", mail: kid + "@rd.test" } },
            "created a person in " + child);
   const client = ldap.createClient({ url: LDAP_URL });
   client.on("error", function (e) {
@@ -604,8 +612,14 @@ async function theDomain() {
     const nowhere = await ldapSearch(client, "dc=nowhere-" + STAMP +
                                      ",dc=test",
                                      { scope: "sub", filter: "(uid=*)" });
-    check("F. a DN in no realm's tree is answered noSuchObject", function () {
-      assert.strictEqual(nowhere.error, "NoSuchObjectError");
+    // Such a DN is the default realm's to answer, so by the service's mode.
+    const product = await facts.isProduct(base + "/admin-api");
+    check("F. a DN in no realm's tree is answered " + (product
+      ? "as the default realm answers any unbound search in product: " +
+        "refused, whether it exists or not"
+      : "noSuchObject"), function () {
+      assert.strictEqual(nowhere.error, product
+        ? "InsufficientAccessRightsError" : "NoSuchObjectError");
     });
   } finally {
     client.unbind(function () {

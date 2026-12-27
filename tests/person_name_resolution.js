@@ -336,7 +336,11 @@ function childMain() {
            'the mailbox, or a name at this issuer; otherwise nobody');
 
       // === E. an account named like a principal =============================
+      // From while the realm had no KDC: with one, the name is refused beside
+      // the person it is the principal of (#3349, kerberos_address_names.js).
+      config.setOverride('krb5.enabled', 'false');
       create(OWN, 'own');
+      config.clearOverride('krb5.enabled');
       const subOwn = helpers.subjectForName(OWN);
       const principal = { principal: true };
       note(/^urn:uuid:/.test(subOwn) && subOwn !== subOne,

@@ -258,8 +258,11 @@ async function scenario(s) {
   await s.step({ number: 'A', say: 'Alice let her assistant read and pay in ' +
     'payroll for one day, and pass it on to the specialist' + (exchanges
     ? ', with three agents in a row.' : '.'),
+  // Where the gateway holds what is used at payroll, the assistant's own
+  // delegation is for the specialist, which offers reading and no more.
   facts: { person: 'alice', agents: ['assistant'],
-           scopes: ['payroll.read', 'payroll.pay'], delegation: from.id,
+           scopes: exchanges ? ['payroll.read', 'payroll.pay']
+             : ['payroll.read'], delegation: from.id,
            outcome: 'done' },
   page: { who: 'alice', delegation: from.id, shows: ['Active',
     s.agents.specialist.urn] },

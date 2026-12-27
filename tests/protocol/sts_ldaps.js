@@ -407,7 +407,7 @@ async function test() {
   // does not apply; sts_cluster_alternation asks that question directly. The
   // launcher says so with STS_TEST_SHARED_LEAF.
   if (nodes > 1 && process.env.STS_TEST_SHARED_LEAF === "1") {
-    log.info("  [skip] every node presents the one supplied certificate " +
+    log.warn("  [skip] every node presents the one supplied certificate " +
              "(STS_TEST_SHARED_LEAF), so the leaf cannot show that each " +
              "node answered; sts_cluster_alternation checks that");
   } else if (nodes > 1) {

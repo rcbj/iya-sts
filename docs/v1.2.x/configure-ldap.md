@@ -35,7 +35,7 @@ below. The examples here also use plain `curl` for the `GET` calls.
 | `/admin/users` | **Directory → Users** | Create a person (**Create a user** → **Create ›**), and on a person's page set a password or make an app password. |
 | `/admin/groups` | **Directory → Groups** | Create a group and add members. |
 | `/admin/policies` | **Directory → Policies** | The password policy and the attribute policy. |
-| `/admin/rbac` | **Server configuration → Admin roles** | Give somebody Admin Read or Admin Write, which is what lets them read or write the whole directory over LDAP in product mode. |
+| `/admin/rbac` | **Server configuration → Admin roles** | Give somebody Admin Read, Admin Write or Security Administrator. The first and the last let them read the whole directory over LDAP in product mode, and Admin Write lets them write it too. |
 | `/admin/listeners` | **Server configuration → Listeners** | The **Listener: LDAPS** group: whether 636 asks for or requires a client certificate, and its TLS versions and ciphers. |
 
 The live state of both sockets is `GET /admin-api/ldap/service`. Read it
@@ -374,7 +374,8 @@ entry, wherever it is.
 
 Nothing maintains `memberOf`, and nesting is shown but never expanded.
 A group grants nothing by being a group, except the groups a role names,
-such as the console's `cn=admin-read` and `cn=admin-write`. Whether tokens
+such as the console's `cn=admin-read`,
+`cn=admin-write` and `cn=security-admin`. Whether tokens
 carry a person's groups is the `groups.*` settings on [LDAP](ldap.md).
 
 ## The password policy

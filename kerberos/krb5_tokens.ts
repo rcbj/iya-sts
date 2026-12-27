@@ -559,15 +559,14 @@ class Krb5Tokens {
    */
   static isProtected(name: string[], realm: string): boolean {
     log.debug("Entering Krb5Tokens.isProtected().");
-    let out = false;
+    let out = true;
     try {
       out = !!require('./krb5_delegation').isProtected(name, realm);
     } catch (e) {
-      // No delegation register in this process: nobody is known to be
-      // protected, which is the answer the KDC itself gives without one.
+      // What cannot be read is protected (#3283).
       log.debug("Caught in Krb5Tokens.isProtected(): " +
                 ((e && e.message) || e));
-      out = false;
+      out = true;
     }
     log.debug("Leaving Krb5Tokens.isProtected(). " + out);
     return out;

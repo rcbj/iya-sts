@@ -94,7 +94,7 @@ function declines(name) {
   const none = !gatewayUrl(name);
   if (none) {
     expectation.declineToRun(log, 'this run has no ' + name + ' gateway. ' +
-      './run-tests.sh starts the four in the modes ' +
+      './run-tests.sh starts the gateways in the modes ' +
       'STS_TEST_AGENT_GATEWAYS_MODES names (none by default).');
   }
   log.debug('Leaving declines().');
@@ -770,6 +770,7 @@ function kept(tools, secrets) {
 }
 
 module.exports = { gatewayUrl: gatewayUrl, play: play, place: place,
+  declines: declines,
   start: start, version: version, directory: directory, template: template, until: until,
   mcp: mcp, realm: realm, carries: carries, kept: kept,
   sessions: sessions,

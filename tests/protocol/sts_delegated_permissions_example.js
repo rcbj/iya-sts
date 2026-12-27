@@ -152,6 +152,7 @@ try {
   appconfig = {};
 }
 
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_delegated_permissions_example",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -1158,7 +1159,7 @@ async function test() {
   log.debug("Entering test().");
   log.info("Building the delegated permission example at " + api);
   if (!(await theServiceIsThere())) {
-    log.info("Skipped: no STS mock at " + base + ".");
+    declineToRun(log, "no service answered at " + base + ".");
     log.debug("Leaving test(). Skipped.");
     return;
   }

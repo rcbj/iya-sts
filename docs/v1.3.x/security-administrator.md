@@ -27,6 +27,11 @@ the service is another's.
   password, disable or delete them, clear a second factor, or issue a
   certificate in their name. Without this, somebody with Admin Write could
   reset a Security Administrator's password and sign in as them.
+* **Change what an application that holds the role authenticates with**, such
+  as `sts-api-client`: make, rotate, show or remove its secrets, issue or
+  revoke its certificates, change its keys, its authentication methods or its
+  `client_id`, or create or delete its entry. The rest of its entry stays with
+  Admin Write.
 * **Say what an [AI agent](agents.md#agent-risk) nobody has scored counts as**:
   `agents.unassessedRisk`, and one agent's own with `setUnassessedRisk`. Over
   LDAP, `stsAgentUnassessedRisk`, `stsAgentApprovalPolicy` and

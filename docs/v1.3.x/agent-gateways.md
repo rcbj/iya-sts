@@ -74,7 +74,7 @@ With all four:
 - a hold on the gateway's host, or a revoked delegation, stops the next call;
 - when the realm cannot be reached, nothing runs.
 
-**None of the four can have a call wait for a person's approval.** The
+**With this set-up, none of the four can have a call wait for a person's approval.** The
 gateway would have to put the transaction in its token exchange and make the
 call again once it is approved, and none does. A call that needs an approval is
 refused, and nobody is asked. An operation that needs an
@@ -133,6 +133,20 @@ Product mode also asks whether the applications may delegate, for these as for
 a token: name the bridge's client in `appAllowedToActOnBehalfOf` of the back
 end. [Agent tokens](agent-tokens.md) has the whole table.
 
+### A gateway that asks by external authorization
+
+Envoy, agentgateway and other gateways can ask with
+[Envoy external authorization](external-authorization.md) instead of AuthZEN.
+It needs less configuration, and works for an MCP server and for any other
+HTTP service. A listing is permitted or refused as a whole, so it can show a
+tool that the agent may not call.
+
+External authorization is only the question. The agent either holds a token
+for each tool server itself, and then a call can wait for a person's approval,
+or the gateway also
+[exchanges the token](external-authorization.md#with-token-exchange), as
+agentgateway can.
+
 ### An agent that hands on part of its task
 
 An agent can [pass part of its delegation](agent-delegation.md) to another
@@ -190,7 +204,11 @@ refused for the rest.
 
 ### agentgateway
 
-It does the whole flow itself. In its `mcp` configuration:
+It does the whole flow itself. It can ask for the decision in two ways: by
+AuthZEN, as here, which also shortens the list of tools, or by
+[Envoy external authorization](external-authorization.md#with-token-exchange),
+which it has built in and which needs no conditions or rules in the gateway.
+In its `mcp` configuration:
 
 - `jwtAuth` with `mode: strict`, the realm's issuer, the gateway's audience
   and the realm's `jwks_uri`;
@@ -252,6 +270,12 @@ and is refused when they call it.
   `mcp_oauth_private_allowlist` when they are inside your network.
 - Set each tool server's `oauthAudience` to the server's address. Bifrost asks
   for a token by that address (RFC 8707).
+- **Behind a proxy that ends TLS**, set `mcp_external_client_url` to the https
+  address people use, and register the callback at that address. Product mode
+  sends no answer to an `http` address. Bifrost sends the browser on from its
+  callback to an `http` address of the same host, whatever
+  `X-Forwarded-Proto` says, so let the proxy correct the `Location` header. In
+  nginx that is `proxy_redirect http://$http_host/ https://$http_host/;`.
 
 The person delegates to the gateway's agent directly, and signs in at the realm
 once for each tool server. The tool's token names the person and the gateway.
@@ -264,6 +288,12 @@ is not tested.
 - Register each tool server as a remote catalog entry that requires static
   OAuth, with the gateway's client as its credentials. Its callback is
   `/oauth/mcp/callback`.
+- Add `offline_access` to `oauthAllowedScope` of the gateway's application,
+  beside the scopes of the tools. Obot always asks for it, and product mode
+  refuses the sign-in with `invalid_scope` when it is not listed. Without the
+  `refresh_token` grant it still gets no refresh token.
+- **Behind a proxy that ends TLS**, set `OBOT_SERVER_HOSTNAME` to the https
+  address people use, and register the callback at that address.
 - Set each tool server's `oauthAudience` to the server's address.
 - Put the entries in a vMCP whose profile names the agent, and authorize each
   component. The person who signs in then is the person every call is made for.

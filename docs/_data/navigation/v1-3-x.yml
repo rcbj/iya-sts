@@ -188,6 +188,7 @@
     - { title: Groups, url: "/admin-console.html#groups--admingroups" }
     - { title: Service accounts, url: /service-accounts.html }
     - { title: Agents, url: /agents.html }
+    - { title: Object lifecycles, url: /object-lifecycles.html }
     - { title: LDAP, url: /ldap.html }
     - { title: LDAP schema, url: /ldap-schema.html }
     - { title: "Video: LDAP over LDAPS, with the protocol debugger", url: /ldap-video.html }
@@ -216,6 +217,7 @@
     - { title: Fine-grained authorization, url: /fga.html }
     - { title: Dynamic selectable roles, url: /dynamic-roles.html }
     - { title: AuthZEN, url: /authzen.html }
+    - { title: Envoy external authorization, url: /external-authorization.html }
     - { title: User-Managed Access, url: /uma.html }
     - { title: Remote PEP, url: /remote-pep.html }
     - { title: Delegation and impersonation, url: /delegation.html }

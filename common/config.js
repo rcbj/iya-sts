@@ -2524,8 +2524,10 @@ const SETTINGS = [
     description: 'The bootstrap administrator\'s username (2026-09-13), in ' +
                  'the DEFAULT realm and, since 2026-09-14, in every trust ' +
                  'realm, where it administers that realm only: ' +
-                 'made at startup if absent, a member of both console roles, ' +
-                 'forced to change its password at its first sign-in, and ' +
+                 'made at startup if absent, a member of Admin Read and ' +
+                 'Admin Write (and in the default realm of Security ' +
+                 'Administrator), forced to change its password at its ' +
+                 'first sign-in, and ' +
                  'impossible to delete or rename. Until it first signs in to ' +
                  '/admin, every signed-in person may use the console ' +
                  '(admin.openWhenEmpty). In development any password signs ' +
@@ -2545,7 +2547,7 @@ const SETTINGS = [
                  'cannot overwrite a password. The forced change applies ' +
                  'only to an account this step CREATED — an existing ' +
                  'account of this name keeps its password and is only ' +
-                 'given the two roles.' },
+                 'given the roles.' },
 
   // THE BOOTSTRAP PASSWORD, WHERE THE LOG IS THE WRONG PLACE FOR IT
   // (2026-09-17). The generated-and-logged-once arrangement above is what
@@ -12081,9 +12083,10 @@ const SETTINGS = [
     min: 0, max: 86400, runtime: true,
     description: 'How long the key set a client\'s registered jwks_uri ' +
                  'answered with is used before it is fetched again. ZERO ' +
-                 'fetches it for every request that needs a key. A key ' +
-                 'set lacking the kid an assertion names is fetched again ' +
-                 'sooner (oauth2.clientJwksRefetchS).' },
+                 'keeps it for one second. A key set lacking the kid an ' +
+                 'assertion names is fetched again sooner ' +
+                 '(oauth2.clientJwksRefetchS). Each process of this ' +
+                 'service keeps a copy of its own.' },
   { key: 'oauth2.clientJwksRefetchS', group: 'OAuth 2.0 / OIDC',
     label: 'Client jwks_uri refetch interval (s)',
     env: 'STS_OAUTH2_CLIENT_JWKS_REFETCH_S', type: 'int', dflt: 30,
@@ -12091,7 +12094,8 @@ const SETTINGS = [
     description: 'The least time between two fetches of one jwks_uri that ' +
                  'an unknown kid may force, so a client that rotated its ' +
                  'keys is picked up quickly and a stream of invented kids ' +
-                 'cannot make this service fetch on every request.' },
+                 'cannot make this service fetch on every request. Each ' +
+                 'process of this service counts this time on its own.' },
 
   { key: 'oauth2.requestUriFragmentCheck', group: 'OAuth 2.0 / OIDC',
     label: 'Check a request_uri\'s SHA-256 fragment against its content',
@@ -12668,20 +12672,21 @@ const SETTINGS = [
   //
   // FOUR SETTINGS AND THEY ARE ONE FEATURE. The console at /admin used to be
   // open, and every document here said so at length. It now asks for a session
-  // from the authentication service and for one of two roles held in the
+  // from the authentication service and for one of three roles held in the
   // embedded directory.
   //
-  // The roles ARE two ordinary groups under ou=groups — cn=admin-read and
-  // cn=admin-write by default — rather than a store of this console's own, for
+  // The roles ARE three ordinary groups under ou=groups — cn=admin-read,
+  // cn=admin-write and cn=security-admin by default — rather than a store of
+  // this console's own, for
   // the one-store reason every other part of this service follows: an
   // `ldapmodify`, a SCIM PATCH, the /admin/rbac screen and the management API
   // all write membership, and two stores would each look right alone and never
-  // see each other. It is also why these two are the FIRST groups in this
+  // see each other. It is also why these are the FIRST groups in this
   // service that grant anything, and why the sentence "a group here grants
   // nothing" is now qualified everywhere it appears rather than deleted: it is
   // still true of every OTHER group bar the two XACML role groups
-  // (`roles.remotePepGroup`, `roles.xacmlUserGroup`), and of these two
-  // everywhere except this console.
+  // (`roles.remotePepGroup`, `roles.xacmlUserGroup`), and of these everywhere
+  // except this console.
   { key: 'admin.readGroup', group: 'Admin console', label: 'Admin Read role',
     env: 'ADMIN_READ_GROUP', type: 'string', dflt: 'admin-read', runtime: true,
     // PROCESS-WIDE SINCE 2026-09-14 (#32): a realm may not carry it, because it
@@ -12693,7 +12698,8 @@ const SETTINGS = [
                  'It is an ordinary group under ou=groups, so an ldapmodify, ' +
                  'a SCIM PATCH and the /admin/rbac screen are three doors ' +
                  'onto the same membership. The group need not exist: while ' +
-                 'NEITHER role group has a member, admin.openWhenEmpty ' +
+                 'NONE of the three role groups has a member, ' +
+                 'admin.openWhenEmpty ' +
                  'decides what happens.' },
 
   { key: 'admin.writeGroup', group: 'Admin console', label: 'Admin Write role',
@@ -12762,7 +12768,7 @@ const SETTINGS = [
 
   // -------------------------------------------------------------------------
   // THE MANAGEMENT API'S OWN GATE (2026-09-09), which is a different question
-  // from the console's two roles above.
+  // from the console's roles above.
   //
   // `/admin-api` is a machine surface: there is no browser, no session and no
   // sign-in screen, so it is reached with an OAuth 2.0 access token. What the
@@ -12961,17 +12967,21 @@ const SETTINGS = [
                  'administrator (admin.bootstrapUsername): ON, every ' +
                  'signed-in person may use the whole console UNTIL that ' +
                  'account first signs in to /admin, after which only members ' +
-                 'of the two role groups may; OFF, only members may from the ' +
-                 'start. Where no bootstrap administrator was seeded (a ' +
+                 'of the three role groups may; OFF, only members may from ' +
+                 'the start. Where no bootstrap administrator was seeded (a ' +
                  'process that never ran the startup step) the older rule ' +
-                 'below applies. The older rule: what happens while NEITHER ' +
-                 'role group has a single member: ' +
-                 'ON, anybody who signs in holds both roles and the console ' +
+                 'below applies. The older rule: what happens while NONE ' +
+                 'of the three role groups has a single member: ' +
+                 'ON, anybody who signs in holds the console roles (all ' +
+                 'three in the default realm, Admin Read and Admin Write in ' +
+                 'a trust realm) and the console ' +
                  'says so in a banner on every page; OFF, nobody can get in ' +
                  'at all. The moment the FIRST grant is made the older rule ' +
                  'enforces the roster. With the bootstrap administrator ' +
                  'seeded, turning this off is safe — that account is a ' +
-                 'member of both roles. If you are locked out anyway, ' +
+                 'member of Admin Read and Admin Write, and in the default ' +
+                 'realm of Security Administrator too. If ' +
+                 'you are locked out anyway, ' +
                  '/admin-api is the way back in: POST /admin-api/rbac/grant ' +
                  'with an access token carrying admin:write, or — if nobody ' +
                  'can get one of those either — adminApi.authRequired=false ' +
@@ -18367,8 +18377,9 @@ const SETTINGS = [
                  'against; telephoneNumber, title and the rest are personal ' +
                  'data; memberOf and employeeType tell them who the ' +
                  'administrators are. Credentials are never readable ' +
-                 'whatever this says. Administrators (Admin Read or Admin ' +
-                 'Write) read everything in scope. Development authorizes no ' +
+                 'whatever this says. Administrators (Admin Read, Admin ' +
+                 'Write or Security Administrator) read everything in ' +
+                 'scope. Development authorizes no ' +
                  'LDAP read.' },
 
   // A GROUP'S MEMBER LIST, to a member of it (#106). Off by default: being in
@@ -18383,7 +18394,8 @@ const SETTINGS = [
                  'member of. A person sees a group only if they are in it, ' +
                  'and then only its cn, description and objectClass; on ' +
                  'turns the member list on too. WARNING — on the console ' +
-                 'role groups (admin.readGroup, admin.writeGroup) that list ' +
+                 'role groups (admin.readGroup, admin.writeGroup, ' +
+                 'admin.securityGroup) that list ' +
                  'names every administrator, and on any group it names ' +
                  'people ldap.directoryReadableAttributes may otherwise ' +
                  'hide. ' +
@@ -19317,6 +19329,26 @@ const SETTINGS = [
                  'Over it the whole batch is refused 400 before it is ' +
                  'read. The service\'s own body limit (5 MB) is the ' +
                  'ceiling.' },
+  { key: 'authzen.extAuthz', group: 'AuthZEN',
+    label: 'Answer a gateway\'s external authorization checks',
+    env: 'STS_AUTHZEN_EXT_AUTHZ', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'When on, the main listener answers the gRPC method ' +
+                 'envoy.service.auth.v3.Authorization/Check, which Envoy ' +
+                 'and other gateways call for each request they hold. Each ' +
+                 'check becomes one AuthZEN evaluation, named by the ' +
+                 'application\'s gateway rules (appExtAuthzRule), and is ' +
+                 'decided by the same policies. The gateway authenticates ' +
+                 'as an AuthZEN caller does. Off, the method answers ' +
+                 'UNIMPLEMENTED.' },
+  { key: 'authzen.extAuthzMaxMessageBytes', group: 'AuthZEN',
+    label: 'Largest external authorization check (bytes)',
+    env: 'STS_AUTHZEN_EXT_AUTHZ_MAX_MESSAGE_BYTES', type: 'int',
+    dflt: 1048576, min: 4096, max: 5242880, runtime: true,
+    description: 'The largest message a gateway\'s check may be. It holds ' +
+                 'the checked request\'s headers and, where the gateway ' +
+                 'sends it, its body. Over it the check is refused and not ' +
+                 'read, so set the gateway\'s own body limit below this.' },
   { key: 'authzen.signedMetadata', group: 'AuthZEN',
     label: 'Sign the AuthZEN metadata',
     env: 'STS_AUTHZEN_SIGNED_METADATA', type: 'bool', dflt: true,
@@ -21777,7 +21809,7 @@ const SETTINGS = [
   // The one feature in this service that reads the directory's GROUPS back out
   // and puts them somewhere a protocol client can see. Everything else about a
   // group here is still true — see /admin/groups: a group GRANTS nothing (bar
-  // the console's two role groups and the two XACML role groups below), no
+  // the console's role groups and the two XACML role groups below), no
   // other endpoint checks one, and nothing decides anything on the claim. What
   // changed is that a token can now CARRY it, which is a different sentence
   // and the two must not be merged; it is the same distinction this service
@@ -22379,9 +22411,10 @@ const SETTINGS = [
     description: 'Directory groups, by cn or DN, whose members are never ' +
                  'delegated or impersonated, in any protocol — the common ' +
                  'form of Active Directory\'s Protected Users. The console\'s ' +
-                 'Admin Read and Admin Write rosters are always protected ' +
-                 'besides. A person or application can also be protected on ' +
-                 'its own entry (stsNotDelegated, appNotDelegated).' },
+                 'Admin Read, Admin Write and Security Administrator ' +
+                 'rosters are always protected besides. A person or ' +
+                 'application can also be protected on its own entry ' +
+                 '(stsNotDelegated, appNotDelegated).' },
   { key: 'delegation.actorRole', group: 'Delegation',
     label: 'Role a person needs to act for somebody',
     env: 'STS_DELEGATION_ACTOR_ROLE', type: 'string',
@@ -22427,7 +22460,7 @@ const SETTINGS = [
                  'act on the caller\'s own session and nothing else, and ' +
                  '403s a request that names another name; /admin/logout and ' +
                  '/admin-api/logout are unaffected, because those are the ' +
-                 'operator\'s door and are behind the console\'s two roles.' },
+                 'operator\'s door and are behind the console\'s roles.' },
 
   { key: 'logout.kerberosSignOut', group: 'Logout',
     label: 'A logout stops older Kerberos tickets at the KDC',
@@ -29104,6 +29137,25 @@ function setOverride(key, raw) {
   return { ok: true, errors: [], key: key, realm: realm ? realm.id : null };
 }
 
+/**
+ * The text a setting would have were its override here dropped: what
+ * `clearOverride()` would leave.
+ *
+ * @param key - the setting's key
+ * @returns the text; '' for a setting with no value or not known
+ */
+function fallbackText(key) {
+  log.debug("Entering fallbackText(). key=" + key);
+  if (!byKey[key]) {
+    log.debug("Leaving fallbackText(). Unknown key.");
+    return '';
+  }
+  const realm = realmFor(key);
+  const after = valueWithout(realm ? realm.overrides : overrides, key);
+  log.debug("Leaving fallbackText().");
+  return after === undefined || after === null ? '' : String(after);
+}
+
 // Drop one override, so the setting falls back to the environment, the file or
 // the default — whichever it would have used had nothing ever been set.
 /**
@@ -30175,6 +30227,7 @@ module.exports = {
   value: value,
   text: text,
   sourceOf: sourceOf,
+  fallbackText: fallbackText,
   managementApiBaseUrl: managementApiBaseUrl,
   registerLogger: registerLogger,
   checkOverride: checkOverride,

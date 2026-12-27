@@ -556,11 +556,13 @@ class PortalRuntime extends SpaClient {
       }
       let res: Json = null;
       try {
-        res = await this.env.fetch(target, { method: method,
+        res = await this.fetchAgain(target, { method: method,
           headers: headers,
           body: body !== undefined && body !== null ? JSON.stringify(body)
                                                     : undefined,
-          signal: this.identitySignal() });
+          signal: this.identitySignal() }, async () => {
+          headers.DPoP = await this.proof(method, target, token);
+        });
       } catch (e) {
         if (identity !== this.identity) {
           return null;
@@ -695,11 +697,13 @@ class PortalRuntime extends SpaClient {
       }
       let res: Json = null;
       try {
-        res = await this.env.fetch(target, { method: method,
+        res = await this.fetchAgain(target, { method: method,
           headers: headers,
           body: body !== undefined && body !== null ? JSON.stringify(body)
                                                     : undefined,
-          signal: this.identitySignal() });
+          signal: this.identitySignal() }, async () => {
+          headers.DPoP = await this.proof(method, target, token);
+        });
       } catch (e) {
         if (identity !== this.identity) {
           return ABORTED;
@@ -1268,9 +1272,9 @@ class PortalRuntime extends SpaClient {
     // THE PAGE FOOTER the shell drew, below every page, framed or bare, in
     // the person's language (`common/web_footer.ts`).
     const footer = WebFooter.drawnIn(doc, this.t);
-    WebSafeDom.render(doc.body,
+    WebAnnouncements.across(doc, () => WebSafeDom.render(doc.body,
       PortalRuntime.realmLinks(
-      WebSurface.brandHeader(brand) + html, this.prefix) + footer);
+      WebSurface.brandHeader(brand) + html, this.prefix) + footer));
     // A page just drawn holds nothing typed (#561's unsaved-changes test).
     this.dirty = false;
     this.drawnAt = this.env.location.pathname + this.env.location.search;
@@ -1584,7 +1588,7 @@ class PortalRuntime extends SpaClient {
    */
   async go(to: string): Promise<void> {
     this.env.history.pushState(null, '', this.prefix + to);
-    await this.route();
+    await this.open();
   }
 
   // --- forms and links -----------------------------------------------------
@@ -2393,10 +2397,10 @@ class PortalRuntime extends SpaClient {
           return;
         }
         self.prefix = PortalRuntime.prefixOf(self.env.location.pathname);
-        self.route();
+        self.open();
       });
     }
-    await this.route();
+    await this.open();
   }
 }
 

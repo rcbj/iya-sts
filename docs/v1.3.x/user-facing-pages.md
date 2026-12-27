@@ -313,8 +313,7 @@ instead.
 #### Agent notifications
 
 `/portal/agent-notifications` lists what that person has been told about
-agents, the newest first, twenty at a time: a [restriction
-hold](agents.md#restriction-holds) placed or restored. A realm's
+agents, the newest first, twenty at a time: a [restriction hold](agents.md#restriction-holds) placed or restored. A realm's
 administrators see there what they were told too.
 
 #### Agent delegations

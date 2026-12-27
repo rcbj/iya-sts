@@ -1426,7 +1426,9 @@ class ApplicationsPage {
         // evaluation about any of them is decided by it once enforced.
         { id: 'tab-fga', label: t.text('consoleApplications.fga.tab'),
           html: ApplicationsPage.applicationFgaSection(ctx, row,
-            carryBack) },
+            carryBack) +
+            ApplicationsPage.applicationGatewaySection(ctx, row,
+              carryBack) },
         // THE CLAIMS ITS OWN SCOPES CARRY (2026-10-09): per permission it
         // exposes as a resource server, the catalogue attributes an access
         // token addressed to it carries when that permission is granted.
@@ -4802,6 +4804,91 @@ class ApplicationsPage {
           ? form('fga-enable', t.html('consoleApplications.fga.pepsRegrant'),
                  t.text('consoleApplications.fga.pepsRegrantTip'))
           : '')));
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE GATEWAY RULES (#3257): what a gateway's request to this application
+  // asks AuthZEN about, one row a rule, with the ready set for an MCP server.
+  // The entry's own values, written and removed as any other (`add` and
+  // `remove`), so there is nothing here that the attribute table does not say.
+  // A value that cannot be read is shown as it is: while it is there, no rule
+  // is used.
+  // ---------------------------------------------------------------------------
+  /**
+   * Draws the gateway rules of an application.
+   *
+   * @param ctx - the console context (`t`, `write`)
+   * @param row - the application's view
+   * @param carryBack - the hidden field that returns to the list's view
+   * @returns the part's HTML
+   */
+  static applicationGatewaySection(ctx, row, carryBack) {
+    const t = ctx.t;
+    const id = String(row.identifier || '');
+    const values = [].concat((row.fields || {}).appExtAuthzRule || [])
+      .map(String);
+    const open = function (action, inline) {
+      return '<form method="post" action="/admin/applications#gateway-rules"' +
+        (inline ? ' class="inline"' : '') + '>' + carryBack +
+        '<input type="hidden" name="action" value="' + action + '">' +
+        '<input type="hidden" name="application" value="' + kit.esc(id) +
+        '">' + (action === 'add-mcp-gateway-rules' ? ''
+          : '<input type="hidden" name="attribute" ' +
+            'value="appExtAuthzRule">');
+    };
+    const rows = values.map(function (value) {
+      let rule: any = null;
+      try {
+        rule = JSON.parse(value);
+      } catch (e) {
+        // A value that is no JSON is shown as it is stored.
+        rule = { path: value, problem: String(e) };
+      }
+      const cell = function (one) {
+        return '<td>' + (one ? '<code>' + kit.esc(String(one)) + '</code>'
+          : '') + '</td>';
+      };
+      return '<tr>' + cell([rule.method || (rule.rpc ? 'POST' : ''),
+                            rule.path].filter(Boolean).join(' ')) +
+        cell([rule.rpc, rule.tool].filter(Boolean).join(' ')) +
+        cell(rule.action) +
+        cell([rule.type, rule.id].filter(Boolean).join(' ')) +
+        (ctx.write ? '<td>' + open('remove', true) +
+          '<input type="hidden" name="value" value="' + kit.esc(value) +
+          '"><button type="submit" class="secondary">' +
+          t.html('consoleApplications.gw.remove') + '</button></form></td>'
+          : '') + '</tr>';
+    }).join('');
+    const forms = ctx.write
+      ? '<h3>' + t.html('consoleApplications.gw.mcpHeading') + '</h3><p>' +
+        t.html('consoleApplications.gw.mcpNote') + '</p>' +
+        open('add-mcp-gateway-rules', false) +
+        '<div class="formrow"><label for="gw-path">' +
+        t.html('consoleApplications.gw.path') + '</label>' +
+        '<input type="text" id="gw-path" name="path" value="/mcp" ' +
+        'maxlength="512" required></div><div class="formrow">' +
+        '<button type="submit">' + t.html('consoleApplications.gw.mcpAdd') +
+        '</button></div></form><h3>' +
+        t.html('consoleApplications.gw.oneHeading') + '</h3>' +
+        open('add', false) + '<div class="formrow"><label for="gw-rule">' +
+        t.html('consoleApplications.gw.rule') + '</label>' +
+        '<textarea id="gw-rule" name="value" rows="4" cols="70" required ' +
+        'placeholder="' + kit.esc('{"path":"/invoices/{id}","method":"GET",' +
+          '"action":"invoice.read","type":"invoice","id":"{id}"}') +
+        '"></textarea></div><div class="formrow"><button type="submit">' +
+        t.html('consoleApplications.gw.add') + '</button></div></form>'
+      : '';
+    return kit.frame('<h2 id="gateway-rules">' +
+      t.html('consoleApplications.gw.heading') + '</h2>' +
+      kit.note(t.html('consoleApplications.gw.note')) + (rows
+        ? '<table><tr><th>' + t.html('consoleApplications.gw.colRequest') +
+          '</th><th>' + t.html('consoleApplications.gw.colRpc') +
+          '</th><th>' + t.html('consoleApplications.gw.colAction') +
+          '</th><th>' + t.html('consoleApplications.gw.colResource') +
+          '</th>' + (ctx.write ? '<th></th>' : '') + '</tr>' + rows +
+          '</table>'
+        : '<p><span class="state-none">' +
+          t.html('consoleApplications.gw.none') + '</span></p>') + forms);
   }
 
   // ---------------------------------------------------------------------------

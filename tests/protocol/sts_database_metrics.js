@@ -54,6 +54,7 @@ try {
   appconfig = {};
 }
 
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_database_metrics",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -117,13 +118,13 @@ async function test() {
               "a probes member on an unavailable report would let a client " +
               "read an empty object as 'everything is zero'");
           });
-    log.warn("persistence.mode is \"" + view.body.mode + "\", so there is no " +
-             "database to report on and the rest of this job is SKIPPED. " +
-             "That is not a pass: the sections below are the only ones that " +
-             "assert anything about a real server. persistence.mode is " +
-             "restart-only, so a job cannot switch it on for itself — run " +
-             "this against a stack whose service is in postgres mode.");
-    log.info(checks + " check(s) passed; the database sections were skipped.");
+    // DECLINED, NOT PASSED: the sections below are the only ones that assert
+    // anything about a real server, and persistence.mode is restart-only, so
+    // the job cannot switch it on for itself.
+    declineToRun(log, "persistence.mode is \"" + view.body.mode + "\", so " +
+                 "there is no database to report on; " + checks + " check(s) " +
+                 "of the answer that says so passed. Run this against a " +
+                 "stack whose service has a database.");
     log.debug("Leaving test().");
     return;
   }

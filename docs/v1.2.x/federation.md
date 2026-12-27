@@ -161,12 +161,20 @@ What is checked on the way in, in every mode:
   from signing in here;
 * the validity window, and that the response answers a request this service
   sent (`InResponseTo`, or the handle in `RelayState` / `wctx` / `state`),
-  unless `fedAllowUnsolicited` is on;
-* that an OAuth 2.0 or OpenID Connect answer belongs to the partner the
-  sign-in was started for: its `state` must have been minted for the
-  relationship whose endpoint received it, and an `iss` parameter (RFC 9207),
-  wherever the partner sends one, must be the partner's issuer
-  (`STS-FED-0238`);
+  unless `fedAllowUnsolicited` is on. An assertion that states no
+  `NotOnOrAfter` is accepted for `federation.requestTtlMin` from its
+  `IssueInstant`;
+* where a SAML 2.0 answer was sent: the signed assertion's bearer
+  `SubjectConfirmationData` must name this assertion consumer service as its
+  `Recipient` and carry a `NotOnOrAfter` that has not passed, and a
+  `Destination` on the `Response` must be this address (`STS-FED-0020`,
+  `STS-FED-0018`);
+* that the answer belongs to the partner the sign-in was started for, in every
+  protocol, and in product mode to the browser that started it
+  (`STS-FED-0237`). The `state`, `RelayState` or `wctx` must have been minted
+  for the relationship whose endpoint received it, and an `iss` parameter
+  (RFC 9207), wherever an OAuth 2.0 or OpenID Connect partner sends one, must
+  be the partner's issuer (`STS-FED-0238`);
 * that a SAML or WS-Federation assertion is used once. Its ID is claimed for as
   long as it is valid, whether or not it answered a request, so a captured
   assertion cannot be replayed (`STS-FED-0239`);
@@ -536,8 +544,8 @@ On top of every policy, a link included:
 * **`fedSubjectPattern`** — a regular expression the entry's DN must match
   whole (anchored for you); at most 256 characters, no backreference, no
   quantifier on a quantified group.
-* **A console administrator** — a member of the Admin Read or Admin Write
-  roster, or a holder of `REMOTE_PEPS` — is refused (`STS-FED-0093`) unless the
+* **A console administrator** — a member of the Admin Read, Admin Write or
+  Security Administrator roster, or a holder of `REMOTE_PEPS` — is refused (`STS-FED-0093`) unless the
   relationship sets **`fedMayAssertAdministrators`**. **Warning:** turning it on
   makes this partner's signing key a key to the console for every administrator
   linked to it.

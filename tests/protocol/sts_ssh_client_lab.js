@@ -72,6 +72,7 @@ try {
   appconfigProblem = e;
   appconfig = {};
 }
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_ssh_client_lab",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -839,8 +840,8 @@ async function cleanUp() {
 async function main() {
   log.debug("Entering main().");
   if (!LAB_URL) {
-    log.info("SKIPPED: no CLIENT_LAB_URL, so there is no client lab " +
-             "(an AWS target, or ./run-coverage.sh).");
+    declineToRun(log, "no CLIENT_LAB_URL, so there is no client lab " +
+                 "(an AWS target, or ./run-coverage.sh)");
     log.debug("Leaving main(). No lab.");
     return;
   }

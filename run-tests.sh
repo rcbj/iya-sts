@@ -441,11 +441,13 @@ STS_SAML_PEERS_TIMEOUT="${STS_SAML_PEERS_TIMEOUT:-900}"
 #
 # agentgateway, ContextForge, Bifrost and Obot, each its project's own image by
 # digest, in a compose file of their own that is layered on only here, each
-# driven by a job of its own (tests/protocol/sts_agent_gateway_*.js).
+# driven by a job of its own (tests/protocol/sts_agent_gateway_*.js). Envoy and
+# a second agentgateway ask by external authorization (#3257,
+# tests/protocol/sts_ext_authz_*.js).
 # tests/CLAUDE.md, *THE MCP GATEWAYS*, argues all of it.
 #
 #   STS_TEST_AGENT_GATEWAYS_MODES  a comma list of modes (default none: the
-#                                  four images are 0.8 GB to pull, and Obot
+#                                  five images are 1 GB to pull, and Obot
 #                                  runs a database of its own).
 #   STS_AGENT_GATEWAYS_TIMEOUT     seconds ADDED to such a mode's bound
 #                                  (default 900).
@@ -1393,6 +1395,8 @@ COMPOSE_ENV=(
   "CONTEXTFORGE_ADDRESS=${STS_NETWORK_PREFIX}.62"
   "BIFROST_ADDRESS=${STS_NETWORK_PREFIX}.63"
   "OBOT_ADDRESS=${STS_NETWORK_PREFIX}.64"
+  "ENVOY_ADDRESS=${STS_NETWORK_PREFIX}.65"
+  "AGENTGATEWAYGRPC_ADDRESS=${STS_NETWORK_PREFIX}.66"
   "CONFIG_FILE=${CONFIG_FILE}"
   "STS_TEST_ARGS=${STS_TEST_ARGS}"
   # The #444 switch (rcbj, 2026-11-15), `off` unless --with-444 or the host
@@ -1625,7 +1629,8 @@ captureContainerLogs()
   if printf ',%s,' "${STS_TEST_AGENT_GATEWAYS_MODES}" | grep -q ",${mode},";
   then
     local gateway
-    for gateway in agentgateway contextforge bifrost obot;
+    for gateway in agentgateway contextforge bifrost obot envoy \
+                   agentgatewaygrpc;
     do
       captureOneContainerLog "${mode}" "${gateway}" "00-${gateway}.log" \
         "${gateway} log"
@@ -2915,7 +2920,8 @@ do
     MODE_PROFILES+=(agent-gateways)
     UP_NO_ATTACH+=(--no-attach agent-gateways-prepare
                    --no-attach agentgateway --no-attach contextforge
-                   --no-attach bifrost --no-attach obot)
+                   --no-attach bifrost --no-attach obot
+                   --no-attach envoy --no-attach agentgatewaygrpc)
     STS_MODE_TIMEOUT=$(( STS_MODE_TIMEOUT + STS_AGENT_GATEWAYS_TIMEOUT ))
     echo " The MCP gateways run in this mode (#3028); its bound is" \
          "${STS_MODE_TIMEOUT}s."
@@ -2946,6 +2952,28 @@ do
     echo " The remote PEP cluster and its balancer run in this mode" \
          "(STS_TEST_PEP_CLUSTER_MODES)."
   fi
+  # ---- WHICH KIND OF RUN THIS IS, FOR THE RUNNER (#3423) -----------------
+  #
+  # tests/protocol/EXPECTED_SKIPS.js holds which jobs may skip in which mode,
+  # and a skip it does not expect fails the run. What the four switches above
+  # did not bring up is said here, because it is this launcher that knows; a
+  # job whose stack WAS brought up and that skips anyway is a failure.
+  # `none` when everything is up: compose cannot pass on an empty value as
+  # anything but an unset one.
+  LEFT_OUT=""
+  for switch in "conformance=${STS_TEST_CONFORMANCE_MODES}" \
+                "saml-peers=${STS_TEST_SAML_PEERS_MODES}" \
+                "agent-gateways=${STS_TEST_AGENT_GATEWAYS_MODES}" \
+                "pep-cluster=${STS_TEST_PEP_CLUSTER_MODES}";
+  do
+    printf ',%s,' "${switch#*=}" | grep -q ",${MODE}," ||
+      LEFT_OUT="${LEFT_OUT:+${LEFT_OUT},}${switch%%=*}"
+  done
+  # A fuzz lane may have no cell on the surfaces a run asked for.
+  [ -z "${STS_SCHEMATHESIS_SURFACES:-}" ] ||
+    LEFT_OUT="${LEFT_OUT:+${LEFT_OUT},}fuzz-surfaces"
+  MODE_ENV+=("STS_TEST_RUN_KIND=${MODE}"
+             "STS_TEST_RUN_LEFT_OUT=${LEFT_OUT:-none}")
   if [ "${#MODE_PROFILES[@]}" -gt 0 ];
   then
     MODE_ENV+=("COMPOSE_PROFILES=$(IFS=','; echo "${MODE_PROFILES[*]}")")

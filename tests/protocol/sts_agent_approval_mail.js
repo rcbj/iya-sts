@@ -34,12 +34,12 @@ const chain = require('./token_exchange_chain_kit.js');
 const portalSignin = require('./portal_signin.js');
 const registry = require('./sts_applications.js');
 
+const { declineToRun } = require('./expectation');
 const log = require('bunyan').createLogger({
   name: 'sts_agent_approval_mail', level: process.env.LOG_LEVEL || 'info' });
 
 const MAILPIT = String(process.env.MAILPIT_API_URL || '')
   .replace(/\/+$/, '');
-const SKIPPED = 42;
 const ROOT = chain.serviceBase();
 const STAMP = kit.stamp();
 const REALM = ('agm' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
@@ -160,9 +160,10 @@ function saysNothing(messages, secrets) {
 async function main() {
   log.debug('Entering main().');
   if (!MAILPIT) {
-    log.info('SKIPPED: MAILPIT_API_URL is not set, so there is no mail ' +
-             'catcher to read.');
-    process.exit(SKIPPED);
+    declineToRun(log, 'MAILPIT_API_URL is not set, so there is no mail ' +
+                 'catcher to read.');
+    log.debug('Leaving main(). Skipped.');
+    return;
   }
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'approval mail (#3028)',

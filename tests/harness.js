@@ -34,6 +34,7 @@ function createHarness(name) {
   const log = bunyan.createLogger({ name: name,
                                     level: process.env.LOG_LEVEL || 'info' });
   const failures = [];
+  const skipped = [];
   let passed = 0;
 
   function ok(what, detail) {
@@ -48,6 +49,18 @@ function createHarness(name) {
     failures.push(name + ': ' + what + (detail ? ' — ' + detail : ''));
     log.error('  ✗ ' + what + (detail ? '  — ' + detail : ''));
     log.debug("Leaving bad().");
+  }
+
+  // A SECTION THIS RUN HAS NOTHING FOR (#3423): a database no variable names,
+  // a tool the image does not have. Said here and not on a line of the test's
+  // own, so that both runners count it: a section that is left out everywhere
+  // looks the same as one that passes until somebody counts. `section` is the
+  // letter its checks carry; `why` says what was missing.
+  function skip(section, why) {
+    log.debug("Entering skip().");
+    skipped.push(section + ' — ' + why);
+    log.warn('  [skip] ' + section + ' — ' + why);
+    log.debug("Leaving skip().");
   }
 
   // The one assertion. `detail` is not decoration: it is what the line says
@@ -82,6 +95,12 @@ function createHarness(name) {
     bad: bad,
     check: check,
     equal: equal,
+    skip: skip,
+    skipped: function () {
+      log.debug("Entering skipped().");
+      log.debug("Leaving skipped().");
+      return skipped.slice();
+    },
     passed: function () {
       log.debug("Entering passed().");
       log.debug("Leaving passed().");

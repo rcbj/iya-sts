@@ -668,6 +668,16 @@ const SPECS: Spec[] = [
               'policy actions, paged and not transitive. Missing: ' +
               'per-result obligations in a search, and the OAuth profile, ' +
               'still a draft.' },
+  { id: 'ext-authz', name: 'External authorization, envoy.service.auth.v3',
+    where: 'The Envoy project',
+    url: 'https://www.envoyproxy.io/docs/envoy/latest/api-v3/service/auth/' +
+         'v3/external_auth.proto',
+    coverage: 'partial: the gRPC method Authorization/Check about an HTTP ' +
+              'request, one uncompressed message, each asked as an AuthZEN ' +
+              'evaluation. A yes changes nothing in the request, and a no ' +
+              'has a status, a JSON body and, on 401, a challenge. Missing: ' +
+              'the plain HTTP form, headers added or removed on a yes, ' +
+              'dynamic metadata, and connections that are not HTTP.' },
   { id: 'authzen-arap',
     name: 'AuthZEN Access Request and Approval Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -4430,6 +4440,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'authzen:evaluate, or both — and must hold AUTHZEN_PEPS and be ' +
           'scoped to the application it asks about. A denial is 200 false; ' +
           'a fault the PDP reached is a 500, never false.' },
+  { path: '/envoy.service.auth.v3.Authorization/Check', group: 'AuthZEN',
+    name: 'A gateway\'s external authorization check (gRPC)',
+    specs: ['ext-authz', 'authzen10'],
+    what: 'The gRPC method Envoy and other gateways call about each HTTP ' +
+          'request they hold, on this listener, off by default ' +
+          '(authzen.extAuthz). The realm is the one that issued the ' +
+          'gateway\'s client certificate, or the one in the path. The ' +
+          'gateway is admitted as at /access/v1; the request\'s access ' +
+          'token says who asks; the application\'s gateway rules ' +
+          '(appExtAuthzRule) say which action on which resource it is; and ' +
+          'the AuthZEN evaluation answers. A request that no rule is for, ' +
+          'or that two programs could read differently, is refused.' },
   { path: '/access/v1/evaluations', group: 'AuthZEN',
     name: 'A batch of access evaluations',
     specs: ['authzen10'],
@@ -6568,8 +6590,10 @@ const ENDPOINTS: EndpointEntry[] = [
           'process — state, pid, socket, starts, failures, last exit and ' +
           'last error, and the allowed address ranges in product mode. ' +
           'admin:read and read-only: the settings are config/set, and who ' +
-          'may use the debugger is the two console roles. Answered by the ' +
-          'front process, which is the only one holding the listener. ' +
+          'may use the debugger is whoever holds Admin Read, Admin Write or ' +
+          'Security Administrator. ' +
+          'Answered by the front process, which is the only one holding the ' +
+          'listener. ' +
           'Mirrors GET /admin/debugger.' },
   { path: '/admin-api/database', group: 'Management API',
     name: 'PostgreSQL metrics and schema statistics', specs: [],
@@ -6829,9 +6853,10 @@ const ENDPOINTS: EndpointEntry[] = [
           'is the drill-down. A process with no directory answers 200 with ' +
           'directory:false and a group that is not there with found:false, ' +
           'because both are answers rather than errors. A GROUP HERE GRANTS ' +
-          'NOTHING, with two exceptions: no endpoint decides anything on a ' +
-          'group, and the only two that do are admin.readGroup and ' +
-          'admin.writeGroup, which say who may use the console. A token CAN ' +
+          'NOTHING, with three exceptions: no endpoint decides anything on a ' +
+          'group, and the only three that do are admin.readGroup, ' +
+          'admin.writeGroup and admin.securityGroup, which say who may use ' +
+          'the console. A token CAN ' +
           'carry one — groups.claim is on by default — and carrying a fact ' +
           'is not acting on one. Mirrors GET /admin/groups.' },
   { path: '/admin-api/groups/:action', group: 'Management API',
@@ -6861,7 +6886,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'back-link of the groups that list them (#1622), no client may ' +
           'write it, and it grants nothing of its own. REMOVING a member ' +
           'is not here — it is an ' +
-          'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the two ' +
+          'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the three ' +
           'groups that grant the console. Mirrors POST /admin/groups.' },
   { path: '/admin-api/backup-codes', group: 'Management API',
     name: 'Recovery code settings',
@@ -6988,9 +7013,9 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/admin-api/rbac', group: 'Management API', name: 'Admin console ' +
       'roles',
     specs: ['rfc4511', 'rfc4514', 'rfc4519'],
-    what: 'NON-SPEC. The two console roles with every grant, the four ' +
+    what: 'NON-SPEC. The three console roles with every grant, the four ' +
           'settings behind the gate, and who the CALLER is. The roles are ' +
-          'two ordinary directory groups, so this and an ldapsearch answer ' +
+          'three ordinary directory groups, so this and an ldapsearch answer ' +
           'about the same entries. Mirrors GET /admin/rbac.' },
   { path: '/admin-api/rbac/:action', group: 'Management API', name: 'Admin ' +
       'role actions',
@@ -7004,7 +7029,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'all. IT WAS UNGATED ENTIRELY until ' +
           '2026-09-09, and the consequence was worth stating and is now ' +
           'closed: anybody who could reach this port could grant themselves ' +
-          'both roles. Granting a role somebody already holds, or revoking ' +
+          'every role. Granting a role somebody already holds, or revoking ' +
           'one they do not, answers 200 with changed:false. A role is ' +
           'granted only to a person who exists: a name with no directory ' +
           'entry is refused and nothing is written, so that a person ' +
@@ -8984,7 +9009,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'consequence, stated rather than buried: anybody who can reach ' +
           'this port can configure a signing certificate this service will ' +
           'then believe. That is not a new hole — the same caller can ' +
-          'already grant itself both admin roles and mint a token for any ' +
+          'already grant itself every admin role and mint a token for any ' +
           'username — but it is the sharpest form of it.' },
   { path: '/admin-api/saml2', group: 'Management API',
     name: 'SAML 2.0 identity provider',
@@ -12011,7 +12036,7 @@ const PROTOCOLS: Protocol[] = [
           'other browser page here is for somebody else — the sign-in screen ' +
           'is a step in another protocol\'s flow, the consent screen asks ' +
           'one question and leaves, /admin is for an operator and is gated ' +
-          'on two roles. This is where a person sees what this identity ' +
+          'on three roles. This is where a person sees what this identity ' +
           'provider knows about them and changes how they authenticate: ' +
           'their password, and their security keys and whether each is a ' +
           'primary credential or a second factor. It is a SEPARATE ' +
@@ -13005,9 +13030,11 @@ class StsMetadata {
    * Builds `/admin/sts-metadata`'s answer.
    *
    * @param base - this service's base URL
+   * @param shown - whether `endpoints` is left out: `rows` lists the same
+   *   paths, and the page draws those (#3398)
    * @returns the metadata and what the page draws beside it
    */
-  pageJson(base) {
+  pageJson(base, shown = false) {
     const { log, config, authorizationServers } = this.deps;
     log.debug("Entering StsMetadata.pageJson().");
     const report = this.describeEndpoints();
@@ -13021,6 +13048,9 @@ class StsMetadata {
       defaultServerId: authorizationServers.DEFAULT_ID,
       groupOrder: GROUP_ORDER
     });
+    if (shown) {
+      Reflect.deleteProperty(json, 'endpoints');
+    }
     log.debug("Leaving StsMetadata.pageJson(). " + report.rows.length +
               " endpoint(s).");
     return json;

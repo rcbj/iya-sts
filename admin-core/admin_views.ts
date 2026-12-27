@@ -6224,6 +6224,20 @@ class AdminViews {
     if (!(options && options.links === false)) {
       model.chooser = this.delegationChooser('user', query, listed,
         WebKit.listViewOf('/admin/delegation', query || {}));
+      // THE PEOPLE THE PAGE DRAWS (#3398): the ones on the chooser's pane,
+      // and nobody once a person is chosen, when no table is drawn. Every
+      // identity of a held-whole register is over a megabyte. Building the
+      // list is still a walk of that register, which has no order or search
+      // of its own to read a page by; on demand `userCatalogue()` reads
+      // only the rows it lists.
+      if (WebKit.queryOne(query || {}, 'rows') === 'shown') {
+        const onPane = new Set(model.chooser.entries.map(function (one) {
+          return one.key;
+        }));
+        model.users = activity ? [] : catalogue.filter(function (one) {
+          return onPane.has(one.key);
+        });
+      }
       model.mapKey = this.delegationMapKey({ issuance: true });
       model.facts = this.delegationFacts(model);
     }
@@ -11202,7 +11216,7 @@ class AdminViews {
           ldapsPort: info.ldapsPort, ldapsListening: info.ldapsListening,
           // WHAT THE PAGE DRAWS AND THIS ANSWER DID NOT CARRY (#446): the
           // paging control's own object, the directory's size for the fourth
-          // tile, and the two console groups the caveat names.
+          // tile, and the two of the console groups the caveat names by cn.
           paging: pagingJson, entryCount: info.entryCount,
           adminGroups: { read: config.value('admin.readGroup'),
                          write: config.value('admin.writeGroup') },

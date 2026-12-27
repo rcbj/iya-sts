@@ -12,8 +12,8 @@
     "text": "aucun. Aucune objectClass n’est imposée et aucun attribut n’est vérifié par rapport à une syntaxe ; une entrée peut donc porter tous les attributs qu’envoie un client. Un véritable annuaire en refuserait la plupart."
   },
   "ldap.service.authenticationFacts": {
-    "en": "50b11d2cbd23b36a",
-    "text": "lorsque le protocole qui a accepté l’identifiant indique COMMENT il a été présenté — ce qui n’est aujourd’hui le cas que de l’écran de connexion, puisque amr est un vocabulaire OIDC — l’entrée porte aussi authnMethod (chaque méthode RFC 8176 que cette personne a utilisée ici, cumulée), mfaAuthenticated (TRUE ou FALSE pour l’authentification LA PLUS RÉCENTE, écrasé à chaque fois) et mfaLastAuthTime (la dernière fois qu’une authentification multifacteur a eu lieu, jamais effacé). Ce sont les noms propres à ce service et non un schéma. Une cérémonie WebAuthn après un mot de passe écrit TRUE ; la même cérémonie utilisée sans mot de passe écrit authnMethod hwk sans pwd à côté et mfaAuthenticated FALSE, car un facteur reste un facteur, aussi résistant à l’hameçonnage soit-il. Rien ici ne les LIT : aucun jeton ne les porte et aucun point de terminaison ne décide quoi que ce soit en fonction d’eux, exactement comme un groupe n’accorde rien ici — hormis les deux groupes qui décident qui peut utiliser la console d’administration, ce qui constitue la seule exception dans tout cet annuaire et se limite à cette console."
+    "en": "c8f39456451771e1",
+    "text": "lorsque le protocole qui a accepté l’identifiant indique COMMENT il a été présenté — ce qui n’est aujourd’hui le cas que de l’écran de connexion, puisque amr est un vocabulaire OIDC — l’entrée porte aussi authnMethod (chaque méthode RFC 8176 que cette personne a utilisée ici, cumulée), mfaAuthenticated (TRUE ou FALSE pour l’authentification LA PLUS RÉCENTE, écrasé à chaque fois) et mfaLastAuthTime (la dernière fois qu’une authentification multifacteur a eu lieu, jamais effacé). Ce sont les noms propres à ce service et non un schéma. Une cérémonie WebAuthn après un mot de passe écrit TRUE ; la même cérémonie utilisée sans mot de passe écrit authnMethod hwk sans pwd à côté et mfaAuthenticated FALSE, car un facteur reste un facteur, aussi résistant à l’hameçonnage soit-il. Rien ici ne les LIT : aucun jeton ne les porte et aucun point de terminaison ne décide quoi que ce soit en fonction d’eux, exactement comme un groupe n’accorde rien ici — hormis les trois groupes qui décident qui peut utiliser la console d’administration, ce qui constitue la seule exception dans tout cet annuaire et se limite à cette console."
   },
   "ldap.service.implementation": {
     "en": "8097f8996f966e83",
@@ -743,6 +743,10 @@
     "en": "7f51a7867c109eda",
     "text": "RÉESSAI DU RAPPEL AUTHZEN (#1202) : une URL de rappel enregistrée et les tentatives et le délai qui remplacent authzen.callbackAttempts et authzen.callbackBackoffS pour elle. La valeur est l’URL, puis attempts=N (1 à 20), backoff=S (60 à 86400) et subscribe, n’importe lesquels ; subscribe (#2022, une URL au plus) fait de l’URL un abonnement permanent à chaque demande d’accès que l’application soumet sans rappel, tant que authzen.accessRequestStandingCallbacks est activé. L’URL doit aussi être une valeur appAuthzenCallbackUri. Absente, cette URL utilise les paramètres du domaine. Défini par un administrateur, jamais par l’appelant."
   },
+  "applications.schema.attributes.appExtAuthzRule.what": {
+    "en": "620cef1dc73f37db",
+    "text": "UNE RÈGLE DE PASSERELLE (#3257) : ce qu’est une requête vers cette application, lorsqu’une passerelle interroge à son sujet par autorisation externe (envoy.service.auth.v3). Un objet JSON {\"path\", \"method\", \"rpc\", \"tool\", \"query\", \"action\", \"type\", \"id\"} : `path` est un motif dans lequel {name} est un segment et un ** final le reste ; `rpc` une méthode JSON-RPC d’un POST et `tool` un outil de tools/call ; `query` allow permet à la requête d’avoir une query ; `action`, `type` et `id` sont l’action et la ressource sur lesquelles AuthZEN est interrogé, et `id` peut répéter un nom du chemin, ou {tool}. La règle la plus spécifique s’applique. Une règle n’autorise rien : c’est la politique qui répond. Une requête pour laquelle il n’y a pas de règle est refusée."
+  },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
     "text": "RFC 9470 section 3 : les valeurs acr que cette application, en tant que serveur de ressources, exige de l’authentification sous-jacente à un jeton d’accès — séparées par des espaces, la préférée en premier. Un jeton dont l’acr ne satisfait aucune d’elles reçoit un défi 401 insufficient_user_authentication avec celles-ci comme acr_values. Les niveaux 0 < 1 < mfa sont ordonnés ; hwk est satisfait par un mot de passe accompagné d’une clé de sécurité ; phr et phrh uniquement par l’authentification résistante à l’hameçonnage qu’ils nomment (#723) ; toute autre valeur uniquement par cet acr exact. VIDE n’exige rien."
@@ -1140,8 +1144,8 @@
     "text": "LES INTERMÉDIAIRES QUE CETTE APPLICATION ACCEPTE comme agissant pour quelqu’un d’autre lorsqu’elle est la CIBLE d’une délégation — l’équivalent, fondé sur la ressource, de msDS-AllowedToActOnBehalfOfOtherIdentity de Kerberos, défini côté dorsal. Un identifiant d’application intermédiaire par valeur."
   },
   "applications.schema.attributes.appDelegationSubjectGroup.what": {
-    "en": "ccd774803e78bb21",
-    "text": "LES PERSONNES POUR LESQUELLES CET INTERMÉDIAIRE PEUT AGIR, sous forme de DN de groupes : un sujet doit être membre de l’un d’eux. VIDE SIGNIFIE N’IMPORTE QUI qui n’est pas protégé — une personne portant stsNotDelegated, ou membre de la liste Admin Read ou Admin Write de la console, n’est jamais déléguée, quoi qu’indique ce réglage."
+    "en": "72d3699bab0e7f66",
+    "text": "LES PERSONNES POUR LESQUELLES CET INTERMÉDIAIRE PEUT AGIR, sous forme de DN de groupes : un sujet doit être membre de l’un d’eux. VIDE SIGNIFIE N’IMPORTE QUI qui n’est pas protégé — une personne portant stsNotDelegated, ou membre de la liste Admin Read, Admin Write ou Security Administrator de la console, n’est jamais déléguée, quoi qu’indique ce réglage."
   },
   "applications.schema.attributes.appDelegationSemantics.what": {
     "en": "9faf00ab16755dec",

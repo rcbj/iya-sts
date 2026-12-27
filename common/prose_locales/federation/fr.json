@@ -416,8 +416,8 @@
     "text": "UNE RÈGLE EN PLUS DE LA POLITIQUE : une expression régulière à laquelle le DN de l’entrée locale doit correspondre EN ENTIER (elle est ancrée pour vous), par exemple uid=[^,]+,ou=users,.* — pour une entrée que cette connexion créerait, le DN auquel elle serait créée. Au plus 256 caractères, aucune référence arrière et aucun quantificateur appliqué à un groupe lui-même quantifié, et elle est testée sur au plus 1024 caractères ; on ne peut donc pas lui faire effectuer des retours arrière pendant des minutes. Vide : aucun motif."
   },
   "fed.schema.attributes.fedMayAssertAdministrators.what": {
-    "en": "74c845779242205c",
-    "text": "PERMETTRE À CE PARTENAIRE DE CONNECTER UN ADMINISTRATEUR DE LA CONSOLE. DÉSACTIVÉ par défaut, et désactivé signifie qu’une personne figurant dans la liste Admin Read ou Admin Write — ou détenant REMOTE_PEPS — est refusée quoi qu’il en soit par ailleurs, lien valide compris (STS-FED-0093). L’activer fait de la clé de signature de ce partenaire une clé de la console pour chaque administrateur qui lui est lié."
+    "en": "92508f603753f075",
+    "text": "PERMETTRE À CE PARTENAIRE DE CONNECTER UN ADMINISTRATEUR DE LA CONSOLE. DÉSACTIVÉ par défaut, et désactivé signifie qu’une personne figurant dans la liste Admin Read, Admin Write ou Security Administrator — ou détenant REMOTE_PEPS — est refusée quoi qu’il en soit par ailleurs, lien valide compris (STS-FED-0093). L’activer fait de la clé de signature de ce partenaire une clé de la console pour chaque administrateur qui lui est lié."
   },
   "fed.schema.attributes.fedSignalEmailMatch.what": {
     "en": "9a124c8b72f692ec",

@@ -612,8 +612,8 @@
     "text": "Konto för initial administratör"
   },
   "admin.bootstrapUsername|description": {
-    "en": "938e9e0c7b3b97fa",
-    "text": "Den initiala administratörens användarnamn (2026-09-13), i STANDARDSFÄREN och, sedan 2026-09-14, i varje förtroendesfär, där kontot administrerar enbart den sfären: skapas vid start om det saknas, är medlem i båda konsolrollerna, tvingas byta lösenord vid sin första inloggning och kan inte tas bort eller byta namn. Tills det första gången loggar in i /admin får varje inloggad person använda konsolen (admin.openWhenEmpty). I utvecklingsläge loggar vilket lösenord som helst in det, som för alla. I PRODUKTIONSLÄGE är det också kontot som får ett genererat lösenord när tjänsten startar och INGEN i sfären har några inloggningsuppgifter; namnet och det lösenordet skrivs en gång till filen bootstrap-admin-password i persistence.dataDir, läsbar bara för tjänsten (loggen säger var, och innehåller dem själv bara med admin.logBootstrapPassword på), och är den enda vägen in i en ny produktionsdriftsättning. Det genererade lösenordet skrivs aldrig där någon redan har inloggningsuppgifter, så det kan inte skriva över ett lösenord. Det tvingade bytet gäller bara ett konto som detta steg SKAPADE — ett befintligt konto med det här namnet behåller sitt lösenord och får bara de två rollerna. En förtroendesfärs fil lägger till ett bindestreck och sfärens id till det namnet. En senare start tar bort en fil när lösenordet i den inte längre öppnar dess konto."
+    "en": "6307aa52bc53cbe7",
+    "text": "Den initiala administratörens användarnamn (2026-09-13), i STANDARDSFÄREN och, sedan 2026-09-14, i varje förtroendesfär, där kontot administrerar enbart den sfären: skapas vid start om det saknas, är medlem i Admin Read och Admin Write (i standardsfären även i Security Administrator), tvingas byta lösenord vid sin första inloggning och kan inte tas bort eller byta namn. Tills det första gången loggar in i /admin får varje inloggad person använda konsolen (admin.openWhenEmpty). I utvecklingsläge loggar vilket lösenord som helst in det, som för alla. I PRODUKTIONSLÄGE är det också kontot som får ett genererat lösenord när tjänsten startar och INGEN i sfären har några inloggningsuppgifter; namnet och det lösenordet skrivs en gång till filen bootstrap-admin-password i persistence.dataDir, läsbar bara för tjänsten (loggen säger var, och innehåller dem själv bara med admin.logBootstrapPassword på), och är den enda vägen in i en ny produktionsdriftsättning. Det genererade lösenordet skrivs aldrig där någon redan har inloggningsuppgifter, så det kan inte skriva över ett lösenord. Det tvingade bytet gäller bara ett konto som detta steg SKAPADE — ett befintligt konto med det här namnet behåller sitt lösenord och får bara rollerna. En förtroendesfärs fil lägger till ett bindestreck och sfärens id till det namnet. En senare start tar bort en fil när lösenordet i den inte längre öppnar dess konto."
   },
   "admin.bootstrapUsername|restartReason": {
     "en": "0191948468332113",
@@ -5672,16 +5672,16 @@
     "text": "Cache för klientens jwks_uri (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "Hur länge den nyckeluppsättning som en klients registrerade jwks_uri svarade med används innan den hämtas igen. NOLL hämtar den för varje begäran som behöver en nyckel. En nyckeluppsättning som saknar den kid ett intyg anger hämtas igen tidigare (oauth2.clientJwksRefetchS)."
+    "en": "d4b9e84664c1fb2b",
+    "text": "Hur länge den nyckeluppsättning som en klients registrerade jwks_uri svarade med används innan den hämtas igen. NOLL behåller den i en sekund. En nyckeluppsättning som saknar den kid ett intyg anger hämtas igen tidigare (oauth2.clientJwksRefetchS). Varje process i den här tjänsten har en egen kopia."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "Intervall för omhämtning av klientens jwks_uri (s)"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "Den kortaste tiden mellan två hämtningar av en jwks_uri som en okänd kid kan tvinga fram, så att en klient som har roterat sina nycklar plockas upp snabbt och en ström av påhittade kid-värden inte kan få den här tjänsten att hämta vid varje begäran."
+    "en": "e50612cd379bbda6",
+    "text": "Den kortaste tiden mellan två hämtningar av en jwks_uri som en okänd kid kan tvinga fram, så att en klient som har roterat sina nycklar plockas upp snabbt och en ström av påhittade kid-värden inte kan få den här tjänsten att hämta vid varje begäran. Varje process i den här tjänsten räknar den här tiden för sig."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -5976,8 +5976,8 @@
     "text": "Rollen Admin Read"
   },
   "admin.readGroup|description": {
-    "en": "d881b2685d63c410",
-    "text": "cn för den kataloggrupp vars medlemmar får LÄSA konsolen — varje sida, och varje /admin-api-läsning som den ritas från. Det är en vanlig grupp under ou=groups, så en ldapmodify, en SCIM PATCH och sidan /admin/rbac är tre dörrar till samma medlemskap. Gruppen behöver inte finnas: medan INGEN av rollgrupperna har en medlem avgör admin.openWhenEmpty vad som händer."
+    "en": "3debe4fb81c61ae8",
+    "text": "cn för den kataloggrupp vars medlemmar får LÄSA konsolen — varje sida, och varje /admin-api-läsning som den ritas från. Det är en vanlig grupp under ou=groups, så en ldapmodify, en SCIM PATCH och sidan /admin/rbac är tre dörrar till samma medlemskap. Gruppen behöver inte finnas: medan INGEN av de tre rollgrupperna har en medlem avgör admin.openWhenEmpty vad som händer."
   },
   "admin.writeGroup|label": {
     "en": "09043d5524302247",
@@ -6084,8 +6084,8 @@
     "text": "Öppen tills bootstrap-administratören loggar in"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "RESPEKTERAS ENDAST I UTVECKLINGSLÄGE (2026-09-22, #103): produktläget öppnar aldrig konsolen för någon, oavsett vad detta anger — endast listan avgör, och tills bootstrap-administratören har gjort anspråk på konsolen respekteras dess roller bara från en lösenordsinloggning. I utvecklingsläge, sedan 2026-09-13, på en tjänst som har förinstallerat sin bootstrap-administratör (admin.bootstrapUsername): PÅSLAGET får varje inloggad person använda hela konsolen TILLS det kontot loggar in på /admin första gången, varefter endast medlemmar i de två rollgrupperna får det; AVSTÄNGT får endast medlemmar det från början. Där ingen bootstrap-administratör förinstallerades (en process som aldrig körde startsteget) gäller den äldre regeln nedan. Den äldre regeln: vad som händer medan INGEN av rollgrupperna har en enda medlem: PÅSLAGET har den som loggar in båda rollerna och konsolen säger det i en banderoll på varje sida; AVSTÄNGT kan ingen komma in alls. I samma ögonblick som den FÖRSTA tilldelningen görs upprätthåller den äldre regeln listan. Med bootstrap-administratören förinstallerad är det säkert att stänga av detta — det kontot är medlem i båda rollerna. Om du ändå är utelåst är /admin-api vägen tillbaka in: POST /admin-api/rbac/grant med en åtkomsttoken som bär admin:write, eller — om ingen kan få en sådan heller — adminApi.authRequired=false och sedan samma anrop (endast i utvecklingsläge: produktläget skyddar då /admin-api med konsolens egen session och roller)."
+    "en": "ca41e4c616e92fa1",
+    "text": "RESPEKTERAS ENDAST I UTVECKLINGSLÄGE (2026-09-22, #103): produktläget öppnar aldrig konsolen för någon, oavsett vad detta anger — endast listan avgör, och tills bootstrap-administratören har gjort anspråk på konsolen respekteras dess roller bara från en lösenordsinloggning. I utvecklingsläge, sedan 2026-09-13, på en tjänst som har förinstallerat sin bootstrap-administratör (admin.bootstrapUsername): PÅSLAGET får varje inloggad person använda hela konsolen TILLS det kontot loggar in på /admin första gången, varefter endast medlemmar i de tre rollgrupperna får det; AVSTÄNGT får endast medlemmar det från början. Där ingen bootstrap-administratör förinstallerades (en process som aldrig körde startsteget) gäller den äldre regeln nedan. Den äldre regeln: vad som händer medan INGEN av de tre rollgrupperna har en enda medlem: PÅSLAGET har den som loggar in konsolens roller (alla tre i standardsfären, Admin Read och Admin Write i en förtroendesfär) och konsolen säger det i en banderoll på varje sida; AVSTÄNGT kan ingen komma in alls. I samma ögonblick som den FÖRSTA tilldelningen görs upprätthåller den äldre regeln listan. Med bootstrap-administratören förinstallerad är det säkert att stänga av detta — det kontot är medlem i Admin Read och Admin Write, och i standardsfären även i Security Administrator. Om du ändå är utelåst är /admin-api vägen tillbaka in: POST /admin-api/rbac/grant med en åtkomsttoken som bär admin:write, eller — om ingen kan få en sådan heller — adminApi.authRequired=false och sedan samma anrop (endast i utvecklingsläge: produktläget skyddar då /admin-api med konsolens egen session och roller)."
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -9228,16 +9228,16 @@
     "text": "Attribut som en person får läsa hos andra personer"
   },
   "ldap.directoryReadableAttributes|description": {
-    "en": "44bf1dfcca2f496c",
-    "text": "I PRODUKTLÄGE, de attribut som en anslutning bunden som en person får läsa på ANDRA personers poster, kommaseparerade och jämförda utan hänsyn till skiftläge; ett sökfilter kan se dessa och inget annat av deras. Tomt (standardvärdet) betyder endast sig själv: en annan person finns inte i katalogen alls så långt den anslutningen kan se, och en bassökning på personens DN svarar noSuchObject. VARNING — att vidga detta exponerar varje person i sfären för alla andra: \"objectClass,cn,displayName,uid,mail\" är en adressbok och ger vem som helst med ett lösenord hela listan över användarnamn och adresser att nätfiska eller gissa lösenord mot; telephoneNumber, title och resten är personuppgifter; memberOf och employeeType berättar vilka administratörerna är. Inloggningsuppgifter är aldrig läsbara oavsett vad detta säger. Administratörer (Admin Read eller Admin Write) läser allt inom räckvidden. Utvecklingsläge auktoriserar ingen LDAP-läsning."
+    "en": "fb3bbb61fb5271ac",
+    "text": "I PRODUKTLÄGE, de attribut som en anslutning bunden som en person får läsa på ANDRA personers poster, kommaseparerade och jämförda utan hänsyn till skiftläge; ett sökfilter kan se dessa och inget annat av deras. Tomt (standardvärdet) betyder endast sig själv: en annan person finns inte i katalogen alls så långt den anslutningen kan se, och en bassökning på personens DN svarar noSuchObject. VARNING — att vidga detta exponerar varje person i sfären för alla andra: \"objectClass,cn,displayName,uid,mail\" är en adressbok och ger vem som helst med ett lösenord hela listan över användarnamn och adresser att nätfiska eller gissa lösenord mot; telephoneNumber, title och resten är personuppgifter; memberOf och employeeType berättar vilka administratörerna är. Inloggningsuppgifter är aldrig läsbara oavsett vad detta säger. Administratörer (Admin Read, Admin Write eller Security Administrator) läser allt inom räckvidden. Utvecklingsläge auktoriserar ingen LDAP-läsning."
   },
   "ldap.groupMembersReadable|label": {
     "en": "e783b307bdc43106",
     "text": "Medlemmar får läsa sin grupps medlemslista"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "I PRODUKTLÄGE, om en person bunden över LDAP får läsa member, uniqueMember och memberUid på en grupp som personen är medlem i. En person ser en grupp bara om personen är med i den, och då bara dess cn, description och objectClass; på slår även på medlemslistan. VARNING — på konsolens rollgrupper (admin.readGroup, admin.writeGroup) namnger den listan varje administratör, och på vilken grupp som helst namnger den personer som ldap.directoryReadableAttributes annars kan dölja. Administratörer läser varje grupp i sin helhet. Utvecklingsläge auktoriserar ingen LDAP-läsning."
+    "en": "f8b91737c1352542",
+    "text": "I PRODUKTLÄGE, om en person bunden över LDAP får läsa member, uniqueMember och memberUid på en grupp som personen är medlem i. En person ser en grupp bara om personen är med i den, och då bara dess cn, description och objectClass; på slår även på medlemslistan. VARNING — på konsolens rollgrupper (admin.readGroup, admin.writeGroup, admin.securityGroup) namnger den listan varje administratör, och på vilken grupp som helst namnger den personer som ldap.directoryReadableAttributes annars kan dölja. Administratörer läser varje grupp i sin helhet. Utvecklingsläge auktoriserar ingen LDAP-läsning."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9782,6 +9782,22 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "Den största kropp POST /access/v1/evaluations tar emot. Över den avvisas hela batchen med 400 innan den läses. Tjänstens egen kroppsgräns (5 MB) är taket."
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Besvara en gateways externa auktoriseringskontroller"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "När den är på besvarar huvudlyssnaren gRPC-metoden envoy.service.auth.v3.Authorization/Check, som Envoy och andra gateways anropar för varje begäran de har. Varje kontroll blir en AuthZEN-utvärdering, namngiven av programmets gatewayregler (appExtAuthzRule), och avgörs av samma policyer. Gatewayen autentiserar sig som en AuthZEN-anropare. När den är av svarar metoden UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Största externa auktoriseringskontroll (byte)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "Det största meddelande som en gateways kontroll får vara. Det innehåller den kontrollerade begärans huvuden och, om gatewayen skickar den, dess kropp. Över detta avvisas kontrollen och läses inte, så sätt gatewayens egen gräns för kroppen under detta värde."
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -11656,8 +11672,8 @@
     "text": "Grupper som ingen får agera för"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Kataloggrupper, efter cn eller DN, vars medlemmar aldrig delegeras eller imiteras, i något protokoll — den vanliga formen av Active Directorys Protected Users. Konsolens listor för Admin Read och Admin Write är dessutom alltid skyddade. En person eller applikation kan också skyddas på sin egen post (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Kataloggrupper, efter cn eller DN, vars medlemmar aldrig delegeras eller imiteras, i något protokoll — den vanliga formen av Active Directorys Protected Users. Konsolens listor för Admin Read, Admin Write och Security Administrator är dessutom alltid skyddade. En person eller applikation kan också skyddas på sin egen post (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -11672,8 +11688,8 @@
     "text": "Tillåt /logout att ange någon annan"
   },
   "logout.anyUser|description": {
-    "en": "fdef1981804067b1",
-    "text": "Om GET|POST /logout respekterar en `username`-parameter som anger någon annan än den som sessionscookien anger. PÅ som standard, och I UTVECKLINGSLÄGE ger det inget som inte redan gällde: inget lösenord kontrolleras på någon inloggningsskärm där, så vem som helst som når den här porten kan redan BLI den personen med en begäran och logga ut sig själv. Det man vinner är ett test utan webbläsare — inventeringen och avslutandet kan drivas utan webbläsare och utan cookie. **I PRODUKTLÄGE IGNORERAS DET**: ett lösenord verifieras där, så att ange någon annan skulle låta en anonym anropare avsluta vilken persons sessioner som helst och återkalla personens tokener, och /logout anger bara den inloggade anroparen oavsett vad detta säger. Att stänga AV det får /logout att agera på anroparens egen session och inget annat, och svarar 403 på en begäran som anger ett annat namn; /admin/logout och /admin-api/logout påverkas inte, eftersom de är operatörens dörr och ligger bakom konsolens två roller."
+    "en": "fa98949a98fdfd30",
+    "text": "Om GET|POST /logout respekterar en `username`-parameter som anger någon annan än den som sessionscookien anger. PÅ som standard, och I UTVECKLINGSLÄGE ger det inget som inte redan gällde: inget lösenord kontrolleras på någon inloggningsskärm där, så vem som helst som når den här porten kan redan BLI den personen med en begäran och logga ut sig själv. Det man vinner är ett test utan webbläsare — inventeringen och avslutandet kan drivas utan webbläsare och utan cookie. **I PRODUKTLÄGE IGNORERAS DET**: ett lösenord verifieras där, så att ange någon annan skulle låta en anonym anropare avsluta vilken persons sessioner som helst och återkalla personens tokener, och /logout anger bara den inloggade anroparen oavsett vad detta säger. Att stänga AV det får /logout att agera på anroparens egen session och inget annat, och svarar 403 på en begäran som anger ett annat namn; /admin/logout och /admin-api/logout påverkas inte, eftersom de är operatörens dörr och ligger bakom konsolens roller."
   },
   "logout.kerberosSignOut|label": {
     "en": "c7e8199f69c4f94b",

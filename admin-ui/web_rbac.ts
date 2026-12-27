@@ -9,7 +9,7 @@
 // ADMIN ROLES, DRAWN FROM ITS VIEW ALONE (#446, 2026-10-05).
 //
 // Draws `/admin/rbac` from the answer of `GET /admin-api/rbac`: who may use
-// this console, the grants of its two roles, the person chooser and the forms
+// this console, the grants of its roles, the person chooser and the forms
 // that grant and revoke, and the settings.
 //
 // A `web_` MODULE, on `web_kit.ts`'s terms: it requires other `web_` modules
@@ -24,7 +24,7 @@ import SettingsForms = require('./web_settings');
 
 /**
  * Draws `/admin/rbac` from the answer of `GET /admin-api/rbac`: who may use
- * this console, the grants of its two roles, the person chooser and the forms
+ * this console, the grants of its roles, the person chooser and the forms
  * that grant and revoke, and the settings.
  *
  * A static utility class; it holds no state and takes no dependencies.

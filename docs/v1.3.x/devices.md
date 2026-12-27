@@ -264,7 +264,8 @@ these is true:
 
 - the sign-in is for the **admin console**, the **user portal** or the
   **protocol debugger**;
-- the person holds a **console role** (Admin Read or Admin Write);
+- the person holds a **console role** (Admin Read, Admin Write or Security
+  Administrator);
 - the sign-in's **risk** is MEDIUM or higher;
 - the cookie was copied, belongs to someone else, is presented by a different
   browser, or names a compromised device;
@@ -344,6 +345,9 @@ status are an administrator's. A token carrying `admin:write` is refused here,
 so a report recorded with source `mdm` always came from a feed.
 
 ## A compromised or removed device
+
+The states of a device are in
+[Object lifecycles](object-lifecycles.md#device).
 
 **Marking a device compromised** (the **Mark compromised** button on its page,
 or `POST /admin-api/devices/set-status` with `"status":"compromised"`):
