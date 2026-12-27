@@ -1920,6 +1920,16 @@ const JOBS = [
   // product stack. schemathesis_kit.js holds the PLAN and the run.
   { file: 'sts_schemathesis.js',         browser: false, local: true,
     timeoutMs: 21600000, exclusive: true },
+  // CREDENTIAL-LEVEL NEGATIVE AUTHENTICATION FUZZING (#2248): a second kit
+  // builds and mutates credentials with the repository's protocol helpers,
+  // presents them at each consuming surface on the same isolated product
+  // stack, and checks both the refusal and its operator audit record. The
+  // OAuth/OIDC access, ID and refresh token families, the SAML 1.1 and
+  // 2.0 assertion families, the GNAP access-token family and the Kerberos
+  // AP-REQ and KDC doors are live. One fuzz-base lane runs it so CI does
+  // not duplicate the credential work four times.
+  { file: 'sts_credential_fuzz.js',       browser: false, local: true,
+    timeoutMs: 21600000, exclusive: true },
   // THE W3C VERIFIABLE CREDENTIALS AND DID TEST SUITES (#194-#199,
   // 2026-09-26): each Working Group suite, pinned and installed in the tests
   // image by tests/vc-suites/fetch-suites.sh, run against the W3C VC API
@@ -3909,6 +3919,24 @@ const LOCAL_HELPERS = [
   // from (#568): the static portal signs in as the public client
   // `sts-user-portal` and draws every page from `/account-api`.
   'portal_signin.js',
+  // #2248's credential-level OAuth adapter: issue JWT / opaque access, ID and
+  // refresh credentials through the portal, then send mutations and read the
+  // audit through an independently signed-in console session.
+  'credential_fuzz_oauth.js',
+  // #2248's SAML adapter: RFC 7522 bearer assertions, the SAML 1.1 token
+  // exchange, and both federation assertion-consumer doors.
+  'credential_fuzz_saml.js',
+  // #2248's GNAP adapter: a jwt-signed access token at POST /gnap/introspect.
+  // An inactive answer is HTTP 200 {active:false}; the adapter maps that to
+  // a refusal and reads STS-GNAP-0547 (or a more specific ended code) on
+  // the audit.
+  'credential_fuzz_gnap.js',
+  // #2248's Kerberos adapter: a service ticket at GET /authn/spnego and
+  // a TGS-REQ on TCP 88. The KDC has no replay cache, so that vector is
+  // the acceptor's only.
+  'credential_fuzz_kerberos.js',
+  // #2248's credential family, mutation and refusal/audit contract.
+  'credential_fuzz_kit.js',
   // The reporting application's sign-in (#1299): a DPoP-bound
   // `report:use report:admin` token for the public client `sts-report`, for
   // the Schemathesis auth proxy. There is no other report-api sign-in helper.
