@@ -10,7 +10,8 @@ cell went to the same page.
 [Agents](agents.md#the-directory-objects) draws the directory objects
 around one agent: the person, the agent, the delegation, the OAuth
 client, the agent host, and a platform registration when the issuer is
-outside the realm. The parts diagram names the agent host, and it says
+outside the realm. The parts diagram names the agent host and
+Dana, the Agent Supervisor, who can hold the agent. It says
 that Alice keeps the tokens of her own sign-in. The agent's token, the
 gateway's and the tool's are not given to her.
 

@@ -34,6 +34,9 @@
   <rect class="person" x="320" y="70" width="235" height="72" rx="8"/>
   <text class="head" x="437.5" y="96" text-anchor="middle">Alice</text>
   <text class="text" x="437.5" y="116" text-anchor="middle">the person the agent works for</text>
+  <rect class="person" x="590" y="70" width="450" height="72" rx="8"/>
+  <text class="head" x="815" y="96" text-anchor="middle">Dana, Agent Supervisor</text>
+  <text class="text" x="815" y="116" text-anchor="middle">can hold the agent; not an administrator</text>
   <rect class="work" x="1080" y="70" width="280" height="72" rx="8"/>
   <text class="head" x="1220" y="96" text-anchor="middle">Agent host</text>
   <text class="text" x="1220" y="116" text-anchor="middle">where the agent runs</text>

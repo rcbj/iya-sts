@@ -48,7 +48,7 @@ a credential is a reference on the agent, not a second identity.
 
 | Object | What it is | What it is not |
 |---|---|---|
-| Person | The owner, the sponsor, or an operator | The agent |
+| Person | The owner, the sponsor, an operator, or a supervisor such as Dana | The agent |
 | Agent | The identity, under `ou=agents` | Its OAuth client, its certificate, or its SPIFFE ID |
 | Delegation | What a person passed on, under `ou=delegations` | A token, and not authority by itself |
 | Application | The OAuth client recorded as a credential | The agent |
