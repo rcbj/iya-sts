@@ -41,6 +41,18 @@
 "use strict";
 
 const fs = require("fs");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = {
+  OK: 200,
+  ACCEPTED: 202,
+  MULTIPLE_CHOICES: 300,
+  BAD_REQUEST: 400,
+  FORBIDDEN: 403,
+  CONFLICT: 409
+};
 
 const GRANT_CODE = "authorization_code";
 const GRANT_IMPLICIT = "implicit";
@@ -1798,7 +1810,7 @@ function classifyOutcome(status, body) {
     }
   }
   const text = parts.join(" ").toLowerCase();
-  if (status === 202 || value.pending === true) {
+  if (status === HttpStatus.ACCEPTED || value.pending === true) {
     return "pending";
   }
   if (value.error === "transaction_required") {
@@ -1810,11 +1822,13 @@ function classifyOutcome(status, body) {
       already = true;
     }
   });
-  if (already && (status === 400 || status === 409 ||
+  if (already && (status === HttpStatus.BAD_REQUEST ||
+      status === HttpStatus.CONFLICT ||
       value.ok === false)) {
     return "skip";
   }
-  if (status >= 200 && status < 300 && value.ok !== false) {
+  if (status >= HttpStatus.OK &&
+      status < HttpStatus.MULTIPLE_CHOICES && value.ok !== false) {
     return "ok";
   }
   return "fail";
@@ -1992,7 +2006,8 @@ async function mintToken(env, scope, resource) {
     body: body,
     basic: basic
   });
-  if (response.status < 200 || response.status >= 300 ||
+  if (response.status < HttpStatus.OK ||
+      response.status >= HttpStatus.MULTIPLE_CHOICES ||
       !response.json || !response.json.access_token) {
     throw new Error("Token request for " + scope + " answered " +
       response.status + " " + outcomeText(response.json));
@@ -2063,7 +2078,8 @@ async function lookupScim(env, token, kind, name) {
     token: token
   });
   const resources = response.json && response.json.Resources;
-  if (response.status >= 200 && response.status < 300 &&
+  if (response.status >= HttpStatus.OK &&
+      response.status < HttpStatus.MULTIPLE_CHOICES &&
       Array.isArray(resources) && resources[0]) {
     return resources[0];
   }
@@ -2204,7 +2220,7 @@ async function applyGroups(env, token, groups, userIds, keepGoing, failures) {
         Operations: [{ op: "add", path: "members", value: missing }]
       }
     });
-    if (patched.status === 403) {
+    if (patched.status === HttpStatus.FORBIDDEN) {
       console.error(group.displayName + " already exists and its " +
         "members were not updated. The SCIM client needs to hold " +
         "ADMIN_WRITE to change members of an existing group.");
