@@ -377,12 +377,13 @@ class AgentRegistration {
         Number(this.deps.setting('agents.registrationsWaiting'))) {
       log.debug("Leaving AgentRegistration.together(). Full.");
       return this.refuse('STS-AGENT-0895',
-        HttpStatus.SERVICE_UNAVAILABLE,
+        HttpStatus.SERVICE_UNAVAILABLE, 'temporarily_unavailable',
         'As many agents wait to be decided as may. Try again later.');
     }
     if (applications.get(input.clientId)) {
       log.debug("Leaving AgentRegistration.together(). There already.");
       return this.refuse('STS-AGENT-0896', HttpStatus.BAD_REQUEST,
+        'invalid_client_metadata',
         'That instance is registered already.');
     }
     const actor = { name: MADE_BY + input.clientId };
@@ -394,7 +395,8 @@ class AgentRegistration {
         'itself (' + codes.codeOf(made) + '): ' + (made.errors || [])[0]);
       log.debug("Leaving AgentRegistration.together(). Not made.");
       return this.refuse('STS-AGENT-0897',
-        HttpStatus.SERVICE_UNAVAILABLE, LATER);
+        HttpStatus.SERVICE_UNAVAILABLE, 'temporarily_unavailable',
+        LATER);
     }
     const id = String(made.agent.id);
     let stored = false;
