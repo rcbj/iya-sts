@@ -593,6 +593,7 @@ async function theDocumentDescribesTheGate() {
           (/^\/admin-api\/agent-platforms\//.test(path) ||
            ["/admin-api/agents/setApprovalPolicy",
             "/admin-api/agents/setUnassessedRisk",
+            "/admin-api/agents/registerSchema",
             "/admin-api/agent-risk/clearCompromise"].indexOf(path) >= 0);
         const wanted = feed ? "device:compliance"
           : pepFeed ? "xacml:pep-audit"

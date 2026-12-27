@@ -3777,6 +3777,10 @@ class HardwareTokens {
         return;
       }
       try {
+        // #2013 U9 is independent of recovery-assurance policy: write the
+        // post-login replacement trigger whenever this loss removed the
+        // person's last passkey/PIV credential.
+        require('./post_login').noteLostToken(name);
         if (credentials.noteRecovery(name, 'lost-key')) {
           noted.push(name);
         }
