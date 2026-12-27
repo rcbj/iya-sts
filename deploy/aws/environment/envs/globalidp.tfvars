@@ -68,6 +68,15 @@ extra_environment = {
   # conformance runs follow the 302 as a browser would. Here rather than as
   # a runtime override, which reset-environment.js clears before every run.
   STS_SECURITY_PROTOCOL_LEAVING_NOTICE = "false"
+  # PRODUCT REQUIRES SENDER-CONSTRAINED TOKENS, PAR AND PUBLIC-KEY
+  # CLIENT AUTHENTICATION (#3477). The protocol jobs and the
+  # conformance runs use bearer tokens, front-channel codes and
+  # client secrets, so these four are off. A deployment leaves them
+  # at the product default.
+  STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT = "false"
+  STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS = "false"
+  STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR = "false"
+  STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION = "false"
 }
 
 sts_mode                = "product"

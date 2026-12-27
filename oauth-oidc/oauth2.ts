@@ -2153,7 +2153,8 @@ class OAuth2Server {
       // only where there is a TLS handshake to read a certificate from.
       token_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.keepAuthMethod(method);
+        return mtls.keepAuthMethod(method) &&
+               clientAuth.keepAdvertisedMethod(method);
       }),
       // Every algorithm the shared verifier accepts, which since 2026-08-28 is
       // every one in the table: client_auth.js verifies through
@@ -2184,7 +2185,8 @@ class OAuth2Server {
       // authenticated a caller there at all.
       revocation_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.keepAuthMethod(method);
+        return mtls.keepAuthMethod(method) &&
+               clientAuth.keepAdvertisedMethod(method);
       }),
       revocation_endpoint_auth_signing_alg_values_supported:
         stsCrypto.JWS_SIGNING_ALGS,
@@ -2202,7 +2204,8 @@ class OAuth2Server {
       // authenticated a caller there at all.
       introspection_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.keepAuthMethod(method);
+        return mtls.keepAuthMethod(method) &&
+               clientAuth.keepAdvertisedMethod(method);
       }),
       introspection_endpoint_auth_signing_alg_values_supported:
         stsCrypto.JWS_SIGNING_ALGS,
@@ -18270,7 +18273,7 @@ class OAuth2Server {
     // 400: invalid_client is the one OAuth error RFC 6749 section 5.2 gives
     // that status, and a client_secret_basic caller needs the WWW-Authenticate
     // header to know what to retry with.
-    const clientAuth = await bcp.checkClientAuthentication({
+    const clientPolicy = await bcp.checkClientAuthentication({
       clientId: String(client.client_id || ''),
       clientSecret: client.client_secret,
       assertion: client.assertion,
@@ -18285,7 +18288,7 @@ class OAuth2Server {
       issuer: self.issuerOf(base),
       registered: registeredClient
     });
-    if (!clientAuth.ok) {
+    if (!clientPolicy.ok) {
       if (/^Basic\s+/i.test(req.headers['authorization'] || '')) {
         res.set('WWW-Authenticate', self.basicChallenge());
       }
@@ -18297,13 +18300,13 @@ class OAuth2Server {
       }
       log.debug("Leaving the token endpoint. RFC 9700 mode refused the " +
                 "client (" +
-                clientAuth.requirement + ").");
-      errorCodes.mark(res, clientAuth.errorCode || 'STS-OAUTH-0137');
+                clientPolicy.requirement + ").");
+      errorCodes.mark(res, clientPolicy.errorCode || 'STS-OAUTH-0137');
       log.debug("Leaving OAuth2Server.tokenGrant().");
       // 401 unless the verifier chose otherwise (#229's 400
       // `use_attestation_challenge`).
-      return self.oauthError(res, clientAuth.status || 401, clientAuth.error,
-                             clientAuth.description);
+      return self.oauthError(res, clientPolicy.status || 401,
+                             clientPolicy.error, clientPolicy.description);
     }
 
     // OAUTH 2.1 — THE CLIENT'S ENTRY, before this request is recorded against
@@ -18676,6 +18679,22 @@ class OAuth2Server {
       errorCodes.mark(res, fapiAuth.errorCode || 'STS-OAUTH-0580');
       log.debug("Leaving OAuth2Server.tokenGrant().");
       return self.oauthError(res, 401, fapiAuth.error, fapiAuth.description);
+    }
+    // ASVS 5.0.0 10.4.16 (#3477): a public-key method, beside FAPI rather
+    // than inside it, so the setting holds with FAPI off. The four named
+    // public clients are the exemption.
+    const pkAuth = clientAuth.publicKeyAuthenticationRefusal(
+      clientObservation.method, client.client_id);
+    if (pkAuth) {
+      if (presented.basic) {
+        res.set('WWW-Authenticate', self.basicChallenge());
+      }
+      log.debug("Leaving the token endpoint. Public-key client " +
+                "authentication refused " +
+                (clientObservation.method || '(none)') + ".");
+      errorCodes.mark(res, pkAuth.errorCode || 'STS-OAUTH-1057');
+      log.debug("Leaving OAuth2Server.tokenGrant().");
+      return self.oauthError(res, 401, pkAuth.error, pkAuth.description);
     }
     // RFC 7591 SECTION 2 (#120, in every mode, rcbj's decision): a client
     // that DECLARED its grant_types is held to them — by registering them or,
@@ -23460,6 +23479,18 @@ class OAuth2Server {
                     presented.basic ?
                       { 'WWW-Authenticate': self.basicChallenge() } : null);
     }
+    // The same public-key rule as the token endpoint (#3477). A push is
+    // client authentication, and a shared secret there is the same secret.
+    const pkAuth = clientAuth.publicKeyAuthenticationRefusal(
+      observation.method, clientId);
+    if (pkAuth) {
+      log.debug("Leaving OAuth2Server.parRequest(). Public-key client " +
+                "authentication refused " +
+                (observation.method || '(none)') + ".");
+      return refuse(401, pkAuth.error, pkAuth.description, pkAuth.errorCode,
+                    presented.basic ?
+                      { 'WWW-Authenticate': self.basicChallenge() } : null);
+    }
     // FAPI 2.0 section 5.3.2.2 item 4 (#140): a push authenticates its client.
     // The hosted public clients (#446, #568) push with nothing to
     // authenticate with: the profile's exemption, read here too.
@@ -24249,6 +24280,18 @@ class OAuth2Server {
       // under. `STS-OAUTH-0194` is the observation that says exactly that and
       // nothing else: a known entry declaring `none`.
       if (opts.allowPublic && observed.errorCode === 'STS-OAUTH-0194') {
+        // A public client RFC 7009 and RFC 8628 let through is still held
+        // to the public-key rule (#3477). The four named clients pass.
+        const pkPublic = clientAuth.publicKeyAuthenticationRefusal('none',
+                                                                   clientId);
+        if (pkPublic) {
+          log.debug("Leaving OAuth2Server.authenticateEndpointCaller(). " +
+                    "Public-key client authentication refused " + clientId +
+                    ".");
+          errorCodes.mark(res, pkPublic.errorCode || 'STS-OAUTH-1057');
+          self.oauthError(res, 401, pkPublic.error, pkPublic.description);
+          return { ok: false };
+        }
         log.debug("Leaving OAuth2Server.authenticateEndpointCaller(). " +
                   "Public client " + clientId + ", identified by its " +
                   "client_id.");
@@ -24289,6 +24332,19 @@ class OAuth2Server {
       // error-code: none — marked on the line above, with the caller's code.
       self.oauthError(res, refusal.status, 'invalid_client',
                       refusal.description);
+      return { ok: false };
+    }
+    const pkAuth = clientAuth.publicKeyAuthenticationRefusal(observed.method,
+                                                             clientId);
+    if (pkAuth) {
+      if (presented.basic) {
+        res.set('WWW-Authenticate', self.basicChallenge());
+      }
+      log.debug("Leaving OAuth2Server.authenticateEndpointCaller(). " +
+                "Public-key client authentication refused " +
+                (observed.method || '(none)') + ".");
+      errorCodes.mark(res, pkAuth.errorCode || 'STS-OAUTH-1057');
+      self.oauthError(res, 401, pkAuth.error, pkAuth.description);
       return { ok: false };
     }
     const racedOut = await self.settleSecretSuccess(req, clientId, presented,

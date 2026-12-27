@@ -211,6 +211,111 @@ function isAsymmetric(method) {
 }
 
 // ---------------------------------------------------------------------------
+// PUBLIC-KEY CLIENT AUTHENTICATION (ASVS 5.0.0 10.4.16, #3477). On in
+// product, off in development. A shared secret and a public client are
+// refused. The four clients that cannot hold a private key, and that already
+// prove a key another way, stay public while their method is `none`: the
+// admin console, the user portal, the reports application and the remote
+// PEP. An omitted method is client_secret_basic (RFC 7591 section 2) and is
+// refused rather than skipped — an empty method is not "nothing to judge".
+// ---------------------------------------------------------------------------
+/**
+ * The public clients still allowed while public-key client authentication
+ * is required: the three browser applications and the remote PEP.
+ */
+const PUBLIC_KEY_AUTH_EXEMPT = ['sts-admin-console', 'sts-user-portal',
+                                'sts-report', 'sts-remote-pep'];
+
+/**
+ * Tells whether client authentication must be a public-key method
+ * (`oauth2.requirePublicKeyClientAuthentication`).
+ *
+ * @returns true when it must
+ */
+function publicKeyAuthenticationRequired() {
+  log.debug("Entering publicKeyAuthenticationRequired().");
+  const answer = !!config.value(
+    'oauth2.requirePublicKeyClientAuthentication');
+  log.debug("Leaving publicKeyAuthenticationRequired(). " + answer);
+  return answer;
+}
+
+/**
+ * Tells whether a public client is one of the four the public-key rule
+ * steps aside for.
+ *
+ * @param clientId - the client
+ * @param method - the method its entry declares
+ * @returns true when the exemption applies
+ */
+function publicKeyClientExempt(clientId, method) {
+  log.debug("Entering publicKeyClientExempt().");
+  const answer = String(method || '') === 'none' &&
+    PUBLIC_KEY_AUTH_EXEMPT.indexOf(String(clientId || '')) >= 0;
+  log.debug("Leaving publicKeyClientExempt(). " + answer);
+  return answer;
+}
+
+/**
+ * Refuses a client authentication method that is not a replay-resistant
+ * public-key method, while the setting is on.
+ *
+ * @param method - the method the client's entry declares; empty is
+ *   client_secret_basic
+ * @param clientId - the client, for the four public exemptions
+ * @returns null, or `{ ok: false, errorCode, error, setting, description }`
+ */
+function publicKeyAuthenticationRefusal(method, clientId) {
+  log.debug("Entering publicKeyAuthenticationRefusal().");
+  if (!publicKeyAuthenticationRequired()) {
+    log.debug("Leaving publicKeyAuthenticationRefusal(). Off.");
+    return null;
+  }
+  const used = String(method || '');
+  if (publicKeyClientExempt(clientId, used)) {
+    log.debug("Leaving publicKeyAuthenticationRefusal(). A named public " +
+              "client.");
+    return null;
+  }
+  if (ASYMMETRIC_METHODS.indexOf(used) >= 0) {
+    log.debug("Leaving publicKeyAuthenticationRefusal(). A public-key " +
+              "method.");
+    return null;
+  }
+  const named = used || 'client_secret_basic';
+  log.debug("Leaving publicKeyAuthenticationRefusal(). Refused " + named +
+            ".");
+  return {
+    ok: false,
+    errorCode: 'STS-OAUTH-1057',
+    error: 'invalid_client',
+    setting: 'oauth2.requirePublicKeyClientAuthentication',
+    description: 'this authorization server accepts only a ' +
+      'replay-resistant public-key client authentication ' +
+      '(private_key_jwt, mutual TLS or an attestation), and this client ' +
+      'authenticated with ' + named + '. ' + (used === 'none'
+        ? 'A public client is refused, except sts-admin-console, ' +
+          'sts-user-portal, sts-report and sts-remote-pep.'
+        : 'A shared secret does not meet it.')
+  };
+}
+
+/**
+ * Tells whether discovery may advertise a client authentication method.
+ * While the setting is on, a shared secret and `none` are omitted.
+ *
+ * @param method - the method name
+ * @returns true when it stays in the list
+ */
+function keepAdvertisedMethod(method) {
+  log.debug("Entering keepAdvertisedMethod().");
+  const keep = !publicKeyAuthenticationRequired() ||
+    ASYMMETRIC_METHODS.indexOf(String(method || '')) >= 0;
+  log.debug("Leaving keepAdvertisedMethod(). " + keep);
+  return keep;
+}
+
+// ---------------------------------------------------------------------------
 // THE USED-ASSERTION HISTORY. RFC 7523 section 3: an authorization server MAY
 // reject an assertion whose jti it has already seen, and OpenID Connect Core
 // section 9 says the jti must be used only once. A signed assertion captured
@@ -1677,7 +1782,12 @@ module.exports = {
   METHODS: METHODS,
   SYMMETRIC_METHODS: SYMMETRIC_METHODS,
   ASYMMETRIC_METHODS: ASYMMETRIC_METHODS,
+  PUBLIC_KEY_AUTH_EXEMPT: PUBLIC_KEY_AUTH_EXEMPT,
   isAsymmetric: isAsymmetric,
+  publicKeyAuthenticationRequired: publicKeyAuthenticationRequired,
+  publicKeyClientExempt: publicKeyClientExempt,
+  publicKeyAuthenticationRefusal: publicKeyAuthenticationRefusal,
+  keepAdvertisedMethod: keepAdvertisedMethod,
   subjectRfc4514: subjectRfc4514,
   methodFor: methodFor,
   declaredMethodsOf: declaredMethodsOf,

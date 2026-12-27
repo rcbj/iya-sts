@@ -604,10 +604,16 @@ function refreshRedemptionRefusal(opts) {
 // the CONFIRMATION a token carries can be read without trusting the token, and
 // a token carrying none cannot satisfy a requirement that it be constrained.
 //
-// It is a refusal at the RESOURCE and nowhere else. The token endpoint goes on
-// minting Bearer tokens, which these surfaces then refuse — that is what lets
-// a client be tested against the refusal, and it is stated on /admin/oauth2 so
-// that nobody reads the 401 as a bug in the issuer.
+// `oauth2.accessTokenRequireDpop` and `oauth2.accessTokenRequireMtls` each
+// demand one named binding. `oauth2.accessTokenRequireSenderConstraint` is
+// the either-one (#3477, ASVS 5.0.0 10.3.5): a proved DPoP binding or a
+// matching client certificate, and a token bound to neither is refused. The
+// token endpoint refuses to mint that token under the same setting
+// (STS-OAUTH-1013). `senderConstraintRequired` is the setting as the caller
+// read it in the realm that ISSUED the token; the ambient realm's when
+// absent, the same split as `dpopRequired` (#28), so a realm switch does not
+// refuse the service-wide API client's bearer when the default realm has the
+// setting off.
 // ---------------------------------------------------------------------------
 /**
  * Refuses, at a resource, an access token the settings require to be
@@ -616,10 +622,11 @@ function refreshRedemptionRefusal(opts) {
  * @param opts - `where`, `boundJkt`, `proofOk`, `boundThumbprint`,
  *   `certificate`, `certificateMatches`, `mtlsAvailable`, and `clientBound`
  *   (true when the token was issued to a client `dpopBoundPublicClient()`
- *   names), and `dpopRequired`
+ *   names), `dpopRequired`
  *   (`oauth2.accessTokenRequireDpop` as the
  *   caller read it in the realm that issued the token; the ambient realm's
- *   when absent)
+ *   when absent) and `senderConstraintRequired` (the same, for
+ *   `oauth2.accessTokenRequireSenderConstraint`)
  * @returns null, or `{ ok: false, errorCode, error, setting, description }`
  */
 function accessTokenRefusal(opts) {
@@ -688,6 +695,25 @@ function accessTokenRefusal(opts) {
         'token, and this connection presented ' +
         (o.certificate ? 'a different certificate'
                        : 'no client certificate') + '.');
+    }
+  }
+  // Either binding is enough. A stray DPoP header on a token that carries no
+  // cnf.jkt does not count, and a connection certificate does not bind a
+  // token that carries no thumbprint: the token itself has to say which key.
+  const senderRequired = o.senderConstraintRequired === undefined
+    ? issuanceConstraintRequired() : !!o.senderConstraintRequired;
+  if (senderRequired) {
+    const dpopBound = !!(o.boundJkt && o.proofOk);
+    const certBound = !!(o.boundThumbprint && o.certificateMatches);
+    if (!dpopBound && !certBound) {
+      log.debug("Leaving accessTokenRefusal(). Not sender-constrained.");
+      return refusal('STS-OAUTH-1056', 'invalid_token',
+        'oauth2.accessTokenRequireSenderConstraint',
+        where + ' accepts an access token only when the token itself is ' +
+        'sender-constrained (ASVS 5.0.0 10.3.5): a DPoP-bound token ' +
+        'presented with its proof (RFC 9449), or a certificate-bound ' +
+        'token on the connection that holds that certificate (RFC 8705). ' +
+        'This token is bound to neither.');
     }
   }
   log.debug("Leaving accessTokenRefusal(). Nothing refused.");

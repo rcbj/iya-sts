@@ -13886,6 +13886,23 @@ const CODES = [
   // STS-OAUTH-1036 through STS-OAUTH-1055 were numbered for the
   // identity-assertion and workload grants of #3028 and dropped
   // before they shipped. Those numbers are not reused.
+  { code: 'STS-OAUTH-1056',
+    summary: 'A resource refused an access token that is not ' +
+      'sender-constrained while oauth2.accessTokenRequireSenderConstraint ' +
+      'is on: the token carries neither a proved DPoP binding nor a ' +
+      'matching client certificate (ASVS 5.0.0 10.3.5, #3477). Either ' +
+      'binding is enough. A token bound to a key but presented without ' +
+      'the proof is refused here too.',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
+  { code: 'STS-OAUTH-1057',
+    summary: 'Client authentication was refused because the method is not ' +
+      'a replay-resistant public-key method while ' +
+      'oauth2.requirePublicKeyClientAuthentication is on (ASVS 5.0.0 ' +
+      '10.4.16, #3477). A shared secret and a public client are refused, ' +
+      'except sts-admin-console, sts-user-portal, sts-report and ' +
+      'sts-remote-pep while their method is none.',
+    spec: '401 invalid_client' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
