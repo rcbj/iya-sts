@@ -9,6 +9,8 @@
   "overridesInForce": "{n} surcharge(s) d’exécution en vigueur, n’importe où dans le service :",
   "resetAll": "Tout réinitialiser",
   "noOverrides": "Aucune surcharge d’exécution n’est en vigueur dans ce service : chaque valeur vient de l’environnement ou de l’un des deux fichiers appconfig.",
+  "realmSettings": "Ce domaine a {n} paramètre(s) qui lui sont propres. Certains ont été définis à la création du domaine. Chacun se réinitialise sur sa propre ligne :",
+  "realmSettingsNone": "Ce domaine n’a défini aucun paramètre lui-même : chaque valeur est celle de l’ensemble du service.",
   "resetAllHere": "<strong>Tout réinitialiser se trouve ici et sur aucune page de protocole</strong>, parce que cela efface toutes les surcharges du service et pas seulement celles qui sont en dessous. Un bouton qui porterait aussi loin depuis la page Kerberos serait la seule commande de cette console dont la portée serait invisible depuis l’endroit où l’on appuie.",
   "whereEdited": "Où chaque paramètre se modifie",
   "wholeTable": "Le tableau complet, groupe par groupe, dans l’ordre où <code>config.js</code> les déclare. La colonne <em>Page</em> indique où le formulaire de ce groupe est affiché ; les nombres sont ceux du groupe, et <em>Surchargés</em> indique combien d’entre eux ont une surcharge d’exécution en vigueur en ce moment.",
@@ -18,5 +20,8 @@
   "thOverridden": "Surchargés",
   "thPage": "Page",
   "pagesAnd": " et ",
-  "overJson": "Le tableau complet en JSON — chaque paramètre, quelle que soit la page qui le modifie — se trouve à <code>/admin/config?format=json</code> et <code>GET /admin-api/config</code> ; les quatre actions de ces pages sont <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> et <code>/reset-all</code>."
+  "overJson": "Le tableau complet en JSON — chaque paramètre, quelle que soit la page qui le modifie — se trouve à <code>/admin/config?format=json</code> et <code>GET /admin-api/config</code> ; les quatre actions de ces pages sont <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> et <code>/reset-all</code>.",
+  "find": "Rechercher un paramètre",
+  "found": "{n} paramètre(s) trouvé(s).",
+  "foundMore": "{n} paramètres trouvés ; les {shown} premiers sont affichés."
 }

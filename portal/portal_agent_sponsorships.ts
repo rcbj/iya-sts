@@ -267,5 +267,6 @@ export = {
   installInstance: (instance: PortalAgentSponsorships): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
+  view: slot.forward('view'),
   accountOperations: slot.forward('accountOperations')
 };

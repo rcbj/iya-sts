@@ -182,8 +182,8 @@
     },
     "agent-approval-waiting": {
       "subject": "Die Anfrage eines Agenten wartet auf {{service}} auf Ihre Genehmigung",
-      "text": "Hallo {{user}},\n\nEin Agent möchte etwas tun, das eine Genehmigung erfordert, und Sie gehören zu den Personen, die antworten können. Melden Sie sich im Benutzerportal an und öffnen Sie Agentengenehmigungen, um den Vorgang, die Ressource und die Einzelheiten zu sehen und die Anfrage zu genehmigen oder abzulehnen.\n\nDie Anfrage lief über diese Agenten, in dieser Reihenfolge: {{agents}}\n\nEs geschieht nichts, solange niemand sie genehmigt.\n",
-      "html": "<p>Hallo <strong>{{user}}</strong>,</p><p>Ein Agent möchte etwas tun, das eine Genehmigung erfordert, und Sie gehören zu den Personen, die antworten können. Melden Sie sich im Benutzerportal an und öffnen Sie Agentengenehmigungen, um den Vorgang, die Ressource und die Einzelheiten zu sehen und die Anfrage zu genehmigen oder abzulehnen.</p><p>Die Anfrage lief über diese Agenten, in dieser Reihenfolge: <strong>{{agents}}</strong></p><p>Es geschieht nichts, solange niemand sie genehmigt.</p>"
+      "text": "Hallo {{user}},\n\nEin Agent möchte etwas tun, das eine Genehmigung erfordert, und Sie gehören zu den Personen, die antworten können. Melden Sie sich im Benutzerportal an und öffnen Sie Agentengenehmigungen, um den Vorgang, die Ressource und die Einzelheiten zu sehen und die Anfrage zu genehmigen oder abzulehnen.\n\nWas er tun möchte, in seinen eigenen Worten: {{asks}}\n\nDie Anfrage lief über diese Agenten, in dieser Reihenfolge: {{agents}}\n\nEs geschieht nichts, solange niemand sie genehmigt.\n\n{{link}}\n",
+      "html": "<p>Hallo <strong>{{user}}</strong>,</p><p>Ein Agent möchte etwas tun, das eine Genehmigung erfordert, und Sie gehören zu den Personen, die antworten können. Melden Sie sich im Benutzerportal an und öffnen Sie Agentengenehmigungen, um den Vorgang, die Ressource und die Einzelheiten zu sehen und die Anfrage zu genehmigen oder abzulehnen.</p><p>Was er tun möchte, in seinen eigenen Worten: <strong>{{asks}}</strong></p><p>Die Anfrage lief über diese Agenten, in dieser Reihenfolge: <strong>{{agents}}</strong></p><p>Es geschieht nichts, solange niemand sie genehmigt.</p><p><a href=\"{{link}}\">{{link}}</a></p>"
     },
     "agent-state": {
       "subject": "Ein Agent hat auf {{service}} seinen Zustand geändert",
@@ -192,8 +192,8 @@
     },
     "agent-sponsor-asked": {
       "subject": "Sie werden gebeten, auf {{service}} einen Agenten zu verantworten",
-      "text": "Der Sponsor des Agenten {{agent}} ist ausgeschieden, und Sie werden gebeten, die Aufgabe zu übernehmen. Melden Sie sich im Benutzerportal an und öffnen Sie Agenten-Sponsoring, um anzunehmen oder abzulehnen. Solange Sie nicht annehmen, ändert sich nichts.\n",
-      "html": "<p>Der Sponsor des Agenten <strong>{{agent}}</strong> ist ausgeschieden, und Sie werden gebeten, die Aufgabe zu übernehmen. Melden Sie sich im Benutzerportal an und öffnen Sie Agenten-Sponsoring, um anzunehmen oder abzulehnen. Solange Sie nicht annehmen, ändert sich nichts.</p>"
+      "text": "Der Sponsor des Agenten {{agent}} ist ausgeschieden, und Sie werden gebeten, die Aufgabe zu übernehmen. Melden Sie sich im Benutzerportal an und öffnen Sie Agenten-Sponsoring, um anzunehmen oder abzulehnen. Solange Sie nicht annehmen, ändert sich nichts.\n\n{{link}}\n",
+      "html": "<p>Der Sponsor des Agenten <strong>{{agent}}</strong> ist ausgeschieden, und Sie werden gebeten, die Aufgabe zu übernehmen. Melden Sie sich im Benutzerportal an und öffnen Sie Agenten-Sponsoring, um anzunehmen oder abzulehnen. Solange Sie nicht annehmen, ändert sich nichts.</p><p><a href=\"{{link}}\">{{link}}</a></p>"
     },
     "agent-sponsor-missing": {
       "subject": "Ein Agent auf {{service}} hat keinen Sponsor",

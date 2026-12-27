@@ -185,15 +185,18 @@ class AgentReviews {
     const { log } = this.deps;
     log.debug("Entering AgentReviews.barred().");
     const administration = this.deps.administration();
+    // Each act is judged as what it is, and as part of a review.
     const known = administration.objectFacts(caller, 'agent',
       held.identifier);
     let out = ACT_OF[answer] ? administration.decide({ kind: 'agent',
-      id: held.identifier, act: ACT_OF[answer], caller: caller,
-      relations: known.relations, state: known.state }) : null;
+      id: held.identifier, act: ACT_OF[answer], aspect: 'review',
+      caller: caller, relations: known.relations,
+      state: known.state }) : null;
     rows.forEach(function (row): void {
       if (!out && row.answer !== 'confirm') {
         out = administration.decide({ kind: 'agent-delegation', id: row.id,
-          act: row.answer === 'end' ? 'revoke' : 'narrow', caller: caller });
+          act: row.answer === 'end' ? 'revoke' : 'narrow',
+          aspect: 'review', caller: caller });
       }
     });
     log.debug("Leaving AgentReviews.barred(). " + !!out);
@@ -234,10 +237,13 @@ class AgentReviews {
       const now = this.deps.register().one(held.identifier);
       const who = typeof caller.again === 'function' ? caller.again()
         : caller;
+      const acting = Object.assign({}, who,
+        { within: who.within || 'review' });
       out = !now ? this.refuse('STS-AGENT-0005', 'No such agent.')
         : (this.notTheirs(who, held.identifier) ||
            this.refusalOf(now, answer, note, rows, who) ||
-           this.carryOut(now, answer, note.trim(), rows as Answered[], who));
+           this.carryOut(now, answer, note.trim(), rows as Answered[],
+             acting));
     } finally {
       if (!out || out.ok !== true) {
         await this.deps.claims.release(claimed.handle);
@@ -268,7 +274,7 @@ class AgentReviews {
     let refused: Json = null;
     if (held.lifecycle === 'quarantined') {
       refused = this.refuse('STS-AGENT-0700', 'The agent is in quarantine. ' +
-        'Only an administrator can change it or lift the quarantine.');
+        'Lift the quarantine first.');
     } else if (OVER.indexOf(held.lifecycle) >= 0) {
       refused = this.refuse('STS-AGENT-0008', 'The agent is in a terminal ' +
         'state, so it cannot be changed that way.');

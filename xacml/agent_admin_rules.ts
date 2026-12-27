@@ -60,8 +60,10 @@ const ATTRIBUTE = {
   // On the SUBJECT. Why the caller is let ask at all: `administrator`,
   // `security-administrator`, `owner` (owner:write), `owner-read`
   // (owner:read), `administrator-read` (Admin Read, for a report),
+  // `supervisor` (in the realm's group of Agent Supervisors, #3271),
   // `person` (signed in to the user portal), `open` (development's
-  // management API with no token) or `internal` (this service's own code).
+  // management API with no token), `internal` (this service's own code) or
+  // `registrant` (whoever sent a client registration, #3309).
   STANDING: NS + 'caller-standing',
   // What the caller is: `person`, `application`, `agent`, `delegated` (a
   // token somebody else acts with), `nobody`, or `unreadable`.
@@ -70,7 +72,7 @@ const ATTRIBUTE = {
   IDENTITY: NS + 'caller-identity',
   // What the caller is to the object: `owner`, `operator`, `delegator`,
   // `approver`, `giver`, `held-person`, `addressee`, `deputy`, `offered`,
-  // `accountable`, `self` (the caller is that very agent).
+  // `accountable`, `sponsor`, `self` (the caller is that very agent).
   RELATION: NS + 'relation',
   // On the RESOURCE. What is true of it now, one word each.
   STATE: NS + 'state',
@@ -109,7 +111,24 @@ const DEFAULTS = {
   operator: 'owner, deputy, sponsor, operators, owners, roles, ' +
     'forbiddenOperations, forbiddenResources, operationClasses, ' +
     'pauseRules, pauseConditions',
-  credential: 'self, owner'
+  credential: 'self, owner',
+  registrant: 'publisher',
+  supervisedAgent: 'read, suspend, resume, quarantine, releaseQuarantine, ' +
+    'review',
+  supervisedDelegation: 'read, suspend, resume',
+  supervisedHold: 'read, place, restore'
+};
+
+// What a supervisor does to an agent, and never on what is their own: each
+// lifts a restriction or says that all is well (#3271). Not a parameter.
+const LIFTS = ['resume', 'releaseQuarantine', 'restore', 'review'];
+
+// What a supervisor may be given at all, whatever a parameter lists.
+const SUPERVISED: Record<string, string[]> = {
+  agent: ['read', 'suspend', 'resume', 'quarantine', 'releaseQuarantine',
+    'review'],
+  delegation: ['read', 'suspend', 'resume'],
+  hold: ['read', 'place', 'restore']
 };
 
 /** The template's parameters these rules read. */
@@ -140,6 +159,37 @@ const PARAMETERS = [
           'place; `operator`. It is the verifiable credential about an ' +
           'agent, or about a delegation to it, that the OpenID4VCI issuer ' +
           'offers. `none` leaves the administrator.' },
+  { name: 'agentRegistrants',
+    label: 'Whose agents may register themselves',
+    dflt: DEFAULTS.registrant, type: 'list',
+    help: 'Comma- or newline-separated: `publisher`, an agent described in ' +
+          'a software statement this realm trusts; `anyone`, an agent ' +
+          'described by the request alone. Such an agent is made pending ' +
+          'and can do nothing until it is activated. `none` allows ' +
+          'nobody. Nothing is registered while ' +
+          'agents.registrationSponsor is empty.' },
+  { name: 'supervisorAgentActions',
+    label: 'What an Agent Supervisor does to an agent',
+    dflt: DEFAULTS.supervisedAgent, type: 'list',
+    help: 'Comma- or newline-separated: `read`, `suspend`, `resume`, ' +
+          '`quarantine`, `releaseQuarantine`, `review`. An Agent ' +
+          'Supervisor is a member of the group ' +
+          'roles.agentSupervisorGroup names, and works in the user ' +
+          'portal. They never resume, release or review an agent they ' +
+          'own, operate or answer for. Another act listed here is ' +
+          'ignored. `none` allows nothing.' },
+  { name: 'supervisorDelegationActions',
+    label: 'What an Agent Supervisor does to a delegation',
+    dflt: DEFAULTS.supervisedDelegation, type: 'list',
+    help: 'Comma- or newline-separated: `read`, `suspend`, `resume`. A ' +
+          'delegation the person who made it suspended themselves is ' +
+          'theirs to resume. `none` allows nothing.' },
+  { name: 'supervisorHoldActions',
+    label: 'What an Agent Supervisor does to a hold',
+    dflt: DEFAULTS.supervisedHold, type: 'list',
+    help: 'Comma- or newline-separated: `read`, `place`, `restore`. They ' +
+          'never lift the hold on themselves, or one at a host they own ' +
+          'or operate. `none` allows nothing.' },
   { name: 'forbidLiftingOwnHold',
     label: 'Refuse a person who lifts the hold on themselves',
     dflt: 'yes', type: 'string',
@@ -269,6 +319,38 @@ class AgentAdminRules {
     // whose assertions about agents this realm believes.
     const secured = or(act(...SECURITY_ACTS), kind('agent-platform'));
 
+    // AN AGENT THAT REGISTERS ITSELF (#3309): one act, which makes a pending
+    // agent, and nothing else is ever asked with this standing.
+    const registrants = listed('agentRegistrants', DEFAULTS.registrant);
+    const registers = and(kind('agent'), act('register'));
+    const registered = and(standing('registrant'), registers, or(never,
+      ...['publisher', 'anyone'].filter((one) =>
+        registrants.indexOf(one) >= 0).map((one) =>
+        state('described-by-' + one))));
+
+    // AN AGENT SUPERVISOR (#3271): a person of this realm, in the portal, on
+    // any agent. Where the agent is theirs in any way, the role lifts
+    // nothing; what they may do as its owner is the owner's arm below.
+    // A review's own acts are asked with `review` beside them.
+    const supervises = and(standing('supervisor'), portal, caller('person'));
+    const allowed = (name: string, dflt: string, most: string[]): string[] =>
+      listed(name, dflt).filter((one) => most.indexOf(one) >= 0);
+    const onAgent = allowed('supervisorAgentActions',
+      DEFAULTS.supervisedAgent, SUPERVISED.agent);
+    const supervisable = or(
+      and(kind('agent'), act(...onAgent)),
+      and(kind('agent-delegation'), or(
+        act(...allowed('supervisorDelegationActions',
+          DEFAULTS.supervisedDelegation, SUPERVISED.delegation)),
+        and(act('narrow', 'revoke'),
+          act(...onAgent.filter((one) => one === 'review'))))),
+      and(kind('agent-hold'), act(...allowed('supervisorHoldActions',
+        DEFAULTS.supervisedHold, SUPERVISED.hold))));
+    const theirOwn = relation('owner', 'deputy', 'operator', 'sponsor',
+      'delegator', 'held-person');
+    const supervised = and(supervises, supervisable,
+      not(and(act(...LIFTS), theirOwn)));
+
     // WHO MAY ASK FOR WHAT. Each arm is one kind of caller.
     const admitted = or(
       // An administrator: everything but what is a Security Administrator's,
@@ -290,7 +372,9 @@ class AgentAdminRules {
           act(...listed('ownerAgentActions', DEFAULTS.agent))),
         and(kind('agent-hold'),
           act(...listed('ownerAgentHostActions', DEFAULTS.host))))),
+      supervised,
       itself,
+      registered,
       writesEntry,
       and(credential, caller('person'), owners('owner-read'), or(never,
         ...receives('owner', owner),
@@ -376,8 +460,13 @@ class AgentAdminRules {
         'by the person it was sent to.',
         and(or(act('answer-link'), and(portal, kind('agent-evidence'))),
           not(relation('addressee')))],
+      ['own-supervision', 'An Agent Supervisor does not lift a ' +
+        'restriction on what they own, operate, sponsor or delegated, and ' +
+        'does not review it.',
+        and(supervises, supervisable, act(...LIFTS), theirOwn,
+          not(admitted))],
       ['not-theirs', 'The object is not this person\'s.',
-        and(portal, not(act('list', 'grant')),
+        and(portal, not(act('list', 'grant')), not(supervised),
           not(kind('agent-accountability')),
           not(or(steward,
             relation('delegator', 'approver', 'giver', 'offered',
@@ -396,9 +485,10 @@ class AgentAdminRules {
         'administrator of the host.',
         and(kind('agent-host'), act('update', 'set-owners'),
           standing('open', 'internal', 'person'), not(admitted))],
-      ['quarantine', 'An administrator releases an agent from quarantine, ' +
-        'and nobody else changes one that is in it.',
+      ['quarantine', 'An administrator or an Agent Supervisor releases an ' +
+        'agent from quarantine, and nobody else changes one that is in it.',
         or(and(kind('agent'), not(administrator), not(trusted),
+          not(supervised),
           or(act('releaseQuarantine'),
             and(state('quarantined'), not(act('read'))))),
         and(kind('agent-evidence'), act('submit'), state('quarantined'),
@@ -406,6 +496,9 @@ class AgentAdminRules {
       ['not-accountable', 'The accountability record is signed by the ' +
         'person the realm names.',
         and(kind('agent-accountability'), not(admitted))],
+      ['registrant', 'An agent registers itself only as this policy ' +
+        'allows, and does nothing else with that.',
+        and(standing('registrant'), not(registered))],
       ['needs-write', 'The caller is no administrator, and does not own ' +
         'or operate this for the act.', not(admitted)],
       ['operator-owner', 'An operator changes neither the owner nor the ' +
@@ -458,10 +551,13 @@ class AgentAdminRules {
         and(act('answer-for-platform'), or(not(state('sponsor-person')),
           not(state('sponsor-stands'))))],
       ['resume', 'A delegation is resumed in the portal by the person who ' +
-        'suspended it there, while its sponsor stands.',
+        'suspended it there, and otherwise by an Agent Supervisor, while ' +
+        'its sponsor stands.',
         and(portal, kind('agent-delegation'), act('resume'),
-          state('suspended'), or(not(state('suspended-in-portal')),
-            not(state('sponsor-stands'))))],
+          state('suspended'), or(not(state('sponsor-stands')),
+            and(relation('delegator'), not(state('suspended-in-portal'))),
+            and(not(relation('delegator')),
+              state('suspended-in-portal'))))],
       ['depth', 'In the portal a person lets no more agents act one after ' +
         'another than the realm allows.',
         and(portal, kind('agent-delegation'), act('grant'),

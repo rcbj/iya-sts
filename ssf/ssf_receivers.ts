@@ -774,7 +774,9 @@ class SsfReceivers {
         return;
       }
       const created = streams.createStream({
-        events_requested: wanted,
+        // What waits for a person is the portal's to say (#3322).
+        events_requested: wanted.concat(surface.id === 'user-portal'
+          ? [events.ATTENTION] : []),
         description: surface.label + ' (this service\'s own ' +
                      surface.inboxPath + ')',
         // POLL SINCE #771 — see the header. RFC 8936 has no member a
@@ -914,12 +916,13 @@ class SsfReceivers {
    *
    * @param surface - the `SURFACES` row
    * @param record - the surface's stream
+   * @param kind - another event type of this service's own to ask for instead
    * @returns true when the record was changed
    */
-  askForAnnouncements(surface?, record?) {
+  askForAnnouncements(surface?, record?, kind?) {
     const { log, events, streams } = this.deps;
     log.debug("Entering SsfReceivers.askForAnnouncements(). " + surface.id);
-    const uri = events.ANNOUNCEMENT;
+    const uri = kind || events.ANNOUNCEMENT;
     const requested = Array.isArray(record.events_requested)
       ? record.events_requested : [];
     const delivered = Array.isArray(record.events_delivered)
@@ -936,7 +939,9 @@ class SsfReceivers {
       record.events_delivered = delivered.concat([uri]);
     }
     streams.revised(record, ['events']);
-    streams.note(record, 'events', 'Now asks for this service\'s own ' +
+    streams.note(record, 'events', kind
+      ? 'Now asks for this service\'s own ' + kind + ' event.'
+      : 'Now asks for this service\'s own ' +
       'announcement event (#1086), so that an administrator\'s broadcast ' +
       'reaches the ' + surface.label + '.');
     log.debug("Leaving SsfReceivers.askForAnnouncements(). Added.");
@@ -1239,6 +1244,7 @@ class SsfReceivers {
     }
     this.record_(surface.id, entry);
     this.keepAnnouncement(surface, entry);
+    this.keepAttention(surface, entry);
     if (figures) {
       figures.recordMs += step();
     }
@@ -1478,7 +1484,7 @@ class SsfReceivers {
         const taken = await this.takeOne(surface, jti, sets[jti], figures);
         if (taken.left) {
           out.why = taken.left;
-          out.errorCode = 'STS-SSF-0176';
+          out.errorCode = 'STS-SSF-0177';
           stop = true;
           break;
         }
@@ -1506,7 +1512,7 @@ class SsfReceivers {
         figures.waitMs += perfHooks.performance.now() - committedFrom;
         if (refused) {
           out.why = refused;
-          out.errorCode = unwritten ? 'STS-SSF-0173' : 'STS-SSF-0176';
+          out.errorCode = unwritten ? 'STS-SSF-0173' : 'STS-SSF-0177';
           break;
         }
       } else if (stop || !answer.json.moreAvailable) {
@@ -1720,11 +1726,11 @@ class SsfReceivers {
             total.failed++;
             // ONE OUTAGE IS ONE LINE: which event it stopped at, and the
             // store's words, change while it lasts.
-            const outcome = one.errorCode === 'STS-SSF-0176'
+            const outcome = one.errorCode === 'STS-SSF-0177'
               ? one.errorCode : one.why;
             if (was !== outcome) {
-              log.error(errorCodes.tag(one.errorCode === 'STS-SSF-0176'
-                ? 'STS-SSF-0176' : 'STS-SSF-0144') + 'ssf: the ' +
+              log.error(errorCodes.tag(one.errorCode === 'STS-SSF-0177'
+                ? 'STS-SSF-0177' : 'STS-SSF-0144') + 'ssf: the ' +
                         surface.label + ' could not collect its events in ' +
                         'the "' + realms.currentId() + '" realm: ' + one.why +
                         (one.errorCode ? ' (' + one.errorCode + ')' : '') +
@@ -2781,6 +2787,27 @@ class SsfReceivers {
     });
     log.debug("Leaving SsfReceivers.keepAnnouncement(). Kept.");
     return true;
+  }
+
+  // SOMETHING WAITS FOR ONE PERSON (#3322), by the same rule: checked,
+  // verified and the portal's. `common/attention.ts` keeps it.
+  private keepAttention(surface?, entry?) {
+    const { log, events } = this.deps;
+    log.debug("Entering SsfReceivers.keepAttention(). " + surface.id);
+    const claims = (entry && entry.claims) || {};
+    const body = (claims.events || {})[events.ATTENTION];
+    if (!body || surface.id !== 'user-portal' || entry.problem ||
+        !entry.typOk || !entry.issuerOk || !entry.audienceOk ||
+        !entry.verified) {
+      log.debug("Leaving SsfReceivers.keepAttention(). Not kept.");
+      return false;
+    }
+    const kept = require('../common/attention').keep({
+      id: String(entry.jti || ''),
+      sub: String((claims.sub_id && claims.sub_id.sub) || ''),
+      kind: String(body.kind || ''), state: String(body.state || '') });
+    log.debug("Leaving SsfReceivers.keepAttention(). " + kept);
+    return kept;
   }
 
   // WHAT A TAB COLLECTS (#1086): the announcements this surface took in after

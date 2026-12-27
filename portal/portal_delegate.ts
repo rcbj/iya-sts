@@ -173,13 +173,47 @@ class PortalDelegate {
   async search(ctx: AccountContext, req: Json,
                res: AccountAnswering<'findDelegateCandidates'>,
                caller: AccountCaller, query: Json): Promise<unknown> {
-    const { log, credentials } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering PortalDelegate.search().");
     if (!require('./portal_offers').delegationOn()) {
       log.debug("Leaving PortalDelegate.search(). Turned off.");
       return ctx.refuse(res, 403, 'STS-PORTAL-0639',
         'Who may act for you is turned off (delegation.enabled).');
     }
+    const out = await this.lookUp(ctx, req, res, caller, query,
+      { action: 'portal.delegation.search', bucket: 'portal-delegate-search',
+        looking: 'a delegate', page: '/portal/delegate',
+        failed: 'portalDelegate.searchFailed',
+        find: (typed: string): Json =>
+          this.deps.credentials.findDelegateCandidates(caller.username,
+            typed) });
+    log.debug("Leaving PortalDelegate.search().");
+    return out;
+  }
+
+  /**
+   * One search for people, once somebody has decided that the caller may
+   * make it: the length, the limit, the audit row and the answer.
+   *
+   * @param ctx - the account API's helpers
+   * @param req - the request
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param query - the checked query
+   * @param about - `action`, the audit row's; `bucket`, the limit's; and, for
+   *   the row's sentence, what is `looking` for and on which `page`; and
+   *   `failed`, the message for a directory that did not answer; and `find`,
+   *   which asks it, answering `people` or `groups`
+   * @returns a promise of nothing
+   */
+  async lookUp(ctx: AccountContext, req: Json, res: Json,
+               caller: AccountCaller, query: Json,
+               about: { action: string; bucket: string; looking: string;
+                        page: string; failed: string;
+                        find: (typed: string) => Json }
+               ): Promise<unknown> {
+    const { log } = this.deps;
+    log.debug("Entering PortalDelegate.lookUp(). " + about.action);
     const who = caller.username;
     const typed = String(query.q || '').trim();
     const t = ctx.translatorFor(who);
@@ -187,53 +221,64 @@ class PortalDelegate {
                              summary: string, detail: Json): void {
       log.debug("Entering record().");
       ctx.audit.record({
-        category: 'authentication', action: 'portal.delegation.search',
+        category: 'authentication', action: about.action,
         errorCode: code, actor: who, target: who, outcome: outcome,
-        summary: summary + ' on /portal/delegate',
+        summary: summary + ' on ' + about.page,
         detail: Object.assign({ query: typed }, detail)
       });
       log.debug("Leaving record().");
     };
     if (typed.length < SEARCH_MIN) {
-      record('failure', 'STS-PORTAL-0620', 'could not search for a ' +
-             'delegate with fewer than ' + SEARCH_MIN + ' characters', {});
-      log.debug("Leaving PortalDelegate.search(). Too short.");
+      record('failure', 'STS-PORTAL-0620', 'could not search for ' +
+             about.looking + ' with fewer than ' + SEARCH_MIN +
+             ' characters', {});
+      log.debug("Leaving PortalDelegate.lookUp(). Too short.");
       return ctx.refuse(res, 400, 'STS-PORTAL-0620',
                         t.text('portalDelegate.searchTooShort',
                                { min: SEARCH_MIN }));
     }
     const allowed = await ctx.websecurity.attemptShared(
-      'portal-delegate-search', req, who, SEARCH_LIMIT);
+      about.bucket, req, who, SEARCH_LIMIT);
     if (!allowed.ok) {
       const code = ctx.errorCodes.codeOf(allowed) || 'STS-PORTAL-0621';
-      record('failure', code, 'was refused a delegate search: too many', {});
-      log.debug("Leaving PortalDelegate.search(). Rate limited.");
+      record('failure', code, 'was refused a search for ' + about.looking +
+             ': too many', {});
+      log.debug("Leaving PortalDelegate.lookUp(). Rate limited.");
       return ctx.refuse(res, 429, code, allowed.detail);
     }
     let found: Json = null;
     try {
-      found = await credentials.findDelegateCandidates(who, typed);
+      found = await about.find(typed);
     } catch (e) {
-      log.debug("Caught in PortalDelegate.search(): " +
+      log.debug("Caught in PortalDelegate.lookUp(): " +
                 ((e && e.message) || e));
       found = null;
     }
     if (!found || !found.ok) {
       const code = (found && ctx.errorCodes.codeOf(found)) ||
         'STS-PORTAL-0622';
-      record('failure', code, 'could not search for a delegate', {});
-      log.debug("Leaving PortalDelegate.search(). The directory failed.");
+      record('failure', code, 'could not search for ' + about.looking,
+             {});
+      log.debug("Leaving PortalDelegate.lookUp(). The directory failed.");
       return ctx.refuse(res, 503, 'STS-PORTAL-0622',
-                        t.text('portalDelegate.searchFailed'));
+                        t.text(about.failed));
+    }
+    if (found.groups) {
+      record('success', undefined, 'searched for ' + about.looking + ' (' +
+             found.groups.length + ' shown)', { shown: found.groups.length,
+                                                more: !!found.more });
+      log.debug("Leaving PortalDelegate.lookUp(). " + found.groups.length);
+      return ctx.json(res, 200, { query: typed, groups: found.groups,
+                                  more: !!found.more });
     }
     const people = (found.people || []).map(function (one: Json): Json {
       return { uid: String(one.uid || ''), cn: String(one.cn || ''),
                dn: String(one.dn || '') };
     });
-    record('success', undefined, 'searched for a delegate (' +
+    record('success', undefined, 'searched for ' + about.looking + ' (' +
            people.length + ' shown' + (found.more ? ', more matched' : '') +
            ')', { shown: people.length, more: !!found.more });
-    log.debug("Leaving PortalDelegate.search(). " + people.length);
+    log.debug("Leaving PortalDelegate.lookUp(). " + people.length);
     return ctx.json(res, 200, { query: typed, people: people,
                                 more: !!found.more });
   }
@@ -292,5 +337,6 @@ export = {
   PortalDelegate: PortalDelegate,
   installInstance: (instance: PortalDelegate): void => slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
+  lookUp: slot.forward('lookUp'),
   accountOperations: slot.forward('accountOperations')
 };

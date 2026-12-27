@@ -626,7 +626,7 @@ SETs were acted on again.
 **"Could not be read" is not "none".** A failed index read used to answer no
 tokens, and the SET was acknowledged having revoked nothing. Now what could be
 read is ended, the SET stays queued unrecorded, and so does everything behind
-it (`STS-SSF-0176`), **for as long as that lasts**: it may be a revocation, and
+it (`STS-SSF-0177`), **for as long as that lasts**: it may be a revocation, and
 while the store cannot be read nothing behind it could be acted on either. The
 log says so once when it begins and once when it ends, in each process that
 ran the poll meanwhile. A row that is read and will not open is not waited
@@ -971,6 +971,10 @@ three internal receiver streams and nowhere else:
   replica had not applied is found by the next ask) and skips ids it has
   drawn. A row past `ssf.announcementKeepS` is never answered and is deleted
   by the read that finds it — the read-side expiry, no sweep and no timer.
+* **The `attention` event (#3322)** goes to the portal's stream alone and names
+  a person and a page. The portal's receiver keeps it (`keepAttention()`), and
+  the portal's ask for announcements answers it to that person's own token
+  only. A page nobody signalled still works: it is read when it is opened.
 * **The banner** is `common/web_announcements.ts`, one class all three
   runtimes start (the console when its shell is fetched, again on a realm
   switch; the portal with `/me`; reports at its first paint with a token),

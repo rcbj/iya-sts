@@ -337,6 +337,32 @@ function checkTheExemption(t) {
     where: 'a resource', clientBound: false, boundJkt: '' }), null,
           '2e-xiii. an unbound token of any other client is not refused by ' +
           'this rule');
+  // #3477: either a proved DPoP binding or a matching certificate. The
+  // caller passes the issuing realm's answer, the same split as
+  // dpopRequired (#28). A header with no cnf.jkt does not count.
+  const neither = sc.accessTokenRefusal({
+    where: 'a resource', senderConstraintRequired: true, boundJkt: '',
+    proofOk: false, boundThumbprint: '', certificateMatches: false });
+  t.equal(neither && neither.errorCode, 'STS-OAUTH-1056',
+          '2e-xiv. with the either-one rule on, a token bound to neither ' +
+          'is refused');
+  t.equal(neither && neither.error, 'invalid_token',
+          '2e-xv. as invalid_token');
+  const strayProof = sc.accessTokenRefusal({
+    senderConstraintRequired: true, boundJkt: '', proofOk: true });
+  t.equal(strayProof && strayProof.errorCode, 'STS-OAUTH-1056',
+          '2e-xvi. a proof beside a token that carries no cnf.jkt does ' +
+          'not count');
+  t.equal(sc.accessTokenRefusal({
+    senderConstraintRequired: true, boundJkt: 'k', proofOk: true }), null,
+          '2e-xvii. a proved DPoP binding is enough');
+  t.equal(sc.accessTokenRefusal({
+    senderConstraintRequired: true, boundThumbprint: 't',
+    certificateMatches: true }), null,
+          '2e-xviii. and a matching client certificate is enough');
+  t.equal(sc.accessTokenRefusal({
+    senderConstraintRequired: false, boundJkt: '' }), null,
+          '2e-xix. the issuing realm turning it off lets a bearer through');
 
   // The exemption is the mutual TLS row's ALONE. The two surfaces carry a
   // DPoP key of their own instead, which is why that half needed no exemption

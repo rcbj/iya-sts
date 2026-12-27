@@ -198,5 +198,9 @@
   "roles.builtIn.PIV_KEY_RECOVERY.what": {
     "en": "f2c6cc9cd65c5fc0",
     "text": "Un récupérateur de clés PIV de gestion de clés séquestrées : quiconque est membre du groupe nommé par `roles.pivKeyRecoveryGroup` (par défaut « piv-key-recovery »). C’est ce qu’exige, en plus d’Admin Write, la récupération de la clé piv-key-management séquestrée d’une autre personne par /admin-api/hardware-tokens/recover-key ou par la console, et rien d’autre : cette clé déchiffre le courrier du détenteur. Le détenteur récupère la sienne sur le portail sans ce rôle."
+  },
+  "roles.builtIn.AGENT_SUPERVISOR.what": {
+    "en": "37018cc9b9a31e56",
+    "text": "Un superviseur d’agents : une personne du groupe nommé par `roles.agentSupervisorGroup`, qui est vide tant qu’un administrateur n’en nomme pas un. Dans le portail utilisateur, il pose et lève des blocages, suspend et reprend un agent ou une délégation, met un agent en quarantaine et l’en libère, et fait l’examen périodique, dans la mesure où la politique de contrôle d’accès le permet. Il ne donne aucun accès à la console d’administration et n’autorise aucune permission."
   }
 }

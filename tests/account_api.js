@@ -149,6 +149,16 @@ function childMain() {
         }
         continue;
       }
+      if (page.path.indexOf('/portal/agent-supervision') === 0) {
+        // An Agent Supervisor's (#3271); `agent_supervision` draws them.
+        const refused = page.path === '/portal/agent-supervision' ? r
+          : await mallory.api('GET', page.operation + '?id=none');
+        if (refused.status !== HttpStatus.FORBIDDEN) {
+          unresolved.push(page.path + ' ' + refused.status +
+                          ', not a supervisor\'s');
+        }
+        continue;
+      }
       let html = '';
       try {
         html = page.render(r.json, { t: t, query: {}, prefix: '',

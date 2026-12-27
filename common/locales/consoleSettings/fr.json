@@ -50,5 +50,20 @@
   "forms.fixed": "<strong>{fixed} de ces {all} paramètres ne peuvent pas être modifiés pendant que ce service fonctionne.</strong> Ils sont affichés avec leurs champs désactivés et la raison à côté de chacun, plutôt que masqués : ils ont été consommés au moment où ce service s’est mis à l’écoute — un socket lié, les noms d’un certificat, la base de principaux Kerberos et ses clés à long terme, le DN de base de l’annuaire — et accepter une modification de l’un d’eux ne ferait rien tout en ayant l’air d’avoir fonctionné.",
   "forms.overridden": "{n} de ces paramètres ont une surcharge d’exécution en vigueur : ",
   "forms.overriddenEnd": ". Le bouton Reset de chaque ligne la ramène à la valeur que lui donne son fichier ou sa variable d’environnement.",
-  "forms.tail": " contient la table entière — chaque paramètre de ce service, quelle que soit la page qui le modifie — et les lignes qui n’appartiennent à aucun protocole. Les mêmes paramètres en JSON sont à <code>{path}?format=json</code> et <code>GET /admin-api/config</code> ; les quatre actions sont <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> et <code>/reset-all</code>."
+  "forms.tail": " contient la table entière — chaque paramètre de ce service, quelle que soit la page qui le modifie — et les lignes qui n’appartiennent à aucun protocole. Les mêmes paramètres en JSON sont à <code>{path}?format=json</code> et <code>GET /admin-api/config</code> ; les quatre actions sont <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> et <code>/reset-all</code>.",
+  "entries.asStored": "Telle qu’enregistrée",
+  "entries.unread": "Cet éditeur ne peut pas lire l’entrée ; elle est affichée telle qu’enregistrée et conservée sans modification.",
+  "entries.laterIdle": "Cette entrée est sans effet : une entrée précédente portant le même nom compte.",
+  "entries.earlierIdle": "Cette entrée est sans effet : une entrée suivante portant le même nom compte.",
+  "entries.entry": "Entrée {n}",
+  "entries.remove": "Supprimer",
+  "entries.removeEntry": "Supprimer l’entrée {n}",
+  "entries.choose": "(choisir)",
+  "entries.optional": "(facultatif)",
+  "entries.none": "Aucune entrée.",
+  "entries.add": "Ajouter une entrée",
+  "boxes.legend": "Cochez ce qui s’applique.",
+  "boxes.outside": "ne fait pas partie des valeurs connues",
+  "unsaved": "non enregistré",
+  "nothingChanged": "Aucun paramètre n’a été modifié ; rien n’a donc été enregistré."
 }
