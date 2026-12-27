@@ -334,6 +334,21 @@ client that registered **`token_endpoint_auth_signing_alg`** has an assertion
 signed with any other algorithm refused `invalid_client`, in every mode (OpenID
 Connect Core section 9).
 
+**In product a client authenticates with a public key**
+(`oauth2.requirePublicKeyClientAuthentication`, on in product and off in
+development, ASVS 5.0.0 10.4.16). A shared secret (`client_secret_basic`,
+`client_secret_post`, `client_secret_jwt`) is refused `invalid_client`
+(`STS-OAUTH-1057`), and so is a public client, except `sts-admin-console`,
+`sts-user-portal`, `sts-report` and `sts-remote-pep` while their method is
+`none`. Those four stay public: the three browsers cannot hold a private
+key, and the remote PEP proves its key on the grant assertion rather than
+as client authentication. They do not meet 10.4.16. An omitted method is
+`client_secret_basic` and is refused. Discovery omits the refused methods
+while the setting is on. Device authorization and revocation refuse a
+public client that is not one of those four. Set
+`STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false` to allow
+secrets and other public clients.
+
 **Redirect URIs.** A client with redirect URIs of its own is held to an exact
 match against them in every mode (OpenID Connect Core section 3.1.2.1). A
 `client_id` with nothing registered is accepted with any redirect URI in
@@ -1004,6 +1019,10 @@ back-off and given up after `oauth2.cibaNotifyAttempts` tries.
 `oauth2.cibaMaxPendingPerPerson` (5) requests may wait for one person. A
 person's **user code** is set on the same portal page; a client registered
 with `backchannel_user_code_parameter` must send it with every request.
+
+The person does not have to watch that page. If they have the user portal open,
+a banner says that a request waits. With `oauth2.cibaMailPerson` on, which it is
+not by default, they also get an email with a link to the page.
 
 ### Verified claims (OpenID Connect for Identity Assurance 1.0)
 
@@ -2550,7 +2569,9 @@ on [What is not checked](what-is-not-checked.md).
 
 | | Development (default) | Product |
 |---|---|---|
-| Client authentication | nothing is required: a client may send only a `client_id` | a confidential client must present its credential and it must verify; a public client (`token_endpoint_auth_method=none`) is allowed |
+| Client authentication | nothing is required: a client may send only a `client_id` | a confidential client must present a credential that verifies, and that method must be a public-key method (`oauth2.requirePublicKeyClientAuthentication`): a shared secret is refused `invalid_client`. A public client is allowed only for `sts-admin-console`, `sts-user-portal`, `sts-report` and `sts-remote-pep` |
+| Sender-constrained access tokens | issued and accepted as bearer tokens unless a setting asks otherwise | issued only when the request binds the token, by DPoP or the connection's certificate, and a resource refuses a token bound to neither (`oauth2.accessTokenRequireSenderConstraint`) |
+| Authorization request | may travel in the browser's query | must be pushed to `/oauth2/par` (`oauth2.requirePushedAuthorizationRequests`); `authorization_details` must come through that push |
 | RFC 9700 | only where `oauth2.rfc9700` or `oauth2.oauth21` is set | **always**, for every realm — see [OAuth security](oauth-security.md) |
 | Unknown client or authorization server | created the first time it is named | refused; create it ahead of time |
 | A client nobody **registered** — unknown, or recorded only because a development request named it | served | the authorization endpoint answers a 400 page and never redirects (`invalid_client`; no `client_id` at all is `invalid_request`); the token endpoint answers 401 `invalid_client` before anything is recorded (#496). Registered means through the console, `/admin-api`, `POST /oauth2/register` or an OpenID Federation |
@@ -2719,8 +2740,9 @@ on [OAuth security](oauth-security.md#configuration).
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
 | `oauth2.pushedAuthorizationRequests` | `STS_OAUTH2_PUSHED_AUTHORIZATION_REQUESTS` | `true` | yes | Offer `POST /oauth2/par` and advertise it; off answers 404. |
-| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` | yes | Refuse any authorization request that was not pushed first; published as `require_pushed_authorization_requests`. |
-| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` | yes | Off by default. On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), so a rich authorization request never travels in the browser's address (ASVS 5.0.0 10.4.15). A request with no `authorization_details` is unaffected. |
+| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` (`true` in product) | yes | Refuse any authorization request that was not pushed first; published as `require_pushed_authorization_requests`. On in product (ASVS 5.0.0 10.4.13). |
+| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.15). On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), and refuses a signed request object passed by value. A request with no `authorization_details` is unaffected. |
+| `oauth2.requirePublicKeyClientAuthentication` | `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.16). A shared secret and a public client other than `sts-admin-console`, `sts-user-portal`, `sts-report` and `sts-remote-pep` are refused `invalid_client` (`STS-OAUTH-1057`). Discovery omits the refused methods while this is on. |
 | `oauth2.parRequestUriLifetimeS` | `STS_OAUTH2_PAR_REQUEST_URI_LIFETIME_S` | `60` | yes | How long a pushed `request_uri` lives — the whole sign-in, since it is read again on the way back. |
 | `oauth2.parMaxRequests` | `STS_OAUTH2_PAR_MAX_REQUESTS` | `10000` | yes | The most pushed requests a realm holds; a full store refuses the next push (503). |
 | `oauth2.parMaxBodyBytes` | `STS_OAUTH2_PAR_MAX_BODY_BYTES` | `65536` | yes | The largest body `/oauth2/par` accepts (413 otherwise). |

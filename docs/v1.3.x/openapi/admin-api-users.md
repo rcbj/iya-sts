@@ -267,6 +267,8 @@ Scope: `admin:read`.
 | `(shape 1).settings.groups[].settings` | list |  |  |
 | `(shape 1).settings.groups[].settings[]` | object |  | One setting: what it is, what it is set to, and where that came from. |
 | `(shape 1).settings.groups[].settings[].appconfigPath` | string |  |  |
+| `(shape 1).settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `(shape 1).settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `(shape 1).settings.groups[].settings[].csvValueNotes` | map |  | Present beside `csvValues` where the setting describes each value: the value mapped to one sentence. |
 | `(shape 1).settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `(shape 1).settings.groups[].settings[].csvValues` | list |  | Present on a `csv` setting whose entries must each be one of these; absent on an open list. |
@@ -276,6 +278,21 @@ Scope: `admin:read`.
 | `(shape 1).settings.groups[].settings[].description` | string |  | What it does and why the default is the default. |
 | `(shape 1).settings.groups[].settings[].editRefusal` | string |  | Why this row cannot be edited from the realm the reader is in: `realms.maxCount` while a realm other than the default is ambient. Absent on every row of the default realm's answer. |
 | `(shape 1).settings.groups[].settings[].editable` | boolean |  | Whether POST /config/set will take it from the realm this answer was read in. False means either the value was consumed at startup or `editRefusal` is set. It is refused rather than accepted, because an accepted change that does nothing reads as having worked. |
+| `(shape 1).settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `(shape 1).settings.groups[].settings[].entries.key` | object |  |  |
+| `(shape 1).settings.groups[].settings[].entries.key.kind` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.key.label` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.key.suggestions` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.repeated` | string |  |  |
+| `(shape 1).settings.groups[].settings[].entries.separator` | string |  |  |
+| `(shape 1).settings.groups[].settings[].entries.sign` | string |  |  |
+| `(shape 1).settings.groups[].settings[].entries.value` | object |  |  |
+| `(shape 1).settings.groups[].settings[].entries.value.above` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.kind` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.label` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.optional` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.unit` | object |  | Nested deeper than this page draws. |
+| `(shape 1).settings.groups[].settings[].entries.value.values` | object |  | Nested deeper than this page draws. |
 | `(shape 1).settings.groups[].settings[].enumValues` | list |  | Present on `enum` settings only. |
 | `(shape 1).settings.groups[].settings[].enumValues[]` | string |  |  |
 | `(shape 1).settings.groups[].settings[].env` | string |  | Its environment variable. |

@@ -665,7 +665,7 @@ class AgentPlatformGrant {
     })[0];
     if (!row) {
       log.debug("Leaving AgentPlatformGrant.federationOf(). Untrusted.");
-      throw new PlatformRefusal('STS-AGENT-0876', 'invalid_grant',
+      throw new PlatformRefusal('STS-AGENT-0903', 'invalid_grant',
         'This authorization server does not accept an identity assertion ' +
         'from that issuer. It trusts only the identity providers it was ' +
         'configured with, not every platform registered in the realm.');
@@ -832,7 +832,7 @@ class AgentPlatformGrant {
     log.debug("Entering AgentPlatformGrant.narrowed().");
     const policy = resourceAs.policy && typeof resourceAs.policy === 'object'
       ? resourceAs.policy : {};
-    const deny = new PlatformRefusal('STS-AGENT-0877', 'access_denied',
+    const deny = new PlatformRefusal('STS-AGENT-0904', 'access_denied',
       'This authorization server refuses the access the assertion asked ' +
       'for. The identity provider issued the assertion, and that is not ' +
       'this server\'s decision to allow the API.');

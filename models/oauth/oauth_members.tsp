@@ -42,6 +42,9 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "OpenID Connect Discovery 1.0 section 3" })
   acr_values_supported?: string[];
 
+  @member(#{ cite: "this service's own (agent registration, #3309)", own: true })
+  agent_registration_versions_supported?: string[];
+
   @member(#{ cite: "this service's own (RFC 7523 encrypted assertions, #114)", own: true })
   assertion_encryption_alg_values_supported?: string[];
 

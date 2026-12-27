@@ -1677,7 +1677,7 @@ class Dpop {
                 "constraint was not met (" + required.setting + ").");
       errorCodes.mark(res, required.errorCode);
       // error-code: none — marked above with the refusal's own code, one of
-      // STS-OAUTH-0527 to 0531.
+      // STS-OAUTH-0527 to 0531 or STS-OAUTH-1056.
       vciError(res, 401, required.error, required.description);
       log.debug("Leaving Dpop.presentedAccessToken().");
       return null;

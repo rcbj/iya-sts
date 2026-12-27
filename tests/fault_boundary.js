@@ -88,6 +88,7 @@ async function childExpress() {
   log.debug("Entering childExpress().");
   const express = require('express');
   const faultBoundary = require('../common/fault_boundary');
+  const ResponseModels = require('../common/response_models').ResponseModels;
   const lines = [];
   const guarded = faultBoundary.guardExpress(capturingLog(lines));
   const app = express();
@@ -123,6 +124,23 @@ async function childExpress() {
     }
     next(err);
   });
+  const responseModels = new ResponseModels({
+    log: capturingLog([]),
+    mark: function (res, code) {
+      res.set('x-error-code', code);
+    },
+    tag: function (code) {
+      return '[' + code + '] ';
+    }
+  });
+  const mounted = express.Router();
+  mounted.get('/throws', function () {
+    throw new Error('mounted route detail');
+  });
+  app.use('/mounted', mounted);
+  // Install after every route, as in protocol_stack.ts. This must cover
+  // routes without an OpenAPI prefix and errors bubbling from a sub-app.
+  responseModels.answerExceptions(app);
   const server = await new Promise(function (resolve) {
     const s = app.listen(0, '127.0.0.1', function () {
       resolve(s);
@@ -136,6 +154,7 @@ async function childExpress() {
     answered: await get(port, '/answered-then-rejects'),
     nextThen: await get(port, '/next-then-rejects'),
     throws: await get(port, '/throws'),
+    mountedThrows: await get(port, '/mounted/throws'),
     errorHandler: await get(port, '/to-error-handler')
   };
   await wait(50);
@@ -219,7 +238,15 @@ async function run(t) {
           'the chain twice',
           JSON.stringify(r.nextThen) + ' runs=' + r.secondRuns);
   t.check(r.throws && r.throws.status === HttpStatus.INTERNAL_SERVER_ERROR,
-          'a thrown error still takes express\'s own road to a 500');
+          'a thrown error is contained by the service error handler');
+  [r.throws, r.mountedThrows].forEach(function (answer, index) {
+    t.check(answer && answer.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+            JSON.parse(answer.body).error === 'server_error',
+            (index ? 'a mounted router' : 'an unprefixed route') +
+            ' gets the service JSON 500');
+    t.check(answer && answer.body.indexOf('route detail') < 0,
+            'the synchronous error detail is not sent');
+  });
   t.check(r.errorHandler && r.errorHandler
     .status === HttpStatus.INTERNAL_SERVER_ERROR,
           'a rejected 4-argument error handler is answered 500');
