@@ -232,11 +232,16 @@ async function run(t) {
   t.check(withFlag === '', 'D2. with rfcRsaFloor (a held key) it passes',
           withFlag);
   const CertificateTrust = require('../common/certificate_trust');
-  const purposeOff = withSettings({ 'global.mode': 'product' }, function () {
+  // The packaged appconfig forces pki.paranoid off, so this door does
+  // not run until the case turns it on. The setting under test is
+  // webauthn.acceptRsa2048.
+  const purposeOff = withSettings({ 'global.mode': 'product',
+                                    'pki.paranoid': 'on' }, function () {
     return CertificateTrust.fields('webauthn-attestation', cert.pem,
       { only: ['key-strength'] });
   });
   const purposeOn = withSettings({ 'global.mode': 'product',
+                                   'pki.paranoid': 'on',
                                    'webauthn.acceptRsa2048': true },
     function () {
       return CertificateTrust.fields('webauthn-attestation', cert.pem,
