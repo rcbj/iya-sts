@@ -74,6 +74,9 @@ function booked(engine, store) {
     covers: function () {
       return true;
     },
+    schemas: function () {
+      return require('./tools/agent_schemas_open');
+    },
     standing: function () {
       return engine;
     }

@@ -245,6 +245,7 @@ class AdminApiSpec {
         (/^\/admin-api\/agent-platforms\//.test(String(path || '')) ||
          ['/admin-api/agents/setApprovalPolicy',
           '/admin-api/agents/setUnassessedRisk',
+          '/admin-api/agents/registerSchema',
           '/admin-api/agent-risk/clearCompromise'].indexOf(
            String(path || '')) >= 0)) {
       return 'admin:security';
