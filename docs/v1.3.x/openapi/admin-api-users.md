@@ -6736,7 +6736,7 @@ Scope: `admin:write`.
 
 **Mark somebody as one who cannot be delegated**
 
-Sets (`value` true, the default) or clears `stsNotDelegated` on the person's entry — Kerberos's NOT_DELEGATED, "sensitive and cannot be delegated". While it is set nobody may act for them at WS-Trust OnBehalfOf / ActAs or the RFC 8693 token exchange, whatever any application's delegation attributes say. Enforced in product mode; development records what would have been refused on /admin/delegation. Members of the console's Admin Read and Admin Write rosters are protected the same way without it.
+Sets (`value` true, the default) or clears `stsNotDelegated` on the person's entry — Kerberos's NOT_DELEGATED, "sensitive and cannot be delegated". While it is set nobody may act for them at WS-Trust OnBehalfOf / ActAs or the RFC 8693 token exchange, whatever any application's delegation attributes say. Enforced in product mode; development records what would have been refused on /admin/delegation. Members of the console's Admin Read, Admin Write and Security Administrator rosters are protected the same way without it.
 
 **Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.
 

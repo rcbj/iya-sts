@@ -416,12 +416,15 @@ from `listen()`* is the rule this is an instance of.
    "checked, and it was one factor"; and TWO FACTORS MEANS TWO, so a
    passwordless `["hwk"]` is FALSE.
 
-   **A GROUP HERE GRANTS NOTHING, WITH EXACTLY TWO EXCEPTIONS**, and both pages
-   say so where a reader will see it. The exceptions are `cn=admin-read` and
-   `cn=admin-write` (`admin.readGroup`, `admin.writeGroup`), which decide who may
+   **A GROUP HERE GRANTS NOTHING, WITH EXACTLY THREE EXCEPTIONS**, and both
+   *pages
+   say so where a reader will see it. The exceptions are `cn=admin-read`,
+   `cn=admin-write` and `cn=security-admin` (`admin.readGroup`,
+   `admin.writeGroup`, `admin.securityGroup`), which decide who may
    use the ADMIN CONSOLE — the SIXTH slot below is what carries this module's
-   group functions to `admin-ui/admin_rbac.ts` so that they can. Even those two
-   grant nothing outside `/admin`: no token, assertion, ticket, PAC or credential
+   group functions to `admin-ui/admin_rbac.ts` so that they can. Even those
+   three grant nothing outside `/admin`: no token, assertion, ticket, PAC or
+   credential
    is changed by being in one, and every protocol endpoint answers a member
    exactly as it answers anybody else. The general sentence is what matters and
    is why it is qualified rather than dropped everywhere it appears. No
@@ -435,7 +438,7 @@ from `listen()`* is the rule this is an instance of.
    could do.
 
    **A SIXTH HOOK IS THE FIRST THAT HANDS OVER A WRITER.** `admin_rbac.js`
-   decides who may use `/admin`, out of two ordinary groups in this directory,
+   decides who may use `/admin`, out of three ordinary groups in this directory,
    and this module fills its `setDirectory()` slot at require time with
    `groupsOfUser`, `readGroupEntry`, `writeGroupEntry`, `groupDnFor`,
    `normalizeDn`, `existingUserEntry`, `usernameOfEntry`, `nameUsableInDn`,
@@ -4181,7 +4184,8 @@ Every refusal is `insufficientAccessRights` (50). Four decisions are in it:
   there. An explicit realm test was written first, mutation-tested, could change
   no answer, and was removed rather than left looking like the thing that decides.
 * **THE CONSOLE'S EMPTY-ROSTER RULE DOES NOT COUNT.** While no role group has a
-  member `rolesOf()` answers `open` and everybody holds both roles, which is what
+  member `rolesOf()` answers `open` and everybody holds the console roles, which
+  is what
   makes a fresh console reachable at all. Carried over, it would make every bound
   connection an administrator of the directory on exactly the deployment nobody
   has set up.
@@ -4426,7 +4430,7 @@ DIRECTORY OVER THE SOCKET*.
 | Reader | Sees |
 |---|---|
 | development (`unrestricted`) | everything |
-| Admin Read or Admin Write — the default realm's roster (every realm) or the realm's own (that realm); never a role held only through the open window | every entry in scope, every attribute |
+| Admin Read, Admin Write or Security Administrator — the default realm's roster (every realm) or the realm's own (that realm); never a role held only through the open window | every entry in scope, every attribute |
 | anybody bound | their OWN entry, whole — `memberOf` included |
 | a person, of another PERSON | `ldap.directoryReadableAttributes` — **EMPTY by default**, and empty means the other person is not there at all |
 | a person, of a GROUP | only one they are a direct member of (`member`, `uniqueMember`, `memberUid` read straight off the entry, never resolved), and then `objectClass`, `cn`, `description`; the member list with `ldap.groupMembersReadable` |

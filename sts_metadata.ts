@@ -6590,7 +6590,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'process — state, pid, socket, starts, failures, last exit and ' +
           'last error, and the allowed address ranges in product mode. ' +
           'admin:read and read-only: the settings are config/set, and who ' +
-          'may use the debugger is whoever holds Admin Read or Admin Write. ' +
+          'may use the debugger is whoever holds Admin Read, Admin Write or ' +
+          'Security Administrator. ' +
           'Answered by the front process, which is the only one holding the ' +
           'listener. ' +
           'Mirrors GET /admin/debugger.' },
@@ -6885,7 +6886,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'back-link of the groups that list them (#1622), no client may ' +
           'write it, and it grants nothing of its own. REMOVING a member ' +
           'is not here — it is an ' +
-          'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the two ' +
+          'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the three ' +
           'groups that grant the console. Mirrors POST /admin/groups.' },
   { path: '/admin-api/backup-codes', group: 'Management API',
     name: 'Recovery code settings',
@@ -7012,9 +7013,9 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/admin-api/rbac', group: 'Management API', name: 'Admin console ' +
       'roles',
     specs: ['rfc4511', 'rfc4514', 'rfc4519'],
-    what: 'NON-SPEC. The two console roles with every grant, the four ' +
+    what: 'NON-SPEC. The three console roles with every grant, the four ' +
           'settings behind the gate, and who the CALLER is. The roles are ' +
-          'two ordinary directory groups, so this and an ldapsearch answer ' +
+          'three ordinary directory groups, so this and an ldapsearch answer ' +
           'about the same entries. Mirrors GET /admin/rbac.' },
   { path: '/admin-api/rbac/:action', group: 'Management API', name: 'Admin ' +
       'role actions',
@@ -7028,7 +7029,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'all. IT WAS UNGATED ENTIRELY until ' +
           '2026-09-09, and the consequence was worth stating and is now ' +
           'closed: anybody who could reach this port could grant themselves ' +
-          'both roles. Granting a role somebody already holds, or revoking ' +
+          'every role. Granting a role somebody already holds, or revoking ' +
           'one they do not, answers 200 with changed:false. A role is ' +
           'granted only to a person who exists: a name with no directory ' +
           'entry is refused and nothing is written, so that a person ' +
@@ -9008,7 +9009,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'consequence, stated rather than buried: anybody who can reach ' +
           'this port can configure a signing certificate this service will ' +
           'then believe. That is not a new hole — the same caller can ' +
-          'already grant itself both admin roles and mint a token for any ' +
+          'already grant itself every admin role and mint a token for any ' +
           'username — but it is the sharpest form of it.' },
   { path: '/admin-api/saml2', group: 'Management API',
     name: 'SAML 2.0 identity provider',
@@ -12035,7 +12036,7 @@ const PROTOCOLS: Protocol[] = [
           'other browser page here is for somebody else — the sign-in screen ' +
           'is a step in another protocol\'s flow, the consent screen asks ' +
           'one question and leaves, /admin is for an operator and is gated ' +
-          'on two roles. This is where a person sees what this identity ' +
+          'on three roles. This is where a person sees what this identity ' +
           'provider knows about them and changes how they authenticate: ' +
           'their password, and their security keys and whether each is a ' +
           'primary credential or a second factor. It is a SEPARATE ' +

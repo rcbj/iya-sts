@@ -862,10 +862,11 @@ people in a group are the three the directory seeds, so a caller who never
 touched `ou=groups` gets exactly the tokens it got before the feature existed.
 
 Nothing reads the claim back. No endpoint checks it and nothing decides anything
-on it: carrying a group is not granting one. Two groups are the exception and are
-not an exception to *that* sentence — `admin.readGroup` and `admin.writeGroup`
-below are read from the directory by `/admin`, never from this claim, so a token
-carrying `admin-write` still does nothing a token without it cannot.
+on it: carrying a group is not granting one. Three groups are the exception and
+are not an exception to *that* sentence — `admin.readGroup`, `admin.writeGroup`
+and `admin.securityGroup` below are read from the directory by `/admin`, never
+from this claim, so a token carrying `admin-write` still does nothing a token
+without it cannot.
 
 ### `global.mode` — and the four gate settings it replaced
 
@@ -917,25 +918,27 @@ act on the account of a person who holds it. See
 
 `admin.bootstrapUsername` (`admin`) names the default realm's bootstrap
 administrator — and every trust realm's, where the account
-and the two groups belong to that realm and administer it alone (see
+and the role groups belong to that realm and administer it alone (see
 [trust realms](trust-realms.md)). Startup creates it if it is absent and makes
-it a member of both groups. A realm created at runtime gets one at once, and in
-product mode the realm's password is shown once by the create. A newly created account must choose a new password at its first sign-in,
-and the account cannot be deleted or renamed. In development any password
-reaches that screen. In product mode the account gets a generated password,
-written with its name to `bootstrap-admin-password` in
-`persistence.dataDir` (a trust realm's is `bootstrap-admin-password-<realm
-id>`); the log says where. A later start deletes a file once the password in
-it no longer opens its account. Until then it is left, even on a start that
-finds the account already there: on nodes that share `persistence.dataDir`, a
-node that starts just after the one that bootstrapped would otherwise delete
-the only copy of a password nobody has read yet.
+it a member of Admin Read and Admin Write, and in the default realm of Security
+Administrator as well. A realm created at runtime gets one at once, and in
+product mode the realm's password is shown once by the create. A newly created
+account must choose a new password at its first sign-in, and the account cannot
+be deleted or renamed. In development any password reaches that screen. In
+product mode the account gets a generated password, written with its name to
+`bootstrap-admin-password` in `persistence.dataDir` (a trust realm's is
+`bootstrap-admin-password-<realm id>`); the log says where. A later start
+deletes a file once the password in it no longer opens its account. Until then
+it is left, even on a start that finds the account already there: on nodes that
+share `persistence.dataDir`, a node that starts just after the one that
+bootstrapped would otherwise delete the only copy of a password nobody has read
+yet.
 
 `admin.openWhenEmpty` is honoured **in development mode only**. There it is on
 and keeps the console open to anybody who signs in until that account first
 signs in to `/admin`; every page says so while it lasts. Off, only members of
-the two groups may use the console from the start. A process that never seeded
-the bootstrap administrator keeps the older rule: open while *neither* group
+the role groups may use the console from the start. A process that never seeded
+the bootstrap administrator keeps the older rule: open while *none* of them
 has a member.
 
 **Product mode never opens the console to anybody**, whatever this setting
@@ -954,8 +957,9 @@ access token rather than a console session), so getting back in means holding
 that token and calling `POST /admin-api/rbac/grant`. In development, turning
 that one setting off restores an open API. Product ignores the setting turned
 off: pin `adminApi.clientSecret` before the start, so that a token can always
-be minted — or, better, keep an application of your own in both console roles
-([Management API → An application of your own](management-api.md#an-application-of-your-own-for-every-token-after-that)).
+be minted — or, better, keep an application of your own in `ADMIN_READ` and
+`ADMIN_WRITE` ([Management API → An application of your
+own](management-api.md#an-application-of-your-own-for-every-token-after-that)).
 
 Renaming a role group does not move anybody: the members stay in the old group,
 which stops granting anything the moment the name changes.
@@ -2279,7 +2283,7 @@ card, and each of these applies per realm. Directory → **Users**
 ### Admin console
 
 **There is no setting that opens this console.** Every page and every form
-under `/admin` needs a browser sign-on session and one of the two roles below, in BOTH modes, and `mode.gatesConsole()`
+under `/admin` needs a browser sign-on session and one of the three roles below, in BOTH modes, and `mode.gatesConsole()`
 is the one place that is decided. What the mode changes is whether the password
 typed at that screen is CHECKED — in `development` it is not, so the gate is a
 turnstile proving somebody typed a name that holds a role.
@@ -2291,7 +2295,7 @@ turnstile proving somebody typed a name that holds a role.
 | `admin.securityGroup` | `ADMIN_SECURITY_GROUP` | `security-admin` | yes | The cn of the directory group whose members are Security Administrators: only they may change a policy on Directory → Policies, name a policy on an application, group or person, grant this role, or act on the account of a person who holds it. The role implies Admin Read and nothing else. |
 | `admin.dualControl` | `STS_ADMIN_DUAL_CONTROL` | `false` | yes | Two-person approval (#2166). On, a high-risk administrator act (removing a realm, granting an administrator role, re-keying or revoking a CA, replacing a trust anchor, signing-key and key-encryption-key rotation, and turning this off) waits on Pending approvals until a second, different administrator with the same authority approves or refuses it. When fewer than two people could decide, the act runs and is recorded as `STS-ADMIN-0976`. See [Two-person approval](admin-console.md#two-person-approval). |
 | `admin.dualControlLifetimeHours` | `STS_ADMIN_DUAL_CONTROL_LIFETIME_HOURS` | `24` | yes | How long a held act waits for a decision, 1 to 168 hours; after it the act has expired and never runs. |
-| `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | **Development mode only** — product never opens the console to anybody, whatever this says, and until the bootstrap administrator has claimed the console its roles are honoured only from a password sign-in. In development: ON, anybody who signs in holds both roles UNTIL the bootstrap administrator (`admin.bootstrapUsername`) first signs in to `/admin`, and the console says so in a banner on every page; OFF, only members of the two role groups from the start. A process that never seeded the bootstrap administrator keeps the older rule: open while NEITHER role group has a member. |
+| `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | **Development mode only** — product never opens the console to anybody, whatever this says, and until the bootstrap administrator has claimed the console its roles are honoured only from a password sign-in. In development: ON, anybody who signs in holds every console role (in a trust realm, Admin Read and Admin Write) UNTIL the bootstrap administrator (`admin.bootstrapUsername`) first signs in to `/admin`, and the console says so in a banner on every page; OFF, only members of the role groups from the start. A process that never seeded the bootstrap administrator keeps the older rule: open while NONE of the role groups has a member. |
 | `adminApi.writesPerSubject` | `ADMIN_API_WRITES_PER_SUBJECT` | *(0; 1200 in product)* | yes | How many changes one signed-in administrator may make through `/admin-api` (the admin console included) in an `adminApi.writeWindowS` window. Counted by the token's subject, not by address. Every POST that writes counts; reads do not. Past it a change is refused with 429 and `Retry-After` until the window passes, and reading goes on. A program's token is counted by `adminApi.programWritesPerSubject` instead. 0 means no limit, which is the development default. Product mode defaults to 1200. |
 | `adminApi.programWritesPerSubject` | `ADMIN_API_PROGRAM_WRITES_PER_SUBJECT` | `0` | yes | How many changes one program may make through `/admin-api` in an `adminApi.writeWindowS` window: a `client_credentials` token, counted by its client, or a service account's, counted by its subject. Past it a change is refused with 429 and `Retry-After` until the window passes. 0, the default in every mode, means no limit, because a provisioning run or a migration legitimately makes thousands of changes in minutes; set it to what your programs need. |
 | `adminApi.writeWindowS` | `ADMIN_API_WRITE_WINDOW_S` | `600` | yes | The window `adminApi.writesPerSubject` and `adminApi.programWritesPerSubject` are counted in, in seconds. A fixed window, as every rate limit here is. |
@@ -2301,14 +2305,14 @@ turnstile proving somebody typed a name that holds a role.
 | `adminApi.clientSecret` | `ADMIN_API_CLIENT_SECRET` | *(empty)* | **restart** — the seeded registration is written once, at startup, so a secret changed while running would be a value nothing reads until the next start — and the client would go on authenticating with the old one meanwhile. | The `client_secret` of the seeded `sts-api-client` client, which is what a caller exchanges for an access token. EMPTY means one is minted at every start — fine while this API was open, and a BOOTSTRAP HOLE now that it is not: the secret is only readable THROUGH the API it unlocks, so a restart would leave nobody able to get in. |
 | `adminApi.audience` *(derived)* | `ADMIN_API_AUDIENCE` | *(the management API's base URL: `global.publicBaseUrl` followed by `/admin-api`, or this process's own scheme, host and port)* | yes | What the `aud` claim of a token must name for `/admin-api` to accept it. While it is at its default, a token audienced to `/admin-api` under the host the request arrived on is accepted as well, which is what a client gets by asking for `resource=<base>/admin-api` (RFC 8707). Set it to pin one value where the service is reached under several names. It is the service's, never one realm's. |
 | `admin.allowDefaultUsername` | `STS_ADMIN_ALLOW_DEFAULT_USERNAME` | `false` | **restart** — the bootstrap runs once, between the persistence store opening and the listener binding, so a change after that has nothing left to name | Product mode only. Off, the default, a bootstrap administrator named admin, root, sa or administrator, or with no name at all, is given an unpredictable generated name, written with its password to the bootstrap-admin-password file at first start. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account. On, the configured name is used as it is. WARNING: ASVS 5.0.0 requirement 6.3.2 forbids a default account name, so leave this off outside a test stack. |
-| `admin.bootstrapUsername` | `STS_ADMIN_BOOTSTRAP_USERNAME` | `admin` | **restart** — the account is seeded once, before the listener binds | The default realm's bootstrap administrator: made at startup if absent, a member of both console roles, forced to choose a new password at its first sign-in, and impossible to delete or rename. In product mode it is also who gets the generated password when nobody holds a credential; the name and password are written to `bootstrap-admin-password` in `persistence.dataDir`, and the log says where. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account. A default name is replaced by a generated one unless `admin.allowDefaultUsername` is on. |
+| `admin.bootstrapUsername` | `STS_ADMIN_BOOTSTRAP_USERNAME` | `admin` | **restart** — the account is seeded once, before the listener binds | The default realm's bootstrap administrator: made at startup if absent, a member of Admin Read and Admin Write (and in the default realm of Security Administrator), forced to choose a new password at its first sign-in, and impossible to delete or rename. In product mode it is also who gets the generated password when nobody holds a credential; the name and password are written to `bootstrap-admin-password` in `persistence.dataDir`, and the log says where. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account. A default name is replaced by a generated one unless `admin.allowDefaultUsername` is on. |
 | `admin.bootstrapPassword` | `STS_ADMIN_BOOTSTRAP_PASSWORD` | *(empty)* | **restart** — the bootstrap runs once, between the persistence store opening and the listener binding, so a change after that has nothing left to set | The password given to the bootstrap administrator instead of a generated one, in PRODUCT MODE and only where nobody in the realm holds a credential — the same single moment admin.bootstrapUsername describes, under exactly the same conditions. |
 
 ### Protocol debugger
 
 **There is no setting that opens the debugger either.** Every request to it
-needs the debugger's own sign-in session, for a member of one of the two
-console role groups, asked again on every request. These rows decide whether it
+needs the debugger's own sign-in session, for a member of one of the console
+role groups, asked again on every request. These rows decide whether it
 is served, where, and what its api may dial.
 
 | Appconfig key | Environment variable | Default | Change while running? | What it does |
@@ -2925,7 +2929,7 @@ definition already lets them edit stays editable either way. See
 | `ldap.maxMessageBytesBeforeBind` | `LDAP_MAX_MESSAGE_BYTES_BEFORE_BIND` | `131072` | yes | The largest LDAP message a client may send before it has bound, in bytes: a bind, StartTLS or a root DSE search. Over it the connection is closed before any of the message is read (STS-LDAP-0227). 128 KiB by default, twice the largest Kerberos token a SASL bind can carry. Never more than ldap.maxMessageBytes in effect. |
 | `ldap.plainListener` | `LDAP_PLAIN_LISTENER` | `true` (`false` in product) | **restart** — the socket is bound when the process starts | Whether the unencrypted listener on `ldap.port` starts at all. Off leaves LDAPS as the only way in — what a product deployment, whose binds are verified, wants; product mode with it on logs a warning that 389 carries passwords in the clear. In product mode, where this is left unset, it is off. |
 | `ldap.selfWritableAttributes` | `LDAP_SELF_WRITABLE_ATTRIBUTES` | `telephoneNumber,mobile,homePhone,displayName,preferredLanguage,postalAddress,street,l,st,postalCode` | yes | In **product** mode, the attributes a connection bound as a person may change on that person's own entry with an LDAP modify. Every other write — another entry, any add, delete or rename, any attribute not listed — needs a connection bound as somebody holding Admin Write in the default realm, and an anonymous connection writes nothing (result code 50). `userPassword` still meets the password policy. Development authorizes no LDAP write. |
-| `ldap.directoryReadableAttributes` | `LDAP_DIRECTORY_READABLE_ATTRIBUTES` | *(empty)* | yes | In **product** mode, the attributes a connection bound as a person may read on OTHER people's entries; a search filter sees these and nothing else of theirs. Empty — the default — means self-only: another person answers `noSuchObject` exactly as a missing DN. **Widening it exposes every person in the realm to every other** (usernames and addresses to phish or guess against; contact details; who the administrators are). Admin Read or Admin Write reads everything in scope; credentials are never readable. Development authorizes no LDAP read. |
+| `ldap.directoryReadableAttributes` | `LDAP_DIRECTORY_READABLE_ATTRIBUTES` | *(empty)* | yes | In **product** mode, the attributes a connection bound as a person may read on OTHER people's entries; a search filter sees these and nothing else of theirs. Empty — the default — means self-only: another person answers `noSuchObject` exactly as a missing DN. **Widening it exposes every person in the realm to every other** (usernames and addresses to phish or guess against; contact details; who the administrators are). Admin Read, Admin Write or Security Administrator reads everything in scope; credentials are never readable. Development authorizes no LDAP read. |
 | `ldap.groupMembersReadable` | `LDAP_GROUP_MEMBERS_READABLE` | `false` | yes | In **product** mode, whether a person may read the member list of a group they are in (they see a group only if they are in it, and then its `cn`, `description` and `objectClass`). **On the console role groups the list names every administrator.** Development authorizes no LDAP read. |
 
 ### SCIM
@@ -2996,10 +3000,10 @@ is the guide.
 
 Who holds a role, and what requires one. **A role is not a group**: a group here
 grants nothing, and holding a role is what an ISSUANCE is decided on. It is also
-not the two *Admin console* roles, which are directory groups granting `/admin`
-and nothing else. Both halves of a role — who holds one, and which roles an
-application demands — are edited on `/admin/roles` and on the application's own
-page rather than in a setting.
+not the three *Admin console* roles, which are directory groups granting
+`/admin` and nothing else. Both halves of a role — who holds one, and which
+roles an application demands — are edited on `/admin/roles` and on the
+application's own page rather than in a setting.
 
 | Setting | Environment | Default | Change while running | What it does |
 |---|---|---|---|---|

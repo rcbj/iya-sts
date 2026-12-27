@@ -128,8 +128,8 @@ var config = {
   },
 
   // --- The admin console -------------------------------------------------
-  // The console at /admin asks for a sign-on session and one of two roles,
-  // and the roles are two ORDINARY GROUPS in the embedded directory — so an
+  // The console at /admin asks for a sign-on session and one of three roles,
+  // and the roles are three ORDINARY GROUPS in the embedded directory — so an
   // ldapmodify, a SCIM PATCH, /admin/rbac and the management API are four doors
   // onto one membership. Write implies read. openWhenEmpty decides whether
   // every signed-in person may use the console until the bootstrap

@@ -322,17 +322,18 @@ holder may be issued (#303), named as a client asks for them, `roleConferredBy`:
 on every person who signs in through them, on that client's token alone (#454), and `roleApplication`: the one application a role
 belongs to (#310). Such a role is named `<role>@<application>`, and only a token for that application carries it,
 as `<role>`. `roleAllowedMemberType` (`user`, `application`, or both when absent) says who may hold the
-role, and a member of another kind is refused (#93); the two console roles cannot be restricted. `displayName`
+role, and a member of another kind is refused (#93); the console roles cannot be restricted. `displayName`
 is an optional label for the console and the API, and is never what a token carries. The entry's `entryUUID`
 is the role's stable id. A role saved by an earlier version was written with
 no object class and gains one on its next save.
 `common/roles.js` keeps apart who **holds** a role and what **requires** one
 (`appRequiredRole` on an application). Which of an application's permissions need a role at all is
-`oauthRoleGatedPermission` on the resource application. Every realm is seeded with two roles, `ADMIN_READ` and
-`ADMIN_WRITE`, which authorize `admin:read` and `admin:write`. Their groups come from `admin.readGroup` and
-`admin.writeGroup` and are not stored on the entry; `sts-api-client` is a member of both. A third seeded role,
+`oauthRoleGatedPermission` on the resource application. Every realm is seeded with the three console roles,
+`ADMIN_READ`, `ADMIN_WRITE` and `SECURITY_ADMIN`, which authorize `admin:read`, `admin:write` and `admin:security`.
+Their groups come from `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup` and are not stored on the
+entry; `sts-api-client` is a member of all three. A fourth seeded role,
 `DEVICE_COMPLIANCE`, authorizes `device:compliance` and has no members until the MDM feed's application is added
-(#309). A fourth, `ADMIN_CONSOLE`, authorizes `admin:console` and has no members either: it is conferred by the
+(#309). A fifth, `ADMIN_CONSOLE`, authorizes `admin:console` and has no members either: it is conferred by the
 console's client, `sts-admin-console`, on everybody who signs in to the console (#454). Two more, `SSF_READ` and
 `SSF_MANAGE`, authorize `ssf.read` and `ssf.manage`. They are ordinary native roles, not the console roster: the
 groups `ssf-read` and `ssf-manage` are stored on `roleMemberGroup`, created empty when missing and never
@@ -341,11 +342,11 @@ member; an application's own token needs the application to be a member. `SSF_MA
 `ssf.read`. Two more, `REPORT_USE` and `REPORT_ADMIN` (#1030), authorize `report:use` and `report:admin`
 through the groups `report-users` and `report-admins`, stored and seeded the same way; a person is issued the
 scope while they are in the group or a direct member, and an application while it is a member, with no
-condition on the application the person signs in to. None of the eight can be
-deleted, and their permissions are fixed. A role only applications may hold, and the two console roles, cannot be
-conferred. The service also computes eight
-built-in roles that are not stored: EVERYBODY, ALL_AUTHENTICATED_USERS, ALL_UNAUTHENTICATED_USERS,
-ALL_APPLICATIONS, ALL_AUTHENTICATED_APPLICATIONS, ALL_UNAUTHENTICATED_APPLICATIONS, REMOTE_PEPS and XACML_USER.
+condition on the application the person signs in to. None of the nine can be
+deleted, and their permissions are fixed. A role only applications may hold, and the console roles, cannot be
+conferred. The service also computes eight built-in roles that are not stored: EVERYBODY, ALL_AUTHENTICATED_USERS,
+ALL_UNAUTHENTICATED_USERS, ALL_APPLICATIONS, ALL_AUTHENTICATED_APPLICATIONS, ALL_UNAUTHENTICATED_APPLICATIONS,
+REMOTE_PEPS and XACML_USER.
 
 ## XACML: `ou=policies` and `ou=peps`
 

@@ -654,7 +654,7 @@ model FederationRelationship {
     kind: "single",
     role: "service-provider",
     from: "this register",
-    what: "LET THIS PARTNER SIGN IN A CONSOLE ADMINISTRATOR. OFF by default, and off means a person in the Admin Read or Admin Write roster — or holding REMOTE_PEPS — is refused whatever else is true, a valid link included (STS-FED-0093). Turning it on makes this partner's signing key a key to the console for every administrator linked to it."
+    what: "LET THIS PARTNER SIGN IN A CONSOLE ADMINISTRATOR. OFF by default, and off means a person in the Admin Read, Admin Write or Security Administrator roster — or holding REMOTE_PEPS — is refused whatever else is true, a valid link included (STS-FED-0093). Turning it on makes this partner's signing key a key to the console for every administrator linked to it."
   })
   fedMayAssertAdministrators?: string;
   // --- A PARTNER'S SHARED SIGNALS (#153) ----------------------------------

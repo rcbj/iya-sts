@@ -45,7 +45,7 @@
 // **PROTECTED SINCE 2026-09-09, AND THIS HEADER SAID THE OPPOSITE UNTIL THEN.**
 // It read "NOT PROTECTED, deliberately", and gave three reasons. Every one of
 // them was true and the third is what the change was for: anybody who could
-// reach this port could grant themselves both console roles here.
+// reach this port could grant themselves every console role here.
 //
 // What gates it is an **OAuth 2.0 access token** audienced to this API —
 // `admin:read` to read, `admin:write` to change anything — which become the
@@ -284,7 +284,7 @@ import debuggerAdmin = require('../debugger/debugger_admin');
 // TYPE of each comes from the row config.js already holds for it. See
 // narrowDoorProperties() below.
 import config = require('../common/config');
-// The two console roles, for the `enum` on the role parameter and on both
+// The console roles, for the `enum` on the role parameter and on both
 // request bodies. A library that registers nothing, so requiring it here moves
 // no route; taking the ids from it rather than writing them twice is what stops
 // the OpenAPI document offering a role this service does not have.
@@ -5382,7 +5382,8 @@ class AdminApi {
       // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13).
       // `debuggerAdmin.debuggerView()` and nothing else — rule 7 — and
       // read-only: the debugger's settings are `config/set` like every other
-      // row, and who may USE it is whoever holds Admin Read or Admin Write,
+      // row, and who may USE it is whoever holds Admin Read, Admin Write or
+      // Security Administrator,
       // granted at `rbac/grant`. Pinned to the front process, which is the
       // only one holding the listener and the api child.
       // ---------------------------------------------------------------------
@@ -6652,7 +6653,8 @@ class AdminApi {
       // on the raw socket and `POST /scim/v2/Groups`. So this API could put a
       // PERSON in the directory (`/users/create`) and could not put them in a
       // GROUP, and the console could report a dangling member, a claimed
-      // membership and the two groups that decide who may use it without being
+      // membership and the three groups that decide who may use it without
+      // being
       // able to create any of them.
       //
       // **RULE 7 COULD NOT HAVE CAUGHT IT AND THAT IS THE INTERESTING PART.**
@@ -6955,7 +6957,7 @@ class AdminApi {
       //
       // **THIS COMMENT SAID `/admin-api` WAS UNGATED AND THAT WAS TRUE UNTIL
       // 2026-09-09.** It went on: WITH THE CONSOLE PROTECTED AND THIS API OPEN,
-      // ANYBODY WHO CAN REACH THIS PORT CAN GRANT THEMSELVES BOTH ROLES — which
+      // ANYBODY WHO CAN REACH THIS PORT CAN GRANT THEMSELVES EVERY ROLE — which
       // is exactly what `adminApi.authRequired` closed. What has NOT changed is
       // that the console's gate exists so a client can be driven through 302 /
       // 401 / 403 and a role model, not to make this service safe to expose: in
@@ -8200,7 +8202,7 @@ class AdminApi {
       // `adminApi.authRequired` off) can configure a federation partner, which
       // means configuring a signing certificate this service will then believe.
       // That is not a new hole — the same caller can already grant themselves
-      // both admin roles and mint a token for any username — but it is the
+      // every admin role and mint a token for any username — but it is the
       // sharpest form of it, and the honest sentence is better than the
       // omission.
       // ---------------------------------------------------------------------
@@ -12603,7 +12605,7 @@ class AdminApi {
   // mode.
   //
   // It cannot survive into a product. Anybody who can reach this port can grant
-  // themselves both console roles through `POST /admin-api/rbac/grant`, so an
+  // themselves every console role through `POST /admin-api/rbac/grant`, so an
   // ungated management API is not "a convenience beside a secured console" — it
   // is the console's gate with a documented way around it.
   //
