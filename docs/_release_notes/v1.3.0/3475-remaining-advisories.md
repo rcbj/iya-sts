@@ -2,6 +2,7 @@
 title: "Glob, minimatch, the TypeSpec compiler, dnspython and the remote PEP's rsa are raised past their advisories"
 kind: security
 issue: 3475
+pr: 3480
 backport: "1.2.x, 1.1.x"
 ---
 The remote PEP's relying-party crate `oidc-caep-risc` is 0.3.2, so the
