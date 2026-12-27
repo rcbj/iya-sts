@@ -548,7 +548,10 @@ async function others(check, on) {
   const other = await on.password('ur-erin');
   on.store.settle();
   on.store.fail.index = true;
-  const at = Math.floor(Date.now() / 1000);
+  // A token recorded in the event's own second is spared (#2246). These
+  // were just issued, so the signal is dated a later second and still
+  // revokes them. Erin is a different person and stays.
+  const at = Math.floor(Date.now() / 1000) + 2;
   const none = receivers.revokeSurfaceTokens(
     { id: 'ur-surface', label: 'test', audience: ID },
     { jti: 'ur-set', claims: { events: {},

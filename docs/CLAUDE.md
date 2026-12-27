@@ -393,9 +393,10 @@ presentation, because the theme is not a file inside a version folder.
 **A link's text may run over the end of a line.** `jekyll-relative-links` reads
 a line at a time and leaves `page.md` in such an address, a 404. `pages.yml`
 runs `.github/scripts/docs-page-links.js` on the built site, right after
-Jekyll: it corrects the address in the rendered page, and fails the build for
-one that names no page. A local `jekyll build` has the wrong addresses until
-the script is run on its `_site`.
+Jekyll: it corrects the address in the rendered page. If the page is absent
+from the current version, it points to the newest version that has it, and
+fails the build when no version has it. A local `jekyll build` has the wrong
+addresses until the script is run on its `_site`.
 
 **No line may START with a word in angle brackets** (`<id>`, `<the
 application>`), in a code span or not: it is read as an HTML element, and the
