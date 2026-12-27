@@ -216,6 +216,40 @@ const RISC_COMMON_MEMBERS = SsfModel.common('risc');
  */
 const STS_PREFIX = 'urn:iya:sts:secevent:event-type:';
 
+/**
+ * One of a closed list, the first when the value is not on it.
+ *
+ * @param value - the value asked for
+ * @param all - the values there are
+ * @returns the value
+ */
+function oneOf(value, all) {
+  log.debug("Entering oneOf().");
+  log.debug("Leaving oneOf().");
+  return all.indexOf(value) >= 0 ? value : all[0];
+}
+
+/**
+ * A generator of one of the events about an AI agent (#3028): its own
+ * members, and when it happened.
+ *
+ * @param members - builds the event's own members from the values
+ * @returns the generator
+ */
+function agentEvent(members) {
+  log.debug("Entering agentEvent().");
+  log.debug("Leaving agentEvent().");
+  return function (values) {
+    log.debug("Entering generate().");
+    const v = values || {};
+    const payload = Object.assign(members(v), {
+      event_timestamp: Number(v.event_timestamp) ||
+                       Math.floor(Date.now() / 1000) });
+    log.debug("Leaving generate().");
+    return payload;
+  };
+}
+
 // WHAT EACH ROW DOES: its payload from what a caller supplied, by URI. A row
 // with no member, and the key-rotation family, are not here (see rowOf()).
 const GENERATORS = {
@@ -461,6 +495,33 @@ const GENERATORS = {
     log.debug("Leaving generate().");
     return payload;
   },
+  // WHAT HAPPENS TO AN AI AGENT AND IS NO CAEP EVENT (#3028). Each says what
+  // moved and never who moved it, or whose words the reason was.
+  [STS_PREFIX + 'agent-status-changed']: agentEvent(function (v) {
+    const all = ['active', 'suspended', 'restricted', 'quarantined',
+                 'expired', 'revoked', 'terminated'];
+    const was = ['inactive'].concat(all).indexOf(v.previous_status) >= 0;
+    return Object.assign({ current_status: oneOf(v.current_status, all) },
+                         was ? { previous_status: v.previous_status } : {});
+  }),
+  [STS_PREFIX + 'agent-ownership-changed']: agentEvent(function (v) {
+    return { role: oneOf(v.role, ['owner', 'sponsor']) };
+  }),
+  [STS_PREFIX + 'agent-delegation-changed']: agentEvent(function (v) {
+    return { delegation_id: String(v.delegation_id || ''),
+             change: oneOf(v.change, ['granted', 'suspended', 'resumed',
+                                      'revoked']) };
+  }),
+  [STS_PREFIX + 'agent-hold-changed']: agentEvent(function (v) {
+    return { hold_id: String(v.hold_id || ''),
+             change: oneOf(v.change, ['placed', 'restored']) };
+  }),
+  [STS_PREFIX + 'agent-approval-revoked']: agentEvent(function (v) {
+    return { approval_id: String(v.approval_id || '') };
+  }),
+  [STS_PREFIX + 'agent-runtime-compromised']: agentEvent(function () {
+    return {};
+  }),
   [STS_PREFIX + 'announcement']: function (values) {
     log.debug("Entering generate().");
     const v = values || {};
@@ -593,9 +654,10 @@ const CAEP_EVENTS = familyRows('caep');
 const RISC_EVENTS = familyRows('risc');
 
 /**
- * This service's own event types, about its keys and its people; only
+ * This service's own event types, about its keys and its people.
  * `pep-policies-changed` (#2028) and `access-request-finished` (#2022)
- * have a subject, the application.
+ * have a subject, the application, and the `agent-*` types (#3028) the
+ * agent or the held person; the rest have none.
  */
 const STS_EVENTS = familyRows('sts');
 
@@ -1479,6 +1541,11 @@ module.exports = {
    * access request it submitted finished (#2022).
    */
   ACCESS_REQUEST_FINISHED: STS_PREFIX + 'access-request-finished',
+  /**
+   * This service's event type reporting an AI agent's runtime compromised
+   * (#3028), the one of its own it also acts on when a partner sends it.
+   */
+  AGENT_RUNTIME_COMPROMISED: STS_PREFIX + 'agent-runtime-compromised',
   STATUSES: STATUSES,
   supportedEventUris: supportedEventUris,
   validateEvent: validateEvent,

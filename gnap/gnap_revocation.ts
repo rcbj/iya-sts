@@ -797,9 +797,19 @@ class GnapRevocation {
     const grant = store.getGrant(record.grantId);
     const owner = this.ownerProblem(record.username ||
                                     (grant && grant.ro && grant.ro.username));
-    const problem = owner || (grant && grant.client
+    let problem = owner || (grant && grant.client
       ? this.grantClientProblem(grant)
       : this.clientProblem(record.instanceId));
+    // An agent's token (#3028) is read again at every use: its delegation,
+    // its agent and its execution session.
+    const agentCode = problem ? null
+      : require('../oauth-oidc/agent_renewal').ended(Object.assign(
+        { client_id: (grant && grant.client && grant.client.identifier) ||
+          record.instanceId }, record));
+    if (agentCode) {
+      problem = { code: agentCode, why: 'the delegation, the agent or the ' +
+                  'execution session it was issued on has ended' };
+    }
     log.debug("Leaving GnapRevocation.tokenProblem(). " +
               (problem ? problem.code : 'live'));
     return problem;

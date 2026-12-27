@@ -63,6 +63,9 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "RFC 8414 section 2" })
   authorization_endpoint?: string;
 
+  @member(#{ cite: "draft-ietf-oauth-identity-assertion-authz-grant-06" })
+  authorization_grant_profiles_supported?: string[];
+
   @member(#{ cite: "RFC 9207 section 3" })
   authorization_response_iss_parameter_supported?: boolean;
 

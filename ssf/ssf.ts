@@ -413,7 +413,13 @@ class SharedSignals {
   // The computation is `ssf_http.ts`'s `transmitterIssuer()`, because
   // `ssf_receivers.ts` needs the same answer for a seeded stream and cannot
   // require this file (this file requires it).
-  private issuerFor(req: Req): string {
+  /**
+   * This realm's issuer.
+   *
+   * @param req - the request, or null for this process's own address
+   * @returns the issuer
+   */
+  issuerFor(req: Req): string {
     const { log, transport } = this.deps;
     log.debug('Entering SharedSignals.issuerFor().');
     const value = transport.transmitterIssuer(req);
@@ -1072,6 +1078,8 @@ class SharedSignals {
       // event on a poll stream has been said. Whether it arrived is the
       // stream's own counters, three lines down, and conflating the two would
       // make a poll stream look like a transmitter that never says anything.
+      // An automatic event whose operation rolls back after this line is
+      // withdrawn from the queue and is still counted here (#3295).
       this.deps.caep.noteTransmitted(record, claims);
       // AND THE ACCOUNT REGISTER, on exactly the same terms. Neither call
       // knows about the other and each answers null for an event of the
@@ -4657,6 +4665,66 @@ class SharedSignals {
   }
 
   // ---------------------------------------------------------------------------
+  // ONE OF THIS SERVICE'S OWN EVENT TYPES ABOUT A SUBJECT THE CALLER BUILT
+  // (#3028): `emitProtocolEvent()` for what CAEP has no type for. The streams
+  // are chosen by the same two questions, so a subject list, a person's own
+  // stream and a family's scope hold here as they do there. Never rejects.
+  // ---------------------------------------------------------------------------
+  /**
+   * Sends one of this service's own event types about a subject.
+   *
+   * @param asked - `protocol`, `type` (the name after the prefix),
+   *   `subject` and `values`
+   * @returns a promise of `{ sent, streams }`, with `why` when nothing was
+   *   sent; it never rejects
+   */
+  async emitOwnEvent(asked: Json): Promise<EmitResult> {
+    const { log, events, streams, errorCodes } = this.deps;
+    log.debug('Entering SharedSignals.emitOwnEvent(). ' + asked.type);
+    if (!this.enabled()) {
+      log.debug('Leaving SharedSignals.emitOwnEvent(). SSF is off.');
+      return { sent: 0, streams: 0 };
+    }
+    const uri = events.STS_PREFIX + String(asked.type || '');
+    let found = 0;
+    try {
+      const row: Json = events.EVENT_BY_URI[uri];
+      if (!row || !asked.subject) {
+        throw new Error('it is no event type of this service, or names ' +
+                        'nobody');
+      }
+      const payload = row.generate(asked.values || {});
+      const verdict: Json = events.validateEvent(uri, payload);
+      if (!verdict.ok) {
+        throw new Error(verdict.errors.join(' '));
+      }
+      const candidates = streams.listStreams().filter((record: Json) => {
+        return streams.deliversEvent(record, uri) &&
+               this.coversSubject(record, asked.subject);
+      });
+      found = candidates.length;
+      // ONE `txn` FOR EVERY SET THIS ONE EVENT BECOMES (SSF 1.0 4.1.9).
+      const txn = this.newTxn();
+      const reports = await Promise.all(candidates.map((record: Json) => {
+        return this.transmit(record, { txn: txn, uri: uri, payload: payload,
+          subject: asked.subject, toe: payload.event_timestamp });
+      }));
+      const sent = reports.filter((one) => {
+        return one.ok;
+      }).length;
+      log.debug('Leaving SharedSignals.emitOwnEvent(). ' + sent + ' of ' +
+                found + ' stream(s).');
+      return { sent: sent, streams: found, reports: reports };
+    } catch (e) {
+      log.error(errorCodes.tag('STS-AGENT-0562') + 'ssf: a ' + uri +
+                ' from ' + asked.protocol + ' was not sent: ' +
+                ((e && e.message) || e));
+      log.debug('Leaving SharedSignals.emitOwnEvent(). Failed.');
+      return { sent: 0, streams: found, why: String((e && e.message) || e) };
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // THE CAEP CONSOLE AND MANAGEMENT API.
   //
   // `/admin/caep`, `/admin/caep-sessions` and `/admin-api/caep` reach this
@@ -6867,6 +6935,8 @@ export = {
   // What an embedded remote PEP pulls moved (#2028).
   pepPoliciesChanged: slot.forward('pepPoliciesChanged'),
   accessRequestFinished: slot.forward('accessRequestFinished'),
+  emitOwnEvent: slot.forward('emitOwnEvent'),
+  issuerFor: slot.forward('issuerFor'),
   emitProtocolEvent: slot.forward('emitProtocolEvent'),
   caepReport: slot.forward('caepReport'),
   caepAction: slot.forward('caepAction'),

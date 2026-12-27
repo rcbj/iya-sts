@@ -611,6 +611,19 @@ async function acceptInRealm(tokenBytes, opts) {
   }
   check('the client has not signed out since', true);
 
+  // Nor a ticket whose client is not a person's own username (#3419).
+  const misnamed = principals.ticketNameRefusal(ticketPart);
+  if (misnamed) {
+    check('the client is a person\'s own username', false, misnamed.eText);
+    log.debug("Leaving acceptInRealm(). The client's name.");
+    // error-code: none — the code is the refusal's own, STS-KRB-0103 or 0272
+    return { errorCode: misnamed.errorCode,
+             // An acceptor is not the KDC: KRB_ERR_GENERIC for its (29).
+             reply: errorReply(misnamed.code === 29 ? 60 : misnamed.code,
+                               misnamed.eText),
+             checks: checks, ok: false };
+  }
+
   // 7. The replay cache. The check a mock is most tempted to skip, and the only
   // thing between a captured AP-REQ and a free impersonation.
   pruneReplayCache(nowDate.getTime());

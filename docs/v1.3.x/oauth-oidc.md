@@ -644,8 +644,8 @@ agreed each application may ask for. Whichever door is used:
   refresh grant refuses it (`invalid_grant`) when a consent it stood on was
   withdrawn at or after that instant. Consenting again does not revive it.
 * **A renewal is refused while the token register cannot be read**: HTTP 503
-  `temporarily_unavailable`. Nothing is spent, and the same refresh token
-  works when it is presented again later.
+  `temporarily_unavailable` with a `Retry-After`. Nothing is spent, and the
+  same refresh token works when it is presented again later.
 * **The refresh grant re-checks consent at every refresh**, in both modes,
   against the directory. That makes it hold on every node, including for a
   token the withdrawal's revocation never saw.
@@ -1875,7 +1875,8 @@ the request was a verified request object.
 `authorization_details` is accepted at the authorization, token and PAR
 endpoints. A **type belongs to the resource application that declares it**
 (`oauthAuthorizationDetailsType`, a name or a JSON definition with a JSON
-Schema), plus the built-in OpenID4VCI `openid_credential`. An unknown or
+Schema), plus the built-in OpenID4VCI `openid_credential` and, in a token
+exchange only, [`agent_transaction`](agents.md#approving-one-transaction). An unknown or
 non-conforming detail is refused `invalid_authorization_details` in every mode.
 The token is addressed to the type's resource. Consent draws each detail and is
 asked **every time**. The refresh token keeps the whole grant, and a token
@@ -1908,7 +1909,8 @@ and must compile (`STS-REG-0374`). A definition stored before then is still
 used as it is; the application's Access types tab marks it, and
 `/admin/mode`'s `access-type-schemas` row lists it, until it is rewritten.
 `authorization_details_types_supported` in both discovery documents is
-`openid_credential` plus every declared type in the realm. A named
+`openid_credential` and every declared type in the realm, then
+`agent_transaction` where an agent of the realm has an OAuth client. A named
 authorization server may publish a narrower list, and a client may register
 `authorization_details_types` (section 10) to limit itself. `authorization_details`
 is also accepted inside a request object.
@@ -2223,7 +2225,7 @@ since [#102](https://github.com/rcbj/iya-sts/issues/102) it follows section 2.1:
   Revoking an access token revokes that token alone.
 * **503 `temporarily_unavailable` means it is not finished** (section 2.2.1):
   not every token of the grant could be read. The token presented is revoked
-  all the same. Send the request again.
+  all the same. Send the request again after the time in `Retry-After`.
 
 `revocation_endpoint_auth_methods_supported` is the same list as
 introspection's, `none` included.
@@ -2261,6 +2263,8 @@ it may not name this service's own protected scopes.
 An RFC 7592 update must name the client's own `client_id` and, if it sends a
 `client_secret`, the one it was issued. A registration access token for a
 client that no longer exists is revoked and answered `401 invalid_token`.
+An update or a delete of a client that an [agent](agents.md) holds is answered
+`403 access_denied`: an agent does not change its own client.
 
 A **software statement** (RFC 7591 section 2.3) is trusted when this realm
 issued it (from an application's page or
@@ -2666,8 +2670,8 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.requestObjectJtiRetentionS` | `STS_OAUTH2_REQUEST_OBJECT_JTI_RETENTION_S` | `3600` | yes | How long a spent `jti` is remembered when its object has no `exp`. |
 | `oauth2.requestUriTimeoutMs` | `STS_OAUTH2_REQUEST_URI_TIMEOUT_MS` | `5000` | yes | How long a registered `request_uri` may take: the deadline for the whole fetch, from the wait for a connection to the last byte of the answer, and the longest pause while the answer arrives. |
 | `oauth2.requestUriMaxBytes` | `STS_OAUTH2_REQUEST_URI_MAX_BYTES` | `65536` | yes | The largest answer a `request_uri` may give. |
-| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a key set fetched from a client's `jwks_uri` is reused. |
-| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | The least time between two fetches of one `jwks_uri` for a `kid` the cached set lacks. |
+| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a key set fetched from a client's `jwks_uri` is reused, in each process. |
+| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | The least time between two fetches of one `jwks_uri` for a `kid` the cached set lacks, in each process. |
 | `oauth2.requestUriCacheS` | `STS_OAUTH2_REQUEST_URI_CACHE_S` | `0` | yes | How long a fetched `request_uri` answer is reused; 0 fetches every time. |
 | `oauth2.requestObjectEncryptionKeyBits` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of the RSA key each realm publishes (`use: enc`) for encrypted request objects. |
 | `oauth2.requestObjectEncryptionCurve` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE` | `P-256` | yes | The curve of the EC key each realm publishes for ECDH-ES request object encryption. |

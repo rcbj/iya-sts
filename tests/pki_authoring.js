@@ -50,6 +50,7 @@ delete process.env.CONFIG_FILE;
 
 const authoring = require('../common/pki_authoring');
 const pki = require('../common/pki');
+const errorCodes = require('../common/error_codes');
 const x509 = require('../common/crypto_impl/x509');
 // The page. Requiring it registers `/admin/pki` and starts nothing (see the
 // root CLAUDE.md's
@@ -96,6 +97,94 @@ function refuses(t, fn, pattern, what) {
   }
   t.check(pattern.test(threw.message), what, threw.message);
   log.debug("Leaving refuses().");
+}
+// A REALM'S LIST IS ITS OWN BRANCH AND WHAT IT ISSUED (#3269): the service
+// Root is the default realm's to sign with and to replace.
+async function theRealmsBranchAndTheRoot(t, stored) {
+  log.debug("Entering theRealmsBranchAndTheRoot().");
+  const ids = function (realm) {
+    return pki.issuers(realm).map(function (one) {
+      return one.id;
+    });
+  };
+  t.equal(ids(STORE).join(), 'tier:intermediate,tier:issuing,' +
+          stored.object.id, 'a realm is offered its own branch and its store');
+  const draft = function (realm, profile, issuer) {
+    return Object.assign({},
+      authoring.applyProfile(authoring.defaultDraft(realm), profile),
+      { pki_key_alg: 'ec-p256', pki_dn_cn: 'Chosen Issuer', pki_sig_alg: '',
+        pki_issuer: issuer });
+  };
+  const count = pki.objects(STORE).length;
+  const named = await authoring.issue(STORE,
+                                      draft(STORE, 'intermediate-ca',
+                                            'tier:root'));
+  t.check(!named.ok && errorCodes.codeOf(named) === 'STS-PKI-0341' &&
+          pki.objects(STORE).length === count,
+          'the Root named as the issuer is refused, and nothing is stored',
+          JSON.stringify([errorCodes.codeOf(named), named.errors]));
+
+  // One a realm stored earlier, and one issued from that.
+  const row = pki.rawRowFor(STORE);
+  const kept = row.objects;
+  const held = pki.objectFor(STORE, stored.object.id);
+  row.objects = kept.concat([
+    Object.assign({}, held, { id: 'under-root', issuerId: 'tier:root' }),
+    Object.assign({}, held, { id: 'under-that', issuerId: 'under-root' }),
+    Object.assign({}, held, { id: 'under-branch',
+                              issuerId: 'tier:intermediate' })]);
+  pki.saveRow(STORE, row);
+  const offered = ids(STORE);
+  t.check(offered.indexOf('under-root') < 0 &&
+          offered.indexOf('under-that') < 0 &&
+          offered.indexOf('under-branch') >= 0,
+          'a stored authority is offered when it is under the realm\'s ' +
+          'branch, and not when it is under the Root itself',
+          offered.join());
+  const chained = await authoring.issue(STORE, draft(STORE, 'tls-server',
+                                                     'under-that'));
+  t.equal(errorCodes.codeOf(chained), 'STS-PKI-0341',
+          'and naming it is refused the same way');
+  const after = pki.rawRowFor(STORE);
+  after.objects = kept;
+  pki.saveRow(STORE, after);
+
+  const branch = await authoring.issue(STORE, draft(STORE, 'tls-server',
+                                                    'tier:issuing'));
+  const chain = branch.ok ? authoring.chainFor(STORE,
+    pki.objectFor(STORE, branch.object.id)) : [];
+  t.check(branch.ok && chain.length === 3 &&
+          chain[2] === pki.serviceRoot().certificatePem,
+          'the realm\'s Issuing CA still signs, and the chain above what it ' +
+          'signs still ends at the Root', (branch.errors || []).join(' ') +
+          chain.length);
+  if (branch.ok) {
+    pki.removeObject(STORE, branch.object.id);
+  }
+
+  const before = pki.serviceRoot().certificatePem;
+  const pair = { certificatePem: held.certificatePem,
+                 privateKeyPem: held.privateKeyPem };
+  for (const scope of [STORE, pki.PROCESS_SCOPE]) {
+    const put = await pki.importCa(scope, 'root', pair);
+    t.check(!put.ok && errorCodes.codeOf(put) === 'STS-PKI-0342' &&
+            pki.serviceRoot().certificatePem === before,
+            'a Root imported for "' + scope + '" is refused and the Root is ' +
+            'what it was', JSON.stringify([errorCodes.codeOf(put),
+                                           put.errors]));
+  }
+
+  const own = await pki.buildChain('default', { organisation: 'Acme' });
+  t.check(own.ok && ids('default').indexOf('tier:root') >= 0,
+          'the default realm is offered the Root',
+          (own.errors || []).join(' '));
+  const signed = await authoring.issue('default',
+    draft('default', 'intermediate-ca', 'tier:root'));
+  t.check(signed.ok, 'and signs with it', (signed.errors || []).join(' '));
+  if (signed.ok) {
+    pki.removeObject('default', signed.object.id);
+  }
+  log.debug("Leaving theRealmsBranchAndTheRoot().");
 }
 
 async function run(t) {
@@ -470,11 +559,12 @@ async function run(t) {
           'and the objects the pane issued are STILL THERE — a button ' +
           'labelled "build the certificate authority" has no business ' +
           'discarding somebody\'s key pairs');
-  t.equal(pki.issuers(STORE).length, 4,
-          'the issuer list is now the three tiers plus the CA this pane ' +
-          'issued — FOUR and not five, because the leaf beside it is not a ' +
-          'certificate authority and offering it would produce an encoder ' +
-          'error two clicks later naming neither');
+  t.equal(pki.issuers(STORE).length, 3,
+          'the issuer list is now the realm\'s own two tiers plus the CA ' +
+          'this pane issued — THREE and not four, because the leaf beside it ' +
+          'is not a certificate authority and offering it would produce an ' +
+          'encoder error two clicks later naming neither');
+  await theRealmsBranchAndTheRoot(t, first);
 
   pki.clearChain(STORE);
   t.check(!pki.hasChain(STORE), 'removing the hierarchy removes the tiers');

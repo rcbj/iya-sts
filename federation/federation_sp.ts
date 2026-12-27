@@ -2896,7 +2896,8 @@ class FederationSp {
   }
 
   // What makes somebody an administrator a partner may not assert: a place
-  // on the realm's console roster (Admin Read or Admin Write) or REMOTE_PEPS,
+  // on the realm's console roster (Admin Read, Admin Write or Security
+  // Administrator) or REMOTE_PEPS,
   // which hands out the policies this service enforces its own access with.
   // '' for nobody. The roster is the one of the realm the sign-in is in.
   private administratorRole(username) {
@@ -5226,7 +5227,11 @@ class FederationSp {
                (this.autocreateOn(record)
                  ? 'on but the directory declined to create one.'
                  : 'off on this relationship.'));
-      errorCodes.mark(res, 'STS-FED-0090');
+      // The directory's own reason where it gave one (#3279, #3349); the
+      // person is told only that they were not provisioned.
+      errorCodes.mark(res, ['STS-LDAP-0311', 'STS-LDAP-0312']
+        .indexOf(fedSaid.refusedWith) !== -1
+        ? fedSaid.refusedWith : 'STS-FED-0090');
       log.debug("Leaving FederationSp.startFederatedSession().");
       return this.refuse(res, record, HttpStatus.FORBIDDEN,
         Sentence.say('refusals.federation.what.notProvisioned'),

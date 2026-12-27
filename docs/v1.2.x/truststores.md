@@ -251,6 +251,9 @@ These use cases name where a truststore is assigned. [PKI use cases](pki-use-cas
 lists the checks a certificate is held to, under ids that are mostly the same;
 this list splits a few of them by source or format and adds the use cases that
 check no certificate, such as key sets.
+The kubelet, the Kubernetes API server and the external AuthZEN PDP are held to
+what is assigned: an assignment that cannot be read, or that holds no
+certificate, refuses the connection.
 
 `Kind` says whether a use case is assigned truststores, and of which kind.
 `x509` names certificate truststores, `spiffe` SPIFFE bundle truststores,

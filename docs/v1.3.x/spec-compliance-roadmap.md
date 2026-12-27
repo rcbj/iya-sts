@@ -476,6 +476,16 @@ Kerberos and data keys with the code that uses them. A key daemon of the
 service's own is the alternative for what the token cannot hold, and an
 OpenSSL engine or provider was rejected.
 
+## Agentic identity
+
+The register is [Agents](agents.md): an entry under `ou=agents`, a
+lifecycle, and credential references. Registering an agent confers no
+authority and issues no token.
+
+| What is not built | Why | Roadmap |
+|---|---|---|
+| Authority from the register | The entry, the lifecycle and the credential references exist. A credential is a reference, an attestation is a digest, and a capability is a description. None of them is a permission. No token is issued because an agent was registered. | In progress, #3028 |
+
 ## Recording a gap or a decision
 
 * A gap in a specification the service claims, or a decision not to build

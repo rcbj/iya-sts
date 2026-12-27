@@ -464,15 +464,13 @@ async function run(t) {
   if (pgUrl) {
     await against(t, pgUrl, 'postgres');
   } else {
-    t.log.info('=== A-E. PostgreSQL skipped: STS_TEST_POSTGRES_URL names ' +
-               'no database (the in-process suite has none) ===');
+    t.skip('A-E (PostgreSQL)', 'STS_TEST_POSTGRES_URL names no database');
   }
   const mariaUrl = process.env.STS_TEST_MARIADB_URL || '';
   if (mariaUrl) {
     await against(t, mariaUrl, 'mariadb');
   } else {
-    t.log.info('=== A-E. MariaDB skipped: STS_TEST_MARIADB_URL names no ' +
-               'database ===');
+    t.skip('A-E (MariaDB)', 'STS_TEST_MARIADB_URL names no database');
   }
   log.debug("Leaving run().");
 }

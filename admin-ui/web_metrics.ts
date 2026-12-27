@@ -186,9 +186,67 @@ class MetricsPage {
        '<tr><td colspan="3">' + t.html('consoleMetrics.derived.none') +
        '</td></tr>') +
       '</table>' +
-      kit.note(t.html('consoleMetrics.derived.tgtNote'))));
+      kit.note(t.html('consoleMetrics.derived.tgtNote')))) +
+      MetricsPage.agents(snap.agents, t);
 
     return inner;
+  }
+
+  /**
+   * Draws the agents tab (#3028): the realm's figures, and each agent
+   * host's session beside them.
+   *
+   * @param agents - the snapshot's `agents`
+   * @param t - the page's translator (#539)
+   * @returns the tab as HTML
+   */
+  static agents(agents, t) {
+    if (!agents) {
+      return '';
+    }
+    const names = ['unique', 'peakPresent', 'registered', 'destroyed',
+      'sessionsStarted', 'sessionsEnded', 'delegationsRecorded',
+      'delegationsRevoked', 'tokensIssued', 'tokensRefused', 'authenticated',
+      'authenticationsRefused', 'permits', 'denies', 'approvalsRequested',
+      'approvalsSpent', 'riskDecisions'];
+    const inSession = ['unique', 'registered', 'destroyed', 'peakPresent',
+      'sessionsStarted', 'delegationsRecorded', 'tokensIssued',
+      'tokensRefused'];
+    const line = function (name, value) {
+      return '<tr><td>' + t.html('consoleMetrics.agents.' + name) +
+        '</td><td class="num">' + value + '</td></tr>';
+    };
+    const rows = agents.hostSessions.rows.map(function (row) {
+      return '<tr><td>' + kit.esc(row.hostName) + '<br><code>' +
+        kit.esc(row.id) + '</code></td><td>' +
+        t.html(row.live ? 'consoleMetrics.agents.live'
+          : 'consoleMetrics.agents.ended') + '</td><td>' +
+        kit.whenText(Date.parse(row.openedAt)) + '</td>' +
+        inSession.map(function (name) {
+          return '<td class="num">' + row[name] + '</td>';
+        }).join('') + '</tr>';
+    }).join('');
+    return '<h2 data-tab="agents">' +
+      t.html('consoleMetrics.agents.heading') + '</h2>' +
+      kit.frame(kit.note(t.html('consoleMetrics.agents.note')) +
+        '<table><tr><th>' + t.html('consoleMetrics.agents.figure') +
+        '</th><th class="num">' + t.html('consoleMetrics.agents.count') +
+        '</th></tr>' + line('present', agents.present) +
+        names.map(function (name) {
+          return line(name, agents[name]);
+        }).join('') + '</table>' +
+        kit.frame('<h3>' + t.html('consoleMetrics.agents.hostSessions',
+          { live: agents.hostSessions.live, held: agents.hostSessions.held }) +
+        '</h3><table><tr><th>' + t.html('consoleMetrics.agents.host') +
+        '</th><th>' + t.html('consoleMetrics.th.state') + '</th><th>' +
+        t.html('consoleMetrics.agents.opened') + '</th>' +
+        inSession.map(function (name) {
+          return '<th class="num">' +
+            t.html('consoleMetrics.agents.' + name) + '</th>';
+        }).join('') + '</tr>' +
+        (rows || '<tr><td colspan="' + (inSession.length + 3) + '">' +
+          t.html('consoleMetrics.agents.none') + '</td></tr>') +
+        '</table>'));
   }
 
   /**

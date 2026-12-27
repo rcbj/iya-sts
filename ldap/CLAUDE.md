@@ -416,12 +416,15 @@ from `listen()`* is the rule this is an instance of.
    "checked, and it was one factor"; and TWO FACTORS MEANS TWO, so a
    passwordless `["hwk"]` is FALSE.
 
-   **A GROUP HERE GRANTS NOTHING, WITH EXACTLY TWO EXCEPTIONS**, and both pages
-   say so where a reader will see it. The exceptions are `cn=admin-read` and
-   `cn=admin-write` (`admin.readGroup`, `admin.writeGroup`), which decide who may
+   **A GROUP HERE GRANTS NOTHING, WITH EXACTLY THREE EXCEPTIONS**, and both
+   *pages
+   say so where a reader will see it. The exceptions are `cn=admin-read`,
+   `cn=admin-write` and `cn=security-admin` (`admin.readGroup`,
+   `admin.writeGroup`, `admin.securityGroup`), which decide who may
    use the ADMIN CONSOLE — the SIXTH slot below is what carries this module's
-   group functions to `admin-ui/admin_rbac.ts` so that they can. Even those two
-   grant nothing outside `/admin`: no token, assertion, ticket, PAC or credential
+   group functions to `admin-ui/admin_rbac.ts` so that they can. Even those
+   three grant nothing outside `/admin`: no token, assertion, ticket, PAC or
+   credential
    is changed by being in one, and every protocol endpoint answers a member
    exactly as it answers anybody else. The general sentence is what matters and
    is why it is qualified rather than dropped everywhere it appears. No
@@ -435,7 +438,7 @@ from `listen()`* is the rule this is an instance of.
    could do.
 
    **A SIXTH HOOK IS THE FIRST THAT HANDS OVER A WRITER.** `admin_rbac.js`
-   decides who may use `/admin`, out of two ordinary groups in this directory,
+   decides who may use `/admin`, out of three ordinary groups in this directory,
    and this module fills its `setDirectory()` slot at require time with
    `groupsOfUser`, `readGroupEntry`, `writeGroupEntry`, `groupDnFor`,
    `normalizeDn`, `existingUserEntry`, `usernameOfEntry`, `nameUsableInDn`,
@@ -1316,6 +1319,70 @@ realm of this service is keyed `realm:<id>`, not by its identifier
 (`oidfed/subordinate_events.ts` argues why), and an `events` entry is never
 deleted — it outlives the subordinate it is about.
 
+## `ou=agents`: AN AGENT (#3028)
+
+`ou=agents` is the agent register: one entry per agent under the realm's
+base, structural class `stsAgent`, `cn` a UUID `common/agents.ts` assigns.
+It is not `ou=agents,ou=spiffe`. A credential reference stored on the entry
+confers no authority.
+
+**Everything that carries authority on an agent or a delegation is a protected
+field**, so an LDAP modify needs Admin Write in every mode, and the registers
+write as the directory (`ProtectedFields.asDirectory()`), having asked the
+access-control policy first. **A new attribute of either model is protected, or
+is named as one that only describes** in `tests/agent_admin_faults.js`, which
+fails until one of the two is done.
+
+## `ou=agentPlatforms`: AN OUTSIDE ISSUER BELIEVED ABOUT AGENTS (#3028)
+
+One entry per registration, `common/agent_platforms.ts`. Every write under it
+is the Security Administrator's by any door (`securityNeedOf()`), because a
+key written there is a key this realm then believes.
+
+## `ou=delegations`: A DELEGATION RELATIONSHIP, FOUND BY WHO IT NAMES (#3028)
+
+One entry per relationship; `common/agent_delegations.ts` says what it means.
+**The index is here and not there**: `delegationIndex()`, one per realm, by
+delegator, delegate, sponsor, parent and ordered pair, so a token request
+lists nothing. That module kept its own, built once for every realm
+together, and never heard of a grant or a revoke another process made.
+`touchDirectory()` marks the key of every write under the container, local or
+replicated, and the next lookup reads the marked entries. **A write that
+names no DN drops the index**, and the agents' below, and the next token
+request reads both containers whole. Every write and every delete of one entry
+names it; a rename and a realm restored or removed do not. Give a new writer's
+`touchDirectory()` its DN: `tests/agent_hot_path_reads.js` deletes a group and
+measures the next request.
+
+**The console's list is a page of the same index** (`pageDelegationEntries()`):
+it keeps each row's status, expiry and `createTimestamp`, so a filter reads
+only the entries of the page. At most the newest 10,000 of one party are looked
+through, and with no party named the newest 200, which are kept in order.
+
+A REVOKE IS NEVER MERGED AWAY: `directory_merge.js` keeps a stored `revoked`
+over a suspend or a resume that raced it, with its history.
+
+**AN AGENT CHANGED BY TWO PROCESSES AT ONCE** is merged by `mergeAgent()` in
+the same file, not compared and refused: every agent act stays one synchronous
+read and write, and the more severe act stands as if it had come second. A
+lifecycle and the record of its act move together; every credential and
+attestation either side holds is kept, by id; and an agent that ended up
+suspended or ended keeps no active credential. A new act that takes a severity
+away, or removes a credential, owes that function its case. What it does not
+decide is two agents given one reference at once: both keep it, and
+`agentForOauthClient()` and `workload()` then name neither.
+`tests/agent_register_races.js`.
+
+**Which agent holds a credential is an index, never a listing.** Every token
+request asks it. `agentEntriesBySlot()` keeps, per realm, reference to entry,
+and `touchDirectory()` marks the entry a write named, so a local write and one
+applied from another process are both read again at the next lookup, and
+nothing else is. A write that did not say where reads the container once. An
+entry whose records cannot be parsed keeps the references it had and answers
+`unreadable` for them and for whatever its text still mentions;
+`common/agents.ts` refuses on that (`STS-AGENT-0350`), because "no agent
+holds this client" is then not known. `tests/agent_client_index.js`.
+
 ## `stsCibaUserCode`: THE PERSON'S CIBA USER CODE (2026-09-23, #131)
 
 The secret a CIBA client that registered `backchannel_user_code_parameter`
@@ -1720,14 +1787,16 @@ SCIM id. `resourceIdOfDn()` is the other direction, for member and manager value
 **TWO PROCESSES THAT CREATE ONE PERSON AT ONCE KEEP BOTH VALUES** (the same day).
 A request worker knows only its own store until replication reaches it, so two first
 sign-ins by one person on two workers each assigned a random UUID, each issued tokens
-under it, and the store kept the last row. `applyEntry()` asks `mergeCreateRace()` about
-the row it is replacing: two creates within `CREATE_RACE_WINDOW_S` (60s) of each other
-keep the LOWER value as `entryUUID` and the other on `stsEntryUuidAlias`, and a
+under it, and the store kept one row. `applyEntry()` asks `mergeCreateRace()` about
+the row it is replacing: the COMMITTED value stays `entryUUID` (the lower of the two did
+until #3327) and the loser's goes on `stsEntryUuidAlias`, and a
 microtask writes that answer back as this process's own write — after the replication
-applier has recorded the row it applied, before any request can read the entry. Every
-process reaches the same answer in either order and writes it back once. A RE-CREATE —
-created long after the entry it replaced — is not merged, so a coalesced delete cannot
-alias a deleted person's subject onto a new one. The alias is carried by `putEntry()` and
+applier has recorded the row it applied, before any request can read the entry. Only the
+process that lost writes it, once. A RE-CREATE is not merged, so a coalesced delete cannot
+alias a deleted person's subject onto a new one: `applyEntry()` asks only when
+persistence says `racing`, that the store never held the copy being replaced
+(`persistence/CLAUDE.md`, #3327), and `CREATE_RACE_WINDOW_S` (60s) is a second bound.
+The alias is carried by `putEntry()` and
 a modify, indexed by `entryByUuid()`, operational and client-unwritable like `entryUUID`.
 Downstream, `authn.js`'s `sameIdentity()`, `person_assertions.subjectIsSelf()` and
 `oauth2.js`'s refresh (which KEEPS the aliased `sub` its relying party holds) resolve an
@@ -1812,6 +1881,25 @@ one-entry-per-person rule (`existingUserEntry()`, `byName`) does on a create
 is owed there too**, in `storedOf()` and `classify()`. Its normalizeDn is
 this file's rule, spelt again. `persistence/CLAUDE.md` (*THE BULK IMPORT*)
 has the rest.
+
+## A NEW USERNAME WRITTEN LIKE ANOTHER PERSON'S PRINCIPAL (#3349, 2026-12-24)
+
+**`principalNamesake()` is the one check, asked where a taken username is asked
+about.** In a realm with a KDC, `alice` and `alice@<this realm>` are written
+alike as Kerberos principals, and the first holder keeps the name: a new one is
+refused `STS-LDAP-0312` in either direction. Its header lists who asks it
+(`createUser()`, the LDAP add, modify and rename, SCIM's update,
+self-registration, a federated newcomer in `autoCreateUser()`) and who is not
+asked about. Which names are alike is `krb5_principals.js`'s
+`namesWrittenAlike()`, and it answers none where the realm has no KDC. It costs
+a create two or three indexed lookups. A registration waiting to be activated
+is a person here like any other.
+
+**Two creates at once share a claim**: `createClaimSpec()` claims `alice` for
+`alice@<this realm>` as well, so the second waits, catches up and is refused.
+A door that claims nothing for a taken username (a rename, a SCIM update, a
+sign-in that creates) claims nothing for this either. The offline bulk import
+does not ask; the KDC decides about such a pair at each request.
 
 ## A CREATE WAS A FUNCTION OF DIRECTORY SIZE, AND THE USERNAME INDEX IS WHY IT IS NOT (2026-09-07)
 
@@ -2121,6 +2209,14 @@ mode of forgetting to annotate a writer — or of adding a new one later — is 
 slower cache and never a wrong answer. Only the two writers on the hot path
 (`putEntry()` and `applyVcAttributes()`) are annotated at all; the other
 twenty-eight behave exactly as they did.
+
+**A write that names its DN costs a kept listing that entry, and no walk**
+(#3028, 2026-12-23): `noteWriteUnder()` notes the key on each ancestor's
+listing and `currentListing()` takes it from the store at the next read. Every
+token request writes an application's counter, so until then every one walked
+the whole realm, its agents and delegations included. It holds because a
+`touchDirectory(dn)` is about that one entry: a writer that changes several
+touches each, or names none.
 
 Only ANCESTORS are recorded, never the DN written to: `subtreeVersion()` is only
 ever asked about containers, and recording leaves would put one key in that map
@@ -2818,7 +2914,9 @@ mode.
   `ou=users` is found without paging the people. Past 1,000 answers it says so
   (`STS-ADMIN-0923`). A device's `owner` is its holder, not an authority, and
   is left to the device register (whose `forgetOwner()` removes a deleted
-  person's devices, below). `tests/deleted_references.js` holds both.
+  person's devices, below). `tests/deleted_references.js` holds both. What
+  names them among the agents is stored as the entry and follows nothing
+  (#3028, `common/agent_party.ts`).
 
   **AND AN APPLICATION'S OWN ROLES GO WITH IT (rcbj's decision of 2026-11-13
   on #1612).** A role made for one application (#310: `<role>@<app>`,
@@ -4015,6 +4113,14 @@ and the door claims it and writes again. The LDAP modify does that itself
 `admin-ui/CLAUDE.md` 8a-ii carries the rest; `tests/protected_fields.js`
 D25–D28.
 
+**NOR DO THEY CLOSE THEIR OWN ACCOUNT (#3345, rcbj 2026-12-24).**
+`securityRosterClosingRefusal()` is asked by the portal's deletion request
+before it disables the person: refused when no OTHER holder can sign in — a
+disabled holder is not somebody who is left — and otherwise inside the
+roster's claim, under the same key a removal takes, so a removal and a
+closing cannot take the last two. An administrator disabling somebody else is
+not asked. D29–D30, `tests/protocol/sts_last_security_administrator.js`.
+
 ## THE SECURITY ADMINISTRATOR'S WRITES OVER THE SOCKET (#645, 2026-11-02)
 
 `securityNeedOf()`, asked by `directoryWriteRefusal()` before the Admin
@@ -4028,6 +4134,16 @@ Product mode only, as the rest of this rule. (A `memberOf` naming that group
 was on the list until #1622; no client may write one now, and none grants.) The add and the modify pass
 their values by type (`ldapValuesByType()`); a modify's value DELETE is left
 out, since taking a value away grants nothing. `admin-ui/CLAUDE.md` 8a-ii.
+
+**An agent's `stsAgentApprovalPolicy`, `stsAgentUnassessedRisk` and
+`stsAgentCompromised` (#3028) need the role in EVERY mode**, on an add and a modify, a value's delete
+included (`agentFieldRefusal()`, `SecurityOperations.AGENT_ATTRIBUTES`).
+Admin Write, which the other protected fields ask, does not reach them.
+
+**An entry of `ou=policies` that decides standing approvals (#3028) needs the
+role in EVERY mode**, on an add, a modify, a rename or a delete, by what it
+holds and what the write gives it (`standingPolicyNeedOf()`,
+`xacml/standing_policy.ts`). Every other entry there stays Admin Write's.
 
 ## WHO MAY WRITE THIS DIRECTORY OVER THE SOCKET, IN PRODUCT MODE (2026-09-12)
 
@@ -4068,7 +4184,8 @@ Every refusal is `insufficientAccessRights` (50). Four decisions are in it:
   there. An explicit realm test was written first, mutation-tested, could change
   no answer, and was removed rather than left looking like the thing that decides.
 * **THE CONSOLE'S EMPTY-ROSTER RULE DOES NOT COUNT.** While no role group has a
-  member `rolesOf()` answers `open` and everybody holds both roles, which is what
+  member `rolesOf()` answers `open` and everybody holds the console roles, which
+  is what
   makes a fresh console reachable at all. Carried over, it would make every bound
   connection an administrator of the directory on exactly the deployment nobody
   has set up.
@@ -4313,7 +4430,7 @@ DIRECTORY OVER THE SOCKET*.
 | Reader | Sees |
 |---|---|
 | development (`unrestricted`) | everything |
-| Admin Read or Admin Write — the default realm's roster (every realm) or the realm's own (that realm); never a role held only through the open window | every entry in scope, every attribute |
+| Admin Read, Admin Write or Security Administrator — the default realm's roster (every realm) or the realm's own (that realm); never a role held only through the open window | every entry in scope, every attribute |
 | anybody bound | their OWN entry, whole — `memberOf` included |
 | a person, of another PERSON | `ldap.directoryReadableAttributes` — **EMPTY by default**, and empty means the other person is not there at all |
 | a person, of a GROUP | only one they are a direct member of (`member`, `uniqueMember`, `memberUid` read straight off the entry, never resolved), and then `objectClass`, `cn`, `description`; the member list with `ldap.groupMembersReadable` |
@@ -4629,7 +4746,10 @@ changing it; the block headed *THE CERTIFICATE BIND* above `server.bind` in
   identity, `0183`, logged STS-TLS-0063 — `common/CLAUDE.md` 3df); `stillHeld()` and revocation are asked; a disabled account
   is refused; nothing is read off a CN or subject and no entry is created.
   An APPLICATION's certificate is refused (`0185`) by #106's rule that only a
-  person binds. **A certificate from an outside authority trusted through
+  person binds. **A certificate that is an agent's credential binds nobody**,
+  a person's or a stored one included (`STS-AGENT-0693`, #3028): the register
+  of agents is asked by its fingerprint, and one that cannot answer refuses.
+  **A certificate from an outside authority trusted through
   `/admin/tls/trust` (`issuedHere: false`) was refused (`0182`, retired)
   until #1061**, which is how such an entry is now "configured ahead of
   time": the gate is asked `{ stored: true }`, and the certificate binds as
@@ -5126,3 +5246,34 @@ application attribute others read (`STS-REG-0382`), as the console does; a value
 already there can be taken off. `policyNames()` asks which groups a policy names
 of the parsed document, so an escaped or CDATA name is the name the PDP
 compares.
+
+## Two-person approval: LDAP and SCIM give nobody an administrator role (#3279)
+
+rcbj, 2026-12-24, to the merger: "Refuse at LDAP and SCIM". Neither protocol can
+answer "held", so while `admin.dualControl` is on `roleHolderAdded(before,
+after)` refuses the write: `STS-LDAP-0310` (53) from the add, modify and
+modifyDN handlers, `STS-SCIM-0097` from `putEntry()` when the principal's door
+is `scim`. The management API holds a grant already.
+
+**Every other door is asked one part of it, `entryNamedByRole()`**: is this new
+person, or this application's new identifier, one a console role lists already?
+A first sign-in, a registration and an import make entries too, so it is asked
+in `putEntry()`, which writes the audit row itself (`STS-LDAP-0311`) because
+several of those doors tell their caller only that nothing was made. Not asked,
+on purpose (`asksWhetherNamed()`): a seed, and the bootstrap administrator
+(`byService`). An entry read from the store, replicated or moved from another
+cell never reaches `putEntry()`. `applications.js`'s `save()` hands the refusal
+back on `how.refused`, so `register()` answers null and not a client nobody
+holds.
+
+* **It compares two states of ONE entry, not the operation**, so an attribute
+  or an operation added later is judged with nothing to list: a role group's
+  members in all three attributes, a console role's own entry, an application's
+  identifiers, and an entry whose DN a role group lists already.
+* **BEFORE is read as what the entry confers, AFTER by every `cn` value and the
+  RDN.** An entry that carries a role group's name as a second value is taken
+  for one, because a later removal of the first would make it one.
+* **The groups are the three settings', never the default names**
+  (`roles.CONSOLE_GROUP_SETTINGS`). A nested group is not followed anywhere.
+* **Taking a member away, or writing the members as they are, is not refused**:
+  a repair over LDAP has to stay possible.

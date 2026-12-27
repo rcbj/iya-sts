@@ -33,7 +33,8 @@
 //      server, and 401 invalid_token for a client removed by hand;
 //   2c. a registered response_types and grant_types ENFORCED;
 //   2d. an RFC 7523 assertion verified against a fetched jwks_uri, the set
-//      cached, a new kid not fetched for inside
+//      cached by the worker that fetched it (section 2d's requests stay on
+//      one, by the pool's cookie), a new kid not fetched for inside
 //      `oauth2.clientJwksRefetchS` and fetched past it, a non-set and a
 //      redirect refused, and an http jwks_uri never dialled with
 //      `federation.outboundAllowHttp` off;
@@ -355,11 +356,16 @@ async function fetchedKeys() {
     await K.app(D, one[0], { oauthClientId: one[0],
       oauthJwksUri: L.origin + one[1], oauthAssertionIssuer: one[0] });
   }
+  // ONE JAR FOR EVERY REQUEST OF THIS SECTION. A fetched set is kept by the
+  // process that fetched it (`oauth-oidc/client_jwks.js`), so a service with
+  // several request workers fetches it once in each. The pool's cookie keeps
+  // a client on one worker, which is where the counts below hold.
+  const jar = {};
   const tokenWith = function (id, key) {
     log.debug("Entering tokenWith().");
     const now = Math.floor(Date.now() / 1000);
     log.debug("Leaving tokenWith().");
-    return K.send(K.rb(D) + "/oauth2/token", { form: {
+    return K.send(K.rb(D) + "/oauth2/token", { jar: jar, form: {
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
       assertion: K.jws("ES256", { kid: key.kid }, { iss: id,
         sub: "or-person", aud: ISS + "/oauth2/token", jti: K.rand(12),
@@ -372,7 +378,8 @@ async function fetchedKeys() {
     assert.strictEqual(hits["/jwks"], 1);
   });
   r = await tokenWith("or-keyed", K1);
-  check("2d. and the set is cached: a second request fetches nothing",
+  check("2d. and the set is cached: a second request to the same worker " +
+        "fetches nothing",
         function () {
     assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(hits["/jwks"], 1);

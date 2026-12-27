@@ -32,8 +32,8 @@
     "text": "此角色所屬的「那一個」應用程式（#310），以其在 ou=applications 中的識別碼表示；未設定時，角色適用於整個領域。應用程式的角色在登錄簿中命名為 `<role>@<application>`，因此兩個應用程式可以各自擁有一個 `reader`；該應用程式的權杖或斷言以 `<role>` 攜帶它，其他應用程式的權杖則完全不攜帶。應用程式的 `appRequiredRole` 可以用 `<role>` 指名它。"
   },
   "roles.schema.attributes.roleAllowedMemberType.what": {
-    "en": "d68c39dff61cf682",
-    "text": "「誰可以持有」此角色（#93）：`user`（人，直接或透過群組）與 `application`（以其自身的應用程式）。多值；未設定時兩者皆可——在它之前寫入的每個角色都是如此。角色不允許之類型的成員會在寫入角色時被拒絕。兩個主控台角色無法限制：名冊授予其人員，植入資料授予其應用程式。"
+    "en": "2288bcae3cd46c01",
+    "text": "「誰可以持有」此角色（#93）：`user`（人，直接或透過群組）與 `application`（以其自身的應用程式）。多值；未設定時兩者皆可——在它之前寫入的每個角色都是如此。角色不允許之類型的成員會在寫入角色時被拒絕。主控台角色無法限制：名冊授予其人員，植入資料授予其應用程式。"
   },
   "roles.schema.attributes.displayName.what": {
     "en": "96a85a48288e9845",
@@ -140,8 +140,8 @@
     "text": "Shared Signals 寫入。授權 ssf.manage 權限。僅當某人屬於此角色的群組（種子群組名為 ssf-manage），且其登入的應用程式是此角色的成員時，才會向其簽發該權限。僅當應用程式本身是成員時，才會在其自身的權杖上簽發該權限。該權限不授權 ssf.read。"
   },
   "roles.native.REPORT_USE.what": {
-    "en": "7457776f7906d309",
-    "text": "報表，作為使用者。授權 report:use 權限：報表應用程式與 /report-api，範圍是持有者擁有或被共用的定義與工作，由存取控制原則決定。個人透過此角色的群組（初始化為 report-users）、作為直接成員，或在主控台名冊上（Admin Read 或 Admin Write）持有；應用程式作為成員持有，並在其自身權杖上取得該權限，只能存取其自行定義的定義與工作。引導用戶端 sts-api-client 作為成員預置。"
+    "en": "0b93f800b7f643e2",
+    "text": "報表，作為使用者。授權 report:use 權限：報表應用程式與 /report-api，範圍是持有者擁有或被共用的定義與工作，由存取控制原則決定。個人透過此角色的群組（初始化為 report-users）、作為直接成員，或在主控台名冊上（Admin Read、Admin Write 或 Security Administrator）持有；應用程式作為成員持有，並在其自身權杖上取得該權限，只能存取其自行定義的定義與工作。引導用戶端 sts-api-client 作為成員預置。"
   },
   "roles.native.REPORT_ADMIN.what": {
     "en": "d17c8f34f20ced92",

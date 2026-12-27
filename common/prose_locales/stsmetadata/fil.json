@@ -103,6 +103,10 @@
     "en": "73b5afdb5c895b9d",
     "text": "partial: ang Access Evaluation API (section 6), pinagpapasyahan ng XACML engine laban sa root policy ng realm sa pamamagitan ng per-realm na attribute catalogue, na may X-Request-ID at ang section 11.3 challenge, ang Access Evaluations API (section 7) na may tatlong semantics nito, at ang PDP metadata (section 9) sa dalawang anyo nito, kasama ang signed_metadata, at ang Obligations Profile draft para sa PEP na nagdedeklara ng mga type, at ang tatlong Search API (section 8) sa mga tao, application, API, delegation relationship at policy action ng serbisyong ito, may paging at hindi transitive. Kulang: per-result na obligation sa isang search, at ang OAuth profile, na draft pa rin."
   },
+  "stsmetadata.specs.ext-authz.coverage": {
+    "en": "2bf84c5e11eaf25e",
+    "text": "partial: ang gRPC method na Authorization/Check tungkol sa isang HTTP request, isang hindi naka-compress na mensahe, bawat isa ay itinatanong bilang AuthZEN evaluation. Walang binabago sa request ang isang oo, at ang isang hindi ay may status, JSON body at, sa 401, isang challenge. Kulang: ang payak na HTTP form, mga header na idinadagdag o inaalis sa oo, dynamic metadata, at mga koneksiyong hindi HTTP."
+  },
   "stsmetadata.specs.authzen-arap.coverage": {
     "en": "196f261782bb4038",
     "text": "partial: ang pagtangging maaaring hilingin (context.access_request, evaluation_id, evaluated_at, reason) kung saan minamarkahan ng patakaran ng realm ang isang Deny gamit ang advice na access-request, naka-bind ayon sa halaga sa pamamagitan ng binding_token na nilagdaan ng realm na ito (mga inline claim at binding_hash) at ayon sa reference mula sa tala ng pagtanggi; ang pagsusumite na may Idempotency-Key, 201 o 202 at isang Task Handle; ang endpoint ng status ng task na may Retry-After; pagkansela sa POST o DELETE; ang anim na status; ang reevaluate na completion mode, approval.id na nalulutas sa pinagkakatiwalaang estado, approval.state na inilalabas at bine-verify na kailangan pa rin ang lookup, at ang pag-apruba na umaabot sa patakaran bilang pinagkakatiwalaang mga katotohanan; next_action at ang limang dahilan; bawat uri ng problema; ang metadata member, jwks_uri at ang capability; request_schema_url sa isang pagtangging maaaring hilingin, ang JSON Schema sa parehong origin ng mga opsyonal na dagdag ng pagsusumite; display sa isang pagtangging maaaring hilingin at sa isang Task Handle, ang sariling salita ng advice o ng serbisyo sa wikang hiniling, habang naka-on ang authzen.accessRequestDisplay; form_url, ang naka-host na form ng portal kung saan ito isinusumite ng subject ng pagtanggi, at links.ticket, habang naka-on ang authzen.accessRequestForm. Kulang: wala sa base profile; sinasabi ng sariling tala ng bawat kasama kung ano ang kulang dito."
@@ -418,6 +422,10 @@
   "stsmetadata.specs.rfc8414.coverage": {
     "en": "c7a460440d529bfc",
     "text": "full: bawat member na itinatakda ng section 2, kasama ang tunay na naka-sign na signed_metadata. Inihahain sa well-known path at may nakadugtong na issuer path component."
+  },
+  "stsmetadata.specs.txn-tokens.coverage": {
+    "en": "6e55b4e84ff73ca6",
+    "text": "partial: iniisyu at pinapalitan sa token endpoint para sa isang na-authenticate na client na pinapayagan ng patakaran ng realm, mula sa access token ng realm na ito o sa isang Transaction Token. Tinatanggihan bilang subject ang refresh token, ID Token, SAML assertion at unsigned_json. Ang trust domain ay ang issuer ng realm."
   },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
@@ -892,8 +900,8 @@
     "text": "Bawat NAKA-ENABLE na policy at kung alin ang root, kasama ang isang sync token sa eksaktong mga byte na iyon; ang ?since=<token> ay sumasagot ng 304. ANG PULL ANG KONTRATA — pina-poll ito ng remote PEP sa sarili nitong interval at nag-e-evaluate nang lokal gamit ang sarili nitong kopya ng engine, dahil ang PEP na nagtatanong bawat request ay magiging /xacml/pdp na may network hop sa harap ng bawat access decision. Nangangailangan ng REMOTE_PEPS — IBANG role mula sa XACML_USER na hinihingi ng apat na endpoint sa itaas, at ibang group, dahil ito ang endpoint na naglalathala ng mga dokumentong ginagamit ng serbisyong ito sa pagpapatupad ng sarili nitong access. Hindi isinasama ang NAKA-DISABLE na policy sa halip na ipadala nang may flag, dahil ang PEP na nag-load nito ay magpapatupad ng policy na hindi ipinapatupad ng serbisyong ito."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "Ang katalogo ng mga attribute ng AuthZEN ng realm — ang mga row ng authzenAttribute sa sts-authzen-api, binasa gaya ng pagbasa ng POST /access/v1/evaluation — at ang mga setting ng AuthZEN na nagbabago sa pagmamapa o sa sagot, kasama ang sarili nitong sync token; sumasagot ng 304 ang ?since=<token>. Kinukuha ito katabi ng mga patakaran ng container na xacml-pep, na ang edge PDP ay sumasagot sa AuthZEN gamit ang eksaktong mga row na ito, kaya iisa ang pagmamapa ng isang kahilingan sa dalawang lugar. Nangangailangan ng REMOTE_PEPS, gaya ng pagkuha ng mga patakaran. Karagdagan lamang: hindi nagbabago ang /xacml/pep/policies. Pinangangalanan ng fgaApplications ang mga application na nagpapatupad ng fine-grained na awtorisasyon, at kasama ito sa sync token: ipinapasa ng edge PDP ang isang ebalwasyon tungkol sa isa sa mga ito sa POST /access/v1/evaluation ng realm na ito sa halip na ito mismo ang magpasya (#564)."
+    "en": "549c79d777d3ed5f",
+    "text": "Ang katalogo ng mga attribute ng AuthZEN ng realm — ang mga row ng authzenAttribute sa sts-authzen-api, binasa gaya ng pagbasa ng POST /access/v1/evaluation — at ang mga setting ng AuthZEN na nagbabago sa pagmamapa o sa sagot, kasama ang sarili nitong sync token; sumasagot ng 304 ang ?since=<token>. Kinukuha ito katabi ng mga patakaran ng container na xacml-pep, na ang edge PDP ay sumasagot sa AuthZEN gamit ang eksaktong mga row na ito, kaya iisa ang pagmamapa ng isang kahilingan sa dalawang lugar. Nangangailangan ng REMOTE_PEPS, gaya ng pagkuha ng mga patakaran. Karagdagan lamang: hindi nagbabago ang /xacml/pep/policies. Pinangangalanan ng fgaApplications ang mga application na nagpapatupad ng fine-grained na awtorisasyon, at kasama ito sa sync token: ipinapasa ng edge PDP ang isang ebalwasyon tungkol sa isa sa mga ito sa POST /access/v1/evaluation ng realm na ito sa halip na ito mismo ang magpasya (#564). Ganoon din ang ginagawa ng agentSubjects para sa isang subject na maaaring AI na ahente (#3028)."
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -942,6 +950,10 @@
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
     "text": "Mag-POST ng AuthZEN subject, action, resource at context; makakuha ng decision na true o false. Pinagpapasyahan ng XACML engine laban sa ROOT policy ng realm, na may protocol = authzen sa request. Umaabot lamang ang isang property sa policy sa pamamagitan ng attribute catalogue ng realm, at ang hindi naideklara ay 400 sa bawat mode. Nag-a-authenticate ang CALLER ayon sa authzen.callerAuthentication — client certificate bilang default, access token na may dalang authzen:evaluate, o pareho — at dapat may hawak na AUTHZEN_PEPS at naka-scope sa application na tinatanong nito. Ang pagtanggi ay 200 false; ang fault na naabot ng PDP ay 500, hindi kailanman false."
+  },
+  "stsmetadata.endpoints./envoy.service.auth.v3.Authorization/Check.what": {
+    "en": "370be45b712593d7",
+    "text": "Ang gRPC method na tinatawag ng Envoy at ng ibang gateway tungkol sa bawat HTTP request na hawak nila, sa listener na ito, naka-off bilang default (authzen.extAuthz). Ang realm ay ang nag-isyu ng client certificate ng gateway, o ang nasa path. Pinapapasok ang gateway tulad ng sa /access/v1; sinasabi ng access token ng request kung sino ang nagtatanong; sinasabi ng mga gateway rule ng application (appExtAuthzRule) kung anong action sa anong resource ito; at ang AuthZEN evaluation ang sumasagot. Tinatanggihan ang request na walang rule, o puwedeng basahin nang magkaiba ng dalawang program."
   },
   "stsmetadata.endpoints./access/v1/evaluations.what": {
     "en": "8bc09fb8f18ab7e3",
@@ -1292,8 +1304,8 @@
     "text": "RFC 7643 section 5. Sinusuportahan ang filtering, sorting, PATCH at bulk; HINDI ang ETag at changePassword, at ina-advertise ang mga ito bilang hindi suportado sa halip na kalahating naka-implement — ang version na binuo sa isang segundong timestamp ay magiging concurrency control na pinagkakatiwalaan ng client at mali, at walang password dito na sinusuri kaya walang mapapalitan. ANG DOKUMENTO ANG SERVER: ang parehong object na pinagbabasahan ng mga endpoint ng kanilang mga limit ang bumubuo rito, kaya hindi ito makakapag-advertise ng page size o bulk limit na hindi siyang ipinapatupad — at ang parehong table na bumubuo sa bawat WWW-Authenticate challenge ang bumubuo sa authenticationSchemes, kaya ang scheme na pinatay ay sabay na nawawala sa dalawa. TATLO sa pitong inilathalang scheme ang walang canonical na `type` sa RFC 7643 section 5 (client certificate, cookie at HOBA, na tatlong pinangalanan ng RFC 7644 section 2) at may dalang tapat na sariling type sa halip na hindi isama. NABABASA NANG WALANG CREDENTIAL, maliban kung iba ang sinasabi ng scim.authDiscovery: dito nalalaman ng client kung aling mga scheme ang umiiral."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User at Group, kasama ang schema at endpoint ng bawat isa (RFC 7643 section 6) — at, sa User, ang enterprise extension bilang schemaExtension, dahil IDINIDEKLARA rito ang extension at hindi lang mina-map."
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User at Group, kasama ang schema at endpoint ng bawat isa (RFC 7643 section 6) — at, sa User, ang enterprise extension bilang schemaExtension, dahil IDINIDEKLARA rito ang extension at hindi lang mina-map. Pati Agent, kung saan naka-on ang scim.agents."
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -1346,6 +1358,26 @@
   "stsmetadata.endpoints./scim/v2/Groups/:id.effect": {
     "en": "590332223e3866ae",
     "text": "isinusulat muli ng PUT at PATCH ang isang group entry; inaalis ito ng DELETE"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.what": {
+    "en": "bb9a58ae0f952c72",
+    "text": "Naka-off bilang default (scim.agents): 501. Ang rehistro ng mga ahente sa SCIM, sa pamamagitan ng parehong mga aksyon ng /admin-api/agents. Kailangan ng listahan ang ADMIN_READ o ADMIN_WRITE bukod sa read scope, at ng paggawa ang ADMIN_WRITE bukod sa write scope. Mula ang mga pangalan sa draft-wzdk-scim-agent-resource-00, isang nag-expire na indibidwal na draft; walang inaangking pagsunod dito. Idinaragdag ng scim.agentGovernance ang extension ng draft-kushwaha-scim-agent-governance-00, sa parehong mga kondisyon."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.effect": {
+    "en": "9cdde9ce077fb5ad",
+    "text": "Nagrerehistro ang POST ng isang ahente, at ina-activate ito kapag true ang active"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/.search.what": {
+    "en": "c960a7077b4dd5ff",
+    "text": "Section 3.4.3, para sa mga ahente. Naka-off kapag naka-off ang scim.agents."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.what": {
+    "en": "c09e31d1bc4ec992",
+    "text": "Para sa isang administrator, o para sa may-ari o tagapagpatakbo ng ahenteng iyon. Tinatanggihan ang isang ahente, anuman ang hawak ng client nito. Nagsususpinde ang active: false, nag-a-activate o nagpapatuloy ang active: true, at walang nag-aalis ng restriksyon o bumubuhay sa ahenteng winakasan na. Hindi ginagalaw ng PUT ang hindi nito binabanggit sa sariling extension ng serbisyong ito."
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.effect": {
+    "en": "6a13b3e26d2fda66",
+    "text": "Ina-update ng PUT at PATCH ang ahente, at inililipat ng active ang siklo ng buhay nito; winawakasan ito ng DELETE"
   },
   "stsmetadata.endpoints./scim/v2/.search.what": {
     "en": "1507f0a2e16f557f",
@@ -1896,8 +1928,8 @@
     "text": "NON-SPEC. Lahat ng iginuguhit ng /admin/secrets, bilang JSON: `secrets` — isang member bawat secret kasama ang provider, ang lokasyon, ang field, kung kahati nito ang lokasyon ng ibang secret, `lastRead` at ang sarili nitong mga probe — at `stores`, isang member bawat STORE sa halip na bawat secret, dahil ang dalawang secret na nakatago sa iisang lugar ay magkahati sa estado nito. **ANG NABIGONG PROBE AY ISANG MEMBER AT HINDI ISANG KAWALAN**, na may ok:false at ang HTTP status ng store sa `status`, at dito ang kalahati ng mga ito ay DAPAT mabigo: nakabuklod ang identity na hawak ng serbisyong ito sa dalawang read path, kaya ang 403 laban sa anumang iba ay ang read-only policy na gumagana. **WALANG SECRET SA SAGOT AT WALANG ANUMAN DITO ANG GALING SA PAGBASA NG ISA** — metadata read ang bawat probe at binubura ng common/secrets.js ang isang deny-list ng mga pangalan ng member mula sa anumang isinasagot ng provider bago ito umalis sa module na iyon. admin:read, at sadyang walang write sa tabi nito. Sinasalamin ang GET /admin/secrets."
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "NON-SPEC. Lahat ng iginuguhit ng /admin/debugger, bilang JSON: `embedded` at ang setting at mode na nagpasya nito, ang `port` ng listener at kung ito ay `listening`, ang client, ang resource server, ang permission at ang audience nito, at sa ilalim ng `api` ang child process — estado, pid, socket, mga start, mga failure, huling exit at huling error, at ang mga pinapayagang address range sa product mode. admin:read at read-only: ang mga setting ay config/set, at kung sino ang puwedeng gumamit ng debugger ay ang dalawang console role. Sinasagot ng front process, na siyang nag-iisang may hawak ng listener. Sinasalamin ang GET /admin/debugger."
+    "en": "ce1d51c59a710df9",
+    "text": "NON-SPEC. Lahat ng iginuguhit ng /admin/debugger, bilang JSON: `embedded` at ang setting at mode na nagpasya nito, ang `port` ng listener at kung ito ay `listening`, ang client, ang resource server, ang permission at ang audience nito, at sa ilalim ng `api` ang child process — estado, pid, socket, mga start, mga failure, huling exit at huling error, at ang mga pinapayagang address range sa product mode. admin:read at read-only: ang mga setting ay config/set, at kung sino ang puwedeng gumamit ng debugger ay ang may hawak ng Admin Read, Admin Write o Security Administrator. Sinasagot ng front process, na siyang nag-iisang may hawak ng listener. Sinasalamin ang GET /admin/debugger."
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2036,12 +2068,12 @@
     "text": "gumagawa ng entry sa ilalim ng ou=users sa embedded LDAP directory, at itinatakda o ini-issue ang credential na ibinigay dito"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "NON-SPEC. Bawat group sa embedded LDAP directory; ang ?group=<dn> ang drill-down. Ang process na walang directory ay sumasagot ng 200 na may directory:false at ang group na wala roon ay may found:false, dahil parehong sagot ang mga iyon at hindi error. WALANG IBINIBIGAY ANG GROUP DITO, na may dalawang eksepsiyon: walang endpoint na nagpapasya ng anuman batay sa group, at ang tanging dalawang gumagawa nito ay ang admin.readGroup at admin.writeGroup, na nagsasabi kung sino ang puwedeng gumamit ng console. PUWEDENG magdala ng isa ang token — naka-on bilang default ang groups.claim — at ang pagdadala ng katotohanan ay hindi pagkilos batay dito. Sinasalamin ang GET /admin/groups."
+    "en": "31ffd41030640803",
+    "text": "NON-SPEC. Bawat group sa embedded LDAP directory; ang ?group=<dn> ang drill-down. Ang process na walang directory ay sumasagot ng 200 na may directory:false at ang group na wala roon ay may found:false, dahil parehong sagot ang mga iyon at hindi error. WALANG IBINIBIGAY ANG GROUP DITO, na may tatlong eksepsiyon: walang endpoint na nagpapasya ng anuman batay sa group, at ang tanging tatlong gumagawa nito ay ang admin.readGroup, admin.writeGroup at admin.securityGroup, na nagsasabi kung sino ang puwedeng gumamit ng console. PUWEDENG magdala ng isa ang token — naka-on bilang default ang groups.claim — at ang pagdadala ng katotohanan ay hindi pagkilos batay dito. Sinasalamin ang GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "5e7c0af16b4ed7e2",
-    "text": "NON-SPEC na path sa embedded directory, at BAGO NOONG 2026-09-06 — hanggang noon ay kayang ilagay ng API na ito ang isang TAO sa directory at walang paraan para ilagay siya sa isang GROUP, kaya ang tanging dalawang pinto papunta sa isang group dito ay ang ldapadd sa raw socket at ang POST /scim/v2/Groups. DALAWANG URL sa likod ng pattern. Naglalagay ang create ng groupOfNames sa cn=<name>,ou=groups, kaya binibilang itong group ng PAREHONG patakarang inilalapat ng /admin/groups; nagiging cn AT RDN ang pangalan, kaya ang may dalang character na inirereserba ng RFC 4514 section 2.4 sa isang DN ay TINATANGGIHAN sa halip na i-escape, eksakto gaya ng username. Puwedeng magbigay ng mga member at bawat isa ay puwedeng user name o anumang DN, dahil kayang humawak ng group ng ibang group. Nagsusulat ang add-member ng ISANG value sa umiiral na group at IDEMPOTENT ito — ang nakalista na ay sumasagot ng ok na may changed:false sa halip na error — at hindi nito ginagawa ang group bilang side effect, dahil kung hindi, ang typo sa pangalan ay magiging bagong group. ANG MEMBER NA WALANG PINANGANGALANAN AY TINATANGGIHAN: pinananatili ng directory ang pagiging miyembro ng group sa mga entry na umiiral, sa parehong direksyon, kaya inaalis ng delete ang isang DN sa bawat group at hindi makapagdaragdag ang isang write ng member na walang pinangangalanan. Kusang sumusunod ang memberOf ng TAO: ito ang back-link ng directory sa mga group na naglilista sa kanila (#1622), walang client na maaaring sumulat nito, at wala itong ibinibigay nang mag-isa. Wala rito ang PAG-AALIS ng member — iyon ay ldapmodify, SCIM PATCH, o POST /admin-api/rbac para sa dalawang group na nagbibigay ng console. Sinasalamin ang POST /admin/groups."
+    "en": "d1177ec960033701",
+    "text": "NON-SPEC na path sa embedded directory, at BAGO NOONG 2026-09-06 — hanggang noon ay kayang ilagay ng API na ito ang isang TAO sa directory at walang paraan para ilagay siya sa isang GROUP, kaya ang tanging dalawang pinto papunta sa isang group dito ay ang ldapadd sa raw socket at ang POST /scim/v2/Groups. DALAWANG URL sa likod ng pattern. Naglalagay ang create ng groupOfNames sa cn=<name>,ou=groups, kaya binibilang itong group ng PAREHONG patakarang inilalapat ng /admin/groups; nagiging cn AT RDN ang pangalan, kaya ang may dalang character na inirereserba ng RFC 4514 section 2.4 sa isang DN ay TINATANGGIHAN sa halip na i-escape, eksakto gaya ng username. Puwedeng magbigay ng mga member at bawat isa ay puwedeng user name o anumang DN, dahil kayang humawak ng group ng ibang group. Nagsusulat ang add-member ng ISANG value sa umiiral na group at IDEMPOTENT ito — ang nakalista na ay sumasagot ng ok na may changed:false sa halip na error — at hindi nito ginagawa ang group bilang side effect, dahil kung hindi, ang typo sa pangalan ay magiging bagong group. ANG MEMBER NA WALANG PINANGANGALANAN AY TINATANGGIHAN: pinananatili ng directory ang pagiging miyembro ng group sa mga entry na umiiral, sa parehong direksyon, kaya inaalis ng delete ang isang DN sa bawat group at hindi makapagdaragdag ang isang write ng member na walang pinangangalanan. Kusang sumusunod ang memberOf ng TAO: ito ang back-link ng directory sa mga group na naglilista sa kanila (#1622), walang client na maaaring sumulat nito, at wala itong ibinibigay nang mag-isa. Wala rito ang PAG-AALIS ng member — iyon ay ldapmodify, SCIM PATCH, o POST /admin-api/rbac para sa tatlong group na nagbibigay ng console. Sinasalamin ang POST /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",
@@ -2096,12 +2128,12 @@
     "text": "kini-clear ang isang authenticator enrolment o inaalis ang isang security key"
   },
   "stsmetadata.endpoints./admin-api/rbac.what": {
-    "en": "5629ec1c29bbbbca",
-    "text": "NON-SPEC. Ang dalawang console role kasama ang bawat grant, ang apat na setting sa likod ng gate, at kung sino ang CALLER. Dalawang karaniwang directory group ang mga role, kaya ito at ang isang ldapsearch ay sumasagot tungkol sa parehong mga entry. Sinasalamin ang GET /admin/rbac."
+    "en": "92f79b1e3d0a0a9a",
+    "text": "NON-SPEC. Ang tatlong console role kasama ang bawat grant, ang apat na setting sa likod ng gate, at kung sino ang CALLER. Tatlong karaniwang directory group ang mga role, kaya ito at ang isang ldapsearch ay sumasagot tungkol sa parehong mga entry. Sinasalamin ang GET /admin/rbac."
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.what": {
-    "en": "762545bfac400a73",
-    "text": "NON-SPEC. Dalawang URL sa likod ng iisang pattern: grant at revoke. IBANG CREDENTIAL ANG TINATANGGAP NITO KAYSA SA CONSOLE NA IBINIBIGAY NITO — isang access token na may dalang admin:write sa halip na console session — na siyang ginagawa itong daan pabalik kapag walang may hawak ng role ang makapag-sign in, isang estado kung saan walang browser na makakaabot sa console. WALA ITONG GATE hanggang 2026-09-09, at ang kahihinatnan ay sulit na sabihin at sarado na ngayon: kahit sinong makakaabot sa port na ito ay makakapagbigay sa sarili niya ng parehong role. Ang pagbibigay ng role na hawak na ng isang tao, o ang pag-revoke ng hindi niya hawak, ay sumasagot ng 200 na may changed:false. Ibinibigay lang ang role sa taong umiiral: tinatanggihan ang pangalang walang entry sa directory at walang isinusulat, para walang mamanahin ang taong lilikhain balang araw sa pangalang iyon. Sinasalamin ang POST /admin/rbac."
+    "en": "eb5aff09b48699b6",
+    "text": "NON-SPEC. Dalawang URL sa likod ng iisang pattern: grant at revoke. IBANG CREDENTIAL ANG TINATANGGAP NITO KAYSA SA CONSOLE NA IBINIBIGAY NITO — isang access token na may dalang admin:write sa halip na console session — na siyang ginagawa itong daan pabalik kapag walang may hawak ng role ang makapag-sign in, isang estado kung saan walang browser na makakaabot sa console. WALA ITONG GATE hanggang 2026-09-09, at ang kahihinatnan ay sulit na sabihin at sarado na ngayon: kahit sinong makakaabot sa port na ito ay makakapagbigay sa sarili niya ng lahat ng role. Ang pagbibigay ng role na hawak na ng isang tao, o ang pag-revoke ng hindi niya hawak, ay sumasagot ng 200 na may changed:false. Ibinibigay lang ang role sa taong umiiral: tinatanggihan ang pangalang walang entry sa directory at walang isinusulat, para walang mamanahin ang taong lilikhain balang araw sa pangalang iyon. Sinasalamin ang POST /admin/rbac."
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.effect": {
     "en": "d4fe53d89f2efabd",
@@ -2466,6 +2498,210 @@
   "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
+  },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Ang iginuguhit ng Directory → Mga ahente: ang mga ahenteng nirehistro ng realm na ito, bawat isa ay sariling entry sa ilalim ng ou=agents, naka-page at sinasala ayon sa isang substring, isang lifecycle at isang may-ari. Ang ahente ay hindi tao, kliyente, service account o device. Isang id ay isang ahente. Sinasalamin ang GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
+    "en": "e22529cfa6bdf2fb",
+    "text": "NON-SPEC (#3028). Ilang buhay na access token at refresh token ang mababawi kapag nagtala ng OAuth client para sa isang ahente, at sa ilang tao, bilang mga numero lang. Itinatanong ito ng console bago ito magtala ng isa, gamit ang scope na kailangan ng pagtatalang iyon. Wala itong binabago. Sinasalamin ang POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "6c547e41c3a89202",
+    "text": "NON-SPEC (#3028). Nagsisimula ang create ng ahente sa pending. Binabago ng update ang pangalan, layunin, paglalarawan, simula, pag-expire, antas ng awtonomiya, may-ari, kahalili, mga tagapagpatakbo o sponsor nito. Inililipat ng activate, suspend, resume, restrict, unrestrict, quarantine, releaseQuarantine, expire, revoke at terminate ang siklo ng buhay, at ang bawat isa na nagpapatigil sa ahente ay nagbabago rin ng mga kredensyal. Hinihiling ng askSponsor sa isang tao na pumalit bilang sponsor nito. Itinatala ng review ang sinabi ng nagsusuri tungkol sa ahente at sa bawat buhay na delegasyon, at isinasagawa iyon. Sinususpinde ng runDrill ang ahente, inoorasan ang bawat pinto hanggang tumanggi ito, at ibinabalik ang ahente. Nagtatala ng reperensiya ang issueCredential, rotateCredential, activateCredential, suspendCredential at revokeCredential. Nag-iimbak ng digest ang attestWorkload. Pinapangalanan ng resolveCredential ang ahenteng nakatali sa isang buhay na reperensiya. Hindi nagbibigay ng awtoridad ang kredensyal. Walang token na binabago rito. Sinasalamin ang POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "nagrerehistro ng ahente, naglilipat ng lifecycle nito, o nagtatala ng kredensyal"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.what": {
+    "en": "ca1e5961d790ec0f",
+    "text": "NON-SPEC (#3028). Isang pahina ng mga delegasyon ng ahente at ng taong pinangalanan, o ang mga pinakabago sa realm, sa estadong hinihingi. Kapag may relationship, isa: ang mga limitasyon, katayuan at kasaysayan nito, ang kadena sa itaas nito, ang ipinasa mula rito, ang mga bukas nitong session at ang mga pag-apruba nito. Sinasalamin ang GET /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.effect": {
+    "en": "eeeb80a0fb82c7ae",
+    "text": "inililista ang mga delegasyon ng isang ahente o ng isang tao, o binabasa ang isa"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.what": {
+    "en": "c491100cf1e49c4e",
+    "text": "NON-SPEC (#3028). Itinatala ng grant kung para kanino kumikilos ang ahente, sa loob ng aling mga limitasyon, para sa aling mga operasyon at hanggang kailan. Hindi mapapalawak ng delegasyong anak ang pinagmulan nito. Hinahayaan ng unattended na tumakbo ang ahente nang walang taong naroroon, at sponsor lang nito ang nagbibigay niyon. Inililista ng complete ang mga operasyon ng delegasyong naimbak nang wala, na hindi nakakakuha ng token hanggang sa panahong iyon. Ang pagbawi sa pinagmulang delegasyon ay bumabawi sa nakasandig dito. Tumatanggap ang suspend, resume at revoke ng dahilan para sa kasaysayan. Walang token na iniisyu rito. Sinasalamin ang POST /admin/agent-delegations."
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.effect": {
+    "en": "9d813eda2daecef9",
+    "text": "nagbibigay, nagsususpinde, nagpapatuloy, kumukumpleto o bumabawi ng isang delegasyon"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.what": {
+    "en": "8d45c284241c4ea5",
+    "text": "NON-SPEC (#3028). Bawat rehistro: ang issuer, ang grant na pinaglalaanan nito, ang mga key, ang sponsor at ang mga limitasyon nito. Sinasalamin ang GET /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.effect": {
+    "en": "4e95b28fa2e158d9",
+    "text": "inililista ang mga platform na ang mga assertion ng ahente ay tine-redeem ng realm"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.what": {
+    "en": "119f6bb8f1b4488f",
+    "text": "NON-SPEC (#3028). Para sa Security Administrator. Sinasabi ng rehistro kung sino ang pinaniniwalaan at wala itong pinahihintulutan: kailangan pa rin ng buhay na delegasyon ang na-redeem na grant. Sinasalamin ang POST /admin/agent-platforms."
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.effect": {
+    "en": "a53b42c34a9fb180",
+    "text": "nagrerehistro, nagbabago, nagsususpinde o nag-aalis ng isang platform ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.what": {
+    "en": "23f209785da5f959",
+    "text": "NON-SPEC (#3028). Pinapangalanan ng session ang ahente, ang delegasyon at ang tatanggap na pinagbuksan nito, kung buhay ito, ang session na ipinagpapatuloy nito, at ang kredensyal ng workload na iniharap dito ng ahente. Nababasa pa rin nang ilang panahon ang natapos na. Sinasalamin ang GET /admin/agent-sessions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.effect": {
+    "en": "759d3d4f8d5228b6",
+    "text": "inililista ang mga execution session ng ahente sa realm, o binabasa ang isa"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.what": {
+    "en": "885ecf4c7b324dd9",
+    "text": "NON-SPEC (#3028). Hindi nagbibigay ng awtoridad ang session: binabasa pa rin ang delegasyon sa bawat pag-iisyu. Sinasalamin ang POST /admin/agent-sessions/open."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.effect": {
+    "en": "2c3f111fd21352d7",
+    "text": "nagbubukas ng execution session para sa isang ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.what": {
+    "en": "4835e74547c4fc5b",
+    "text": "NON-SPEC (#3028). Nananatiling ganoon ang delegasyon at ang ibang mga session ng ahente. Sinasalamin ang POST /admin/agent-sessions/terminate."
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.effect": {
+    "en": "5fb5eac9209277bf",
+    "text": "tinatapos ang isang execution session"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.what": {
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028). Isang pasya ayon sa id nito, o ang mga pinakabago ng isang ahente, ng isang session o ng realm: ang tanong, ang delegasyon, ang session, ang mga katotohanan, ang patakaran kasama ang rebisyon at digest nito, at ang dahilan. Iniingatan ang bawat isa nang agents.decisionRetentionDays na araw, 30 kung hindi ito itinakda. Sinasalamin ang GET /admin/agent-decisions."
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
+    "en": "439ee77e85f2649d",
+    "text": "binabasa kung bakit pinayagan o tinanggihan ang mga ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.what": {
+    "en": "651bf85b7bbc9465",
+    "text": "NON-SPEC (#3028). Isang row para sa bawat ahente ng realm: ang layunin, abot, mga tao, mga limitasyon, huling pagsasanay at huling pagsusuri nito, at kung ang bawat row ay siya pa ring nilagdaan ng taong nananagot. Sinasalamin ang GET /admin/agent-accountability."
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.effect": {
+    "en": "190b02c8d8d81f9d",
+    "text": "binabasa kung sino ang nananagot sa bawat ahente, at kung nilagdaan ito"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.what": {
+    "en": "fb806ba6b0661b35",
+    "text": "draft-sharif-agent-audit-trail-12, isang indibidwal na Internet-Draft (#3028). JSON Lines: binabanggit ng bawat record ang digest ng nauna rito at nilalagdaan gamit ang key ng realm. Ginagawa ang kadena kapag ine-export ito. Naka-off bilang default (agents.auditTrailExport)."
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.effect": {
+    "en": "9cb2a33c605be78d",
+    "text": "ine-export ang hawak tungkol sa isang ahente o session"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing.what": {
+    "en": "b238fe2c513b378a",
+    "text": "NON-SPEC (#3028). Ang pinahihintulutan ng mga tao na ulitin ng mga ahente, pinakabago muna. Walang ibinibigay rito: nagmumula iyon sa sariling pag-apruba ng tao sa user portal. Sinasalamin ang GET /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "d50f55521016a1c1",
+    "text": "NON-SPEC (#3028). Itatanong sa tao ang susunod na kahilingan ng ahente. Sinasalamin ang POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "5974910c2d02bd09",
+    "text": "tuluyang tinatapos ang isang nakatayong pag-apruba"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.what": {
+    "en": "1fe7b3ce876d7d31",
+    "text": "NON-SPEC (#3028). Pagkatapos ng pagsusuri. Nananatiling binawi ang binawi na. Sinasalamin ang POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": {
+    "en": "6bd8f90d5d335475",
+    "text": "ibinabalik ang isang natapos dahil sa error o sa panganib"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": {
+    "en": "ceb9277d2d11d3e6",
+    "text": "NON-SPEC (#3028). Kung saan lang pinapapili ng patakarang agent-approval ang administrator, at hindi kailanman mas matagal kaysa sa inaprubahan ng tao. Sinasalamin ang POST /admin/agent-standing."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": {
+    "en": "383a48ba526c5041",
+    "text": "binibigyan ang isa ng mas kaunting araw o mas kaunting pagpapatakbo"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk.what": {
+    "en": "809f0ffb72cd5428",
+    "text": "NON-SPEC (#3028). Ang antas ng panganib ng isang ahente, kung minarkahan itong nakompromiso, at ang mga pagtatasang pinagbabatayan. Kapag walang pinangalanang ahente, ang mga ahenteng may marka. Sinasalamin ang GET /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.what": {
+    "en": "c05f8bf33804b37f",
+    "text": "NON-SPEC (#3028). Isang score, hindi kailanman isang antas: ang patakaran sa awtorisasyon ng ahente ang nagsasabi kung ano ang binabago ng antas. Ang ahenteng may marka ay suspendido at tinatanggihan kahit saan, at Security Administrator lang ang nag-aalis ng marka. Sinasalamin ang POST /admin/agent-risk."
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.effect": {
+    "en": "b23929f9a63c8ffa",
+    "text": "nagbibigay ng score sa ahente, o naglalagay o nag-aalis ng marka ng pagkakompromiso"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts.what": {
+    "en": "1faeaa42b3d7c5c3",
+    "text": "NON-SPEC (#3028). Ang mga host na pinagtatakbuhan ng mga ahente ng realm na ito at ang mga counter ng session ng mga iyon. Isang host ang ?host=. Sinasalamin ang GET /admin/agent-hosts."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
+    "en": "8066bb7f1a105cfb",
+    "text": "NON-SPEC (#3028). Pinapangalanan ng administrator ang mga may-ari at tagapagpatakbo, bawat isa ay tao o grupo sa directory. Sinasalamin ang POST /admin/agent-hosts/create."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
+    "en": "d6db5246da585097",
+    "text": "gumagawa ng host ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
+    "en": "13bc00f3046cfdee",
+    "text": "NON-SPEC (#3028). Hindi maaalis ang huling may-ari. Sinasalamin ang POST /admin/agent-hosts/update."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
+    "en": "6f9a7fd8bb8a7509",
+    "text": "binabago ang isang host ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
+    "en": "4c77b508534f4349",
+    "text": "NON-SPEC (#3028). Kasama nitong nawawala ang mga session at hold nito, at tinatanggihan ang mga ahente nito dahil walang host. Sinasalamin ang POST /admin/agent-hosts/delete."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
+    "en": "b1fafd289b2cc1a0",
+    "text": "binubura ang isang host ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028). Kabilang pa rin sa bilang ng mga natatanging session ang session na natapos. Sinasalamin ang POST /admin/agent-hosts/end-session."
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
+    "en": "4c86241f9f0d9b72",
+    "text": "tinatapos ang isang session ng host ng ahente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds.what": {
+    "en": "06d124b32d185ee4",
+    "text": "NON-SPEC (#3028). Isang pahina ng mga restriction hold sa mga host ng ahente ng realm na ito, una ang mga naka-hold pa, ayon sa ?host=, ?agent=, ?delegation=, ?platform=, ?person= at ?state=. Ang hold ay sa isang tao sa isang host. Sinasalamin ang GET /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.what": {
+    "en": "1689b34e66b4f11e",
+    "text": "NON-SPEC (#3028). Pinapatigil, sa bawat process, ang mga ahenteng kumikilos para sa isang tao sa isang host ng ahente, at inaabisuhan ang tao at ang bawat administrator. Sinasalamin ang POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.effect": {
+    "en": "b6c4b5f76c26a6fb",
+    "text": "naglalagay ng restriction hold"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
+    "en": "05047c9791bb689d",
+    "text": "NON-SPEC (#3028). Inaalis ang hold nang isang beses at pinananatili ang mga nakatayong pag-apruba sa ilalim nito. Sinasalamin ang POST /admin/agent-holds."
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
+    "en": "d6db07fc2dee78d4",
+    "text": "nag-aalis ng restriction hold"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/check.what": {
+    "en": "9853cc0b8187fc0f",
+    "text": "NON-SPEC (#3028). Kung maaaring magpatuloy ang isang ahente sa isang host. Pagtanggi ang kawalan ng host. Walang page ng console na may ganito: isang gateway o script ang nagtatanong."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
+    "en": "d9a8168017bfd06e",
+    "text": "NON-SPEC (#3028). Nag-i-email ng link na isang beses lang magagamit sa may-ari ng ahente, sa isang tagapagpatakbo o sa isang administrator, sa address na nasa directory. Sinasalamin ang POST /admin/agent-evidence/offer."
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
+    "en": "b5203db9e56c00d7",
+    "text": "nag-i-email ng link para sa ebidensya ng workload"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
@@ -2836,8 +3072,8 @@
     "text": "NON-SPEC. Bawat federation relationship sa parehong direksyon, kasama ang mga field na kailangan pa ng bawat isa bago ito gumana — binabasa mula sa parehong per-protocol na patakarang inilalapat ng endpoint, kaya masusuri ng caller ang sarili nitong configuration nang hindi ito muling ini-implement. Kapareho ng GET /admin/federation. Hindi kailanman ibinabalik ang fedClientSecret; hindi iyon security boundary at hindi inaangking ganoon, dahil ipinapakita ito ng isang ldapsearch — ito ay ang API na ito na hindi nagiging ikalawang paraan para basahin mula sa process na ito ang credential na pag-aari ng serbisyo ng iba."
   },
   "stsmetadata.endpoints./admin-api/federation/:action.what": {
-    "en": "c47aa863a82b63c5",
-    "text": "NON-SPEC. create, set, add-value, remove-value, enable, disable, rotate-key, delete, at ang mga Shared Signals act ng partner (signals-discover, -create-stream, -read-stream, -update-stream, -delete-stream, -set-status, -add-subject, -remove-subject, -verify, -poll-now at -unblock, #373) — tinatawag ang federationAction(), na siyang parehong function na pinagpo-post-an ng console. **Ito ang paraan ng isang test para mag-configure ng federation partner nang walang anumang browser**, na siyang tanging paraan para awtomatikong masubok ang feature na ito. Ang tapat na kahihinatnan, sinasabi sa halip na itago: sinumang makaabot sa port na ito ay makapagko-configure ng signing certificate na paniniwalaan pagkatapos ng serbisyong ito. Hindi iyon bagong butas — ang parehong caller ay kaya nang ibigay sa sarili ang parehong admin role at mag-mint ng token para sa anumang username — pero ito ang pinakamatalim na anyo nito."
+    "en": "1b8afa10b8db0053",
+    "text": "NON-SPEC. create, set, add-value, remove-value, enable, disable, rotate-key, delete, at ang mga Shared Signals act ng partner (signals-discover, -create-stream, -read-stream, -update-stream, -delete-stream, -set-status, -add-subject, -remove-subject, -verify, -poll-now at -unblock, #373) — tinatawag ang federationAction(), na siyang parehong function na pinagpo-post-an ng console. **Ito ang paraan ng isang test para mag-configure ng federation partner nang walang anumang browser**, na siyang tanging paraan para awtomatikong masubok ang feature na ito. Ang tapat na kahihinatnan, sinasabi sa halip na itago: sinumang makaabot sa port na ito ay makapagko-configure ng signing certificate na paniniwalaan pagkatapos ng serbisyong ito. Hindi iyon bagong butas — ang parehong caller ay kaya nang ibigay sa sarili ang lahat ng admin role at mag-mint ng token para sa anumang username — pero ito ang pinakamatalim na anyo nito."
   },
   "stsmetadata.endpoints./admin-api/federation/:action.effect": {
     "en": "f81c3dedbace486a",
@@ -4396,8 +4632,8 @@
     "text": "Isang authorization server at OpenID Provider: lahat ng limang grant, PKCE, DPoP, introspection, revocation, dynamic registration, UserInfo at RP-initiated logout, na may kasindaming pinangalanang authorization server na hiningi. Ino-on ng RFC 9700 mode ang mga pagtanggi ng BCP, at ino-on ng OAuth 2.1 mode (draft-ietf-oauth-v2-1-16) ang mga iyon at nagdadagdag ng sarili nito."
   },
   "stsmetadata.protocols.User portal.what": {
-    "en": "835d40e9ff6eaabb",
-    "text": "HINDI ITO PROTOCOL, at may card ito dahil nag-uulat ang page na ito ng endpoint group na walang card na umaangkin — na siyang patakarang pumipigil sa bagong family na dumating nang walang pasabi, at sulit itong bayaran dito sa halip na gawing kondisyonal ang patakaran. ANG UNANG SURFACE SA SERBISYONG ITO NA PAG-AARI NG TAONG TUMITINGIN DITO: bawat ibang browser page dito ay para sa iba — ang sign-in screen ay isang step sa flow ng ibang protocol, ang consent screen ay nagtatanong ng isang tanong at umaalis, ang /admin ay para sa operator at gated sa dalawang role. Dito nakikita ng tao kung ano ang alam ng identity provider na ito tungkol sa kanila at binabago kung paano sila nag-a-authenticate: ang kanilang password, at ang kanilang mga security key at kung primary credential o second factor ang bawat isa. HIWALAY ITONG APPLICATION mula sa admin console at walang pinaghahatian maliban sa sign-on session sa authorization server ng serbisyong ito: bawat isa ay public OAuth client (sts-user-portal dito) na may hawak ng sarili nitong DPoP-bound na token sa memory. Ang /portal/activate ang unauthenticated na kalahati nito, kung saan ginagamit ng taong na-provision sa pamamagitan ng /admin-api o SCIM ang single-use at may takdang oras na activation link para mag-set up ng credential — naka-hash habang nakaimbak tulad ng password, naka-rate limit, ginagamit kapag natapos ang setup sa halip na kapag binuksan ang link, at hindi kailanman nagsa-sign in ng sinuman. MULA #568 ISA ITONG STATIC APPLICATION sa ibabaw ng /account-api, ang Account API group sa ibaba: isang operation bawat page at bawat form, ang tao ay laging ang subject ng token, inilalarawan ng sarili nitong OpenAPI document."
+    "en": "79ba8296456a1fbd",
+    "text": "HINDI ITO PROTOCOL, at may card ito dahil nag-uulat ang page na ito ng endpoint group na walang card na umaangkin — na siyang patakarang pumipigil sa bagong family na dumating nang walang pasabi, at sulit itong bayaran dito sa halip na gawing kondisyonal ang patakaran. ANG UNANG SURFACE SA SERBISYONG ITO NA PAG-AARI NG TAONG TUMITINGIN DITO: bawat ibang browser page dito ay para sa iba — ang sign-in screen ay isang step sa flow ng ibang protocol, ang consent screen ay nagtatanong ng isang tanong at umaalis, ang /admin ay para sa operator at gated sa tatlong role. Dito nakikita ng tao kung ano ang alam ng identity provider na ito tungkol sa kanila at binabago kung paano sila nag-a-authenticate: ang kanilang password, at ang kanilang mga security key at kung primary credential o second factor ang bawat isa. HIWALAY ITONG APPLICATION mula sa admin console at walang pinaghahatian maliban sa sign-on session sa authorization server ng serbisyong ito: bawat isa ay public OAuth client (sts-user-portal dito) na may hawak ng sarili nitong DPoP-bound na token sa memory. Ang /portal/activate ang unauthenticated na kalahati nito, kung saan ginagamit ng taong na-provision sa pamamagitan ng /admin-api o SCIM ang single-use at may takdang oras na activation link para mag-set up ng credential — naka-hash habang nakaimbak tulad ng password, naka-rate limit, ginagamit kapag natapos ang setup sa halip na kapag binuksan ang link, at hindi kailanman nagsa-sign in ng sinuman. MULA #568 ISA ITONG STATIC APPLICATION sa ibabaw ng /account-api, ang Account API group sa ibaba: isang operation bawat page at bawat form, ang tao ay laging ang subject ng token, inilalarawan ng sarili nitong OpenAPI document."
   },
   "stsmetadata.protocols.OpenPGP.what": {
     "en": "f2e7f0580b98e867",

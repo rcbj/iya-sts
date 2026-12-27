@@ -423,6 +423,7 @@ class ProtocolEndpoints {
         '/scim/v2/Schemas/:id',
         '/scim/v2/Users', '/scim/v2/Users/.search', '/scim/v2/Users/:id',
         '/scim/v2/Groups', '/scim/v2/Groups/.search', '/scim/v2/Groups/:id',
+        '/scim/v2/Agents', '/scim/v2/Agents/.search', '/scim/v2/Agents/:id',
         '/scim/v2/.search', '/scim/v2/Bulk', '/scim/v2/Me',
         '/.well-known/hoba/register'
       ].map(route),

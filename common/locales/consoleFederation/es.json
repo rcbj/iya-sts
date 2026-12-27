@@ -158,7 +158,7 @@
   "everyArrivalB": ".",
   "headingSignalsFrom": "Shared Signals de este socio",
   "signalsSignsIn": "Los eventos CAEP y RISC del socio sobre las personas a las que inicia sesión. Uno verificado se atiende según lo que permita la política <code>signal-response</code> — por defecto cerrando las sesiones que ESTA relación abrió para la persona y, ante <code>account-disabled</code>, bloqueando sus inicios de sesión de esa persona hasta su <code>account-enabled</code>. Un inicio de sesión local y los demás socios no se ven afectados.",
-  "signalsOnly": "Este socio no inicia sesión de nadie: solo envía eventos CAEP y RISC. Por defecto se registran y nada más, salvo el cumplimiento de un dispositivo, que se aplica. Sus personas son las vinculadas a él abajo (<code>&lt;iss&gt; &lt;sub&gt;</code>, o <code>opaque &lt;id&gt;</code>), o las que coinciden por correo electrónico cuando <code>fedSignalEmailMatch</code> está activado.",
+  "signalsOnly": "Este socio no inicia sesión de nadie: solo envía eventos CAEP y RISC. Por defecto se registran y nada más, salvo el cumplimiento de un dispositivo, que se aplica, y un agente de IA notificado como comprometido, que se suspende. Sus personas son las vinculadas a él abajo (<code>&lt;iss&gt; &lt;sub&gt;</code>, o <code>opaque &lt;id&gt;</code>), o las que coinciden por correo electrónico cuando <code>fedSignalEmailMatch</code> está activado.",
   "receiving": "Recepción",
   "yes": "sí",
   "noSignalsOff": "no — fedSignalsEnabled está desactivado",

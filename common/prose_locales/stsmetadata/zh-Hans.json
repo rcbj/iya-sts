@@ -103,6 +103,10 @@
     "en": "73b5afdb5c895b9d",
     "text": "partial：访问评估 API（第 6 节），由 XACML 引擎依据领域根策略、通过每个领域的属性目录作出决定，支持 X-Request-ID 和第 11.3 节的质询；访问批量评估 API（第 7 节）及其三种语义；PDP 元数据（第 9 节）的两种形式，包括 signed_metadata；面向声明了类型的 PEP 的 Obligations Profile 草案；以及针对本服务自有的人员、应用程序、API、委托关系和策略操作的三个搜索 API（第 8 节），分页且不具传递性。缺失：搜索中逐结果的 obligations，以及仍为草案的 OAuth 配置文件。"
   },
+  "stsmetadata.specs.ext-authz.coverage": {
+    "en": "2bf84c5e11eaf25e",
+    "text": "partial: 针对一个 HTTP 请求的 gRPC 方法 Authorization/Check，一条未压缩的消息，每个都作为一次 AuthZEN 评估提出。“是”不会更改请求中的任何内容；“否”带有状态码、JSON 正文，401 时还带有质询。缺少：纯 HTTP 形式、“是”时添加或移除的标头、动态元数据，以及非 HTTP 的连接。"
+  },
   "stsmetadata.specs.authzen-arap.coverage": {
     "en": "196f261782bb4038",
     "text": "partial：可申请的拒绝（context.access_request、evaluation_id、evaluated_at、reason），即领域策略用 access-request 建议标记的 Deny，通过本领域签名的 binding_token 按值绑定（内联声明和 binding_hash），并通过拒绝记录按引用绑定；带 Idempotency-Key 的提交、201 或 202 以及 Task Handle；带 Retry-After 的任务状态端点；通过 POST 或 DELETE 取消；六种状态；reevaluate 完成模式、在可信状态中解析的 approval.id、签发并验证的 approval.state（仍需查找），以及以可信事实到达策略的批准；next_action 和五种原因；每种问题类型；元数据成员、jwks_uri 和能力；可申请拒绝上的 request_schema_url，即同源的提交可选补充内容的 JSON Schema；在 authzen.accessRequestDisplay 开启时，可申请拒绝和 Task Handle 上的 display，使用 advice 自己的措辞或服务以所请求语言给出的措辞。在 authzen.accessRequestForm 开启时，提供 form_url（拒绝的主体在其中提交申请的门户托管表单）和 links.ticket。缺少：基础配置文件无缺；各配套规范自己的说明写明其所缺。"
@@ -418,6 +422,10 @@
   "stsmetadata.specs.rfc8414.coverage": {
     "en": "c7a460440d529bfc",
     "text": "full：第 2 节定义的每个成员，外加真正签名的 signed_metadata。在 well-known 路径上提供，也在附加颁发者路径组件后提供。"
+  },
+  "stsmetadata.specs.txn-tokens.coverage": {
+    "en": "6e55b4e84ff73ca6",
+    "text": "partial：在令牌端点，为经过身份验证且该领域策略允许的客户端签发和替换，依据是本领域的访问令牌或 Transaction Token。刷新令牌、ID Token、SAML 断言和 unsigned_json 不被接受为主体。信任域是该领域的颁发者。"
   },
   "stsmetadata.specs.rfc8693.coverage": {
     "en": "3d511b2739f70ee2",
@@ -892,8 +900,8 @@
     "text": "每条已启用的策略以及哪一条是根策略，外加一个基于这些字节的同步令牌；?since=<token> 返回 304。拉取就是契约——远程 PEP 按自己的间隔轮询此端点，并使用自己的引擎副本在本地求值，因为每次请求都询问的 PEP 就相当于在每个访问决策前多了一跳网络的 /xacml/pdp。需要 REMOTE_PEPS——这是与上面四个端点所要求的 XACML_USER 不同的角色，也是不同的组，因为此端点发布的是本服务用来执行自身访问控制的文档。已禁用的策略会被排除，而不是带着标记发送，因为加载了它的 PEP 会执行一条本服务并不执行的策略。"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-catalogue.what": {
-    "en": "bcec1fc31c824002",
-    "text": "该领域的 AuthZEN 属性目录——sts-authzen-api 上 authzenAttribute 的各行，按 POST /access/v1/evaluation 的读取方式读取——以及会改变映射或答复的 AuthZEN 设置，外加其自己的同步令牌；?since=<token> 返回 304。由 xacml-pep 容器与策略一同拉取，其边缘 PDP 正是用这些行答复 AuthZEN，因此同一请求在两处以同一种方式映射。与策略拉取一样需要 REMOTE_PEPS。这是新增的：/xacml/pep/policies 保持不变。fgaApplications 列出实施细粒度授权的应用，并计入同步令牌：边缘 PDP 不自行判定关于其中某个应用的评估，而是将其转发到此领域的 POST /access/v1/evaluation（#564）。"
+    "en": "549c79d777d3ed5f",
+    "text": "该领域的 AuthZEN 属性目录——sts-authzen-api 上 authzenAttribute 的各行，按 POST /access/v1/evaluation 的读取方式读取——以及会改变映射或答复的 AuthZEN 设置，外加其自己的同步令牌；?since=<token> 返回 304。由 xacml-pep 容器与策略一同拉取，其边缘 PDP 正是用这些行答复 AuthZEN，因此同一请求在两处以同一种方式映射。与策略拉取一样需要 REMOTE_PEPS。这是新增的：/xacml/pep/policies 保持不变。fgaApplications 列出实施细粒度授权的应用，并计入同步令牌：边缘 PDP 不自行判定关于其中某个应用的评估，而是将其转发到此领域的 POST /access/v1/evaluation（#564）。agentSubjects 对可能是 AI 代理的主体起同样的作用（#3028）。"
   },
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
@@ -942,6 +950,10 @@
   "stsmetadata.endpoints./access/v1/evaluation.what": {
     "en": "83b5c5b154533638",
     "text": "POST 一个 AuthZEN subject、action、resource 和 context；得到 decision 为 true 或 false。由 XACML 引擎依据领域的根策略作出决策，请求中带有 protocol = authzen。属性只能通过领域的属性目录到达策略，未声明的属性在所有模式下均为 400。调用方按 authzen.callerAuthentication 进行身份验证——默认为客户端证书，或携带 authzen:evaluate 的访问令牌，或两者兼具——并且必须持有 AUTHZEN_PEPS，且其范围须涵盖所询问的应用。拒绝为 200 false；PDP 遇到的故障为 500，绝不是 false。"
+  },
+  "stsmetadata.endpoints./envoy.service.auth.v3.Authorization/Check.what": {
+    "en": "370be45b712593d7",
+    "text": "Envoy 和其他网关就其收到的每个 HTTP 请求在此监听器上调用的 gRPC 方法，默认关闭（authzen.extAuthz）。realm 是签发网关客户端证书的那个，或路径中的那个。网关的准入与 /access/v1 相同；请求的访问令牌说明是谁在请求；应用的网关规则（appExtAuthzRule）说明这是对哪个资源的哪个操作；由 AuthZEN 评估作答。没有对应规则的请求，或两个程序可能有不同解读的请求，会被拒绝。"
   },
   "stsmetadata.endpoints./access/v1/evaluations.what": {
     "en": "8bc09fb8f18ab7e3",
@@ -1292,8 +1304,8 @@
     "text": "RFC 7643 第 5 节。支持过滤、排序、PATCH 和批量操作；不支持 ETag 和 changePassword，并且将其公布为不支持，而不是半实现——基于一秒精度时间戳构建的版本将是一种客户端信任却错误的并发控制，而且这里不检查任何密码，因此也没有可修改的密码。文档就是服务器：构建它的对象与各端点读取其限制的对象相同，因此它不可能公布与实际执行不同的页面大小或批量限制——并且构建每个 WWW-Authenticate 质询的同一张表也构建 authenticationSchemes，因此被关闭的方案会同时从二者中消失。所公布的七种方案中有三种在 RFC 7643 第 5 节中没有规范的 `type`（客户端证书、cookie 和 HOBA，三者均由 RFC 7644 第 2 节指明），它们带有各自如实的类型，而不是被省略。无需凭据即可读取，除非 scim.authDiscovery 另有规定：客户端正是在这里了解存在哪些方案。"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes.what": {
-    "en": "904d07937ead7b27",
-    "text": "User 和 Group，以及各自的模式和端点（RFC 7643 第 6 节）——在 User 上还有作为 schemaExtension 的企业扩展，因为该扩展在这里是被声明的，而不仅仅是被映射。"
+    "en": "cdee5fd0e6db0d4f",
+    "text": "User 和 Group，以及各自的模式和端点（RFC 7643 第 6 节）——在 User 上还有作为 schemaExtension 的企业扩展，因为该扩展在这里是被声明的，而不仅仅是被映射。在 scim.agents 开启时，还包括 Agent。"
   },
   "stsmetadata.endpoints./scim/v2/ResourceTypes/:id.what": {
     "en": "7caf598b62259a3b",
@@ -1346,6 +1358,26 @@
   "stsmetadata.endpoints./scim/v2/Groups/:id.effect": {
     "en": "590332223e3866ae",
     "text": "PUT 和 PATCH 重写一个组条目；DELETE 将其删除"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.what": {
+    "en": "bb9a58ae0f952c72",
+    "text": "默认关闭（scim.agents）：501。通过 SCIM 提供的代理登记册，所用操作与 /admin-api/agents 相同。列出除读取范围外还需要 ADMIN_READ 或 ADMIN_WRITE，创建除写入范围外还需要 ADMIN_WRITE。名称取自 draft-wzdk-scim-agent-resource-00，这是一份已过期的个人草案；不声称符合该草案。scim.agentGovernance 按相同条件添加 draft-kushwaha-scim-agent-governance-00 的扩展。"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents.effect": {
+    "en": "9cdde9ce077fb5ad",
+    "text": "POST 注册一个代理，并在 active 为 true 时将其激活"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/.search.what": {
+    "en": "c960a7077b4dd5ff",
+    "text": "第 3.4.3 节，用于代理。随 scim.agents 一同关闭。"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.what": {
+    "en": "c09e31d1bc4ec992",
+    "text": "供管理员或该代理的所有者或运营者使用。代理会被拒绝，无论其客户端持有什么。active: false 表示暂停，active: true 表示激活或恢复，但没有任何操作会解除限制或使已结束的代理复活。PUT 不会改动本服务自有扩展中它未提及的内容。"
+  },
+  "stsmetadata.endpoints./scim/v2/Agents/:id.effect": {
+    "en": "6a13b3e26d2fda66",
+    "text": "PUT 和 PATCH 更新该代理，active 改变其生命周期；DELETE 将其终止"
   },
   "stsmetadata.endpoints./scim/v2/.search.what": {
     "en": "1507f0a2e16f557f",
@@ -1896,8 +1928,8 @@
     "text": "非规范。/admin/secrets 绘制的所有内容，以 JSON 形式提供：`secrets`——每个秘密一个成员，包括提供方、位置、字段、是否与另一个秘密共享位置、`lastRead` 及其自己的探测——以及 `stores`，每个存储一个成员而不是每个秘密一个，因为保存在同一位置的两个秘密共享其状态。**失败的探测是一个成员，而不是缺失**，带有 ok:false，并在 `status` 中给出存储的 HTTP 状态，而这里有一半探测本来就应该失败：本服务持有的身份绑定到两条读取路径，因此对其他任何内容返回 403 正说明只读策略在起作用。**回复中没有任何内容是秘密，也没有任何内容来自读取秘密**——每次探测都是元数据读取，而 common/secrets.js 会在提供方应答的任何内容离开该模块之前，删除拒绝列表中的成员名称。需要 admin:read，并且旁边刻意没有写入操作。对应 GET /admin/secrets。"
   },
   "stsmetadata.endpoints./admin-api/debugger.what": {
-    "en": "e5df230df1115042",
-    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，谁可以使用调试器由两个控制台角色决定。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
+    "en": "ce1d51c59a710df9",
+    "text": "非规范。/admin/debugger 绘制的所有内容，以 JSON 形式提供：`embedded` 以及决定它的设置和模式、监听器的 `port` 及其是否在 `listening`、客户端、资源服务器、权限及其受众，以及 `api` 下的子进程——状态、pid、套接字、启动次数、失败次数、最后一次退出和最后一个错误，以及产品模式下允许的地址范围。需要 admin:read，且为只读：设置通过 config/set 修改，持有 Admin Read、Admin Write 或 Security Administrator 者可以使用调试器。由前端进程应答，它是唯一持有该监听器的进程。对应 GET /admin/debugger。"
   },
   "stsmetadata.endpoints./admin-api/database.what": {
     "en": "29768be2b6ee2926",
@@ -2036,12 +2068,12 @@
     "text": "在嵌入式 LDAP 目录的 ou=users 下创建一个条目，并设置或签发所给定的凭据"
   },
   "stsmetadata.endpoints./admin-api/groups.what": {
-    "en": "9d93a5b91d7383cd",
-    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有两个例外：没有任何端点根据组作出任何决定，唯一会这样做的两个是 admin.readGroup 和 admin.writeGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
+    "en": "31ffd41030640803",
+    "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有三个例外：没有任何端点根据组作出任何决定，唯一会这样做的三个是 admin.readGroup、admin.writeGroup 和 admin.securityGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "5e7c0af16b4ed7e2",
-    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被拒绝：目录在两个方向上都把组成员限制为存在的条目，因此删除会把 DN 从每个组中移除，写入也不能添加指向不存在对象的成员。此人的 memberOf 会自行跟随：它是目录为列出此人的组维护的反向链接（#1622），任何客户端都不得写入，它本身也不授予任何权限。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的两个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
+    "en": "d1177ec960033701",
+    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被拒绝：目录在两个方向上都把组成员限制为存在的条目，因此删除会把 DN 从每个组中移除，写入也不能添加指向不存在对象的成员。此人的 memberOf 会自行跟随：它是目录为列出此人的组维护的反向链接（#1622），任何客户端都不得写入，它本身也不授予任何权限。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的三个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",
@@ -2096,12 +2128,12 @@
     "text": "清除身份验证器注册或删除安全密钥"
   },
   "stsmetadata.endpoints./admin-api/rbac.what": {
-    "en": "5629ec1c29bbbbca",
-    "text": "非规范。两个控制台角色及其每项授予、关卡背后的四个设置，以及调用方是谁。这些角色是两个普通的目录组，因此此操作和 ldapsearch 针对的是同样的条目。对应 GET /admin/rbac。"
+    "en": "92f79b1e3d0a0a9a",
+    "text": "非规范。三个控制台角色及其每项授予、关卡背后的四个设置，以及调用方是谁。这些角色是三个普通的目录组，因此此操作和 ldapsearch 针对的是同样的条目。对应 GET /admin/rbac。"
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.what": {
-    "en": "762545bfac400a73",
-    "text": "非规范。一个模式背后有两个 URL：grant 和 revoke。它所需的凭据与它所授予的控制台不同——是携带 admin:write 的访问令牌，而不是控制台会话——正因如此，当没有任何持有角色的人能够登录时，它就是重新进入的途径，而在那种状态下没有任何浏览器能访问控制台。在 2026-09-09 之前它完全不设关卡，其后果值得说明，现已修复：任何能访问此端口的人都可以给自己授予两个角色。授予某人已持有的角色，或撤销其未持有的角色，以 200 和 changed:false 应答。角色只授予已存在的人员：目录中没有条目的名称会被拒绝，且不写入任何内容，这样以后以该名称创建的人员不会继承任何东西。对应 POST /admin/rbac。"
+    "en": "eb5aff09b48699b6",
+    "text": "非规范。一个模式背后有两个 URL：grant 和 revoke。它所需的凭据与它所授予的控制台不同——是携带 admin:write 的访问令牌，而不是控制台会话——正因如此，当没有任何持有角色的人能够登录时，它就是重新进入的途径，而在那种状态下没有任何浏览器能访问控制台。在 2026-09-09 之前它完全不设关卡，其后果值得说明，现已修复：任何能访问此端口的人都可以给自己授予所有角色。授予某人已持有的角色，或撤销其未持有的角色，以 200 和 changed:false 应答。角色只授予已存在的人员：目录中没有条目的名称会被拒绝，且不写入任何内容，这样以后以该名称创建的人员不会继承任何东西。对应 POST /admin/rbac。"
   },
   "stsmetadata.endpoints./admin-api/rbac/:action.effect": {
     "en": "d4fe53d89f2efabd",
@@ -2466,6 +2498,210 @@
   "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
+  },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028)。目录 → 代理 所显示的内容：本领域已登记的代理，每一个都是 ou=agents 下的独立条目，可分页并按子串、生命周期和所有者筛选。代理不是人、客户端、服务帐户或设备。一个 id 是一个代理。对应 GET /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/clientTokens.what": {
+    "en": "e22529cfa6bdf2fb",
+    "text": "NON-SPEC (#3028)。为代理记录一个 OAuth 客户端会撤销多少有效的访问令牌和刷新令牌、涉及多少人，仅以数字表示。控制台在记录之前会以该记录操作所需的范围进行查询。它不更改任何内容。对应 POST /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "6c547e41c3a89202",
+    "text": "NON-SPEC (#3028)。create 以 pending 开始一个代理。update 更改其名称、用途、描述、开始时间、到期时间、自主级别、所有者、副手、运营者或发起人。activate、suspend、resume、restrict、unrestrict、quarantine、releaseQuarantine、expire、revoke 和 terminate 推进生命周期，其中每个会停止代理的操作也会更改凭证。askSponsor 请某人接任其发起人。review 记录审查者对该代理及每项有效委托的意见，并予以执行。runDrill 暂停该代理，测量每个入口多久之后开始拒绝，然后恢复该代理。issueCredential、rotateCredential、activateCredential、suspendCredential 和 revokeCredential 记录一项引用。attestWorkload 存储一个摘要。resolveCredential 指出一项仍然有效的引用所绑定的代理。凭证不授予任何权限。这里没有任何操作会更改令牌。对应 POST /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "登记一个代理、推进其生命周期，或记录一项凭证"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.what": {
+    "en": "ca1e5961d790ec0f",
+    "text": "NON-SPEC (#3028)。一页委托，即所指名的代理和人员的委托，或该领域中最新的委托，并处于所请求的状态。带 relationship 时为单项委托：其限制、状态、历史、上级链、由其转授的委托、打开的会话以及批准。对应 GET /admin/agent-delegations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations.effect": {
+    "en": "eeeb80a0fb82c7ae",
+    "text": "列出某个代理或某人的委托，或读取其中一项"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.what": {
+    "en": "c491100cf1e49c4e",
+    "text": "NON-SPEC (#3028)。grant 记录代理代表谁行事、受哪些限制、用于哪些操作以及截至何时。下级委托不能超出其上级的范围。unattended 允许代理在无人在场时运行，且只有其发起人可以授予。complete 为存储时未列出任何操作的委托列出操作，在此之前该委托得不到任何令牌。撤销上级委托会一并撤销依赖于它的委托。suspend、resume 和 revoke 接受一个写入历史的原因。这里没有任何操作会签发令牌。对应 POST /admin/agent-delegations。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-delegations/:action.effect": {
+    "en": "9d813eda2daecef9",
+    "text": "授予、暂停、恢复、补全或撤销一项委托"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.what": {
+    "en": "8d45c284241c4ea5",
+    "text": "NON-SPEC (#3028)。每项注册：颁发者、所适用的授权类型、其密钥、发起人和限制。对应 GET /admin/agent-platforms。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms.effect": {
+    "en": "4e95b28fa2e158d9",
+    "text": "列出其代理断言可由该领域兑换的平台"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.what": {
+    "en": "119f6bb8f1b4488f",
+    "text": "NON-SPEC (#3028)。仅限安全管理员。注册只表明信任谁，并不授权任何事项：已兑换的授权仍需要一项有效的委托。对应 POST /admin/agent-platforms。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-platforms/:action.effect": {
+    "en": "a53b42c34a9fb180",
+    "text": "注册、更改、暂停或移除一个代理平台"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.what": {
+    "en": "23f209785da5f959",
+    "text": "NON-SPEC (#3028)。会话会指明打开它所针对的代理、委托和受众、它是否有效、它所延续的会话，以及代理在其中出示的工作负载凭证。已结束的会话在一段时间内仍可读取。对应 GET /admin/agent-sessions。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions.effect": {
+    "en": "759d3d4f8d5228b6",
+    "text": "列出该领域的代理执行会话，或读取其中一个"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.what": {
+    "en": "885ecf4c7b324dd9",
+    "text": "NON-SPEC (#3028)。会话不授予任何权限：每次签发时仍会读取委托。对应 POST /admin/agent-sessions/open。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/open.effect": {
+    "en": "2c3f111fd21352d7",
+    "text": "为代理打开一个执行会话"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.what": {
+    "en": "4835e74547c4fc5b",
+    "text": "NON-SPEC (#3028)。委托以及该代理的其他会话保持不变。对应 POST /admin/agent-sessions/terminate。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-sessions/terminate.effect": {
+    "en": "5fb5eac9209277bf",
+    "text": "结束一个执行会话"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.what": {
+    "en": "d220b6189e5c3279",
+    "text": "NON-SPEC (#3028)。按 ID 查找的一项决定，或某个代理、某个会话或该领域的最新决定：所问的问题、委托、会话、事实、策略及其修订版本和摘要，以及原因。每项决定保留 agents.decisionRetentionDays 天，未设置时为 30 天。对应 GET /admin/agent-decisions。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-decisions.effect": {
+    "en": "439ee77e85f2649d",
+    "text": "读取代理获准或被拒绝的原因"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.what": {
+    "en": "651bf85b7bbc9465",
+    "text": "NON-SPEC (#3028)。该领域的每个代理一行：其用途、可及范围、相关人员、限制、上次演练和上次审查，以及每一行是否仍与负责人所签署的内容一致。对应 GET /admin/agent-accountability。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-accountability.effect": {
+    "en": "190b02c8d8d81f9d",
+    "text": "读取谁对每个代理负责，以及是否已签署"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.what": {
+    "en": "fb806ba6b0661b35",
+    "text": "draft-sharif-agent-audit-trail-12，一份个人 Internet-Draft（#3028）。JSON Lines：每条记录都载明前一条记录的摘要，并用该领域的密钥签名。该链在导出时生成。默认关闭（agents.auditTrailExport）。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-audit-trail.effect": {
+    "en": "9cb2a33c605be78d",
+    "text": "导出所保存的关于某个代理或会话的内容"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing.what": {
+    "en": "b238fe2c513b378a",
+    "text": "NON-SPEC (#3028)。人员允许代理重复执行的内容，最新的在前。此处不授予任何长期批准：它来自本人在用户门户中的批准。对应 GET /admin/agent-standing。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "d50f55521016a1c1",
+    "text": "NON-SPEC (#3028)。该代理的下一次请求会询问本人。对应 POST /admin/agent-standing。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "5974910c2d02bd09",
+    "text": "永久结束一项长期批准"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.what": {
+    "en": "1fe7b3ce876d7d31",
+    "text": "NON-SPEC (#3028)。在审查之后进行。已撤销的仍为已撤销。对应 POST /admin/agent-standing。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": {
+    "en": "6bd8f90d5d335475",
+    "text": "恢复一项因错误或风险而结束的批准"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": {
+    "en": "ceb9277d2d11d3e6",
+    "text": "NON-SPEC (#3028)。仅限 agent-approval 策略允许管理员选择的情况，且绝不会超过本人所批准的期限。对应 POST /admin/agent-standing。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": {
+    "en": "383a48ba526c5041",
+    "text": "减少一项批准的天数或运行次数"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk.what": {
+    "en": "809f0ffb72cd5428",
+    "text": "NON-SPEC (#3028)。某个代理的风险级别、是否被标记为已遭入侵，以及其所依据的评估。未指名代理时，返回被标记的代理。对应 GET /admin/agent-risk。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.what": {
+    "en": "c05f8bf33804b37f",
+    "text": "NON-SPEC (#3028)。给出的是分数，绝不是级别：级别会改变什么由代理授权策略规定。被标记的代理会被暂停并在各处遭到拒绝，只有安全管理员可以移除标记。对应 POST /admin/agent-risk。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-risk/:action.effect": {
+    "en": "b23929f9a63c8ffa",
+    "text": "为代理评分，或添加或移除遭入侵标记"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts.what": {
+    "en": "1faeaa42b3d7c5c3",
+    "text": "NON-SPEC (#3028)。该领域的代理所运行的主机及其会话计数器。?host= 为单个主机。对应 GET /admin/agent-hosts。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.what": {
+    "en": "8066bb7f1a105cfb",
+    "text": "NON-SPEC (#3028)。管理员指名所有者和运营者，每一个都是目录中的人员或组。对应 POST /admin/agent-hosts/create。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/create.effect": {
+    "en": "d6db5246da585097",
+    "text": "创建一个代理主机"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.what": {
+    "en": "13bc00f3046cfdee",
+    "text": "NON-SPEC (#3028)。不能移除最后一个所有者。对应 POST /admin/agent-hosts/update。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/update.effect": {
+    "en": "6f9a7fd8bb8a7509",
+    "text": "更改一个代理主机"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.what": {
+    "en": "4c77b508534f4349",
+    "text": "NON-SPEC (#3028)。其会话和限制保留会随之删除，其代理因没有主机而被拒绝。对应 POST /admin/agent-hosts/delete。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/delete.effect": {
+    "en": "b1fafd289b2cc1a0",
+    "text": "删除一个代理主机"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.what": {
+    "en": "20ffb6ec9b42b0f9",
+    "text": "NON-SPEC (#3028)。已结束的会话仍计入唯一会话数。对应 POST /admin/agent-hosts/end-session。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-hosts/end-session.effect": {
+    "en": "4c86241f9f0d9b72",
+    "text": "结束一个代理主机会话"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds.what": {
+    "en": "06d124b32d185ee4",
+    "text": "NON-SPEC (#3028)。该领域代理主机上限制保留的一页，仍在生效的在前，可按 ?host=、?agent=、?delegation=、?platform=、?person= 和 ?state= 过滤。一项限制保留针对一台主机上的一个人。对应 GET /admin/agent-holds。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.what": {
+    "en": "1689b34e66b4f11e",
+    "text": "NON-SPEC (#3028)。在每个进程中停止在一台代理主机上代表某人行事的代理，并通知该人员和每位管理员。对应 POST /admin/agent-holds。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/place.effect": {
+    "en": "b6c4b5f76c26a6fb",
+    "text": "设置一项限制保留"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.what": {
+    "en": "05047c9791bb689d",
+    "text": "NON-SPEC (#3028)。一次性解除一项限制保留，并保留其下的长期批准。对应 POST /admin/agent-holds。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/restore.effect": {
+    "en": "d6db07fc2dee78d4",
+    "text": "解除一项限制保留"
+  },
+  "stsmetadata.endpoints./admin-api/agent-holds/check.what": {
+    "en": "9853cc0b8187fc0f",
+    "text": "NON-SPEC (#3028)。代理是否可以在某台主机上继续。没有主机即为拒绝。控制台没有对应的页面：由网关或脚本查询。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.what": {
+    "en": "d9a8168017bfd06e",
+    "text": "NON-SPEC (#3028)。通过电子邮件将一次性链接发送到目录中所保存的地址，收件人为该代理的所有者、某位运营者或某位管理员。对应 POST /admin/agent-evidence/offer。"
+  },
+  "stsmetadata.endpoints./admin-api/agent-evidence/offer.effect": {
+    "en": "b5203db9e56c00d7",
+    "text": "通过电子邮件发送一个工作负载证据链接"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
@@ -2836,8 +3072,8 @@
     "text": "NON-SPEC。两个方向上的每个联合关系，以及每个关系在能够工作之前仍需的字段——依据端点所应用的同一套按协议划分的规则读取，因此调用方无需重新实现即可检查自己的配置。对应 GET /admin/federation。fedClientSecret 绝不会被返回；这不是安全边界，也不声称是，因为 ldapsearch 就能显示它——这只是说此 API 不充当从本进程中读取属于别人服务的凭据的第二条途径。"
   },
   "stsmetadata.endpoints./admin-api/federation/:action.what": {
-    "en": "c47aa863a82b63c5",
-    "text": "NON-SPEC。create、set、add-value、remove-value、enable、disable、rotate-key、delete，以及合作方的 Shared Signals 操作（signals-discover、-create-stream、-read-stream、-update-stream、-delete-stream、-set-status、-add-subject、-remove-subject、-verify、-poll-now 和 -unblock，#373）——调用 federationAction()，即控制台提交到的同一个函数。**这是测试在完全不用浏览器的情况下配置联合合作方的方式**，也是自动化运行此功能的唯一方式。坦率说明而非隐藏的后果是：任何能访问此端口的人都能配置一个本服务随后会相信的签名证书。这不是新的漏洞——同一个调用方本来就能给自己授予两个管理员角色，并为任意用户名签发令牌——但这是它最尖锐的形式。"
+    "en": "1b8afa10b8db0053",
+    "text": "NON-SPEC。create、set、add-value、remove-value、enable、disable、rotate-key、delete，以及合作方的 Shared Signals 操作（signals-discover、-create-stream、-read-stream、-update-stream、-delete-stream、-set-status、-add-subject、-remove-subject、-verify、-poll-now 和 -unblock，#373）——调用 federationAction()，即控制台提交到的同一个函数。**这是测试在完全不用浏览器的情况下配置联合合作方的方式**，也是自动化运行此功能的唯一方式。坦率说明而非隐藏的后果是：任何能访问此端口的人都能配置一个本服务随后会相信的签名证书。这不是新的漏洞——同一个调用方本来就能给自己授予所有管理员角色，并为任意用户名签发令牌——但这是它最尖锐的形式。"
   },
   "stsmetadata.endpoints./admin-api/federation/:action.effect": {
     "en": "f81c3dedbace486a",
@@ -4396,8 +4632,8 @@
     "text": "一个授权服务器和 OpenID 提供方：全部五种授权、PKCE、DPoP、自省、吊销、动态注册、UserInfo 和 RP 发起的注销，并可按需提供任意数量的命名授权服务器。RFC 9700 模式开启该 BCP 的各项拒绝，OAuth 2.1 模式（draft-ietf-oauth-v2-1-16）开启这些拒绝并增加其自身的拒绝。"
   },
   "stsmetadata.protocols.User portal.what": {
-    "en": "835d40e9ff6eaabb",
-    "text": "“它不是协议”，之所以有一张卡片，是因为此页面会报告没有任何卡片认领的端点组——这条规则让新的协议族无法悄无声息地出现，在这里付出这个代价，比让规则附带条件更值得。“这是本服务中第一个属于正在查看它的那个人的界面”：此处其他所有浏览器页面都是为别人准备的——登录界面是另一个协议流程中的一步，同意界面问一个问题就离开，/admin 是给运营人员用的，并受两个角色的关卡保护。这里是一个人查看本身份提供方了解其哪些信息、并更改其认证方式的地方：其密码、其安全密钥，以及每个安全密钥是主凭据还是第二因素。它是“独立于管理控制台的应用”，除本服务授权服务器上的单点登录会话外与之不共享任何东西：两者都是公共 OAuth 客户端（此处为 sts-user-portal），各自在内存中持有自己绑定 DPoP 的令牌。/portal/activate 是其无需认证的那一半，通过 /admin-api 或 SCIM 预配的人在那里使用一次性、有时限的激活链接来设置凭据——静态存储时像密码一样哈希、有速率限制、在设置完成时而非打开链接时用掉，并且绝不会让任何人登录。“自 #568 起，它是基于 /account-api 的静态应用”（即下面的 Account API 组）：每个页面和每个表单对应一个操作，此人始终是令牌的主体，由其自己的 OpenAPI 文档描述。"
+    "en": "79ba8296456a1fbd",
+    "text": "“它不是协议”，之所以有一张卡片，是因为此页面会报告没有任何卡片认领的端点组——这条规则让新的协议族无法悄无声息地出现，在这里付出这个代价，比让规则附带条件更值得。“这是本服务中第一个属于正在查看它的那个人的界面”：此处其他所有浏览器页面都是为别人准备的——登录界面是另一个协议流程中的一步，同意界面问一个问题就离开，/admin 是给运营人员用的，并受三个角色的关卡保护。这里是一个人查看本身份提供方了解其哪些信息、并更改其认证方式的地方：其密码、其安全密钥，以及每个安全密钥是主凭据还是第二因素。它是“独立于管理控制台的应用”，除本服务授权服务器上的单点登录会话外与之不共享任何东西：两者都是公共 OAuth 客户端（此处为 sts-user-portal），各自在内存中持有自己绑定 DPoP 的令牌。/portal/activate 是其无需认证的那一半，通过 /admin-api 或 SCIM 预配的人在那里使用一次性、有时限的激活链接来设置凭据——静态存储时像密码一样哈希、有速率限制、在设置完成时而非打开链接时用掉，并且绝不会让任何人登录。“自 #568 起，它是基于 /account-api 的静态应用”（即下面的 Account API 组）：每个页面和每个表单对应一个操作，此人始终是令牌的主体，由其自己的 OpenAPI 文档描述。"
   },
   "stsmetadata.protocols.OpenPGP.what": {
     "en": "f2e7f0580b98e867",

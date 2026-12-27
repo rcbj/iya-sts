@@ -182,6 +182,10 @@ function validatorCases(t) {
         200: { description: 'd', content: {
           'image/svg+xml': { schema: { type: 'string' } } } }
       } } },
+      '/api/lines': { get: { operationId: 'getLines', responses: {
+        200: { description: 'd', content: {
+          'application/jsonl': { schema: { type: 'string' } } } }
+      } } },
       // A model ajv refuses to compile: this answer's problem, said to nobody.
       '/api/broken': { get: { operationId: 'getBroken', responses: {
         200: json({ type: 'string', enum: ['a', 'a'] })
@@ -219,6 +223,9 @@ function validatorCases(t) {
           'a status with no model of its own meets `default`');
   t.equal(answer('GET', '/picture', 'image/svg+xml', 200, '<svg/>').statusCode,
           200, 'a declared media type passes without a JSON model');
+  t.equal(answer('GET', '/lines', 'application/jsonl', 200,
+                 '{"a":1}\n{"a":2}\n').statusCode, 200,
+          'JSON Lines are not one JSON value');
   t.equal(answer('GET', '/free', 'application/json', 200,
                  { anything: { at: 'all' } }).statusCode, 200,
           'a free-form model takes anything, and is the only one that does');

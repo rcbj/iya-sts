@@ -100,6 +100,8 @@ Scope: `admin:read`.
 | `capabilities.authorization_encryption_enc_values_supported` | list |  |  |
 | `capabilities.authorization_encryption_enc_values_supported[]` | string |  |  |
 | `capabilities.authorization_endpoint` | string |  |  |
+| `capabilities.authorization_grant_profiles_supported` | list |  |  |
+| `capabilities.authorization_grant_profiles_supported[]` | string |  |  |
 | `capabilities.authorization_response_iss_parameter_supported` | boolean |  |  |
 | `capabilities.authorization_signing_alg_values_supported` | list |  |  |
 | `capabilities.authorization_signing_alg_values_supported[]` | string |  |  |

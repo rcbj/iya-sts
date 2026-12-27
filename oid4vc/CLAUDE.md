@@ -1379,6 +1379,36 @@ holds all of it, for each of the eleven algorithms.
 **What has no test:** an HTTP job (`tests/protocol/`, `local: true`), and a
 real wallet reading a post-quantum Request Object (none exists).
 
+## A CREDENTIAL ABOUT AN AGENT (#3028, section 20): `vc_agent.ts`
+
+`AgentCredential` and `DelegationCredential`, off by default
+(`oid4vci.agentCredentials`). The file's header argues who is issued one and
+why it grants nothing. What a change elsewhere can break:
+
+* **The token is verified in every mode for these two**, unlike every other
+  configuration in development: `configurationRefusal()` and `callerOf()` are
+  strict. The request's `agent_id` and `delegation_id` name the object, never
+  the caller.
+* **Both decisions are the embedded PDP's.** Who may have one: `barred()`,
+  kind `agent-credential` of `common/agent_administration.ts`, where `self` is
+  sent only for the agent's own token. Whether the agent is good now:
+  `common/agent_issuance.ts`, `mayIssue()` when one is issued and `mayUse()`
+  when one is presented, with the grant word `agent-credential`, which the
+  boundary's `undelegated` rule knows. `standing()` decides nothing: it is
+  what the status list publishes about the register.
+* **A deferred row keeps the request and is decided again at collection.**
+* **The status is DERIVED.** `VcStatus.statusOf()` asks `standing()` for a row
+  with `about`, so a suspension needs no write to the list. `counts()` reads
+  the rows only and does not count a derived status.
+* **`vciConfigIds()` is the list of what is offered**; reading `VCI_CONFIGS`
+  directly shows both with the setting off.
+* **Holder binding is always a key**: `oid4vci.didHolderBinding` cannot name
+  them, since the DID there is a person's.
+* They are kept off `vc_issued.ts`, so no wallet sign-in can use one.
+
+`tests/oid4vc_agent_credential.js`, `tests/oid4vc_agent_presentation.js`,
+`tests/protocol/sts_agent_credential.js`.
+
 ## AN APPLICATION'S DID (rcbj, 2026-10-01)
 
 A DID describing an APPLICATION, where until then the only DIDs here were the

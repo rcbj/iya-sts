@@ -158,7 +158,7 @@
   "everyArrivalB": "。",
   "headingSignalsFrom": "來自此合作夥伴的 Shared Signals",
   "signalsSignsIn": "合作夥伴關於其登入人員的 CAEP 和 RISC 事件。經過驗證的事件依 <code>signal-response</code> 原則允許的方式處理——預設結束此關係為該人員開啟的工作階段，並在收到 <code>account-disabled</code> 時封鎖其對該人員的登入，直到收到其 <code>account-enabled</code>。本機登入和其他合作夥伴均不受影響。",
-  "signalsOnly": "此合作夥伴不讓任何人登入：它只傳送 CAEP 和 RISC 事件。預設只記錄這些事件，除裝置合規狀態會被設定外不做其他處理。其人員是下方與其連結的人（<code>&lt;iss&gt; &lt;sub&gt;</code>，或 <code>opaque &lt;id&gt;</code>），或在開啟 <code>fedSignalEmailMatch</code> 時依電子郵件比對的人。",
+  "signalsOnly": "此合作夥伴不讓任何人登入：它只傳送 CAEP 和 RISC 事件。預設只記錄這些事件，不做其他處理，但裝置合規狀態會被設定，被回報遭入侵的 AI 代理程式會被暫停。其人員是下方與其連結的人（<code>&lt;iss&gt; &lt;sub&gt;</code>，或 <code>opaque &lt;id&gt;</code>），或在開啟 <code>fedSignalEmailMatch</code> 時依電子郵件比對的人。",
   "receiving": "接收中",
   "yes": "是",
   "noSignalsOff": "否 — fedSignalsEnabled 已關閉",

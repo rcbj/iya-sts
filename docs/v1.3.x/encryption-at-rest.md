@@ -459,6 +459,10 @@ bound, as well as by age.
    `STS-KEYS-0093` for the row), later failures are counted and summarised
    at most every five minutes, and the recovery is logged when a
    reservation lands.
+   This is about a key the store holds. When the row of a **new** data key
+   cannot be written, nothing sealed under it is written either
+   (`STS-KEYS-0301`): what was to be written is kept and tried again after
+   the key's row, and a request waiting for it is answered 503.
 4. **AES-SIV keys are not counted.** AES-SIV is safe when a nonce repeats.
 5. **Lowering the bound below what a key has already sealed** refuses every
    seal under that key until its successor becomes active, which is

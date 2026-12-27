@@ -169,6 +169,12 @@ jobs:
       # on an empty source directory, and the symptom of that is a deployed site
       # that is simply blank — which reads as a Pages problem rather than a build
       # one. index.html is what docs/index.md must have become.
+      # A link whose text runs over a line end keeps `page.md` in its address
+      # (the script says why). Before the steps that copy pages. sudo for the
+      # reason below.
+      - name: Point every link at the page and not at its source
+        run: sudo --preserve-env=PATH node .github/scripts/docs-page-links.js _site
+
       # The jsdoc job's pages, under /api/. `_site` is written by the Jekyll
       # action's container as root, hence sudo.
       - name: Download the API reference

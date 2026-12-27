@@ -28,6 +28,7 @@
   "scim.endpoints.userReplace": "Replace.",
   "scim.endpoints.userModify": "Modify (section 3.5.2), path grammar and all.",
   "scim.endpoints.userDelete": "Delete.",
+  "scim.endpoints.agents": "Agents (scim.agents, off by default): the agent register, through the acts of /admin-api/agents and for whoever may make them.",
   "scim.endpoints.groups": "Groups, whose members are resolved from member, uniqueMember and memberUid alike.",
   "scim.endpoints.search": "A query across BOTH resource types at once.",
   "scim.endpoints.bulk": "Up to {{n}} operations in one request.",

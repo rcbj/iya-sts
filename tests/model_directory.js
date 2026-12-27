@@ -27,7 +27,8 @@ const log = require('bunyan').createLogger({
 const ROOT = path.join(__dirname, '..');
 
 const EXPECTED_IDS = [
-  'application', 'attributeSource', 'device', 'federationRelationship',
+  'agent', 'application', 'attributeSource', 'device',
+  'federationRelationship',
   'group', 'operational', 'person', 'policy.attributes', 'policy.authn',
   'policy.locale', 'policy.passkey', 'policy.password', 'policy.postLogin',
   'policy.serviceAccount', 'role', 'serviceAccount', 'spiffe',

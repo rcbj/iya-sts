@@ -9,15 +9,26 @@
 // WHAT AN ACCESS TOKEN OF THIS SERVICE STANDS ON, READ IN ITS OWN REALM.
 //
 // A verified signature says who issued a token and nothing about now. What
-// it stands on now is four facts: the token, the account it was issued to,
+// it stands on now is five facts: the token, the delegation an agent was
+// issued it on (`agent_renewal.ts`, #3028), the account it was issued to,
 // that account's registration status and the sign-on session it was issued
 // on. Every one is kept PER REALM, so each has an answer only in the realm
 // that issued the token, whichever realm the request is about.
 //
+// AN AGENT WORKS IN ONE REALM (#3028, docs `agents.md`). A token of the
+// default realm reaches every realm's management API, and an agent's does
+// not: where the request is about another realm than the issuer's, a token
+// that names an agent anywhere (its subject, its client, its actor chain) is
+// `elsewhere`, whatever roles it carries. The other realm's register does not
+// know the agent, so nobody there could stop it. This held by accident until
+// the facts above were asked in the issuing realm, and is a rule since.
+//
 // So a door that takes a token of a realm other than the request's asks
 // here, naming the issuing realm, and never asks the stores itself. The
-// doors: `/admin-api`'s gate and `/report-api`'s. The person's roles are the
-// fifth fact and are `role_permissions.ts`'s, which takes the realm too.
+// doors: `/admin-api`'s gate and `/report-api`'s. `/account-api` takes its own
+// realm's token only, and asks here for the same answers. The person's roles
+// are the sixth fact and are `role_permissions.ts`'s, which takes the realm
+// too.
 //
 // A TOKEN DIES WITH THE SIGN-ON SESSION IT WAS ISSUED ON (#446). No token
 // carries a session identifier (`admin_stats.js`, `signJwt()`'s third
@@ -48,7 +59,8 @@ const { log } = helpers;
 
 /** Why a token is refused; '' when it stands. */
 type StandingReason =
-  '' | 'revoked' | 'disabled' | 'registration' | 'session' | 'unreadable';
+  '' | 'revoked' | 'disabled' | 'registration' | 'session' | 'elsewhere' |
+  'unreadable';
 
 /**
  * Judges a verified access token in the realm that issued it.
@@ -59,10 +71,14 @@ class TokenStanding {
    *
    * @param claims - the token's verified claims
    * @param issuingRealm - the id of the realm that issued the token
+   * @param askedRealm - the id of the realm the request is about, where that
+   *   is not the ambient one
    * @returns the reason, or ''
    */
-  static refusal(claims: any, issuingRealm: string): StandingReason {
+  static refusal(claims: any, issuingRealm: string,
+                 askedRealm?: string): StandingReason {
     log.debug("Entering TokenStanding.refusal().");
+    const asked = String(askedRealm || realms.currentId());
     const realm = realms.get(issuingRealm);
     if (!realm) {
       log.debug("Leaving TokenStanding.refusal(). No such realm.");
@@ -71,7 +87,9 @@ class TokenStanding {
     let reason: StandingReason = 'unreadable';
     try {
       reason = realms.run(realm, function (): StandingReason {
-        return TokenStanding.here(claims || {});
+        return TokenStanding.here(claims || {}) ||
+          (asked !== String(issuingRealm) &&
+           TokenStanding.namesAgent(claims || {}) ? 'elsewhere' : '');
       });
     } catch (e) {
       log.debug("Caught in TokenStanding.refusal(): " +
@@ -82,7 +100,21 @@ class TokenStanding {
     return reason;
   }
 
-  // The four questions, in the ambient realm. A store that cannot answer
+  // Whether anybody a token names is an agent of the ambient realm. A
+  // register that cannot answer throws, and `refusal()` answers for it.
+  private static namesAgent(claims: any): boolean {
+    log.debug("Entering TokenStanding.namesAgent().");
+    const { AgentAdministration } = require('./agent_administration');
+    const sub = String(claims.sub || '');
+    const yes = require('./agents').actorIsAgent({
+      name: String(helpers.nameForSubject(sub) || claims.username || ''),
+      sub: sub, clientId: String(claims.client_id || ''),
+      parties: AgentAdministration.partiesOf(claims) });
+    log.debug("Leaving TokenStanding.namesAgent(). " + yes);
+    return yes;
+  }
+
+  // The five questions, in the ambient realm. A store that cannot answer
   // throws, and `refusal()` answers for it.
   private static here(claims: any): StandingReason {
     log.debug("Entering TokenStanding.here().");
@@ -90,6 +122,13 @@ class TokenStanding {
     const jti = String(claims.jti || '');
     if (jti && stats.isRevoked(jti)) {
       log.debug("Leaving TokenStanding.here(). Revoked.");
+      return 'revoked';
+    }
+    // An agent's token whose delegation, agent or execution session has
+    // ended, and one from before its client became an agent's (#3028). To the
+    // caller it is a revoked one. A register that cannot be read refuses.
+    if (require('../oauth-oidc/agent_renewal').ended(claims)) {
+      log.debug("Leaving TokenStanding.here(). Its delegation has ended.");
       return 'revoked';
     }
     const accountState = require('./account_state');

@@ -509,8 +509,15 @@ class KeyRenewal {
               realmId);
     const nowMs = ctx && ctx.nowMs ? ctx.nowMs() : this.deps.now();
     const interval = this.credentialIntervalMs();
-    const set = keys().stsKeysFor.of(String(realmId ||
-                                            this.deps.realms.DEFAULT_ID));
+    // A realm with no key set yet has nothing to rotate, and its first set is
+    // not this job's to make: `.of()` made it here, on the event loop, for a
+    // realm created a moment ago (#3251). Its next turn finds it.
+    const set = keys().keySetIfMade(realmId);
+    if (!set) {
+      log.debug("Leaving KeyRenewal.rotateCredentialSignersDue(). No key " +
+                "set yet.");
+      return { summary: 'the realm has no key set yet', rotated: [] };
+    }
     const families = credentialSigner().credentialFamilies(set);
     const kept: string[] = [];
     const due: Json[] = [];
@@ -665,8 +672,14 @@ class KeyRenewal {
               realmId);
     const nowMs = ctx && ctx.nowMs ? ctx.nowMs() : this.deps.now();
     const interval = this.encryptionIntervalMs();
-    const held = keys().encryptionKeysHeld(
-      keys().stsKeysFor.of(String(realmId || realms.DEFAULT_ID)));
+    // As in `rotateCredentialSignersDue()`: no set yet, nothing to replace.
+    const set = keys().keySetIfMade(realmId);
+    if (!set) {
+      log.debug("Leaving KeyRenewal.rotateEncryptionKeysDue(). No key set " +
+                "yet.");
+      return { summary: 'the realm has no key set yet', rotated: [] };
+    }
+    const held = keys().encryptionKeysHeld(set);
     const kinds: string[] = [];
     this.inRealm(realmId, function (): void {
       const kept: string[] = [];

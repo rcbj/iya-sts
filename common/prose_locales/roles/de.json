@@ -32,8 +32,8 @@
     "text": "Die EINE Anwendung, zu der diese Rolle gehört (#310), über ihre Kennung in ou=applications; fehlt die Angabe, ist die Rolle bereichsweit. Die Rolle einer Anwendung heißt im Register `<role>@<application>`, sodass zwei Anwendungen jeweils einen `reader` haben dürfen; ein Token oder eine Assertion für diese Anwendung führt sie als `<role>`, und das Token keiner anderen Anwendung führt sie überhaupt. Das `appRequiredRole` der Anwendung darf sie über `<role>` nennen."
   },
   "roles.schema.attributes.roleAllowedMemberType.what": {
-    "en": "d68c39dff61cf682",
-    "text": "WER diese Rolle INNEHABEN DARF (#93): `user` (Personen, unmittelbar oder über eine Gruppe) und `application` (eine Anwendung als sie selbst). Mehrwertig; fehlt der Wert, dürfen beide — jede zuvor geschriebene Rolle. Ein Mitglied einer Art, die die Rolle nicht zulässt, wird abgelehnt, wenn die Rolle geschrieben wird. Die beiden Konsolenrollen lassen sich nicht einschränken: Die Liste gewährt ihre Personen und die Vorbelegung ihre Anwendung."
+    "en": "2288bcae3cd46c01",
+    "text": "WER diese Rolle INNEHABEN DARF (#93): `user` (Personen, unmittelbar oder über eine Gruppe) und `application` (eine Anwendung als sie selbst). Mehrwertig; fehlt der Wert, dürfen beide — jede zuvor geschriebene Rolle. Ein Mitglied einer Art, die die Rolle nicht zulässt, wird abgelehnt, wenn die Rolle geschrieben wird. Die Konsolenrollen lassen sich nicht einschränken: Die Liste gewährt ihre Personen und die Vorbelegung ihre Anwendung."
   },
   "roles.schema.attributes.displayName.what": {
     "en": "96a85a48288e9845",
@@ -140,8 +140,8 @@
     "text": "Shared Signals schreiben. Autorisiert die Berechtigung ssf.manage. Einer Person wird sie nur ausgestellt, solange sie der Gruppe dieser Rolle angehört, vorbelegt als ssf-manage, und die Anwendung, bei der sie sich anmeldet, Mitglied dieser Rolle ist. Einer Anwendung wird sie auf ihrem eigenen Token nur ausgestellt, solange sie Mitglied ist. Sie autorisiert ssf.read nicht."
   },
   "roles.native.REPORT_USE.what": {
-    "en": "7457776f7906d309",
-    "text": "Berichte, als Benutzer. Autorisiert die Berechtigung report:use: die Berichtsanwendung und /report-api für die Definitionen und Aufträge, die der Inhaber besitzt oder die mit ihm geteilt sind, wie es die Zugriffssteuerungsrichtlinie entscheidet. Eine Person hat sie inne über die Gruppe dieser Rolle, vorbelegt als report-users, als direktes Mitglied oder über die Konsolenliste (Admin-Lesen oder Admin-Schreiben); eine Anwendung hat sie als Mitglied inne und bekommt sie auf ihrem eigenen Token ausgestellt und erreicht nur die Definitionen und Aufträge, die sie selbst definiert hat. Der Bootstrap-Client sts-api-client ist als Mitglied vorbelegt."
+    "en": "0b93f800b7f643e2",
+    "text": "Berichte, als Benutzer. Autorisiert die Berechtigung report:use: die Berichtsanwendung und /report-api für die Definitionen und Aufträge, die der Inhaber besitzt oder die mit ihm geteilt sind, wie es die Zugriffssteuerungsrichtlinie entscheidet. Eine Person hat sie inne über die Gruppe dieser Rolle, vorbelegt als report-users, als direktes Mitglied oder über die Konsolenliste (Admin-Lesen, Admin-Schreiben oder Security Administrator); eine Anwendung hat sie als Mitglied inne und bekommt sie auf ihrem eigenen Token ausgestellt und erreicht nur die Definitionen und Aufträge, die sie selbst definiert hat. Der Bootstrap-Client sts-api-client ist als Mitglied vorbelegt."
   },
   "roles.native.REPORT_ADMIN.what": {
     "en": "d17c8f34f20ced92",

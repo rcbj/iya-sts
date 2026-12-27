@@ -122,6 +122,10 @@ function tokenKind(bytes) {
  * MIT Kerberos's GSS-API acceptor, through the `kerberos` package.
  */
 class MitAcceptor {
+  // MIT reads the keytab's name from the environment, which the process has
+  // one of, so two accepts that name one wait for each other.
+  static turn = Promise.resolve();
+
   constructor() {
     log.debug("Entering MitAcceptor.constructor().");
     this.lib = null;
@@ -132,11 +136,32 @@ class MitAcceptor {
    * Accepts one token as a fresh context.
    *
    * @param {Buffer} token - the initiator's token
-   * @returns {Promise<object>} `{ ok, client, response (Buffer|null),
-   *   error }`
+   * @param {string} keytab - the file with the keys it may be for
+   * @returns {Promise<object>} `{ ok, client, target, response
+   *   (Buffer|null), error }`
    */
-  async accept(token) {
+  accept(token, keytab) {
     log.debug("Entering MitAcceptor.accept(). " + token.length + " bytes");
+    const done = MitAcceptor.turn.then(() => {
+      process.env.KRB5_KTNAME = "FILE:" + keytab;
+      return this.step(token);
+    });
+    MitAcceptor.turn = done.catch(function (e) {
+      // The caller has it. The next accept is another's.
+      log.debug("Caught in MitAcceptor.accept(): " + ((e && e.message) || e));
+    });
+    log.debug("Leaving MitAcceptor.accept().");
+    return done;
+  }
+
+  /**
+   * One context, with the keytab the environment names now.
+   *
+   * @param {Buffer} token - the initiator's token
+   * @returns {Promise<object>} as `accept()`
+   */
+  async step(token) {
+    log.debug("Entering MitAcceptor.step().");
     if (!this.lib) {
       // LAZILY: a native module the companion's pages, and the in-process
       // test, do without.
@@ -148,14 +173,14 @@ class MitAcceptor {
     try {
       await server.step(token.toString("base64"));
     } catch (e) {
-      log.debug("Caught in MitAcceptor.accept(): " + ((e && e.message) ||
-                                                       e));
-      log.debug("Leaving MitAcceptor.accept(). Refused.");
-      return { ok: false, client: "", response: null,
+      log.debug("Caught in MitAcceptor.step(): " + ((e && e.message) || e));
+      log.debug("Leaving MitAcceptor.step(). Refused.");
+      return { ok: false, client: "", target: "", response: null,
                error: String((e && e.message) || e) };
     }
-    log.debug("Leaving MitAcceptor.accept(). " + server.username);
+    log.debug("Leaving MitAcceptor.step(). " + server.username);
     return { ok: true, client: String(server.username || ""),
+             target: String(server.targetName || ""),
              response: server.response
                ? Buffer.from(server.response, "base64") : null,
              error: "" };
@@ -256,8 +281,7 @@ class KerberosDemo {
     const file = path.join(dir, "companion.keytab");
     fs.writeFileSync(file, Buffer.from(String(reply.keytab), "base64"),
                      { mode: 0o600 });
-    // MIT reads the default keytab's name from the environment at each new
-    // context, so setting it here reaches every accept that follows.
+    // Where MIT looks until an accept names a keytab of its own.
     process.env.KRB5_KTNAME = "FILE:" + file;
     this.keytab = {
       principal: String(reply.principal || this.spn),
@@ -391,7 +415,7 @@ class KerberosDemo {
     let out;
     try {
       await this.ensureKeytab();
-      out = await this.gss.accept(token);
+      out = await this.gss.accept(token, this.keytab.file);
     } catch (e) {
       log.debug("Caught in KerberosDemo.acceptToken(): " +
                 ((e && e.message) || e));

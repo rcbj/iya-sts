@@ -485,7 +485,8 @@ class RoleEligibility {
       application: null });
     if (!written.ok) {
       log.debug("Leaving RoleEligibility.setPolicy(). The store refused.");
-      return Object.assign({ failure: 'not-written' }, written);
+      // The same object: its error code is not one that a copy takes.
+      return Object.assign(written, { failure: 'not-written' });
     }
     if (role.eligibilityPolicy !== entry) {
       const referenced = roles.write(name, {

@@ -70,6 +70,17 @@ function fakeDriver() {
     d.retained.push(realm + ':' + keep);
     return Promise.resolve(0);
   };
+  d.auditOldest = function (realm) {
+    const at = d.stored.filter(function (row) {
+      return row.realm === realm;
+    }).map(function (row) { return row.at; });
+    return Promise.resolve(at.length ? Math.min.apply(null, at) : null);
+  };
+  d.auditCountSince = function (realm, since) {
+    return Promise.resolve(d.stored.filter(function (row) {
+      return row.realm === realm && row.at >= since;
+    }).length);
+  };
   d.auditPurgeRealm = function (realm) {
     d.purged.push(realm);
     return Promise.resolve(0);
@@ -259,6 +270,32 @@ async function run(t) {
     t.equal(driver.purged.join(','), 'removed-realm',
             'E2. and the realm the table holds and the service does not is ' +
             'purged (the function checks it is gone)');
+
+    // A period of the realm's (#3028): 30 rows inside it, one two days past.
+    const day = 24 * 60 * 60 * 1000;
+    const was = driver.stored;
+    config.setOverride('audit.retentionDays', 184);
+    try {
+      driver.stored = Array.from({ length: 30 }, function (_unused, i) {
+        return storedRow('default', 'node-r', i + 1,
+                         Date.now() - (i + 1) * 6 * day);
+      });
+      driver.retained.length = 0;
+      await store.runRetention();
+      t.check(!driver.retained.some(function (one) {
+        return one.indexOf('default:') === 0;
+      }), 'E3. inside its period nothing of a realm is removed',
+      JSON.stringify(driver.retained));
+      driver.stored.push(storedRow('default', 'node-r', 99,
+                                   Date.now() - 186 * day));
+      await store.runRetention();
+      t.check(driver.retained.indexOf('default:1030') >= 0,
+              'E4. past it, every row of the period is kept whatever the ' +
+              'count says', JSON.stringify(driver.retained));
+    } finally {
+      driver.stored = was;
+      config.clearOverride('audit.retentionDays');
+    }
 
     t.log.info('=== F. /admin/mode when the role can change the table ===');
     config.setOverride('global.mode', 'product');

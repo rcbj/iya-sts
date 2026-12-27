@@ -944,8 +944,8 @@ function guard() {
       }
       if (why) {
         log.warn('validation: refused a request to ' + req.method + ' ' +
-                 (req.path || req.url) + ' — ' + why.code + ' on "' +
-                 why.field + '".');
+                 require('./audit').requestPath(req) + ' — ' + why.code +
+                 ' on "' + why.field + '".');
         errorCodes.mark(res,
                         code === 'STS-HTTP-0010' ? 'STS-HTTP-0010' :
                         'STS-HTTP-0011');

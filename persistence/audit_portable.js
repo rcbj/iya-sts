@@ -116,6 +116,41 @@ function create(deps) {
   }
 
   /**
+   * When a realm's oldest row was written: one index entry.
+   *
+   * @param realm - the realm id
+   * @returns epoch milliseconds, or null when it has none
+   */
+  function auditOldest(realm) {
+    log.debug("Entering auditOldest(). realm=" + realm);
+    log.debug("Leaving auditOldest().");
+    return run('oldest', kx('sts_audit').select('at')
+      .where('realm', String(realm)).orderBy('at').limit(1))
+      .then(function (result) {
+        const rows = dialect.rowsOf(result);
+        return rows.length ? Number(rows[0].at) : null;
+      });
+  }
+
+  /**
+   * How many of a realm's rows were written at or after a time.
+   *
+   * @param realm - the realm id
+   * @param since - epoch milliseconds
+   * @returns the count
+   */
+  function auditCountSince(realm, since) {
+    log.debug("Entering auditCountSince(). realm=" + realm);
+    log.debug("Leaving auditCountSince().");
+    return run('countSince', kx('sts_audit').count({ held: '*' })
+      .where('realm', String(realm))
+      .where('at', '>=', Math.floor(Number(since))))
+      .then(function (result) {
+        return Number(dialect.rowsOf(result)[0].held);
+      });
+  }
+
+  /**
    * Retention through the definer's procedure, which keeps at least 1000.
    *
    * @param realm - the realm id
@@ -258,6 +293,7 @@ function create(deps) {
 
   log.debug("Leaving create().");
   return { auditInsert: auditInsert, auditNewest: auditNewest,
+           auditOldest: auditOldest, auditCountSince: auditCountSince,
            auditRetain: auditRetain, auditPurgeRealm: auditPurgeRealm,
            auditDropLegacy: auditDropLegacy, auditRealms: auditRealms,
            auditPrivileges: auditPrivileges };

@@ -387,7 +387,7 @@ function projections(t) {
   const OpenApi = require('../report/openapi');
   const catalog = new Catalog();
   const listed = catalog.list();
-  t.equal(listed.length, 17, 'the catalog has seventeen sources');
+  t.equal(listed.length, 19, 'the catalog has nineteen sources');
   const ids = listed.map(function (src) {
     return src.id;
   });

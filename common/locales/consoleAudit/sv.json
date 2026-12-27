@@ -39,6 +39,7 @@
   "heldOf": "; {held} sparade av {recorded} registrerade sedan processen startade",
   "someDropped": ", och <strong>{dropped} kastade</strong> — loggen sparar högst {max} händelser och kastar de äldsta först. Höj <code>audit.maxEvents</code> i inställningarna längst ned på sidan om det gör att du förlorar något du behöver.",
   "noneDropped": ". Taket är {max} händelser och inget har kastats ännu.",
+  "droppedEarly": " <strong>{dropped}</strong> av sfärens händelser togs bort innan de {days} dagarna i <code>audit.retentionDays</code> hade gått.",
   "seqNote": "Kolumnen <strong>#</strong> är ett sekvensnummer, unikt över alla tjänstens processer och aldrig återanvänt — inte heller efter en kastning och en omstart — och stigande inom varje process. Det är det som gör det till ett stabilt namn på en händelse, där ett radnummer i tysthet skulle peka på en annan händelse så fort något kastades. Det är INTE en ordning över processer: flera arbetstrådar eller klusternoder numrerar var och en ur egna block. För att läsa det som är nytt, återuppta efter tid (<code>at</code>), med <code>seq</code> som utslagsfråga. <code>?format=json</code> bär <code>oldestSeq</code> och <code>newestSeq</code>, numren på den äldsta och nyaste sparade händelsen.",
   "whereRowsComeFrom": "Var raderna kommer ifrån",
   "sixCategories": "Sex kategorier och fem registreringspunkter, snarare än en registreringsplats per funktion. Var och en är en tratt som tjänsten redan hade:",

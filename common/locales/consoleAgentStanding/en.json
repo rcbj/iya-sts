@@ -1,0 +1,13 @@
+{
+  "lead": "What a person let an agent do again without asking them. Only that person's own approval starts one. The policy <code>agent-approval</code> decides what may repeat, for how long and how often.",
+  "page": "Standing approvals",
+  "head": "{name, select, agent {Agent} activity {Activity} limits {Limits} by {Approved by} taken {Runs} until {Until} status {Status} other {Change}}",
+  "limit": "{limit, select, exact {only {value}} any {anything} other {up to {value}}}",
+  "state": "{state, select, active {active} revoked {revoked} error {ended: a new kind of error} risk {ended: risk} runs {ended: no runs left} date {ended: past its date} other {ended}}",
+  "days": "Days",
+  "runs": "Runs",
+  "shorten": "Shorten",
+  "revoke": "Revoke",
+  "restore": "Put back after a review",
+  "empty": "No agent may repeat anything in this realm."
+}

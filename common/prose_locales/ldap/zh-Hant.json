@@ -12,8 +12,8 @@
     "text": "無。不強制任何 objectClass，也不依語法檢查任何屬性，因此項目可攜帶用戶端送來的任何屬性。真正的目錄會拒絕其中大部分。"
   },
   "ldap.service.authenticationFacts": {
-    "en": "50b11d2cbd23b36a",
-    "text": "當接受憑證的協定說明了它「如何」被出示時——目前只有登入畫面會這樣做，因為 amr 是 OIDC 的詞彙——項目還會攜帶 authnMethod（此人在此用過的每種 RFC 8176 方法，累積記錄）、mfaAuthenticated（「最近一次」身分驗證為 TRUE 或 FALSE，每次覆寫）與 mfaLastAuthTime（上次進行多因素驗證的時間，從不清除）。這些是本服務自己的名稱，不是結構描述。在密碼之後進行的 WebAuthn 儀式會寫入 TRUE；同一儀式以無密碼方式使用時，會寫入 authnMethod hwk 而旁邊沒有 pwd，mfaAuthenticated 為 FALSE，因為一個因素就是一個因素，無論它多麼能抵抗網路釣魚。這裡沒有任何東西會「讀取」它們：沒有權杖攜帶它們，也沒有端點依據它們做任何決定，就像這裡的群組不授予任何東西一樣——除了決定誰可以使用管理主控台的兩個群組，這是此目錄中唯一的例外，且僅限於該主控台。"
+    "en": "c8f39456451771e1",
+    "text": "當接受憑證的協定說明了它「如何」被出示時——目前只有登入畫面會這樣做，因為 amr 是 OIDC 的詞彙——項目還會攜帶 authnMethod（此人在此用過的每種 RFC 8176 方法，累積記錄）、mfaAuthenticated（「最近一次」身分驗證為 TRUE 或 FALSE，每次覆寫）與 mfaLastAuthTime（上次進行多因素驗證的時間，從不清除）。這些是本服務自己的名稱，不是結構描述。在密碼之後進行的 WebAuthn 儀式會寫入 TRUE；同一儀式以無密碼方式使用時，會寫入 authnMethod hwk 而旁邊沒有 pwd，mfaAuthenticated 為 FALSE，因為一個因素就是一個因素，無論它多麼能抵抗網路釣魚。這裡沒有任何東西會「讀取」它們：沒有權杖攜帶它們，也沒有端點依據它們做任何決定，就像這裡的群組不授予任何東西一樣——除了決定誰可以使用管理主控台的三個群組，這是此目錄中唯一的例外，且僅限於該主控台。"
   },
   "ldap.service.implementation": {
     "en": "8097f8996f966e83",
@@ -743,6 +743,10 @@
     "en": "7f51a7867c109eda",
     "text": "AUTHZEN 回呼重試（#1202）：一條已登記的回呼 URL，以及為它覆寫 authzen.callbackAttempts 和 authzen.callbackBackoffS 的嘗試次數與退避。值是該 URL，然後是 attempts=N（1 到 20）、backoff=S（60 到 86400）和 subscribe，可寫其中任意幾項；在 authzen.accessRequestStandingCallbacks 開啟時，subscribe（#2022，最多一個 URL）使該 URL 成為對該應用程式未附帶回呼提交的每個存取申請的常設訂閱。該 URL 也必須是一個 appAuthzenCallbackUri 值。缺省時，該 URL 使用領域的設定。由管理員設定，絕不由呼叫端設定。"
   },
+  "applications.schema.attributes.appExtAuthzRule.what": {
+    "en": "620cef1dc73f37db",
+    "text": "一條閘道規則（#3257）：當閘道透過外部授權（envoy.service.auth.v3）詢問時，對此應用程式的要求是什麼。一個 JSON 物件 {\"path\", \"method\", \"rpc\", \"tool\", \"query\", \"action\", \"type\", \"id\"}：`path` 是一個模式，其中 {name} 為一個路徑區段，結尾的 ** 為其餘部分；`rpc` 是 POST 的 JSON-RPC 方法，`tool` 是 tools/call 的一個工具；`query` 為 allow 時允許要求帶有 query；`action`、`type` 和 `id` 是向 AuthZEN 詢問的動作和資源，`id` 可以重複路徑中的名稱或 {tool}。適用最具體的規則。規則不允許任何事：由原則作答。沒有對應規則的要求會被拒絕。"
+  },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
     "text": "RFC 9470 第 3 節：此應用程式作為資源伺服器，對存取權杖背後之驗證所要求的 acr 值——以空格分隔，最偏好者在前。acr 不符合任何一個的權杖，會收到 401 insufficient_user_authentication 挑戰，並以這些值作為 acr_values。等級 0 < 1 < mfa 有先後順序；hwk 由密碼加上安全金鑰滿足；phr 與 phrh 只由其所指的抗網路釣魚驗證滿足 (#723)；其他任何值只由完全相同的 acr 滿足。空白則不要求任何東西。"
@@ -1140,8 +1144,8 @@
     "text": "此應用程式作為委派的「目標」時，所接受代表他人行事的中介者——相當於設定在後端、以資源為基礎的 Kerberos msDS-AllowedToActOnBehalfOfOtherIdentity。每個值一個中介應用程式識別碼。"
   },
   "applications.schema.attributes.appDelegationSubjectGroup.what": {
-    "en": "ccd774803e78bb21",
-    "text": "此中介者可代表的人員，以群組 DN 表示：主體必須是其中一個群組的成員。空白「表示任何未受保護的人」——攜帶 stsNotDelegated 的人，或主控台 Admin Read 或 Admin Write 名冊的成員，無論此處如何設定都絕不會被委派。"
+    "en": "72d3699bab0e7f66",
+    "text": "此中介者可代表的人員，以群組 DN 表示：主體必須是其中一個群組的成員。空白「表示任何未受保護的人」——攜帶 stsNotDelegated 的人，或主控台 Admin Read、Admin Write 或 Security Administrator 名冊的成員，無論此處如何設定都絕不會被委派。"
   },
   "applications.schema.attributes.appDelegationSemantics.what": {
     "en": "9faf00ab16755dec",

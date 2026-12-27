@@ -60,7 +60,10 @@ const GROUPABLE = ['status', 'enabled', 'type', 'protocol', 'category',
   'lane', 'factors', 'hasPassword', 'channel', 'format',
   // The post-login progress source (#1110, #1111).
   'activity', 'profile', 'done', 'graceEnded', 'mailedBy', 'progress',
-  'askedBy'];
+  'askedBy',
+  // The agents (#3028).
+  'state', 'autonomyLevel', 'ownerState', 'sponsorState', 'signed',
+  'reviewOverdue', 'lastDrillState', 'lastReviewAnswer', 'approval'];
 
 // Scalars a filter may name and a sort may not. `members` is not in this
 // list because it cannot be filtered either.
@@ -760,7 +763,7 @@ function standardSources(): SourceSpec[] {
     postLoginProgressSource(),
     passkeyHistorySource(),
     passkeyCeremonySource()
-  ].concat(authzenSearchSources());
+  ].concat([agentSource(), agentDelegationSource()], authzenSearchSources());
   log.debug("Leaving standardSources().");
   return sources;
 }
@@ -936,6 +939,156 @@ function passkeyCeremonySource(): SourceSpec {
     'it on a schedule to keep a history. Nothing here is indexed; the ' +
     'read is bounded by the ring.', fields, false, presets);
   log.debug("Leaving passkeyCeremonySource().");
+  return spec;
+}
+
+// THE INVENTORY OF AI AGENTS (#3028), read by `agent_rows.ts` from what the
+// registers say now. Both hold only the agents the report's owner may read.
+// The predefined queries are the reports made from the accountability
+// record: who answers, what an agent may do, how it is stopped, and one page
+// of counts.
+const AGENT_STATES = ['pending', 'active', 'restricted', 'suspended',
+  'quarantined', 'expired', 'revoked', 'terminated'];
+const PEOPLE_STATES = ['active', 'disabled', 'gone', 'unknown'];
+const DRILL_STATES = ['none', 'running', 'restored', 'not-restored',
+  'unfinished'];
+
+function agentSource(): SourceSpec {
+  log.debug("Entering agentSource().");
+  const preset = function (id: string, name: string, select: string[],
+      extra?: any): PresetSpec {
+    return { id: id, name: name, document: Object.assign({
+      source: 'agents', select: select,
+      orderBy: [{ field: select[0], dir: 'asc' }], limit: 1000,
+      format: 'json', mode: 'auto' }, extra || {}) };
+  };
+  const spec = source('agents',
+    'One row per AI agent the report\'s owner may read, from the registers ' +
+    'as they are now: every agent for somebody with Admin Read, otherwise ' +
+    'those they own, operate or stand in for. Ended delegations, and ' +
+    'delegations whose chain is stopped, are not counted.',
+    [field('id', 'string', 'The agent\'s id.', ['eq', 'in']),
+     field('name', 'string', 'The agent\'s display name.'),
+     field('purpose', 'string', 'What the agent is for.'),
+     field('state', 'string',
+       'The lifecycle state now, with a passed expiry read as expired.',
+       undefined, AGENT_STATES),
+     field('owner', 'string', 'The distinguished name of the owner.'),
+     field('ownerState', 'string',
+       'Whether the owner can act now, by the directory.', undefined,
+       PEOPLE_STATES),
+     field('deputy', 'string',
+       'The person who acts for the owner while the owner is disabled or ' +
+       'gone.'),
+     field('sponsor', 'string', 'The person who answers for the agent.'),
+     field('sponsorState', 'string',
+       'Whether the sponsor can act now, by the directory.', undefined,
+       PEOPLE_STATES),
+     field('operators', 'string', 'The operators, joined.'),
+     field('autonomyLevel', 'string',
+       'What the owner states: autonomous, semiAutonomous or supervised. ' +
+       'No decision reads it.', undefined,
+       ['autonomous', 'semiAutonomous', 'supervised']),
+     field('validFrom', 'timestamp', 'When it may first be used, or null.'),
+     field('expiresAt', 'timestamp', 'When it expires, or null.'),
+     field('runsAs', 'string',
+       'The credentials it can use now, each as its kind and reference, ' +
+       'joined.'),
+     field('hosts', 'string',
+       'The agent hosts its own clients run on, joined.'),
+     field('delegations', 'number',
+       'How many live delegations it has. agentDelegations names each.'),
+     field('scopes', 'string', 'The scopes of those delegations, joined.'),
+     field('audiences', 'string', 'Their audiences, joined.'),
+     field('resources', 'string', 'Their resources, joined.'),
+     field('operations', 'string',
+       'Their operations, each with its classes, as operation=class, ' +
+       'joined. The realm\'s policy about agents says which classes run ' +
+       'alone.'),
+     field('approvers', 'string',
+       'Who is asked to approve what does not run alone, joined.'),
+     field('never', 'string',
+       'What this agent may never do or use, joined. The realm\'s own list ' +
+       'applies to every agent and is not repeated.'),
+     field('pauseConditions', 'string',
+       'When a person should stop the agent, as its people wrote it.'),
+     field('pauseRules', 'string',
+       'When this service stops the agent by itself, joined.'),
+     field('lastDrillAt', 'timestamp', 'The last shutdown drill, or null.'),
+     field('lastDrillBy', 'string', 'Who ran it.'),
+     field('lastDrillState', 'string', 'How it ended.', undefined,
+       DRILL_STATES),
+     field('lastDrillLongestMs', 'number',
+       'The milliseconds until the last door refused; null when one never ' +
+       'did.'),
+     field('lastReviewAt', 'timestamp', 'The last review, or null.'),
+     field('lastReviewBy', 'string', 'Who reviewed it.'),
+     field('lastReviewAnswer', 'string', 'confirm, narrow or end.'),
+     field('reviewDue', 'timestamp',
+       'When the next review is due; null where none is.'),
+     field('reviewOverdue', 'boolean', 'Whether that has passed.'),
+     field('lastSession', 'timestamp',
+       'When its newest session that is still recorded was opened, or ' +
+       'null.'),
+     field('signed', 'boolean',
+       'Whether the row is still what the accountable person signed.')],
+    false,
+    [preset('agents-inventory', 'Inventory of agents',
+       ['name', 'id', 'purpose', 'state', 'owner', 'sponsor', 'operators',
+        'runsAs', 'hosts', 'delegations', 'audiences', 'resources',
+        'operations', 'approvers', 'lastSession']),
+     preset('agents-board-summary', 'Summary of agents for a board',
+       ['state', 'reviewOverdue', 'signed'],
+       { aggregate: 'count', groupBy: ['state', 'reviewOverdue',
+                                       'signed'] }),
+     preset('agents-accountable', 'Who answers for each agent',
+       ['name', 'id', 'owner', 'ownerState', 'deputy', 'sponsor',
+        'sponsorState', 'operators', 'signed']),
+     preset('agents-may-do', 'What each agent may do, and who approves',
+       ['name', 'id', 'autonomyLevel', 'operations', 'approvers', 'never',
+        'audiences', 'resources']),
+     preset('agents-stopped', 'How each agent is stopped',
+       ['name', 'id', 'state', 'pauseConditions', 'pauseRules',
+        'lastDrillAt', 'lastDrillState', 'lastDrillLongestMs',
+        'reviewDue'])]);
+  log.debug("Leaving agentSource().");
+  return spec;
+}
+
+function agentDelegationSource(): SourceSpec {
+  log.debug("Entering agentDelegationSource().");
+  const spec = source('agentDelegations',
+    'One row per live delegation to an AI agent the report\'s owner may ' +
+    'read, narrowed to what the person at its beginning still holds now.',
+    [field('agent', 'string', 'The agent\'s id.', ['eq', 'in']),
+     field('agentName', 'string', 'The agent\'s display name.'),
+     field('state', 'string', 'The agent\'s lifecycle state now.',
+       undefined, AGENT_STATES),
+     field('delegation', 'string', 'The delegation\'s id.'),
+     field('delegator', 'string',
+       'Who passed the authority on: a person\'s distinguished name, or ' +
+       'another agent.'),
+     field('sponsor', 'string', 'The person who answers for the delegation.'),
+     field('scopes', 'string', 'Its scopes, joined.'),
+     field('audiences', 'string', 'Its audiences, joined.'),
+     field('resources', 'string', 'Its resources, joined.'),
+     field('operations', 'string',
+       'Its operations, each with its classes, as operation=class, joined.'),
+     field('approval', 'string',
+       'The approval the delegation itself asks for.'),
+     field('approvers', 'string', 'Who is asked for one, joined.'),
+     field('depth', 'number', 'How many links its chain may have, ' +
+       'as it is stored.'),
+     field('delegates', 'string', 'To whom it may be passed on, joined.'),
+     field('expiresAt', 'timestamp', 'When it expires, or null.')], false,
+    [{ id: 'agent-delegations-live', name: 'Live delegations to agents',
+       document: { source: 'agentDelegations',
+         select: ['agentName', 'agent', 'delegation', 'delegator',
+                  'operations', 'audiences', 'resources', 'approvers',
+                  'expiresAt'],
+         orderBy: [{ field: 'agentName', dir: 'asc' }], limit: 1000,
+         format: 'json', mode: 'auto' } }]);
+  log.debug("Leaving agentDelegationSource().");
   return spec;
 }
 

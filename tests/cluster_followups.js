@@ -550,6 +550,41 @@ function childMain() {
            '"already a user called" (2026-09-15; it was a 409 "being ' +
            'created" before the wait)', statuses + ' ' +
            String(lost && lost.response && lost.response.detail).slice(0, 80));
+      // E5a. TWO NAMES WRITTEN ALIKE AS KERBEROS PRINCIPALS (#3349) share a
+      // claim: the longer one waits while the shorter is held elsewhere.
+      const kerberosName = '@' + require(ROOT + '/kerberos/krb5_principals')
+        .REALM.toLowerCase();
+      const pairOps = await Promise.all([bulkOnce('cfu-pair'),
+                                         bulkOnce('cfu-pair' + kerberosName)]);
+      note(pairOps.map(function (op) {
+        return String(op.status);
+      }).sort().join(',') === '201,409', 'E5a. two concurrent creates of ' +
+           'names written alike: one 201 and one 409',
+           JSON.stringify(pairOps).slice(0, 300));
+      const shortHeld = await createClaims.claim({
+        realm: require(ROOT + '/common/realms').currentId(),
+        usernames: ['cfu-alike'] });
+      setTimeout(function () {
+        shortHeld.settle(false);
+      }, 150);
+      const alikeFrom = Date.now();
+      const longHeld = await ldap.claimCreate({
+        username: 'cfu-alike' + kerberosName });
+      const alikeWaited = Date.now() - alikeFrom;
+      longHeld.settle(false);
+      note(shortHeld.ok && longHeld.ok && alikeWaited >= 140,
+           'E5a. and the longer name waits for the claim of the shorter',
+           JSON.stringify({ ok: longHeld.ok, waited: alikeWaited }));
+      const principalsModule = require(ROOT + '/kerberos/krb5_principals');
+      const realAlike = principalsModule.namesWrittenAlike;
+      principalsModule.namesWrittenAlike = function () {
+        throw new Error('cannot be read');
+      };
+      const unread = await ldap.claimCreate({ username: 'cfu-unread' });
+      principalsModule.namesWrittenAlike = realAlike;
+      note(unread.ok === false && unread.code === 'STS-LDAP-0093' &&
+           unread.reason === 'store', 'E5a. names that cannot be read refuse ' +
+           'the create', JSON.stringify(unread));
       // E5b. AND THE BULK INGRESS REALLY ASKS THE CLAIM: with the name held
       // elsewhere and given back 150ms later, a bulk create of it waits for
       // the release and then creates. In one process the directory's check

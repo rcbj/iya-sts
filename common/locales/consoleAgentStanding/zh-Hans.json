@@ -1,0 +1,13 @@
+{
+  "lead": "某人允许代理无需再次询问即可重复执行的事项。只有此人自己的批准才能开始一项长期批准。策略 <code>agent-approval</code> 决定哪些事项可以重复、可持续多久以及频率如何。",
+  "page": "长期批准",
+  "head": "{name, select, agent {代理} activity {活动} limits {限制} by {批准人} taken {运行次数} until {截止时间} status {状态} other {更改}}",
+  "limit": "{limit, select, exact {仅限 {value}} any {任意} other {最多 {value}}}",
+  "state": "{state, select, active {有效} revoked {已撤销} error {已结束：出现新类型的错误} risk {已结束：风险} runs {已结束：没有剩余次数} date {已结束：已过截止日期} other {已结束}}",
+  "days": "天数",
+  "runs": "运行次数",
+  "shorten": "缩短",
+  "revoke": "撤销",
+  "restore": "审查后恢复",
+  "empty": "此领域中没有代理可以重复执行任何事项。"
+}

@@ -15,8 +15,8 @@
 //
 //   A  the same rows: the tick is on its own row
 //   B  the list has moved: the tick is on its own row still
-//   C  another row took the place: no tick anywhere, and the page says that a
-//      value could not be put back, and not that the choices were
+//   C  another row took the place: no tick anywhere, and the page says that
+//      not every choice was put back, and not that they were
 //   D  one field drawn otherwise is another form; so are two that are the
 //      same, also where only one of them is left
 //   E  no id and nothing typed is stored
@@ -148,18 +148,18 @@ async function checkSurface(t, surface) {
   const before = function () {
     return [row('one'), row('two', { ticked: true, typed: 'typed words' })];
   };
-  // All that the page says where nothing was put back.
-  const lost = /^1 value could not be put back[^.]*\.$/;
+  // What the page says where not every choice went back.
+  const lost = /nothing was sent\. Some choices on this page were not put back/;
   const same = await across(surface, before(), [row('one'), row('two')]);
   t.check(same.ticks === 'off,on' && /nothing was sent/.test(same.said) &&
-          !/could not/.test(same.said) && same.ok,
+          !lost.test(same.said) && same.ok,
           'A. ' + surface.what + ': the tick is back on its own row',
           JSON.stringify(same));
   t.check(!/typed words|"one"|"two"|drawn/.test(same.kept),
           'E. ' + surface.what + ': no id and nothing typed is stored',
           same.kept);
   const moved = await across(surface, before(), [row('two'), row('three')]);
-  t.check(moved.ticks === 'on,off' && !/could not/.test(moved.said),
+  t.check(moved.ticks === 'on,off' && !lost.test(moved.said),
           'B. ' + surface.what + ': also where the list has moved',
           JSON.stringify(moved));
   const gone = await across(surface, before(), [row('one'), row('three')]);
@@ -183,9 +183,7 @@ async function checkSurface(t, surface) {
   const some = await across(surface,
     [row('one', { ticked: true }), row('two', { ticked: true })],
     [row('one'), row('three')]);
-  t.check(some.ticks === 'on,off' && !some.ok &&
-          /were put back|was put back/.test(some.said) &&
-          /1 value could not be put back/.test(some.said),
+  t.check(some.ticks === 'on,off' && !some.ok && lost.test(some.said),
           'F. ' + surface.what + ': one back and one not is said as that',
           JSON.stringify(some));
   log.debug('Leaving checkSurface().');

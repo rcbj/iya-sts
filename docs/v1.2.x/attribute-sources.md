@@ -43,8 +43,8 @@ reason at the top of the window. `GET /admin-api/attribute-sources/new`
 answers the same fields, each with `required`.
 
 Choose a database user that can read only that table or view. The service
-only ever sends one statement, `SELECT <columns> FROM <table> WHERE
-<key column> = ?`. It builds the statement itself and passes the person's key
+only ever sends one statement,
+`SELECT <columns> FROM <table> WHERE <key column> = ?`. It builds the statement itself and passes the person's key
 as a bound parameter, so nothing typed into the console becomes SQL.
 
 ## When a person is read

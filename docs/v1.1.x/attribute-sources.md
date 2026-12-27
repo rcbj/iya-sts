@@ -30,8 +30,8 @@ Sources are configured per realm on **Directory → Attribute sources**
 | **On failure** | `keep` (the default): the values already on the entry stand and the sign-in goes ahead. `refuse`: the sign-in is refused. |
 
 Choose a database user that can read only that table or view. The service
-only ever sends one statement, `SELECT <columns> FROM <table> WHERE
-<key column> = ?`. It builds the statement itself and passes the person's key
+only ever sends one statement,
+`SELECT <columns> FROM <table> WHERE <key column> = ?`. It builds the statement itself and passes the person's key
 as a bound parameter, so nothing typed into the console becomes SQL.
 
 ## When a person is read

@@ -568,6 +568,29 @@ async function theConsoleSignInCreatesASession() {
   return b;
 }
 
+// THE AUDIT ROWS A TEST PICKS, asked until there is one (#2627): the act was
+// answered by one process and the log is read from another, so a row may be a
+// moment behind the answer it records.
+async function auditRows(pick) {
+  log.debug("Entering auditRows().");
+  let found = [];
+  for (let i = 0; i < 20 && !found.length; i++) {
+    if (i) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 500);
+      });
+    }
+    const audit = await get("/audit?per=200");
+    assert.ok(audit.status === HttpStatus.OK && audit.body &&
+              Array.isArray(audit.body.events),
+      "GET /admin-api/audit should list events; it answered " +
+      audit.status);
+    found = audit.body.events.filter(pick);
+  }
+  log.debug("Leaving auditRows(). " + found.length);
+  return found;
+}
+
 // THE CONSOLE'S SIGN OUT (#446). The shell's Sign out sends the browser to
 // the protocol-independent `/logout`, whose Global logout form ends the
 // sign-on session — and with it everything issued on it. The claim is not
@@ -643,8 +666,7 @@ async function theConsoleSignOutEndsIt(b, who) {
         "sign-in screen");
     });
 
-  const audit = await get("/audit?per=200");
-  const ended = audit.body.events.filter(function (e) {
+  const ended = await auditRows(function (e) {
     return String(e.action || "") === "session.end" &&
            String(e.target || "") === signOnId;
   });
@@ -840,11 +862,7 @@ async function oneUserCannotReachAnother(owner) {
         "unexpected " + wrote.status + " " + wrote.text.slice(0, 200));
     });
 
-  const audit = await get("/audit?per=200");
-  assert.ok(audit.status === HttpStatus.OK && audit.body &&
-            Array.isArray(audit.body.events),
-    "GET /admin-api/audit should list events; it answered " + audit.status);
-  const changes = audit.body.events.filter(function (e) {
+  const changes = await auditRows(function (e) {
     return String(e.action || "").indexOf("portal.password") === 0;
   });
   check("the password change was recorded", function () {
@@ -923,8 +941,7 @@ async function signingOutInvalidatesIt(b, who) {
         again.location + " to a signed-out cookie");
     });
 
-  const audit = await get("/audit?per=200");
-  const ended = audit.body.events.filter(function (e) {
+  const ended = await auditRows(function (e) {
     return String(e.action || "") === "session.end" &&
            String(e.target || "") === id;
   });

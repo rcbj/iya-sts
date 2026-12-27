@@ -258,6 +258,20 @@ pub fn read(body: &Value, rows: &[Row]) -> Result<Evaluation, Refusal> {
             true
         }
     };
+    // `context.sts_agent` (#3028): which delegation, session or transaction
+    // of an agent. The service's to read, when the question is forwarded; no
+    // policy sees it, here or there.
+    let agent_named =
+        match context.get("sts_agent") {
+            None => false,
+            Some(Value::Object(_)) => true,
+            Some(_) => return Err(refused(
+                "STS-AUTHZEN-0003",
+                "context.sts_agent must be an object naming a delegation or \
+                 a session of the agent."
+                    .into(),
+            )),
+        };
     let mut supplied: Vec<String> = [
         "subject.type",
         "subject.id",
@@ -268,6 +282,9 @@ pub fn read(body: &Value, rows: &[Row]) -> Result<Evaluation, Refusal> {
     .iter()
     .map(|s| s.to_string())
     .collect();
+    if agent_named {
+        supplied.push("context.sts_agent".into());
+    }
     if !application.is_empty() {
         supplied.push("context.application".into());
     }

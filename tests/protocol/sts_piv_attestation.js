@@ -327,8 +327,11 @@ async function test() {
     assert.ok(/BEGIN CERTIFICATE/.test(viaApi.json.certificatePem));
     assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.text
       .slice(0, 300));
-    assert.ok(/lost, unblock, enrol-piv, recover-key/.test(unknown.text),
-              unknown.text.slice(0, 300));
+    // Each act by its name: the list grows, and its order is not a promise.
+    ["lost", "unblock", "enrol-piv", "recover-key"].forEach(function (act) {
+      assert.ok(new RegExp("[ ,]" + act + ",").test(unknown.text),
+                act + ": " + unknown.text.slice(0, 300));
+    });
   });
 
   log.info("=== 5. escrow ===");

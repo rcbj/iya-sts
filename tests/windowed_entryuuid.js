@@ -25,6 +25,10 @@
 //   W6. a person warmed by name (`helpers.warmPeopleAsync()`, a refresh's
 //       warm-up) is then read by name without a synchronous question.
 //
+//   W7. an agent's register that names somebody this process does not hold
+//       (#3028): the store is asked, and it names them and not nobody;
+//   W8. fifty delegations of one person are listed with one person read.
+//
 // In a child holding the directory as a windowed request worker over a
 // stand-in bridge that counts what it is asked.
 // ===========================================================================
@@ -167,6 +171,32 @@ async function inTheWorker(t) {
           'W6. a person warmed by name is then read by name with no ' +
           'synchronous question', JSON.stringify({ warm: warmAsked,
             after: bridge.asked.slice(after6) }));
+
+  const n = people[15];
+  const dnOf = n.key;
+  const register = require('../common/credentials').directoryInstalled();
+  const named = inRealm(function () {
+    w.forget('default', n.key);
+    for (let i = 0; i < 50; i++) {
+      register.writeDelegationEntry(crypto.randomUUID(), {
+        objectclass: ['top', 'stsDelegation'],
+        stsdelegationdelegator: [dnOf], stsdelegationsponsor: [dnOf] });
+    }
+    return register.listDelegationEntries();
+  });
+  t.check(named.length === 50 && named.every(function (row) {
+    return row.attributes.stsdelegationdelegator[0].toLowerCase() === dnOf &&
+      String(row.bound[dnOf]).indexOf('entryUUID=' + n.uuid + '+') === 0;
+  }), 'W7. somebody this process does not hold is asked of the store, and ' +
+    'is who is named', JSON.stringify(named[0]));
+  const before8 = inRealm(function () {
+    w.forget('default', n.key);
+    return bridge.asked.length;
+  });
+  const again = inRealm(register.listDelegationEntries);
+  t.check(again.length === 50 && bridge.asked.length - before8 === 1,
+          'W8. fifty delegations of one person are listed with one read of ' +
+          'them', bridge.asked.slice(before8).join(','));
   log.debug('Leaving inTheWorker().');
 }
 
@@ -225,7 +255,7 @@ function run(t) {
   if (result.threw) {
     t.bad('the windowed child threw', result.threw);
   }
-  t.check(result.seen.length >= 5, 'every assertion of the windowed child ' +
+  t.check(result.seen.length >= 9, 'every assertion of the windowed child ' +
           'ran', String(result.seen.length));
   log.debug('Leaving run().');
 }

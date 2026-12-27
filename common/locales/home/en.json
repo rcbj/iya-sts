@@ -10,7 +10,7 @@
   "docsNote": "The GitHub Pages site: getting started, configuration, and what is deliberately not checked.",
   "consoleLabel": "The admin console on this instance",
   "consoleNote": "Everything this process has done, and the settings that change what its protocol endpoints do.",
-  "consoleRoles": "It also asks for one of two roles.",
+  "consoleRoles": "It also asks for one of its three roles.",
   "consoleOpen": "It is open on this instance.",
   "consoleMetadata": "Every endpoint this service registered is listed inside it, at /admin/sts-metadata.",
   "portalLabel": "The user portal on this instance",

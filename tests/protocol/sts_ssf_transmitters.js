@@ -99,7 +99,7 @@ function transmitter(req, res) {
       return;
     }
     if (url.pathname === "/stream" && req.method === "POST") {
-      json(201, { stream_id: "s-1", aud: "realm-receiver",
+      json(201, { stream_id: "s-1", iss: ISS, aud: "realm-receiver",
         delivery: { method: "urn:ietf:rfc:8936",
                     endpoint_url: ROOT + "/poll" } });
       return;

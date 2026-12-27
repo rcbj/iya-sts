@@ -39,6 +39,7 @@
   "heldOf": "；自本處理程序啟動以來記錄了 {recorded} 個事件，保留 {held} 個",
   "someDropped": "，<strong>已捨棄 {dropped} 個</strong>——記錄最多保留 {max} 個事件，並優先捨棄最舊的。如果因此遺失了您需要的內容，請在本頁底部的設定中調高 <code>audit.maxEvents</code>。",
   "noneDropped": "。上限為 {max} 個事件，目前尚未捨棄任何事件。",
+  "droppedEarly": " 此領域有 <strong>{dropped}</strong> 個事件在 <code>audit.retentionDays</code> 的 {days} 天期滿之前被捨棄。",
   "seqNote": "<strong>#</strong> 欄是序號，在本服務的所有處理程序中唯一且從不重複使用——即使經過捨棄和重新啟動也是如此——並在每個處理程序內遞增。正因如此它才是事件的穩定名稱，而列號會在有內容被捨棄時悄悄指向另一個事件。它並非跨處理程序的統一順序：多個工作執行緒或叢集節點各自從自己的號段中編號。要讀取新內容，請依時間（<code>at</code>）繼續，並以 <code>seq</code> 作為次要排序。<code>?format=json</code> 包含 <code>oldestSeq</code> 和 <code>newestSeq</code>，即所保留之最舊和最新事件的序號。",
   "whereRowsComeFrom": "記錄來自哪裡",
   "sixCategories": "六個類別、五個記錄點，而不是每個功能一個記錄點。每一個都是本服務原本就有的匯集點：",

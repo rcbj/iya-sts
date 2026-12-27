@@ -293,6 +293,15 @@ class DeviceAuthorization {
       return { ok: false, why: 'no pending sign-in has that code; it may ' +
                'have expired — start again on the device' };
     }
+    // An agent's own client (#3028): a person's approval is no delegation.
+    // Saying no stays possible.
+    const undelegated = approve ? require('./agent_renewal').personRefusal(
+      String(found.clientId || ''), String(username || '')) : null;
+    if (undelegated) {
+      log.debug("Leaving DeviceAuthorization.answer(). No delegation.");
+      return { ok: false, errorCode: undelegated.code,
+               why: undelegated.sentence };
+    }
     // ONE ANSWER PER DEVICE CODE, ACROSS THE CLUSTER (#2845): two answers
     // given at two nodes inside the replication window each found the code
     // pending and each was told it had worked. So the answer is claimed

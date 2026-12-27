@@ -213,8 +213,8 @@ refused.
 **Marketing, both ways.** The opt-in (`POST
 /account-api/self-service/marketing/accept`) and the withdrawal (`POST
 /account-api/self-service/marketing/withdraw`) each add one line to the
-person's consent record — `marketing <version>` or `marketing-withdrawn
-<version>`, with the version the caller names (`1` and `withdrawn` when it
+person's consent record — `marketing <version>` or
+`marketing-withdrawn <version>`, with the version the caller names (`1` and `withdrawn` when it
 names none) — and never remove an earlier one, so the record says what was
 agreed and when. Each change is made under the person's registration lock,
 on every node: asking for what is already the person's choice adds nothing
@@ -241,8 +241,8 @@ while its own requirement is on (`selfService.termsAcceptanceRequired`,
   it cannot be taken to the application without an answer. The page
   (`/authn/terms`) names each new version and links to it where
   `selfService.termsUrl` or `selfService.privacyUrl` is set.
-* **Accept** records the versions shown (`terms <version>`, `privacy
-  <version>`) and the sign-in continues. **Decline** records nothing,
+* **Accept** records the versions shown (`terms <version>`,
+  `privacy <version>`) and the sign-in continues. **Decline** records nothing,
   starts no session, and returns to the sign-in screen saying why
   (`STS-SREG-0043`); the person is asked again at the next sign-in.
 * **A version changed while the page was open** is not accepted: nothing is
@@ -258,6 +258,9 @@ while its own requirement is on (`selfService.termsAcceptanceRequired`,
   versions differ, someone who only ever signs in through a partner.
 
 ## Security behaviour
+
+The states of a registration are in
+[Object lifecycles](object-lifecycles.md#self-registration).
 
 **Step 1 says nothing about the address.** Its answer is the same `202`
 for every address, and what is mailed goes to the address itself, so only
@@ -320,8 +323,9 @@ the holders are sent the notice.
 
 **Pending accounts cannot sign in.** Until the account's status is
 `active`, it is refused at every door: the sign-in screen (with a password
-or a passkey), every token grant, an LDAP bind, Kerberos, the management
-API's bearer check, and every assertion or token the issuance gate decides.
+or a passkey), every token grant, an LDAP bind, Kerberos, the bearer checks
+of the management API, the reports API and the account API, and every
+assertion or token the issuance gate decides.
 The door answers as it answers a wrong password. If the status cannot be
 read, the account is refused. This is the registration status, not the
 disabled-account flag.

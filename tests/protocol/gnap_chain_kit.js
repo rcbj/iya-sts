@@ -214,13 +214,15 @@ function castFor(tag) {
 // WHERE AND WHAT THE SERVICE IS, and the harness bound to the DEFAULT realm
 // with this cast's person's password.
 // ---------------------------------------------------------------------------
-async function start(tag) {
+// `realm` names a realm the job made instead, whose settings are its own.
+async function start(tag, realm) {
   log.debug("Entering start(). " + tag);
-  const base = chain.serviceBase();
-  const product = await chain.isProduct(base);
+  const root = chain.serviceBase();
+  const product = await chain.isProduct(root);
   const cast = castFor(tag);
-  const h = flowLib.harness({ base: base, realm: "", password: cast.password,
-                              log: log });
+  const h = flowLib.harness({ base: root, realm: realm || "",
+                              password: cast.password, log: log });
+  const base = h.realmBase;
   // The entries are written here, with these keys; the registrar must not
   // file a key a second time under a name of its own.
   cast.tiers.forEach(function (tier) {
@@ -229,8 +231,9 @@ async function start(tag) {
   });
   const G = { base: base, api: base + "/admin-api", product: product, h: h,
               capture: newCapture(tag) };
-  log.info("[gnap] " + (product ? "product" : "development") + " mode, the " +
-           "default realm at " + base);
+  log.info("[gnap] " + (product ? "product" : "development") + " mode, " +
+           (realm ? "a realm of the job's" : "the default realm") +
+           " at " + base);
   log.debug("Leaving start().");
   return { G: G, cast: cast };
 }
@@ -955,6 +958,7 @@ function writeCapture(G, job, useCase) {
 
 module.exports = {
   start: start,
+  castFor: castFor,
   provisionCast: provisionCast,
   oidcSignIn: oidcSignIn,
   presentAssertion: presentAssertion,

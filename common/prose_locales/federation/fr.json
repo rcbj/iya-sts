@@ -68,8 +68,8 @@
     "text": "Shared Signals uniquement"
   },
   "fed.protocols.ssf.what": {
-    "en": "01c3df2380a01fdd",
-    "text": "Un transmetteur qui ne connecte personne ici — un gestionnaire d’appareils, un agent de poste de travail, un système RH — envoyant des événements CAEP et RISC sur des personnes et des appareils que ce domaine connaît. Ce à quoi mènent ses événements relève de la décision de la politique de réponse aux signaux, et par défaut ils sont enregistrés sans plus, sauf la conformité d’un appareil."
+    "en": "bcab24d6fb26c90c",
+    "text": "Un transmetteur qui ne connecte personne ici — un gestionnaire d’appareils, un agent de poste de travail, un système RH — envoyant des événements CAEP et RISC sur des personnes et des appareils que ce domaine connaît. Ce à quoi mènent ses événements relève de la décision de la politique de réponse aux signaux, et par défaut ils sont enregistrés sans plus, sauf la conformité d’un appareil et un agent d’IA signalé comme compromis."
   },
   "fed.mechanisms.password.label": {
     "en": "e3db92128adfe5d4",
@@ -416,8 +416,8 @@
     "text": "UNE RÈGLE EN PLUS DE LA POLITIQUE : une expression régulière à laquelle le DN de l’entrée locale doit correspondre EN ENTIER (elle est ancrée pour vous), par exemple uid=[^,]+,ou=users,.* — pour une entrée que cette connexion créerait, le DN auquel elle serait créée. Au plus 256 caractères, aucune référence arrière et aucun quantificateur appliqué à un groupe lui-même quantifié, et elle est testée sur au plus 1024 caractères ; on ne peut donc pas lui faire effectuer des retours arrière pendant des minutes. Vide : aucun motif."
   },
   "fed.schema.attributes.fedMayAssertAdministrators.what": {
-    "en": "74c845779242205c",
-    "text": "PERMETTRE À CE PARTENAIRE DE CONNECTER UN ADMINISTRATEUR DE LA CONSOLE. DÉSACTIVÉ par défaut, et désactivé signifie qu’une personne figurant dans la liste Admin Read ou Admin Write — ou détenant REMOTE_PEPS — est refusée quoi qu’il en soit par ailleurs, lien valide compris (STS-FED-0093). L’activer fait de la clé de signature de ce partenaire une clé de la console pour chaque administrateur qui lui est lié."
+    "en": "92508f603753f075",
+    "text": "PERMETTRE À CE PARTENAIRE DE CONNECTER UN ADMINISTRATEUR DE LA CONSOLE. DÉSACTIVÉ par défaut, et désactivé signifie qu’une personne figurant dans la liste Admin Read, Admin Write ou Security Administrator — ou détenant REMOTE_PEPS — est refusée quoi qu’il en soit par ailleurs, lien valide compris (STS-FED-0093). L’activer fait de la clé de signature de ce partenaire une clé de la console pour chaque administrateur qui lui est lié."
   },
   "fed.schema.attributes.fedSignalEmailMatch.what": {
     "en": "9a124c8b72f692ec",

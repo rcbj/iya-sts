@@ -297,7 +297,9 @@ class PortalPagesPage {
     return '<form method="post" action="/admin/config">' +
       '<input type="hidden" name="action" value="set-many">' +
       '<input type="hidden" name="from" value="' + kit.esc(PAGE) +
-      '">' + sections +
+      '">' + (anyEditable ? SettingsForms.defaultButton(
+        t.html('consoleSettings.section.save', { group: groupName })) : '') +
+      sections +
       PortalPagesPage.otherBlock(placed.other, context, t) + save +
       '</form>';
   }

@@ -1083,6 +1083,12 @@ class ReportRuntime extends SpaClient {
   private catalogSources: any[];
   // The group search's last query, for the pager (#989).
   private groupQuery: string;
+  // The words on the button pressed last, and whether the call under way is
+  // an act rather than a read (#3028).
+  private pressed: string;
+  private unsent: boolean;
+  // Which part of an act that call is, where what came before it was done.
+  private part: string;
   // The last Run's answer, paged in the browser (#1005): its fields and
   // every row that came back, and the rows-per-page choice, kept across
   // runs in this tab.
@@ -1119,6 +1125,9 @@ class ReportRuntime extends SpaClient {
     this.chrome = null;
     this.catalogSources = [];
     this.groupQuery = '';
+    this.pressed = '';
+    this.unsent = false;
+    this.part = '';
     this.lastRun = null;
     this.resultPer = 50;
     this.loadedPrefix = ReportRuntime.prefixOf(env.location.pathname);
@@ -1443,13 +1452,18 @@ class ReportRuntime extends SpaClient {
    *
    * @param returnTo - where to land afterwards
    * @param extra - for a switch: `login_hint` ('' for none), `prompt`,
-   *   `expect` (the subject the answer must be for) and `another`
+   *   `expect` (the subject the answer must be for) and `another`; `kept`
+   *   where the page's state was kept for this sign-in
    * @returns nothing
    */
   async beginSignIn(returnTo: string, extra?: any): Promise<void> {
     const verifier = this.random(32);
     const state = this.random(16);
     const asked = extra || {};
+    if (!asked.kept) {
+      // What was kept belongs to the sign-in the page left for (#3028).
+      this.env.sessionStorage.removeItem(RESTORE_KEY);
+    }
     // A sign-in is always in the realm on screen, whatever issued the token
     // it replaces (#1038): this realm's client is registered here.
     this.issuerPrefix = this.prefix;
@@ -1555,15 +1569,24 @@ class ReportRuntime extends SpaClient {
   async restorePageState(): Promise<void> {
     const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
-    if (done.state === 'other') {
-      this.flash('err', this.t.text('browser.stateOtherPerson'));
-    } else if (done.state !== 'none') {
-      const said = done.unplaced
-        ? this.t.text('browser.stateUnplaced', { n: done.unplaced }) : '';
-      this.flash(done.unplaced ? 'err' : 'ok',
-        done.unplaced && !done.restored ? said.trim()
-          : this.t.text('browser.stateRestored') + said);
+    const key = done.part === 'share' ? 'report.savedNotShared'
+                                      : WebPageState.keyOf(done);
+    if (key) {
+      this.flash(done.state === 'restored' ? 'ok' : 'err',
+                 this.t.text(key, { act: done.act || '' }));
     }
+  }
+
+  /**
+   * Keeps the choices the page holds, and that an act was not sent, for
+   * after a sign-in that leaves the page.
+   *
+   * @returns whether anything was kept
+   */
+  savePageState(): Promise<boolean> {
+    return WebPageState.save(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject,
+      notSent: this.unsent, act: this.pressed, part: this.part });
   }
 
   /**
@@ -1657,12 +1680,14 @@ class ReportRuntime extends SpaClient {
       }
       let res: any = null;
       try {
-        res = await this.env.fetch(target, {
+        res = await this.fetchAgain(target, {
           method: method,
           headers: headers,
           body: body !== undefined && body !== null ?
             JSON.stringify(body) : undefined,
           signal: this.identitySignal()
+        }, async () => {
+          headers.DPoP = await this.proof(method, target, token);
         });
       } catch (e) {
         if (identity !== this.identity) {
@@ -1926,10 +1951,10 @@ class ReportRuntime extends SpaClient {
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
     // THE PAGE'S CHOICES GO FIRST (#2220), as the console's do (#508).
-    await WebPageState.save(this.env, RESTORE_KEY, {
-      prefix: this.prefix, path: this.here(), subject: this.subject });
+    const kept = await this.savePageState();
     await this.beginSignIn(this.here(), prompt
-      ? { scope: scope, prompt: prompt, max_age: '0' } : { scope: scope });
+      ? { scope: scope, prompt: prompt, max_age: '0', kept: kept }
+      : { scope: scope, kept: kept });
   }
 
   /**
@@ -1980,6 +2005,24 @@ class ReportRuntime extends SpaClient {
    */
   async call(method: string, path: string, body?: any,
              options?: any): Promise<any> {
+    if (method === 'GET') {
+      return this.exchange(method, path, body, options);
+    }
+    // The act is not sent until it is answered, whatever is read meanwhile,
+    // and a read after that is not the act (#3028).
+    this.unsent = true;
+    this.part = String((options && options.part) || '');
+    try {
+      return await this.exchange(method, path, body, options);
+    } finally {
+      this.unsent = false;
+      this.part = '';
+    }
+  }
+
+  // One call and the sign-in it may need.
+  private async exchange(method: string, path: string, body?: any,
+                         options?: any): Promise<any> {
     const identity = this.identity;
     let res = await this.sendOnce(method, this.url(path), body);
     // A WRITE THE READ TOKEN CANNOT MAKE (#2168): the report API names
@@ -1999,7 +2042,8 @@ class ReportRuntime extends SpaClient {
       return null;
     }
     if (res === NEEDS_SIGN_IN) {
-      await this.beginSignIn(this.here());
+      await this.beginSignIn(this.here(),
+        { kept: this.unsent && await this.savePageState() });
       return null;
     }
     const type = String((res.headers && res.headers.get &&
@@ -3370,6 +3414,7 @@ class ReportRuntime extends SpaClient {
       if (act === 'delete') {
         event.preventDefault();
         const id = String(el.getAttribute('data-id') || '');
+        this.pressed = WebPageState.labelOf(el);
         this.call('DELETE', API + '/definitions/' + encodeURIComponent(id))
           .then(function (answer: any): any {
             if (answer && answer.status === HttpStatus.OK) {
@@ -3431,6 +3476,7 @@ class ReportRuntime extends SpaClient {
         String((form.elements.to && form.elements.to.value) || ''));
       return;
     }
+    this.pressed = WebPageState.labelOf(event.submitter);
     if (kind === 'query') {
       const intent = event.submitter && event.submitter.value;
       const document = queryDocument(form, this.t && this.t.locale);
@@ -3514,14 +3560,17 @@ class ReportRuntime extends SpaClient {
           return null;
         }
         return self.call('POST', API + '/definitions/' +
-          encodeURIComponent(id) + '/share', { groups: groups });
+          encodeURIComponent(id) + '/share', { groups: groups },
+          { part: 'share' });
       }).then(function (answer: any): any {
         if (!answer) {
           return null;
         }
         if (answer.status !== HttpStatus.OK) {
-          self.flash('err', (answer.json && answer.json.error_description) ||
-            self.t.text('report.error'));
+          // The definition is saved by now, and the page says that too.
+          self.flash('err', self.t.text('report.savedNotShared') + ' ' +
+            ((answer.json && answer.json.error_description) ||
+             self.t.text('report.error')));
           return null;
         }
         return self.route().then(function (): void {
@@ -3531,6 +3580,18 @@ class ReportRuntime extends SpaClient {
         return undefined;
       });
     }
+  }
+
+  /**
+   * Draws a page that says something went wrong (`WebPage.open()`).
+   *
+   * @param _title - what went wrong; the page's own heading stays
+   * @param detail - the detail
+   * @param more - optional; markup drawn after the detail
+   * @returns nothing
+   */
+  drawProblem(_title: string, detail: string, more?: string): void {
+    this.paint(problemHtml(this.t, detail) + (more || ''));
   }
 
   /**
@@ -3600,10 +3661,10 @@ class ReportRuntime extends SpaClient {
     if (this.env.window) {
       this.env.window.addEventListener('popstate', function (): void {
         self.prefix = ReportRuntime.prefixOf(self.env.location.pathname);
-        self.route();
+        self.open();
       });
     }
-    await this.route();
+    await this.open();
   }
 }
 

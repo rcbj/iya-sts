@@ -697,8 +697,9 @@ api roles/add-member  '{"role":"DELEGATION_ACTOR","kind":"user","member":"dp-car
   for them**. The not-delegated control writes `stsNotDelegated`; **Set who
   may act for them** writes `stsMayAct` (a **Delegate DN**, empty clears it).
 * For a group: **Protocols → Delegation**, set `delegation.protectedGroups`
-  to the group's cn or DN, and click **Save Delegation**. The console's
-  Admin Read and Admin Write rosters are always protected.
+  to the group's cn or DN, and click **Save Delegation**. Whoever
+  holds a console role (Admin Read, Admin Write or Security Administrator) is
+  always protected.
 
 **API:**
 ```bash
@@ -767,6 +768,7 @@ document would refuse every other issuance.
 
 * [XACML 3.0 and ALFA](xacml.md): every feature and setting, and why.
 * [Remote PEP](remote-pep.md): the container, with a worked example.
+* [Envoy external authorization](external-authorization.md): a gateway asks the realm's policy about each request.
 * [Delegation](delegation.md): the parties, the attributes and the order of refusals.
 * [Risk scoring](risk-scoring.md) and [Signals received](signals-received.md): what the risk-response and signal-response policies decide.
 * [TLS and mutual TLS](tls.md): the truststore behind the gate.

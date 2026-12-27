@@ -8,6 +8,9 @@
 import "./directory/application.tsp";
 import "./directory/role.tsp";
 import "./directory/device.tsp";
+import "./directory/agent.tsp";
+import "./directory/agent_delegation.tsp";
+import "./directory/agent_platform.tsp";
 import "./directory/service_account.tsp";
 import "./directory/spiffe.tsp";
 import "./directory/xacml_policy.tsp";
@@ -61,6 +64,8 @@ import "./persistence/persistence_mariadb.tsp";
 import "./api/report.tsp";
 import "./api/authn.tsp";
 import "./api/account.tsp";
+import "./api/agent_portal.tsp";
+import "./api/agent_evidence.tsp";
 import "./api/management.tsp";
 import "./api/console.tsp";
 import "./api/gnap.tsp";

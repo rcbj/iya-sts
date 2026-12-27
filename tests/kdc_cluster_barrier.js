@@ -240,6 +240,19 @@ async function barrierSection(t) {
   } finally {
     store.restore();
   }
+  store = stubStore(true, { directory: 1, minted: 0, observed: 0 },
+                    [{ written: true, replaced: ['a change'] }]);
+  try {
+    const arrival = clusterBarrier.writePosition();
+    store.generation = { directory: 2, minted: 0, observed: 0 };
+    const failed = await clusterBarrier.commitAnswered(arrival);
+    t.check(failed.length === 1 && failed.lost.length === 0,
+            'A8. a change of an entry deleted elsewhere is a failure that ' +
+            'can be sent again, not a lost value (#3327)',
+            JSON.stringify([failed, failed.lost]));
+  } finally {
+    store.restore();
+  }
   log.debug("Leaving barrierSection().");
 }
 

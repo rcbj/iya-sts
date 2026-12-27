@@ -284,6 +284,31 @@ function joinGroup(globalAttrs, cellAttrs) {
 // is said rather than hidden.
 // ---------------------------------------------------------------------------
 const GLOBAL_MINTED = {
+  // AGENT HOSTS AND RESTRICTION HOLDS (#3028), global for the reason
+  // `ou=agents` and `ou=delegations` are: every cell answers an agent's
+  // token request. A hold in one cell only would let the same agent
+  // through at the next, so it is kept where a revoked token's jti is. A
+  // hold names the person it protects by DN, as a delegation does; it
+  // carries nothing else of theirs.
+  'agents.hosts': 'the agent hosts of a realm',
+  'agents.holds': 'the restriction holds on a realm\'s agent hosts',
+  // A notice about one, for the person and the administrators, each of whom
+  // reads it in the cell they are homed in and not where the hold was
+  // placed. It carries what the hold does, and who acted.
+  // The signed accountability record: digests, and one person's DN.
+  'agents.accountability': 'the signed accountability record of the agents',
+  'agents.notices': 'what a realm\'s people were told about their agents',
+  // An execution session terminated in one cell must stop its tokens in
+  // every cell, and a token bound at one audience is bound at all of them.
+  // Both rows are ids and an audience. What a session was FOR names a
+  // person, so `agents.correlation` is cell-tier.
+  'agents.sessions': 'the execution sessions of a realm\'s agents',
+  'agents.exchanges': 'the agent, session and audience a token is bound to',
+  // What is known of an agent's risk: an agent that is HIGH or marked as
+  // compromised in one cell must be refused in every cell. A row names the
+  // agent, a score and, where an administrator scored it, who did.
+  'risk.agentAssessments': 'the risk assessments of a realm\'s agents',
+  'risk.agentCompromises': 'the agents of a realm marked as compromised',
   // Configuration, which every cell must hold the same copy of.
   'authorization_servers.profiles': 'the named authorization servers',
   // The audit export destinations (#641): a URL, a format and a sealed
@@ -436,6 +461,20 @@ const CELL_MINTED = [
   // OBSERVATIONS of this cell's own traffic: a source's last error can name
   // the person it was looking up, and the names a partner sent arrived at
   // somebody's sign-in. Each cell's console shows what that cell saw.
+  // A workload-evidence link (#3028) is one person's, mailed and used in
+  // the cell that offered it, and its claim is that cell's. A host's
+  // sessions are what this cell authenticated, as its other sessions are.
+  // What happened in an execution session names whom it was for. Why this
+  // cell permitted or refused an agent (#3028) is its own traffic, and so is
+  // how often.
+  // A transaction waiting for approval names the people asked and a payee,
+  // and is answered in the cell that asked.
+  'agents.explanations', 'agents.explanationDrops', 'agents.refusals',
+  'agents.evidence', 'agents.hostSessions', 'agents.correlation',
+  // The agents' counters, and which agents each host session has met.
+  'admin_stats.agentCounts', 'admin_stats.agentHostCounts',
+  'admin_stats.agentHostAgents',
+  'agents.approvals', 'agents.standing',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',
   'acme.certificates', 'acme.orders', 'acme.renewalInfo', 'acme.usedNonces',
   // AuthZEN access requests, the denial record an evaluation_id resolves

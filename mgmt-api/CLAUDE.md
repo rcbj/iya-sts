@@ -424,7 +424,7 @@ that works when the other one cannot be reached.
 states.** Anybody who can reach this port can configure a federation partner —
 which means configuring a signing certificate this service will then BELIEVE, and
 therefore minting themselves a session as anybody. That is not a new hole: the
-same caller can already grant themselves both admin roles here and get a token
+same caller can already grant themselves every admin role here and get a token
 for any username from `/oauth2/token`. But it is the most direct expression of
 it, and the operation's own description says so rather than leaving it to be
 worked out.
@@ -508,7 +508,7 @@ token, and a browser navigating to a URL carries none — so the one page in thi
 service whose entire purpose is to be opened in a browser became the one page a
 browser could not open, and the console linked to it and got a 401.
 
-It is behind the console's session and its two roles now, and the calls it makes
+It is behind the console's session and its roles now, and the calls it makes
 carry a token minted for the reader with exactly the scopes those roles grant.
 `admin-ui/CLAUDE.md` argues the page; `admin-ui/api_explorer.ts` builds it, at
 19a, after this module — it needs the route table below to build its document.
@@ -703,7 +703,7 @@ They are why the off switch exists.
   behind the gate that role opens. `POST /admin-api/rbac/grant` is the only door
   out of that state, and a door that needed a role would not be one.
 * **The consequence, stated rather than buried: anybody who can reach this port
-  can grant themselves both roles here and then use the console.** The gate
+  can grant themselves every role here and then use the console.** The gate
   exists so a client can be driven through 302, 401, 403 and a role model — not
   to make this service safe to expose. No password is checked anywhere here and
   `/oauth2/token` will still mint a token for any username asked of it.
@@ -1089,7 +1089,7 @@ put a PERSON in the directory — `POST /admin-api/users/create`, driven five
 thousand times by a load job — and had no way at all to put them in a GROUP;
 the only two doors onto a group in this directory were an `ldapadd` on the raw
 socket and `POST /scim/v2/Groups`. The console, meanwhile, could report a
-dangling member, a claimed membership and the two groups that decide who may use
+dangling member, a claimed membership and the three groups that decide who may use
 it, and could create none of them.
 
 **RULE 7 IS SATISFIED EXACTLY WHEN BOTH SIDES ARE MISSING.** It is a parity
@@ -1132,7 +1132,7 @@ knowing before calling either:
 
 **REMOVING a member and DELETING a group are deliberately not here.** Both doors
 exist — an `ldapmodify` or a SCIM `PATCH` for a membership, an `ldapdelete` or a
-SCIM `DELETE` for a group, and `POST /admin-api/rbac` for the two console roles
+SCIM `DELETE` for a group, and `POST /admin-api/rbac` for the console roles
 — and adding operations nobody asked for would be four more things for the two
 doors onto them to disagree about. What did not exist anywhere but SCIM and the
 socket was CREATION, and that is what was added.
@@ -1345,7 +1345,7 @@ different route, and the way back if a policy edit locks something out.
 **This section was *THE POLICY SITS ABOVE THE ROLES, AND ONLY WHERE THIS API IS
 GATED AT ALL* (2026-09-06)**, and described what product mode did with
 `adminApi.authRequired` off: `mode.gatesManagementApi()`, then the console's
-session and its two roles through `adminViews.gateStateFor()`, then
+session and its roles through `adminViews.gateStateFor()`, then
 `common/access_gate.ts` above them (#411 gave that branch its test). All of it
 is removed. rcbj's decision on #446:
 
@@ -3027,6 +3027,44 @@ demonstration document was deleted, and its principal rows are this
 operation's `database` (`?databasePage=`), which `sts_kerberos_samba.js` reads
 for the salts and kvnos it hands Samba.
 
+## AN AGENT AND WHAT LIMITS AGENTS (#3028, 2026-12-23)
+
+`stewardRefusalOf()` asks two things of every write an agent makes, before the
+act: whose entry it names (`entriesNamed()`, `common/agent_stewards.ts`) and
+whether the route or a setting in its body is something that limits agents
+(`common/agent_limits.ts`). **A new first path segment here is refused for an
+agent until it is in `AREAS` of `xacml/agent_limits_policy.ts`**, and an act
+that writes a policy, gives rights, undoes a revocation, or changes what is
+trusted, recorded or accepted goes in that file's other lists.
+`tests/agent_limits.js` F2 fails for a segment nobody listed.
+
+## THE AGENT OPERATIONS ASK ONE DOOR (#3028, 2026-12-23)
+
+`agent_door.ts` is what every `/admin-api/agent-*` operation asks before it
+reads the body's meaning: `admit()` puts the caller, the object and the act to
+the access-control policy (`common/agent_administration.ts`), and audits and
+answers a refusal. No module here reads a scope or a role. `/agents` asks from
+`common/agents.ts` instead, because the register knows which attributes an
+update changes, and `/agent-hosts` asks both: the door for the act, the
+register for the owners it would leave. **A new operation passes its kind, id
+and act**; `tests/agent_admin_policy.js` 4 walks each module's `ROUTES` with no
+policy deciding, and fails on one that answers. **`may()` is for a page that
+offers an act**: the same question with `preview`, which the policy point
+neither audits, counts nor signals, asked of the rows drawn and no others.
+
+**An unknown action of a resource whose actions are a row each**
+(`/agent-hosts/create` and its siblings, where `/users/:action` is one row)
+is a 400 naming the actions there are, never Express's 404.
+`registerUnknownActions()` makes it from the table, behind the gate and after
+every row, so a new resource needs nothing. It is middleware and not a route,
+or the metadata page would ask for a description of it.
+
+**`agent_accountability_api.ts` is the exception that asks nothing more**: both
+of its operations read the whole realm, so `admin:read` is the gate's to
+check. The record is signed on the portal, by the person a setting names, and
+no operation here signs it. The audit trail is answered as
+`application/jsonl`, a file, and 403 while its setting is off.
+
 ## OWNERS: `owner:read` AND `owner:write` (#607, 2026-10-13)
 
 rcbj: a person may update the roles, groups, service accounts and
@@ -3267,8 +3305,8 @@ and `applicationPolicies` on `GET /admin-api/xacml/policies`;
 API, tag Monitoring. `GET /admin-api/audit-export` (`getAuditExport`) is the
 general gate's GET, so `admin:read`. `POST /admin-api/audit-export/:action`
 (`add`, `update`, `remove`, `enable`, `disable`, `test`) is `admin:write`.
-There is no separate monitor scope: Admin Read and Admin Write are the two
-console roles. The handler calls `common/audit_export`'s `view` and `act`.
+There is no separate monitor scope: it is the console's Admin Read and Admin
+Write. The handler calls `common/audit_export`'s `view` and `act`.
 An answer carries `tokenSet` and `secretHeaderSet` and never the sealed
 values. The OpenAPI example is a syslog destination
 (`{ id, type, host, transport }`) and names no token. `common/CLAUDE.md`
@@ -3471,7 +3509,8 @@ write. **A GROUP's owners likewise** (rcbj, 2026-12-19): `member`,
 (`AdminApi.ownerMayChangeGroupMembers()`), the subject owning it and it
 open to its owners now — and never a console roster group (read, write,
 or the Security Administrator's, refused by DN beside
-`ownership.protectionOf()`, which names the three too). A role's or a group's name is not covered.
+`ownership.protectionOf()`, which names the three too). A role's or a group's
+name is not covered.
 `tests/protected_fields.js` D10–D17, and `tests/protocol/sts_portal_owner_edits.js`
 over HTTP. The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
 4xx answer made after such a refusal into a 403 (`STS-API-0152`), so the

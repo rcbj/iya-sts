@@ -548,6 +548,234 @@ model Device {
 
 @domain(#{
   area: "Identity",
+  entry: "agent",
+  what: "An agent registered in a realm. It is not a person, a client, a service account or a device."
+})
+model Agent {
+  @fromAttr(#{attr: "cn"})
+  identifier: string;
+
+  @fromAttr(#{attr: "owner"})
+  owner?: string;
+
+  @fromAttr(#{attr: "stsAgentSponsor"})
+  sponsor?: string;
+
+  @fromAttr(#{attr: "stsAgentLifecycle"})
+  lifecycle?: string;
+
+  @fromAttr(#{attr: "stsAgentLifecycleChange"})
+  lifecycleChange?: string;
+
+  @fromAttr(#{attr: "stsAgentDisplayName"})
+  displayName?: string;
+
+  @fromAttr(#{attr: "stsAgentPurpose"})
+  purpose?: string;
+
+  @fromAttr(#{attr: "stsAgentCreatedBy"})
+  createdBy?: string;
+
+  @fromAttr(#{attr: "stsAgentExpiresAt"})
+  expiresAt?: string;
+
+  @fromAttr(#{attr: "description"})
+  description?: string;
+
+  @fromAttr(#{attr: "stsAgentCapability"})
+  capabilities?: string[];
+
+  @fromAttr(#{attr: "stsAgentOperator"})
+  operators?: string[];
+
+  @fromAttr(#{attr: "stsAgentApprovalPolicy", transform: "first"})
+  approvalPolicy?: string;
+
+  @fromAttr(#{attr: "stsAgentUnassessedRisk", transform: "first"})
+  unassessedRisk?: string;
+
+  @fromAttr(#{attr: "stsAgentCompromised", transform: "first"})
+  compromised?: string;
+
+  @fromAttr(#{attr: "stsAgentCounted", transform: "first"})
+  counted?: string;
+
+  @fromAttr(#{attr: "stsAgentValidFrom", transform: "first"})
+  validFrom?: string;
+
+  @fromAttr(#{attr: "stsAgentAutonomyLevel", transform: "first"})
+  autonomyLevel?: string;
+
+  @fromAttr(#{attr: "stsAgentDeputy", transform: "first"})
+  deputy?: string;
+
+  @fromAttr(#{attr: "stsAgentSponsorOffer", transform: "first"})
+  sponsorOffer?: string;
+
+  @fromAttr(#{attr: "stsAgentForbiddenOperation"})
+  forbiddenOperations?: string[];
+
+  @fromAttr(#{attr: "stsAgentForbiddenResource"})
+  forbiddenResources?: string[];
+
+  @fromAttr(#{attr: "stsAgentOperationClass"})
+  operationClasses?: string[];
+
+  @fromAttr(#{attr: "stsAgentReview", transform: "first"})
+  review?: string;
+
+  @fromAttr(#{attr: "stsAgentPauseCondition"})
+  pauseConditions?: string[];
+
+  @fromAttr(#{attr: "stsAgentPauseRule"})
+  pauseRules?: string[];
+
+  @fromAttr(#{attr: "stsAgentDrill", transform: "first"})
+  drill?: string;
+
+  @fromAttr(#{attr: "stsAgentCredential"})
+  records?: string;
+
+  @derived(#{how: "The trust realm whose directory holds the entry."})
+  realm: string;
+}
+
+@domain(#{
+  area: "Identity",
+  entry: "agentDelegation",
+  what: "A human-to-agent relationship. It is not an OAuth delegated permission and it confers no authority."
+})
+model AgentDelegation {
+  @fromAttr(#{attr: "cn"})
+  identifier: string;
+
+  @fromAttr(#{attr: "stsDelegationDelegator"})
+  delegator?: string;
+
+  @fromAttr(#{attr: "stsDelegationDelegate"})
+  delegate?: string;
+
+  @fromAttr(#{attr: "stsDelegationSponsor"})
+  sponsor?: string;
+
+  @fromAttr(#{attr: "stsDelegationScope"})
+  scopes?: string[];
+
+  @fromAttr(#{attr: "stsDelegationAudience"})
+  audiences?: string[];
+
+  @fromAttr(#{attr: "stsDelegationResource"})
+  resources?: string[];
+
+  @fromAttr(#{attr: "stsDelegationOperation"})
+  operations?: string[];
+
+  @fromAttr(#{attr: "stsDelegationDepth"})
+  depth?: integer;
+
+  @fromAttr(#{attr: "stsDelegationExpiresAt"})
+  expiresAt?: string;
+
+  @fromAttr(#{attr: "stsDelegationStatus"})
+  status?: string;
+
+  @fromAttr(#{attr: "stsDelegationHistory"})
+  history?: string;
+
+  @fromAttr(#{attr: "stsDelegationParent"})
+  parent?: string;
+
+  @fromAttr(#{attr: "stsDelegationDownstream"})
+  delegates?: string[];
+
+  @fromAttr(#{attr: "stsDelegationApproval"})
+  approval?: string;
+
+  @fromAttr(#{attr: "stsDelegationBackupApproverGroup"})
+  backupApproverGroup?: string;
+
+  @fromAttr(#{attr: "stsDelegationOperationClass"})
+  operationClasses?: string[];
+
+  @fromAttr(#{attr: "stsDelegationUnattended"})
+  unattended?: boolean;
+
+  @fromAttr(#{attr: "stsDelegationNotBefore"})
+  notBefore?: string;
+
+  @derived(#{how: "The trust realm whose directory holds the entry."})
+  realm: string;
+}
+
+@domain(#{
+  area: "Identity",
+  entry: "agentPlatform",
+  what: "An outside platform whose agent assertions this realm redeems. It says who is believed. It authorizes nothing by itself."
+})
+model AgentPlatform {
+  @fromAttr(#{attr: "cn"})
+  identifier: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformName"})
+  name?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformProfile"})
+  profile?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformIssuer"})
+  issuer?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformTenantClaim"})
+  tenantClaim?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformTenantValue"})
+  tenantValue?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformJwks"})
+  jwks?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformJwksUri"})
+  jwksUri?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformSponsor"})
+  sponsor?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformScope"})
+  scopes?: string[];
+
+  @fromAttr(#{attr: "stsAgentPlatformAudience"})
+  audiences?: string[];
+
+  @fromAttr(#{attr: "stsAgentPlatformOperation"})
+  operations?: string[];
+
+  @fromAttr(#{attr: "stsAgentPlatformHost"})
+  host?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformFirstUse"})
+  firstUse?: boolean;
+
+  @fromAttr(#{attr: "stsAgentPlatformAgentLimit"})
+  agentLimit?: integer;
+
+  @fromAttr(#{attr: "stsAgentPlatformDelegationDays"})
+  delegationDays?: integer;
+
+  @fromAttr(#{attr: "stsAgentPlatformFederation"})
+  federation?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformStatus"})
+  status?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformCreatedBy"})
+  createdBy?: string;
+
+  @derived(#{how: "The trust realm whose directory holds the entry."})
+  realm: string;
+}
+
+@domain(#{
+  area: "Identity",
   entry: "person",
   what: "What this service keeps about a person beyond their profile and credentials: federation links, delegation, consent and SPIFFE subjects."
 })

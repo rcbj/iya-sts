@@ -41,6 +41,8 @@
 //      write itself still goes to the realm on screen; and the reports
 //      application's step after its realm field moved the page likewise.
 //      (The portal has no realm switcher: its prefix never moves.)
+//  10. the page an emailed link opens to a signed-in person (#3028) is sent
+//      the link's token in `X-Link-Token`, and no other page is.
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
@@ -304,6 +306,27 @@ async function run(t) {
             'read scopes only', asked.join(' '));
   }
 
+  // 1b. A step that has to meet an `acr` asks for it, fresh, and only when
+  // the person has pressed the bar's button; the bar says why (#3028).
+  const strong = browser('/portal/agent-approvals', apiNaming(''),
+    { sub: 'urn:uuid:alice', scope: 'openid account:read account:manage' });
+  const asks = new PortalRuntime(strong.env);
+  signedIn(asks);
+  const stepped = asks.stepUp(ORIGIN + '/account-api', ['account:manage'],
+    true, { acrValues: 'phr', message: 'Use your passkey.' });
+  await until(function () { return !!asks.stepActions; });
+  const bar = asks.stepActions;
+  t.check(strong.opened.length === 0 && bar && !!bar.open,
+          '1b. no window opens before the person has read why');
+  bar.open();
+  const wants = new URL(strong.opened[0]).searchParams;
+  t.check(wants.get('acr_values') === 'phr' &&
+          wants.get('prompt') === 'login' && wants.get('max_age') === '0',
+          '1b. the window asks for a fresh sign-in of that strength',
+          strong.opened[0]);
+  answerStep(strong, strong.opened[0], { code: 'c', iss: ORIGIN });
+  t.check(await stepped === true, '1b. and the write token is held');
+
   // 2-4. The console's write, refused for admin:write, stepped silently.
   const a = browser('/admin/users', apiNaming('admin:write'),
     { sub: 'urn:uuid:alice',
@@ -529,6 +552,7 @@ async function run(t) {
           'write is sent once more', reported && reported.status);
 
   await afterTheSwitcher(t);
+  await linkPage(t);
   log.debug("Leaving run().");
 }
 
@@ -635,6 +659,50 @@ async function afterTheSwitcher(t) {
           '9. its code is redeemed at the issuing realm, and the write goes ' +
           'to the realm on screen', reported && reported.status);
   log.debug("Leaving afterTheSwitcher().");
+}
+
+/**
+ * 10. A signed-in page that an emailed link opens (#3028): its operation is
+ * sent the token of the address's fragment, and no other call is.
+ *
+ * @param t - the suite's test object
+ * @returns nothing
+ */
+async function linkPage(t) {
+  log.debug("Entering linkPage().");
+  const heard = async function (path) {
+    log.debug("Entering heard().");
+    const b = browser(path, apiNaming(''), { sub: 'x', scope: '' });
+    b.env.location.hash = '#token=mailed%2Fone';
+    const portal = new PortalRuntime(b.env);
+    signedIn(portal);
+    try {
+      await portal.route();
+    } catch (e) {
+      // The stand-in's page has no view to draw. The calls are what is read.
+      log.debug("Caught in heard(): " + ((e && e.message) || e));
+    }
+    log.debug("Leaving heard().");
+    return b.calls.filter(function (c) {
+      return /\/account-api\//.test(c.url);
+    });
+  };
+  const own = await heard('/portal/agent-evidence');
+  const sentTo = own.filter(function (c) {
+    return !!(c.init.headers || {})['X-Link-Token'];
+  });
+  t.check(sentTo.length === 1 && /\/account-api\/agent-evidence$/.test(
+    sentTo[0].url) && sentTo[0].init.headers['X-Link-Token'] ===
+    'mailed/one' && sentTo[0].init.headers.Authorization === 'DPoP read-at',
+  '10. the page a workload-evidence link opens sends its token in a ' +
+  'header, signed in', JSON.stringify(own.map(function (c) {
+    return [c.url, Object.keys(c.init.headers || {})];
+  })));
+  const other = await heard('/portal/agent-delegations');
+  t.check(other.length > 0 && !other.some(function (c) {
+    return !!(c.init.headers || {})['X-Link-Token'];
+  }), '10. and a page no link opens sends none', String(other.length));
+  log.debug("Leaving linkPage().");
 }
 
 module.exports = {

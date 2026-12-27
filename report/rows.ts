@@ -56,7 +56,10 @@ function stamp(value: unknown): number | null {
 // members found rcbj in group1 only for the row filter to drop the row
 // because "group1, ssf-manage, ssf-read" is not "group1". `contains` and
 // `startsWith` keep working on the joined string.
-const LIST_FIELDS = ['memberOf', 'methodsUsed'];
+// So are the lists of an agent's row (#3028).
+const LIST_FIELDS = ['memberOf', 'methodsUsed', 'operators', 'runsAs',
+  'hosts', 'scopes', 'audiences', 'resources', 'operations', 'approvers',
+  'never', 'pauseRules', 'delegates'];
 
 function partsOf(field: string, value: unknown): unknown[] {
   log.debug("Entering partsOf().");

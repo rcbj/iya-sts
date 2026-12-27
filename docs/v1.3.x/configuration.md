@@ -862,10 +862,11 @@ people in a group are the three the directory seeds, so a caller who never
 touched `ou=groups` gets exactly the tokens it got before the feature existed.
 
 Nothing reads the claim back. No endpoint checks it and nothing decides anything
-on it: carrying a group is not granting one. Two groups are the exception and are
-not an exception to *that* sentence — `admin.readGroup` and `admin.writeGroup`
-below are read from the directory by `/admin`, never from this claim, so a token
-carrying `admin-write` still does nothing a token without it cannot.
+on it: carrying a group is not granting one. Three groups are the exception and
+are not an exception to *that* sentence — `admin.readGroup`, `admin.writeGroup`
+and `admin.securityGroup` below are read from the directory by `/admin`, never
+from this claim, so a token carrying `admin-write` still does nothing a token
+without it cannot.
 
 ### `global.mode` — and the four gate settings it replaced
 
@@ -917,25 +918,27 @@ act on the account of a person who holds it. See
 
 `admin.bootstrapUsername` (`admin`) names the default realm's bootstrap
 administrator — and every trust realm's, where the account
-and the two groups belong to that realm and administer it alone (see
+and the role groups belong to that realm and administer it alone (see
 [trust realms](trust-realms.md)). Startup creates it if it is absent and makes
-it a member of both groups. A realm created at runtime gets one at once, and in
-product mode the realm's password is shown once by the create. A newly created account must choose a new password at its first sign-in,
-and the account cannot be deleted or renamed. In development any password
-reaches that screen. In product mode the account gets a generated password,
-written with its name to `bootstrap-admin-password` in
-`persistence.dataDir` (a trust realm's is `bootstrap-admin-password-<realm
-id>`); the log says where. A later start deletes a file once the password in
-it no longer opens its account. Until then it is left, even on a start that
-finds the account already there: on nodes that share `persistence.dataDir`, a
-node that starts just after the one that bootstrapped would otherwise delete
-the only copy of a password nobody has read yet.
+it a member of Admin Read and Admin Write, and in the default realm of Security
+Administrator as well. A realm created at runtime gets one at once, and in
+product mode the realm's password is shown once by the create. A newly created
+account must choose a new password at its first sign-in, and the account cannot
+be deleted or renamed. In development any password reaches that screen. In
+product mode the account gets a generated password, written with its name to
+`bootstrap-admin-password` in `persistence.dataDir` (a trust realm's is
+`bootstrap-admin-password-<realm id>`); the log says where. A later start
+deletes a file once the password in it no longer opens its account. Until then
+it is left, even on a start that finds the account already there: on nodes that
+share `persistence.dataDir`, a node that starts just after the one that
+bootstrapped would otherwise delete the only copy of a password nobody has read
+yet.
 
 `admin.openWhenEmpty` is honoured **in development mode only**. There it is on
 and keeps the console open to anybody who signs in until that account first
 signs in to `/admin`; every page says so while it lasts. Off, only members of
-the two groups may use the console from the start. A process that never seeded
-the bootstrap administrator keeps the older rule: open while *neither* group
+the role groups may use the console from the start. A process that never seeded
+the bootstrap administrator keeps the older rule: open while *none* of them
 has a member.
 
 **Product mode never opens the console to anybody**, whatever this setting
@@ -954,8 +957,9 @@ access token rather than a console session), so getting back in means holding
 that token and calling `POST /admin-api/rbac/grant`. In development, turning
 that one setting off restores an open API. Product ignores the setting turned
 off: pin `adminApi.clientSecret` before the start, so that a token can always
-be minted — or, better, keep an application of your own in both console roles
-([Management API → An application of your own](management-api.md#an-application-of-your-own-for-every-token-after-that)).
+be minted — or, better, keep an application of your own in `ADMIN_READ` and
+`ADMIN_WRITE` ([Management API → An application of your
+own](management-api.md#an-application-of-your-own-for-every-token-after-that)).
 
 Renaming a role group does not move anybody: the members stay in the old group,
 which stops granting anything the moment the name changes.
@@ -2090,8 +2094,8 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.requestUriMaxBytes` | `STS_OAUTH2_REQUEST_URI_MAX_BYTES` | `65536` | yes | The largest request object a `request_uri` may answer with; a longer answer is abandoned and refused. |
 | `oauth2.requestObjectJtiOnce` | `STS_OAUTH2_REQUEST_OBJECT_JTI_ONCE` | `true` | yes | Whether a request object's `jti` is accepted once. It is spent when an authorization response is issued on the object or a pushed authorization request keeps it, and a replay after that is refused with `invalid_request_object`. An object with no `jti` is accepted either way. |
 | `oauth2.requestObjectJtiRetentionS` | `STS_OAUTH2_REQUEST_OBJECT_JTI_RETENTION_S` | `3600` | yes | How long a spent `jti` is remembered when its request object has no `exp`. After this a replay of such an object is accepted; one with `exp` is remembered until then plus `oauth2.clientAssertionSkewS`. |
-| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a JSON Web Key Set fetched from a client's registered `jwks_uri` is reused (#120). The fetch takes the federation outbound policy. Zero keeps a set for a second. |
-| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | A client assertion or request object naming a `kid` the cached set lacks fetches the `jwks_uri` again, at most this often, so a client that rotated its keys is picked up without a made-up `kid` forcing a fetch per request. |
+| `oauth2.clientJwksCacheS` | `STS_OAUTH2_CLIENT_JWKS_CACHE_S` | `300` | yes | How long a JSON Web Key Set fetched from a client's registered `jwks_uri` is reused (#120). The fetch takes the federation outbound policy. Zero keeps a set for a second. Each process of the service keeps a copy of its own. |
+| `oauth2.clientJwksRefetchS` | `STS_OAUTH2_CLIENT_JWKS_REFETCH_S` | `30` | yes | A client assertion or request object naming a `kid` the cached set lacks fetches the `jwks_uri` again, at most this often, so a client that rotated its keys is picked up without a made-up `kid` forcing a fetch per request. Each process of the service counts this on its own. |
 | `oauth2.requestUriFragmentCheck` | `STS_OAUTH2_REQUEST_URI_FRAGMENT_CHECK` | `true` | yes | OpenID Connect Core section 6.2 gives a request_uri's fragment as the base64url SHA-256 of its content, a signal that a cached copy is out of date. ON (the default) also treats a fragment of that shape as an integrity check, and refuses content that does not hash to it. The section does not require an OP to verify it, and the OpenID conformance suite's request_uri modules send a fragment hashed from random bytes, so its OpenID Connect realms turn this off. Off, the fragment only names a version of the content for `oauth2.requestUriCacheS`. |
 | `oauth2.requestUriCacheS` | `STS_OAUTH2_REQUEST_URI_CACHE_S` | `0` | yes | How long a fetched request object is reused for the same `request_uri` (OpenID Connect Core section 6.2). Zero fetches on every request — and the authorization endpoint runs each request twice, before and after sign-in. A fragment names a version, so a changed fragment is a different entry. |
 | `oauth2.requestObjectEncryptionKeyBits` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of the realm's RSA request object encryption key, published in the JWKS with `use: "enc"`. Read when a key set is made. |
@@ -2279,7 +2283,7 @@ card, and each of these applies per realm. Directory → **Users**
 ### Admin console
 
 **There is no setting that opens this console.** Every page and every form
-under `/admin` needs a browser sign-on session and one of the two roles below, in BOTH modes, and `mode.gatesConsole()`
+under `/admin` needs a browser sign-on session and one of the three roles below, in BOTH modes, and `mode.gatesConsole()`
 is the one place that is decided. What the mode changes is whether the password
 typed at that screen is CHECKED — in `development` it is not, so the gate is a
 turnstile proving somebody typed a name that holds a role.
@@ -2291,7 +2295,7 @@ turnstile proving somebody typed a name that holds a role.
 | `admin.securityGroup` | `ADMIN_SECURITY_GROUP` | `security-admin` | yes | The cn of the directory group whose members are Security Administrators: only they may change a policy on Directory → Policies, name a policy on an application, group or person, grant this role, or act on the account of a person who holds it. The role implies Admin Read and nothing else. |
 | `admin.dualControl` | `STS_ADMIN_DUAL_CONTROL` | `false` | yes | Two-person approval (#2166). On, a high-risk administrator act (removing a realm, granting an administrator role, re-keying or revoking a CA, replacing a trust anchor, signing-key and key-encryption-key rotation, and turning this off) waits on Pending approvals until a second, different administrator with the same authority approves or refuses it. When fewer than two people could decide, the act runs and is recorded as `STS-ADMIN-0976`. See [Two-person approval](admin-console.md#two-person-approval). |
 | `admin.dualControlLifetimeHours` | `STS_ADMIN_DUAL_CONTROL_LIFETIME_HOURS` | `24` | yes | How long a held act waits for a decision, 1 to 168 hours; after it the act has expired and never runs. |
-| `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | **Development mode only** — product never opens the console to anybody, whatever this says, and until the bootstrap administrator has claimed the console its roles are honoured only from a password sign-in. In development: ON, anybody who signs in holds both roles UNTIL the bootstrap administrator (`admin.bootstrapUsername`) first signs in to `/admin`, and the console says so in a banner on every page; OFF, only members of the two role groups from the start. A process that never seeded the bootstrap administrator keeps the older rule: open while NEITHER role group has a member. |
+| `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | **Development mode only** — product never opens the console to anybody, whatever this says, and until the bootstrap administrator has claimed the console its roles are honoured only from a password sign-in. In development: ON, anybody who signs in holds every console role (in a trust realm, Admin Read and Admin Write) UNTIL the bootstrap administrator (`admin.bootstrapUsername`) first signs in to `/admin`, and the console says so in a banner on every page; OFF, only members of the role groups from the start. A process that never seeded the bootstrap administrator keeps the older rule: open while NONE of the role groups has a member. |
 | `adminApi.writesPerSubject` | `ADMIN_API_WRITES_PER_SUBJECT` | *(0; 1200 in product)* | yes | How many changes one signed-in administrator may make through `/admin-api` (the admin console included) in an `adminApi.writeWindowS` window. Counted by the token's subject, not by address. Every POST that writes counts; reads do not. Past it a change is refused with 429 and `Retry-After` until the window passes, and reading goes on. A program's token is counted by `adminApi.programWritesPerSubject` instead. 0 means no limit, which is the development default. Product mode defaults to 1200. |
 | `adminApi.programWritesPerSubject` | `ADMIN_API_PROGRAM_WRITES_PER_SUBJECT` | `0` | yes | How many changes one program may make through `/admin-api` in an `adminApi.writeWindowS` window: a `client_credentials` token, counted by its client, or a service account's, counted by its subject. Past it a change is refused with 429 and `Retry-After` until the window passes. 0, the default in every mode, means no limit, because a provisioning run or a migration legitimately makes thousands of changes in minutes; set it to what your programs need. |
 | `adminApi.writeWindowS` | `ADMIN_API_WRITE_WINDOW_S` | `600` | yes | The window `adminApi.writesPerSubject` and `adminApi.programWritesPerSubject` are counted in, in seconds. A fixed window, as every rate limit here is. |
@@ -2301,14 +2305,14 @@ turnstile proving somebody typed a name that holds a role.
 | `adminApi.clientSecret` | `ADMIN_API_CLIENT_SECRET` | *(empty)* | **restart** — the seeded registration is written once, at startup, so a secret changed while running would be a value nothing reads until the next start — and the client would go on authenticating with the old one meanwhile. | The `client_secret` of the seeded `sts-api-client` client, which is what a caller exchanges for an access token. EMPTY means one is minted at every start — fine while this API was open, and a BOOTSTRAP HOLE now that it is not: the secret is only readable THROUGH the API it unlocks, so a restart would leave nobody able to get in. |
 | `adminApi.audience` *(derived)* | `ADMIN_API_AUDIENCE` | *(the management API's base URL: `global.publicBaseUrl` followed by `/admin-api`, or this process's own scheme, host and port)* | yes | What the `aud` claim of a token must name for `/admin-api` to accept it. While it is at its default, a token audienced to `/admin-api` under the host the request arrived on is accepted as well, which is what a client gets by asking for `resource=<base>/admin-api` (RFC 8707). Set it to pin one value where the service is reached under several names. It is the service's, never one realm's. |
 | `admin.allowDefaultUsername` | `STS_ADMIN_ALLOW_DEFAULT_USERNAME` | `false` | **restart** — the bootstrap runs once, between the persistence store opening and the listener binding, so a change after that has nothing left to name | Product mode only. Off, the default, a bootstrap administrator named admin, root, sa or administrator, or with no name at all, is given an unpredictable generated name, written with its password to the bootstrap-admin-password file at first start. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account. On, the configured name is used as it is. WARNING: ASVS 5.0.0 requirement 6.3.2 forbids a default account name, so leave this off outside a test stack. |
-| `admin.bootstrapUsername` | `STS_ADMIN_BOOTSTRAP_USERNAME` | `admin` | **restart** — the account is seeded once, before the listener binds | The default realm's bootstrap administrator: made at startup if absent, a member of both console roles, forced to choose a new password at its first sign-in, and impossible to delete or rename. In product mode it is also who gets the generated password when nobody holds a credential; the name and password are written to `bootstrap-admin-password` in `persistence.dataDir`, and the log says where. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account. A default name is replaced by a generated one unless `admin.allowDefaultUsername` is on. |
+| `admin.bootstrapUsername` | `STS_ADMIN_BOOTSTRAP_USERNAME` | `admin` | **restart** — the account is seeded once, before the listener binds | The default realm's bootstrap administrator: made at startup if absent, a member of Admin Read and Admin Write (and in the default realm of Security Administrator), forced to choose a new password at its first sign-in, and impossible to delete or rename. In product mode it is also who gets the generated password when nobody holds a credential; the name and password are written to `bootstrap-admin-password` in `persistence.dataDir`, and the log says where. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account. A default name is replaced by a generated one unless `admin.allowDefaultUsername` is on. |
 | `admin.bootstrapPassword` | `STS_ADMIN_BOOTSTRAP_PASSWORD` | *(empty)* | **restart** — the bootstrap runs once, between the persistence store opening and the listener binding, so a change after that has nothing left to set | The password given to the bootstrap administrator instead of a generated one, in PRODUCT MODE and only where nobody in the realm holds a credential — the same single moment admin.bootstrapUsername describes, under exactly the same conditions. |
 
 ### Protocol debugger
 
 **There is no setting that opens the debugger either.** Every request to it
-needs the debugger's own sign-in session, for a member of one of the two
-console role groups, asked again on every request. These rows decide whether it
+needs the debugger's own sign-in session, for a member of one of the console
+role groups, asked again on every request. These rows decide whether it
 is served, where, and what its api may dial.
 
 | Appconfig key | Environment variable | Default | Change while running? | What it does |
@@ -2689,9 +2693,25 @@ definition already lets them edit stays editable either way. See
 | `portalPages.ciba` | `STS_PORTAL_PAGES_CIBA` | `true` | yes | Whether the user portal shows Sign-in requests. |
 | `portalPages.accessRequests` | `STS_PORTAL_PAGES_ACCESS_REQUESTS` | `true` | yes | Whether the user portal shows Access requests. |
 | `portalPages.accessRequest` | `STS_PORTAL_PAGES_ACCESS_REQUEST` | `true` | yes | Whether the user portal shows Your access requests. |
+| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows Agent approvals. |
+| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows Agent notifications. |
+| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows Agent hosts. |
+| `portalPages.agentDelegations` | `STS_PORTAL_PAGES_AGENT_DELEGATIONS` | `true` | yes | Whether the user portal shows Agent delegations. |
 | `portalPages.device` | `STS_PORTAL_PAGES_DEVICE` | `true` | yes | Whether the user portal shows Sign in a device. |
 | `portalPages.claimSources` | `STS_PORTAL_PAGES_CLAIM_SOURCES` | `true` | yes | Whether the user portal shows Claim sources. |
 | `portalPages.connectedAccounts` | `STS_PORTAL_PAGES_CONNECTED_ACCOUNTS` | `true` | yes | Whether the user portal shows Connected accounts. |
+
+### Agents
+
+| Appconfig key | Environment variable | Default | Change while running? | What it does |
+|---|---|---|---|---|
+| `agents.requireAttestation` | `STS_AGENTS_REQUIRE_ATTESTATION` | `false` | yes | On, resolving a SPIFFE credential is refused unless that credential holds an unexpired attestWorkload digest. Off, the default, resolving that credential is unchanged. A read that fails is not treated as off. |
+| `agents.unassessedRisk` | `STS_AGENTS_UNASSESSED_RISK` | `LOW` | yes | What the agent authorization policy is told of an agent that has no risk assessment: LOW, MEDIUM or HIGH, which the policy treats as any other level, or refuse, which issues it nothing and accepts none of its tokens until it is assessed. One agent's own value replaces this one. Records that cannot be read refuse whatever this says. Only a Security Administrator may change it. |
+| `agents.personDelegationDepth` | `STS_AGENTS_PERSON_DELEGATION_DEPTH` | `2` | yes | How deep a delegation a person may grant in the user portal: how many agents may act one after another on it, the first one and a gateway that exchanges tokens included. An agent that asks another agent through such a gateway needs 3. The access-control policy refuses a deeper one, which an administrator can still grant. A change does not alter a delegation that was granted before it. |
+| `agents.approvalLifetimeS` | `STS_AGENTS_APPROVAL_LIFETIME_S` | `3600` | yes | How long a transaction an agent asks a person to approve waits. After half of it, a request its first approver did not answer goes to the group behind them, when there is one. |
+| `agents.approvalAuthenticationAgeS` | `STS_AGENTS_APPROVAL_AUTHENTICATION_AGE_S` | `300` | yes | A person whose sign-in is older than this signs in again before they approve an agent's transaction. |
+| `agents.approvedTokenLifetimeS` | `STS_AGENTS_APPROVED_TOKEN_LIFETIME_S` | `300` | yes | The longest an access token issued on an approved transaction lives. No refresh token is issued beside it. |
+| `agents.transactionTokenLifetimeS` | `STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S` | `300` | yes | The longest a Transaction Token lives. A replacement never outlives the token it replaces. |
 
 ### OID4VCI
 
@@ -2739,6 +2759,7 @@ definition already lets them edit stays editable either way. See
 | `oid4vci.keyAttestationRequired` | `OID4VCI_KEY_ATTESTATION_REQUIRED` | `false` | yes | Require a key attestation (OpenID4VCI Appendix D) of every credential request — in a `jwt` proof's `key_attestation` header, or as the `attestation` proof type — and advertise it. Off, an attestation that is sent is still verified and recorded; what it attests is what a wallet sign-in may claim (`hwk`, `acr "mfa"`). |
 | `oid4vci.keyAttestationTrustedCertificates` | `OID4VCI_KEY_ATTESTATION_TRUSTED_CERTIFICATES` | `(empty)` | yes | PEM certificates, concatenated, of the Wallet Providers whose key attestations this issuer believes: one must verify against such a key, or be signed by a certificate (its `x5c`) one of them issued. Empty trusts none. |
 | `oid4vci.didHolderBinding` | `OID4VCI_DID_HOLDER_BINDING` | `(empty)` | yes | The credential configurations bound to the person's DID instead of to a key (#693): the proof's `kid` must be a `did:jwk` or `did:key` URL the person proved with their wallet, and the credential carries that DID (`cnf.kid`; `credentialSubject.id` in the W3C formats). Every copy carries the same DID, so they are linkable. Empty binds every configuration to a key. See [OpenID4VCI](oid4vci.md). |
+| `oid4vci.agentCredentials` | `OID4VCI_AGENT_CREDENTIALS` | `false` | yes | Whether this issuer offers `AgentCredential` and `DelegationCredential`, about an agent of the register and a delegation to one. **Off by default.** Issued only to the agent, its owner or an administrator. It grants nothing. [OpenID4VCI](oid4vci.md#credentials-about-agents). |
 | `oid4vci.proofIatWindowS` | `OID4VCI_PROOF_IAT_WINDOW_S` | `600` | yes | How far a wallet's openid4vci-proof+jwt `iat` may be from now, either way. The c_nonce is what makes a proof single use; this is what stops one minted long ago being used at all. |
 | `oid4vci.cNonceTtlS` | `OID4VCI_C_NONCE_TTL_S` | `300` | yes | How long a c_nonce from the Nonce Endpoint may be quoted in a proof; `c_nonce_expires_in` says the same number. |
 | `oid4vci.cNonceCacheSize` | `OID4VCI_C_NONCE_CACHE_SIZE` | `10000` | yes | How many c_nonce values from the Nonce Endpoint a trust realm holds. Past it the OLDEST is dropped: a proof quoting it is answered invalid_nonce, and the wallet fetches a new one, as OpenID4VCI section 7 has it do for an expired nonce. |
@@ -2908,7 +2929,7 @@ definition already lets them edit stays editable either way. See
 | `ldap.maxMessageBytesBeforeBind` | `LDAP_MAX_MESSAGE_BYTES_BEFORE_BIND` | `131072` | yes | The largest LDAP message a client may send before it has bound, in bytes: a bind, StartTLS or a root DSE search. Over it the connection is closed before any of the message is read (STS-LDAP-0227). 128 KiB by default, twice the largest Kerberos token a SASL bind can carry. Never more than ldap.maxMessageBytes in effect. |
 | `ldap.plainListener` | `LDAP_PLAIN_LISTENER` | `true` (`false` in product) | **restart** — the socket is bound when the process starts | Whether the unencrypted listener on `ldap.port` starts at all. Off leaves LDAPS as the only way in — what a product deployment, whose binds are verified, wants; product mode with it on logs a warning that 389 carries passwords in the clear. In product mode, where this is left unset, it is off. |
 | `ldap.selfWritableAttributes` | `LDAP_SELF_WRITABLE_ATTRIBUTES` | `telephoneNumber,mobile,homePhone,displayName,preferredLanguage,postalAddress,street,l,st,postalCode` | yes | In **product** mode, the attributes a connection bound as a person may change on that person's own entry with an LDAP modify. Every other write — another entry, any add, delete or rename, any attribute not listed — needs a connection bound as somebody holding Admin Write in the default realm, and an anonymous connection writes nothing (result code 50). `userPassword` still meets the password policy. Development authorizes no LDAP write. |
-| `ldap.directoryReadableAttributes` | `LDAP_DIRECTORY_READABLE_ATTRIBUTES` | *(empty)* | yes | In **product** mode, the attributes a connection bound as a person may read on OTHER people's entries; a search filter sees these and nothing else of theirs. Empty — the default — means self-only: another person answers `noSuchObject` exactly as a missing DN. **Widening it exposes every person in the realm to every other** (usernames and addresses to phish or guess against; contact details; who the administrators are). Admin Read or Admin Write reads everything in scope; credentials are never readable. Development authorizes no LDAP read. |
+| `ldap.directoryReadableAttributes` | `LDAP_DIRECTORY_READABLE_ATTRIBUTES` | *(empty)* | yes | In **product** mode, the attributes a connection bound as a person may read on OTHER people's entries; a search filter sees these and nothing else of theirs. Empty — the default — means self-only: another person answers `noSuchObject` exactly as a missing DN. **Widening it exposes every person in the realm to every other** (usernames and addresses to phish or guess against; contact details; who the administrators are). Admin Read, Admin Write or Security Administrator reads everything in scope; credentials are never readable. Development authorizes no LDAP read. |
 | `ldap.groupMembersReadable` | `LDAP_GROUP_MEMBERS_READABLE` | `false` | yes | In **product** mode, whether a person may read the member list of a group they are in (they see a group only if they are in it, and then its `cn`, `description` and `objectClass`). **On the console role groups the list names every administrator.** Development authorizes no LDAP read. |
 
 ### SCIM
@@ -2928,6 +2949,8 @@ credential is CHECKED; `mode.gatesScim()` is the one place the gate is decided.
 | `scim.authDiscovery` | `SCIM_AUTH_DISCOVERY` | `false` | yes | Whether /ServiceProviderConfig, /ResourceTypes and /Schemas need a credential as well. Off, the default, conforms to RFC 7643 section 5 (authenticationSchemes SHOULD be readable without prior authentication); **on departs from that SHOULD**. |
 | `scim.inventOnCreate` | `SCIM_INVENT_ON_CREATE` | `true` | yes | Development mode only: whether a person a SCIM client creates is filled in with the invented persona and the /admin/vc attributes the client did not send. Off, a create writes exactly what was sent. Product invents nothing either way. |
 | `scim.protectAdministrators` | `SCIM_PROTECT_ADMINISTRATORS` | `true` | yes | **On by default** (#2733): `/scim/v2` refuses, from every caller, any write of a group that confers one of this service's own roles in the realm (the console's three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`, `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`, and the SSF and report roles' groups) and any change or delete of the User of a console administrator or the realm's bootstrap administrator, 403. Off restores the earlier behaviour; [SCIM](scim.md#administrators-are-not-written-over-scim). |
+| `scim.agents` | `SCIM_AGENTS` | `false` | yes | Whether `/scim/v2/Agents` answers, and `/ResourceTypes` and `/Schemas` list the Agent resource. **Off by default.** A write goes through the acts of `/admin-api/agents`: beside `scim:write` the caller holds ADMIN_WRITE, or owns or operates the agent; an agent is refused. The names are those of an expired individual Internet-Draft, not of a standard, and may change. [SCIM](scim.md#agents). |
+| `scim.agentGovernance` | `SCIM_AGENT_GOVERNANCE` | `false` | yes | Whether an Agent over SCIM carries the extension of `draft-kushwaha-scim-agent-governance-00`: the lifecycle state with its reason, the autonomy level, and when the agent is valid. **Off by default**, and nothing without `scim.agents`. The names are an individual Internet-Draft's and may change. [Governance over SCIM](scim.md#the-governance-of-an-agent). |
 | `scim.authRealm` | `SCIM_AUTH_REALM` | `SCIM` | yes | The protection space named in every WWW-Authenticate challenge, and — for HTTP Digest and HOBA — a value that is hashed or signed OVER, so changing it invalidates every credential computed against the old one. |
 | `scim.scopeRead` | `SCIM_SCOPE_READ` | `scim:read` | yes | The OAuth 2.0 scope an access token must carry to read at /scim/v2 — the first scope requirement anywhere in this service. |
 | `scim.scopeWrite` | `SCIM_SCOPE_WRITE` | `scim:write` | yes | The scope needed to create, replace, patch, delete or bulk. |
@@ -2977,10 +3000,10 @@ is the guide.
 
 Who holds a role, and what requires one. **A role is not a group**: a group here
 grants nothing, and holding a role is what an ISSUANCE is decided on. It is also
-not the two *Admin console* roles, which are directory groups granting `/admin`
-and nothing else. Both halves of a role — who holds one, and which roles an
-application demands — are edited on `/admin/roles` and on the application's own
-page rather than in a setting.
+not the three *Admin console* roles, which are directory groups granting
+`/admin` and nothing else. Both halves of a role — who holds one, and which
+roles an application demands — are edited on `/admin/roles` and on the
+application's own page rather than in a setting.
 
 | Setting | Environment | Default | Change while running | What it does |
 |---|---|---|---|---|
@@ -3184,6 +3207,8 @@ The page is [Audit export](admin-console.md#audit-export--adminaudit-export). Ex
 | `authzen.batchEnabled` | `STS_AUTHZEN_BATCH_ENABLED` | `true` | yes | When on, POST /access/v1/evaluations answers several access evaluations in one request (section 7), and the metadata document names it. Off, the route answers 403 and the metadata leaves it out; /access/v1/evaluation is unaffected. |
 | `authzen.maxEvaluations` | `STS_AUTHZEN_MAX_EVALUATIONS` | `64` | yes | The most items one POST /access/v1/evaluations may carry. Over it the whole batch is refused 400 before any item is decided: every item is a full decision on this service's thread, and an unbounded list is a way to spend it. |
 | `authzen.maxBodyBytes` | `STS_AUTHZEN_MAX_BODY_BYTES` | `262144` | yes | The largest body POST /access/v1/evaluations accepts. Over it the whole batch is refused 400 before it is read. |
+| `authzen.extAuthz` | `STS_AUTHZEN_EXT_AUTHZ` | `false` | yes | When on, the main listener answers the gRPC method envoy.service.auth.v3.Authorization/Check, which Envoy and other gateways call for each request they hold. Each check becomes one AuthZEN evaluation, named by the application's gateway rules (appExtAuthzRule), and is decided by the same policies. The gateway authenticates as an AuthZEN caller does. Off, the method answers UNIMPLEMENTED. |
+| `authzen.extAuthzMaxMessageBytes` | `STS_AUTHZEN_EXT_AUTHZ_MAX_MESSAGE_BYTES` | `1048576` | yes | The largest message a gateway's check may be. It holds the checked request's headers and, where the gateway sends it, its body. Over it the check is refused and not read, so set the gateway's own body limit below this. |
 | `authzen.signedMetadata` | `STS_AUTHZEN_SIGNED_METADATA` | `true` | yes | When on, /.well-known/authzen-configuration carries signed_metadata (AuthZEN 1.0 section 9.1): a JWT of the same members, iss the PDP identifier, signed with the realm's key as RFC 8414's metadata is (oauth2.signedMetadataAlgorithm, oauth2.signedMetadataCertificateHeader), and verifiable with the realm's JWKS. |
 | `authzen.obligationsProfile` | `STS_AUTHZEN_OBLIGATIONS_PROFILE` | `true` | yes | The AuthZEN Obligations Profile (a draft). When on, an XACML obligation is handed to the PEP in context.obligations — and a Permit carrying one answers true — ONLY when the request's context.supported_obligations lists every obligation type in the answer; the metadata advertises supported_obligations. |
 | `authzen.tokenExchange` | `STS_AUTHZEN_TOKEN_EXCHANGE` | `false` | yes | The AuthZEN Binding for OAuth 2.0 Token Exchange (a draft), with this service as the PDP another authorization server asks. When on, the binding's gate tuples (`audience`, `issue:<type>:token_exchange`), scope tuples (`protected_resource`) and authorization-detail tuples (one cell of a declared type, the exchange subject only) are decided by fixed conversion rules from the same delegation settings, issuance policy and, for a detail of an enforcing application, fine-grained authorization as a local RFC 8693 exchange; the subject gate may carry `context.issuance` (`token_lifetime` and `granted_scope`, which only narrow; this PDP never sends `audience` or `claims`); and the metadata advertises the token issuance capability. Off, those tuples are ordinary questions for the root policy. |

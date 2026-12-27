@@ -550,6 +550,35 @@ function checkTheJobTimeoutIsAboveOurs(t) {
             'the 2026-09-10 outcome with extra machinery in front of it');
   });
 
+  // ---- A MODE IN TWO PARTS (#3028) -------------------------------------
+  // What one row leaves out another of the same mode has to run, in each
+  // event's list, or CI never runs it.
+  const lists = modeJob.split(/&& '\[|\|\| '\[/).slice(1).map(
+    function (text) {
+      const rows = [];
+      const rowRe = /"mode":\s*"([a-z-]+)"[^{}]*?"jobs":\s*"([^"]*)"/g;
+      let m;
+      while ((m = rowRe.exec(text)) !== null) {
+        rows.push(m[1] + ' ' + m[2]);
+      }
+      return rows;
+    });
+  const unpaired = [].concat.apply([], lists.map(function (rows) {
+    return rows.filter(function (row) {
+      const other = row.indexOf(' --not-only=') > 0
+        ? row.replace(' --not-only=', ' --only=')
+        : row.replace(' --only=', ' --not-only=');
+      return other === row || rows.filter(function (one) {
+        return one === other;
+      }).length !== 1;
+    });
+  }));
+  t.check(lists.some(function (rows) { return rows.length > 0; }) &&
+          unpaired.length === 0 &&
+          /--protocol=only \$\{\{ matrix\.jobs \}\}/.test(modeJob),
+          'what one part of a mode leaves out, the other part runs',
+          'without its pair: ' + unpaired.join(' | '));
+
   // ---- THE CONFORMANCE PLANS -------------------------------------------
   // The mode jobs empty STS_TEST_CONFORMANCE_MODES (#187), so the plans run
   // in these two jobs or nowhere. SINCE #930 THEY ARE SPLIT BY LANE:

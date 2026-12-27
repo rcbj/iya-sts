@@ -291,6 +291,30 @@ model TokenRequest {
   @param(#{ maxLength: 32, cite: "this service's own (#186)" })
   exchange_semantics?: string;
 
+  /**
+   * The execution session an agent's exchange or assertion grant runs in.
+   * Omitted, the agent's newest live one is used, or one is opened.
+   */
+  @param(#{ maxLength: 128, cite: "this service's own (#3028)" })
+  agent_session?: string;
+
+  /**
+   * The delegation an agent's client credentials grant acts on. Needed only
+   * where several let the agent run with nobody present.
+   */
+  @param(#{ maxLength: 128, cite: "this service's own (#3028)" })
+  agent_delegation?: string;
+
+  /** What the caller adds to a Transaction Token: a JSON object (#3028). */
+  @param(#{ cap: "TEXT",
+            cite: "draft-ietf-oauth-transaction-tokens-11 section 11.1" })
+  request_details?: string;
+
+  /** The environment of the call it describes: a JSON object (#3028). */
+  @param(#{ cap: "TEXT",
+            cite: "draft-ietf-oauth-transaction-tokens-11 section 11.1" })
+  request_context?: string;
+
   @param(#{ maxLength: 512, cite: "OpenID Connect Native SSO for Mobile Apps 1.0 section 3.3" })
   device_secret?: string;
 

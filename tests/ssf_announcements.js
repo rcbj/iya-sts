@@ -348,6 +348,32 @@ function childMain() {
     timed.fn();
     note(box.children.length === 0 && timed.ms === 10000,
          'F3. left alone, it closes itself after ten seconds');
+    // A page drawn while a banner is on the screen.
+    banner.take({ now: 5000, everyMs: 5000,
+      announcements: [{ id: 'd', message: 'Third.' }] });
+    WebAnnouncements.across(doc, function () {
+      body.children = [fakeElement('main')];
+    });
+    note(body.children.length === 2 && body.children[1] === box &&
+         box.children.length === 1,
+         'F4. a page drawn afterwards leaves it on the screen');
+    const bar = fakeElement('div');
+    bar.id = 'step-bar';
+    bar.offsetHeight = 70;
+    body.appendChild(bar);
+    WebAnnouncements.place(doc);
+    const below = box.style.top;
+    body.removeChild(bar);
+    WebAnnouncements.place(doc);
+    note(below === '82px' && box.style.top === '12px',
+         'F6. it stands below a bar that asks for a sign-in, while that is up',
+         below + ' ' + box.style.top);
+    timers[timers.length - 1].fn();
+    WebAnnouncements.across(doc, function () {
+      body.children = [];
+    });
+    note(box.children.length === 0 && body.children.length === 0,
+         'F5. it still closes itself, and with none a page is only drawn');
 
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

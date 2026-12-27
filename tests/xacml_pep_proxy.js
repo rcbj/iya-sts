@@ -156,9 +156,11 @@ const CLOSED = {
   basic: ['valid', 'sub', 'username', 'ticket'],
   tooMany: ['error', 'error_description', 'retryAfterS'],
   introspect: ['active', 'sub', 'username', 'scope', 'client_id', 'aud',
-               'iss', 'exp', 'iat', 'token_type', 'cnf'],
+               'iss', 'exp', 'iat', 'token_type', 'cnf', 'act', 'sts_agent',
+               'relationshipId', 'sessionId', 'situation', 'actor',
+               'authorization_details'],
   saml: ['valid', 'subject', 'username', 'issuer', 'notOnOrAfter',
-         'sessionIndex'],
+         'sessionIndex', 'act'],
   session: ['live', 'sub', 'username', 'name'],
   pull: ['syncToken', 'pep', 'configured', 'proxy', 'realm', 'validation',
          'note'],
@@ -989,6 +991,38 @@ async function childBody() {
   t.check(r.status === HttpStatus.BAD_REQUEST,
           'D9. introspection: no token is 400', brief(r));
 
+  // WHO ACTS (#3028): an actor or a delegation that introspection knows
+  // reaches the PEP, or an agent's opaque token would be the person's own.
+  const marks3028 = { act: { sub: 'bot', act: { sub: 'first' } },
+    sts_agent: 'urn:uuid:a', relationshipId: 'd-1', sessionId: 's-1',
+    situation: 'agent-for-person', actor: 'bot',
+    authorization_details: [{ type: 'purchase' }] };
+  const introspectsAs = function (read) {
+    log.debug("Entering introspectsAs().");
+    const proxied = new pepProxy.PepProxy(Object.assign(
+      pepProxy.PepProxy.defaultDeps(), {
+        loadOauth2: function () {
+          log.debug("Entering loadOauth2().");
+          log.debug("Leaving loadOauth2().");
+          return { introspectionFor: function () {
+            return read;
+          } };
+        } }));
+    log.debug("Leaving introspectsAs().");
+    return inRealm(function () {
+      return proxied.introspect({ token: 'opaque' }, 'https://base');
+    });
+  };
+  r = introspectsAs(Object.assign({ active: true, sub: 'ppxalice',
+    undeclared: 'x' }, marks3028));
+  t.check(r.body.active === true && r.body.undeclared === undefined &&
+          Object.keys(marks3028).every(function (key) {
+            return JSON.stringify(r.body[key]) ===
+              JSON.stringify(marks3028[key]);
+          }),
+          'D9b. introspection: who acts, and on which delegation, is said',
+          JSON.stringify(r));
+
   const SAML = PREFIX + '/xacml/pep/saml';
   const issuer = body.realm.issuer;
   const signed = inRealm(function () {
@@ -1030,6 +1064,18 @@ async function childBody() {
           markedSince(since, 'STS-XACML-0209'),
           'D13. SAML: an EncryptedAssertion is refused by name ' +
           '(STS-XACML-0209)', brief(r));
+  const delegated = inRealm(function () {
+    return saml2.buildSamlAssertion('ppxalice', AUDIENCE, 5,
+      { issuer: issuer, sign: true,
+        delegates: [{ nameId: 'first' }, { nameId: 'bot' }] });
+  });
+  r = await request(port, 'POST', SAML, pepCred,
+                    { assertion: b64(delegated), audience: AUDIENCE });
+  t.check(r.json && r.json.valid === true && closedTo(r.json, 'saml') &&
+          JSON.stringify(r.json.act) ===
+            '{"sub":"bot","act":{"sub":"first"}}',
+          'D13b. SAML: the Delegation Restriction\'s delegates are the ' +
+          'actors, the last one outermost (#3028)', brief(r));
   const later = new pepProxy.PepProxy(Object.assign(
     pepProxy.PepProxy.defaultDeps(), {
       now: function () {

@@ -52,7 +52,9 @@
 //   `create()`'s second argument names the claim's scope, how long it lives,
 //   how long a caller waits for it and what a refusal says. The realm's
 //   policy repository (`xacml/xacml_admin.ts`) and its register of devices'
-//   keys (`common/devices.ts`) do.
+//   keys (`common/devices.ts`) do. A kind with `mustCatchUp` refuses where
+//   the store's change log could not be read: what it looks for under the
+//   lock is whether another node was there first.
 // ===========================================================================
 
 const bunyan = require('bunyan');
@@ -155,8 +157,9 @@ function defaultDeps() {
  * @param {any} depsIn - `{ claims(), persistence(), now() }`
  * @param {any} [kindIn] - another kind of lock than an issuance's: `scope`,
  *   `ttlMs`, `safetyMs`, `waitMs` (how long to wait for whoever holds it),
- *   `codes` (`{ busy, store, commit }`), `status` (of a busy refusal) and
- *   `says` (`{ busy, store }`, each `(noun) => sentence`)
+ *   `codes` (`{ busy, store, commit }`), `status` (of a busy refusal),
+ *   `says` (`{ busy, store }`, each `(noun) => sentence`) and `mustCatchUp`
+ *   (a catch-up that failed is a store that could not be asked)
  * @returns {any} `{ acquire, stillHeld, release, withLock }`
  */
 function create(depsIn, kindIn) {
@@ -180,6 +183,28 @@ function create(depsIn, kindIn) {
     return taken;
   }
 
+  // Whether this process holds everything the store had when it was asked.
+  // Unless the kind says `mustCatchUp`, a catch-up that failed reads the row
+  // as replicated so far; the lock still keeps this process's own issuances
+  // one at a time.
+  async function caughtUp() {
+    log.debug("Entering caughtUp().");
+    let out = true;
+    try {
+      const persistence = deps.persistence();
+      if (persistence.clusterStore && persistence.clusterStore()) {
+        const state = await persistence.syncNow();
+        out = !state || state.caughtUp !== false ||
+              state.coordinating === false;
+      }
+    } catch (e) {
+      log.debug("Caught in caughtUp(): " + ((e && e.message) || e));
+      out = false;
+    }
+    log.debug("Leaving caughtUp(). " + out);
+    return out;
+  }
+
   /**
    * Takes the lock for one holder's issuance.
    *
@@ -199,7 +224,13 @@ function create(depsIn, kindIn) {
     if (s.realm !== undefined) {
       opts.realm = String(s.realm || '');
     }
-    const taken = await claimed(opts);
+    let taken = await claimed(opts);
+    const deadlineMs = deps.now() + kind.ttlMs - kind.safetyMs;
+    if (taken && taken.ok && !(await caughtUp()) && kind.mustCatchUp) {
+      await deps.claims().release(taken.handle);
+      taken = { ok: false, reason: 'store',
+                why: 'the store\'s change log could not be read' };
+    }
     if (!taken || !taken.ok) {
       const busy = !!taken && taken.reason === 'used';
       if (!busy) {
@@ -217,17 +248,6 @@ function create(depsIn, kindIn) {
         errorCode: code,
         errors: [busy ? kind.says.busy(noun) : kind.says.store(noun)] },
                                                        code) };
-    }
-    const deadlineMs = deps.now() + kind.ttlMs - kind.safetyMs;
-    try {
-      const persistence = deps.persistence();
-      if (persistence.clusterStore && persistence.clusterStore()) {
-        await persistence.syncNow();
-      }
-    } catch (e) {
-      log.debug("Caught in acquire(): " + ((e && e.message) || e));
-      // A catch-up that failed reads the row as replicated so far; the lock
-      // still keeps this process's own issuances one at a time.
     }
     log.debug("Leaving acquire().");
     return { ok: true, handle: taken.handle, deadlineMs: deadlineMs };

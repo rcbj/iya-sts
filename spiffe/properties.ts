@@ -76,5 +76,10 @@ class SpiffeProperties {
   // spiffe/spiffe_server.ts: how often a process asks whether a listener's
   // certificate is past half its life.
   static readonly LISTENER_CHECK_MS = 300000;
+  // spiffe/spiffe_api.ts: the lock of an agent attesting with evidence that
+  // is good once, and how long a second call for that agent waits for it.
+  static readonly ATTEST_LOCK_MS = 120000;
+  static readonly ATTEST_LOCK_SAFETY_MS = 10000;
+  static readonly ATTEST_WAIT_MS = 5000;
 }
 export = SpiffeProperties;

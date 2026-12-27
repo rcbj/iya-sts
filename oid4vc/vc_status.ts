@@ -119,6 +119,7 @@ type RouteApp = typeof app;
  * Token Status List of the same length.
  */
 import Oid4vcProperties = require('./properties');
+import VcAgent = require('./vc_agent');
 const LIST_SIZE = Oid4vcProperties.LIST_SIZE;
 const DEFAULT_STATUS_MS = Oid4vcProperties.DEFAULT_STATUS_MS;
 // An earlier allocation with no end, in the merge's record of it.
@@ -393,6 +394,8 @@ interface VcStatusDeps {
   fetchPublished: (url: string, opts: any) => Promise<any>;
   entries: any;
   now: () => number;
+  // #3028: what the agent register says of a credential's subject.
+  standingOf: (about: string) => string;
   // #197: the realm's Ed25519 key as a did:key, and the proof it signs.
   realmKeyFor: (curve: string) => any;
   signDocument: (document: any, options: any) => Promise<any>;
@@ -475,6 +478,12 @@ class VcStatus {
       entries: entries,
       now: function now(): number {
         return Date.now();
+      },
+      standingOf: function standingOf(about: string): string {
+        helpers.log.debug("Entering standingOf().");
+        const register = new VcAgent(VcAgent.defaultDeps());
+        helpers.log.debug("Leaving standingOf().");
+        return register.standing(about);
       },
       realmKeyFor: function realmKeyFor(curve: string): any {
         helpers.log.debug("Entering realmKeyFor().");
@@ -626,12 +635,14 @@ class VcStatus {
    * Allocates an index for a credential about to be built, claimed across the
    * cluster, and returns what the credential carries.
    *
-   * @param opts - `{ base, format, configId, expiresAt }`
+   * @param opts - `{ base, format, configId, expiresAt }`, and `about` for a
+   *   credential whose status follows the agent register (#3028)
    * @returns `{ key, status, credentialStatus, ... }`: the Token Status List
    *   reference for a JOSE format, the Bitstring entries for a W3C one
    */
   async allocate(opts: { base: string; format: string; configId: string;
-                         expiresAt: number }): Promise<any> {
+                         expiresAt: number; about?: string }):
+                         Promise<any> {
     const { log, entries, clusterClaims, errorCodes, now } = this.deps;
     log.debug("Entering VcStatus.allocate(). format=" + opts.format);
     // 0 IS NEVER (#1590): a credential with no end of its own (the VC API's,
@@ -663,11 +674,11 @@ class VcStatus {
         }
         continue;
       }
-      entries.set(String(idx), {
+      entries.set(String(idx), Object.assign({
         status: VALID, format: String(opts.format || ''),
         configId: String(opts.configId || ''), artifactKey: '',
         expiresAt: expiresAt, allocatedAt: now(), changedAt: 0, via: ''
-      });
+      }, opts.about ? { about: String(opts.about) } : {}));
       const tslUri = this.tslUri(opts.base);
       const w3c = opts.format === 'jwt_vc_json' || opts.format === 'ldp_vc';
       const jose = opts.format === 'dc+sd-jwt' ||
@@ -750,9 +761,16 @@ class VcStatus {
       log.debug("Leaving VcStatus.statusOf(). Shared with a revoked one.");
       return INVALID;
     }
-    if (row.status !== VALID) {
+    // AN AGENT'S CREDENTIAL FOLLOWS THE REGISTER (#3028), so that whoever
+    // reads the list learns of a suspension or an end nobody set here.
+    const standing = row.about ? this.deps.standingOf(row.about) : 'live';
+    if (standing === 'ended') {
+      log.debug("Leaving VcStatus.statusOf(). Ended in the register.");
+      return INVALID;
+    }
+    if (row.status !== VALID || standing !== 'live') {
       log.debug("Leaving VcStatus.statusOf(). " + row.status + ".");
-      return Number(row.status);
+      return row.status !== VALID ? Number(row.status) : SUSPENDED;
     }
     log.debug("Leaving VcStatus.statusOf(). Valid.");
     return VALID;

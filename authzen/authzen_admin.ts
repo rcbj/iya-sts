@@ -123,6 +123,7 @@ interface AdminDeps {
   applications: any;
   realms: any;
   loadConsole(): any;
+  loadRbac(): any;
   loadCaller(): any;
   // The Access Request and Approval Profile (#1180), lazily: it requires
   // this module back for the directory and a caller's callbacks.
@@ -164,6 +165,11 @@ class AuthzenAdmin {
         log.debug("Entering loadConsole().");
         log.debug("Leaving loadConsole().");
         return require('../admin-ui/admin');
+      },
+      loadRbac: function (): any {
+        log.debug("Entering loadRbac().");
+        log.debug("Leaving loadRbac().");
+        return require('../admin-ui/admin_rbac');
       },
       loadCaller: function (): any {
         log.debug("Entering loadCaller().");
@@ -569,6 +575,15 @@ class AuthzenAdmin {
       }
       let addedMember = false;
       if (!state.member) {
+        // NEVER INTO AN ADMINISTRATOR ROLE'S GROUP (#3279): enabling an
+        // application makes nobody an administrator.
+        if (self.deps.loadRbac().rolesOfGroupNamed(authzenGroup,
+              self.deps.realms.currentId()).length) {
+          fail(holder, 'roles.authzenPepGroup names a group that holds an ' +
+                       'administrator role, so nobody is added to it here. ' +
+                       'Name a group of its own.');
+          return;
+        }
         let added: any = null;
         try {
           added = directory ? directory.addMember(authzenGroup, candidate.dn,
@@ -935,10 +950,15 @@ class AuthzenAdmin {
                           '" in this realm.');
     }
     if (caller.kind === 'application') {
-      caller.applications.forEach(function (one: string) {
-        applications.updateApplication(caller.name, {
-          mode: 'remove', attribute: APPLICATION_SCOPE, value: one });
-      });
+      for (let i = 0; i < caller.applications.length; i += 1) {
+        const gone = applications.updateApplication(caller.name, {
+          mode: 'remove', attribute: APPLICATION_SCOPE,
+          value: caller.applications[i] });
+        if (!gone.ok) {
+          log.debug("Leaving AuthzenAdmin.setScope(). Refused.");
+          return gone;
+        }
+      }
       for (let i = 0; i < list.length; i += 1) {
         const added = applications.updateApplication(caller.name, {
           mode: 'add', attribute: APPLICATION_SCOPE, value: list[i] });
@@ -1164,14 +1184,17 @@ class AuthzenAdmin {
       }
       return line;
     });
-    (caller.callbacks || []).forEach(function (one: string) {
-      applications.updateApplication(caller.name, {
-        mode: 'remove', attribute: APPLICATION_CALLBACK, value: one });
-    });
-    (caller.callbackConfigs || []).forEach(function (one: string) {
-      applications.updateApplication(caller.name, {
-        mode: 'remove', attribute: APPLICATION_CALLBACK_CONFIG, value: one });
-    });
+    const held = (caller.callbacks || []).map((one: string) =>
+      [APPLICATION_CALLBACK, one]).concat((caller.callbackConfigs || [])
+      .map((one: string) => [APPLICATION_CALLBACK_CONFIG, one]));
+    for (let i = 0; i < held.length; i += 1) {
+      const gone = applications.updateApplication(caller.name, {
+        mode: 'remove', attribute: held[i][0], value: held[i][1] });
+      if (!gone.ok) {
+        log.debug("Leaving AuthzenAdmin.setCallbacks(). Refused.");
+        return gone;
+      }
+    }
     for (let i = 0; i < urls.length; i += 1) {
       const added = applications.updateApplication(caller.name, {
         mode: 'add', attribute: APPLICATION_CALLBACK, value: urls[i] });

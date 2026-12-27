@@ -58,6 +58,7 @@ dc=example,dc=com                       domain, dcObject
 │   ├── ou=entries                      applicationProcess + spiffeRegistrationEntry
 │   └── ou=agents                       applicationProcess + spiffeAgent
 ├── ou=devices                          device + stsDevice          (#130, #164)
+├── ou=agents                           stsAgent                    (#3028)
 ├── ou=oidfed                           stsOidfedEntry              (#132)
 ├── ou=claimproviders                   stsClaimProvider            (#147)
 ├── ou=trustAnchors                     stsTrustAnchor              (default realm only)
@@ -263,7 +264,7 @@ draws it with a description of every field.
 | OAuth client | `oauthClientId`, `oauthConfidential`, `oauthClientSecret` (**withheld**; one JSON record per secret, each with its own expiry, sealed at rest where keys persist), `oauthTokenEndpointAuthMethod`, `oauthTokenEndpointAuthSigningAlg`, `oauthJwks`, `oauthJwksUri`, `oauthRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthScope`, `oauthAllowedScope`, `oauthAudience`, `oauthSubjectType`, `oauthSectorIdentifierUri` |
 | Logout | `oauthPostLogoutRedirectUri`, `oauthFrontchannelLogoutUri`, `oauthFrontchannelLogoutSessionRequired`, `oauthBackchannelLogoutUri`, `oauthBackchannelLogoutSessionRequired`, `oauthRevokeRefreshOnLogout` |
 | Requests and responses | `oauthRequestUri`, `oauthRequestObjectSigningAlg`, `oauthRequestObjectEncryptionAlg`, `oauthRequestObjectEncryptionEnc`, `oauthRequireSignedRequestObject`, `oauthRequirePushedAuthorizationRequests`, `oauthHttpSignedRequests`, `oauthIntrospectionSignedResponseAlg`, `oauthIntrospectionEncryptedResponseAlg`, `oauthIntrospectionEncryptedResponseEnc`, `oauthIdTokenSignedResponseAlg`, `oauthIdTokenEncryptedResponseAlg`, `oauthIdTokenEncryptedResponseEnc`, `oauthUserinfoSignedResponseAlg`, `oauthUserinfoEncryptedResponseAlg`, `oauthUserinfoEncryptedResponseEnc`, `oauthAuthorizationSignedResponseAlg`, `oauthAuthorizationEncryptedResponseAlg`, `oauthAuthorizationEncryptedResponseEnc`, `oauthDefaultAcrValues`, `oauthDefaultMaxAge`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `oauthStepUpAcrValues`, `oauthStepUpMaxAge` |
-| AuthZEN (#563) | `authzenAttribute` (a catalogue row, on `sts-authzen-api`), `appAuthzenApplication` (an application caller's scope), `appAuthzenCallbackUri` (an application caller's access request callback URLs, #1180), `appAuthzenCallbackConfig` (a per-URL retry override, `url attempts=N backoff=S`, #1202) |
+| AuthZEN (#563) | `authzenAttribute` (a catalogue row, on `sts-authzen-api`), `appAuthzenApplication` (an application caller's scope), `appAuthzenCallbackUri` (an application caller's access request callback URLs, #1180), `appAuthzenCallbackConfig` (a per-URL retry override, `url attempts=N backoff=S`, #1202), `appExtAuthzRule` (one [gateway rule](external-authorization.md#gateway-rules): which question a request to the application is, #3257) |
 | Fine-grained authorization (#564) | `appFgaPolicy` (the entry name of the policy it owns in `ou=policies`), `appFgaEnforced` (`TRUE` when that policy is enforced) |
 | Resource server and consent | `oauthPermissionBaseUri`, `oauthPermission`, `oauthDelegatedPermission`, `oauthResourceMetadata`, `oauthResourceMetadataUrl`, `oauthGlobalConsent`, `oauthGlobalConsentWithdrawn` |
 | Access token format | `oauthAccessTokenFormat` (`jwt` or `opaque`) |
@@ -321,17 +322,18 @@ holder may be issued (#303), named as a client asks for them, `roleConferredBy`:
 on every person who signs in through them, on that client's token alone (#454), and `roleApplication`: the one application a role
 belongs to (#310). Such a role is named `<role>@<application>`, and only a token for that application carries it,
 as `<role>`. `roleAllowedMemberType` (`user`, `application`, or both when absent) says who may hold the
-role, and a member of another kind is refused (#93); the two console roles cannot be restricted. `displayName`
+role, and a member of another kind is refused (#93); the console roles cannot be restricted. `displayName`
 is an optional label for the console and the API, and is never what a token carries. The entry's `entryUUID`
 is the role's stable id. A role saved by an earlier version was written with
 no object class and gains one on its next save.
 `common/roles.js` keeps apart who **holds** a role and what **requires** one
 (`appRequiredRole` on an application). Which of an application's permissions need a role at all is
-`oauthRoleGatedPermission` on the resource application. Every realm is seeded with two roles, `ADMIN_READ` and
-`ADMIN_WRITE`, which authorize `admin:read` and `admin:write`. Their groups come from `admin.readGroup` and
-`admin.writeGroup` and are not stored on the entry; `sts-api-client` is a member of both. A third seeded role,
+`oauthRoleGatedPermission` on the resource application. Every realm is seeded with the three console roles,
+`ADMIN_READ`, `ADMIN_WRITE` and `SECURITY_ADMIN`, which authorize `admin:read`, `admin:write` and `admin:security`.
+Their groups come from `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup` and are not stored on the
+entry; `sts-api-client` is a member of all three. A fourth seeded role,
 `DEVICE_COMPLIANCE`, authorizes `device:compliance` and has no members until the MDM feed's application is added
-(#309). A fourth, `ADMIN_CONSOLE`, authorizes `admin:console` and has no members either: it is conferred by the
+(#309). A fifth, `ADMIN_CONSOLE`, authorizes `admin:console` and has no members either: it is conferred by the
 console's client, `sts-admin-console`, on everybody who signs in to the console (#454). Two more, `SSF_READ` and
 `SSF_MANAGE`, authorize `ssf.read` and `ssf.manage`. They are ordinary native roles, not the console roster: the
 groups `ssf-read` and `ssf-manage` are stored on `roleMemberGroup`, created empty when missing and never
@@ -340,11 +342,11 @@ member; an application's own token needs the application to be a member. `SSF_MA
 `ssf.read`. Two more, `REPORT_USE` and `REPORT_ADMIN` (#1030), authorize `report:use` and `report:admin`
 through the groups `report-users` and `report-admins`, stored and seeded the same way; a person is issued the
 scope while they are in the group or a direct member, and an application while it is a member, with no
-condition on the application the person signs in to. None of the eight can be
-deleted, and their permissions are fixed. A role only applications may hold, and the two console roles, cannot be
-conferred. The service also computes eight
-built-in roles that are not stored: EVERYBODY, ALL_AUTHENTICATED_USERS, ALL_UNAUTHENTICATED_USERS,
-ALL_APPLICATIONS, ALL_AUTHENTICATED_APPLICATIONS, ALL_UNAUTHENTICATED_APPLICATIONS, REMOTE_PEPS and XACML_USER.
+condition on the application the person signs in to. None of the nine can be
+deleted, and their permissions are fixed. A role only applications may hold, and the console roles, cannot be
+conferred. The service also computes eight built-in roles that are not stored: EVERYBODY, ALL_AUTHENTICATED_USERS,
+ALL_UNAUTHENTICATED_USERS, ALL_APPLICATIONS, ALL_AUTHENTICATED_APPLICATIONS, ALL_UNAUTHENTICATED_APPLICATIONS,
+REMOTE_PEPS and XACML_USER.
 
 ## XACML: `ou=policies` and `ou=peps`
 
@@ -424,7 +426,7 @@ The registry is kept in the directory (`spiffe/spiffe_registry.ts`).
 `spiffeEntryExpiresAt`, `spiffeRevisionNumber`, `spiffeCreatedAt`,
 `spiffeOrigin`, `spiffeSvidsIssued`, `spiffeLastSvidAt`.
 
-**Attested agents** (`ou=agents`, `cn=agent-<12 hex>`, `objectClass: top, applicationProcess, spiffeAgent`): `spiffeAgentId`,
+**Attested agents** (`ou=agents` under `ou=spiffe`, not the realm's `ou=agents` register, `cn=agent-<12 hex>`, `objectClass: top, applicationProcess, spiffeAgent`): `spiffeAgentId`,
 `spiffeAttestationType`, `spiffeAgentSelector`, `spiffeAgentSvidHash`,
 `spiffeAgentExpiresAt`, `spiffeAgentBanned`, `spiffeAgentCanReattest`,
 `spiffeAttestations`, `spiffeFirstSeen`, `spiffeLastSeen`.
@@ -473,6 +475,34 @@ a device given to another owner loses it. One person holds at most
 `devices.maxPerPerson` devices: at that limit a Native SSO sign-in replaces the
 least recently used device whose session has ended (or, if none has ended, the
 least recently used one), and an administrator's registration is refused.
+
+## Agents: `ou=agents` (#3028)
+
+An agent is an entry of its own, not a person, an application, a service
+account or a device. This container sits directly under the realm's base.
+The attested SPIFFE agents stay at `ou=agents,ou=spiffe` and are a different
+record. See [Agents](agents.md).
+
+The DN is `cn=<uuid>,ou=agents,<base>`. `common/agents.ts` assigns the id.
+The entry is kept when it is revoked or terminated.
+
+| Attribute | Meaning |
+|---|---|
+| `objectClass` | `top`, `stsAgent` |
+| `cn` | the agent id, a UUID this service assigned. A caller does not choose it |
+| `owner` | the DN of the person who owns it (RFC 4519). An agent is not an owner |
+| `stsAgentSponsor` | the DN of the person who sponsors it. The same person may own it |
+| `stsAgentLifecycle` | the stored lifecycle: `pending`, `active`, `suspended`, `restricted`, `expired`, `revoked` or `terminated`. A create stores `pending` |
+| `stsAgentLifecycleChange` | JSON: the last act — `at`, `actor`, `from`, `to`, and `reason` when one was given |
+| `stsAgentDisplayName` | the name an administrator sees. Absent when none was given |
+| `stsAgentPurpose` | what the agent is for |
+| `stsAgentCreatedBy` | who registered it, the token's subject |
+| `stsAgentCapability` | a declared capability, one value per declaration. It is not a permission, and it is not a client id or a SPIFFE ID. Absent when none was declared |
+| `stsAgentOperator` | the DN of a person recorded on the agent. Not a group. Absent when none was named. Recording one confers no authority |
+| `stsAgentApprovalPolicy` | a policy name stored on the agent. Absent when none was set. The name confers no authority |
+| `stsAgentExpiresAt` | an ISO-8601 instant in UTC. Absent means it does not expire. A reader may see `expired` while this attribute and `stsAgentLifecycle` still say what was stored |
+| `stsAgentCredential` | one JSON value: `credentials` and `attestations`. A credential is `id`, `kind` (`oauth-client`, `certificate`, `spiffe` or `workload`), `ref`, `issuer` and `subject` for a `workload`, `status`, `rotatedFrom` and `history`. An attestation is `id`, `credentialId`, `digest`, `presentedAt` and `expiresAt`. Never a secret, and never the attestation bytes. Absent when the agent has none |
+| `description` | a note (RFC 4519) |
 
 ## OpenID Federation: `ou=oidfed` (#132, #136, #137)
 

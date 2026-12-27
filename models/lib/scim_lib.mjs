@@ -252,6 +252,9 @@ export function readScim(program) {
       attributes: attributesOf(program, model,
         { path: [], urn: options.id, extension: extension }, found)
     };
+    if (options.register) {
+      schema.register = true;
+    }
     if (options.extensions) {
       schema.extensions = options.extensions.map(function (one) {
         return { schema: one.schema, required: one.required };
@@ -430,6 +433,10 @@ export function checkScim(scim, objects) {
       problems.push(schema.id + ' replaces a schema scimmy ships, and ' +
         schema.name + ' is not one (' + SHIPPED.join(', ') + ')');
     }
+    if (schema.register && (schema.resource || schema.shipped)) {
+      problems.push(schema.id + ' is a register\'s and replaces a schema ' +
+        'scimmy ships');
+    }
     if (schema.realmDefined && schema.attributes.length > 0) {
       problems.push(schema.id + ' is the realm\'s and declares attributes');
     }
@@ -442,8 +449,11 @@ export function checkScim(scim, objects) {
     schema.attributes.forEach(function (attribute) {
       attributeProblems(schema.name + '.', attribute, problems);
     });
-    unheld(schema, scim.mapping.user.concat(scim.mapping.group))
-      .forEach(function (one) {
+    // A register's schema (`common/agents.ts`) is read and written through
+    // that register's acts, and has no directory row to show.
+    const missing = schema.register ? []
+      : unheld(schema, scim.mapping.user.concat(scim.mapping.group));
+    missing.forEach(function (one) {
         problems.push(one + ' is published and the directory has no place ' +
           'for it: give it a row, or leave it out (#206)');
       });

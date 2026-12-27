@@ -1764,7 +1764,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithDescriptionPolicyDescriptionEtc12 { @js(#{ `description`:"The directory entry name of the policy to edit — the `cn` under ou=policies, not the PolicyId inside the document." }) `policy`: string; @js(#{ `description`:"The node's address, from GET /admin-api/xacml/editor. ONLY VALID AGAINST THE DOCUMENT IT WAS READ FROM: remove rule 0 and every path naming rule 1 now means rule 0." }) `path`: string; @js(#{ `description`:"The match function. Defaults to string-equal. THE DATATYPE FOLLOWS IT on both sides, so choosing the function settles the literal's type and the designator's together." }) `matchId`?: string; @js(#{`description`:"The literal to test against."}) `value`?: string; @js(#{`description`:"The attribute category. Defaults to access-subject."}) `category`?: string; @js(#{ `description`:"The attribute to read. A bare name or the `urn:sts:xacml:attribute:` prefix reaches the directory through the PIP; anything else must be in the request." }) `attributeId`?: string }
 
-@hoisted model WithApplicationAttributeValue { @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string; `attribute`: "appCorsOrigin" | "appAllowedProtocol" | "oauthClientId" | "oauthAudience" | "oauthRedirectUri" | "oauthClaimsRedirectUri" | "oauthPostLogoutRedirectUri" | "oauthGrantType" | "oauthResponseType" | "oauthResponseMode" | "oauthAllowedTokenResponseTypes" | "oauthScope" | "oauthAllowedScope" | "oauthPermission" | "oauthLocalizedDescription" | "oauthLocalizedClientMetadata" | "oauthRoleGatedPermission" | "oauthDelegatedPermission" | "oauthGlobalConsent" | "oauthTokenEndpointAuthMethod" | "oauthRequestUri" | "oauthAuthorizationDetailsType" | "oauthAuthorizationDetailsTypes" | "authzenAttribute" | "appAuthzenApplication" | "appAuthzenCallbackUri" | "appAuthzenCallbackConfig" | "oauthAssertionIssuer" | "oauthSamlAssertionIssuer" | "oauthSoftwareStatementIssuer" | "samlEntityId" | "samlAssertionConsumerService" | "samlSingleLogoutService" | "samlSigningCertificate" | "oauthAccessTokenClaim" | "appRequiredRole" | "appAllowedToDelegateTo" | "appAllowedToActOnBehalfOf" | "appDelegationSubjectGroup" | "appDelegationSemantics" | "wsfedRealm" | "wsfedReplyUrl" | "wsfedSignOutUri" | "wstrustAppliesTo" | "wstrustJwtScope" | "wstrustEncryptRequestElements" | "wstrustEncryptResponseElements" | "wstrustSignRequestElements" | "wstrustSignResponseElements" | "krb5ServicePrincipalName" | "krb5S4uSelfRealm" | "oid4vpClientId" | "federationPartnerId" | "ldapBindDn" | "scimClientId" | "acmeAllowedProfiles" | "estAllowedProfiles" | "scepAllowedProfiles" | "didPublicKeyJwk" | "didService" | "didAlsoKnownAs" | "scimClientScopeGroups" | "scimClientGroups" | "scimClientCells" | "ssfReceiverId" | "ssfDeliveryEndpoint" | "ssfAllowedEvents" | "gnapFinishUri" | "gnapInteractionStartModes" | "gnapAllowedAccess" | "gnapResourceServerUri" | "spiffeWorkloadId" | "appFederationRelationship"; @js(#{`minLength`:1,`x-handler-refuses`:#["minLength"],`description`:"For `didService` the value is `<type>|<serviceEndpoint>`, such as `LinkedDomains|https://app.example.com`; other attributes have value rules of their own."}) `value`: string }
+@hoisted model WithApplicationAttributeValue { @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string; `attribute`: "appCorsOrigin" | "appAllowedProtocol" | "oauthClientId" | "oauthAudience" | "oauthRedirectUri" | "oauthClaimsRedirectUri" | "oauthPostLogoutRedirectUri" | "oauthGrantType" | "oauthResponseType" | "oauthResponseMode" | "oauthAllowedTokenResponseTypes" | "oauthScope" | "oauthAllowedScope" | "oauthPermission" | "oauthLocalizedDescription" | "oauthLocalizedClientMetadata" | "oauthRoleGatedPermission" | "oauthDelegatedPermission" | "oauthGlobalConsent" | "oauthTokenEndpointAuthMethod" | "oauthRequestUri" | "oauthAuthorizationDetailsType" | "oauthAuthorizationDetailsTypes" | "authzenAttribute" | "appAuthzenApplication" | "appExtAuthzRule" | "appAuthzenCallbackUri" | "appAuthzenCallbackConfig" | "oauthAssertionIssuer" | "oauthSamlAssertionIssuer" | "oauthSoftwareStatementIssuer" | "samlEntityId" | "samlAssertionConsumerService" | "samlSingleLogoutService" | "samlSigningCertificate" | "oauthAccessTokenClaim" | "appRequiredRole" | "appAllowedToDelegateTo" | "appAllowedToActOnBehalfOf" | "appDelegationSubjectGroup" | "appDelegationSemantics" | "wsfedRealm" | "wsfedReplyUrl" | "wsfedSignOutUri" | "wstrustAppliesTo" | "wstrustJwtScope" | "wstrustEncryptRequestElements" | "wstrustEncryptResponseElements" | "wstrustSignRequestElements" | "wstrustSignResponseElements" | "krb5ServicePrincipalName" | "krb5S4uSelfRealm" | "oid4vpClientId" | "federationPartnerId" | "ldapBindDn" | "scimClientId" | "acmeAllowedProfiles" | "estAllowedProfiles" | "scepAllowedProfiles" | "didPublicKeyJwk" | "didService" | "didAlsoKnownAs" | "scimClientScopeGroups" | "scimClientGroups" | "scimClientCells" | "ssfReceiverId" | "ssfDeliveryEndpoint" | "ssfAllowedEvents" | "gnapFinishUri" | "gnapInteractionStartModes" | "gnapAllowedAccess" | "gnapResourceServerUri" | "spiffeWorkloadId" | "appFederationRelationship"; @js(#{`minLength`:1,`x-handler-refuses`:#["minLength"],`description`:"For `didService` the value is `<type>|<serviceEndpoint>`, such as `LinkedDomains|https://app.example.com`; other attributes have value rules of their own."}) `value`: string }
 
 // A FAPI 1.0 Advanced relationship's TLS client certificate (#931),
 // `FederationClientCertificate.viewOf()`: its public half and what a
@@ -2658,3 +2658,108 @@ model XacmlPepListenerTuningFields {
   `status`: "current" | "will-expire" | "out-of-date" | "may-expire"
 }
 
+// The accountability record of a realm's agents (#3028): what an
+// administrator reads and what the accountable person signs.
+model AgentAccountabilityReach {
+  `id`: string;
+  @js(#{`description`:"Who passed the authority on: a person's distinguished name, or another agent."})
+  `from`: string;
+  `sponsor`: string;
+  `scopes`: string[];
+  `audiences`: string[];
+  `resources`: string[];
+  @js(#{`description`:"Each operation with its classes, as `operation=class`."})
+  `operations`: string[];
+  `approval`: string;
+  @js(#{`description`:"Who is asked: a person's username, then a group's distinguished name."})
+  `approvers`: string[];
+  `depth`: integer;
+  `delegates`: string[];
+  `expiresAt`: string;
+}
+
+model AgentAccountabilityDrill {
+  `at`: string;
+  `by`: string;
+  `state`: string;
+  @js(#{`description`:"Milliseconds until the last door refused; null when one never did."})
+  `longestMs`: integer | null;
+}
+
+model AgentAccountabilityReview {
+  `at`: string;
+  `by`: string;
+  `answer`: string;
+}
+
+model AgentAccountabilityRow {
+  `id`: string;
+  `name`: string;
+  `purpose`: string;
+  `state`: string;
+  `owner`: string;
+  `deputy`: string;
+  `sponsor`: string;
+  `operators`: string[];
+  @js(#{`description`:"A statement of the owner's. No decision reads it."})
+  `autonomyLevel`: string;
+  `validFrom`: string;
+  `expiresAt`: string;
+  @js(#{`description`:"The credentials it can use, each as its kind and reference."})
+  `runsAs`: string[];
+  @js(#{`description`:"Its live delegations, narrowed to what the person at the beginning still holds."})
+  `reach`: AgentAccountabilityReach[];
+  `never`: string[];
+  `pauseConditions`: string[];
+  `pauseRules`: string[];
+  `lastDrill`: AgentAccountabilityDrill | null;
+  `lastReview`: AgentAccountabilityReview | null;
+  @js(#{`description`:"Whether the row is still what was signed."})
+  `signed`: boolean;
+}
+
+model AgentAccountabilitySigned {
+  `id`: string;
+  @js(#{`description`:"Whether a key of the realm still proves the statement."})
+  `valid`: boolean;
+  `digest`: string;
+  @js(#{`description`:"The signed statement, a JWS of type `agent-accountability+jwt`. It is no credential."})
+  `statement`: string;
+  `signer`: string;
+  `signedAt`: string;
+  `agents`: integer;
+}
+
+model AgentAccountabilityCheck {
+  @js(#{`description`:"The digest of the record as it is now. Sign with this one."})
+  `digest`: string;
+  `agents`: integer;
+  `state`: "none" | "signed" | "changed" | "unverifiable";
+  `changed`: integer;
+  `added`: integer;
+  `removed`: integer;
+}
+
+model AgentAccountabilityNever {
+  `operations`: string[];
+  `resources`: string[];
+}
+
+model AgentAccountabilityRules {
+  `never`: AgentAccountabilityNever;
+  `classes`: string[];
+  `policy`: {
+    `name`: string;
+    `digest`: string;
+  };
+}
+
+model AgentAccountabilityBody {
+  @js(#{`description`:"The person `agents.accountablePerson` names, or null."})
+  `accountable`: string | null;
+  `record`: AgentAccountabilitySigned | null;
+  @js(#{`description`:"What the realm says of every agent, which is signed too."})
+  `rules`: AgentAccountabilityRules;
+  `check`: AgentAccountabilityCheck | null;
+  `rows`: AgentAccountabilityRow[];
+}

@@ -1128,18 +1128,31 @@ impl Proxy {
             authorization.resource.as_str()
         };
         let action = authorization.action_model.action_for(&method);
+        // AN AI AGENT IS THE SERVICE'S TO DECIDE (#3028), once the route's
+        // policy permits; a deny-all route refuses whatever it says.
+        let actors = identity
+            .as_ref()
+            .filter(|_| !route.methods.is_empty())
+            .map(|i| i.actors.clone().with_peer(transport.peer.as_ref()))
+            .unwrap_or_default();
         let decided = self
             .pep
-            .decide_proxy(subject, resource, action, &authorization.policy)
+            .decide_proxy(
+                subject,
+                resource,
+                action,
+                &authorization.policy,
+                (&actors, &route.application),
+            )
             .await;
         noting(Some(note), |n| {
             n.subject = subject.to_string();
-            if let Some((decision, outcome)) = &decided {
+            if let Some((decision, outcome, _)) = &decided {
                 n.decision = decision.as_str().to_string();
                 n.bias = outcome.bias.as_str().to_string();
             }
         });
-        let Some((decision, outcome)) = decided else {
+        let Some((decision, outcome, agent)) = decided else {
             // Whatever the bias: a route whose policy is missing is not a
             // NotApplicable, and a permit-biased PEP admitting it would
             // open the route the moment its policy was withheld.
@@ -1155,6 +1168,14 @@ impl Proxy {
             );
             return (self.refuse(&refusal, &asked, &pulled), false);
         };
+        if let Some(agent) = agent {
+            let refusal = if agent.failure {
+                Refusal::failure(agent.code, &agent.why)
+            } else {
+                Refusal::new(403, agent.code, &agent.why)
+            };
+            return (self.refuse(&refusal, &asked, &pulled), false);
+        }
         if !outcome.allowed {
             let refusal = Refusal::new(
                 403,

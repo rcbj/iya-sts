@@ -17,7 +17,16 @@
 //   3. where the browser still refuses it just after the abort, it is asked
 //      once more, and only once;
 //   4. a second press while a ceremony is open starts nothing;
-//   5. an autofill the browser refused is not left recorded as in flight.
+//   5. an autofill the browser refused is not left recorded as in flight;
+//   6. a password submitted ends the autofill, and a passkey answered after
+//      it is not sent for the sign-in the password has (#3028);
+//   7. one already sent when the password goes is refused by the service, and
+//      that refusal is not drawn over the password's own next step;
+//   8. and with no form submitted, the autofill's passkey is sent and its
+//      answer followed, a refusal included;
+//   9. the password form pressed again while its first press is on its way,
+//      or while the step it led to is not drawn yet, sends nothing;
+//  10. and once a refusal is drawn, the form sends again (#3028).
 // ===========================================================================
 'use strict';
 const WebSurface = require('../common/web_surface');
@@ -98,6 +107,67 @@ function fakeCredentials(settleMs, stickyMs) {
   log.debug("Leaving fakeCredentials().");
   return c;
 }
+
+// The sign-in screen over a browser whose autofill is answered when the test
+// says so, the service's answers held the same way: `sent` is every POST and
+// `followed` every answer the page went on with.
+function signInScreen() {
+  log.debug("Entering signInScreen().");
+  const held = {};
+  const s = surfaceWith({ get: function () {
+    return new Promise(function (resolve) {
+      held.passkey = resolve;
+    });
+  } });
+  delete s.armPasskey;
+  delete s.sendPasskey;
+  s.env.location = { pathname: '/authn/login', search: '?authn=a1',
+                     href: 'https://sts.example/authn/login?authn=a1' };
+  s.followed = [];
+  s.next = function (answer) {
+    s.followed.push(answer.json.from);
+    return Promise.resolve();
+  };
+  s.ensureIndex = function () {
+    return Promise.resolve(true);
+  };
+  s.operationFor = function () {
+    return { path: '/authn-api/pending/{id}/login' };
+  };
+  s.formFields = function () {
+    return { username: 'someone', password: 'something' };
+  };
+  s.send = function (path) {
+    s.sent.push(path);
+    if (/\/options$/.test(path)) {
+      return Promise.resolve({ status: HttpStatus.OK, json: { ok: true,
+        rpId: 'localhost', challenge: 'AQID', options: {} } });
+    }
+    return new Promise(function (resolve) {
+      held[/\/login$/.test(path) ? 'login' : 'sent'] = resolve;
+    });
+  };
+  s.login = function () {
+    return s.submit({ getAttribute: function () {
+      return null;
+    } }, null);
+  };
+  s.held = held;
+  log.debug("Leaving signInScreen().");
+  return s;
+}
+
+function passkeysSent(s) {
+  log.debug("Entering passkeysSent().");
+  log.debug("Leaving passkeysSent().");
+  return s.sent.filter(function (path) {
+    return /\/passkey$/.test(path);
+  }).length;
+}
+
+const ACCEPTED = { status: HttpStatus.OK, json: { ok: true, from: 'login' } };
+const SPENT = { status: HttpStatus.BAD_REQUEST,
+                json: { ok: false, from: 'passkey' } };
 
 // The runtime over that browser, with its server calls answered here.
 function surfaceWith(credentials) {
@@ -215,6 +285,78 @@ async function run(t) {
     await s5.passkey(true);
     t.check(!s5.pendingAutofill && !refusing.pending,
             '5. an autofill the browser refused is not left as in flight');
+
+    t.log.info('=== 6. a passkey answered after the password went ===');
+    const s6 = signInScreen();
+    const auto6 = s6.passkey(true);
+    await wait(5);
+    const login6 = s6.login();
+    await wait(5);
+    s6.held.passkey(assertion());
+    s6.held.login(ACCEPTED);
+    await Promise.all([Promise.race([auto6, wait(50)]), login6]);
+    t.check(passkeysSent(s6) === 0 && s6.followed.join() === 'login',
+            '6. a password submitted ends the autofill: its passkey is not ' +
+            'sent, and the page follows the password',
+            JSON.stringify({ sent: s6.sent, followed: s6.followed }));
+
+    t.log.info('=== 7. a passkey already sent when the password went ===');
+    const s7 = signInScreen();
+    const auto7 = s7.passkey(true);
+    await wait(5);
+    s7.held.passkey(assertion());
+    await wait(5);
+    const login7 = s7.login();
+    await wait(5);
+    s7.held.login(ACCEPTED);
+    await login7;
+    s7.held.sent(SPENT);
+    await auto7;
+    t.check(passkeysSent(s7) === 1 && s7.followed.join() === 'login',
+            '7. the refusal of a passkey that came second is not drawn over ' +
+            'the password\'s next step',
+            JSON.stringify({ sent: s7.sent, followed: s7.followed }));
+
+    t.log.info('=== 8. a passkey alone ===');
+    const s8 = signInScreen();
+    const auto8 = s8.passkey(true);
+    await wait(5);
+    s8.held.passkey(assertion());
+    await wait(5);
+    s8.held.sent(SPENT);
+    await auto8;
+    t.check(passkeysSent(s8) === 1 && s8.followed.join() === 'passkey' &&
+            !s8.pendingAutofill,
+            '8. with no form submitted the autofill\'s passkey is sent, and ' +
+            'its answer followed',
+            JSON.stringify({ sent: s8.sent, followed: s8.followed }));
+
+    t.log.info('=== 9-10. the password form pressed again ===');
+    const s9 = signInScreen();
+    let drawn = null;
+    s9.next = function (answer) {
+      s9.followed.push(answer.json.from);
+      return new Promise(function (resolve) {
+        drawn = resolve;
+      });
+    };
+    const first = s9.login();
+    await wait(5);
+    await Promise.race([s9.login(), wait(20)]);
+    const onItsWay = s9.sent.length;
+    s9.held.login(ACCEPTED);
+    await wait(5);
+    await Promise.race([s9.login(), wait(20)]);
+    t.check(onItsWay === 1 && s9.sent.length === 1 && !!drawn,
+            '9. pressed again before the next step is drawn, the password ' +
+            'form sends nothing', JSON.stringify(s9.sent));
+    drawn();
+    await first;
+    s9.login();
+    await wait(5);
+    t.check(s9.sent.length === 2,
+            '10. once the answer is drawn, the form sends again',
+            JSON.stringify(s9.sent));
   } finally {
     WebSurface.prototype.put = drawPage;
   }

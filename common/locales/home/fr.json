@@ -10,7 +10,7 @@
   "docsNote": "Le site GitHub Pages : prise en main, configuration, et ce qui n’est délibérément pas vérifié.",
   "consoleLabel": "La console d’administration de cette instance",
   "consoleNote": "Tout ce que ce processus a fait, et les paramètres qui modifient le comportement de ses points de terminaison.",
-  "consoleRoles": "Elle demande également l’un de deux rôles.",
+  "consoleRoles": "Elle demande également l’un de ses trois rôles.",
   "consoleOpen": "Elle est ouverte sur cette instance.",
   "consoleMetadata": "Tous les points de terminaison enregistrés par ce service y sont répertoriés, à /admin/sts-metadata.",
   "portalLabel": "Le portail utilisateur de cette instance",

@@ -54,6 +54,9 @@ A deleted person is gone with everything they held: the console's Delete
 tab, `POST /admin-api/users/delete`, SCIM's `DELETE` and an LDAP delete are
 one act. [Admin console](admin-console.md#deleting-a-person).
 
+The states of a person, and what moves one from each to the next, are in
+[Object lifecycles](object-lifecycles.md#person).
+
 A person made again under a deleted person's name inherits none of their
 certificates: every one still valid is revoked (`cessationOfOperation`) by the
 delete, and none is listed on the new person.

@@ -32,6 +32,8 @@
 
 delete process.env.CONFIG_FILE;
 
+const fs = require('fs');
+const path = require('path');
 const nodeCrypto = require('crypto');
 const realms = require('../common/realms');
 const ldap = require('../ldap/ldap_server');
@@ -51,6 +53,8 @@ const RUN = nodeCrypto.randomBytes(3).toString('hex');
 // THE STUB THE CLASSIFIER READS THROUGH: who holds the role, and what each
 // object holds now. Named so a reader can see every fixture in one place.
 const HOLDER = 'sa-holder';
+// An application that is a member of the role (#3283).
+const HOLDER_APP = 'sa-holder-app';
 const ORDINARY = 'sa-ordinary';
 const APP = 'sa-app';
 const GROUP = 'sa-group';
@@ -69,6 +73,9 @@ function hooks() {
     holdsSecurity: function (name) {
       return name === HOLDER;
     },
+    applicationHoldsSecurity: function (identifier) {
+      return identifier === HOLDER_APP;
+    },
     applicationValues: function (identifier, attribute) {
       return identifier === APP && /^apppasswordpolicy$/i.test(attribute)
         ? [NAMED] : [];
@@ -79,6 +86,9 @@ function hooks() {
     groupValues: function (group, attribute) {
       return group === GROUP && /^stspasswordpolicy$/i.test(attribute)
         ? [NAMED] : [];
+    },
+    changesStanding: function (body) {
+      return body.action === 'delete' && body.name === 'agent-approval';
     },
     fieldsCoveredBy: function (body) {
       return Object.keys(body || {}).filter(function (key) {
@@ -148,6 +158,30 @@ function classifier(t) {
           'B3. a GET is never one');
   t.equal(kindOf('POST', '/admin/policies', 'no-such-action'), null,
           'B4. an action no kind answers is not one');
+  t.equal(kindOf('POST', '/admin/agent-standing', 'revoke'), null,
+          'B5. revoking an agent\'s standing approval is Admin Write\'s ' +
+          '(#3028)');
+  t.equal(kindOf('POST', '/admin/agent-platforms', 'register'), 'platform',
+          'B6. registering an agent platform is one (#3028)');
+  t.equal(kindOf('GET', '/admin/agent-platforms', ''), null,
+          'B7. and reading the registrations is not');
+  t.equal(kindOf('POST', '/admin/agent-risk', 'clearCompromise'), 'risk',
+          'B7a. taking the compromise mark off an agent is one (#3028)');
+  t.equal(kindOf('POST', '/admin/agent-risk', 'compromise'), null,
+          'B7b. and putting it on is not');
+  // A page `classify()` knows and PATHS does not is never asked about, so its
+  // changes were Admin Write's at the API: `/admin/agent-risk` was one.
+  const known = (fs.readFileSync(path.join(__dirname, '..', 'common',
+    'security_operations.js'), 'utf8').match(/case ['"]\/admin\/[^'"]+/g) ||
+    []).map(function (one) {
+    return one.slice(6);
+  });
+  t.check(known.length > 10 && known.every(function (one) {
+    return SecurityOperations.PATHS.indexOf(one) >= 0;
+  }), 'B7c. every page the classifier knows is one it is asked about',
+          known.filter(function (one) {
+            return SecurityOperations.PATHS.indexOf(one) < 0;
+          }).join(', '));
   // EVERY KIND, so a kind registered tomorrow is covered with no edit.
   const uncovered = PolicyKinds.list().filter(function (kind) {
     return kindOf('POST', '/admin/policies',
@@ -195,6 +229,27 @@ function classifier(t) {
   }), null, 'B8f. a reset of everything where it is not set');
   t.equal(all(undefined), 'role',
           'B8g. a reset of everything where nothing says');
+  // What an agent nobody assessed counts as (#3028), by every write of it.
+  const RISK = 'agents.unassessedRisk';
+  [['/admin/config', 'set', { key: RISK, value: 'LOW' }],
+   ['/admin/config', 'reset', { key: RISK }],
+   ['/admin/config', 'reset', { reset: RISK }],
+   ['/admin/config', 'set-many', { 'admin.writeGroup': 'x', [RISK]: 'LOW' }],
+   ['/admin/config', 'set', { key: 'admin.writeGroup', value: 'x',
+                              reset: RISK }],
+   ['/admin/realms', 'set', { id: 'r', key: RISK, value: 'LOW' }],
+   ['/admin/realms', 'unset', { id: 'r', key: RISK }],
+   ['/admin/realms', 'create', { id: 'r', overrides: { [RISK]: 'LOW' } }],
+   ['/admin/agents', 'setUnassessedRisk', { id: 'a', risk: 'LOW' }]
+  ].forEach(function (row) {
+    t.equal(kindOf('POST', row[0], row[1], row[2]), 'risk',
+            'B8h. ' + row[0] + ' ' + row[1] + ' ' + JSON.stringify(row[2]));
+  });
+  t.equal(all(function (setting) {
+    return setting === RISK;
+  }), 'risk', 'B8i. a reset of everything that would clear it');
+  t.equal(kindOf('POST', '/admin/agents', 'update', { id: 'a' }), null,
+          'B8j. another act on an agent is Admin Write\'s');
   t.equal(kindOf('POST', '/admin/rbac', 'grant',
                  { username: 'x', role: 'security' }), 'role',
           'B9. a roster grant of the role');
@@ -290,9 +345,51 @@ function classifier(t) {
           'B30. a certificate issued in a holder\'s name');
   t.equal(kindOf('POST', '/admin/pki', 'issue',
                  { target: 'application', identifier: HOLDER }), null,
-          'B31. an application\'s is not');
+          'B31. nor is it an application\'s of the same name');
+  // AN APPLICATION THAT HOLDS THE ROLE (#3283): what it authenticates with.
+  const onApp = function (action, body, app) {
+    return kindOf('POST', '/admin/applications', action,
+                  Object.assign({ application: app || HOLDER_APP }, body));
+  };
+  t.equal(kindOf('POST', '/admin/pki', 'issue',
+                 { target: 'application', identifier: HOLDER_APP }), 'holder',
+          'B36. a certificate for an application that holds the role');
+  ['regenerate-secret', 'rotate-secret', 'add-secret', 'remove-secret',
+   'reveal-secret', 'issue-tls-client-certificate', 'add-certificate',
+   'issue-signing-certificate', 'generate-did-key', 'forget', 'create']
+    .forEach(function (action) {
+      t.check(onApp(action, {}) === 'holder' &&
+              onApp(action, {}, 'sa-other-app') === null,
+              'B37. ' + action + ' of its is, and of another\'s is not');
+    });
+  t.check(onApp('set', { attribute: 'oauthJwksUri', value: 'x' }) ===
+            'holder' &&
+          onApp('set', { attribute: 'oauthJwksUri', value: 'x' },
+                'sa-other-app') === null &&
+          onApp('set', { attribute: 'appDescription', value: 'x' }) === null,
+          'B38. setting where its keys are is, and its description is not');
+  t.check(onApp('update-fields', { 'field.oauthJwksUri': '',
+                                   'field.appDescription': 'x' }) === null &&
+          onApp('update-fields', { 'field.oauthJwksUri': 'x' }) === 'holder' &&
+          onApp('update-fields', { fields: { oauthJwks: '{}' } }) === 'holder',
+          'B39. a grid Save that leaves its credentials as they are is not, ' +
+          'and one that changes one is');
+  t.check(onApp('set', { attribute: 'oauthClientId', value: HOLDER_APP },
+                'sa-other-app') === 'holder' &&
+          kindOf('POST', '/admin/applications', 'import-ldif',
+                 { ldif: 'dn: cn=a,ou=applications\ncn: a\n' +
+                         'appIdentifier: ' + HOLDER_APP + '\n' }) ===
+            'holder' &&
+          kindOf('POST', '/admin/applications', 'import-ldif',
+                 { ldif: 'dn: cn=a,ou=applications\ncn: a\n' }) === null,
+          'B40. giving another application its name is, by a Set or a file');
   t.equal(kindOf('POST', '/admin/xacml', 'save-policy', {}), null,
           'B32. an XACML policy stays Admin Write\'s (rcbj\'s decision)');
+  t.equal(kindOf('POST', '/admin/xacml', 'delete', { name: 'agent-approval' }),
+          'standing', 'B33. but one that decides standing approvals (#3028)');
+  t.equal(kindOf('POST', '/admin/xacml/authzen', 'delete',
+                 { name: 'agent-approval' }), null,
+          'B34. and AuthZEN\'s acts are not XACML\'s');
   log.debug("Leaving classifier().");
 }
 
@@ -313,6 +410,13 @@ function roster(t, realm) {
   });
   const granted = adminRbac.grant(holder, 'security',
                                   { via: 'test', realm: realm.id });
+  const alone = adminRbac.rolesOf('sa-anybody-' + RUN, realm.id);
+  t.check(ownWindow.empty === true && ownWindow.open === true &&
+          alone.empty === false && alone.open === false &&
+          !alone.roles.length,
+          'C1b. one Security Administrator, and nobody else, closes the ' +
+          'console to everybody as a holder of any other role does',
+          JSON.stringify([ownWindow, alone]));
   adminRbac.grant(writer, 'write', { via: 'test', realm: realm.id });
   t.check(granted.ok, 'precondition: the role was granted',
           JSON.stringify(granted));

@@ -158,7 +158,7 @@
   "everyArrivalB": ".",
   "headingSignalsFrom": "الإشارات المشتركة من هذا الشريك",
   "signalsSignsIn": "أحداث CAEP وRISC الخاصة بالشريك عن الأشخاص الذين يسجّل دخولهم. يُتصرَّف في المتحقَّق منه وفق ما تسمح به سياسة <code>signal-response</code> — وبشكل افتراضي إنهاء الجلسات التي بدأتها هذه العلاقة للشخص، وعند <code>account-disabled</code> حظر عمليات تسجيل دخوله لهم حتى <code>account-enabled</code> الخاص به. لا يُمس تسجيل الدخول المحلي ولا أي شريك آخر.",
-  "signalsOnly": "هذا الشريك لا يسجّل دخول أحد: لا يرسل إلا أحداث CAEP وRISC. بشكل افتراضي تُسجَّل ولا شيء أكثر، باستثناء امتثال الجهاز، وهو يُضبط. أشخاصه هم المرتبطون به أدناه (<code>&lt;iss&gt; &lt;sub&gt;</code>، أو <code>opaque &lt;id&gt;</code>)، أو من يُطابق بالبريد حيث يكون <code>fedSignalEmailMatch</code> قيد التشغيل.",
+  "signalsOnly": "هذا الشريك لا يسجّل دخول أحد: لا يرسل إلا أحداث CAEP وRISC. بشكل افتراضي تُسجَّل ولا شيء أكثر، باستثناء امتثال الجهاز، وهو يُضبط، ووكيل ذكاء اصطناعي أُبلغ عن اختراقه، وهو يُعلَّق. أشخاصه هم المرتبطون به أدناه (<code>&lt;iss&gt; &lt;sub&gt;</code>، أو <code>opaque &lt;id&gt;</code>)، أو من يُطابق بالبريد حيث يكون <code>fedSignalEmailMatch</code> قيد التشغيل.",
   "receiving": "الاستقبال",
   "yes": "نعم",
   "noSignalsOff": "لا — fedSignalsEnabled متوقف",

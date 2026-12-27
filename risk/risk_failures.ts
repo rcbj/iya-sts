@@ -87,6 +87,13 @@ const TOTP_REPLAY_DOOR = 'a replayed one-time code';
  * risk scoring counts as the `network-signups` signal.
  */
 const FEDERATED_SIGNUP_DOOR = 'an account a federated sign-in created';
+// THE DOOR A REFUSED CREDENTIAL OF AN AGENT IS RECORDED UNDER (#3028). It is
+// no person's password: `agent_events.ts` counts it about the agent, and the
+// signals about people and their networks leave it out.
+/**
+ * The door a refused credential of an agent is recorded under.
+ */
+const AGENT_DOOR = 'an agent\'s credential';
 
 interface RiskFailuresDeps {
   log: { debug(m: string): void; info(m: string): void; warn(m: string): void };
@@ -225,9 +232,12 @@ class RiskFailures {
    * @param name - the name as typed
    * @param door - `verify()`'s `via`, the door it came through
    * @param code - the refusal's error code
+   * @param known - whose credential it was, where the caller knows: an
+   *   agent's `urn:uuid:` (#3028)
    * @returns a promise of the recorded row's id, or empty
    */
-  recordFailure(name: string, door: string, code: string): Promise<string> {
+  recordFailure(name: string, door: string, code: string,
+                known?: string): Promise<string> {
     const { log, config, store, now, keystore, audit, realms, subjectOf,
             asnOf } = this.deps;
     log.debug("Entering RiskFailures.recordFailure(). door=" + door);
@@ -248,7 +258,8 @@ class RiskFailures {
       realm = realm || '';
     }
     const typed = String(name || '').trim().toLowerCase();
-    const subject = typed ? subjectOf(String(name).trim()) : '';
+    const subject = known ||
+      (typed ? subjectOf(String(name).trim()) : '');
     const sealing = this.sealing();
     let nameHmac = '';
     if (!subject && typed) {
@@ -307,7 +318,7 @@ class RiskFailures {
                   sealing: boolean): Promise<void> {
     const { log, config, store, now } = this.deps;
     log.debug("Entering RiskFailures.noteRun().");
-    if (!subject || door === TOTP_REPLAY_DOOR ||
+    if (!subject || door === TOTP_REPLAY_DOOR || door === AGENT_DOOR ||
         door === FEDERATED_SIGNUP_DOOR) {
       log.debug("Leaving RiskFailures.noteRun(). Nobody, or not a " +
                 "password.");
@@ -333,7 +344,8 @@ class RiskFailures {
     log.debug("Leaving RiskFailures.noteRun(). Counting.");
     return store.listFailures(realm, { since: now() - windowS * 1000,
       subject: subject, limit: 1,
-      excludeDoor: [TOTP_REPLAY_DOOR, FEDERATED_SIGNUP_DOOR] }, sealing)
+      excludeDoor: [TOTP_REPLAY_DOOR, FEDERATED_SIGNUP_DOOR,
+                    AGENT_DOOR] }, sealing)
       .then(function (found: Json): void {
         const total = Number((found && found.total) || 0);
         if (total < limit) {
@@ -464,6 +476,7 @@ export = {
   recordFailure: slot.forward('recordFailure'),
   TOTP_REPLAY_DOOR: TOTP_REPLAY_DOOR,
   FEDERATED_SIGNUP_DOOR: FEDERATED_SIGNUP_DOOR,
+  AGENT_DOOR: AGENT_DOOR,
   list: slot.forward('list'),
   purge: slot.forward('purge'),
   describe: slot.forward('describe'),

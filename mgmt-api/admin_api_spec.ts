@@ -199,7 +199,8 @@ class AdminApiSpec {
    * Returns the scope an operation needs: `admin:read` for a GET and for
    * `POST /admin-api/transactions/status` (#2447), `admin:write` for any
    * other method, `admin:security` for a write of
-   * `/admin-api/policies/{action}` (#645), `device:compliance` for `POST
+   * `/admin-api/policies/{action}` (#645), of `/admin-api/agent-platforms`
+   * and of an agent's approval policy (#3028), `device:compliance` for `POST
    * /admin-api/device-compliance`, and `xacml:pep-audit` for `POST
    * /admin-api/pep-audit` (#1827).
    *
@@ -236,6 +237,16 @@ class AdminApiSpec {
     // say `admin:write` and the scheme's description says the rest.
     if (String(method).toUpperCase() !== 'GET' &&
         /^\/admin-api\/policies\/\{action\}$/.test(String(path || ''))) {
+      return 'admin:security';
+    }
+    // Every write of an agent platform registration, and an agent's acts that
+    // are a security administrator's whatever their body says (#3028).
+    if (String(method).toUpperCase() === 'POST' &&
+        (/^\/admin-api\/agent-platforms\//.test(String(path || '')) ||
+         ['/admin-api/agents/setApprovalPolicy',
+          '/admin-api/agents/setUnassessedRisk',
+          '/admin-api/agent-risk/clearCompromise'].indexOf(
+           String(path || '')) >= 0)) {
       return 'admin:security';
     }
     // A POST the route table marks readsOnly (#2447). The gate asks
@@ -563,8 +574,8 @@ const PROTECTED_PARAGRAPH =
   'in the same policy document as every other access decision in this ' +
   'service. **The credential is service-wide**: the token is verified ' +
   'against the DEFAULT realm\'s key and audienced without a realm prefix ' +
-  'wherever it is presented, for the reason the console\'s two roles are ' +
-  'groups in the default realm — a per-realm one would let anybody who can ' +
+  'wherever it is presented, for the reason the console\'s roles are groups ' +
+  'in the default realm — a per-realm one would let anybody who can ' +
   'create a realm mint themselves an administrator. A trust realm\'s own ' +
   'administrators have a narrower token of their own: issued to that ' +
   'realm\'s `sts-api-client` client, accepted only under ' +
@@ -592,7 +603,7 @@ const OPEN_PARAGRAPH =
   'paths can be exercised at all: the SCIM endpoints, which create and ' +
   'delete accounts; the SPIRE Server API, whose callers present an X509-SVID ' +
   'over mutual TLS; and the admin console, which needs a sign-on session and ' +
-  'one of two directory-group roles. THE XACML SURFACE IS NOT A TURNSTILE ' +
+  'one of three directory-group roles. THE XACML SURFACE IS NOT A TURNSTILE ' +
   'and is worth knowing about before driving it: all eight /xacml endpoints ' +
   'require a client certificate this service VERIFIED against an anchor in ' +
   'its own truststore, whose subject DN resolves to a directory entry ' +
@@ -660,8 +671,8 @@ const TAG_DESCRIPTIONS = {
          'difference from Groups above, where a group grants nothing. The ' +
          'decision is made by the XACML PDP against a policy, never by an ' +
          '`if` in an issuance site, so a refusal is a document somebody can ' +
-         'read. It is not Admin roles either: those are two directory groups ' +
-         'that grant the /admin console and nothing else.',
+         'read. It is not Admin roles either: those are three directory ' +
+         'groups that grant the /admin console and nothing else.',
   Policies: 'The rules this realm holds a credential to — the password ' +
             'policy first: its minimum length, how many previous passwords ' +
             'may not be reused, and the symbol, uppercase and digit rules, ' +

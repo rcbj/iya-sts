@@ -217,6 +217,9 @@ that up silently.
    read on every call and never cached, so an `ldapmodify` of `spiffeAdmin`
    changes what that identity may do on the NEXT one. `spiffe.adminIds` is the
    other way in and is SPIRE's own `admin_ids`: it needs no entry.
+   **An AI agent's SPIFFE ID is neither, whatever names it** (#3028):
+   `classify()` asks `common/agent_limits.ts`, which reads the register of
+   agents and refuses when it cannot.
 
    **`Agent.RenewAgent` STOPPED BEING UNIMPLEMENTED because of it**, and the
    refusal it replaced is the argument to keep in view: "nothing here
@@ -536,7 +539,11 @@ are in since phase three).
   and whose attestor says `canReattest: false` is refused
   (`STS-SPIFFE-0083`) until an operator deletes it — SPIRE's rule for a join
   token and the trust-on-first-use cloud documents. `reattestable` in the
-  answer is the attestor's, no longer `type !== 'join_token'`.
+  answer is the attestor's, no longer `type !== 'join_token'`. ONCE ON EVERY
+  NODE: the call holds the agent's lock (`common/holder_lock.js`, scope
+  `spiffe.agent-attest`) from before it looks for the agent until what it
+  recorded has committed, and who comes second waits and catches up first.
+  Evidence that may be presented again takes no lock.
 * **A CHALLENGE IS A CONVERSATION ON THE SAME STREAM.** `spiffe_grpc.ts`'s
   `bidiStream()` hands the handler `conversation.challenge(message, ms)`,
   which writes `{ challenge }` and resolves with the client's NEXT message

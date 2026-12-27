@@ -1,0 +1,13 @@
+{
+  "lead": "Lo que una persona permitió a un agente volver a hacer sin preguntarle. Solo la aprobación de esa misma persona inicia una. La política <code>agent-approval</code> decide qué puede repetirse, durante cuánto tiempo y con qué frecuencia.",
+  "page": "Aprobaciones permanentes",
+  "head": "{name, select, agent {Agente} activity {Actividad} limits {Límites} by {Aprobado por} taken {Ejecuciones} until {Hasta} status {Estado} other {Cambiar}}",
+  "limit": "{limit, select, exact {solo {value}} any {cualquiera} other {hasta {value}}}",
+  "state": "{state, select, active {activa} revoked {revocada} error {finalizada: un tipo de error nuevo} risk {finalizada: riesgo} runs {finalizada: no quedan ejecuciones} date {finalizada: fecha vencida} other {finalizada}}",
+  "days": "Días",
+  "runs": "Ejecuciones",
+  "shorten": "Acortar",
+  "revoke": "Revocar",
+  "restore": "Restablecer tras una revisión",
+  "empty": "Ningún agente puede repetir nada en este dominio."
+}

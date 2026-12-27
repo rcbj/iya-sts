@@ -73,7 +73,7 @@ interface PolicyModule {
   // profile of this kind (#1235, rule 3cx), and who names one — for the
   // Named policies sub-tab and a delete's refusal.
   REFERENCES?: Readonly<{ application?: string; group?: string;
-                          person?: string }>;
+                          person?: string; agent?: string }>;
   namedBy?(name: string): { applications: string[]; groups?: string[];
                             people: string[] };
   // The same with the PEOPLE (#1241), a holder question asked

@@ -19,8 +19,8 @@
 //! would let a caller name the roles of the subject it asks about. Refused:
 //! all of `urn:sts:xacml:` (case-insensitively), subject-id, resource-id,
 //! action-id and the three current-time attributes, `context.application`,
-//! `context.supported_obligations`, `context.approval`, the context members
-//! the token-exchange binding reads (#1181), and a bare LDAP-shaped name in
+//! `context.supported_obligations`, `context.approval`, `context.sts_agent`,
+//! the context members the token-exchange binding reads (#1181), and a bare LDAP-shaped name in
 //! any subject category.
 //!
 //! `xacml-pep/authzen_cases.json` holds this file and the service's to the
@@ -59,9 +59,15 @@ pub const OBJECTS: [&str; 4] = ["subject", "resource", "action", "context"];
 /// declares it can carry out (#1177), an access request's approval (#1180),
 /// and the caller's application. A row may not name one. The approval is
 /// recognized and then not used: this edge holds no approval store, so it
-/// is not written as a trusted fact.
-pub const RESERVED_CONTEXT: [&str; 3] =
-    ["supported_obligations", "approval", "application"];
+/// is not written as a trusted fact. `sts_agent` names an agent's
+/// delegation, session or transaction (#3028), which the service reads when
+/// the question is forwarded.
+pub const RESERVED_CONTEXT: [&str; 4] = [
+    "supported_obligations",
+    "approval",
+    "application",
+    "sts_agent",
+];
 
 /// The context members the service's OAuth token-exchange binding reads by
 /// fixed rules (#1181), which a row may add to but never override: refused

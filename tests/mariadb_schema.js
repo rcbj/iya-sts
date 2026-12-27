@@ -532,7 +532,7 @@ async function floorAsTheApplication(t, sql) {
   log.debug("Entering floorAsTheApplication().");
   const url = process.env.STS_TEST_MARIADB_URL || '';
   if (!url) {
-    t.log.info('=== I. skipped: STS_TEST_MARIADB_URL names no database ===');
+    t.skip('I', 'STS_TEST_MARIADB_URL names no database');
     log.debug("Leaving floorAsTheApplication(). Skipped.");
     return;
   }

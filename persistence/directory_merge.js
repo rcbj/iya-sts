@@ -100,6 +100,9 @@ const SINGLE = ['userpassword', 'pwdhistory', 'pwdchangedtime',
  * minus what mine removed, plus what mine added.
  */
 const MULTI = ['member', 'uniquemember',
+               // The entryUUIDs of the creations that lost to this one: two
+               // processes that each lost add one at once (#3327).
+               'stsentryuuidalias',
                // The back-links (#1622): each is written by whichever node
                // changed a membership, so two nodes adding one entry to two
                // groups at once must leave both.
@@ -128,11 +131,15 @@ const MULTI = ['member', 'uniquemember',
                // A subordinate's OpenID Federation event history (#137):
                // appended by whichever node records an event, so two
                // appends at once must both survive.
-               'stsoidfedevent'];
+               'stsoidfedevent',
+               // An agent's operators and capabilities (#3028): two people
+               // naming one more each at once must both be kept, from an
+               // empty list too.
+               'stsagentoperator', 'stsagentcapability'];
 
 // A HOT PATH, AND EVERY FUNCTION IN THIS FILE IS ON IT: `same()`, `uuidOf()`,
-// `countOf()`, `listOf()`, `mergeValues()`, `mergeAttributes()`,
-// `mergeEntry()`, the guard's six helpers and `canonicalJson()`
+// `countOf()`, `listOf()`, `mergeValues()`, `mergeAttributes()`, the agent's
+// ten helpers, `mergeEntry()`, the guard's six and `canonicalJson()`
 // run once per attribute, or once per entry, of every row a flush writes. So
 // no Entering/Leaving pair in any of them, for the reason `usernameKeysOf()`
 // in ldap_server.js gives — at `debug` the pairs would be several lines per
@@ -206,6 +213,218 @@ function byValue(name, b, m, t) {
      countOf(t) > 1);
 }
 
+// Whether another process REVOKED a delegation this one changed at the same
+// time (#3028). A revoke is not undone, so a suspend or a resume that lost
+// the race takes the stored status, and the history that says who revoked
+// it, instead of making the relationship live again. Hot path, as above.
+const DELEGATION_STATUS = 'stsdelegationstatus';
+const DELEGATION_END = [DELEGATION_STATUS, 'stsdelegationhistory'];
+
+function revokedElsewhere(name, m, t) {
+  return DELEGATION_END.indexOf(name) >= 0 &&
+    listOf(t[DELEGATION_STATUS])[0] === 'revoked' &&
+    listOf(m[DELEGATION_STATUS])[0] !== 'revoked';
+}
+
+// ---------------------------------------------------------------------------
+// AN AGENT TWO PROCESSES CHANGED AT ONCE (#3028).
+//
+// An agent's lifecycle is an attribute beside the record of the act that set
+// it, and its credentials and attestations are ONE JSON value. By the rule
+// above the later flush kept its whole copy of each: a resume undid a suspend
+// it never saw, and of two credentials recorded at once one was gone, with
+// the digest that says an attestation was already used. Both answered 200.
+//
+//   * THE LIFECYCLE AND ITS RECORD MOVE TOGETHER. Where both processes acted,
+//     the more severe act stands, whichever was committed first: the answer
+//     is as if it had been the second. Suspending a suspended agent is an act
+//     too, so it is read from the record and not only from the state. One
+//     act alone always stands, so an agent is still resumed.
+//   * EVERY CREDENTIAL AND ATTESTATION EITHER SIDE HOLDS IS KEPT, by its id.
+//     Nothing in `common/agents.ts` removes one. A credential both changed
+//     keeps the more severe status.
+//   * AN AGENT THAT ENDED OR IS SUSPENDED HOLDS NO ACTIVE CREDENTIAL, so one
+//     recorded or activated while the other process suspended the agent
+//     follows it, as the act's own cascade would have had it.
+//   * The histories are both kept, in time order, up to the cap. They are how
+//     a stopped agent is known to have been restricted
+//     (`Agents.wasRestricted()`), whichever act the record is of.
+//
+// A value that does not parse is taken from the store: every credential act
+// refuses an agent whose records it cannot read, so that is the closed side.
+// Hot path, as above; it does nothing for any entry that is not an agent.
+// ---------------------------------------------------------------------------
+const AGENT_STATE = 'stsagentlifecycle';
+const AGENT_CHANGE = 'stsagentlifecyclechange';
+const AGENT_RECORDS = 'stsagentcredential';
+// Least severe first. A state not listed (pending) is below them all.
+const AGENT_SEVERITY = ['active', 'restricted', 'suspended', 'quarantined',
+                        'expired', 'revoked', 'terminated'];
+const CREDENTIAL_SEVERITY = ['inactive', 'active', 'suspended', 'revoked'];
+// The most recent events a history keeps: `CommonProperties`'
+// AGENT_HISTORY_MAX, which this library may not require.
+// `tests/agent_register_races.js` holds the two equal.
+const AGENT_HISTORY_MAX = 16;
+// What each ended or suspended state does to a credential, by the act that
+// `Agents.cascade()` records it under.
+const AGENT_CASCADE = {
+  suspended: { act: 'suspend', to: 'suspended', from: ['active'] },
+  quarantined: { act: 'suspend', to: 'suspended', from: ['active'] },
+  expired: { act: 'expire', to: 'suspended', from: ['inactive', 'active'] },
+  revoked: { act: 'revoke', to: 'revoked',
+             from: ['inactive', 'active', 'suspended'] },
+  terminated: { act: 'revoke', to: 'revoked',
+                from: ['inactive', 'active', 'suspended'] }
+};
+
+// The JSON object an attribute holds: an empty one for no value, and null
+// where the text is not an object.
+function documentOf(values) {
+  const text = listOf(values)[0];
+  if (text === undefined || text === '') {
+    return {};
+  }
+  let read;
+  try {
+    read = JSON.parse(String(text));
+  } catch (e) {
+    // This library has no logger. The caller keeps the store's value, and
+    // `Agents.bundle()` logs the same text when it next reads it.
+    read = e instanceof SyntaxError ? null : undefined;
+  }
+  return read && typeof read === 'object' && !Array.isArray(read)
+    ? read : null;
+}
+
+// Two histories as one: every event once, by time, the most recent kept.
+function eventsOf(one, other) {
+  const out = [];
+  const known = new Set();
+  [].concat(Array.isArray(one) ? one : [], Array.isArray(other) ? other : [])
+    .forEach(function (event) {
+      const text = JSON.stringify(event);
+      if (!known.has(text)) {
+        known.add(text);
+        out.push(event);
+      }
+    });
+  return out.sort(function (a, b) {
+    const x = String((a && a.at) || '');
+    const y = String((b && b.at) || '');
+    return x < y ? -1 : (x > y ? 1 : 0);
+  }).slice(-AGENT_HISTORY_MAX);
+}
+
+// The last act alone, without the history that travels with it.
+function lastAct(change) {
+  return change ? Object.assign({}, change, { history: undefined }) : null;
+}
+
+function byId(list) {
+  const out = new Map();
+  (Array.isArray(list) ? list : []).forEach(function (row) {
+    if (row && typeof row === 'object') {
+      out.set(row.id, row);
+    }
+  });
+  return out;
+}
+
+// Which side's act stands: theirs, unless only this process acted or its act
+// is the more severe one.
+function myActStands(b, m, t, changes) {
+  const acted = function (side, change) {
+    return !same(side[AGENT_STATE], b[AGENT_STATE]) ||
+      !same(lastAct(change), lastAct(changes.base));
+  };
+  if (!acted(m, changes.mine)) {
+    return false;
+  }
+  return !acted(t, changes.theirs) ||
+    AGENT_SEVERITY.indexOf(listOf(m[AGENT_STATE])[0]) >
+      AGENT_SEVERITY.indexOf(listOf(t[AGENT_STATE])[0]);
+}
+
+function mergeCredential(base, mine, theirs) {
+  if (!theirs || !mine) {
+    return theirs || mine;
+  }
+  if (same(mine, theirs) || same(mine, base)) {
+    return theirs;
+  }
+  const kept = !same(theirs, base) &&
+    CREDENTIAL_SEVERITY.indexOf(theirs.status) >=
+      CREDENTIAL_SEVERITY.indexOf(mine.status) ? theirs : mine;
+  return Object.assign({}, kept,
+    { history: eventsOf(theirs.history, mine.history) });
+}
+
+// Both sides' rows in the store's order, this process's own after them.
+function mergeRows(base, mine, theirs, merged) {
+  const b = byId(base);
+  const m = byId(mine);
+  const out = byId(theirs);
+  m.forEach(function (row, id) {
+    out.set(id, merged(b.get(id), row, out.get(id)));
+  });
+  return Array.from(out.values());
+}
+
+function mergeAgent(b, m, t, out) {
+  const names = [AGENT_STATE, AGENT_CHANGE, AGENT_RECORDS];
+  const untouched = function (side) {
+    return names.every(function (name) {
+      return same(side[name], b[name]);
+    });
+  };
+  if ((m[AGENT_STATE] === undefined && t[AGENT_STATE] === undefined) ||
+      untouched(m) || untouched(t)) {
+    // Not an agent, or one side alone changed these: decided above.
+    return;
+  }
+  const changes = { base: documentOf(b[AGENT_CHANGE]),
+                    mine: documentOf(m[AGENT_CHANGE]),
+                    theirs: documentOf(t[AGENT_CHANGE]) };
+  const stands = myActStands(b, m, t, changes);
+  const act = (stands ? changes.mine : changes.theirs) || {};
+  out[AGENT_STATE] = (stands ? m : t)[AGENT_STATE];
+  if (changes.mine && changes.theirs) {
+    out[AGENT_CHANGE] = [JSON.stringify(Object.assign({}, act, {
+      history: eventsOf(changes.theirs.history, changes.mine.history) }))];
+  } else {
+    out[AGENT_CHANGE] = (stands ? m : t)[AGENT_CHANGE];
+  }
+  const records = [b, m, t].map(function (side) {
+    return documentOf(side[AGENT_RECORDS]);
+  });
+  if (!records[1] || !records[2]) {
+    out[AGENT_RECORDS] = t[AGENT_RECORDS];
+    return;
+  }
+  const before = records[0] || {};
+  const credentials = mergeRows(before.credentials, records[1].credentials,
+                                records[2].credentials, mergeCredential);
+  const attestations = mergeRows(before.attestations,
+    records[1].attestations, records[2].attestations,
+    function (_base, mine, theirs) {
+      return theirs || mine;
+    });
+  const cascade = AGENT_CASCADE[listOf(out[AGENT_STATE])[0]];
+  const followed = credentials.map(function (one) {
+    if (!cascade || cascade.from.indexOf(one.status) < 0) {
+      return one;
+    }
+    return Object.assign({}, one, { status: cascade.to,
+      history: eventsOf(one.history, [{ at: String(act.at || ''),
+        actor: String(act.actor || ''), act: cascade.act, from: one.status,
+        to: cascade.to }]) });
+  });
+  if (followed.length || attestations.length) {
+    out[AGENT_RECORDS] = [JSON.stringify({ credentials: followed,
+                                           attestations: attestations })];
+  }
+}
+
 function mergeAttributes(base, mine, theirs) {
   const b = (base && base.attributes) || {};
   const m = (mine && mine.attributes) || {};
@@ -233,6 +452,8 @@ function mergeAttributes(base, mine, theirs) {
       value = t[name] !== undefined ? t[name] : m[name];
     } else if (byValue(name, b[name], m[name], t[name])) {
       value = mergeValues(b[name], m[name], t[name]);
+    } else if (revokedElsewhere(name, m, t)) {
+      value = t[name];
     } else {
       value = m[name];
     }
@@ -240,6 +461,7 @@ function mergeAttributes(base, mine, theirs) {
       out[name] = value;
     }
   });
+  mergeAgent(b, m, t, out);
   return out;
 }
 
@@ -559,6 +781,26 @@ function canonicalJson(entry) {
 }
 
 /**
+ * A change made to a creation AFTER it was sent and lost to another
+ * process's (#3327): merged into the entry that won, whose entryUUID all
+ * three then carry, because the two creations are one entry from here on.
+ * Merged as they are, the change is of "a different entry" and is dropped.
+ *
+ * @param sent - the creation as it was sent
+ * @param mine - it as it is here now
+ * @param stored - the entry the store holds
+ * @returns the merged entry
+ */
+function mergeIntoWinner(sent, mine, stored) {
+  const uuid = uuidOf(stored);
+  const as = function (entry) {
+    return Object.assign({}, entry, { attributes:
+      Object.assign({}, entry.attributes, { entryuuid: [uuid] }) });
+  };
+  return mergeEntry(as(sent), as(mine), stored).entry || stored;
+}
+
+/**
  * The three-way merge of a directory entry written by two nodes at once.
  *
  * A library with no requires: the postgres driver calls it inside the flush's
@@ -567,8 +809,10 @@ function canonicalJson(entry) {
  * @namespace
  */
 module.exports = {
+  mergeIntoWinner: mergeIntoWinner,
   SINGLE: SINGLE,
   MULTI: MULTI,
+  AGENT_HISTORY_MAX: AGENT_HISTORY_MAX,
   mergeEntry: mergeEntry,
   mergeValues: mergeValues,
   byValue: byValue,

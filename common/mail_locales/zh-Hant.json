@@ -164,6 +164,46 @@
       "subject": "您的 {{service}} 帳戶的一次登入在第二步被阻止",
       "text": "{{when}}，帳戶 {{username}} 的第一步登入成功，隨後第二步（{{method}}）遭拒。\n\n如果是您本人，則無需任何操作。否則，{{advice}}，並查看您的登入方式和最近的登入：\n\n{{link}}\n",
       "html": "<p>{{when}}，帳戶 <strong>{{username}}</strong> 的第一步登入成功，隨後第二步（{{method}}）遭拒。</p><p>如果是您本人，則無需任何操作。否則，{{advice}}，並<a href=\"{{link}}\">查看您的登入方式和最近的登入</a>。</p>"
+    },
+    "agent-evidence-link": {
+      "subject": "請為 {{service}} 提交您的工作負載證據",
+      "text": "{{username}}，作為代理程式 {{agent}} 的 {{role}}，請提交您自己的證據文本。請在 {{expiresMinutes}} 分鐘內開啟此連結：\n\n{{link}}\n\n它只能使用一次。它不會讓您登入。如果您未預期此訊息，請忽略它。\n",
+      "html": "<p><strong>{{username}}</strong>，作為代理程式 <strong>{{agent}}</strong> 的 {{role}}，請提交您自己的證據文本。<a href=\"{{link}}\">開啟此連結</a>，請在 {{expiresMinutes}} 分鐘內完成。它只能使用一次。它不會讓您登入。</p><p>如果您未預期此訊息，請忽略它。</p>"
+    },
+    "agent-hold-placed": {
+      "subject": "已在 {{service}} 上設定限制保留",
+      "text": "{{actor}} 為 {{user}} 在代理程式主機 {{host}} 上設定了一項限制保留。\n\n長期核准予以保留。如果您未預期此訊息，請聯絡管理您帳戶的人。\n",
+      "html": "<p><strong>{{actor}}</strong> 為 <strong>{{user}}</strong> 在代理程式主機 <strong>{{host}}</strong> 上設定了一項限制保留。</p><p>長期核准予以保留。如果您未預期此訊息，請聯絡管理您帳戶的人。</p>"
+    },
+    "agent-hold-restored": {
+      "subject": "已在 {{service}} 上解除限制保留",
+      "text": "{{actor}} 為 {{user}} 解除了代理程式主機 {{host}} 上的限制保留。\n\n長期核准予以保留。如果您未預期此訊息，請聯絡管理您帳戶的人。\n",
+      "html": "<p><strong>{{actor}}</strong> 為 <strong>{{user}}</strong> 解除了代理程式主機 <strong>{{host}}</strong> 上的限制保留。</p><p>長期核准予以保留。如果您未預期此訊息，請聯絡管理您帳戶的人。</p>"
+    },
+    "agent-approval-waiting": {
+      "subject": "{{service}} 上有一項代理程式要求等待您核准",
+      "text": "{{user}}，您好：\n\n有代理程式想要執行一項需要核准的操作，而您是可以答覆的人之一。請登入使用者入口網站並開啟「代理程式核准」，檢視操作、資源和詳細資料，然後核准或拒絕。\n\n該要求依次經過以下代理程式：{{agents}}\n\n除非有人核准，否則不會執行任何操作。\n",
+      "html": "<p><strong>{{user}}</strong>，您好：</p><p>有代理程式想要執行一項需要核准的操作，而您是可以答覆的人之一。請登入使用者入口網站並開啟「代理程式核准」，檢視操作、資源和詳細資料，然後核准或拒絕。</p><p>該要求依次經過以下代理程式：<strong>{{agents}}</strong></p><p>除非有人核准，否則不會執行任何操作。</p>"
+    },
+    "agent-state": {
+      "subject": "{{service}} 上的一個代理程式狀態已變更",
+      "text": "代理程式 {{agent}} 目前的狀態為 {{state}}。原因：{{reason}}。\n",
+      "html": "<p>代理程式 <strong>{{agent}}</strong> 目前的狀態為 <strong>{{state}}</strong>。原因：{{reason}}。</p>"
+    },
+    "agent-sponsor-asked": {
+      "subject": "請您在 {{service}} 上擔任一個代理程式的發起人",
+      "text": "代理程式 {{agent}} 的發起人已離開，現請您接任。請登入使用者入口網站並開啟「代理程式發起人」以接受或拒絕。在您接受之前，不會有任何變更。\n",
+      "html": "<p>代理程式 <strong>{{agent}}</strong> 的發起人已離開，現請您接任。請登入使用者入口網站並開啟「代理程式發起人」以接受或拒絕。在您接受之前，不會有任何變更。</p>"
+    },
+    "agent-sponsor-missing": {
+      "subject": "{{service}} 上的一個代理程式沒有發起人",
+      "text": "代理程式 {{agent}} 的發起人已離開，且尚未請任何人接任。請在該代理程式的頁面上指定其他人。\n",
+      "html": "<p>代理程式 <strong>{{agent}}</strong> 的發起人已離開，且尚未請任何人接任。請在該代理程式的頁面上指定其他人。</p>"
+    },
+    "agent-review-due": {
+      "subject": "{{service}} 上的一個代理程式需要審查",
+      "text": "代理程式 {{agent}} 及其委派需要審查。審查的到期日為 {{due}}。\n",
+      "html": "<p>代理程式 <strong>{{agent}}</strong> 及其委派需要審查。審查的到期日為 {{due}}。</p>"
     }
   },
   "layout": {

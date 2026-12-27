@@ -1174,6 +1174,27 @@
           "tokenExchangeTokenTypes"
         ]
       },
+      "AgentSubjects": {
+        "type": "object",
+        "properties": {
+          "held": {
+            "type": "boolean",
+            "description": "The realm has at least one AI agent, or the service could not tell."
+          },
+          "personTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The subject types whose plain id names a person and never an agent's OAuth client."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "held",
+          "personTypes"
+        ]
+      },
       "AuthzenCatalogue": {
         "type": "object",
         "properties": {
@@ -1217,6 +1238,10 @@
               "type": "string"
             },
             "description": "Applications enforcing fine-grained authorization, whose evaluations the PEP forwards; each non-empty, at most 256 characters, or the PEP refuses the whole catalogue."
+          },
+          "agentSubjects": {
+            "$ref": "#/components/schemas/AgentSubjects",
+            "description": "Which subjects may be an AI agent, whose evaluations the PEP forwards. While held is true: every subject except a plain id (not urn:uuid: and not a distinguished name) of one of personTypes. Absent on a service older than agents."
           },
           "note": {
             "type": "string"
@@ -2364,6 +2389,37 @@
           "cnf": {
             "type": "object",
             "additionalProperties": true
+          },
+          "act": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Who acted, the current one outermost (RFC 8693 section 4.1)."
+          },
+          "sts_agent": {
+            "type": "string",
+            "description": "The AI agent the token is for (#3028)."
+          },
+          "relationshipId": {
+            "type": "string",
+            "description": "The delegation an agent acts on."
+          },
+          "sessionId": {
+            "type": "string",
+            "description": "The agent's execution session."
+          },
+          "situation": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "authorization_details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "RFC 9396."
           }
         },
         "additionalProperties": false,
@@ -2460,6 +2516,11 @@
           },
           "sessionIndex": {
             "type": "string"
+          },
+          "act": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Who acted for the subject, by its Delegation Restriction condition, as RFC 8693's act."
           }
         },
         "additionalProperties": false,

@@ -24,6 +24,7 @@ use reqwest::Method;
 use serde_json::{json, Map, Value};
 use sts_core::log::tag;
 
+use crate::agent_edge::Actors;
 use crate::credential::Resource;
 use crate::jwt::{self, Key, Local};
 use crate::listener::Transport;
@@ -55,6 +56,8 @@ pub struct Identity {
     /// The proxy session, on a `session` route: what the identity caches
     /// are keyed by.
     pub session_id: Option<String>,
+    /// Who may be an AI agent behind this request (#3028).
+    pub actors: Actors,
 }
 
 impl Identity {
@@ -216,20 +219,35 @@ fn identity_of(said: &Value, mechanism: Mechanism) -> Option<Identity> {
         claims,
         evidence: None,
         session_id: None,
+        actors: Actors::of_claims(said),
     })
 }
 
 /// A blank identity of `mechanism`, for a builder.
+///
+/// A proxy SESSION was made by somebody signing in at the service, which
+/// signs people in and no agent, so its subject alone is no party to ask
+/// about: the service's ID Token carries no username (#395), and every
+/// person's request would be.
 pub fn identity(sub: &str, username: &str, mechanism: Mechanism) -> Identity {
-    identity_of(&json!({ "sub": sub, "username": username }), mechanism)
-        .unwrap_or(Identity {
-            sub: String::new(),
-            username: String::new(),
-            mechanism,
-            claims: Map::new(),
-            evidence: None,
-            session_id: None,
-        })
+    let known =
+        identity_of(&json!({ "sub": sub, "username": username }), mechanism)
+            .map(|mut who| {
+                if mechanism == Mechanism::Session {
+                    who.actors =
+                        Actors::of_claims(&json!({ "username": username }));
+                }
+                who
+            });
+    known.unwrap_or(Identity {
+        sub: String::new(),
+        username: String::new(),
+        mechanism,
+        claims: Map::new(),
+        evidence: None,
+        session_id: None,
+        actors: Actors::default(),
+    })
 }
 
 /// The service's answer could not be used: unreachable, or not an answer.
@@ -697,8 +715,18 @@ impl Authenticator {
                 "the service says the SAML assertion is not valid",
             ));
         }
+        // The service answers the NameID as the username where the assertion
+        // names none, and a NameID may be an agent's client.
+        let mut claims = said.clone();
+        if claims["username"] == claims["subject"] {
+            claims["sub"] = claims["subject"].clone();
+            claims["username"] = Value::Null;
+        }
         identity_of(said, Mechanism::Saml2)
-            .map(|i| i.with_evidence("saml_assertion", &encoded))
+            .map(|i| Identity {
+                actors: Actors::of_claims(&claims),
+                ..i.with_evidence("saml_assertion", &encoded)
+            })
             .ok_or_else(|| {
                 Refusal::new(401, "STS-XPEP-0078", "the assertion names nobody")
             })

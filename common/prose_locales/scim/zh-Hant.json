@@ -115,6 +115,10 @@
     "en": "0042ecdb060ae12e",
     "text": "刪除。"
   },
+  "scim.endpoints.agents": {
+    "en": "43b42849d53f5848",
+    "text": "代理程式（scim.agents，預設關閉）：代理程式登錄，透過 /admin-api/agents 的動作進行，供有權執行這些動作的人使用。"
+  },
   "scim.endpoints.groups": {
     "en": "228c8cdc3717f718",
     "text": "群組，其成員同樣從 member、uniqueMember 與 memberUid 解析。"

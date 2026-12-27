@@ -397,6 +397,9 @@ async function run(t) {
   const routing = require('../common/cell_routing');
   const errorCodes = require('../common/error_codes');
   const placement = require('../common/cell_placement');
+  // The agent register is the directory's, and an unreadable one refuses
+  // (#3028).
+  require('../ldap/ldap_server');
 
   // 1. Single-cell mode.
   multi = false;

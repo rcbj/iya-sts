@@ -23,6 +23,54 @@
     "en": "09aece75f51ba3f5",
     "text": "Setzt jede für einen zweiten Administrator zurückgehaltene Administratoraktion (#2166), deren Frist abgelaufen ist, auf abgelaufen und schreibt ihre Audit-Zeile, beendet eine als fehlgeschlagen, deren Knoten während ihrer Ausführung angehalten hat, und entfernt eine abgeschlossene eine Woche nach ihrem Abschluss. Ein Lesezugriff wendet die Frist selbst an, sodass eine abgelaufene Aktion zwischen zwei Läufen nie ausgeführt wird."
   },
+  "sched.jobs.agents.approvals.title": {
+    "en": "8426877414387e93",
+    "text": "Genehmigungsanfragen von Agenten"
+  },
+  "sched.jobs.agents.approvals.describe": {
+    "en": "55c0a4bb4a750a17",
+    "text": "Legt eine Transaktion, auf die der erste Genehmigende nicht geantwortet hat, der Ersatzgruppe vor, zeichnet abgelaufene Anfragen auf und löscht solche, deren Aufbewahrungsfrist überschritten ist (#3028)."
+  },
+  "sched.jobs.agents.decisions-retention.title": {
+    "en": "019658998147deeb",
+    "text": "Aufbewahrung der Agentenentscheidungen"
+  },
+  "sched.jobs.agents.decisions-retention.describe": {
+    "en": "1a89dfab544fb15e",
+    "text": "Löscht die aufgezeichneten Entscheidungen über Agenten, deren Aufbewahrungsfrist überschritten ist (#3028)."
+  },
+  "sched.jobs.agents.host-counters.title": {
+    "en": "ba09446bc9434693",
+    "text": "Aufbewahrung der Agentenhost-Zähler"
+  },
+  "sched.jobs.agents.host-counters.describe": {
+    "en": "31c0d7ed8e53b52e",
+    "text": "In jedem Prozess, für jeden Vertrauensbereich: entfernt die eigenen Zählerzeilen dieses Prozesses für gelöschte Agentenhosts und für nicht mehr aufbewahrte Host-Sitzungen (#3028)."
+  },
+  "sched.jobs.agents.pause.title": {
+    "en": "f1481bbfe47132b1",
+    "text": "Pausenregeln für Agenten"
+  },
+  "sched.jobs.agents.pause.describe": {
+    "en": "c25b841b3267abe3",
+    "text": "Setzt jeden Agenten aus oder in Quarantäne, der eine seiner Pausenregeln erfüllt hat (#3028)."
+  },
+  "sched.jobs.agents.records-retention.title": {
+    "en": "4a557bafe03e271b",
+    "text": "Aufbewahrung der Agentensitzungen"
+  },
+  "sched.jobs.agents.records-retention.describe": {
+    "en": "6e987717a0736280",
+    "text": "Hält die Ausführungssitzungen von Agenten fest, die mit ihrer Delegierung, ihrem Agenten oder ihrer Zeit geendet haben, und löscht beendete Sitzungen, Austauschbindungen, Korrelationszeilen, Hinweise und ersetzte Risikobewertungen, deren Aufbewahrungsfrist überschritten ist (#3028)."
+  },
+  "sched.jobs.agents.reviews.title": {
+    "en": "5f2e1d38f83ccf33",
+    "text": "Überprüfungen von Agenten"
+  },
+  "sched.jobs.agents.reviews.describe": {
+    "en": "5d2a6fa6da169458",
+    "text": "Erinnert die Verantwortlichen eines Agenten zwei Wochen, bevor seine Überprüfung fällig ist, und meldet eine überfällige Überprüfung (#3028)."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Attributquellen: geplante Aktualisierung"

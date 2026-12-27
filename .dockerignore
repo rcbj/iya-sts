@@ -67,6 +67,7 @@ node-ldapjs/.github
 !.github/workflows/dependency-windows.yml
 # AND THE DOCUMENTATION SEARCH (#2305): tests/docs_search.js runs the index
 # builder over docs/ and holds pages.yml to the step that calls it.
+!.github/scripts/docs-page-links.js
 !.github/scripts/docs-search-index.js
 !.github/workflows/pages.yml
 # AND THE MAVEN DEPS IMAGE'S WORKFLOW (#2264): tests/maven_deps_image.js

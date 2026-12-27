@@ -93,10 +93,10 @@ function run(t) {
           'the frozen 1.0.0 overview is not reordered');
   t.check(sections('_data/navigation/v1-1-x.yml').join('|') ===
           sections('_data/navigation/v1-3-x.yml').filter(function (name) {
-            return name !== 'Smart cards';
+            return name !== 'Smart cards' && name !== 'Agent identity';
           }).join('|'),
           'the 1.1.x sidebar has the latest\'s sections, in its order, ' +
-          'less Smart cards, which 1.1.x has no page for',
+          'less Smart cards and Agent identity, which 1.1.x has no page for',
           sections('_data/navigation/v1-1-x.yml').join('|'));
   log.debug("Leaving run().");
 }

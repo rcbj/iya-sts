@@ -209,6 +209,15 @@
 //   `change` naming it (`policy-changed`, `attribute-changed`), and revoke
 //   with `initiatingEntity: 'policy'`.
 //
+// **A CLIENT THAT BECOMES AN AGENT'S LOSES ITS TOKENS (#3028)**, whatever that
+// setting says: `clientBound()`. What it holds was issued to an ordinary
+// client and names no agent, so nothing that reads it could tell. The
+// directory asks it before it stores the binding (`common/agents.ts`,
+// `clientsBound()`), in the same turn, and an entry whose clients' tokens
+// cannot be revoked is not stored. The tokens are the register's `c:<client>`
+// rows. One this process has not heard of yet, minted elsewhere in the same
+// moment, is refused where it is presented (`agent_renewal.ts`).
+//
 // **OFF IN DEVELOPMENT BY DEFAULT.** `oauth2.revokeOnAuthorizationChange`,
 // per realm: `auto` is `mode.revokesTokensOnAuthorizationChange()` (product
 // yes, development no), and `on` and `off` force it.
@@ -231,15 +240,13 @@
 // every mode: a sign-out, a withdrawal of consent, a compromised device, a
 // received signal, a withdrawn signing key.
 //
-// **AND A SUBJECT MAY HOLD MORE TOKENS THAN ONE QUESTION ANSWERS (#2614).** A
-// revoked token stays filed until it expires, so asking again would answer
-// the same ones for ever. The act asks once; more than that is "not read", and
-// the job's. The job reads asynchronously, page after page from a cursor
+// **A REVOCATION COVERS EVERY TOKEN IT NAMES (#3413).** What the act itself
+// did not read is the job's. The job reads asynchronously, on from a cursor
 // (`admin_stats.js`, `walkFiled()`), so every row is passed once. A slice
-// stops after about `ROWS_PER_SLICE` rows, for the realm's other changes: its
-// chunk is written again with the units not done, each with where it had come
-// to (`from`) and `walked` one more, under the same cursor, and the next run
-// goes on there on whichever node. A unit that could not read everything
+// stops after about `ROWS_PER_SLICE` records, for the realm's other changes:
+// its chunk is written again with the units not done, each with where it had
+// come to (`from`) and `walked` one more, under the same cursor, and the next
+// run goes on there on whichever node. A unit that could not read everything
 // starts from the beginning when it is tried again.
 //
 // **A NODE OF AN EARLIER RELEASE LEAVES THOSE ALONE.** It knows neither the
@@ -475,7 +482,7 @@ interface AuthorizationRevocationDeps {
     revokeHeldBy(name: string, kinds: string[], via: string, how: Json,
                  predicate?: (record: Json) => boolean): number;
     revokeFiledUnder(keys: string[], predicate: (record: Json) => boolean,
-                     via: string, how: Json): number;
+                     via: string, how: Json, every?: boolean): number;
     revokeHeldByAsync(name: string, kinds: string[], via: string, how: Json,
                       predicate: (record: Json) => boolean,
                       walk: Json): Promise<Walked>;
@@ -483,9 +490,12 @@ interface AuthorizationRevocationDeps {
                           predicate: (record: Json) => boolean, via: string,
                           how: Json, walk: Json): Promise<Walked>;
     REVOCABLE_KINDS: string[];
+    countFiledUnder(keys: string[], predicate: (record: Json) => boolean,
+                    limit: number): Promise<Json>;
     carriedKey(kind: string, client: string, value: string): string;
     applicationOfToken(record: Json): string;
     revoke(jti: string, via: string, how: Json, exp?: number): boolean;
+    restore(jti: string): boolean;
     tokensPage(after: string): { rows: Array<{ key: string; value: Json }>;
                                  next: string };
     tokenLive(record: Json): boolean;
@@ -704,6 +714,93 @@ class AuthorizationRevocation {
     log.debug("Leaving AuthorizationRevocation.clientTokensNarrowed(). " +
               count + " token(s) now.");
     return count;
+  }
+
+  /**
+   * Which tokens a client's binding to an agent takes: where the register
+   * files them and what picks them. `clientBound()` revokes these and
+   * `clientHolds()` counts them, so what an administrator is told beforehand
+   * is about the same tokens.
+   *
+   * @param clients - the client's names
+   * @returns the index keys and the predicate
+   */
+  static heldBy(clients: string[]):
+      { keys: string[]; picks: (record: Json) => boolean } {
+    helpers.log.debug("Entering AuthorizationRevocation.heldBy().");
+    helpers.log.debug("Leaving AuthorizationRevocation.heldBy().");
+    return {
+      keys: clients.map((name) => 'c:' + name),
+      picks: (record: Json): boolean =>
+        KINDS.indexOf(String(record.kind)) >= 0 &&
+        clients.indexOf(String(record.client_id || '')) >= 0
+    };
+  }
+
+  /**
+   * How many tokens `clientBound()` would revoke now, and for how many
+   * people. It revokes nothing, and rejects where the register cannot be
+   * asked.
+   *
+   * @param clients - the client's names
+   * @returns a promise of `{ tokens, people, more }`
+   */
+  clientHolds(clients: string[]): Promise<Json> {
+    const { log, stats: register } = this.deps;
+    log.debug("Entering AuthorizationRevocation.clientHolds().");
+    const held = AuthorizationRevocation.heldBy(clients);
+    log.debug("Leaving AuthorizationRevocation.clientHolds().");
+    return register.countFiledUnder(held.keys, held.picks,
+                                    OauthOidcProperties.HELD_ROWS_MAX);
+  }
+
+  /**
+   * OAuth clients that are about to become an agent's (#3028): every live
+   * access and refresh token they hold is revoked. All or none: where one
+   * cannot be, those already revoked are taken back, and the caller refuses
+   * the binding.
+   *
+   * @param clients - every name the clients' tokens are filed under
+   * @param agentId - the agent
+   * @returns true when none of them has a live token left
+   */
+  clientBound(clients: string[], agentId: string): boolean {
+    const { log, errorCodes: codes, stats: register } = this.deps;
+    log.debug("Entering AuthorizationRevocation.clientBound(). " +
+              clients.length);
+    const why = 'the client became an agent\'s';
+    const taken: string[] = [];
+    let failed = '';
+    let count = 0;
+    try {
+      const held = AuthorizationRevocation.heldBy(clients);
+      count = register.revokeFiledUnder(
+        held.keys, function (record: Json) {
+          const picked = held.picks(record);
+          if (picked) {
+            taken.push(String(record.jti));
+          }
+          return picked;
+        }, why, { initiatingEntity: 'admin' }, true);
+    } catch (e: any) {
+      failed = String((e && e.message) || e);
+      log.debug("Caught in AuthorizationRevocation.clientBound(): " + failed);
+      log.error(codes.tag('STS-AGENT-0694') + 'oauth2: a client was not ' +
+                'made the agent\'s, because its tokens could not be ' +
+                'revoked: ' + failed);
+      taken.forEach(function (jti) {
+        try {
+          register.restore(jti);
+        } catch (e2: any) {
+          log.debug("Caught in AuthorizationRevocation.clientBound(): " +
+                    ((e2 && e2.message) || e2));
+        }
+      });
+    }
+    this.record('client-bound-to-agent', 'urn:uuid:' + agentId, '', why,
+                clients.length, count, failed ? 'STS-AGENT-0694' : '');
+    log.debug("Leaving AuthorizationRevocation.clientBound(). " + count);
+    return !failed;
   }
 
   /**
@@ -1186,8 +1283,8 @@ class AuthorizationRevocation {
     return count;
   }
 
-  // The same for the job: a page at a time from where the unit had come to,
-  // for about `rows` rows.
+  // The same for the job: from where the unit had come to, for about `rows`
+  // rows.
   private async walkUnit(unit: Unit, before: number, via: string, how: Json,
                          rows: number): Promise<Walked> {
     const { log, stats: register } = this.deps;
@@ -2032,6 +2129,8 @@ export = {
   enabledIn: slot.forward('enabledIn'),
   authorizationNarrowed: slot.forward('authorizationNarrowed'),
   clientTokensNarrowed: slot.forward('clientTokensNarrowed'),
+  clientBound: slot.forward('clientBound'),
+  clientHolds: slot.forward('clientHolds'),
   redecisionStarted: slot.forward('redecisionStarted'),
   scanStarted: slot.forward('scanStarted'),
   revocationLeft: slot.forward('revocationLeft'),

@@ -1003,6 +1003,10 @@
     "en": "134b88075c58eab3",
     "text": "एक ऑपरेटर ने किसी के लिए U2F सुरक्षा कुंजी आयात की"
   },
+  "audit.actions.admin.security.setting.label": {
+    "en": "1740e9ce7b70288f",
+    "text": "केवल सुरक्षा व्यवस्थापक द्वारा बदली जाने वाली सेटिंग बदली गई"
+  },
   "audit.actions.admin.password.reset.label": {
     "en": "079b0b2fbe1a3633",
     "text": "एक ऑपरेटर ने किसी का पासवर्ड रीसेट किया"
@@ -1206,6 +1210,238 @@
   "audit.actions.spiffe.entry.delete.label": {
     "en": "53297b800cad6afc",
     "text": "एक पंजीकरण प्रविष्टि हटाई गई"
+  },
+  "audit.actions.agent.lifecycle.label": {
+    "en": "8ca5bc58a5f175c6",
+    "text": "एक AI एजेंट पंजीकृत हुआ या उसका जीवनचक्र बदला"
+  },
+  "audit.actions.agent.reassign.label": {
+    "en": "b61e58613e29f152",
+    "text": "एक AI एजेंट को दूसरा स्वामी या प्रायोजक दिया गया"
+  },
+  "audit.actions.agent.update.label": {
+    "en": "1609046a015e3f1b",
+    "text": "एक AI एजेंट का विवरण, उद्देश्य, समाप्ति या क्षमताएँ बदलीं"
+  },
+  "audit.actions.agent.operators.label": {
+    "en": "9bb4022429a162ca",
+    "text": "एक AI एजेंट के संचालक बदले"
+  },
+  "audit.actions.agent.decisions.dropped.label": {
+    "en": "c902f916265bbdbc",
+    "text": "एजेंटों के बारे में निर्णय समय से पहले हटा दिए गए"
+  },
+  "audit.actions.agent.review.label": {
+    "en": "da16afa846a0e7c2",
+    "text": "एक एजेंट और उसके प्रत्यायोजनों की समीक्षा हुई"
+  },
+  "audit.actions.agent.review.due.label": {
+    "en": "9987cd5fe2b4f5e7",
+    "text": "एक एजेंट की समीक्षा का समय आ गया है"
+  },
+  "audit.actions.agent.accountability.signed.label": {
+    "en": "eab640efcfcc371c",
+    "text": "एजेंटों की जवाबदेही के अभिलेख पर हस्ताक्षर हुए"
+  },
+  "audit.actions.agent.drill.label": {
+    "en": "5ae0f29a11489e5b",
+    "text": "एक एजेंट पर उसे बंद करने का अभ्यास किया गया"
+  },
+  "audit.actions.agent.paused.label": {
+    "en": "e367b74700944318",
+    "text": "एक विराम नियम ने एक एजेंट को रोका"
+  },
+  "audit.actions.agent.sponsor.offer.label": {
+    "en": "ac6cabc437d58793",
+    "text": "किसी व्यक्ति से उस AI एजेंट का प्रायोजक बनने का अनुरोध किया गया जिसका प्रायोजक चला गया, या किसी से अनुरोध नहीं किया जा सका"
+  },
+  "audit.actions.agent.sponsor.answer.label": {
+    "en": "b502a3b8998063fd",
+    "text": "किसी व्यक्ति ने AI एजेंट का प्रायोजक बनना स्वीकार या अस्वीकार किया"
+  },
+  "audit.actions.agent.credential.label": {
+    "en": "526e50868f08b23d",
+    "text": "एक AI एजेंट का क्रेडेंशियल जारी किया, घुमाया या बदला गया"
+  },
+  "audit.actions.agent.attestation.label": {
+    "en": "355897f3f662ab17",
+    "text": "एक AI एजेंट के लिए वर्कलोड अनुप्रमाणन दर्ज किया गया"
+  },
+  "audit.actions.agent.risk.assessed.label": {
+    "en": "ed9ca4c97aed6dd7",
+    "text": "एक AI एजेंट के जोखिम का आकलन हुआ"
+  },
+  "audit.actions.agent.risk.compromised.label": {
+    "en": "21d76782f9832673",
+    "text": "एक AI एजेंट पर सेंध लगने का निशान लगाया गया"
+  },
+  "audit.actions.agent.risk.cleared.label": {
+    "en": "b0330749e0ee3c02",
+    "text": "एक AI एजेंट से सेंध लगने का निशान हटाया गया"
+  },
+  "audit.actions.agent.evidence.offered.label": {
+    "en": "a8f0a756a8449d58",
+    "text": "किसी व्यक्ति को वर्कलोड साक्ष्य की कड़ी मेल की गई"
+  },
+  "audit.actions.agent.delegation.cascaded.label": {
+    "en": "60194ca7e65f0864",
+    "text": "एक प्रत्यायोजन अपने एजेंट या प्रायोजक के साथ निलंबित या निरस्त हुआ"
+  },
+  "audit.actions.agent.platform.label": {
+    "en": "918f3d816a528bbe",
+    "text": "एक एजेंट प्लेटफ़ॉर्म का पंजीकरण बदला गया"
+  },
+  "audit.actions.agent.workload.label": {
+    "en": "c618d2734b4335df",
+    "text": "एक AI एजेंट ने अपनी वर्कलोड पहचान प्रस्तुत की"
+  },
+  "audit.actions.agent.workload.refused.label": {
+    "en": "86e4fbcd74a74f8a",
+    "text": "AI एजेंट की प्रस्तुत वर्कलोड पहचान अस्वीकार की गई"
+  },
+  "audit.actions.agent.administration.refused.label": {
+    "en": "2978c0d8eb178ad7",
+    "text": "एजेंट रजिस्टर में एक लेखन अस्वीकार किया गया"
+  },
+  "audit.actions.delegation.administration.refused.label": {
+    "en": "63069dadd41ddabc",
+    "text": "एजेंट प्रत्यायोजन में एक लेखन अस्वीकार किया गया"
+  },
+  "audit.actions.delegation.grant.label": {
+    "en": "2a6f2eee9c480be6",
+    "text": "एक एजेंट प्रत्यायोजन दिया गया"
+  },
+  "audit.actions.delegation.suspend.label": {
+    "en": "ff6a9192de750cd2",
+    "text": "एक एजेंट प्रत्यायोजन निलंबित किया गया"
+  },
+  "audit.actions.delegation.resume.label": {
+    "en": "f5b1e26567c310f7",
+    "text": "एक एजेंट प्रत्यायोजन फिर से शुरू किया गया"
+  },
+  "audit.actions.delegation.sponsor.label": {
+    "en": "b0025d536dcbaf2a",
+    "text": "कोई दूसरा व्यक्ति एजेंट प्रत्यायोजन का प्रायोजक बना"
+  },
+  "audit.actions.delegation.narrow.label": {
+    "en": "080400c21c5c836f",
+    "text": "एक समीक्षा ने एजेंट प्रत्यायोजन को सीमित किया"
+  },
+  "audit.actions.delegation.complete.label": {
+    "en": "1cfd7e2f7b63cf46",
+    "text": "एक एजेंट प्रत्यायोजन के संचालन सूचीबद्ध किए गए"
+  },
+  "audit.actions.delegation.revoke.label": {
+    "en": "91063e9e63fd74f7",
+    "text": "एक एजेंट प्रत्यायोजन निरस्त किया गया"
+  },
+  "audit.actions.agent.session.opened.label": {
+    "en": "88ee87e2a770f599",
+    "text": "एक एजेंट निष्पादन सत्र खोला गया"
+  },
+  "audit.actions.agent.session.terminated.label": {
+    "en": "d1bcd292d2ea795f",
+    "text": "एक एजेंट निष्पादन सत्र समाप्त किया गया"
+  },
+  "audit.actions.agent.host.created.label": {
+    "en": "f41aff036c69eca8",
+    "text": "एक एजेंट होस्ट बनाया गया"
+  },
+  "audit.actions.agent.host.updated.label": {
+    "en": "5f34574048cc8bcf",
+    "text": "एक एजेंट होस्ट बदला गया"
+  },
+  "audit.actions.agent.host.deleted.label": {
+    "en": "d3f28161a8395c41",
+    "text": "एक एजेंट होस्ट हटाया गया"
+  },
+  "audit.actions.agent.host.session-ended.label": {
+    "en": "9efbbb45155ec198",
+    "text": "एक एजेंट होस्ट सत्र समाप्त किया गया"
+  },
+  "audit.actions.agent.hold.placed.label": {
+    "en": "23ef31a686108b2f",
+    "text": "एक होस्ट पर एक एजेंट पर होल्ड लगाया गया"
+  },
+  "audit.actions.agent.hold.restored.label": {
+    "en": "a019830625c566dd",
+    "text": "एक एजेंट होल्ड हटाया गया"
+  },
+  "audit.actions.agent.approval.requested.label": {
+    "en": "a9396d04ed248a3f",
+    "text": "एक एजेंट ने किसी व्यक्ति से लेन-देन का अनुमोदन माँगा"
+  },
+  "audit.actions.agent.approval.escalated.label": {
+    "en": "ddc76f29aedd35c0",
+    "text": "एजेंट का एक अनुत्तरित लेन-देन समूह के सामने रखा गया"
+  },
+  "audit.actions.agent.approval.approved.label": {
+    "en": "cae9026e4289d708",
+    "text": "किसी व्यक्ति ने एजेंट के लेन-देन का अनुमोदन किया"
+  },
+  "audit.actions.agent.approval.denied.label": {
+    "en": "158900c68eb5cbaf",
+    "text": "किसी व्यक्ति ने एजेंट का लेन-देन अस्वीकार किया"
+  },
+  "audit.actions.agent.approval.cancelled.label": {
+    "en": "4cd1b70c4e2a13a5",
+    "text": "किसी व्यक्ति ने उपयोग होने से पहले अनुमोदन वापस लिया"
+  },
+  "audit.actions.agent.approval.expired.label": {
+    "en": "dcbfa458e96b72a6",
+    "text": "एजेंट के लेन-देन का समय पर किसी ने उत्तर नहीं दिया"
+  },
+  "audit.actions.agent.approval.spent.label": {
+    "en": "bb8da57dc8e1fb19",
+    "text": "एजेंट के टोकन के लिए एक अनुमोदन उपयोग हुआ"
+  },
+  "audit.actions.agent.notice.failed.label": {
+    "en": "c2b41386b673e32b",
+    "text": "किसी को एजेंट होल्ड की सूचना नहीं दी जा सकी"
+  },
+  "audit.actions.agent.standing.granted.label": {
+    "en": "b8974164d1ce62ca",
+    "text": "किसी व्यक्ति ने एजेंट को एक कार्रवाई दोहराने दी"
+  },
+  "audit.actions.agent.standing.ended.label": {
+    "en": "15984b3659fea80b",
+    "text": "एक स्थायी अनुमोदन समाप्त हुआ"
+  },
+  "audit.actions.agent.standing.revoked.label": {
+    "en": "2193af1e0948f9da",
+    "text": "एक स्थायी अनुमोदन निरस्त किया गया"
+  },
+  "audit.actions.agent.standing.restored.label": {
+    "en": "c8d897bb5736428e",
+    "text": "समीक्षा के बाद एक स्थायी अनुमोदन बहाल किया गया"
+  },
+  "audit.actions.agent.standing.shortened.label": {
+    "en": "49efd625a2335cea",
+    "text": "एक स्थायी अनुमोदन की अवधि घटाई गई"
+  },
+  "audit.actions.agent.transaction-token.issued.label": {
+    "en": "dbe9a70f73143cfa",
+    "text": "एक Transaction Token जारी किया गया"
+  },
+  "audit.actions.agent.transaction-token.replaced.label": {
+    "en": "41e7c047c19584b6",
+    "text": "एक Transaction Token बदला गया"
+  },
+  "audit.actions.agent.session.administration.refused.label": {
+    "en": "232084621657ff2b",
+    "text": "एजेंट सत्र में एक लेखन अस्वीकार किया गया"
+  },
+  "audit.actions.agent.host.administration.refused.label": {
+    "en": "e0e153f188d0e02a",
+    "text": "एजेंट होस्ट में एक लेखन अस्वीकार किया गया"
+  },
+  "audit.actions.agent.hold.administration.refused.label": {
+    "en": "8159eb5a9281a4a0",
+    "text": "एजेंट होल्ड में एक लेखन अस्वीकार किया गया"
+  },
+  "audit.actions.agent.risk.administration.refused.label": {
+    "en": "7ef03eba412a7ce4",
+    "text": "एजेंट के जोखिम में एक लेखन अस्वीकार किया गया"
   },
   "audit.actions.spiffe.agent.create.label": {
     "en": "3d5c2896da415cbe",

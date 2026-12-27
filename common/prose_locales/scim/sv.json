@@ -115,6 +115,10 @@
     "en": "0042ecdb060ae12e",
     "text": "Ta bort."
   },
+  "scim.endpoints.agents": {
+    "en": "43b42849d53f5848",
+    "text": "Agenter (scim.agents, av som standard): agentregistret, genom åtgärderna i /admin-api/agents och för den som får utföra dem."
+  },
   "scim.endpoints.groups": {
     "en": "228c8cdc3717f718",
     "text": "Grupper, vars medlemmar upplöses från member, uniqueMember och memberUid lika."

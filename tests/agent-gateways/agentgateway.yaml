@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# agentgateway in front of two tool servers. The realm issues every token and
+# makes every decision. tests/protocol/sts_agent_gateway_agentgateway.js
+# fills in each name between at signs and writes the result.
+gateways:
+  default:
+    port: 3000
+mcp:
+  gateways: default
+  # No session outlives a request, so each one is judged by its own token.
+  statefulMode: stateless
+  prefixMode: never
+  failureMode: failClosed
+  policies:
+    # Only a token of this realm for this gateway.
+    jwtAuth:
+      mode: strict
+      issuer: "@ISSUER@"
+      audiences: ["@GATEWAY_AUDIENCE@"]
+      jwks:
+        url: "@JWKS_URI@"
+    # Two questions to the realm's AuthZEN endpoint: what may be seen, asked
+    # of every tool at once, and whether one call may go ahead. Neither
+    # answer is remembered.
+    extAuthz:
+      conditional:
+      - condition: mcp.methodName == "tools/list"
+        host: "@REALM_HOST@"
+        policies: &enforcement
+          backendTLS:
+            root: /gateway/ca.pem
+            cert: /gateway/pep.crt
+            key: /gateway/pep.key
+        protocol:
+          http:
+            path: '"@REALM_PATH@/access/v1/evaluations"'
+            addRequestHeaders: &json
+              content-type: '"application/json"'
+              :method: '"POST"'
+            body: |
+              {
+                "subject": {"type": "agent", "id": jwt.act.sub},
+                "action": {"name": "@SEEING@"},
+                "context": {"application": "@APPLICATION@", "sts_agent": {
+                  "session": jwt.sessionId,
+                  "delegation": jwt.relationshipId}},
+                "evaluations": [
+                  {"resource": {"type": "tool", "id": "@SEARCH@"}},
+                  {"resource": {"type": "tool", "id": "@PUBLISH@"}},
+                  {"resource": {"type": "tool", "id": "@PURGE@"}},
+                  {"resource": {"type": "tool", "id": "@BOOK@"}}
+                ]
+              }
+            metadata:
+              search: json(response.body).evaluations[0].decision
+              publish: json(response.body).evaluations[1].decision
+              purge: json(response.body).evaluations[2].decision
+              book: json(response.body).evaluations[3].decision
+      - condition: mcp.methodName == "tools/call"
+        host: "@REALM_HOST@"
+        policies: *enforcement
+        protocol:
+          http:
+            path: '"@REALM_PATH@/access/v1/evaluation"'
+            addRequestHeaders: *json
+            body: |
+              {
+                "subject": {"type": "agent", "id": jwt.act.sub},
+                "action": {"name": {"search": "read", "publish": "publish",
+                  "purge": "purge", "book": "book"}[mcp.tool.name]},
+                "resource": {"type": "tool", "id": {"search": "@SEARCH@",
+                  "publish": "@PUBLISH@", "purge": "@PURGE@",
+                  "book": "@BOOK@"}[mcp.tool.name]},
+                "context": {"application": "@APPLICATION@", "sts_agent": {
+                  "session": jwt.sessionId,
+                  "delegation": jwt.relationshipId}}
+              }
+            metadata:
+              permit: json(response.body).decision
+    authorization:
+      rules:
+      - require: mcp.methodName != "tools/call" || extauthz.permit == true
+    # What is left of a list, and a call again. No rule for a tool, no tool.
+    mcpAuthorization:
+      rules:
+      - mcp.methodName == "tools/call" && extauthz.permit == true
+      - mcp.methodName == "tools/list" && mcp.tool.name == "search" && extauthz.search == true
+      - mcp.methodName == "tools/list" && mcp.tool.name == "publish" && extauthz.publish == true
+      - mcp.methodName == "tools/list" && mcp.tool.name == "purge" && extauthz.purge == true
+      - mcp.methodName == "tools/list" && mcp.tool.name == "book" && extauthz.book == true
+  # A path for each tool server and a token for each path: the realm holds a
+  # token to the first audience it was exchanged for.
+  endpoints:
+  - path: /docs/mcp
+    targets:
+    - name: docs
+      mcp:
+        host: "@DOCS_URL@"
+      policies:
+        backendAuth:
+          # RFC 8693, as the agent the gateway is itself. The inbound token
+          # goes to the token endpoint and nowhere else.
+          oauthTokenExchange:
+            host: "@REALM_HOST@"
+            path: "@REALM_PATH@/oauth2/token"
+            policies: &realm
+              backendTLS:
+                root: /gateway/ca.pem
+            subjectToken: &inbound
+              source:
+                expression: jwt.rawToken.unredacted()
+            clientAuth: &client
+              method: clientSecretPost
+              clientId: "@APPLICATION@"
+              clientSecret:
+                file: /gateway/client-secret
+            audiences: ["@DOCS_AUDIENCE@"]
+            scopes: ["agw.docs"]
+            cache:
+              maxEntries: 0
+  - path: /calendar/mcp
+    targets:
+    - name: calendar
+      mcp:
+        host: "@CALENDAR_URL@"
+      policies:
+        backendAuth:
+          oauthTokenExchange:
+            host: "@REALM_HOST@"
+            path: "@REALM_PATH@/oauth2/token"
+            policies: *realm
+            subjectToken: *inbound
+            clientAuth: *client
+            audiences: ["@CALENDAR_AUDIENCE@"]
+            scopes: ["agw.calendar"]
+            cache:
+              maxEntries: 0

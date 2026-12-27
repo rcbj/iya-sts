@@ -108,7 +108,10 @@
 //     `typ`. Entries copied from the original's chain keep theirs. The
 //     subject is `urn:sts:client:<instance identifier>` in every mode, the
 //     form the delegation register's map already resolves to the
-//     application. `gnap.maxDerivationDepth` counts DERIVATIONS: the
+//     application. An agent's own client is named as the agent, `urn:uuid:`
+//     (#3028), as the token exchange names it: RFC 9635 defines no `act` and
+//     RFC 9767 leaves an introspection answer's other members to the server.
+//     `gnap.maxDerivationDepth` counts DERIVATIONS: the
 //     original client's entry is not one.
 //
 // A LIBRARY (rule 3): no route and no store. It requires
@@ -529,14 +532,17 @@ class GnapDelegation {
    *   original client when the token carries no chain yet
    * @param issuer - the GNAP authorization server's issuer, the derived
    *   token's own `iss`
+   * @param agents - the agent's urn, by the identifier of a client that is
+   *   an agent's own (#3028)
    * @returns `{ ok: true, act, depth }`, or a refusal past the cap
    */
   actorChainFor(rsId: string, originalAct: Json, originalClient: string,
-                issuer: string): Json {
+                issuer: string, agents?: Record<string, string>): Json {
     const { log, access } = this.deps;
     log.debug("Entering GnapDelegation.actorChainFor().");
     const entry = function (identifier: string): Json {
-      return { sub: GnapDelegation.actorSubject(identifier),
+      return { sub: (agents && agents[identifier]) ||
+                 GnapDelegation.actorSubject(identifier),
                iss: String(issuer) };
     };
     const prior = access.actorChain(originalAct) || [];

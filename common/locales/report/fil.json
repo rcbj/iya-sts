@@ -130,6 +130,7 @@
   "scheduleHow": "Sinusuri ang naka-on na iskedyul nang humigit-kumulang isang beses bawat minuto; ang pinakabagong pagkakataong hindi pa nakuha ay inilalagay sa pila bilang trabaho, ang una sa loob ng isang minuto mula sa pag-save. Bawat pagtakbo ay isang trabaho sa pahina ng Mga Trabaho, na pag-aari mo.",
   "downloadFailed": "Hindi ma-download ang resulta (HTTP {status}).",
   "saved": "Na-save.",
+  "savedNotShared": "Na-save ang depinisyon, pero hindi nabago ang mga grupong binabahagian nito. Tingnan ang mga grupo, pagkatapos ay mag-save ulit.",
   "deleted": "Nabura ang definition.",
   "queuedAs": "Nakapila bilang trabaho {id}.",
   "dismiss": "Isara",

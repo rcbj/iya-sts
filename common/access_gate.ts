@@ -129,7 +129,7 @@ import InstanceSlot = require('./instance_slot');
 // See tests/spire_api_access_policy.js.
 //
 // **EACH ONE ASKS AFTER ITS OWN CHECK AND NEVER INSTEAD OF IT.** The console's
-// two roles, SCIM's six RFC 7644 schemes and SPIRE's per-method table are
+// roles, SCIM's six RFC 7644 schemes and SPIRE's per-method table are
 // unchanged and still decide first; this is the layer above them, so a
 // deployment can narrow a surface by policy and an unedited one behaves
 // exactly as it did — the built-in document asks for a role only where
@@ -182,7 +182,7 @@ const RESOURCE = {
   // without touching either XACML surface (rcbj on #563, decision 2).
   AUTHZEN_API: 'authzen-api',
   // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13), and the third resource that
-  // is restricted from the start: `debugger/debugger_access.ts` puts the two
+  // is restricted from the start: `debugger/debugger_access.ts` puts the
   // console roles in the request, so only a console administrator is issued
   // the debugger permission or reaches the api it opens. Asked TWICE on
   // purpose — when the scope would be issued and on every call the api's
@@ -216,7 +216,12 @@ const RESOURCE = {
   PIV_KEY_ESCROW: 'piv-key-escrow',
   // THE SSH USER CA (#1955 P3): every requested principal is asked
   // independently through ISSUE_SSH_PRINCIPAL.
-  SSH_USER_CA: 'ssh-user-ca'
+  SSH_USER_CA: 'ssh-user-ca',
+  // THE ADMINISTRATION OF AN AI AGENT (#3028) and of what belongs to one: a
+  // host, a hold, a delegation, a session, a workload-evidence link, an
+  // approval. Asked by `common/agent_administration.ts` alone, which takes
+  // only a Permit. The rules are `xacml/agent_admin_rules.ts`'s.
+  AGENT_ADMINISTRATION: 'agent-administration'
 };
 
 // THE ACTIONS. Deliberately coarse — `read` and `write` are what the console's
@@ -256,7 +261,10 @@ const ACTION = {
   RECOVER_KEY: 'recover-key',
   // ISSUING AN SSH CERTIFICATE FOR ONE PRINCIPAL (#1955 P3): every
   // principal is a separate access decision.
-  ISSUE_SSH_PRINCIPAL: 'issue-ssh-principal'
+  ISSUE_SSH_PRINCIPAL: 'issue-ssh-principal',
+  // ADMINISTERING AN AI AGENT (#3028). Which act it is, on which object, is
+  // in the question's `agentObject`.
+  ADMINISTER_AGENT: 'administer-agent'
 };
 
 // The person a decision is about — the SECURITY CONTEXT's, never the
@@ -292,9 +300,13 @@ interface AccessRequest {
   owner?: unknown;
   requiredRoles?: string[];
   requiredAllRoles?: string[];
+  // Nothing is being done: a page asks whether to offer an act. The decision
+  // is the same one, and it is neither audited nor counted.
+  preview?: boolean;
   ownedObject?: OwnedObject | null;
   reportObject?: ReportObject | null;
   accessRequestObject?: AccessRequestObject | null;
+  agentObject?: AgentObject | null;
   // The one SSH certificate principal being considered (#1955 P3).
   sshPrincipal?: string;
   // And whether it is the person's uid or a group's name (the #1955
@@ -324,6 +336,32 @@ interface AccessRequestObject {
   door: string;
   // Every name the approver goes by, lowercased.
   approverIdentity: string[];
+}
+
+// What somebody would do about an AI agent (#3028): the object, the act, and
+// the facts the rules read. `xacml/agent_admin_rules.ts` says what each is.
+interface AgentObject {
+  kind: string;
+  id: string;
+  // The act, and the aspect of it asked about (`set-owners`).
+  acts: string[];
+  // The attributes it writes.
+  attributes: string[];
+  standing: string[];
+  caller: string[];
+  identity: string[];
+  relations: string[];
+  state: string[];
+  door: string;
+  // Sent only when the act changes them.
+  ownersAfter?: string[];
+  addressee?: string[];
+  approval?: string;
+  // The sign-in behind the question; no age is no sign-in.
+  signIn?: { age: number | null; limit: number; classes: string[] };
+  // How many agents in a row a delegation would allow, and the most the
+  // realm lets a person allow.
+  depth?: { asked: number; limit: number };
 }
 
 // A report definition or job the question is about (#1030). `owner` goes in
@@ -365,6 +403,8 @@ interface AccessAnswer {
   decision?: string;
   why?: string;
   policy?: unknown;
+  // The word the denying rule about an agent gave (#3028).
+  reason?: string;
   [key: string]: unknown;
 }
 

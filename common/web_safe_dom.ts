@@ -235,7 +235,9 @@ class WebSafeDom {
       return;
     }
     const content = WebSafeDom.fragment(element.ownerDocument, html);
-    if (position === 'afterbegin') {
+    if (position === 'beforebegin') {
+      element.before(content);
+    } else if (position === 'afterbegin') {
       element.prepend(content);
     } else {
       element.append(content);

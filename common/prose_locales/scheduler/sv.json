@@ -23,6 +23,54 @@
     "en": "09aece75f51ba3f5",
     "text": "Flyttar varje administratörsåtgärd som hålls kvar för en andra administratör (#2166) och vars tidsfrist har passerat till utgången, och skriver dess granskningsrad, avslutar som misslyckad en åtgärd vars nod stannade medan den kördes och tar bort en avslutad en vecka efter att den avslutades. En läsning tillämpar tidsfristen själv, så en utgången åtgärd körs aldrig mellan två körningar."
   },
+  "sched.jobs.agents.approvals.title": {
+    "en": "8426877414387e93",
+    "text": "Agenters begäranden om godkännande"
+  },
+  "sched.jobs.agents.approvals.describe": {
+    "en": "55c0a4bb4a750a17",
+    "text": "Lägger fram en transaktion som den första godkännaren inte besvarade för reservgruppen, registrerar de begäranden som gick ut och tar bort dem vars lagringstid har passerat (#3028)."
+  },
+  "sched.jobs.agents.decisions-retention.title": {
+    "en": "019658998147deeb",
+    "text": "Lagring av agentbeslut"
+  },
+  "sched.jobs.agents.decisions-retention.describe": {
+    "en": "1a89dfab544fb15e",
+    "text": "Tar bort registrerade beslut om agenter vars lagringstid har passerat (#3028)."
+  },
+  "sched.jobs.agents.host-counters.title": {
+    "en": "ba09446bc9434693",
+    "text": "Lagring av agentvärdars räknare"
+  },
+  "sched.jobs.agents.host-counters.describe": {
+    "en": "31c0d7ed8e53b52e",
+    "text": "I varje process, för varje sfär: tar bort processens egna räknarrader för agentvärdar som har tagits bort och för värdsessioner som inte längre sparas (#3028)."
+  },
+  "sched.jobs.agents.pause.title": {
+    "en": "f1481bbfe47132b1",
+    "text": "Pausregler för agenter"
+  },
+  "sched.jobs.agents.pause.describe": {
+    "en": "c25b841b3267abe3",
+    "text": "Stänger av eller sätter i karantän varje agent som har uppfyllt någon av sina pausregler (#3028)."
+  },
+  "sched.jobs.agents.records-retention.title": {
+    "en": "4a557bafe03e271b",
+    "text": "Lagring av agentsessioner"
+  },
+  "sched.jobs.agents.records-retention.describe": {
+    "en": "6e987717a0736280",
+    "text": "Antecknar de körningssessioner för agenter som upphörde med sin delegering, sin agent eller sin tid, och tar bort avslutade sessioner, utbytesbindningar, korrelationsrader, aviseringar och ersatta riskbedömningar vars lagringstid har passerat (#3028)."
+  },
+  "sched.jobs.agents.reviews.title": {
+    "en": "5f2e1d38f83ccf33",
+    "text": "Granskningar av agenter"
+  },
+  "sched.jobs.agents.reviews.describe": {
+    "en": "5d2a6fa6da169458",
+    "text": "Påminner en agents ansvariga två veckor innan granskningen ska göras och rapporterar en försenad granskning (#3028)."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Attributkällor: schemalagd uppdatering"

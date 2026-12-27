@@ -40,6 +40,28 @@ lives in code that a policy cannot change.
 | **The access policy** (`access-control`) | Who may reach the console, the management API, the portal, SCIM, the SPIRE Server API, the debugger, `/xacml` and the report API | [XACML: the embedded PEPs](xacml.md#the-embedded-peps-this-services-own-issuance-and-access) |
 | **The engine and the repository** | XACML 3.0, written in XML, JSON or ALFA, in a repository kept per realm | [XACML 3.0 and ALFA](xacml.md), [Configuring XACML and ALFA](configure-xacml.md) |
 | **Decisions for resource servers** | An AuthZEN Authorization API 1.0 evaluation endpoint, and a remote PEP that pulls the policies | [AuthZEN](authzen.md), [Remote PEP](remote-pep.md) |
+| **Decisions for gateways** | Each HTTP request a gateway receives, asked by Envoy's external authorization protocol | [Envoy external authorization](external-authorization.md) |
+
+## A gateway that speaks Envoy's protocol
+
+Envoy, agentgateway and other gateways can ask an outside service whether a
+request may go through. They ask by gRPC, with the method
+`envoy.service.auth.v3.Authorization/Check`, and Iya-STS can be that service:
+
+1. The gateway sends the request it received: its method, path, headers and
+   body, with the caller's access token.
+2. Iya-STS verifies the token and finds the
+   [rule](external-authorization.md#gateway-rules) for the request. The rule
+   says which action on which resource it is.
+3. The realm's XACML policy decides, as it does for
+   [AuthZEN](authzen.md). For an agent, its
+   [delegation](agent-delegation.md) is asked too.
+4. The gateway gets a yes, or a refusal to pass on to the caller.
+
+A request that no rule is for is refused. It is off by default, for each realm
+(`authzen.extAuthz`). [Envoy external authorization](external-authorization.md)
+has the set-up for both gateways, the rules, the answers, and calls that need
+a person's approval.
 
 ## How a request with `authorization_details` is decided
 

@@ -462,7 +462,7 @@ const { sessions } = authn;
 // WHO MAY USE THIS CONSOLE. A library (rule 3): it registers no route, so
 // requiring it here moves nothing in the router, and it requires only
 // config.js, helpers.js and audit.js — none of which requires it back. The two
-// roles it decides from are two ORDINARY GROUPS in the embedded directory,
+// roles it decides from are three ORDINARY GROUPS in the embedded directory,
 // which it reaches through a slot ldap_server.js fills; see its header for why
 // that is a directory group rather than a store of this console's own.
 import rbac = require('./admin_rbac');
@@ -1472,7 +1472,7 @@ const SECTIONS = [
                'grants nothing</strong>: no endpoint reads one and nothing ' +
                'decides anything on one. A token can CARRY one — see ' +
                '<code>groups.claim</code> — which is a different sentence. ' +
-               'The two named on <a href="/admin/rbac">Admin roles</a> are ' +
+               'The three named on <a href="/admin/rbac">Admin roles</a> are ' +
                'the exception and grant exactly one thing: this console.' },
       { path: '/admin/roles', label: 'Roles',
         blurb: 'Who holds a role, and what requires one. A role is a name a ' +
@@ -1484,8 +1484,9 @@ const SECTIONS = [
                'decision is made by the XACML PDP against a policy you can ' +
                'read and edit, never by an <code>if</code> in an issuance ' +
                'site. <strong>It is not <a href="/admin/rbac">Admin ' +
-               'roles</a></strong>, which is two directory groups that grant ' +
-               'this console and nothing else. An application that names no ' +
+               'roles</a></strong>, which is three directory groups that ' +
+               'grant this console and nothing else. An application that ' +
+               'names no ' +
                'required role requires <code>EVERYBODY</code>, which ' +
                'everybody holds, so an unedited service refuses nobody.' },
       { path: '/admin/applications', label: 'Applications',
@@ -1527,6 +1528,57 @@ const SECTIONS = [
                'compliance, and when it was last used. Click one to edit ' +
                'it, add or remove a key, give it to another owner or remove ' +
                'it; register one by hand at the foot of the list.' },
+      // AGENTS (#3028): a resident container, ou=agents, beside the people
+      // who own and sponsor the entries. An agent is not a person, a
+      // client, a service account or a device, and nothing here issues a
+      // token for one. Drawn by `admin-ui/web_agents.ts`.
+      { path: '/admin/agents', label: 'Agents',
+        blurb: 'Every agent this realm has registered, each an entry of ' +
+               'its own under <code>ou=agents</code>. An agent is not a ' +
+               'person, a client, a service account or a device. It starts ' +
+               'pending. The owner and the sponsor are people, and the ' +
+               'same person may be both. Activate, suspend, resume, ' +
+               'restrict, expire, revoke or terminate it here. None of ' +
+               'that changes a token.' },
+      // AGENT DELEGATIONS (#3028, section 6): who lets which agent do
+      // what. Drawn by `admin-ui/web_agent_delegations.ts`.
+      { path: '/admin/agent-delegations', label: 'Agent delegations',
+        blurb: 'Who lets which agent do what, and until when. Find a ' +
+               'delegation by its agent, by the person who delegated or ' +
+               'sponsors it, and by its state. One delegation shows the ' +
+               'chain above it, its limits, its open sessions, its ' +
+               'approvals and its history. Suspend, resume or revoke it ' +
+               'here, with a reason.' },
+      // AGENT HOLDS (#3028, section 14): whose agents are stopped on which
+      // host. Drawn by `admin-ui/web_agent_holds.ts`.
+      { path: '/admin/agent-holds', label: 'Agent holds',
+        blurb: 'Whose agents are stopped on which agent host, by whom and ' +
+               'why. Find the holds that stop an agent, a delegation or a ' +
+               'platform, place one, and restore one after review.' },
+      // AGENT PLATFORMS (#3028): whose assertions about agents are
+      // redeemed. Drawn by `admin-ui/web_agent_platforms.ts`.
+      { path: '/admin/agent-platforms', label: 'Agent platforms',
+        blurb: 'The outside issuers whose assertions about their own ' +
+               'agents this realm redeems for an access token. With none, ' +
+               'no such assertion is accepted. A registration authorizes ' +
+               'nothing by itself, and only a Security Administrator ' +
+               'changes one.' },
+      // STANDING APPROVALS (#3028, section 13): what people let agents
+      // repeat. Drawn by `admin-ui/web_agent_standing.ts`.
+      { path: '/admin/agent-standing', label: 'Standing approvals',
+        blurb: 'The activities that people let agents repeat without ' +
+               'asking them each time: what is fixed, how many runs were ' +
+               'used and when it ends. Nobody gives one here. Revoke one, ' +
+               'shorten it where the policy <code>agent-approval</code> ' +
+               'allows that, or put back one that ended on an error or on ' +
+               'risk.' },
+      // AGENT RISK (#3028, section 15). Drawn by
+      // `admin-ui/web_agent_risk.ts`.
+      { path: '/admin/agent-risk', label: 'Agent risk',
+        blurb: 'The agents marked as compromised, and the risk level of ' +
+               'one agent with the assessments behind it. An administrator ' +
+               'scores an agent or marks it, which suspends it. Only a ' +
+               'Security Administrator takes a mark off.' },
       // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): the dormant and disabled
       // accounts of the realm, a page at a time, out of
       // `common/account_review.ts`'s index; a list to act on, so a
@@ -4600,7 +4652,10 @@ class AdminConsole {
       // The off-screen default button of /admin/applications/new — see the
       // form there. Off-screen rather than `display:none`, which some
       // browsers skip when choosing the button Enter presses.
-      '.default-submit{position:absolute;left:-10000px;width:1px;height:1px;' +
+      // Off the START edge, where a page does not scroll: `left` made one read
+      // from right to left ten thousand pixels wide (#3353).
+      '.default-submit{position:absolute;inset-inline-start:-10000px;' +
+      'width:1px;height:1px;' +
       'overflow:hidden}' +
       // ---------------------------------------------------------------------
       // THE APPLICATION FIELD GRID (2026-09-30): cells that wrap to as many
@@ -5217,7 +5272,7 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.shellRuntimeFacts(). Nobody.");
       return {};
     }
-    // SIGNED IN AND HOLDING NEITHER CONSOLE ROLE (#454): nothing either. The
+    // SIGNED IN AND HOLDING NO CONSOLE ROLE (#454): nothing either. The
     // frame reaches such a person since ADMIN_CONSOLE is conferred on
     // everybody signing in to the console, and the process arrangement, the
     // database host and where the secrets come from are what
@@ -5236,7 +5291,7 @@ class AdminConsole {
   }
 
   /**
-   * Tells whether a gate is a signed-in person holding neither console role,
+   * Tells whether a gate is a signed-in person holding no console role,
    * where a token is required (#454).
    *
    * @param gate - the gate the shell is drawn for, or null
@@ -6182,7 +6237,7 @@ class AdminConsole {
   //   * IT NAMES SOMEBODY ELSE. `/logout` defaults to whoever is holding the
   //     cookie; this page always asks about a `user`, because an operator is
   //     looking AT a person rather than being one.
-  //   * IT IS BEHIND THE CONSOLE'S TWO ROLES. Reading it needs Admin Read and
+  //   * IT IS BEHIND THE CONSOLE'S ROLES. Reading it needs Admin Read and
   //     the form needs Admin Write, through the one gate at the top of this
   //     file. `/logout` is behind neither, because signing yourself out must
   //     not require a role.
@@ -6882,7 +6937,8 @@ class AdminConsole {
   // groups at all; three qualifications have landed since, and GROUPS_CAVEAT
   // below carries the first two: the groups claim (`groups.claim`) CARRIES a
   // membership into tokens and assertions without anything acting on it, the
-  // two console role groups grant this console (8b in admin-ui/CLAUDE.md), and
+  // three console role groups grant this console (8b in admin-ui/CLAUDE.md),
+  // and
   // a role under `ou=roles` may NAME a group (see /admin/roles). Otherwise they
   // are a directory's objects for a directory client to read, and a console
   // that listed them beside the tokens page without saying that would let
@@ -7594,15 +7650,29 @@ class AdminConsole {
    * Builds the whole configuration snapshot with, for each settings group,
    * the pages that edit it, and any SETTING_HOMES problems.
    *
+   * @param index - whether each setting is its key and its two flags alone,
+   *   which is what the page counts
    * @returns the configuration model
    */
-  configJson() {
+  configJson(index = false) {
     const { log, config } = this.deps;
     const self = this;
     log.debug("Entering AdminConsole.configJson().");
     const json = config.snapshot();
     // A sensitive parameter's value never leaves in an answer (#1478).
     json.groups = configDump.maskGroups(json.groups);
+    // THE PAGE COUNTS THE ROWS AND DRAWS NONE OF THEM (#3398): described,
+    // they are two megabytes, and over HTTP/2 Chrome sometimes never hands
+    // the end of so large a body to the page.
+    if (index) {
+      json.groups = json.groups.map(function (group) {
+        return Object.assign({}, group, {
+          settings: group.settings.map(function (setting) {
+            return { key: setting.key, editable: setting.editable,
+                     overridden: setting.overridden };
+          }) });
+      });
+    }
     json.homes = SETTING_HOMES.map(function (row) {
       return { group: row.group, pages: row.pages,
                labels: row.pages.map(self.labelOfPath.bind(self)) };
@@ -8786,6 +8856,11 @@ const SETTING_HOMES = [
   // installation, so the caps are process settings. There is no console
   // page of their own in this slice; /admin/config draws them.
   { group: 'Transactions', pages: ['/admin/config'] },
+  // AGENTS (#3028). Whether resolving a SPIFFE credential needs a
+  // current attestWorkload digest is a process policy. The register
+  // page is a static application and draws no settings form, so the
+  // option is drawn here with the other process facts.
+  { group: 'Agents', pages: ['/admin/config'] },
   // SELF-SERVICE (#1395). The switches live on the registration page.
   // Turning the master on does not turn a child on.
   { group: 'Self-service', pages: ['/admin/registration'] },
@@ -9439,8 +9514,9 @@ const DIRECTORY_PAGE_NAMES = ['service', 'directory', 'applications',
 // AND THE GROUP HALF (2026-09-06) — THE TWELFTH SLOT ON THIS FILE.
 //
 // It exists because /admin/groups was a READ and nothing else. This console
-// could report a dangling member, a claimed membership and the two groups that
-// decide who may use it, and could not create the group any of that is about:
+// could report a dangling member, a claimed membership and the three groups
+// that decide who may use it, and could not create the group any of that is
+// about:
 // the only two doors onto a group in this directory were an `ldapadd` on the
 // raw socket and `POST /scim/v2/Groups`. Rule 7 then owed the management API
 // nothing, because there was no control to mirror — which is how a hole stays
@@ -9460,7 +9536,7 @@ const DIRECTORY_PAGE_NAMES = ['service', 'directory', 'applications',
 // object rather than half-installing one.
 //
 // AND IT HOLDS NEITHER A DELETE NOR A REMOVE, deliberately. Taking a member out
-// of a group is `admin_rbac.js`'s revoke() for the two console roles and an
+// of a group is `admin_rbac.js`'s revoke() for the console roles and an
 // `ldapmodify` or a SCIM PATCH for every other group; deleting a group is a
 // SCIM DELETE or an `ldapdelete`. Those doors exist and work. What did not
 // exist anywhere but SCIM and the socket was CREATION, and a slot that grew the
@@ -9536,7 +9612,7 @@ const GROUP_WRITER_MEMBERS = ['createGroup', 'addGroupMember',
 // The page behind the gate above, and the second page here (after
 // /admin/groups) whose content comes from the directory rather than from this
 // service's own memory. It renders and decides nothing: `admin_rbac.js` holds
-// the two roles, the empty-roster rule and both writes, and this draws them —
+// the three roles, the empty-roster rule and both writes, and this draws them —
 // the same division /admin/groups keeps with `ldap_server.js`, and for the same
 // reason. A second opinion here about who is an administrator is the one bug in
 // this feature that would be genuinely dangerous.
@@ -9580,7 +9656,7 @@ const GROUP_WRITER_MEMBERS = ['createGroup', 'addGroupMember',
 // GET /admin/roles, POST /admin/roles — WHO HOLDS A ROLE, AND WHO REQUIRES ONE.
 //
 // **IT IS NOT `/admin/rbac`, WHICH IS THE PAGE NEXT DOOR, AND THE TWO ARE ONE
-// KEYSTROKE APART IN THE SIDEBAR.** That one has two roles, they are ordinary
+// KEYSTROKE APART IN THE SIDEBAR.** That one has three roles, they are ordinary
 // directory GROUPS, and they grant exactly one thing: this console. This one
 // has as many roles as somebody makes, they live in `ou=roles`, and what they
 // grant is being ISSUED something — a token, an assertion, a ticket, a
@@ -9665,7 +9741,7 @@ const GROUP_WRITER_MEMBERS = ['createGroup', 'addGroupMember',
 //     ANSWER. What a realm separates completely is what it ISSUES and what it
 //     is holding while it issues it. This paragraph used to say the embedded
 //     DIRECTORY was not separated at all; it has been a subtree per realm
-//     since 2026-08-25, and the two admin roles (2026-09-14, #32), SPIFFE's
+//     since 2026-08-25, and the admin roles (2026-09-14, #32), SPIFFE's
 //     trust domains and sockets (2026-09-12) and Kerberos (a KDC per realm on
 //     the shared port 88, 2026-09-15, #33) have followed it. What is still the
 //     process's is what has no name inside its protocol to carry a realm —

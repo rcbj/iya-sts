@@ -202,11 +202,31 @@ class PepAppIdentity {
    * @param {string} url - the URL
    * @returns {Promise<string>} the body
    */
-  fetchText(url) {
+  async fetchText(url) {
     log.debug("Entering PepAppIdentity.fetchText(). " + url);
+    const r = await this.send(url);
+    if (r.status !== HttpStatus.OK) {
+      log.debug("Leaving PepAppIdentity.fetchText(). Not 200.");
+      throw new Error(url + " answered " + r.status);
+    }
+    log.debug("Leaving PepAppIdentity.fetchText().");
+    return r.text;
+  }
+
+  /**
+   * One request to the service, bounded in size and time.
+   *
+   * @param {string} url - the URL
+   * @param {object} [opts] - `method` (GET), `headers`, `body` (text) and
+   *   `timeoutMs`
+   * @returns {Promise<object>} `{ status, headers, text }`
+   */
+  send(url, opts) {
+    log.debug("Entering PepAppIdentity.send(). " + util.stripQuery(url));
+    const o = opts || {};
     const why = this.refusalOf(url);
     if (why) {
-      log.debug("Leaving PepAppIdentity.fetchText(). Refused.");
+      log.debug("Leaving PepAppIdentity.send(). Refused.");
       return Promise.reject(new Error(why));
     }
     const asked = new URL(url);
@@ -216,7 +236,8 @@ class PepAppIdentity {
     const base = this.origins.get(asked.origin);
     const target = new URL(asked.pathname + asked.search, base);
     const secure = target.protocol === "https:";
-    const options = { method: "GET", timeout: FETCH_TIMEOUT_MS };
+    const options = { method: o.method || "GET", headers: o.headers || {},
+                      timeout: o.timeoutMs || FETCH_TIMEOUT_MS };
     if (secure) {
       // Verification stays on whatever is given; only the anchor varies.
       if (this.caFile) {
@@ -225,7 +246,7 @@ class PepAppIdentity {
         options.ca = this.config.caPem;
       }
     }
-    log.debug("Leaving PepAppIdentity.fetchText().");
+    log.debug("Leaving PepAppIdentity.send().");
     return new Promise(function (resolve, reject) {
       const request = (secure ? https : http).request(target, options,
                                                       function (res) {
@@ -240,18 +261,15 @@ class PepAppIdentity {
           chunks.push(chunk);
         });
         res.on("end", function () {
-          if (res.statusCode !== HttpStatus.OK) {
-            reject(new Error(url + " answered " + res.statusCode));
-            return;
-          }
-          resolve(Buffer.concat(chunks).toString("utf8"));
+          resolve({ status: res.statusCode, headers: res.headers,
+                    text: Buffer.concat(chunks).toString("utf8") });
         });
       });
       request.on("timeout", function () {
         request.destroy(new Error(url + " did not answer in time"));
       });
       request.on("error", reject);
-      request.end();
+      request.end(o.body);
     });
   }
 
@@ -398,8 +416,24 @@ class PepAppIdentity {
       log.debug("Leaving PepAppIdentity.bearerJwt(). " + out.why);
       return out;
     }
+    let keys = null;
     try {
-      const keys = await this.keysAt(url);
+      keys = await this.keysAt(url);
+    } catch (e) {
+      log.debug("Caught in PepAppIdentity.bearerJwt(): " +
+                ((e && e.message) || e));
+      // A fixed sentence: the echo is a response, and what the error says
+      // (and its stack) goes to the log, as everywhere in the companion.
+      log.warn("pep-app: the JWKS at " + url + " could not be read: " +
+               ((e && e.stack) || e));
+      // Not a word against the token: nobody could look at it.
+      out.unread = true;
+      out.why = "could not check it: the JWKS at " + url + " could not be " +
+                "read (the companion's log says why)";
+      log.debug("Leaving PepAppIdentity.bearerJwt(). No keys.");
+      return out;
+    }
+    try {
       const key = keys.filter(function (one) {
         return one.kid === parts.header.kid;
       })[0] || (keys.length === 1 ? keys[0] : null);
@@ -423,12 +457,10 @@ class PepAppIdentity {
     } catch (e) {
       log.debug("Caught in PepAppIdentity.bearerJwt(): " +
                 ((e && e.message) || e));
-      // A fixed sentence: the echo is a response, and what the error says
-      // (and its stack) goes to the log, as everywhere in the companion.
-      log.warn("pep-app: the JWKS at " + url + " could not be read: " +
-               ((e && e.stack) || e));
-      out.why = "could not check it: the JWKS at " + url + " could not be " +
-                "read (the companion's log says why)";
+      log.warn("pep-app: a token could not be checked by the key " +
+               parts.header.kid + ": " + ((e && e.stack) || e));
+      out.why = "the key it names does not check it (the companion's log " +
+                "says why)";
     }
     log.debug("Leaving PepAppIdentity.bearerJwt(). " + out.verified);
     return out;
@@ -438,7 +470,7 @@ class PepAppIdentity {
    * A `SAMLResponse` checked, answering the assertion's facts or why not.
    *
    * @param {string} encoded - the form's `SAMLResponse`, base64
-   * @returns {object} `{ ok, why?, nameId, attributes, issuer,
+   * @returns {object} `{ ok, why?, nameId, delegates, attributes, issuer,
    *   sessionIndex, notOnOrAfter }`
    */
   checkResponse(encoded) {
@@ -549,7 +581,15 @@ class PepAppIdentity {
       });
     const statement = assertion.getElementsByTagNameNS(SAML,
                                                        "AuthnStatement")[0];
+    // SAML 2.0's delegation condition: who acts for the subject, the first
+    // of them the farthest from this use of the assertion.
+    const delegates = Array.from(assertion.getElementsByTagNameNS(
+      "urn:oasis:names:tc:SAML:2.0:conditions:delegation", "Delegate"))
+      .map(function (el) {
+        return textOf(el, "NameID");
+      });
     const out = { ok: true, nameId: textOf(assertion, "NameID"),
+                  delegates: delegates,
                   attributes: attributes, issuer: textOf(assertion, "Issuer"),
                   sessionIndex: statement
                     ? String(statement.getAttribute("SessionIndex") || "")

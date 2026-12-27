@@ -123,7 +123,38 @@ model Approval {
 }
 
 /**
- * Section 5.4. Every member but these three is a realm's, read against its
+ * What a question about an AI agent may name (#3028): which of the agent's
+ * delegations, or which of its execution sessions, and the transaction an
+ * approval is claimed for. Every one is looked up in this service's own
+ * registers. Read only when the subject is an agent of the realm.
+ */
+model StsAgent {
+  @field(#{ maxLength: 128, nonEmpty: true, cite: "this service's own (#3028)" })
+  delegation?: string;
+
+  @field(#{ maxLength: 128, nonEmpty: true, cite: "this service's own (#3028)" })
+  session?: string;
+
+  /** The agent_transaction detail of the token exchange it is about. */
+  @field(#{ open: true, cite: "RFC 9396 section 2" })
+  transaction?: Record<unknown>;
+
+  @field(#{ maxItems: 64, itemMaxLength: 1024, cite: "this service's own (#3028)" })
+  scopes?: string[];
+
+  @field(#{ maxItems: 64, itemMaxLength: 1024, cite: "this service's own (#3028)" })
+  audiences?: string[];
+
+  /**
+   * The client whose token the enforcement point was shown. A hold on a host
+   * it runs on refuses; it counts for nothing else.
+   */
+  @field(#{ maxLength: 1024, nonEmpty: true, cite: "this service's own (#3028)" })
+  client?: string;
+}
+
+/**
+ * Section 5.4. Every member but these four is a realm's, read against its
  * catalogue — so THESE ARE THE RESERVED CONTEXT MEMBERS a catalogue row may
  * never name (`authzen_catalogue.ts`'s `RESERVED_CONTEXT` is this list),
  * declared in the order they are checked.
@@ -149,6 +180,11 @@ model Context {
             refusal: "{path} must be a non-empty string naming one of the applications this caller is scoped to.",
             cite: "this service's own (#563, decision 1)" })
   application?: string;
+
+  /** Which delegation or session of an agent the question is about. */
+  @field(#{ refusal: "{path} must be an object naming a delegation or a session of the agent.",
+            cite: "this service's own (#3028)" })
+  sts_agent?: StsAgent;
 }
 
 // ---------------------------------------------------------------------------

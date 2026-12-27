@@ -69,6 +69,14 @@ const log = bunyan.createLogger({
   level: process.env.LOG_LEVEL || process.env.STS_LOG_LEVEL || 'info'
 });
 
+/** What a store is about to write, as `agent_limits.ts` is asked it. */
+interface LimitAsked {
+  write: 'setting' | 'policy' | 'reset' | 'realm' | 'entry';
+  settings?: string[];
+  role?: { name: string, after: any };
+  group?: { dn: string, members: string[] };
+}
+
 /** Who is writing, as a door states it. */
 interface WritePrincipal {
   /** The door: `ldap`, `scim`, `admin-api`, `account-api`. */
@@ -87,10 +95,24 @@ interface WritePrincipal {
    */
   mayChange?: (dn: string, fields: string[]) => boolean;
   /**
+   * Whether this principal is refused a write of one application entry, and
+   * why (`agent_stewards.ts`'s `applicationGuard()`, #3028). Asked at the
+   * write, by whichever act makes it.
+   */
+  applicationRefusal?: (dn: string, act: 'create' | 'update' | 'delete',
+    clients: string[]) => { ok: false, errors: string[] } | null;
+  /**
+   * Whether this principal is refused a write of what limits agents, and
+   * why (`agent_limits.ts`'s `guard()`, #3028). Asked by each store.
+   */
+  limits?: (asked: LimitAsked) => { ok: false, errors: string[] } | null;
+  /**
    * The first refusal the directory made for this principal, so a door
    * whose action folded it into its own answer can still say what it was.
+   * `answer` is a refusal with its own code and sentence.
    */
-  refused?: { fields: string[]; sentence: string; dn: string };
+  refused?: { fields: string[]; sentence: string; dn: string;
+    answer?: { ok: false, errors: string[] } };
 }
 
 /** One object's protected fields, as the model states them. */
@@ -109,6 +131,9 @@ const current = new asyncHooks.AsyncLocalStorage<WritePrincipal | null>();
 // is not changing it, and nobody asked for it; a field that held a value is
 // asked as ever.
 const filled = new asyncHooks.AsyncLocalStorage<string[]>();
+
+// An entry directly under `ou=groups`.
+const GROUP_CONTAINER = /^(?:\\.|[^,\\])*,\s*ou\s*=\s*groups\s*,/i;
 
 /**
  * The protected fields, and the question each write door asks.
@@ -384,6 +409,56 @@ class ProtectedFields {
   }
 
   /**
+   * A store's question before it writes a setting, a policy, a role or the
+   * members of a group: whether the principal in progress is refused it. A
+   * write with no principal is the service's own.
+   *
+   * @param asked - what is written
+   * @returns the refusal with its code, or null
+   */
+  static limitRefusal(asked: LimitAsked):
+      { ok: false, errors: string[] } | null {
+    log.debug("Entering ProtectedFields.limitRefusal(). " + asked.write);
+    const principal = ProtectedFields.principal();
+    const refused = principal && principal.limits
+      ? principal.limits(asked) : null;
+    if (refused && principal) {
+      principal.refused = principal.refused || { fields: [],
+        dn: asked.group ? asked.group.dn : '',
+        sentence: refused.errors.join(' '), answer: refused };
+    }
+    log.debug("Leaving ProtectedFields.limitRefusal(). " + !!refused);
+    return refused;
+  }
+
+  /**
+   * The directory's question where it writes or deletes an application's
+   * entry: whether the principal in progress is refused this one. A write
+   * with no principal is the service's own.
+   *
+   * @param dn - the entry
+   * @param act - what is done to it
+   * @param clients - the client ids it has, and those it would have
+   * @returns the refusal, or null
+   */
+  static applicationRefusal(dn: string, act: 'create' | 'update' | 'delete',
+                            clients: string[]):
+      { ok: false, errors: string[] } | null {
+    log.debug("Entering ProtectedFields.applicationRefusal(). " + act);
+    const principal = ProtectedFields.principal();
+    const refused = principal && principal.applicationRefusal
+      ? principal.applicationRefusal(String(dn), act, clients) : null;
+    if (refused && principal) {
+      principal.refused = principal.refused || { fields: [], dn: String(dn),
+        sentence: refused.errors.join(' '), answer: refused };
+      log.info('protected-fields: refusing ' + principal.door + ' ' +
+               (principal.who || '(nobody)') + ' to ' + act + ' ' + dn + '.');
+    }
+    log.debug("Leaving ProtectedFields.applicationRefusal(). " + !!refused);
+    return refused;
+  }
+
+  /**
    * The directory's question at a write that replaces an existing entry or
    * writes one of its attributes: the protected fields it changes, when the
    * principal in progress does not hold ADMIN_WRITE. Null when it may.
@@ -410,6 +485,16 @@ class ProtectedFields {
         return derived.indexOf(name) < 0 ||
           ProtectedFields.valuesIn(before, name).length > 0;
       });
+    // A GROUP GIVES RIGHTS THROUGH WHO IS IN IT (#3028).
+    const limited = fields.length && GROUP_CONTAINER.test(String(dn))
+      ? ProtectedFields.limitRefusal({ write: 'entry', group: {
+        dn: String(dn), members: ProtectedFields.valuesIn(after, 'member') } })
+      : null;
+    if (limited) {
+      log.debug("Leaving ProtectedFields.refusal(). It limits agents.");
+      return { who: principal.who, door: principal.door, fields: fields,
+               sentence: limited.errors.join(' ') };
+    }
     if (!fields.length || ProtectedFields.holds(principal) ||
         ProtectedFields.mayChange(principal, dn, fields)) {
       log.debug("Leaving ProtectedFields.refusal(). Allowed.");

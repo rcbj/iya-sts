@@ -37,13 +37,19 @@ AuthZEN is an addition. The XACML endpoints (`/xacml`, `/xacml/pdp`,
 the two is where the decision is made: a remote PEP pulls the policies and
 decides locally, and an AuthZEN PEP asks this service per request.
 
+A gateway that speaks Envoy's protocol instead of AuthZEN can ask by
+[Envoy external authorization](external-authorization.md), which turns each
+HTTP request into one of these questions.
+
 The [remote PEP](remote-pep.md#an-authzen-edge-pdp) container answers the same
 access evaluations itself, as an **edge PDP** over the policy and the attribute
 catalogue it pulls from the realm — so a PEP in its network can ask a PDP
 nearby, and gets the answer the service would give. An evaluation about an
 application that enforces fine-grained authorization, whose policy the edge
 PDP is never sent, it forwards to this service (see
-[Applications with their own policy](#applications-with-their-own-policy)).
+[Applications with their own policy](#applications-with-their-own-policy)). It
+also forwards every question
+[about an agent](remote-pep.md#questions-about-an-agent-forwarded).
 **It admits the callers
 this realm admits**, pulled from the service: who holds `AUTHZEN_PEPS` as the
 access-control policy decides it, by their certificates, with their
@@ -126,7 +132,9 @@ Refused:
 * anything in `urn:sts:xacml:` (roles, the realm, the protocol, the caller,
   the application, and every other trusted fact);
 * `subject-id`, `resource-id`, `action-id`, and the current date and time;
-* `context.application` and `context.supported_obligations`;
+* `context.application`, `context.supported_obligations` and
+  `context.sts_agent`, which says which work of an AI agent a question is
+  about ([Agents](agents.md#what-an-agent-may-do));
 * in a subject category, a bare directory attribute name such as
   `employeeType`. Use an identifier of your own, such as
   `urn:example:department`.
@@ -284,6 +292,10 @@ A PEP that sends `"context": { "supported_obligations": ["step-up"] }` gets:
     { "id": "obligation-1", "type": "step-up",
       "properties": { "acr_value": "phr" } } ] } }
 ```
+
+A `false` has an obligation beside it in one case: an AI agent was denied
+something that a person can approve. The access stays denied. See
+[Why it was decided](agents.md#why-it-was-decided).
 
 The metadata lists the types as `supported_obligations`.
 `authzen.obligationsProfile` turns the profile off.
@@ -1617,6 +1629,8 @@ live source; this table is a copy.
 | `authzen.accessRequestSignals` | `STS_AUTHZEN_ACCESS_REQUEST_SIGNALS` | `false` | An application's finished request sends `access-request-finished` to the Shared Signals streams it owns (see *Standing subscriptions*) |
 | `authzen.callbackAttempts` | `STS_AUTHZEN_CALLBACK_ATTEMPTS` | `5` | How many times a finished access request's callback is sent, the first included. `1` is one attempt. An application's `appAuthzenCallbackConfig` may set another bound for one URL |
 | `authzen.callbackBackoffS` | `STS_AUTHZEN_CALLBACK_BACKOFF_S` | `60` | Seconds to wait after the first failed callback; each later wait doubles, up to a day. The job runs every 60 seconds, so a shorter wait is not offered. An application's `appAuthzenCallbackConfig` may set a longer wait for one URL |
+| `authzen.extAuthz` | `STS_AUTHZEN_EXT_AUTHZ` | `false` | Gateways may ask by [Envoy external authorization](external-authorization.md) |
+| `authzen.extAuthzMaxMessageBytes` | `STS_AUTHZEN_EXT_AUTHZ_MAX_MESSAGE_BYTES` | `1048576` | The largest external authorization check that is read |
 | `authzen.externalPdp` | `STS_AUTHZEN_EXTERNAL_PDP` | `false` | Ask an external PDP before issuing an OAuth access token for a token exchange (see *Asking an external PDP*) |
 | `authzen.externalPdpUrl` | `STS_AUTHZEN_EXTERNAL_PDP_URL` | *(empty)* | The external PDP's `POST /access/v1/evaluations`, absolute https, no userinfo, query or fragment |
 | `authzen.externalPdpTimeoutMs` | `STS_AUTHZEN_EXTERNAL_PDP_TIMEOUT_MS` | `5000` | How long to wait for the external PDP, in milliseconds |
@@ -1695,4 +1709,6 @@ an `authzen:evaluate` access token, which may be signed with ML-DSA
   policy
 * [Remote PEP](remote-pep.md) — the container that pulls the policies and
   decides locally, and answers AuthZEN as an edge PDP
+* [Envoy external authorization](external-authorization.md) — a gateway asks
+  in Envoy's form, and it is answered as an AuthZEN evaluation
 * [Error codes](error-codes.md) — the `STS-AUTHZEN-*` section

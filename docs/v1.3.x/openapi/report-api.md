@@ -194,7 +194,7 @@ Scope: `report:read`, `report:use`, `report:admin`.
 | `sources[].fields[].type` | one of `string`, `number`, `boolean`, `timestamp` |  |  |
 | `sources[].fields[].values` | list |  | Every value the field can hold, when it is an enumeration; the page draws a dropdown of them for equals and not equals. Absent for an open field. |
 | `sources[].fields[].values[]` | string |  |  |
-| `sources[].id` | one of `users`, `groups`, `applications`, `federation`, `authMechanisms`, `auditEvents`, `authActivity`, `serviceMetrics`, `reportJobs`, `credentialHolders`, `attributeSources`, `postLoginProgress`, `passkeyHistory`, `passkeyCeremonies`, `authzenSubjects`, `authzenResources`, `authzenActions` |  |  |
+| `sources[].id` | one of `users`, `groups`, `applications`, `federation`, `authMechanisms`, `auditEvents`, `authActivity`, `serviceMetrics`, `reportJobs`, `credentialHolders`, `attributeSources`, `postLoginProgress`, `passkeyHistory`, `passkeyCeremonies`, `agents`, `agentDelegations`, `authzenSubjects`, `authzenResources`, `authzenActions` |  |  |
 | `sources[].paging` | one of `limit` |  |  |
 | `sources[].presets` | list |  | Predefined queries (#1110): a name and a whole query document the page offers as a starting point. Data, not a stored definition: nobody owns one and nothing runs it until somebody does. |
 | `sources[].presets[].document` | object |  |  |
@@ -210,7 +210,7 @@ Scope: `report:read`, `report:use`, `report:admin`.
 | `sources[].presets[].document.orderBy[].field` | string | yes |  |
 | `sources[].presets[].document.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `sources[].presets[].document.select[]` | string |  |  |
-| `sources[].presets[].document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `sources[].presets[].document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `sources[].presets[].document.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `sources[].presets[].document.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `sources[].presets[].document.where (shape 1).args` | list | yes |  |
@@ -313,7 +313,7 @@ Scope: `report:read`, `report:use`, `report:admin`.
 | `source.fields[].type` | one of `string`, `number`, `boolean`, `timestamp` |  |  |
 | `source.fields[].values` | list |  | Every value the field can hold, when it is an enumeration; the page draws a dropdown of them for equals and not equals. Absent for an open field. |
 | `source.fields[].values[]` | string |  |  |
-| `source.id` | one of `users`, `groups`, `applications`, `federation`, `authMechanisms`, `auditEvents`, `authActivity`, `serviceMetrics`, `reportJobs`, `credentialHolders`, `attributeSources`, `postLoginProgress`, `passkeyHistory`, `passkeyCeremonies`, `authzenSubjects`, `authzenResources`, `authzenActions` |  |  |
+| `source.id` | one of `users`, `groups`, `applications`, `federation`, `authMechanisms`, `auditEvents`, `authActivity`, `serviceMetrics`, `reportJobs`, `credentialHolders`, `attributeSources`, `postLoginProgress`, `passkeyHistory`, `passkeyCeremonies`, `agents`, `agentDelegations`, `authzenSubjects`, `authzenResources`, `authzenActions` |  |  |
 | `source.paging` | one of `limit` |  |  |
 | `source.presets` | list |  | Predefined queries (#1110): a name and a whole query document the page offers as a starting point. Data, not a stored definition: nobody owns one and nothing runs it until somebody does. |
 | `source.presets[].document` | object |  |  |
@@ -329,7 +329,7 @@ Scope: `report:read`, `report:use`, `report:admin`.
 | `source.presets[].document.orderBy[].field` | string | yes |  |
 | `source.presets[].document.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `source.presets[].document.select[]` | string |  |  |
-| `source.presets[].document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `source.presets[].document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `source.presets[].document.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `source.presets[].document.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `source.presets[].document.where (shape 1).args` | list | yes |  |
@@ -445,7 +445,7 @@ Scope: `report:read`, `report:use`, `report:admin`.
 | `definitions[].document.orderBy[].field` | string | yes |  |
 | `definitions[].document.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `definitions[].document.select[]` | string |  |  |
-| `definitions[].document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `definitions[].document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `definitions[].document.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `definitions[].document.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `definitions[].document.where (shape 1).args` | list | yes |  |
@@ -560,7 +560,7 @@ Scope: `report:use`, `report:admin`.
 | `document.orderBy[].field` | string | yes |  |
 | `document.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `document.select[]` | string |  |  |
-| `document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `document.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `document.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `document.where (shape 1).args` | list | yes |  |
@@ -612,7 +612,7 @@ Scope: `report:use`, `report:admin`.
 | `definition.document.orderBy[].field` | string | yes |  |
 | `definition.document.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `definition.document.select[]` | string |  |  |
-| `definition.document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `definition.document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `definition.document.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `definition.document.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `definition.document.where (shape 1).args` | list | yes |  |
@@ -740,7 +740,7 @@ Scope: `report:read`, `report:use`, `report:admin`.
 | `definition.document.orderBy[].field` | string | yes |  |
 | `definition.document.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `definition.document.select[]` | string |  |  |
-| `definition.document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `definition.document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `definition.document.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `definition.document.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `definition.document.where (shape 1).args` | list | yes |  |
@@ -867,7 +867,7 @@ Scope: `report:use`, `report:admin`.
 | `document.orderBy[].field` | string | yes |  |
 | `document.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `document.select[]` | string |  |  |
-| `document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `document.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `document.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `document.where (shape 1).args` | list | yes |  |
@@ -919,7 +919,7 @@ Scope: `report:use`, `report:admin`.
 | `definition.document.orderBy[].field` | string | yes |  |
 | `definition.document.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `definition.document.select[]` | string |  |  |
-| `definition.document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `definition.document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `definition.document.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `definition.document.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `definition.document.where (shape 1).args` | list | yes |  |
@@ -1148,7 +1148,7 @@ Scope: `report:use`, `report:admin`.
 | `job.query.orderBy[].field` | string | yes |  |
 | `job.query.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `job.query.select[]` | string |  |  |
-| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `job.query.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `job.query.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `job.query.where (shape 1).args` | list | yes |  |
@@ -1298,7 +1298,7 @@ Scope: `report:use`, `report:admin`.
 | `definition.document.orderBy[].field` | string | yes |  |
 | `definition.document.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `definition.document.select[]` | string |  |  |
-| `definition.document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `definition.document.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `definition.document.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `definition.document.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `definition.document.where (shape 1).args` | list | yes |  |
@@ -1515,7 +1515,7 @@ Scope: `report:read`, `report:use`, `report:admin`.
 | `jobs[].query.orderBy[].field` | string | yes |  |
 | `jobs[].query.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `jobs[].query.select[]` | string |  |  |
-| `jobs[].query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `jobs[].query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `jobs[].query.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `jobs[].query.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `jobs[].query.where (shape 1).args` | list | yes |  |
@@ -1614,7 +1614,7 @@ Scope: `report:use`, `report:admin`.
 | `orderBy[].field` | string | yes |  |
 | `select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `select[]` | string |  |  |
-| `source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `where (shape 1).args` | list | yes |  |
@@ -1667,7 +1667,7 @@ Scope: `report:use`, `report:admin`.
 | `job.query.orderBy[].field` | string | yes |  |
 | `job.query.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `job.query.select[]` | string |  |  |
-| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `job.query.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `job.query.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `job.query.where (shape 1).args` | list | yes |  |
@@ -1802,7 +1802,7 @@ Scope: `report:read`, `report:use`, `report:admin`.
 | `job.query.orderBy[].field` | string | yes |  |
 | `job.query.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `job.query.select[]` | string |  |  |
-| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `job.query.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `job.query.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `job.query.where (shape 1).args` | list | yes |  |
@@ -1923,7 +1923,7 @@ Scope: `report:use`, `report:admin`.
 | `job.query.orderBy[].field` | string | yes |  |
 | `job.query.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `job.query.select[]` | string |  |  |
-| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `job.query.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `job.query.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `job.query.where (shape 1).args` | list | yes |  |
@@ -2270,7 +2270,7 @@ Scope: `report:use`, `report:admin`.
 | `orderBy[].field` | string | yes |  |
 | `select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `select[]` | string |  |  |
-| `source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `where (shape 1).args` | list | yes |  |
@@ -2342,7 +2342,7 @@ As `text/csv`.
 | `job.query.orderBy[].field` | string | yes |  |
 | `job.query.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `job.query.select[]` | string |  |  |
-| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `job.query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `job.query.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `job.query.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `job.query.where (shape 1).args` | list | yes |  |
@@ -2558,7 +2558,7 @@ Scope: `report:read`, `report:use`, `report:admin`.
 | `schedules[].jobs[].query.orderBy[].field` | string | yes |  |
 | `schedules[].jobs[].query.select` | list |  | The fields, at most 64, each once. A count may name none, as three presets do. |
 | `schedules[].jobs[].query.select[]` | string |  |  |
-| `schedules[].jobs[].query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
+| `schedules[].jobs[].query.source` | string | yes | One source, by its id in the catalog: users, groups, applications, federation, authMechanisms, auditEvents, authActivity, serviceMetrics, reportJobs, credentialHolders, attributeSources, postLoginProgress, passkeyHistory, passkeyCeremonies, agents, agentDelegations, authzenSubjects, authzenResources, authzenActions. An array is invalid_query. |
 | `schedules[].jobs[].query.where` | one of 6 shapes |  | A comparison, or and, or, or not. A comparison names field and either value or param, not both. in takes an array. isNull names only the field. The form offers three comparisons and does not offer in; the API does. Null is no filter. |
 | `schedules[].jobs[].query.where (shape 1)` | object |  | and or or over between 1 and 16 filters. |
 | `schedules[].jobs[].query.where (shape 1).args` | list | yes |  |

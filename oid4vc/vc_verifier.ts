@@ -71,11 +71,10 @@
 // buildVpRequest(), because the configuration can change while a presentation
 // is in flight.
 //
-// It shares nothing with vc_issuer.ts but the key: this is the OTHER side of
-// the exchange, and it verifies what arrives from first principles rather than
-// by asking the issuer module what it produced. That is deliberate — a verifier
-// that called the issuer's own code to check a presentation would agree with it
-// about any mistake they had in common.
+// What arrives is verified here, from first principles, the issuer's
+// signature included: a verifier that asked the issuer to check it would share
+// any mistake the two had in common. An agent's credential (#3028) is then
+// asked about in the agent register, by `vc_agent.ts`.
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -138,6 +137,7 @@ import revocationStatus = require('../common/revocation_status');
 import stats = require('../common/admin_stats');
 import cacheRegistry = require('../common/cache_registry');
 import vcConfigs = require('./vc_configs');
+import VcAgent = require('./vc_agent');
 // Which JWS algorithms are offered, signed with and accepted, and the wallet
 // compatibility mode (#657).
 import VcAlgorithms = require('./vc_algorithms');
@@ -197,6 +197,8 @@ interface BoundedStore extends Store {
 
 interface VcVerifierDeps {
   log: typeof helpers.log;
+  // The agent register's two credentials (#3028).
+  vcAgent: VcAgent;
   logArtifact: typeof helpers.logArtifact;
   STS: typeof helpers.STS;
   baseUrlOf: typeof helpers.baseUrlOf;
@@ -651,6 +653,7 @@ class VcVerifier {
     helpers.log.debug("Leaving VcVerifier.defaultDeps().");
     return {
       log: helpers.log,
+      vcAgent: new VcAgent(VcAgent.defaultDeps()),
       logArtifact: helpers.logArtifact,
       STS: helpers.STS,
       baseUrlOf: helpers.baseUrlOf,
@@ -4143,6 +4146,17 @@ class VcVerifier {
       if (['_sd', '_sd_alg', 'cnf'].indexOf(k) >= 0) return;
       if (!(k in result.claims)) result.claims[k] = payload[k];
     });
+
+    // AN AGENT'S OR A DELEGATION'S CREDENTIAL (#3028) is worth what this
+    // realm's register says now, asked only once the issuer's signature has
+    // verified. A yes grants nothing. Any other type adds no check.
+    const issuerSigned = checks.some(function (one) {
+      return one.name === 'Issuer signature' && one.ok === true;
+    });
+    const stored = issuerSigned ? this.deps.vcAgent.presented(payload) : null;
+    if (stored) {
+      this.vpCheck(checks, 'Stored relationship', stored.ok, stored.sentence);
+    }
 
     // --- the Key Binding JWT -------------------------------------------------
     let kbHeader: any = {};

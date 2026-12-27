@@ -25,11 +25,15 @@ function run(t) {
   // this list in the same commit.
   const MARKED = {
     account: [
-      'actOnDevices', 'actOnOpenPgp', 'actOnPublishedDid', 'actOnTokens',
-      'answerDeviceRequest', 'answerSignIn', 'answerSignInRequest',
+      'actOnDevices', 'actOnOpenPgp', 'actOnOwnAgentDelegation',
+      'actOnPublishedDid', 'actOnTokens',
+      'answerAgentApproval', 'answerAgentSponsorship',
+      'signAgentAccountabilityRecord', 'answerDeviceRequest', 'answerSignIn',
+      'answerSignInRequest',
       'changeAppPasswords', 'changeCertificates', 'changeMfa',
       'changePassword', 'changeSigningKeys', 'connectAccount',
-      'decideAccessRequest', 'enrolKey', 'issueSshCertificate',
+      'decideAccessRequest', 'enrolKey', 'grantOwnAgentDelegation',
+      'issueSshCertificate',
       'linkClaimSource', 'makeKeytab', 'postEmail',
       'postSelfServiceDeletion', 'postSelfServiceLinksStart',
       'postSelfServiceLinksUnlink', 'postSelfServiceMarketingAccept',
@@ -38,7 +42,7 @@ function run(t) {
       'postSelfServiceSessionsEnd', 'postTransactionsProbe',
       'postTransactionsProbeNavigation', 'removeIssuedCredential', 'removeKey',
       'renameKey', 'revokeGnapGrant', 'revokeSshCertificate', 'setDelegate',
-      'withdrawConsent'
+      'submitOwnAgentEvidence', 'withdrawConsent'
     ],
     management: [
       'addApplicationClientSecret', 'addRoleMember', 'clearAuthenticatorApp',

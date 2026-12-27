@@ -280,8 +280,8 @@
     "text": "AuthZEN"
   },
   "listeners.applications.authzen.what": {
-    "en": "26f176a9b231df2f",
-    "text": "AuthZEN Authorization API：基于 XACML 引擎的访问评估，以及其元数据文档。"
+    "en": "e9b66d18bb89f8bd",
+    "text": "AuthZEN Authorization API：基于 XACML 引擎的访问评估、其元数据文档，以及网关的外部授权检查。"
   },
   "listeners.applications.uma.label": {
     "en": "6d9ae1cf94d49aa6",

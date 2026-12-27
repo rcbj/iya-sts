@@ -28,14 +28,29 @@
 //     and `admin.securityGroup` (pointing the setting at another group is a
 //     grant). Without it, Admin Write could make itself a Security
 //     Administrator in one request and the separation would be cosmetic.
+//   * `attestation` — `agents.requireAttestation` (#3028): whether an
+//     agent's use needs current workload evidence. Turning it off lets an
+//     agent whose workload nobody has checked go on.
+//   * `platform` — any write of an agent platform registration (#3028): it
+//     says whose signature this realm believes about agents.
 //   * `holder` — acting on the account of a person who HOLDS the role: a
 //     password reset, a disable, a deletion, a cleared factor, a certificate
 //     issued in their name. Without it, Admin Write could reset a Security
-//     Administrator's password and sign in as them.
+//     Administrator's password and sign in as them. AN APPLICATION THAT
+//     HOLDS THE ROLE is one too (#3283), for what it authenticates with: its
+//     secrets, its keys, its certificates, and the attributes that say which
+//     of them is taken (`APPLICATION_CREDENTIALS`); and for making or
+//     deleting the entry the role names, which sets them all. The rest of its
+//     entry stays Admin Write's.
 //
-// XACML, ALFA, fine-grained authorization, AuthZEN, delegation policy and the
-// `xacml.*` switches are NOT here, by rcbj's decision: they stay Admin
-// Write's.
+//   * `standing` — an entry of `ou=policies` that decides standing
+//     approvals (#3028): made, changed, enabled, disabled, renamed or
+//     deleted. `xacml/standing_policy.ts` says which entries those are, and
+//     it is asked about the entry before the act and after it.
+//
+// ALL OTHER XACML, ALFA, fine-grained authorization, AuthZEN, delegation
+// policy and the `xacml.*` switches are NOT here, by rcbj's decision: they
+// stay Admin Write's.
 //
 // **A REFERENCE IS A CHANGE ONLY WHEN IT CHANGES.** The console's field grids
 // post every field they draw, the policy reference among them, on every Save
@@ -71,11 +86,50 @@ const NO_POLICY = 'default';
 // The setting that names the Security Administrator's group.
 const SECURITY_GROUP_SETTING = 'admin.securityGroup';
 
+// The setting that makes an agent's use need a current attestation (#3028).
+const ATTESTATION_SETTING = 'agents.requireAttestation';
+
+// The setting that says what an agent nobody assessed counts as (#3028).
+const UNASSESSED_SETTING = 'agents.unassessedRisk';
+
+// The settings that say what no agent does, and what one does alone (#3028).
+const OPERATION_SETTINGS = ['agents.operationClasses',
+  'agents.neverOperations', 'agents.neverResources'];
+
+// The setting that names who signs for the realm's agents (#3028).
+const ACCOUNTABLE_SETTING = 'agents.accountablePerson';
+
 // The console pages a security change can be a write of — every `case` of
 // `classify()`. A caller may skip reading a body for any other page.
+// The gate knows an act only by an `:action` route, so an operation that is one
+// of these is declared with `ApiRows.actions()` and never by a path of its own.
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
+  '/admin/realms',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',
-  '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens']);
+  '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens',
+  '/admin/agents', '/admin/agent-platforms', '/admin/agent-risk',
+  '/admin/xacml']);
+
+// WHAT AN APPLICATION AUTHENTICATES WITH (#3283): the attributes, lower-cased,
+// an entry's or the first part of several, with the two names it does it
+// under, by either of which a role lists it, and the actions of
+// `/admin/applications` that make, show, change or take away one of them.
+// `tests/console_role_question.js` holds the first to the directory's list
+// of secrets.
+const APPLICATION_CREDENTIALS = Object.freeze(['oauthclientsecret',
+  'oauthtokenendpointauth', 'oauthjwks', 'oauthassertion',
+  'oauthsamlassertion', 'oauthtlsclient', 'appregistrationaccesstoken',
+  'appregistrationjson',
+  'krb5servicekey', 'appenrolled', 'appacmeeabkey', 'appscepchallenge',
+  'gnapmacaroonkey', 'gnapkey', 'gnapsymmetrickey', 'gnapmtlstrust',
+  'spiffeworkloadid', 'ldapbinddn',
+  'didpublickeyjwk', 'didprivatekeys', 'oauthclientid', 'appidentifier']);
+const CREDENTIAL_ACTIONS = Object.freeze(['regenerate-secret',
+  'rotate-secret', 'add-secret', 'remove-secret', 'reveal-secret',
+  'issue-tls-client-certificate', 'revoke-tls-client-certificate',
+  'issue-signing-certificate', 'revoke-signing-certificate',
+  'add-certificate', 'remove-certificate', 'generate-did-key', 'create',
+  'import-ldif', 'forget', 'revoke-registration']);
 
 // The role's names at the doors that spell it: the roster's id and the
 // register's entry.
@@ -106,6 +160,8 @@ interface SecurityHooks {
   // Whether a person holds the role by membership (never through the open
   // window).
   holdsSecurity(username: string): boolean;
+  // Whether an application is a member of the role.
+  applicationHoldsSecurity(identifier: string): boolean;
   // The values an object holds now for one attribute; [] when it has none or
   // there is no such object.
   applicationValues(identifier: string, attribute: string): string[];
@@ -114,6 +170,9 @@ interface SecurityHooks {
   // An application write's covered attributes, read the way its handler
   // reads them (`admin_actions.fieldsCoveredBy()`); optional.
   fieldsCoveredBy?(body: Record<string, any>): string[];
+  // Whether an XACML act would change a policy that decides standing
+  // approvals.
+  changesStanding(body: Record<string, any>): boolean;
   // Whether a `reset-all` here would clear this setting; absent is yes.
   resetAllClears?(setting: string): boolean;
 }
@@ -122,7 +181,9 @@ interface SecurityHooks {
  * The kind of security change a request is, and the words for a refusal.
  */
 interface SecurityChange {
-  kind: 'policy' | 'reference' | 'role' | 'holder';
+  kind: 'policy' | 'reference' | 'role' | 'holder' |
+    'attestation' | 'agent-operations' | 'standing' | 'platform' |
+    'risk';
   detail: string;
 }
 
@@ -131,9 +192,56 @@ interface SecurityChange {
  */
 class SecurityOperations {
   static readonly SECURITY_GROUP_SETTING = SECURITY_GROUP_SETTING;
+  /**
+   * The act by which an agent names its approval policy.
+   */
+  static readonly AGENT_POLICY_ACT = 'setApprovalPolicy';
+  /**
+   * The act that says what one agent nobody assessed counts as.
+   */
+  static readonly AGENT_RISK_ACT = 'setUnassessedRisk';
+
+  /**
+   * The one that takes a compromise mark off an agent.
+   */
+  static readonly AGENT_CLEAR_ACT = 'clearCompromise';
+  static readonly ATTESTATION_SETTING = ATTESTATION_SETTING;
+  static readonly UNASSESSED_SETTING = UNASSESSED_SETTING;
+  /**
+   * The settings of agents that only a Security Administrator changes.
+   */
+  static readonly AGENT_SETTINGS = Object.freeze([ATTESTATION_SETTING,
+                                                  UNASSESSED_SETTING]);
+  /**
+   * The attributes of an agent's entry that only a Security Administrator
+   * changes, lower-cased: its approval policy, what it counts as while
+   * nobody has assessed its risk, and that it is compromised.
+   */
+  static readonly AGENT_ATTRIBUTES = Object.freeze(
+    ['stsagentapprovalpolicy', 'stsagentunassessedrisk',
+     'stsagentcompromised']);
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
   static readonly REGISTER_ROLE = REGISTER_ROLE;
+
+  /**
+   * Which of the attributes a write names are `AGENT_ATTRIBUTES`.
+   *
+   * @param types - the attribute types, any case, with or without options
+   * @returns those that are, lower-cased, each once
+   */
+  static agentAttributesIn(types: string[]): string[] {
+    log.debug("Entering SecurityOperations.agentAttributesIn().");
+    const out = (types || []).map(function (type) {
+      return String(type || '').split(';')[0].trim().toLowerCase();
+    }).filter(function (type, n, all) {
+      return SecurityOperations.AGENT_ATTRIBUTES.indexOf(type) >= 0 &&
+        all.indexOf(type) === n;
+    });
+    log.debug("Leaving SecurityOperations.agentAttributesIn(). " +
+              out.length + ".");
+    return out;
+  }
 
   // ---------------------------------------------------------------------------
   // THE REFERENCE ATTRIBUTES, per holder. Read each time: a kind's module
@@ -142,7 +250,7 @@ class SecurityOperations {
   /**
    * Lists the attributes by which a holder names a policy of some kind.
    *
-   * @param holder - `application`, `group` or `person`
+   * @param holder - `application`, `group`, `person` or `agent`
    * @returns the attribute names, lower-cased
    */
   static referenceAttributes(holder: string): string[] {
@@ -345,7 +453,10 @@ class SecurityOperations {
       case '/admin/policies':
         answer = SecurityOperations.policyChange(action);
         break;
+      // A REALM'S OWN SETTINGS are written by `/admin/realms` too: `set` and
+      // `unset` name a `key`, and `create` carries `overrides`.
       case '/admin/config':
+      case '/admin/realms':
         answer = SecurityOperations.settingChange(action, body, hooks);
         break;
       case '/admin/rbac':
@@ -353,6 +464,28 @@ class SecurityOperations {
         break;
       case '/admin/roles':
         answer = SecurityOperations.registerChange(body);
+        break;
+      // The one act by which an agent names a policy (#3028). `update` does
+      // not take the name.
+      case '/admin/agents':
+        answer = action === SecurityOperations.AGENT_POLICY_ACT
+          ? { kind: 'reference', detail: 'it names an agent\'s approval ' +
+              'policy' }
+          : (action === SecurityOperations.AGENT_RISK_ACT
+            ? { kind: 'risk', detail: 'it says what an agent nobody ' +
+                'assessed counts as' } : null);
+        break;
+      // A compromise mark refuses the agent whatever a policy says, so
+      // taking it off is not Admin Write's (#3028). Putting one on is.
+      case '/admin/agent-risk':
+        answer = action === SecurityOperations.AGENT_CLEAR_ACT
+          ? { kind: 'risk', detail: 'it lets a compromised agent be used ' +
+              'again' } : null;
+        break;
+      case '/admin/xacml':
+        answer = hooks.changesStanding(Object.assign({}, body,
+          { action: action })) ? { kind: 'standing',
+            detail: require('../xacml/standing_policy').WHY } : null;
         break;
       case '/admin/groups':
         answer = SecurityOperations.groupChange(action, body, hooks);
@@ -386,7 +519,15 @@ class SecurityOperations {
         answer = String(body.target || '').trim() === 'person'
           ? SecurityOperations.holderChange(String(body.identifier || ''),
                                             hooks)
-          : null;
+          : (String(body.target || '').trim() === 'application'
+            ? SecurityOperations.applicationHolderChange(
+              String(body.identifier || ''), hooks) : null);
+        break;
+      // EVERY WRITE OF A PLATFORM REGISTRATION (#3028): it decides whose
+      // signature makes an agent of this realm.
+      case '/admin/agent-platforms':
+        answer = { kind: 'platform',
+          detail: 'it decides which platform\'s agents this realm believes' };
         break;
       default:
         answer = null;
@@ -425,20 +566,45 @@ class SecurityOperations {
     return names.filter(Boolean);
   }
 
-  // The setting that names the role's group, by any name a write gives it,
-  // or by a `reset-all` that would clear it.
+  // The two settings, by any name a write gives them (`settingsNamedIn()`), in
+  // the `overrides` of a realm's `create`, or by a `reset-all` that would
+  // clear one.
   private static settingChange(action: string, body: Record<string, any>,
                                hooks: SecurityHooks): SecurityChange | null {
     log.debug("Entering SecurityOperations.settingChange().");
+    const overrides = body.overrides && typeof body.overrides === 'object'
+      ? body.overrides : {};
     const named = SecurityOperations.settingsNamedIn(body)
-      .indexOf(SECURITY_GROUP_SETTING) >= 0 ||
-      (action === 'reset-all' &&
-       (typeof hooks.resetAllClears !== 'function' ||
-        hooks.resetAllClears(SECURITY_GROUP_SETTING) !== false));
-    log.debug("Leaving SecurityOperations.settingChange(). " + named);
-    return named ? { kind: 'role', detail: SECURITY_GROUP_SETTING + ' names ' +
-                     'the Security Administrator\'s group, so changing it ' +
-                     'grants the role' } : null;
+      .concat(Object.keys(overrides));
+    const names = function (setting: string): boolean {
+      return named.indexOf(setting) >= 0 ||
+        (action === 'reset-all' &&
+         (typeof hooks.resetAllClears !== 'function' ||
+          hooks.resetAllClears(setting) !== false));
+    };
+    let answer: SecurityChange | null = null;
+    if (names(SECURITY_GROUP_SETTING)) {
+      answer = { kind: 'role', detail: SECURITY_GROUP_SETTING + ' names ' +
+                 'the Security Administrator\'s group, so changing it ' +
+                 'grants the role' };
+    } else if (names(ATTESTATION_SETTING)) {
+      answer = { kind: 'attestation', detail: ATTESTATION_SETTING +
+                 ' decides whether an agent needs current workload ' +
+                 'evidence' };
+    } else if (names(UNASSESSED_SETTING)) {
+      answer = { kind: 'risk', detail: UNASSESSED_SETTING + ' says what an ' +
+                 'agent nobody assessed counts as' };
+    } else if (OPERATION_SETTINGS.some(names)) {
+      answer = { kind: 'agent-operations', detail:
+                 OPERATION_SETTINGS.filter(names)[0] + ' decides what an ' +
+                 'agent may do, and what it may do with nobody asked' };
+    } else if (names(ACCOUNTABLE_SETTING)) {
+      answer = { kind: 'agent-operations', detail: ACCOUNTABLE_SETTING +
+                 ' names who signs for the realm\'s agents' };
+    }
+    log.debug("Leaving SecurityOperations.settingChange(). " +
+              (answer ? answer.kind : 'neither'));
+    return answer;
   }
 
   private static rosterChange(action: string, body: Record<string, any>):
@@ -556,6 +722,7 @@ class SecurityOperations {
       return identifier ? hooks.applicationValues(identifier, attribute) : [];
     };
     let changed: string[] = [];
+    let names = [identifier];
     if (action === 'set' || action === 'add' || action === 'remove') {
       const attribute = String(body.attribute || '').trim();
       if (refs.indexOf(attribute.toLowerCase()) >= 0) {
@@ -571,6 +738,9 @@ class SecurityOperations {
           changed = [attribute];
         }
       }
+      if (/^(oauthclientid|appidentifier)$/i.test(attribute)) {
+        names.push(String(body.value === undefined ? '' : body.value));
+      }
     } else if (action === 'import-ldif') {
       // AN LDIF FILE NAMING A POLICY creates an application that names it.
       const file = body.file && typeof body.file === 'object'
@@ -579,9 +749,12 @@ class SecurityOperations {
       changed = refs.filter(function (attribute) {
         return SecurityOperations.ldifNames(file, attribute);
       });
+      names = SecurityOperations.ldifApplications(file);
     } else {
       changed = SecurityOperations.changedReferences('application', body,
         current, action === 'create');
+      names = names.concat(
+        SecurityOperations.bodyValues(body, 'oauthClientId') || []);
       const covered = typeof hooks.fieldsCoveredBy === 'function'
         ? hooks.fieldsCoveredBy(body).map(function (one) {
           return String(one).toLowerCase();
@@ -598,7 +771,83 @@ class SecurityOperations {
               changed.length);
     return changed.length
       ? { kind: 'reference', detail: 'it changes the policy the application ' +
-          (identifier || '(new)') + ' names in ' + changed.join(', ') } : null;
+          (identifier || '(new)') + ' names in ' + changed.join(', ') }
+      : (SecurityOperations.changesCredential(action, body, current)
+        ? names.reduce(function (found: SecurityChange | null, name) {
+          return found ||
+            SecurityOperations.applicationHolderChange(name, hooks);
+        }, null)
+        : null);
+  }
+
+  /**
+   * Tells whether an attribute of an application is one it authenticates
+   * with, or one that says which of them is taken.
+   *
+   * @param attribute - the attribute, any case
+   * @returns true when it is
+   */
+  static isApplicationCredential(attribute: unknown): boolean {
+    log.debug("Entering SecurityOperations.isApplicationCredential().");
+    const wanted = String(attribute || '').trim().toLowerCase();
+    log.debug("Leaving SecurityOperations.isApplicationCredential().");
+    return APPLICATION_CREDENTIALS.some(function (one) {
+      return wanted.indexOf(one) === 0;
+    });
+  }
+
+  // Whether a write of an application is one of a credential of it. A grid
+  // Save names every field it drew, so an attribute counts only where its
+  // values would differ; an action that names one attribute is explicit.
+  private static changesCredential(action: string, body: Record<string, any>,
+                                   current: (attribute: string) => string[]):
+      boolean {
+    log.debug("Entering SecurityOperations.changesCredential(). " + action);
+    let out = CREDENTIAL_ACTIONS.indexOf(action) >= 0;
+    if (action === 'set' || action === 'add' || action === 'remove') {
+      out = SecurityOperations.isApplicationCredential(body.attribute);
+    } else if (action === 'update-fields') {
+      const named: string[] = [];
+      const note = function (name: unknown): void {
+        log.debug("Entering note().");
+        const clean = String(name || '').trim().replace(/\.\d+$/, '');
+        if (named.indexOf(clean) < 0 &&
+            SecurityOperations.isApplicationCredential(clean)) {
+          named.push(clean);
+        }
+        log.debug("Leaving note().");
+      };
+      [].concat(body.present === undefined ? [] : body.present)
+        .forEach(function (one: unknown) {
+          String(one).split(/[\s,]+/).forEach(note);
+        });
+      Object.keys(body.fields && typeof body.fields === 'object'
+        ? body.fields : {}).forEach(note);
+      Object.keys(body).forEach(function (key) {
+        note(key.toLowerCase().indexOf(FIELD_PREFIX) === 0
+          ? key.slice(FIELD_PREFIX.length) : key);
+      });
+      out = named.some(function (attribute) {
+        return SecurityOperations.differ(current(attribute),
+          SecurityOperations.bodyValues(body, attribute) || []);
+      });
+    }
+    log.debug("Leaving SecurityOperations.changesCredential(). " + out);
+    return out;
+  }
+
+  private static applicationHolderChange(identifier: string,
+                                         hooks: SecurityHooks):
+      SecurityChange | null {
+    log.debug("Entering SecurityOperations.applicationHolderChange().");
+    const name = String(identifier || '').trim();
+    const holds = !!name && hooks.applicationHoldsSecurity(name) === true;
+    log.debug("Leaving SecurityOperations.applicationHolderChange(). " +
+              holds);
+    return holds ? { kind: 'holder', detail: 'the application ' + name +
+                     ' holds the Security Administrator\'s role, so what it ' +
+                     'authenticates with is a Security Administrator\'s to ' +
+                     'change' } : null;
   }
 
   // Whether an LDIF file gives an entry a policy in one attribute, read by
@@ -616,6 +865,27 @@ class SecurityOperations {
     });
     log.debug("Leaving SecurityOperations.ldifNames(). " + answer);
     return answer;
+  }
+
+  // The applications an LDIF file would make, by the names a role may list
+  // one by, read by the same parser.
+  private static ldifApplications(file: string): string[] {
+    log.debug("Entering SecurityOperations.ldifApplications().");
+    const names: string[] = [];
+    require('../persistence/persistence_ldif').fromLdif(file, log)
+      .forEach(function (entry: any) {
+        Object.keys(entry.attributes).forEach(function (name) {
+          if (['appidentifier', 'oauthclientid', 'cn'].indexOf(
+              name.split(';')[0].toLowerCase()) >= 0) {
+            [].concat(entry.attributes[name]).forEach(function (one) {
+              names.push(String(one));
+            });
+          }
+        });
+      });
+    log.debug("Leaving SecurityOperations.ldifApplications(). " +
+              names.length);
+    return names;
   }
 
   private static personChange(action: string, body: Record<string, any>,

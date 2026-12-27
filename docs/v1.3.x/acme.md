@@ -128,7 +128,7 @@ To get a client running, for any entry:
 ### For one application
 
 An application's own rules are set on its page, **Directory → Applications →
-<the application>**:
+the application**:
 
 1. On the **Configuration** tab, **Protocol families** sub-tab, tick
    **ACME** and press **Save**. In **product** mode an application is

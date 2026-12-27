@@ -108,6 +108,7 @@ import xml = require('./xacml_xml');
 import store = require('./xacml_store');
 import editor = require('./xacml_editor');
 import templates = require('./xacml_templates');
+import StandingPolicy = require('./standing_policy');
 import validate = require('./xacml_validate');
 import alfa = require('./xacml_alfa');
 import pip = require('./xacml_pip');
@@ -615,7 +616,8 @@ class XacmlAdmin {
         // listing is where an administrator learns it goes Indeterminate.
         const parsedPolicy = store.parseDocument(row.document);
         view.problems = validate.problemsIn(parsedPolicy)
-          .concat(validate.patternProblemsIn(parsedPolicy));
+          .concat(validate.patternProblemsIn(parsedPolicy))
+          .concat(self.olderThanItsTemplate(row.name, parsedPolicy));
       } catch (error) {
         log.debug('Caught in XacmlAdmin.policiesJson(): ' +
                   ((error && error.message) || error));
@@ -672,6 +674,34 @@ class XacmlAdmin {
       answer.query = { q: q, routable: onlyRoutable };
     }
     return answer;
+  }
+
+  // THE REACTIONS A SAVED SIGNAL RESPONSE POLICY DOES NOT NAME (#3028). Each
+  // was added to the template after a release, and a copy saved before that
+  // goes on deciding without it: the event is recorded and nothing happens.
+  // Only the policy the realm asks is looked at, and an administrator who
+  // left the rule out on purpose is told no more than what that does.
+  private olderThanItsTemplate(name: string, policy: any): string[] {
+    const { log, config, templates } = this.deps;
+    log.debug('Entering XacmlAdmin.olderThanItsTemplate(). ' + name);
+    const asked = String(config.value('xacml.signalResponsePolicy') ||
+                         'signal-response');
+    const action = templates.SIGNAL_RESPONSE;
+    const text = JSON.stringify(policy);
+    const out = String(name).toLowerCase() !== asked.toLowerCase() ? []
+      : [[action.SUSPEND_AGENT, 'suspends an AI agent that a partner ' +
+          'reports as compromised'],
+         [action.SCORE_AGENT, 'raises the risk of an AI agent when a ' +
+          'partner reports a higher level']]
+        .filter(function (one) {
+          return text.indexOf('"' + one[0] + '"') < 0;
+        }).map(function (one) {
+          return 'No rule here names "' + one[0] + '", so nothing ' + one[1] +
+            '. A policy saved before 1.3.0 has no such rule. Create it ' +
+            'from the signal-response template again to have it.';
+        });
+    log.debug('Leaving XacmlAdmin.olderThanItsTemplate(). ' + out.length);
+    return out;
   }
 
   // ---------------------------------------------------------------------------
@@ -3230,11 +3260,14 @@ class XacmlAdmin {
    * @param body - the form or API body, with `action`, `name` and the
    * action's own fields
    * @param _req - the request, when there is one
+   * @param security - whether the door asked for a security administrator,
+   * without whom no policy that decides standing approvals changes
    * @returns a result with `ok` and `what` or `why`
    */
-  policyAction(body?: any, _req?: Req | null): ActionResult {
+  policyAction(body?: any, _req?: Req | null,
+               security?: boolean): ActionResult {
     const self = this;
-    const { log, audit, errorCodes, xml, store, templates, alfa } = this.deps;
+    const { log, audit, errorCodes, xml, store, alfa } = this.deps;
     log.debug('Entering XacmlAdmin.policyAction(). action=' +
               (body || {}).action);
     const action = String((body || {}).action || '');
@@ -3268,7 +3301,8 @@ class XacmlAdmin {
       const isRoot = !store.root();
       const written = store.write(name || 'imported', document,
                                   { isRoot: isRoot, enabled: true,
-                                    description: policy.description });
+                                    description: policy.description,
+                                    security: security === true });
       if (!written.ok) {
         log.debug('Leaving XacmlAdmin.policyAction(). The store refused.');
         return written;
@@ -3285,14 +3319,7 @@ class XacmlAdmin {
     }
 
     if (action === 'create-from-template') {
-      const answers = {};
-      Object.keys(body || {}).forEach(function (key) {
-        if (key.indexOf('p_') === 0) {
-          answers[key.slice(2)] = body[key];
-        }
-      });
-      const built = templates.build(String(body.template || ''), answers,
-                                    { name: name || body.template });
+      const built = self.fromTemplate(body);
       if (!built.ok) {
         log.debug('Leaving XacmlAdmin.policyAction(). The template refused.');
         return errorCodes.mark(built, 'STS-XACML-0036');
@@ -3304,7 +3331,8 @@ class XacmlAdmin {
       const isRoot = !store.root();
       const written = store.write(name || built.template.id, document,
                                   { isRoot: isRoot, enabled: true,
-                                    description: built.policy.description });
+                                    description: built.policy.description,
+                                    security: security === true });
       if (!written.ok) {
         log.debug('Leaving XacmlAdmin.policyAction(). The store refused.');
         return written;
@@ -3351,8 +3379,16 @@ class XacmlAdmin {
                       'orphan this page can remove.' }, 'STS-FGA-0022');
       }
     }
+    if (action === 'delete' && security !== true &&
+        store.standingChange(name, null)) {
+      log.debug('Leaving XacmlAdmin.policyAction(). A security ' +
+                'administrator\'s.');
+      return errorCodes.mark({ ok: false,
+               why: 'Only a Security Administrator may make this change: ' +
+                    StandingPolicy.WHY + '.' }, 'STS-API-0138');
+    }
     if (action === 'delete') {
-      store.remove(name);
+      store.remove(name, { security: security === true });
       audit.audit({ action: 'xacml.policy.delete', actor: '',
                     protocol: 'XACML',
                     detail: 'Deleted "' + name + '".' +
@@ -3408,7 +3444,8 @@ class XacmlAdmin {
     const written = store.write(name, existing.document, {
       isRoot: action === 'set-root' ? true : existing.isRoot,
       enabled: enabled,
-      description: existing.description
+      description: existing.description,
+      security: security === true
     });
     if (!written.ok) {
       if (demoted.length === 1) {
@@ -3425,6 +3462,62 @@ class XacmlAdmin {
     return { ok: true, what: action === 'set-root'
       ? '"' + name + '" is now the root policy.'
       : '"' + name + '" is now ' + (enabled ? 'enabled' : 'disabled') + '.' };
+  }
+
+  // The policy a template makes of a body's answers.
+  private fromTemplate(body: any): any {
+    const { log, templates } = this.deps;
+    log.debug("Entering XacmlAdmin.fromTemplate().");
+    const answers = {};
+    Object.keys(body || {}).forEach(function (key) {
+      if (key.indexOf('p_') === 0) {
+        answers[key.slice(2)] = body[key];
+      }
+    });
+    log.debug("Leaving XacmlAdmin.fromTemplate().");
+    return templates.build(String(body.template || ''), answers,
+                           { name: String(body.name || '') || body.template });
+  }
+
+  /**
+   * Whether an act would change a policy that decides standing approvals
+   * (#3028): what the management API's gate asks, before it, of the entry as
+   * it is and as the act would leave it. An act that will be refused leaves
+   * the entry as it is.
+   *
+   * @param body - the body, with `action`
+   * @returns whether it would
+   */
+  changesStanding(body?: any): boolean {
+    const { log, store, alfa, xml } = this.deps;
+    log.debug("Entering XacmlAdmin.changesStanding().");
+    const given = body || {};
+    const action = String(given.action || '');
+    const editing = EDITOR_ACTIONS.indexOf(action) >= 0;
+    if (!editing && POLICY_ACTIONS.indexOf(action) < 0) {
+      log.debug("Leaving XacmlAdmin.changesStanding(). Another action.");
+      return false;
+    }
+    let name = String((editing ? given.policy : given.name) || '');
+    let after: any = null;
+    try {
+      if (action === 'import-alfa') {
+        name = name || 'imported';
+        after = alfa.parse(String(given.alfa || ''));
+      } else if (action === 'create-from-template') {
+        name = name || String(given.template || '');
+        after = this.fromTemplate(given).policy;
+      } else if (editing) {
+        after = this.edited(String(store.read(name).document), given).policy;
+      }
+    } catch (e) {
+      log.debug("Caught in XacmlAdmin.changesStanding(): " +
+                ((e && e.message) || e));
+    }
+    const yes = store.standingChange(name,
+                                     after ? xml.writePolicy(after) : null);
+    log.debug("Leaving XacmlAdmin.changesStanding(). " + yes);
+    return yes;
   }
 
   private numberWord(n: number): string {
@@ -3663,10 +3756,11 @@ class XacmlAdmin {
    * refused and the stored document is unchanged.
    * @param body - the form or API body, with `policy`, `path`, `action` and
    * the action's own fields
+   * @param security - as `policyAction()` takes it
    * @returns a result with `ok` and `what` or `why`
    */
-  editorAction(body?: any): ActionResult {
-    const { log, audit, errorCodes, xml, store, editor } = this.deps;
+  editorAction(body?: any, security?: boolean): ActionResult {
+    const { log, audit, errorCodes, xml, store } = this.deps;
     log.debug('Entering XacmlAdmin.editorAction(). action=' +
               (body || {}).action);
     const name = String((body || {}).policy || '');
@@ -3680,9 +3774,9 @@ class XacmlAdmin {
                                  '".' },
                              'STS-XACML-0033');
     }
-    let policy;
+    let edited;
     try {
-      policy = store.parseDocument(existing.document);
+      edited = this.edited(existing.document, body);
     } catch (error) {
       log.debug('Caught in XacmlAdmin.editorAction(): ' +
                 ((error && error.message) || error));
@@ -3691,20 +3785,15 @@ class XacmlAdmin {
                why: 'That policy does not load, so it cannot be edited here: ' +
                     error.message }, 'STS-XACML-0034');
     }
-    // A DEEP COPY, because `applyEdit()` mutates and `parseDocument()` returns
-    // the CACHED parse — editing that object in place would leave the cache
-    // holding a policy that no longer matches the document it is keyed by, and
-    // every later reader would get the edit whether or not it was saved.
-    policy = xml.parsePolicy(xml.writePolicy(policy));
-    const applied = editor.applyEdit(policy, path, action, body);
+    const applied = edited.applied;
     if (!applied.ok) {
       log.debug('Leaving XacmlAdmin.editorAction(). The edit was refused.');
       return errorCodes.mark(applied, 'STS-XACML-0035');
     }
-    const document = xml.writePolicy(policy);
+    const document = xml.writePolicy(edited.policy);
     const written = store.write(name, document, {
       isRoot: existing.isRoot, enabled: existing.enabled,
-      description: existing.description
+      description: existing.description, security: security === true
     });
     if (!written.ok) {
       log.debug('Leaving XacmlAdmin.editorAction(). The store refused.');
@@ -3719,6 +3808,23 @@ class XacmlAdmin {
                           name + '".' });
     log.debug('Leaving XacmlAdmin.editorAction(). ' + applied.what);
     return { ok: true, what: applied.what };
+  }
+
+  // One edit of a document, as it would be stored, and what the editor said.
+  //
+  // A DEEP COPY, because `applyEdit()` mutates and `parseDocument()` returns
+  // the CACHED parse — editing that object in place would leave the cache
+  // holding a policy that no longer matches the document it is keyed by, and
+  // every later reader would get the edit whether or not it was saved.
+  private edited(document: string, body: any): { policy: any; applied: any } {
+    const { log, xml, store, editor } = this.deps;
+    log.debug("Entering XacmlAdmin.edited().");
+    const policy = xml.parsePolicy(xml.writePolicy(
+      store.parseDocument(document)));
+    const applied = editor.applyEdit(policy, String((body || {}).path || ''),
+                                     String((body || {}).action || ''), body);
+    log.debug("Leaving XacmlAdmin.edited(). " + applied.ok);
+    return { policy: applied.ok ? policy : null, applied: applied };
   }
 
   // ---------------------------------------------------------------------------
@@ -3843,10 +3949,11 @@ class XacmlAdmin {
    * its name, as the management API calls it.
    *
    * @param body - the body, with `action`
+   * @param security - as `policyAction()` takes it
    * @returns the routed action's result, or a promise of it; a refusal
    * naming every action when the name is unknown
    */
-  combinedAction(body?: any): any {
+  combinedAction(body?: any, security?: boolean): any {
     const self = this;
     const { log, errorCodes } = this.deps;
     log.debug('Entering XacmlAdmin.combinedAction(). action=' +
@@ -3855,13 +3962,13 @@ class XacmlAdmin {
     if (POLICY_ACTIONS.indexOf(action) >= 0) {
       log.debug('Leaving XacmlAdmin.combinedAction(). A repository action.');
       return self.oneChange(function () {
-        return self.policyAction(body, null);
+        return self.policyAction(body, null, security === true);
       });
     }
     if (EDITOR_ACTIONS.indexOf(action) >= 0) {
       log.debug('Leaving XacmlAdmin.combinedAction(). An editor action.');
       return self.oneChange(function () {
-        return self.editorAction(body);
+        return self.editorAction(body, security === true);
       });
     }
     if (PEP_ACTIONS.indexOf(action) >= 0) {
@@ -3977,6 +4084,7 @@ class XacmlAdmin {
             typeof q.route === 'string' ? q.route : undefined);
         },
         action: self.combinedAction.bind(self),
+        changesStanding: self.changesStanding.bind(self),
         actionNames: self.actionNames.bind(self)
       });
     } else {
@@ -4055,6 +4163,7 @@ export = {
   pepAction: slot.forward('pepAction'),
   PEP_ACTIONS: XacmlAdmin.PEP_ACTIONS,
   combinedAction: slot.forward('combinedAction'),
+  changesStanding: slot.forward('changesStanding'),
   actionNames: slot.forward('actionNames'),
   EDITOR_ACTIONS: XacmlAdmin.EDITOR_ACTIONS,
   editorJson: slot.forward('editorJson'),

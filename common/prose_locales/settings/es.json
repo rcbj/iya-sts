@@ -612,8 +612,8 @@
     "text": "Cuenta del administrador inicial"
   },
   "admin.bootstrapUsername|description": {
-    "en": "938e9e0c7b3b97fa",
-    "text": "El nombre de usuario del administrador inicial (2026-09-13), en el dominio PREDETERMINADO y, desde el 2026-09-14, en cada dominio de confianza, donde administra solo ese dominio: se crea al arrancar si no existe, es miembro de ambos roles de consola, se le obliga a cambiar su contraseña en su primer inicio de sesión y no se puede eliminar ni renombrar. Hasta que inicie sesión por primera vez en /admin, cualquier persona que haya iniciado sesión puede usar la consola (admin.openWhenEmpty). En desarrollo cualquier contraseña le permite iniciar sesión, como a todos. EN MODO PRODUCTO es también quien recibe una contraseña generada cuando arranca este servicio y NADIE en el dominio tiene una credencial; el nombre y esa contraseña se escriben una sola vez en el archivo bootstrap-admin-password de persistence.dataDir, legible solo por este servicio (el registro indica dónde, y solo los incluye él mismo con admin.logBootstrapPassword activado), y son la única forma de entrar en un despliegue nuevo en modo producto. La contraseña generada nunca se escribe donde alguien ya tiene una credencial, así que no puede sobrescribir una contraseña. El cambio obligatorio solo se aplica a una cuenta que este paso CREÓ — una cuenta existente con este nombre conserva su contraseña y solo recibe los dos roles. El archivo de un dominio de confianza añade a ese nombre un guion y el id del dominio. Un arranque posterior elimina un archivo en cuanto la contraseña que contiene ya no abre su cuenta."
+    "en": "6307aa52bc53cbe7",
+    "text": "El nombre de usuario del administrador inicial (2026-09-13), en el dominio PREDETERMINADO y, desde el 2026-09-14, en cada dominio de confianza, donde administra solo ese dominio: se crea al arrancar si no existe, es miembro de Admin Read y Admin Write (y, en el dominio predeterminado, de Security Administrator), se le obliga a cambiar su contraseña en su primer inicio de sesión y no se puede eliminar ni renombrar. Hasta que inicie sesión por primera vez en /admin, cualquier persona que haya iniciado sesión puede usar la consola (admin.openWhenEmpty). En desarrollo cualquier contraseña le permite iniciar sesión, como a todos. EN MODO PRODUCTO es también quien recibe una contraseña generada cuando arranca este servicio y NADIE en el dominio tiene una credencial; el nombre y esa contraseña se escriben una sola vez en el archivo bootstrap-admin-password de persistence.dataDir, legible solo por este servicio (el registro indica dónde, y solo los incluye él mismo con admin.logBootstrapPassword activado), y son la única forma de entrar en un despliegue nuevo en modo producto. La contraseña generada nunca se escribe donde alguien ya tiene una credencial, así que no puede sobrescribir una contraseña. El cambio obligatorio solo se aplica a una cuenta que este paso CREÓ — una cuenta existente con este nombre conserva su contraseña y solo recibe los roles. El archivo de un dominio de confianza añade a ese nombre un guion y el id del dominio. Un arranque posterior elimina un archivo en cuanto la contraseña que contiene ya no abre su cuenta."
   },
   "admin.bootstrapUsername|restartReason": {
     "en": "0191948468332113",
@@ -5672,16 +5672,16 @@
     "text": "Caché del jwks_uri del cliente (s)"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "Cuánto tiempo se usa el conjunto de claves con el que respondió el jwks_uri registrado de un cliente antes de volver a obtenerlo. CERO lo obtiene en cada solicitud que necesita una clave. Un conjunto de claves al que le falta el kid que nombra una aserción se vuelve a obtener antes (oauth2.clientJwksRefetchS)."
+    "en": "d4b9e84664c1fb2b",
+    "text": "Cuánto tiempo se usa el conjunto de claves con el que respondió el jwks_uri registrado de un cliente antes de volver a obtenerlo. CERO lo conserva un segundo. Un conjunto de claves al que le falta el kid que nombra una aserción se vuelve a obtener antes (oauth2.clientJwksRefetchS). Cada proceso de este servicio guarda su propia copia."
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "Intervalo de nueva obtención del jwks_uri del cliente (s)"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "El tiempo mínimo entre dos obtenciones de un mismo jwks_uri que puede forzar un kid desconocido, para que se detecte pronto a un cliente que rotó sus claves y una serie de kid inventados no pueda hacer que este servicio lo obtenga en cada solicitud."
+    "en": "e50612cd379bbda6",
+    "text": "El tiempo mínimo entre dos obtenciones de un mismo jwks_uri que puede forzar un kid desconocido, para que se detecte pronto a un cliente que rotó sus claves y una serie de kid inventados no pueda hacer que este servicio lo obtenga en cada solicitud. Cada proceso de este servicio cuenta este tiempo por su cuenta."
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
@@ -5976,8 +5976,8 @@
     "text": "Rol Admin Read"
   },
   "admin.readGroup|description": {
-    "en": "d881b2685d63c410",
-    "text": "El cn del grupo del directorio cuyos miembros pueden LEER la consola — cada página, y cada lectura de /admin-api de la que se construye. Es un grupo normal bajo ou=groups, así que un ldapmodify, un PATCH de SCIM y la pantalla /admin/rbac son tres puertas hacia la misma pertenencia. El grupo no tiene por qué existir: mientras NINGUNO de los dos grupos de rol tenga un miembro, admin.openWhenEmpty decide qué ocurre."
+    "en": "3debe4fb81c61ae8",
+    "text": "El cn del grupo del directorio cuyos miembros pueden LEER la consola — cada página, y cada lectura de /admin-api de la que se construye. Es un grupo normal bajo ou=groups, así que un ldapmodify, un PATCH de SCIM y la pantalla /admin/rbac son tres puertas hacia la misma pertenencia. El grupo no tiene por qué existir: mientras NINGUNO de los tres grupos de rol tenga un miembro, admin.openWhenEmpty decide qué ocurre."
   },
   "admin.writeGroup|label": {
     "en": "09043d5524302247",
@@ -6084,8 +6084,8 @@
     "text": "Abierta hasta que inicie sesión el administrador inicial"
   },
   "admin.openWhenEmpty|description": {
-    "en": "fc19a339e557f4cc",
-    "text": "SOLO SE RESPETA EN MODO DE DESARROLLO (2026-09-22, #103): el modo producto nunca abre la consola a nadie, diga lo que diga este ajuste — solo decide la lista de miembros, y hasta que el administrador inicial haya reclamado la consola sus roles solo se respetan desde un inicio de sesión con contraseña. En desarrollo, desde el 2026-09-13, en un servicio que sembró su administrador inicial (admin.bootstrapUsername): ACTIVADO, toda persona que haya iniciado sesión puede usar toda la consola HASTA que esa cuenta inicie sesión por primera vez en /admin, después de lo cual solo pueden los miembros de los dos grupos de rol; DESACTIVADO, solo los miembros desde el principio. Donde no se sembró ningún administrador inicial (un proceso que nunca ejecutó el paso de arranque) se aplica la regla anterior de abajo. La regla anterior: qué ocurre mientras NINGUNO de los dos grupos de rol tenga un solo miembro: ACTIVADO, cualquiera que inicie sesión tiene ambos roles y la consola lo indica en un aviso en cada página; DESACTIVADO, nadie puede entrar. En el momento en que se hace la PRIMERA concesión, la regla anterior aplica la lista de miembros. Con el administrador inicial sembrado, desactivar esto es seguro — esa cuenta es miembro de ambos roles. Si aun así queda bloqueado, /admin-api es la vía de regreso: POST /admin-api/rbac/grant con un token de acceso que lleve admin:write, o — si tampoco nadie puede obtener uno — adminApi.authRequired=false y después esa misma llamada (solo en desarrollo: en modo producto /admin-api queda protegido por la propia sesión y los roles de la consola)."
+    "en": "ca41e4c616e92fa1",
+    "text": "SOLO SE RESPETA EN MODO DE DESARROLLO (2026-09-22, #103): el modo producto nunca abre la consola a nadie, diga lo que diga este ajuste — solo decide la lista de miembros, y hasta que el administrador inicial haya reclamado la consola sus roles solo se respetan desde un inicio de sesión con contraseña. En desarrollo, desde el 2026-09-13, en un servicio que sembró su administrador inicial (admin.bootstrapUsername): ACTIVADO, toda persona que haya iniciado sesión puede usar toda la consola HASTA que esa cuenta inicie sesión por primera vez en /admin, después de lo cual solo pueden los miembros de los tres grupos de rol; DESACTIVADO, solo los miembros desde el principio. Donde no se sembró ningún administrador inicial (un proceso que nunca ejecutó el paso de arranque) se aplica la regla anterior de abajo. La regla anterior: qué ocurre mientras NINGUNO de los tres grupos de rol tenga un solo miembro: ACTIVADO, cualquiera que inicie sesión tiene los roles de la consola (los tres en el dominio predeterminado, Admin Read y Admin Write en un dominio de confianza) y la consola lo indica en un aviso en cada página; DESACTIVADO, nadie puede entrar. En el momento en que se hace la PRIMERA concesión, la regla anterior aplica la lista de miembros. Con el administrador inicial sembrado, desactivar esto es seguro — esa cuenta es miembro de Admin Read y Admin Write, y en el dominio predeterminado también de Security Administrator. Si aun así queda bloqueado, /admin-api es la vía de regreso: POST /admin-api/rbac/grant con un token de acceso que lleve admin:write, o — si tampoco nadie puede obtener uno — adminApi.authRequired=false y después esa misma llamada (solo en desarrollo: en modo producto /admin-api queda protegido por la propia sesión y los roles de la consola)."
   },
   "debugger.enabled|label": {
     "en": "4db175ba99d9ce3b",
@@ -8340,8 +8340,8 @@
     "text": "Claims solicitados"
   },
   "oid4vp.claims|description": {
-    "en": "4591b11de4d5e5c7",
-    "text": "La solicitud INICIAL del verificador y — esto es lo que conviene saber — el objetivo al que vuelve su Reset. No es la lista vigente: /admin/vc-verifier-config es dueña de esa, y copia esta al arrancar. Así que cambiarla aquí cambia lo que produce el próximo Reset, y la solicitud que se envía solo una vez pulsado ese Reset (o llamado POST /admin-api/verifier-request/reset). Es un objetivo de restablecimiento y no un valor vigente a propósito: un despliegue que configuró esto debe recuperar SU lista con Reset y no los valores predeterminados del catálogo. Un claim que este emisor no acuña es algo legítimo de pedir y es como se llega a la ruta «not satisfied»."
+    "en": "244ecf8e468eab1e",
+    "text": "La solicitud INICIAL del verificador y — esto es lo que conviene saber — el objetivo al que vuelve su Reset. No es la lista vigente: /admin/vc-verifier-config es dueña de esa, y copia esta al arrancar. Así que cambiarla aquí cambia lo que produce el próximo Reset, y la solicitud que se envía solo una vez pulsado ese Reset (o llamado POST /admin-api/verifier-request/defaults). Es un objetivo de restablecimiento y no un valor vigente a propósito: un despliegue que configuró esto debe recuperar SU lista con Reset y no los valores predeterminados del catálogo. Un claim que este emisor no acuña es algo legítimo de pedir y es como se llega a la ruta «not satisfied»."
   },
   "oid4vp.presentationRequestTtlS|label": {
     "en": "1686a3d4983e6c6b",
@@ -8566,6 +8566,14 @@
   "oid4vci.didHolderBinding|description": {
     "en": "89f8d541b4738289",
     "text": "Las configuraciones de credencial cuyas credenciales se vinculan al DID de la persona en lugar de a una clave. Para cada una de ellas, la prueba de la cartera debe nombrar su clave mediante un kid que sea una URL did:jwk o did:key que la persona haya demostrado en su página Self-issued IDs (no basta con una entrada de un administrador), y la credencial lleva ese DID: cnf.kid en un dc+sd-jwt, credentialSubject.id, sub y cnf.kid en un jwt_vc_json, credentialSubject.id en un ldp_vc. Los metadatos indican did:jwk y did:key para ella. Cada copia de un lote lleva el mismo DID, por lo que se pueden correlacionar: ese es el precio. Vacío, todas las configuraciones se vinculan a una clave, como antes. No se ofrece did:web."
+  },
+  "oid4vci.agentCredentials|label": {
+    "en": "97e34f47b9cee2ea",
+    "text": "Credenciales de agente"
+  },
+  "oid4vci.agentCredentials|description": {
+    "en": "2ce4264d08c4d9f3",
+    "text": "Si este emisor ofrece dos configuraciones dc+sd-jwt más: AgentCredential, sobre un agente del registro de agentes, y DelegationCredential, sobre una delegación a un agente. DESACTIVADO de forma predeterminada. Cada una se emite solo a ese agente, a su propietario o a un administrador, según el token de acceso verificado y en todos los modos; la Credential Request indica cuál (agent_id, delegation_id). No concede nada: aquí un verificador vuelve a leer el registro, y la lista de estado indica suspendida o no válida en cuanto lo indica el registro. Los tipos son propios de este servicio."
   },
   "did.personPublishing|label": {
     "en": "e68b6af2230600ec",
@@ -9220,16 +9228,16 @@
     "text": "Atributos que una persona puede leer de otras personas"
   },
   "ldap.directoryReadableAttributes|description": {
-    "en": "44bf1dfcca2f496c",
-    "text": "En modo PRODUCTO, los atributos que una conexión enlazada como una persona puede leer en las entradas de OTRAS personas, separados por comas y comparados sin distinguir mayúsculas de minúsculas; un filtro de búsqueda puede ver estos y nada más de ellas. Vacío (el predeterminado) significa solo uno mismo: otra persona no está en absoluto en el directorio hasta donde esa conexión puede saber, y una búsqueda base de su DN responde noSuchObject. ADVERTENCIA — ampliar esto expone a cada persona del dominio ante todas las demás: «objectClass,cn,displayName,uid,mail» es una libreta de direcciones y entrega a cualquiera con una contraseña la lista completa de nombres de usuario y direcciones para hacer phishing o adivinar contraseñas; telephoneNumber, title y el resto son datos personales; memberOf y employeeType le dicen quiénes son los administradores. Las credenciales nunca son legibles diga lo que diga esto. Los administradores (Admin Read o Admin Write) leen todo lo que está en su ámbito. El desarrollo no autoriza ninguna lectura LDAP."
+    "en": "fb3bbb61fb5271ac",
+    "text": "En modo PRODUCTO, los atributos que una conexión enlazada como una persona puede leer en las entradas de OTRAS personas, separados por comas y comparados sin distinguir mayúsculas de minúsculas; un filtro de búsqueda puede ver estos y nada más de ellas. Vacío (el predeterminado) significa solo uno mismo: otra persona no está en absoluto en el directorio hasta donde esa conexión puede saber, y una búsqueda base de su DN responde noSuchObject. ADVERTENCIA — ampliar esto expone a cada persona del dominio ante todas las demás: «objectClass,cn,displayName,uid,mail» es una libreta de direcciones y entrega a cualquiera con una contraseña la lista completa de nombres de usuario y direcciones para hacer phishing o adivinar contraseñas; telephoneNumber, title y el resto son datos personales; memberOf y employeeType le dicen quiénes son los administradores. Las credenciales nunca son legibles diga lo que diga esto. Los administradores (Admin Read, Admin Write o Security Administrator) leen todo lo que está en su ámbito. El desarrollo no autoriza ninguna lectura LDAP."
   },
   "ldap.groupMembersReadable|label": {
     "en": "e783b307bdc43106",
     "text": "Los miembros pueden leer la lista de miembros de su grupo"
   },
   "ldap.groupMembersReadable|description": {
-    "en": "fdcb17f63ff84074",
-    "text": "En modo PRODUCTO, si una persona enlazada por LDAP puede leer member, uniqueMember y memberUid en un grupo del que es miembro. Una persona ve un grupo solo si pertenece a él, y entonces solo su cn, description y objectClass; activarlo habilita también la lista de miembros. ADVERTENCIA — en los grupos de roles de la consola (admin.readGroup, admin.writeGroup) esa lista nombra a todos los administradores, y en cualquier grupo nombra a personas que ldap.directoryReadableAttributes podría ocultar de otro modo. Los administradores leen todos los grupos completos. El desarrollo no autoriza ninguna lectura LDAP."
+    "en": "f8b91737c1352542",
+    "text": "En modo PRODUCTO, si una persona enlazada por LDAP puede leer member, uniqueMember y memberUid en un grupo del que es miembro. Una persona ve un grupo solo si pertenece a él, y entonces solo su cn, description y objectClass; activarlo habilita también la lista de miembros. ADVERTENCIA — en los grupos de roles de la consola (admin.readGroup, admin.writeGroup, admin.securityGroup) esa lista nombra a todos los administradores, y en cualquier grupo nombra a personas que ldap.directoryReadableAttributes podría ocultar de otro modo. Los administradores leen todos los grupos completos. El desarrollo no autoriza ninguna lectura LDAP."
   },
   "scim.enabled|label": {
     "en": "c7ec34ece0897eb3",
@@ -9286,6 +9294,22 @@
   "scim.protectAdministrators|description": {
     "en": "4eb32f124b42b255",
     "text": "ACTIVADO de forma predeterminada: /scim/v2 rechaza, de cualquier llamante — incluido un Security Administrator — cualquier escritura de un grupo que confiera uno de los roles propios de este servicio en este dominio (los grupos de la consola admin.readGroup, admin.writeGroup y admin.securityGroup, los grupos nombrados por roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup y roles.pivKeyRecoveryGroup, y los grupos que enumeran los roles de SSF y de informes: una creación, una creación o un cambio de nombre que nombre uno de ellos, un PUT, un PATCH, una eliminación, también dentro de un Bulk) y cualquier cambio o eliminación del User de una persona que tenga aquí un rol de consola o sea el administrador de arranque del dominio, con 403 y un Error de SCIM. Las lecturas no cambian. Así, un cliente SCIM, sea cual sea su alcance, no puede convertir a nadie en administrador de este dominio ni cambiar a uno. DESACTIVADO, esas escrituras se permiten como antes de 1.2.0, y el grupo del Security Administrator y sus titulares siguen necesitando un llamante que tenga SECURITY_ADMIN."
+  },
+  "scim.agents|label": {
+    "en": "f53f66dfface21fd",
+    "text": "Recurso Agent"
+  },
+  "scim.agents|description": {
+    "en": "4dab52abf0a8ae94",
+    "text": "Si /scim/v2/Agents responde, y si /ResourceTypes y /Schemas enumeran el recurso Agent. DESACTIVADO de forma predeterminada. Una escritura pasa por los actos de /admin-api/agents: además de scim:write, quien llama tiene ADMIN_WRITE, o es propietario u operador del agente; un agente se rechaza, y cada acto se audita. Una lectura necesita ADMIN_READ o ADMIN_WRITE además de scim:read, o esa condición de propietario u operador para un solo agente. Los nombres son los de un Internet-Draft individual caducado (draft-wzdk-scim-agent-resource-00), no los de una norma, y pueden cambiar."
+  },
+  "scim.agentGovernance|label": {
+    "en": "fb2ec0a4ced19643",
+    "text": "Extensión de gobernanza del recurso Agent"
+  },
+  "scim.agentGovernance|description": {
+    "en": "e9f30238c0ee1a0f",
+    "text": "Si un Agent por SCIM lleva la extensión de draft-kushwaha-scim-agent-governance-00: el estado del ciclo de vida con su motivo, el nivel de autonomía y cuándo es válido el agente. DESACTIVADO de forma predeterminada, y sin efecto sin scim.agents. Escribir un estado realiza el mismo acto que /admin-api/agents, con las mismas comprobaciones. Un agente terminado se lee entonces como archived, y uno eliminado por SCIM sigue sin encontrarse. Los nombres son los de un Internet-Draft individual y pueden cambiar."
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
@@ -9758,6 +9782,22 @@
   "authzen.maxBodyBytes|description": {
     "en": "f87dab881941fc82",
     "text": "El cuerpo más grande que acepta POST /access/v1/evaluations. Por encima, todo el lote se rechaza con 400 antes de leerlo. El límite de cuerpo propio del servicio (5 MB) es el techo."
+  },
+  "authzen.extAuthz|label": {
+    "en": "a6555470a59384a4",
+    "text": "Responder a las comprobaciones de autorización externa de una pasarela"
+  },
+  "authzen.extAuthz|description": {
+    "en": "b64cf448640f6909",
+    "text": "Si está activado, el listener principal responde al método gRPC envoy.service.auth.v3.Authorization/Check, que Envoy y otras pasarelas llaman por cada solicitud que tienen. Cada comprobación se convierte en una evaluación AuthZEN, nombrada por las reglas de pasarela de la aplicación (appExtAuthzRule), y la deciden las mismas políticas. La pasarela se autentica como un llamante de AuthZEN. Desactivado, el método responde UNIMPLEMENTED."
+  },
+  "authzen.extAuthzMaxMessageBytes|label": {
+    "en": "22e427dd61ab9cec",
+    "text": "Mayor comprobación de autorización externa (bytes)"
+  },
+  "authzen.extAuthzMaxMessageBytes|description": {
+    "en": "2baf5d74b757f46e",
+    "text": "El mayor mensaje que puede ser la comprobación de una pasarela. Contiene las cabeceras de la solicitud comprobada y, si la pasarela lo envía, su cuerpo. Por encima de este tamaño, la comprobación se rechaza y no se lee; fije el límite de cuerpo de la propia pasarela por debajo de este valor."
   },
   "authzen.signedMetadata|label": {
     "en": "7d20e83cf58c25e1",
@@ -11443,6 +11483,14 @@
     "en": "b782ff490e6009af",
     "text": "Cuántos eventos de auditoría conserva /admin/audit antes de descartar los más antiguos. Lo descartado se CUENTA y se muestra, de modo que un registro truncado dice que lo está en lugar de dar a entender que el límite es todo lo que hubo. Reducirlo surte efecto en el siguiente evento para lo que muestra la página. Cuando el registro se guarda en una base de datos, la retención elimina el exceso, pero el almacén conserva al menos los 1000 eventos más recientes y todos los eventos de los últimos treinta días en cada dominio."
   },
+  "audit.retentionDays|label": {
+    "en": "ce5aec6c888f939f",
+    "text": "Conservar cada evento durante (días)"
+  },
+  "audit.retentionDays|description": {
+    "en": "4d95da35dcc4f0da",
+    "text": "Cada evento de auditoría del dominio se conserva al menos este tiempo en la base de datos, diga lo que diga audit.maxEvents; 184 cubre cualquier período de seis meses. 0, el valor predeterminado, lo deja en manos de esa cantidad. Cada dominio fija el suyo. La página sigue mostrando los audit.maxEvents más recientes. Donde el registro no se guarda en una base de datos decide la cantidad, y los eventos que elimina antes de tiempo se cuentan y se muestran."
+  },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",
     "text": "Registrar las llamadas a endpoints de protocolo"
@@ -11624,8 +11672,8 @@
     "text": "Grupos en cuyo nombre nunca se actúa"
   },
   "delegation.protectedGroups|description": {
-    "en": "817577bcd6f7c598",
-    "text": "Grupos del directorio, por cn o DN, cuyos miembros nunca son objeto de delegación ni de suplantación, en ningún protocolo — la forma habitual de los Protected Users de Active Directory. Las listas de Admin Read y Admin Write de la consola están siempre protegidas además. Una persona o aplicación también puede protegerse en su propia entrada (stsNotDelegated, appNotDelegated)."
+    "en": "1f9c588c14793cc1",
+    "text": "Grupos del directorio, por cn o DN, cuyos miembros nunca son objeto de delegación ni de suplantación, en ningún protocolo — la forma habitual de los Protected Users de Active Directory. Las listas de Admin Read, Admin Write y Security Administrator de la consola están siempre protegidas además. Una persona o aplicación también puede protegerse en su propia entrada (stsNotDelegated, appNotDelegated)."
   },
   "delegation.actorRole|label": {
     "en": "697a9ad3db857de4",
@@ -11640,8 +11688,8 @@
     "text": "Permitir que /logout nombre a otra persona"
   },
   "logout.anyUser|description": {
-    "en": "fdef1981804067b1",
-    "text": "Si GET|POST /logout respeta un parámetro `username` que nombra a alguien distinto de quien nombra la cookie de sesión. ACTIVADO por defecto, y EN MODO DESARROLLO no concede nada que no fuera ya cierto: allí no se comprueba ninguna contraseña en ninguna pantalla de inicio de sesión, así que cualquiera que pueda alcanzar este puerto ya puede CONVERTIRSE en esa persona con una sola solicitud y cerrar su propia sesión. Lo que aporta es una prueba sin interfaz — el inventario y la finalización se pueden manejar sin navegador y sin cookie. **EN MODO PRODUCTO SE IGNORA**: allí se verifica una contraseña, así que nombrar a otra persona permitiría a un llamante anónimo finalizar las sesiones de cualquiera y revocar sus tokens, y /logout nombra solo al llamante con sesión iniciada diga lo que diga esto. DESACTIVARLO hace que /logout actúe solo sobre la propia sesión del llamante y responda 403 a una solicitud que nombre otro nombre; /admin/logout y /admin-api/logout no se ven afectados, porque son la puerta del operador y están detrás de los dos roles de la consola."
+    "en": "fa98949a98fdfd30",
+    "text": "Si GET|POST /logout respeta un parámetro `username` que nombra a alguien distinto de quien nombra la cookie de sesión. ACTIVADO por defecto, y EN MODO DESARROLLO no concede nada que no fuera ya cierto: allí no se comprueba ninguna contraseña en ninguna pantalla de inicio de sesión, así que cualquiera que pueda alcanzar este puerto ya puede CONVERTIRSE en esa persona con una sola solicitud y cerrar su propia sesión. Lo que aporta es una prueba sin interfaz — el inventario y la finalización se pueden manejar sin navegador y sin cookie. **EN MODO PRODUCTO SE IGNORA**: allí se verifica una contraseña, así que nombrar a otra persona permitiría a un llamante anónimo finalizar las sesiones de cualquiera y revocar sus tokens, y /logout nombra solo al llamante con sesión iniciada diga lo que diga esto. DESACTIVARLO hace que /logout actúe solo sobre la propia sesión del llamante y responda 403 a una solicitud que nombre otro nombre; /admin/logout y /admin-api/logout no se ven afectados, porque son la puerta del operador y están detrás de los roles de la consola."
   },
   "logout.kerberosSignOut|label": {
     "en": "c7e8199f69c4f94b",
@@ -14471,6 +14519,46 @@
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "Mostrar Aprobaciones de agentes"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "Mostrar Notificaciones de agentes"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "Mostrar Anfitriones de agente"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.agentDelegations|label": {
+    "en": "983e6f630e20f848",
+    "text": "Mostrar Delegaciones de agentes"
+  },
+  "portalPages.agentDelegations|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.agentSponsorships|label": {
+    "en": "31251329542b46f6",
+    "text": "Mostrar Patrocinio de agentes"
+  },
+  "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "Mostrar Iniciar sesión en un dispositivo"
@@ -14830,6 +14918,126 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "Exigir un resumen attestWorkload vigente"
+  },
+  "agents.requireAttestation|description": {
+    "en": "3874fdf60de84996",
+    "text": "Activado, a un agente no se le emite nada y sus credenciales SPIFFE no se resuelven, salvo que una tenga un resumen attestWorkload no caducado. Desactivado, el valor predeterminado, a un agente sin resumen no se le pide ninguno; un agente que tenga alguno sigue necesitando uno vigente. Una lectura que falla se rechaza. Solo un administrador de seguridad puede cambiarlo."
+  },
+  "agents.unassessedRisk|label": {
+    "en": "94c8c8d61a129567",
+    "text": "Riesgo de un agente que nadie ha evaluado"
+  },
+  "agents.unassessedRisk|description": {
+    "en": "b20017674d1a1a94",
+    "text": "Lo que se indica a la política de autorización de agentes sobre un agente sin evaluación de riesgo: LOW, MEDIUM o HIGH, que la política trata como cualquier otro nivel, o refuse, que no le emite nada ni acepta ninguno de sus tokens hasta que se evalúe. El valor propio de un agente sustituye a este. Si los registros no se pueden leer, se rechaza diga lo que diga este ajuste. Solo un administrador de seguridad puede cambiarlo."
+  },
+  "agents.operationClasses|label": {
+    "en": "f0837e89b7f3a71f",
+    "text": "Clases de operaciones"
+  },
+  "agents.operationClasses|description": {
+    "en": "91c63f56b45136e4",
+    "text": "Qué hace una operación, con la forma operación=clase: read, reversible o consequential. La política de control de acceso sobre agentes de IA (agent-authorization) dice qué clases ejecuta un agente por sí solo: read y reversible, salvo que se cambie. Una operación de cualquier otra clase necesita que una persona apruebe esa acción concreta, y también una que no figure aquí. Vacío, el valor predeterminado, todas lo necesitan. Un agente o una delegación solo pueden hacer más estricta una operación. Solo un administrador de seguridad puede cambiarlo."
+  },
+  "agents.neverOperations|label": {
+    "en": "bf7ed8478cf1df35",
+    "text": "Operaciones que ningún agente puede hacer"
+  },
+  "agents.neverOperations|description": {
+    "en": "2e7bb8197d2f04c4",
+    "text": "Se rechazan a todo agente del dominio, permita lo que permita su delegación y apruebe quien apruebe. Se comparan sin distinguir mayúsculas de minúsculas. También se rechaza un ámbito del mismo nombre. Solo un administrador de seguridad puede cambiarlo."
+  },
+  "agents.neverResources|label": {
+    "en": "49c7d60ebfb2a099",
+    "text": "Recursos que ningún agente puede usar"
+  },
+  "agents.neverResources|description": {
+    "en": "680821cb2b79fa1b",
+    "text": "Se rechazan a todo agente del dominio, permita lo que permita su delegación y apruebe quien apruebe: una audiencia o un recurso que sea uno de estos o empiece por uno. Uno que contenga una coma no se puede escribir aquí; póngalo en el agente. Solo un administrador de seguridad puede cambiarlo."
+  },
+  "agents.reviewIntervalDays|label": {
+    "en": "9b92092b4b98934d",
+    "text": "Revisar los agentes cada (días)"
+  },
+  "agents.reviewIntervalDays|description": {
+    "en": "464369c8d6a26bed",
+    "text": "Con qué frecuencia se revisan un agente y sus delegaciones: los confirma, restringe o termina un administrador que no es su propietario, suplente ni operador. A sus personas y a los administradores se les recuerda dos semanas antes, y se les avisa cuando ha vencido. 0, el valor predeterminado, significa que no hay revisión salvo que el agente tenga un intervalo propio. Un cambio se aplica desde la siguiente revisión de cada agente."
+  },
+  "agents.accountablePerson|label": {
+    "en": "85ed77ed86313169",
+    "text": "Persona que responde de los agentes"
+  },
+  "agents.accountablePerson|description": {
+    "en": "1ed6103448f69e4f",
+    "text": "El nombre de usuario de la única persona que lee y firma el registro de responsabilidad de los agentes del dominio en el portal de usuario. Vacío, el valor predeterminado, nadie lo firma. No da ningún derecho sobre un agente. Solo un administrador de seguridad puede cambiarlo."
+  },
+  "agents.auditTrailExport|label": {
+    "en": "02ba8c3ba15e90a6",
+    "text": "Exportar el registro de auditoría de un agente (draft-sharif-agent-audit-trail-12)"
+  },
+  "agents.auditTrailExport|description": {
+    "en": "4ab9c2b1ad7bce67",
+    "text": "Activado, un administrador puede exportar lo que el dominio guarda sobre un agente o una sesión como una cadena de registros firmados que otra parte puede comprobar, en /admin-api/agent-audit-trail. El formato es el de draft-sharif-agent-audit-trail-12, un Internet-Draft individual que puede cambiar. Los registros los escribe el servicio, nunca el agente. Desactivado, el valor predeterminado, no se exporta nada."
+  },
+  "agents.decisionRetentionDays|label": {
+    "en": "7825e1c0336d81d0",
+    "text": "Conservar las decisiones sobre agentes (días)"
+  },
+  "agents.decisionRetentionDays|description": {
+    "en": "6370930f1f7960d2",
+    "text": "Cuánto tiempo se conserva el registro de por qué se permitió o rechazó a un agente. 184 cubre cualquier período de seis meses. Un registro mantiene el período fijado cuando se escribió. agents.decisionsKept limita cuántos hay, y lo que eso elimina antes se cuenta, se audita y se muestra con las decisiones."
+  },
+  "agents.decisionsKept|label": {
+    "en": "ced5d6cb1461c54f",
+    "text": "Máximo de decisiones sobre agentes conservadas"
+  },
+  "agents.decisionsKept|description": {
+    "en": "41b8fadcb59753b4",
+    "text": "Cuántos de esos registros guarda el dominio. Cada proceso los mantiene en memoria, alrededor de un kilobyte cada uno. Pasado ese número se elimina la décima parte más antigua, 1000 como máximo cada vez."
+  },
+  "agents.personDelegationDepth|label": {
+    "en": "bd1fad6ab08dff8d",
+    "text": "Máximo de agentes seguidos que una persona puede permitir"
+  },
+  "agents.personDelegationDepth|description": {
+    "en": "2e544e33c9f207d9",
+    "text": "Hasta qué profundidad puede llegar una delegación que una persona concede en el portal de usuario: cuántos agentes pueden actuar uno tras otro con ella, incluidos el primero y una pasarela que intercambia tokens. Un agente que pide algo a otro agente a través de una pasarela así necesita 3. La política de control de acceso rechaza una más profunda, que un administrador aún puede conceder. Un cambio no altera una delegación concedida antes."
+  },
+  "agents.approvalLifetimeS|label": {
+    "en": "5f5a14fcd0b8e216",
+    "text": "Vigencia de una solicitud de aprobación (segundos)"
+  },
+  "agents.approvalLifetimeS|description": {
+    "en": "7a2f50382c7145dc",
+    "text": "Cuánto espera una transacción que un agente pide a una persona que apruebe. A la mitad de ese tiempo, una solicitud que su primer aprobador no respondió pasa al grupo suplente, si lo hay."
+  },
+  "agents.approvalAuthenticationAgeS|label": {
+    "en": "eb98035273343069",
+    "text": "Antigüedad máxima del inicio de sesión para aprobar (segundos)"
+  },
+  "agents.approvalAuthenticationAgeS|description": {
+    "en": "6c18310f51ec2617",
+    "text": "Una persona cuyo inicio de sesión sea más antiguo inicia sesión de nuevo antes de aprobar la transacción de un agente."
+  },
+  "agents.approvedTokenLifetimeS|label": {
+    "en": "1e8906bd767c0710",
+    "text": "Vigencia del token de una transacción aprobada (segundos)"
+  },
+  "agents.approvedTokenLifetimeS|description": {
+    "en": "c9990b957c40f5a4",
+    "text": "Lo máximo que vive un token de acceso emitido para una transacción aprobada. No se emite ningún token de actualización junto a él."
+  },
+  "agents.transactionTokenLifetimeS|label": {
+    "en": "fc69f5b66e37f490",
+    "text": "Vigencia del Transaction Token (segundos)"
+  },
+  "agents.transactionTokenLifetimeS|description": {
+    "en": "c6e29c626c871aa5",
+    "text": "Lo máximo que vive un Transaction Token. Un sustituto nunca dura más que el token al que sustituye."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

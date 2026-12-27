@@ -43,8 +43,8 @@ standalone address.
 ## Who may use it
 
 **Console administrators, and nobody else.** That means a member of the Admin
-Read or Admin Write group of the default realm. No setting opens it to
-anybody else.
+Read, Admin Write or Security Administrator group of the default realm. No
+setting opens it to anybody else.
 
 * **You sign in through this service.** Opening `https://<host>:8444/` sends
   the browser through this service's authorization code flow, as the client

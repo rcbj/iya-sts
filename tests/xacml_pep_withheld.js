@@ -27,7 +27,7 @@ const log = require('bunyan').createLogger({ name: 'xacml_pep_withheld',
 //   2. the filter reads the SETTINGS: a policy named by a changed
 //      `xacml.riskResponsePolicy` / `xacml.signalResponsePolicy` is
 //      withheld, and the default name is then an ordinary policy, sent;
-//   3. a reverse-proxy route may not choose one of the four
+//   3. a reverse-proxy route may not choose one of the six
 //      (`withheldNames()`, the same list), and AuthZEN's repository leaves
 //      them out (`XacmlStore.repository(withhold)` with that list).
 //
@@ -43,7 +43,10 @@ const OWN = [
   { setting: 'xacml.accessPolicy', name: 'access-control' },
   { setting: 'xacml.issuancePolicy', name: 'role-issuance' },
   { setting: 'xacml.riskResponsePolicy', name: 'risk-response' },
-  { setting: 'xacml.signalResponsePolicy', name: 'signal-response' }
+  { setting: 'xacml.signalResponsePolicy', name: 'signal-response' },
+  // By its fixed name (#3028): no setting chooses another.
+  { setting: 'no setting', name: 'agent-authorization' },
+  { setting: 'no setting', name: 'transaction-token-issuance' }
 ];
 
 // Writes a repository entry built from a template, under a name.
@@ -68,7 +71,7 @@ function names(pulled) {
 
 function section1(t, k) {
   log.debug("Entering section1().");
-  t.log.info('=== 1. the four overrides are withheld ===');
+  t.log.info('=== 1. the six policies are withheld ===');
   const ordinary = k.store.write('ordinary', k.store.SEED_DOCUMENT,
                                  { enabled: true, isRoot: true });
   t.check(ordinary.ok, 'one ordinary policy, the root', ordinary.why);
@@ -140,7 +143,7 @@ function section3(t, k) {
     return !!id && Object.prototype.hasOwnProperty.call(repository, id);
   });
   t.check(ids.length === 0, '3b. the reference map withholding that list ' +
-          'holds none of the four', ids.join(','));
+          'holds none of the six', ids.join(','));
   log.debug("Leaving section3().");
 }
 
@@ -180,8 +183,8 @@ function run(t) {
 
 module.exports = {
   name: 'xacml_pep_withheld',
-  describe: 'this service\'s own four policies (access, issuance, risk ' +
-            'response, signal response) are never sent to a remote PEP ' +
-            '(#2662)',
+  describe: 'this service\'s own six policies (access, issuance, risk ' +
+            'response, signal response, agent authorization) are never sent ' +
+            'to a remote PEP (#2662)',
   run: run
 };

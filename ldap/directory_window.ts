@@ -74,6 +74,7 @@
 import bunyan = require('bunyan');
 import BoundedLru = require('../common/bounded_lru');
 import writeScope = require('../persistence/write_scope');
+import directoryMerge = require('../persistence/directory_merge');
 
 const log = bunyan.createLogger({ name: 'sts-directory-window' });
 
@@ -797,9 +798,11 @@ class DirectoryWindow {
     const ck = slotKey(realmId, key);
     this.moved(ck);
     if (this.dirty.has(ck)) {
-      // A change made here stands; the flush writes it against this base.
+      // A change made here stands, WITH THE BASE IT WAS MADE ON: the flush
+      // merges the three. Moved to this row, the base would say that what
+      // the row holds and the change does not had been removed here, and
+      // that a change of an entry since deleted was of this one (#3327).
       const held = this.lru.peek(ck) as Slot;
-      held.base = JSON.stringify(entry);
       if (held.entry) {
         const armed = armEntry(held.entry, key);
         if (armed !== held.entry) {
@@ -2858,7 +2861,7 @@ class DirectoryWindow {
    * The flush wrote what `collect()` answered: each base is what was sent,
    * and a key unchanged since is released. A key the store answered
    * differently for (`outcomes`) is forgotten, or — changed again since —
-   * given the store's row as its base.
+   * settled against the store's row (`changedSince()`).
    *
    * @param changes - what `collect()` answered
    * @param outcomes - the driver's `{ realm, key, outcome, entry }` rows
@@ -2898,12 +2901,14 @@ class DirectoryWindow {
       }
       const other = decided.get(ck);
       if (other) {
-        if (now === sent) {
+        if (now === sent ||
+            !this.changedSince(slot, sent, change.base, other)) {
           this.release(ck);
           this.lru.delete(ck);
-        } else {
-          slot.base = other.entry ? JSON.stringify(other.entry) : null;
-          delete slot.poison;
+          // And the copy handed out since the send: found by the next
+          // flush, it was sent once more (#3327).
+          this.ghosts.delete(ck);
+          this.touched.delete(ck);
         }
         return;
       }
@@ -2914,6 +2919,52 @@ class DirectoryWindow {
       }
     });
     log.debug("Leaving DirectoryWindow.committed().");
+  }
+
+  // A KEY CHANGED HERE WHILE ITS FLUSH WAS OUT, and the store holds
+  // something else than was sent. Answers whether a change is still owed.
+  // The store's row was made its base and the entry left as it was, so the
+  // next flush took what another process had added for removed here, and an
+  // entry deleted elsewhere was written again (#3327).
+  // Hot path (every read or write of the directory): no Entering/Leaving
+  // pair, the exception the code style allows, stated as it requires.
+  private changedSince(slot: Slot, sent: string | undefined,
+                       base: string | null, other: { outcome: string;
+                                entry?: Entry | null }): boolean {
+    const was = sent ? JSON.parse(sent) : null;
+    const stored = other.entry || null;
+    const lost = !base || (!!was && directoryMerge.uuidOf(was) !==
+      directoryMerge.uuidOf(JSON.parse(base)));
+    const same = !!slot.entry && !!was &&
+      directoryMerge.uuidOf(slot.entry) === directoryMerge.uuidOf(was);
+    if (same && lost && slot.entry && stored) {
+      // A creation that lost, changed since: the change is of the winner.
+      const won = directoryMerge.mergeIntoWinner(was, slot.entry, stored);
+      slot.entry.attributes = won.attributes;
+      slot.entry.modifiedAt = won.modifiedAt;
+      slot.base = JSON.stringify(stored);
+      delete slot.poison;
+      return true;
+    }
+    if (other.outcome !== 'merged' && (same || !slot.entry)) {
+      // A change, or the delete, of the entry that is not there any more.
+      return false;
+    }
+    if (other.outcome !== 'merged') {
+      // Made again here since: a creation, which the next flush makes
+      // against whatever the store holds then.
+      slot.base = null;
+    } else {
+      if (same && slot.entry) {
+        // In place: the entry may be in a caller's hands.
+        const both = directoryMerge.mergeEntry(was, slot.entry, stored).entry;
+        slot.entry.attributes = both.attributes;
+        slot.entry.modifiedAt = both.modifiedAt;
+      }
+      slot.base = stored ? JSON.stringify(stored) : null;
+    }
+    delete slot.poison;
+    return true;
   }
 
   /**

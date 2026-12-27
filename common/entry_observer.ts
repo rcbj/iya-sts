@@ -88,6 +88,8 @@ interface EntryChange {
   door: string;
   before: Record<string, unknown>;
   after: Record<string, unknown>;
+  /** The person is homed in another cell, and was deleted in this one. */
+  rehomed?: boolean;
 }
 
 interface Handler {
@@ -284,6 +286,8 @@ class EntryObserver {
           subject: String(c.subject || ''), realm: String(c.realm || ''),
           actor: actor, door: String(c.door || ''),
           deleted: String(c.kind || '').indexOf('deleted') === 0,
+          // Deleted here because the person is homed in another cell now.
+          rehomed: c.rehomed === true,
           before: c.before || {}, after: c.after || {}
         });
       } catch (e) {

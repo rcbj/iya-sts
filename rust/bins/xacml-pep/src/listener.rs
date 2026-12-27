@@ -126,6 +126,9 @@ pub struct Peer {
     pub subject: String,
     pub verified: bool,
     pub why: String,
+    /// Its `spiffe://` subjectAltName URIs (#3028): read to ask whether an
+    /// AI agent is there, and never to admit anybody.
+    pub spiffe_ids: Vec<String>,
 }
 
 /// What the handler knows about the connection a request came in on: a
@@ -169,7 +172,19 @@ pub fn peer_of(ssl: &SslRef) -> Option<Peer> {
         .map(|d| d.iter().map(|b| format!("{:02x}", b)).collect::<String>())
         .unwrap_or_default();
     let result = ssl.verify_result();
+    let spiffe_ids = leaf
+        .subject_alt_names()
+        .map(|names| {
+            names
+                .iter()
+                .filter_map(|n| n.uri())
+                .filter(|u| u.to_lowercase().starts_with("spiffe://"))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     Some(Peer {
+        spiffe_ids,
         sha256,
         subject: name_text(leaf.subject_name()),
         verified: result == X509VerifyResult::OK,

@@ -555,6 +555,18 @@
     "en": "37ee5778f968cdd3",
     "text": "Sin caducidad: se reemplaza en cuanto cambia su registro (los bytes del registro se comparan en cada uso) y se descarta con el registro; nunca se persiste."
   },
+  "caches.store.ldap.agent-index.title": {
+    "en": "88675234d8dc7f16",
+    "text": "Índice de credenciales de agente del directorio"
+  },
+  "caches.store.ldap.agent-index.description": {
+    "en": "9d3d2a00b919d54c",
+    "text": "Cada referencia de credencial que anota un agente, hacia su entrada bajo ou=agents, de modo que encontrar el agente de un cliente OAuth en el endpoint de token no lee el registro (#3028)."
+  },
+  "caches.store.ldap.agent-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "Una entrada se lee de nuevo en la primera búsqueda tras escribirse, en cada proceso. Un índice por dominio."
+  },
   "caches.store.ldap.credential-tallies.title": {
     "en": "41d340493639d53a",
     "text": "Personas y titulares de credenciales, contados"
@@ -570,6 +582,18 @@
   "caches.store.ldap.credential-tallies.lifetime": {
     "en": "e89a24bb9d11f866",
     "text": "Hasta que se escriba cualquier cosa bajo el ou=users del dominio y, en un proceso que tiene el directorio como una ventana al almacén, como mucho diez segundos."
+  },
+  "caches.store.ldap.delegation-index.title": {
+    "en": "f2b1bba782b45424",
+    "text": "Índice de delegaciones del directorio"
+  },
+  "caches.store.ldap.delegation-index.description": {
+    "en": "c870c70e9942855e",
+    "text": "Las relaciones de delegación según a quién nombra cada una, de modo que una solicitud de token encuentra una sin leer todas las entradas bajo ou=delegations (#3028)."
+  },
+  "caches.store.ldap.delegation-index.lifetime": {
+    "en": "3497f87a45bdabc8",
+    "text": "Una entrada se lee de nuevo en la primera búsqueda tras escribirse, en cada proceso. Un índice por dominio."
   },
   "caches.store.ldap.device-index.title": {
     "en": "cb268f1d4224510b",
@@ -668,8 +692,8 @@
     "text": "Aplicado: 64 listados de contenedores por dominio; el más antiguo se descarta y se vuelve a recorrer la próxima vez que se pida."
   },
   "caches.store.ldap.subtree-listings.lifetime": {
-    "en": "57e3e963207e4be2",
-    "text": "Hasta que se añade, elimina o escribe una entrada bajo el contenedor sin indicar dónde; una entrada por contenedor listado."
+    "en": "03bcef903fcff157",
+    "text": "Hasta que se escribe algo sin indicar dónde. Una entrada escrita bajo el contenedor se lee de nuevo por sí sola."
   },
   "caches.store.ldap.username-index.title": {
     "en": "f619a8c6ea91bc8f",
@@ -1244,8 +1268,8 @@
     "text": "Revocación de certificados anclados"
   },
   "caches.store.pki.pinned-verdicts.description": {
-    "en": "d092c13225f4f0a7",
-    "text": "Lo último que se obtuvo sobre un certificado anclado, para las puertas que responden en un solo ciclo bajo el modo PKI paranoico. Indexado por la huella del certificado."
+    "en": "044dbdae4fcf6128",
+    "text": "Lo último que se obtuvo sobre un certificado anclado, para las puertas que responden en un solo ciclo bajo el modo PKI paranoico. Indexado por el dominio, su configuración de revocación y la huella del certificado."
   },
   "caches.store.pki.pinned-verdicts.bound": {
     "en": "76e83c217add330c",

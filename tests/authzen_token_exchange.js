@@ -869,7 +869,7 @@ function theDetails(t) {
                 granted[0].decision === true &&
                 granted[1].decision === true &&
                 granted[2].decision === true &&
-                String(lastRow().detail).indexOf('decided by fixed rule') >=
+                String(lastRow().summary).indexOf('decided by fixed rule') >=
                   0,
                 'D2. ' + m + ': a declared type that does not enforce, ' +
                 'beside the gates, is granted as asked',
@@ -982,7 +982,7 @@ function theDetails(t) {
                              token);
       const permitted = ask(surface, asked.defaults, asked.items);
       t.check(permitted[2].decision === true && calls === 1 &&
-              String(lastRow().detail).indexOf(
+              String(lastRow().summary).indexOf(
                 'decided by fine-grained authorization') >= 0,
               'D7. a cell covered by the subject token, and issued ' +
               'here, is the decider\'s permit',

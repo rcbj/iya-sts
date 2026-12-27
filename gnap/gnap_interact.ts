@@ -720,7 +720,9 @@ class GnapInteract {
   }
 
   // -------------------------------------------------------------------------
-  // The ownership check: true when the page has refused (and answered).
+  // The ownership check: true when the page has refused (and answered). It
+  // carries the one before it too (#3028): a client that is an agent's own,
+  // and nothing delegated to that agent by the person here.
   // -------------------------------------------------------------------------
   private async ownershipRefused(req: Req, res: Res, grant: any,
                                  session: any): Promise<boolean> {
@@ -731,6 +733,13 @@ class GnapInteract {
     if (!refused) {
       log.debug("Leaving GnapInteract.ownershipRefused(). The owner.");
       return false;
+    }
+    if (refused.errorCode === 'STS-AGENT-0398') {
+      this.interactionError(res, 'STS-AGENT-0398',
+        Sentence.say('refusals.gnap.heading.cannotApprove'),
+        Sentence.say('refusals.gnap.agentUndelegated'));
+      log.debug("Leaving GnapInteract.ownershipRefused(). No delegation.");
+      return true;
     }
     this.interactionError(res, 'STS-GNAP-0862',
       Sentence.say('refusals.gnap.heading.cannotApprove'),

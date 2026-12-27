@@ -129,7 +129,7 @@
 //
 // **THE OPERATOR'S DOOR IS `/admin/logout`, AND IT IS A DIFFERENT SURFACE.**
 // This page is a person signing themselves out. The console's is an operator
-// looking at somebody, is behind the console's two roles, and is where an
+// looking at somebody, is behind the console's roles, and is where an
 // UNDO lives (a Kerberos sign-out instant can be cleared; a revoked token can
 // be restored). Both call the functions in this file — rule 7, and the reason
 // `admin_api.js` gets an operation for each control. They differ in one act:

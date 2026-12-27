@@ -50,6 +50,7 @@ const registry = require("./sts_applications.js");
 const { Command, Option } = require("commander");
 var appconfig = require(process.env.CONFIG_FILE);
 
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 const HttpStatus = require('../../common/http_status');
 var log = bunyan.createLogger({ name: "sts_userinfo_protected",
@@ -862,8 +863,7 @@ async function theAlgorithmListsAgreeWithEachOther() {
 async function test() {
   log.debug("Entering test().");
   if (!stsBase) {
-    log.info("No STS URL (WSTRUST_STS_URL / OID4VCI_ISSUER_URL) — skipping.");
-    log.info("Test completed successfully.");
+    declineToRun(log, "no STS URL (WSTRUST_STS_URL / OID4VCI_ISSUER_URL)");
     log.debug("Leaving test(). Skipped.");
     return;
   }

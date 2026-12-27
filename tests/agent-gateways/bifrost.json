@@ -1,0 +1,78 @@
+{
+  "encryption_key": "env.BIFROST_ENCRYPTION_KEY",
+  "client": {
+    "enforce_auth_on_inference": true,
+    "mcp_server_auth_mode": "headers",
+    "mcp_external_client_url": "@GATEWAY_URL@",
+    "mcp_oauth_private_allowlist": ["@TOOLS_HOST@", "@REALM_HOST@"],
+    "allowed_origins": ["@GATEWAY_URL@"]
+  },
+  "governance": {
+    "auth_config": {
+      "is_enabled": true,
+      "admin_username": "env.BIFROST_ADMIN_USERNAME",
+      "admin_password": "env.BIFROST_ADMIN_PASSWORD"
+    },
+    "virtual_keys": [
+      {
+        "id": "worker",
+        "name": "worker",
+        "value": "env.BIFROST_VIRTUAL_KEY",
+        "is_active": true,
+        "mcp_configs": [
+          { "mcp_client_name": "docs", "tools_to_execute": ["*"] },
+          { "mcp_client_name": "calendar", "tools_to_execute": ["*"] },
+          { "mcp_client_name": "offline", "tools_to_execute": ["*"] }
+        ]
+      }
+    ]
+  },
+  "mcp": {
+    "client_configs": [
+      {
+        "client_id": "docs",
+        "name": "docs",
+        "connection_type": "http",
+        "connection_string": "@DOCS_URL@",
+        "auth_type": "per_user_oauth",
+        "per_user_discovery": true,
+        "oauth_config": {
+          "client_id": "@CLIENT_ID@",
+          "client_secret": "env.BIFROST_CLIENT_SECRET",
+          "scopes": ["agw.docs"]
+        },
+        "tools_to_execute": ["*"]
+      },
+      {
+        "client_id": "calendar",
+        "name": "calendar",
+        "connection_type": "http",
+        "connection_string": "@CALENDAR_URL@",
+        "auth_type": "per_user_oauth",
+        "per_user_discovery": true,
+        "oauth_config": {
+          "client_id": "@CLIENT_ID@",
+          "client_secret": "env.BIFROST_CLIENT_SECRET",
+          "scopes": ["agw.calendar"]
+        },
+        "tools_to_execute": ["*"]
+      },
+      {
+        "client_id": "offline",
+        "name": "offline",
+        "connection_type": "http",
+        "connection_string": "@DOCS_URL@",
+        "auth_type": "per_user_oauth",
+        "per_user_discovery": true,
+        "oauth_config": {
+          "client_id": "@CLIENT_ID@",
+          "client_secret": "env.BIFROST_CLIENT_SECRET",
+          "authorize_url": "@AUTHORIZE_URL@",
+          "token_url": "@OFFLINE_TOKEN_URL@",
+          "scopes": ["agw.docs"]
+        },
+        "tools_to_execute": ["*"]
+      }
+    ]
+  }
+}

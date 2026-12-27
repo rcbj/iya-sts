@@ -475,6 +475,25 @@ SAML assertion are WS-Trust's and SAML's, as before.
   * #443's original client needs no rule. In WS-Trust the first application
     of a chain is in `act` because it made the first ActAs itself.
 
+**When the issued subject is an agent, `act` is the stored chain
+(#3028).** `jwtDraft()` nests the RST's delegates, then asks
+`oauth-oidc/agent_act_chain.ts`'s `issuedAct`. The walk runs only
+when that subject is an agent: a DN whose immediate parent RDN is
+exactly `ou=agents`, or a `urn:uuid:` the register holds. A person's
+name, a client id and a username keep the delegates object, the same
+object. A null walk leaves that object in place. The presented act
+is not copied onto an agent token. A SAML 2.0 Delegation Restriction
+and a SAML 1.1 `delegates` attribute name that stored chain for an
+agent subject, least to most recent, and keep the RST's delegates
+for a person (`tests/agent_wstrust_saml.js`).
+`tests/agent_wstrust_act.js` holds the JWT.
+
+**Whether an agent is issued a token is the agent policies' to answer**
+(`xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*), and `projectDelegation()` asks
+them once, for the token as it would be issued. An agent that asks for itself
+is asked about too (`agentItself()`), and its JWT carries `sts_agent`.
+`tests/wstrust_jwt_claims.js` still holds a person's token.
+
 **The exceptions, each with its reason:**
 
 * **No `client_id` for a person's own token.** A person who asks with their
@@ -778,10 +797,12 @@ references the IdP"). In product, an assertion or a JWT presented in
 `wsse:Security` is accepted only when one of its audiences is
 (`credentialAudienceProblem()`):
 
-* an audience its holder's APPLICATION registers — the subject's
+* one of its holder's APPLICATION — the subject's
   application by identifier or client_id (a service account is the
   application of its name), the audience resolving to it through the
-  AppliesTo lookup (`appliesToApplication()`); this is the token a tier was
+  AppliesTo lookup (`appliesToApplication()`): a `wstrustAppliesTo` value,
+  the `samlEntityId` or the identifier. An `oauthAudience` does not count,
+  and the operator's text names the three; this is the token a tier was
   issued for itself; or
 * one of the names this IdP answers to (`idpAudiences()`): the WS-Trust
   issuer name GET /sts reports, the realm's SAML entityID, the realm's OAuth

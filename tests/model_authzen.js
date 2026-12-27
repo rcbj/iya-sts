@@ -195,7 +195,8 @@ function readers(t) {
   t.check(catalogue.RESERVED_CONTEXT.join() ===
             AuthzenModel.reservedContext().join() &&
           AuthzenModel.reservedContext().join() ===
-            'supported_obligations,approval,application',
+            'supported_obligations,approval,application,' +
+      'sts_agent',
           'B. the reserved context members are the evaluation\'s context ' +
           'fields', catalogue.RESERVED_CONTEXT.join());
   t.check(map.supportedObligationTypes().join() ===

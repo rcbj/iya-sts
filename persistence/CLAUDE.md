@@ -1572,6 +1572,13 @@ refuses; `write_scope.js` is the mechanism and its header the argument:
   is why the permanent case is not 29. Logged and marked `STS-STORE-0183`.
   A transient store failure is still 503 with `Retry-After`, LDAP 52
   (`STS-STORE-0067`), KDC 29 (`STS-KRB-0259`).
+* **`{ written: true, replaced }` IS THE THIRD ANSWER, AND IT IS A 503
+  (#3327).** `writeScope.replaced()` notes a change of a directory entry
+  another process had deleted, or deleted and made again: not stored, and
+  not a value the store can never hold, so sent again it meets the entry
+  that is there. The unit is rolled back and the answer is 503 with
+  `Retry-After`, LDAP 52, KDC 29 (`STS-STORE-0216`). A 0183 in the same
+  commit is answered first, being permanent.
 
 **A REQUEST'S ROWS IN ONE SAVE STAND OR FALL TOGETHER (#2454)**. That was
 written as one save, not the request; with `persistence.atomicUnits` on the
@@ -1935,7 +1942,8 @@ two of one client's requests both write.
 **THE REST OF THE SHARED ROWS, THE SAME DAY**, found by recording which keys
 two units of one test both wrote, over every protocol family's tests:
 
-* **declared `independent`**: `admin_stats.nums`, `.accountCounts` and
+* **declared `independent`**: `admin_stats.nums`, `.accountCounts`,
+  `.agentCounts`, `.agentHostCounts` and
   `.artifacts`, `audit.nums`, `delegation.acts`, `passkey_report.changes`,
   `federation.unmapped` and `vc_issuer.lastCredentialRequest`. Each is a
   count, or a record of what was done whatever became of the request;
@@ -3249,6 +3257,41 @@ what the store decided that this process does not hold — and
 suppressed and the shadow set to the STORED row; a local write made while the
 flush was out is merged once more and journalled, not overwritten.
 
+**WHETHER THE STORE EVER HELD THIS PROCESS'S COPY IS THE EVIDENCE OF A DELETE
+(#3327).** A pull that reads a delete and the creation after it together sees
+one row, of another entry. A copy the shadow (or a window slot's `base`) holds
+under the SAME `entryUUID` was the store's, so it was deleted there: nothing
+of it is carried to the new row, and a change of it is `replaced`, above. A
+copy with no base, or a base of another entry, is a creation of this
+process's that lost: `applyEntry()` is told `racing`, and only then keeps its
+`entryUUID` as an alias. Until #3327 sixty seconds between the two creations
+decided it, so a worker that had not seen the delete wrote the old
+`entryUUID` over the new entry (one round in four of `tests/protocol/
+sts_directory_made_again.js`, three workers on MariaDB). What follows from it:
+
+* **The committed row's `entryUUID` never changes.** The lower of two raced
+  values was made primary until #3327, which changed the identity of a row
+  others were already changing.
+* **A base is the ancestor of the live copy or it is null.** The window moved
+  the base to the store's row and left the entry as it was, in `adopt()` and
+  in `committed()`; the next flush then read another process's additions as
+  removed here, and wrote a deleted entry back.
+* **What was done while a save was out is looked at before its answer is
+  applied**: a delete stays a delete, an entry made again here is a creation,
+  and a change of a creation that lost goes to the winner
+  (`directory_merge.mergeIntoWinner()`).
+* **A cell half has no `entryUUID`**, so the global half decides for both:
+  where it answers `deleted`, or `theirs` for a change, the cell half is not
+  sent (`persistence_tiered.js`, `withoutReplacedGroups()`).
+* **A delete made here still wins** over a change, or a re-creation, made
+  elsewhere: the DN is deleted, which is one valid order of the two. Only an
+  undo's delete names its entry (`onlyUuid`).
+* Not covered: a save whose COMMIT was answered as failed and had landed,
+  followed by a delete and a creation elsewhere before the retry. The retry
+  has no base, and is a creation.
+
+`tests/directory_entry_made_again.js`.
+
 The merge cannot tell a client that its add lost. So the create DOORS claim
 their names first — `ldap/CLAUDE.md`, *Several nodes: a create claims its name*.
 
@@ -3972,9 +4015,9 @@ on #629 (the comment of 2026-10-14). What a maintainer needs:
   or `entryParams()` writes is owed here too**; `tests/bulk_import.js` D1
   opens rows and recomputes their columns, and A5 pins the order.
 * **A LIVE `stsPseudonym` IS A NAME IN THAT LOAD (#644).** Its shape is the
-  writer's. An email-shaped value is refused when another accepted record's
-  mail folds to it. The import does not call `writePseudonyms()`.
-  `tests/bulk_import.js` A holds the shape.
+  writer's. An email-shaped value is refused when the mail of an entry, or of
+  a record accepted earlier in the file, folds to it. The import does not
+  call `writePseudonyms()`. `tests/bulk_import.js` A holds the shape.
 * **THE CHECK IS THREE STATEMENTS A BATCH, NEVER A CORRELATED EXISTS A ROW.**
   The first version guarded the insert with `EXISTS (… name_keys @>
   jsonb_build_array(x))` per row; the planner prices jsonb containment at a
@@ -3991,7 +4034,41 @@ on #629 (the comment of 2026-10-14). What a maintainer needs:
   by every probe (25.8 s for 5,000 probes at 25,000 entries, 13 ms merged),
   so it is merged after every batch where permitted (`namePendingMerger()`;
   schema 18 has `fastupdate = off` and nothing to merge).
-* **ONE TRANSACTION A BATCH, COMMITTED UNDER THE REALM'S IMPORT LOCK** —
+* **THE FIRST LOOK IS ONE SNAPSHOT (#3429, 2026-12-24)**: `REPEATABLE READ
+  READ ONLY`. Its three statements under READ COMMITTED each saw their own
+  moment, so a person another import committed between them was absent by DN
+  and held by name, and was reported as taken (STS-LDAP-0160, exit 3) while
+  present. `tests/bulk_import.js` D8 makes it happen; D9 and D10 compare
+  every stored row with both files after many races.
+* **A REFUSED RECORD HOLDS NOTHING, AND THE BATCH SIZE CHANGES NOBODY
+  (#3434, 2026-12-25).** The names within a batch were claimed before the
+  store was asked, so a record the store then refused kept out a later one
+  nobody conflicted with, and the reason named a person who was not in the
+  directory. Now the store is asked about every record first and `decide()`
+  walks them in the file's order, as if each were a batch of its own; only an
+  ACCEPTED record holds its DN, names and addresses. That supposes every
+  accepted record is committed, which only another import can prevent; so
+  `settle()` walks them again under the lock. A record whose holder was lost
+  there is OPEN, and so is every record behind an open one, inserted or not
+  (`DROP_OWN` takes it out), and one whose mail an open one uses as a name:
+  they go to another round (`commitRound()`), so a later record never beats
+  an earlier one of its file. **A chain costs no
+  rounds** (1,000 records in one batch: one round, E13); a round more is
+  needed only after one in which another import took a name, and that record
+  is settled by it. **A
+  reason names only an entry that is there**: an accepted record's once it is
+  committed, or the store's, asked before the batch's own rows can be seen
+  (`settleStored()`), since a LATER record may be imported under a name of
+  the refused one. The ceiling cuts in the file's order. An
+  address used as a name is held against EARLIER records' mail only: a batch
+  of one never saw a later one. `tests/bulk_import.js` E10 to E14 and D11.
+* **A BATCH IS ONE TRANSACTION, OR ONE A ROUND** where another import took a
+  name meanwhile (above), so a fault in a later round leaves the earlier
+  rounds of the batch committed. `committedThrough`, and the `--skip` the
+  error names, move only when the whole batch is settled: they are the last
+  record of the batch BEFORE. Running again from there is safe, since what
+  was committed is counted as present (`tests/bulk_import.js` E14).
+* **EVERY ROUND IS COMMITTED UNDER THE REALM'S IMPORT LOCK** —
   `pg_advisory_xact_lock(629, hashtext(realm))` — taken AFTER the insert,
   held through the authoritative check to the commit (see *THE INSERT AND
   THE SEAL ARE OUTSIDE THE LOCK*, below). The insert is `INSERT … SELECT

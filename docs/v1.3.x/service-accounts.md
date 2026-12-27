@@ -51,6 +51,8 @@ The person can never set the flag on their own entry, whatever
 
 ### It cannot be undone
 
+See also [Object lifecycles](object-lifecycles.md#service-account).
+
 **Once a person is a service account, nothing makes them an ordinary person
 again.** The console has no button for it, and the other doors refuse it:
 

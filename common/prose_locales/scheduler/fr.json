@@ -23,6 +23,54 @@
     "en": "09aece75f51ba3f5",
     "text": "Fait passer à expiré chaque acte d'administration retenu pour un second administrateur (#2166) dont l'échéance est dépassée, en écrivant sa ligne d'audit, termine en échec un acte dont le nœud s'est arrêté pendant son exécution et supprime un acte terminé une semaine après sa fin. Une lecture applique elle-même l'échéance : un acte expiré n'est donc jamais exécuté entre deux passages."
   },
+  "sched.jobs.agents.approvals.title": {
+    "en": "8426877414387e93",
+    "text": "Demandes d’approbation des agents"
+  },
+  "sched.jobs.agents.approvals.describe": {
+    "en": "55c0a4bb4a750a17",
+    "text": "Soumet au groupe suppléant une transaction à laquelle son premier approbateur n’a pas répondu, consigne les demandes expirées et supprime celles dont la durée de conservation est dépassée (#3028)."
+  },
+  "sched.jobs.agents.decisions-retention.title": {
+    "en": "019658998147deeb",
+    "text": "Conservation des décisions sur les agents"
+  },
+  "sched.jobs.agents.decisions-retention.describe": {
+    "en": "1a89dfab544fb15e",
+    "text": "Supprime les décisions enregistrées sur les agents dont la durée de conservation est dépassée (#3028)."
+  },
+  "sched.jobs.agents.host-counters.title": {
+    "en": "ba09446bc9434693",
+    "text": "Conservation des compteurs d’hôte d’agent"
+  },
+  "sched.jobs.agents.host-counters.describe": {
+    "en": "31c0d7ed8e53b52e",
+    "text": "Dans chaque processus, pour chaque domaine : retire les lignes de compteur propres à ce processus pour les hôtes d’agent supprimés et pour les sessions d’hôte qui ne sont plus conservées (#3028)."
+  },
+  "sched.jobs.agents.pause.title": {
+    "en": "f1481bbfe47132b1",
+    "text": "Règles de pause des agents"
+  },
+  "sched.jobs.agents.pause.describe": {
+    "en": "c25b841b3267abe3",
+    "text": "Suspend ou met en quarantaine chaque agent qui a rempli l’une de ses règles de pause (#3028)."
+  },
+  "sched.jobs.agents.records-retention.title": {
+    "en": "4a557bafe03e271b",
+    "text": "Conservation des sessions d’agent"
+  },
+  "sched.jobs.agents.records-retention.describe": {
+    "en": "6e987717a0736280",
+    "text": "Consigne les sessions d’exécution d’agent qui ont pris fin avec leur délégation, leur agent ou leur durée, et supprime les sessions terminées, les liaisons d’échange, les lignes de corrélation, les avis et les évaluations de risque remplacées dont la durée de conservation est dépassée (#3028)."
+  },
+  "sched.jobs.agents.reviews.title": {
+    "en": "5f2e1d38f83ccf33",
+    "text": "Révisions des agents"
+  },
+  "sched.jobs.agents.reviews.describe": {
+    "en": "5d2a6fa6da169458",
+    "text": "Rappelle aux personnes responsables d’un agent, deux semaines avant l’échéance, que sa révision approche, et signale la révision en retard (#3028)."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Sources d’attributs : actualisation planifiée"

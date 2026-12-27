@@ -68,6 +68,11 @@ const SCHEMA_OWNERS = [
     container: 'ou=federations' },
   { id: 'role', modulePath: './roles', container: 'ou=roles' },
   { id: 'device', modulePath: './devices', container: 'ou=devices' },
+  { id: 'agent', modulePath: './agents', container: 'ou=agents' },
+  { id: 'agentDelegation', modulePath: './agent_delegations',
+    container: 'ou=delegations' },
+  { id: 'agentPlatform', modulePath: './agent_platforms',
+    container: 'ou=agentPlatforms' },
   { id: 'serviceAccount', modulePath: './service_accounts',
     container: 'ou=users' },
   { id: 'spiffe', modulePath: '../spiffe/spiffe_registry',
@@ -701,6 +706,11 @@ class DirectoryModel {
       schema.container : fallbackContainer;
     const object = this.emptyObject(id, source, container);
     object.ownContainer = typeof schema.container === 'string';
+    // The reading page prints a note the model states. Catalogue
+    // objects already copy theirs; a SCHEMA table carries one too.
+    if (typeof schema.note === 'string') {
+      object.note = schema.note;
+    }
     if (!Array.isArray(schema.attributes)) {
       object.noAttributes = true;
     }

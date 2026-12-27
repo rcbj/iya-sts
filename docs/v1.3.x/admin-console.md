@@ -178,12 +178,13 @@ must also set up a second factor at that first sign-in (see
 possible, and is on you.
 
 **In development mode, until `admin` first signs in to `/admin`, anybody who
-signs in holds both roles**, and every page says so in a banner. Its first
+signs in holds every console role** (in a trust realm, Admin Read and Admin
+Write), and every page says so in a banner. Its first
 console sign-in ends that window for everybody who holds no role, which is why
 the screen tells you to grant yourself a role first if you will need the
 console afterwards. `admin.openWhenEmpty` turns the window off. Where no
-bootstrap administrator was seeded, the console is open while *neither* group
-has a member. A deployment whose roster already had members when `admin` was
+bootstrap administrator was seeded, the console is open while *none* of the
+role groups has a member. A deployment whose roster already had members when `admin` was
 first seeded has the window closed at once.
 
 **Product mode never opens that window**, whatever `admin.openWhenEmpty` says —
@@ -238,6 +239,7 @@ refuses it. Approved, it then runs as the first administrator's act.
 |---|---|
 | Removing a trust realm | always |
 | Granting an administrator role (`/admin/rbac`, a member of `ADMIN_READ`, `ADMIN_WRITE` or `SECURITY_ADMIN` on `/admin/roles` or a client conferring one, a member of one of their groups) | always, for those roles |
+| Changing which group holds an administrator role (`admin.readGroup`, `admin.writeGroup`, `admin.securityGroup`) | always, whoever is in the group |
 | Revoking Admin Write or Security Administrator from one of its last two holders | when it would leave fewer than two |
 | Re-keying the Root, an Intermediate's branch or an Issuing CA | always |
 | Revoking a CA certificate (a serial on the Root's or an Intermediate's list) | always |
@@ -247,6 +249,24 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Rotating the key-encryption key | always |
 | Running the scheduler job that does either rotation (**Run now**, or `POST /admin-api/scheduler/run`) | always, for those jobs |
 | Turning `admin.dualControl` off, or changing `admin.dualControlLifetimeHours` | always |
+| Turning `scim.protectAdministrators` off, set, reset or removed from a realm | when it is on and would then be off |
+
+**LDAP and SCIM refuse what they cannot hold.** Neither can keep a change
+waiting for a second administrator, so while two-person approval is on both
+refuse a change that would give somebody an administrator role: a member added
+to one of the three groups, one of those groups created or renamed with members
+in it, or an application added to the role. LDAP answers `unwillingToPerform`
+(53), recorded as `STS-LDAP-0310`; SCIM answers `403`, recorded as
+`STS-SCIM-0097`, whatever `scim.protectAdministrators` says. The message says to
+make the change on the console, where it is held. Everything else about those
+groups is written as before, and with two-person approval off nothing changes.
+
+**A name an administrator role already lists is not given to a new person or
+application** while two-person approval is on, whichever door makes it: the
+console, the management API, an import, a registration or a first federated
+sign-in. It is refused and recorded as `STS-LDAP-0311` (`STS-LDAP-0310` over
+LDAP, `STS-SCIM-0097` over SCIM). Take the name off the role's group, or off
+the role, and make the entry again.
 
 An act that a realm's own administrator may not make, such as re-keying the
 Root CA or rotating the key-encryption key, waits in the default realm
@@ -295,7 +315,13 @@ program calling `/admin-api` gets HTTP **202** with `pending: true`,
 * **What happens on approval.** The act runs through the same operation, as
   the requester's act, against the state as it is at that moment, so an act
   that is no longer possible is refused then. It does not run if the
-  requester has since lost the authority.
+  requester has since lost the authority. Nor does an act that gives an
+  administrator role if the role, its group, or the members of a group about
+  to hold it have changed since it was asked for: it is listed as `failed`
+  (`STS-ADMIN-1140`), and is asked for again.
+* **An administrator role's group is created with nobody in it.** With members
+  the create is refused (`STS-ADMIN-1142`). Each member is added afterwards,
+  and each waits for the second administrator.
 * **Withdraw.** Only the administrator who asked may withdraw the act.
 * **Expiry.** An act nobody decides expires after
   `admin.dualControlLifetimeHours` (24 by default) and never runs. Ask
@@ -330,9 +356,10 @@ could decide each kind of act.
   setting on with one administrator would only check the roster on that day.
   A realm whose administrators later left would have every held act waiting
   for ever, including turning the setting off.
-* **The remaining gap.** Administrators can also be removed over LDAP, over
-  SCIM or by deleting the person, and two-person approval does not see those
-  changes. Watch for the audit row and the Mode page.
+* **The remaining gap.** LDAP and SCIM give nobody an administrator role
+  while two-person approval is on, but administrators can still be removed
+  over LDAP, over SCIM or by deleting the person, and two-person approval does
+  not see those changes. Watch for the audit row and the Mode page.
 
 ## How the console is laid out
 
@@ -1063,7 +1090,8 @@ signing in to an application naming it (`appPasswordPolicy`) — see
   code or link;
 * whether a second factor is required of everybody
   (`requireSecondFactor: always`) or of those who hold one (`if-held`);
-* what an administrator (Admin Read or Admin Write) who holds none meets at
+* what an administrator (Admin Read, Admin Write or Security Administrator)
+  who holds none meets at
   sign-in (`requireSecondFactorForAdministrators`): an offer they can
   **Ignore** (`offer`, the default for now), a requirement (`always`, which
   the built-in administrator is only ever offered), or nothing more than
@@ -1270,7 +1298,7 @@ Three behaviours are the directory being consistent with itself:
   so a script that adds on every run does not fail on its second.
 
 Removing a member is an `ldapmodify`, a SCIM `PATCH`, or **Admin roles** for
-the two role groups; deleting a group is an `ldapdelete` or a SCIM `DELETE`.
+the console's role groups; deleting a group is an `ldapdelete` or a SCIM `DELETE`.
 
 **Owners.** A group's page has two tabs: **Group**, which is everything
 described above, and **Owners**. A group's owners are its `owner` values
@@ -1343,7 +1371,7 @@ presented a credential.
 #### What a group grants
 
 **A group grants nothing by being a group.** What a group grants is what a role
-or a roster names it for: the two console roles (above), the XACML
+or a roster names it for: the three console roles (above), the XACML
 `REMOTE_PEPS` and `XACML_USER` rosters ([XACML](xacml.md)), and a configured
 role's group members (`/admin/roles`). Both pages say so where a reader will
 see it.
@@ -2661,8 +2689,8 @@ project), and this service serves the result:
   Until #1717 it did, and read those headers as its own credential.
 
 **Only console administrators get in.** The gate asks, on every request,
-whether the session's person is a member of the Admin Read or Admin Write group
-of the default realm — so a role revoked from somebody already signed in stops
+whether the session's person is a member of the Admin Read, Admin Write or
+Security Administrator group of the default realm — so a role revoked from somebody already signed in stops
 working at their next request. Anybody else who signs in is shown a page saying
 the debugger is for administrators, with a way to sign out.
 

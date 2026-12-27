@@ -206,7 +206,7 @@ settings on **Protocols → GNAP** and the two Kerberos settings on
 |---|---|---|---|
 | `delegation.enabled` | `STS_DELEGATION_ENABLED` | `true` | Whether the user portal offers Who may act for you (`/portal/delegate`). On by default. Not a switch for the audit of acts. |
 | `delegation.defaultSemantics` | `STS_DELEGATION_DEFAULT_SEMANTICS` | `delegation` | The last word on semantics. |
-| `delegation.protectedGroups` | `STS_DELEGATION_PROTECTED_GROUPS` | (none) | Groups whose members are never acted for: Active Directory's *Protected Users*. The console's Admin Read and Admin Write rosters are always protected as well. |
+| `delegation.protectedGroups` | `STS_DELEGATION_PROTECTED_GROUPS` | (none) | Groups whose members are never acted for: Active Directory's *Protected Users*. The console's Admin Read, Admin Write and Security Administrator rosters are always protected as well. |
 | `delegation.actorRole` | `STS_DELEGATION_ACTOR_ROLE` | `DELEGATION_ACTOR` | The role a **person** needs before they may act for anybody. An application needs no role. The role is not created for you: make it with `roles/create-role` and add members with `roles/add-member`. |
 | `delegation.maxRecords` | `DELEGATION_MAX_RECORDS` | `2000` | How many acts Monitoring → Delegation keeps. |
 | `oauth2.tokenExchangeAudience` | `STS_OAUTH2_TOKEN_EXCHANGE_AUDIENCE` | `authorization-server` | What an assertion presented to a token exchange may be addressed to ([below](#assertions-as-the-subject-or-the-actor)). |
@@ -343,7 +343,12 @@ the one the client hears.
 3. **The target is not registered.** No application in the realm registers it.
 4. **No target**, unless the act is self.
 5. **The subject is protected**: `stsNotDelegated` or `appNotDelegated`, a
-   member of a `delegation.protectedGroups` group, or on the console roster.
+   member of a `delegation.protectedGroups` group, or a holder of a console
+   role (Admin Read, Admin Write or Security Administrator). A person holds
+   one through the role's group, a service account too; an application, such
+   as `sts-api-client`, by being a member of the role. A holder may still act
+   for others and exchange its own token. While the roles or the subject's
+   entry cannot be read, the subject is protected.
    Then, for a Kerberos act across a trust only, the trust's own rules: a
    disabled trust, a direction that does not accept the user's realm, a
    realm the service does not list in `krb5S4uSelfRealm`, classic delegation

@@ -1,0 +1,13 @@
+{
+  "lead": "Ce qu’une personne a permis à un agent de refaire sans la solliciter. Seule l’approbation donnée par cette personne elle-même en ouvre une. La politique <code>agent-approval</code> décide de ce qui peut se répéter, pendant combien de temps et à quelle fréquence.",
+  "page": "Approbations permanentes",
+  "head": "{name, select, agent {Agent} activity {Activité} limits {Limites} by {Approuvé par} taken {Exécutions} until {Jusqu’au} status {État} other {Modifier}}",
+  "limit": "{limit, select, exact {uniquement {value}} any {tout} other {jusqu’à {value}}}",
+  "state": "{state, select, active {active} revoked {révoquée} error {terminée : un nouveau type d’erreur} risk {terminée : risque} runs {terminée : plus d’exécutions restantes} date {terminée : date dépassée} other {terminée}}",
+  "days": "Jours",
+  "runs": "Exécutions",
+  "shorten": "Raccourcir",
+  "revoke": "Révoquer",
+  "restore": "Rétablir après une révision",
+  "empty": "Aucun agent ne peut répéter quoi que ce soit dans ce domaine."
+}

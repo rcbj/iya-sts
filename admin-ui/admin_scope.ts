@@ -9,7 +9,8 @@
 // WHAT A REALM ADMINISTRATOR MAY NOT REACH (2026-09-14, ticket #32).
 //
 // A trust realm has an administrator roster of its own since #32 — its own
-// `cn=admin-read` and `cn=admin-write` — beside the DEFAULT realm's, which is
+// `cn=admin-read`, `cn=admin-write` and `cn=security-admin` — beside the
+// DEFAULT realm's, which is
 // the SERVICE roster and administers everything. rcbj's rule for the realm
 // roster is that its members are CONFINED to their realm: every page and action
 // about the realm they signed in through, and nothing that belongs to the whole
@@ -246,7 +247,7 @@ class AdminScope {
         log.debug("Leaving the realms action rule. Allowed.");
         return '';
       },
-      '/admin/pki': function (body) {
+      '/admin/pki': function (body, realmId) {
         log.debug("Entering the PKI action rule.");
         const action = String((body && body.action) || '').trim();
         const scope = String((body && body.scope) || '').trim();
@@ -266,6 +267,21 @@ class AdminScope {
           return (action === 'release-hold' ? 'Releasing' : 'Revoking') +
                  ' a certificate on the Root\'s list reaches past ' +
                  'one realm, so it is a service administrator\'s act.';
+        }
+        // Signing with the Root and replacing it (#3269). What is under it is
+        // asked of the PKI LAZILY, as the scheduler is below.
+        if (action === 'import-ca' &&
+            String((body && body.useCase) || '').trim() === 'root') {
+          log.debug("Leaving the PKI action rule. An imported Root.");
+          return 'Importing the service Root replaces every realm\'s anchor, ' +
+                 'so it is a service administrator\'s act.';
+        }
+        if (action === 'issue-certificate' &&
+            require('../common/pki').issuerIsTheRoots(realmId,
+              String((body && body.pki_issuer) || ''))) {
+          log.debug("Leaving the PKI action rule. Signed by the Root.");
+          return 'Signing with the service Root reaches past one realm, so ' +
+                 'it is a service administrator\'s act.';
         }
         if (scope.charAt(0) === '*') {
           log.debug("Leaving the PKI action rule. A service branch.");

@@ -629,6 +629,22 @@ async function aRealmTokenStaysInItsRealm() {
     assert.strictEqual(releaseOnRoot.status, HttpStatus.FORBIDDEN,
                        "it answered " + releaseOnRoot.status);
   });
+  const fromRoot = await apiAs(token, "POST",
+    R + "/admin-api/pki/issue-certificate",
+    { pki_profile: "intermediate-ca", pki_key_alg: "ec-p256",
+      pki_dn_cn: "Named Issuer", pki_issuer: "tier:root" });
+  check("a certificate signed by the service Root is refused 403 (#3269)",
+        function () {
+    assert.strictEqual(fromRoot.status, HttpStatus.FORBIDDEN,
+                       "it answered " + fromRoot.status);
+  });
+  const importRoot = await apiAs(token, "POST",
+    R + "/admin-api/pki/import-ca",
+    { useCase: "root", certificatePem: "x", privateKeyPem: "x" });
+  check("importing a service Root is refused 403 (#3269)", function () {
+    assert.strictEqual(importRoot.status, HttpStatus.FORBIDDEN,
+                       "it answered " + importRoot.status);
+  });
   const workers = await apiAs(token, "POST", R + "/admin-api/config/set",
                               { key: "scheduler.runHistoryCount", value: "2" });
   check("a per-process setting is refused 403", function () {

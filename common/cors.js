@@ -665,7 +665,8 @@ function preflight() {
     }
     if (decision.code) {
       log.info(errorCodes.tag(decision.code) + 'cors: the preflight for ' +
-               req.method + ' ' + req.path + ' from ' + decision.origin +
+               req.method + ' ' + loggedPathOf(req) + ' from ' +
+               decision.origin +
                ' was answered without CORS headers — ' + decision.why + '.');
     }
     if (onward) {
@@ -684,6 +685,15 @@ function preflight() {
   };
   log.debug("Leaving preflight().");
   return handler;
+}
+
+// The path of a request as a log line may carry it: a pending sign-in's id in
+// it is a capability (`audit.js`, `redactedPath()`). Required where it is
+// used, so what this module loads, and when, stays as it was.
+function loggedPathOf(req) {
+  log.debug("Entering loggedPathOf().");
+  log.debug("Leaving loggedPathOf().");
+  return require('./audit').requestPath(req);
 }
 
 // Every other request, BELOW the body parsers. It never refuses anything: an
@@ -718,7 +728,8 @@ function response() {
                     EXPOSED_HEADERS.join(', '));
     } else if (decision.code) {
       log.info(errorCodes.tag(decision.code) + 'cors: ' + req.method + ' ' +
-               req.path + ' from ' + decision.origin + ' is answered ' +
+               loggedPathOf(req) + ' from ' + decision.origin +
+               ' is answered ' +
                'without Access-Control-Allow-Origin — ' + decision.why + '.');
     }
     next();

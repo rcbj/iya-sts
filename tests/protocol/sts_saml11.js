@@ -145,6 +145,7 @@ const { usernameFor, runStamp } = require('./random_username.js');
 const registry = require('./sts_applications.js');
 const testPeer = require('./test_peer.js');
 var appconfig = require(process.env.CONFIG_FILE);
+const { declineToRun } = require('./expectation');
 const bunyan = require('bunyan');
 const { DOMParser } = require('@xmldom/xmldom');
 const { SignedXml } = require('xml-crypto');
@@ -826,9 +827,9 @@ async function main() {
   try {
     reachable = await request('GET', '/saml11');
   } catch (e) {
-    log.warn('SKIPPED — nothing is listening at ' + BASE + ' (' + e.message +
-             '). Set WSTRUST_STS_URL or OID4VCI_ISSUER_URL, or start the sts ' +
-             'service.');
+    declineToRun(log, 'nothing is listening at ' + BASE + ' (' + e.message +
+                 '). Set WSTRUST_STS_URL or OID4VCI_ISSUER_URL, or start ' +
+                 'the sts service.');
     log.debug('Leaving main().');
     return;
   }
@@ -1915,7 +1916,8 @@ program
   .parse(process.argv);
 
 main().then(function () {
-  process.exit(0);
+  // The code declineToRun() set, when it did.
+  process.exit(process.exitCode || 0);
 }).catch(async function (e) {
   // Settings are restored even on the way out, so a run that dies half way
   // through does not leave an instance somebody else is using in a state they

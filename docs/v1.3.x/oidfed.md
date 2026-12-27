@@ -236,6 +236,9 @@ else once you paste it on the console or send it with `add-held-mark`.
 
 ## Subordinate history, suspension and revocation
 
+The states of a subordinate are in
+[Object lifecycles](object-lifecycles.md#openid-federation-subordinate).
+
 A superior keeps the history of each of its subordinates **for good**, and
 serves it at `/oidfed/subordinate-events?sub=` as a signed
 `application/entity-events-statement+jwt`

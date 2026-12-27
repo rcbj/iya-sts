@@ -677,6 +677,9 @@ model Application {
   @fromAttr(#{attr: "appAuthzenCallbackConfig"})
   `authzenCallbackConfig`?: string[];
 
+  @fromAttr(#{attr: "appExtAuthzRule"})
+  `extAuthzRule`?: string[];
+
   @fromAttr(#{attr: "appSoftwareStatementIssuer"})
   `softwareStatementIssuer`?: string;
 

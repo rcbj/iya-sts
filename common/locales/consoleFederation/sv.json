@@ -158,7 +158,7 @@
   "everyArrivalB": ".",
   "headingSignalsFrom": "Shared Signals från den här partnern",
   "signalsSignsIn": "Partnerns CAEP- och RISC-händelser om de personer den loggar in. En verifierad händelse hanteras så som policyn <code>signal-response</code> tillåter — som standard avslutas de sessioner som DEN HÄR relationen startade för personen, och vid <code>account-disabled</code> blockeras dess inloggningar av personen tills dess <code>account-enabled</code>. En lokal inloggning och alla andra partner påverkas inte.",
-  "signalsOnly": "Den här partnern loggar inte in någon: den skickar bara CAEP- och RISC-händelser. Som standard registreras de och inget mer, förutom en enhets efterlevnad, som sätts. Dess personer är de som är kopplade till den nedan (<code>&lt;iss&gt; &lt;sub&gt;</code>, eller <code>opaque &lt;id&gt;</code>), eller som matchas via e-post när <code>fedSignalEmailMatch</code> är på.",
+  "signalsOnly": "Den här partnern loggar inte in någon: den skickar bara CAEP- och RISC-händelser. Som standard registreras de och inget mer, förutom en enhets efterlevnad, som sätts, och en AI-agent som rapporteras som komprometterad, som stängs av. Dess personer är de som är kopplade till den nedan (<code>&lt;iss&gt; &lt;sub&gt;</code>, eller <code>opaque &lt;id&gt;</code>), eller som matchas via e-post när <code>fedSignalEmailMatch</code> är på.",
   "receiving": "Tar emot",
   "yes": "ja",
   "noSignalsOff": "nej — fedSignalsEnabled är avstängd",

@@ -36,7 +36,8 @@
 //
 //   * UNRESTRICTED (development, `mode.authorizesDirectoryReads()` false):
 //     every entry, every attribute. A bound DN proves nothing there.
-//   * AN ADMINISTRATOR (Admin Read or Admin Write; the default realm's roster
+//   * AN ADMINISTRATOR (Admin Read, Admin Write or Security Administrator; the
+//   default realm's roster
 //     for every realm, a realm's own for that realm, never the open window):
 //     every entry in scope, every attribute.
 //   * ANYBODY BOUND reads THEIR OWN ENTRY whole — `memberOf` included, since
@@ -77,7 +78,7 @@
 // Who is asking. Built once per operation by `ldap_server.js`'s `readerOf()`.
 //   unrestricted   development: nothing is decided
 //   anonymous      no bind (product lets it read the root DSE and a CRL)
-//   administrator  Admin Read or Admin Write over the realm being read
+//   administrator  one of the console roles over the realm being read
 //   person         bound as an entry of the realm being read
 //   outsider       bound, but as nobody in the realm being read
 type ReaderKind = 'unrestricted' | 'anonymous' | 'administrator' | 'person' |

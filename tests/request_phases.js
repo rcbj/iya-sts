@@ -123,19 +123,22 @@ function checkTheModule(t) {
           JSON.stringify(closed));
   // A flush's phases (2026-10-22): `prepare`, `db` and `rows` are kept.
   phases.reset();
+  // A window starts at its reset, so each section takes its time after one.
+  const t1 = Date.now();
   phases.record('FLUSH minted', { prepare: 4, db: 30, rows: 7, total: 35 },
-                t0 + 1);
-  phases.record('GET /y', { total: 1 }, t0 + phases.WINDOW_MS + 5);
+                t1 + 1);
+  phases.record('GET /y', { total: 1 }, t1 + phases.WINDOW_MS + 5);
   const flushed = phases.stats() && phases.stats().routes['FLUSH minted'];
   t.check(flushed && flushed.prepare.p50 === 4 && flushed.db.p50 === 30 &&
           flushed.rows.p50 === 7 && flushed.total.p50 === 35,
           'Q3. a flush\'s prepare, database time and rows are kept',
           JSON.stringify(flushed));
   phases.reset();
+  const t2 = Date.now();
   for (let i = 0; i < 70; i++) {
-    phases.record('GET /r' + i, { total: 1 }, t0 + 1);
+    phases.record('GET /r' + i, { total: 1 }, t2 + 1);
   }
-  phases.record('GET /z', { total: 1 }, t0 + phases.WINDOW_MS + 5);
+  phases.record('GET /z', { total: 1 }, t2 + phases.WINDOW_MS + 5);
   const capped = phases.stats();
   t.check(capped && capped.routes.other && capped.routes.other.n === 6,
           'Q3. past the route cap a new path is counted as other',

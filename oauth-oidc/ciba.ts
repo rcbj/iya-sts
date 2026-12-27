@@ -476,6 +476,15 @@ class Ciba {
   create(spec: Json): Json {
     const { log, now } = this.deps;
     log.debug("Entering Ciba.create(). client=" + spec.clientId);
+    // An agent's own client (#3028): the person is not asked to approve
+    // what only their delegation could give it.
+    const undelegated = require('./agent_renewal').personRefusal(
+      String(spec.clientId || ''), String(spec.username || ''));
+    if (undelegated) {
+      log.debug("Leaving Ciba.create(). No delegation to the agent.");
+      return { ok: false, error: 'access_denied', code: undelegated.code,
+               description: undelegated.sentence };
+    }
     const waiting = this.pendingFor(spec.username).length;
     if (waiting >= this.setting('oauth2.cibaMaxPendingPerPerson')) {
       log.debug("Leaving Ciba.create(). Too many waiting.");

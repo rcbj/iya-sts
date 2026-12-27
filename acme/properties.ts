@@ -26,6 +26,11 @@ class AcmeProperties {
   // acme/acme.ts: how long one replaced account key stays claimed, far past
   // the moment every node holds the account's new key
   static readonly KEY_CHANGE_CLAIM_MS = 600000;
+  // acme/acme.ts: the lock of the key an account opens with or changes to,
+  // and how long a second request for that key waits for it
+  static readonly NEW_KEY_LOCK_MS = 60000;
+  static readonly NEW_KEY_LOCK_SAFETY_MS = 10000;
+  static readonly NEW_KEY_WAIT_MS = 5000;
   // acme/acme_jws.ts
   static readonly MIN_RSA_BITS = 2048;
   // acme/acme_store.ts

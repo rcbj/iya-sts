@@ -307,6 +307,15 @@
         "attributeId": "owner"
       },
       "code": ""
+    },
+    {
+      "what": "C19. context.sts_agent names an agent's delegation or session, and no row may map it (#3028)",
+      "value": {
+        "object": "context",
+        "property": "sts_agent",
+        "attributeId": "urn:example:agent"
+      },
+      "code": "STS-AUTHZEN-0011"
     }
   ],
   "requests": [
@@ -1659,6 +1668,59 @@
           "approval": {
             "state": "signed"
           }
+        }
+      },
+      "code": "STS-AUTHZEN-0003"
+    },
+    {
+      "what": "V35. context.sts_agent is supplied and mapped to no attribute (#3028)",
+      "body": {
+        "subject": {
+          "type": "agent",
+          "id": "urn:uuid:7c0f2d3e-1111-4222-8333-444455556666"
+        },
+        "action": {
+          "name": "read"
+        },
+        "resource": {
+          "type": "document",
+          "id": "doc-1"
+        },
+        "context": {
+          "application": "portal",
+          "sts_agent": {
+            "session": "s1"
+          }
+        }
+      },
+      "code": "",
+      "supplied": [
+        "subject.type",
+        "subject.id",
+        "action.name",
+        "resource.type",
+        "resource.id",
+        "context.sts_agent",
+        "context.application"
+      ],
+      "attributes": []
+    },
+    {
+      "what": "V36. context.sts_agent that is not an object is refused",
+      "body": {
+        "subject": {
+          "type": "agent",
+          "id": "urn:uuid:7c0f2d3e-1111-4222-8333-444455556666"
+        },
+        "action": {
+          "name": "read"
+        },
+        "resource": {
+          "type": "document",
+          "id": "doc-1"
+        },
+        "context": {
+          "sts_agent": "s1"
         }
       },
       "code": "STS-AUTHZEN-0003"

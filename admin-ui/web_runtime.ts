@@ -70,6 +70,7 @@ import WebNavSections = require('../common/web_nav_sections');
 import WebForms = require('./web_forms');
 import SettingsForms = require('./web_settings');
 import WebAnswers = require('./web_answers');
+import AgentsPage = require('./web_agents');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
 import WebLeaving = require('../common/web_leaving');
@@ -145,6 +146,8 @@ class ConsoleRuntime extends SpaClient {
   private me: Json;
   // The announcement banner's poller (#1086), once the shell is in hand.
   private announcements: WebAnnouncements | null = null;
+  // The pointer is down: the search held open, and what got the focus.
+  private press: { held: Json, focused: Json } | null = null;
   private formTable: Json;
   // `{ path: names }` of each GET operation's query (#1476).
   private declaredQueries: Json;
@@ -291,13 +294,18 @@ class ConsoleRuntime extends SpaClient {
    * @param returnTo - the path and query to land on after
    * @param extra - for a switch (#561): `login_hint` (the account; '' for
    *   none), `prompt`, `expect` (the subject the answer must be for) and
-   *   `another` (a sign-in as another account); nothing otherwise
+   *   `another` (a sign-in as another account); `kept` where the page's
+   *   state was kept for this sign-in; nothing otherwise
    * @returns nothing
    */
   async beginSignIn(returnTo: string, extra?: Json): Promise<void> {
     const verifier = this.random(32);
     const state = this.random(16);
     const asked = extra || {};
+    if (!asked.kept) {
+      // What was kept belongs to the sign-in the page left for (#3028).
+      this.env.sessionStorage.removeItem(RESTORE_KEY);
+    }
     // `expect` and `another` are written only where a switch set them, so
     // the record of an ordinary sign-in is the one it always was.
     const record: Json = { verifier: verifier, state: state,
@@ -485,8 +493,8 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveToSignIn(): Promise<void> {
-    await this.savePageState();
-    await this.beginSignIn(this.hereWithFragment());
+    const kept = await this.savePageState();
+    await this.beginSignIn(this.hereWithFragment(), { kept: kept });
   }
 
   /**
@@ -619,9 +627,10 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async leaveForStepUp(scope: string, prompt: string): Promise<void> {
-    await this.savePageState();
+    const kept = await this.savePageState();
     await this.beginSignIn(this.hereWithFragment(), prompt
-      ? { scope: scope, prompt: prompt, max_age: '0' } : { scope: scope });
+      ? { scope: scope, prompt: prompt, max_age: '0', kept: kept }
+      : { scope: scope, kept: kept });
   }
 
   /**
@@ -695,6 +704,7 @@ class ConsoleRuntime extends SpaClient {
             : 'Sign in on this page')) + '</button>' +
       (message ? ' <span class="reauth-note">' + kit.esc(message) +
                  '</span>' : ''));
+    WebAnnouncements.place(doc);
   }
 
   /**
@@ -708,6 +718,7 @@ class ConsoleRuntime extends SpaClient {
       ? doc.getElementById('reauth-bar') : null;
     if (bar && bar.parentNode) {
       bar.parentNode.removeChild(bar);
+      WebAnnouncements.place(doc);
     }
   }
 
@@ -882,58 +893,37 @@ class ConsoleRuntime extends SpaClient {
 
   // --- what the page held, across a redirect (#508) ------------------------
 
-  // The rule is `common/web_page_state.ts`'s; the sentences are here.
+  // `common/web_page_state.ts` since #3028, sentences and all, as the portal
+  // and the reports application have it.
   /**
-   * Keeps what the page holds in sessionStorage, for after a redirect.
+   * Keeps the choices the page holds, and that an act was not sent, for
+   * after a redirect.
    *
-   * @returns nothing
+   * @returns whether anything was kept
    */
-  async savePageState(): Promise<void> {
-    if (this.view) {
-      await WebPageState.save(this.env, RESTORE_KEY, {
-        prefix: this.prefix, path: this.here(), subject: this.subject });
-    }
+  async savePageState(): Promise<boolean> {
+    const act = this.submitting;
+    return !!this.view && WebPageState.save(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject,
+      notSent: !!(act && act.unsent), act: act && act.label });
   }
 
   /**
-   * After a sign-in that left the page: puts back what it held, for the
-   * same realm, page and person, and says nothing was sent.
+   * After a sign-in that left the page: puts its choices back for the same
+   * realm, page and person, and says once that nothing was sent.
    *
    * @returns nothing
    */
   async restorePageState(): Promise<void> {
     const done = await WebPageState.take(this.env, RESTORE_KEY, {
       prefix: this.prefix, path: this.here(), subject: this.subject });
-    if (done.state === 'none') {
-      return;
+    const key = WebPageState.keyOf(done);
+    if (key && this.t.has(key)) {
+      this.noteOnPage('<div class="' +
+        (done.state === 'restored' ? 'ok' : 'err') + '"' +
+        (done.state === 'notSent' ? ' id="not-sent"' : '') + '>' +
+        this.t.html(key, { act: done.act || '' }) + '</div>');
     }
-    if (done.state === 'other') {
-      // In English where no catalog has it yet (drawReauthBar()).
-      const t = this.t;
-      this.noteOnPage(kit.warn(t.has('consoleRuntime.otherPerson.typed')
-        ? t.html('consoleRuntime.otherPerson.typed')
-        : 'A different person signed in, so what was typed on this page ' +
-          'before was not put back.'));
-      return;
-    }
-    // In English where no catalog has it yet (drawReauthBar()).
-    const t = this.t;
-    const said = t.has('consoleRuntime.restored');
-    this.noteOnPage('<div class="' + (done.unplaced ? 'err' : 'ok') + '">' +
-      (done.unplaced && !done.restored ? ''
-        : (said ? t.html('consoleRuntime.restored')
-                : 'You are signed in again. What you had typed on this page ' +
-                  'was put back, and nothing was sent: press the button ' +
-                  'again to send it.')) +
-      (done.unplaced
-        ? (said ? t.html('consoleRuntime.restored.unplaced',
-                         { n: done.unplaced })
-                : ' ' + done.unplaced + ' value' +
-                  (done.unplaced === 1 ? '' : 's') +
-                  ' could not be put back, because the page no longer has ' +
-                  'a place for ' + (done.unplaced === 1 ? 'it' : 'them') +
-                  '.')
-        : '') + '</div>');
   }
 
   // --- the management API --------------------------------------------------
@@ -965,6 +955,30 @@ class ConsoleRuntime extends SpaClient {
    * @returns the response, or null when a sign-in began
    */
   async send(method: string, target: string, body?: Json): Promise<Json> {
+    // THE ACT IS NOT SENT UNTIL ITS WRITE IS ANSWERED (#3028): a read of the
+    // page's own, before the write or beside it, changes nothing here, and a
+    // read after it is not the act.
+    const act = method === 'GET' ? null : this.submitting;
+    if (act) {
+      act.unsent = true;
+    }
+    const answer = await this.sendSignedIn(method, target, body);
+    if (act && answer) {
+      act.unsent = false;
+    }
+    return answer;
+  }
+
+  /**
+   * `send()`'s request, waiting for the sign-in it may need.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - as `send()` takes it
+   * @returns the response, or null when a sign-in began
+   */
+  private async sendSignedIn(method: string, target: string,
+                             body?: Json): Promise<Json> {
     // A REQUEST THAT NEEDS A SIGN-IN WAITS FOR ONE (#508) and is then sent,
     // once: the sign-in again (`signInAgain()`) leaves the page as it is,
     // and the act the reader pressed completes when they are back. A false
@@ -1129,10 +1143,13 @@ class ConsoleRuntime extends SpaClient {
       }
       let res: Json = null;
       try {
-        res = await this.env.fetch(target, { method: method,
-                                             headers: headers,
-                                             body: payload,
-                                             signal: this.identitySignal() });
+        res = await this.fetchAgain(target, { method: method,
+                                              headers: headers,
+                                              body: payload,
+                                              signal: this.identitySignal() },
+          async () => {
+            headers.DPoP = await this.proof(method, target, token);
+          });
       } catch (e) {
         if (identity !== this.identity) {
           return ABORTED;
@@ -1392,15 +1409,18 @@ class ConsoleRuntime extends SpaClient {
    * @returns nothing
    */
   async setLanguage(lang: string): Promise<void> {
-    const answer = await this.apiJson('POST', '/admin-api/console/language',
-                                      { lang: lang });
+    // THE CATALOGS AS FILES, as `ensureShell()` has them: an answer that
+    // carries them is several megabytes that cannot be compressed, and on a
+    // busy machine it was not read to its end. The page stayed as it was.
+    const answer = await this.apiJson('POST',
+      '/admin-api/console/language?catalogs=files', { lang: lang });
     if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
       const why = answer && answer.json && answer.json.errors
         ? answer.json.errors.join(' ') : 'The language could not be set.';
       this.noteOnPage('<div class="err">' + kit.esc(why) + '</div>');
       return;
     }
-    this.shell.locale = answer.json.locale;
+    this.shell.locale = await this.withCatalogs(answer.json.locale);
     this.applyLocale(this.shell.locale);
     await this.route();
   }
@@ -1428,6 +1448,22 @@ class ConsoleRuntime extends SpaClient {
     return known || undefined;
   }
 
+  /**
+   * Says the page is loading, where the document still says somebody is
+   * signing in: the sign-in is done once there is a token. In English, as
+   * the document's own line is; the language comes with the first answer.
+   *
+   * @returns nothing
+   */
+  private sayLoading(): void {
+    const doc = this.env.document;
+    const line = !this.drawnAt && doc.querySelector
+      ? doc.querySelector('p.lede') : null;
+    if (line) {
+      line.textContent = 'Loading…';
+    }
+  }
+
   // The shell answer belongs to a realm (its sections, its chooser, its
   // banners), so it is fetched again when the realm changes; and the
   // operation table, which is the same everywhere, once.
@@ -1443,6 +1479,11 @@ class ConsoleRuntime extends SpaClient {
     const wantsShell = !this.shell || this.shellPrefix !== this.prefix;
     const pendingIndex = this.formTable ? null : this.apiJson('GET',
       '/admin-api/console/operations');
+    if (pendingIndex) {
+      // Read below, after the shell: a rejection that comes first is still
+      // that read's, and not one nobody waits for.
+      pendingIndex.catch(function () { return null; });
+    }
     if (wantsShell) {
       const answers = await Promise.all([
         this.apiJson('GET', '/admin-api/console?catalogs=files'),
@@ -1536,7 +1577,7 @@ class ConsoleRuntime extends SpaClient {
     const tags = Object.keys(files);
     const read = await Promise.all(tags.map(async function (tag) {
       try {
-        const res = await self.env.fetch(self.env.location.origin +
+        const res = await self.fetchAgain(self.env.location.origin +
           files[tag]);
         return res && res.ok ? await res.json() : null;
       } catch {
@@ -1604,14 +1645,15 @@ class ConsoleRuntime extends SpaClient {
     // read from the string drawn, and the tabs the fragment opens in it.
     this.trailOf = { title: title, active: active, up: up,
                      tree: WebShell.tabTreeOf(inner) };
-    WebSafeDom.render(this.env.document.body,
+    WebAnnouncements.across(this.env.document, () => WebSafeDom.render(
+      this.env.document.body,
       ConsoleRuntime.realmLinks(
       WebShell.frame(shell, {
         title: title, active: active, up: up, inner: messages + inner,
         path: this.here(), t: this.t, openSection: this.openSection,
         accounts: this.accounts, subject: this.subject,
         tabs: this.openTabsNow(), self: this.here() }), this.prefix) +
-      footer);
+      footer));
     // A page just drawn holds nothing typed (#561's unsaved-changes test).
     this.dirty = false;
     // EVERY DRAWING replaces the panels a tab's `:target` named — a page
@@ -1996,6 +2038,7 @@ class ConsoleRuntime extends SpaClient {
       await this.beginSignIn(this.hereWithFragment());
       return;
     }
+    this.sayLoading();
     // THE IDENTITY THIS PAGE IS DRAWN FOR (#561): a switch while it is being
     // fetched leaves it undrawn.
     const identity = this.identity;
@@ -2101,7 +2144,7 @@ class ConsoleRuntime extends SpaClient {
     }
     let held: Json = null;
     try {
-      const res = await this.env.fetch(this.env.location.origin +
+      const res = await this.fetchAgain(this.env.location.origin +
         this.prefix + path);
       held = res && res.ok ? await res.json() : null;
     } catch {
@@ -2123,6 +2166,36 @@ class ConsoleRuntime extends SpaClient {
   // page. The `popstate` that follows changes neither path nor query, and is
   // left alone (`start()`).
   // `targetFragment()` is `WebPage`'s (#570), inherited.
+
+  // A PRESS THAT WRITES NOTHING LEAVES THE READER WHERE THEY ARE: a field's
+  // Find, Use and Add, a "+", a bin. `draw()` navigates to the address's
+  // fragment again (`targetFragment()`), and on a page whose sections are
+  // tabs that is the top of the tab, screens above the field in use. The
+  // browser scrolls to a fragment after the drawing as well as during it,
+  // so the place is put back again once that has settled.
+  /**
+   * Draws the page in hand again and keeps the reader's place on it.
+   *
+   * @param banner - the banner to draw, '' for none
+   * @returns nothing
+   */
+  redrawInPlace(banner: string): void {
+    const win = this.env.window;
+    const known = !!win && typeof win.scrollTo === 'function';
+    const x = known ? Number(win.scrollX) || 0 : 0;
+    const y = known ? Number(win.scrollY) || 0 : 0;
+    this.drawView(null, banner);
+    if (!known) {
+      return;
+    }
+    const back = function () {
+      win.scrollTo(x, y);
+    };
+    back();
+    if (win.requestAnimationFrame) {
+      win.requestAnimationFrame(back);
+    }
+  }
 
   /**
    * Draws the page in hand again, with what a just-finished act left.
@@ -2180,7 +2253,7 @@ class ConsoleRuntime extends SpaClient {
    */
   async go(to: string): Promise<void> {
     this.env.history.pushState(null, '', this.prefix + to);
-    await this.route();
+    await this.open();
   }
 
   // --- forms and links -----------------------------------------------------
@@ -2750,7 +2823,7 @@ class ConsoleRuntime extends SpaClient {
     // hidden `action` is the write (`web_answers.ts`).
     if (page && this.view && WebAnswers.isRoundTrip(page, fields)) {
       this.view.json = WebAnswers.roundTrip(page, fields, this.view.json);
-      this.drawView(null, '');
+      this.redrawInPlace('');
       return;
     }
     // FILL asks for the invented person and writes nothing either.
@@ -2765,7 +2838,7 @@ class ConsoleRuntime extends SpaClient {
       const drawn = WebAnswers.filled(fields, invent.json, this.view.json,
                                       this.t);
       this.view.json = drawn.json;
-      this.drawView(null, drawn.banner);
+      this.redrawInPlace(drawn.banner);
       return;
     }
     const operation = page ? WebForms.resolve(
@@ -2779,6 +2852,14 @@ class ConsoleRuntime extends SpaClient {
         'operation (' + (page || target.pathname) + ' ' + action + '), so ' +
         'the static console refuses it rather than guess.'));
       return;
+    }
+    if (page === '/admin/agents' && !await this.tokensAccepted(fields)) {
+      return;
+    }
+    if (this.submitting) {
+      // The operation's schema is read first, and that read may be what
+      // meets the ended session.
+      this.submitting.unsent = true;
     }
     const multipart = /multipart\/form-data/i.test(
       String(form.getAttribute('enctype') || ''));
@@ -3207,7 +3288,7 @@ class ConsoleRuntime extends SpaClient {
     finds[asked.attribute] = found;
     this.view.json = Object.assign({}, this.view.json, {
       state: { draft: drafted, finds: finds } });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     // THE CELL STAYS OPEN BY ITS CLASS (`fg-search-open`, #462), drawn from
     // `finds`; focus in its box is a convenience on top, so typing can go
     // on. Put back after the drawing has settled: `draw()` re-navigates to
@@ -3258,7 +3339,7 @@ class ConsoleRuntime extends SpaClient {
       state: Object.assign({}, before, {
         pepRoute: WebAnswers.pepRouteState(fields, before.pepRoute || null,
                                            found) }) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     if (!found) {
       return;
     }
@@ -3324,7 +3405,7 @@ class ConsoleRuntime extends SpaClient {
     draft.at = kind === 'destinations' ? 'destination' : 'owners';
     this.view.json = Object.assign({}, this.view.json, {
       state: Object.assign({}, before, { serviceAccount: draft }) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     const doc = this.env.document;
     const refocus = function () {
       const box = doc.getElementById('fgq-' + kind);
@@ -3370,7 +3451,7 @@ class ConsoleRuntime extends SpaClient {
       state: Object.assign({}, before, {
         [stateKey || 'groupOwners']: { find: found, notice: '',
                                        error: [] } }) });
-    this.drawView(null, '');
+    this.redrawInPlace('');
     const doc = this.env.document;
     const refocus = function () {
       const box = doc.getElementById('fgq-owners');
@@ -3417,6 +3498,111 @@ class ConsoleRuntime extends SpaClient {
     if (closed && state) {
       this.view.json = Object.assign({}, this.view.json, {
         state: Object.assign({}, state, { finds: finds }) });
+    }
+  }
+
+  // A SEARCH STAYS OPEN WHILE THE POINTER IS DOWN (#3443). Pressing a button
+  // moves the focus to it, and a search that folded away at that moment moved
+  // the button up from under the pointer: the release landed below it, and
+  // the first press of Save after a search did nothing.
+  //
+  // THE END OF A PRESS MAY NEVER COME: a context menu takes the release, or
+  // the window loses the focus. So a key, the menu and the blur end one too,
+  // and a press that begins settles the one before it. A touch moves the
+  // focus only after the pointer is up, with the mouse events the browser
+  // makes of it, so those begin and end a press as well.
+  /**
+   * The pointer went down: the search in use is held open.
+   *
+   * @param target - what is under the pointer
+   * @returns nothing
+   */
+  pressStarts(target: Json): void {
+    this.pressSettles(this.press);
+    const active = this.env.document.activeElement;
+    const cell = active && active.closest ? active.closest('.fg-search')
+                                          : null;
+    const held = cell && !cell.contains(target) &&
+      !cell.classList.contains('fg-search-open') ? cell : null;
+    if (held) {
+      held.classList.add('fg-search-open');
+    }
+    this.press = { held: held, focused: null };
+  }
+
+  /**
+   * The press is over: after the click it makes, the search folds away as
+   * the focus says.
+   *
+   * @returns nothing
+   */
+  pressEnds(): void {
+    const press = this.press;
+    const win = this.env.window;
+    this.press = null;
+    if (!press) {
+      return;
+    }
+    if (!win || !win.setTimeout) {
+      this.pressSettles(press);
+      return;
+    }
+    win.setTimeout(() => this.pressSettles(press), 0);
+  }
+
+  /**
+   * Lets go of the search a press held open.
+   *
+   * @param press - the press, or null
+   * @returns nothing
+   */
+  pressSettles(press: Json): void {
+    if (!press) {
+      return;
+    }
+    if (press.held) {
+      press.held.classList.remove('fg-search-open');
+    }
+    if (press.focused) {
+      this.closeOtherSearches(press.focused);
+    }
+  }
+
+  /**
+   * Listens for what begins a press and for all that may end one.
+   *
+   * @returns nothing
+   */
+  watchPresses(): void {
+    const self = this;
+    const doc = this.env.document;
+    // The first finger's press is the page's; another beside it is not.
+    doc.addEventListener('pointerdown', function (event) {
+      if (event && event.isPrimary !== false) {
+        self.pressStarts(event.target);
+      }
+    }, true);
+    doc.addEventListener('mousedown', function (event) {
+      if (!self.press) {
+        self.pressStarts(event && event.target);
+      }
+    }, true);
+    ['pointerup', 'pointercancel'].forEach(function (name) {
+      doc.addEventListener(name, function (event) {
+        if (event && event.isPrimary !== false) {
+          self.pressEnds();
+        }
+      }, true);
+    });
+    ['mouseup', 'contextmenu', 'keydown'].forEach(function (name) {
+      doc.addEventListener(name, function () {
+        self.pressEnds();
+      }, true);
+    });
+    if (this.env.window && this.env.window.addEventListener) {
+      this.env.window.addEventListener('blur', function () {
+        self.pressEnds();
+      });
     }
   }
 
@@ -3609,6 +3795,11 @@ class ConsoleRuntime extends SpaClient {
     delete query.format;
     const mapped = WebPages.operationQuery(row.path, query,
       this.declaredQueryOf(row.operation));
+    // What the page asks so as to be sent less (#3398) is not asked for a
+    // file: a saved answer is the whole one.
+    Object.keys(row.fixed || {}).forEach(function (name) {
+      delete mapped[name];
+    });
     if (format === 'svg') {
       mapped.format = 'svg';
     }
@@ -3676,12 +3867,14 @@ class ConsoleRuntime extends SpaClient {
       this.go(page + (qs ? '?' + qs : '') + target.hash);
       return;
     }
-    // WHICH FORM WAS PRESSED, for a sign-in that has to leave the page
-    // while it is being sent (#508).
+    // WHAT WAS PRESSED, for a sign-in that has to leave the page while it is
+    // being sent (#508, #3028).
     const self = this;
-    this.submitting = form;
+    const act = { label: WebPageState.labelOf(event.submitter),
+                  unsent: false };
+    this.submitting = act;
     const done = function () {
-      if (self.submitting === form) {
+      if (self.submitting === act) {
         self.submitting = null;
       }
     };
@@ -3689,6 +3882,40 @@ class ConsoleRuntime extends SpaClient {
       done();
       throw e;
     });
+  }
+
+  /**
+   * Whether an agent's form may be sent (#3028). Recording an OAuth client
+   * revokes the tokens it holds, so the administrator is told how many and
+   * may turn back; declining leaves the page as it is.
+   *
+   * @param fields - the form's fields
+   * @returns a promise of whether it is sent
+   */
+  async tokensAccepted(fields: Json): Promise<boolean> {
+    const asked = AgentsPage.asksFirst(fields);
+    if (!asked) {
+      return true;
+    }
+    let status = 0;
+    let counted: Json = null;
+    try {
+      const res = await this.api('POST', '/admin-api/agents/clientTokens',
+                                 asked);
+      if (!res) {
+        return false;
+      }
+      status = res.status;
+      counted = await res.json();
+    } catch {
+      // No answer, or one that is no JSON: `tokensQuestion()` says the
+      // tokens could not be counted.
+      counted = null;
+    }
+    const question = AgentsPage.tokensQuestion(this.t, status, counted);
+    const win = this.env.window;
+    return !question || !win || typeof win.confirm !== 'function' ||
+      !!win.confirm(question);
   }
 
   // SIGNING OUT ends the tokens here and the sign-on session they came from:
@@ -4553,8 +4780,13 @@ class ConsoleRuntime extends SpaClient {
       self.onNavToggle(event && event.target);
     }, true);
     this.env.document.addEventListener('focusin', function (event) {
+      if (self.press) {
+        self.press.focused = event && event.target;
+        return;
+      }
       self.closeOtherSearches(event && event.target);
     });
+    this.watchPresses();
     // A FORM TYPED IN (#561): a switch asks before it is lost.
     this.env.document.addEventListener('input', function (event) {
       if (event && event.target && event.target.form) {
@@ -4591,10 +4823,10 @@ class ConsoleRuntime extends SpaClient {
           return;
         }
         self.prefix = ConsoleRuntime.prefixOf(self.env.location.pathname);
-        self.route();
+        self.open();
       });
     }
-    await this.route();
+    await this.open();
   }
 }
 

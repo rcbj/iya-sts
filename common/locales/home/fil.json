@@ -10,7 +10,7 @@
   "docsNote": "Ang site sa GitHub Pages: pagsisimula, configuration, at kung ano ang sadyang hindi sinusuri.",
   "consoleLabel": "Ang admin console sa instance na ito",
   "consoleNote": "Lahat ng ginawa ng prosesong ito, at ang mga setting na nagbabago sa ginagawa ng mga protocol endpoint nito.",
-  "consoleRoles": "Humihingi rin ito ng isa sa dalawang role.",
+  "consoleRoles": "Humihingi rin ito ng isa sa tatlong role nito.",
   "consoleOpen": "Bukas ito sa instance na ito.",
   "consoleMetadata": "Nakalista sa loob nito ang bawat endpoint na nirehistro ng serbisyong ito, sa /admin/sts-metadata.",
   "portalLabel": "Ang user portal sa instance na ito",

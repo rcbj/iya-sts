@@ -117,12 +117,14 @@ import ca = require('./spiffe_ca');
 import registry = require('./spiffe_registry');
 import rpc = require('./spiffe_grpc');
 import SpiffeModel = require('./spiffe_model');
+import SpiffeProperties = require('./properties');
 // For the caller on a call — see the header. This module never authorizes;
 // it reads WHO, where a method's answer depends on it.
 import auth = require('./spiffe_auth');
 // The atomic "once" a join token is spent through across nodes — see
 // AttestAgent. A LIBRARY that reaches `persistence.js` lazily.
 import claims = require('../cluster/cluster_claims');
+import holderLock = require('../common/holder_lock');
 // The node attestors (#40): the table, and the one attestor whose store is
 // this module's. LIBRARIES; neither registers a route.
 import attestation = require('./spiffe_node_attestation');
@@ -140,6 +142,32 @@ import gcpIitAttestor = require('./spiffe_attestor_gcp_iit');
 import azureImdsAttestor = require('./spiffe_attestor_azure_imds');
 
 const status = rpc.status;
+
+// The lock of an agent attesting with evidence that is good once
+// (`common/holder_lock.js`).
+const ATTEST_LOCK = holderLock.create(undefined, {
+  scope: 'spiffe.agent-attest',
+  ttlMs: SpiffeProperties.ATTEST_LOCK_MS,
+  safetyMs: SpiffeProperties.ATTEST_LOCK_SAFETY_MS,
+  waitMs: SpiffeProperties.ATTEST_WAIT_MS,
+  mustCatchUp: true,
+  codes: { busy: 'STS-SPIFFE-0083', store: 'STS-SPIFFE-0075',
+           commit: 'STS-SPIFFE-0159' },
+  says: {
+    busy: function (): string {
+      log.debug("Entering ATTEST_LOCK.says.busy().");
+      log.debug("Leaving ATTEST_LOCK.says.busy().");
+      return 'Another attestation of this agent is being made, and its ' +
+             'evidence is not re-attestable.';
+    },
+    store: function (): string {
+      log.debug("Entering ATTEST_LOCK.says.store().");
+      log.debug("Leaving ATTEST_LOCK.says.store().");
+      return 'This server could not check whether the agent has attested ' +
+             'just now. Retry.';
+    }
+  }
+});
 
 // What `SpiffeApi` needs from the rest of the service: the modules this file
 // used to reach for itself, passed in so that the composition root can build
@@ -1420,6 +1448,20 @@ class SpiffeApi {
           throw e;
         }
         const agentId = verified.agentId;
+        // EVIDENCE THAT IS GOOD ONCE IS GOOD ONCE ON EVERY NODE: one
+        // attestation of such an agent at a time, and who comes second waits,
+        // catches up with the store and finds the agent below.
+        const locked = verified.canReattest ? null
+          : await ATTEST_LOCK.acquire({ kind: 'spiffe', purpose: 'attest',
+                                        holderKind: 'agent', holder: agentId });
+        if (locked && !locked.ok) {
+          verified.release();
+          const code = locked.refusal.errorCode;
+          errorCodes.mark(call, code);
+          throw rpc.statusError(code === 'STS-SPIFFE-0083'
+            ? status.PERMISSION_DENIED : status.UNAVAILABLE,
+                                locked.refusal.errors[0]);
+        }
         // THE WRITING HALF IS ONE UNIT OF WORK (#1590), opened once the
         // attestor and its conversation are done: no remote call and no wait
         // for the client inside it.
@@ -1511,6 +1553,10 @@ class SpiffeApi {
           log.debug("Caught in AttestAgent: " + ((e && e.message) || e));
           verified.release();
           throw e;
+        } finally {
+          if (locked) {
+            await ATTEST_LOCK.release(locked);
+          }
         }
       }),
 

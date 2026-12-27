@@ -732,7 +732,9 @@ changes and the `risk-response` policy permits announcing it — every change
 but a person's first level being LOW, by default. It names the person
 (`principal` `USER`, an `iss_sub` subject), carries `previous_level` where
 there was one, and puts the signals that moved it in `risk_reason`
-([Risk scoring](risk-scoring.md#when-a-persons-risk-changes)).
+([Risk scoring](risk-scoring.md#when-a-persons-risk-changes)). An AI agent's
+level is sent with `principal` `AGENT`
+([Shared Signals about agents](agents.md#telling-others-shared-signals)).
 
 - **Required:** `principal` and `current_level`.
 - `principal` says **what** the risk level is about, and it is required because
