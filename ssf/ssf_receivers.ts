@@ -2070,8 +2070,9 @@ class SsfReceivers {
   //     shown to its holder — the fail-closed rule, for a write this time;
   //   * a `session-revoked` naming a session reaches only the tokens issued
   //     on that session, as it reached only the sessions derived from it;
-  //   * a token issued AFTER the event is left alone, as a session begun
-  //     after it was: it was issued on a sign-in that already knew.
+  //   * a token issued AT OR AFTER the event is left alone. The event time
+  //     is epoch seconds; the token register keeps milliseconds, so compare
+  //     those instants directly rather than discarding the sub-second part.
   //
   // Revoked through `admin_stats.revoke()`, the one revocation set, with the
   // initiating entity `policy` — the signal-response policy decided it.
@@ -2142,8 +2143,11 @@ class SsfReceivers {
         return false;
       }
       const issuedMs = Number(record.issuedAt) || 0;
+      // A token issued at the event's instant already belongs to the sign-in
+      // that observed that event. `eventAt` is epoch seconds and `issuedAt`
+      // is milliseconds, both with sub-second precision when available.
       if (signal.eventAt > 0 && issuedMs > 0 &&
-          Math.floor(issuedMs / 1000) > Math.floor(signal.eventAt)) {
+          issuedMs >= signal.eventAt * 1000) {
         return false;
       }
       const username = String(record.username || '');
