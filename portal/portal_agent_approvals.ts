@@ -135,6 +135,19 @@ class PortalAgentApprovals {
   }
 
   /**
+   * How many of a person's requests wait for an answer.
+   *
+   * @param rows - `waitingFor()`'s
+   * @returns the number
+   */
+  static pending(rows: Json[]): number {
+    helpers.log.debug("Entering PortalAgentApprovals.pending().");
+    const out = rows.filter((row: Json) => row.state === 'pending').length;
+    helpers.log.debug("Leaving PortalAgentApprovals.pending(). " + out);
+    return out;
+  }
+
+  /**
    * One page of the rows that name this person, and nobody else.
    *
    * @param caller - the signed-in person
@@ -162,6 +175,9 @@ class PortalAgentApprovals {
     return Object.assign({
       kind: 'tasks',
       rows: shown,
+      // A request that was approved and not used is listed, to be
+      // withdrawn, and waits for nobody.
+      waiting: PortalAgentApprovals.pending(mine),
       paging: { page: at, pages: pages, per: PER_PAGE,
                 total: mine.length }
     }, {

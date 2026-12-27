@@ -50,5 +50,20 @@
   "forms.fixed": "<strong>這 {all} 項設定中有 {fixed} 項在本服務執行期間無法變更。</strong>它們以停用的輸入欄顯示，並在旁邊註明原因，而不是被隱藏：在本服務開始監聽時它們已被使用——已繫結的通訊端、憑證的名稱、Kerberos 主體資料庫及其長期金鑰、目錄的基底 DN——接受對其中任何一項的變更都不會有作用，卻看起來像是成功了。",
   "forms.overridden": "其中 {n} 項有正在生效的執行時期覆寫：",
   "forms.overriddenEnd": "。每列的 Reset 會將其還原為其檔案或環境變數所給的值。",
-  "forms.tail": "包含完整的表格——本服務的每項設定，無論由哪個頁面編輯——以及不屬於任何協定的列。相同設定的 JSON 形式位於 <code>{path}?format=json</code> 和 <code>GET /admin-api/config</code>；四個動作是 <code>POST /admin-api/config/set</code>、<code>/set-many</code>、<code>/reset</code> 和 <code>/reset-all</code>。"
+  "forms.tail": "包含完整的表格——本服務的每項設定，無論由哪個頁面編輯——以及不屬於任何協定的列。相同設定的 JSON 形式位於 <code>{path}?format=json</code> 和 <code>GET /admin-api/config</code>；四個動作是 <code>POST /admin-api/config/set</code>、<code>/set-many</code>、<code>/reset</code> 和 <code>/reset-all</code>。",
+  "entries.asStored": "依儲存內容",
+  "entries.unread": "此編輯器無法讀取該項目，因此依儲存內容顯示並原樣保留。",
+  "entries.laterIdle": "該項目不起作用：以前面的同名項目為準。",
+  "entries.earlierIdle": "該項目不起作用：以後面的同名項目為準。",
+  "entries.entry": "項目 {n}",
+  "entries.remove": "移除",
+  "entries.removeEntry": "移除項目 {n}",
+  "entries.choose": "（請選擇）",
+  "entries.optional": "（選填）",
+  "entries.none": "沒有項目。",
+  "entries.add": "新增項目",
+  "boxes.legend": "勾選適用的項目。",
+  "boxes.outside": "不是已知的值",
+  "unsaved": "未儲存",
+  "nothingChanged": "沒有變更任何設定，因此未儲存任何內容。"
 }

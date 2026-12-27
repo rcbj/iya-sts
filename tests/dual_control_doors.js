@@ -26,6 +26,8 @@
 //      else; with the control off they do what they did. And no door that
 //      makes a person or an application makes one a console role names
 //      already: the console, an import, a registration, a first sign-in
+//   H. the group of Agent Supervisors (#3271), a realm's own setting, is held
+//      by the realm's control, inside the realm and from outside it
 //   E. every caller of what writes a membership or a setting, and every
 //      management API operation whose body names a group, a role or a
 //      setting, is listed here: a new one fails until it is judged
@@ -272,6 +274,9 @@ function ask(name, operationId, payload, realm) {
   return { refused: held === true &&
              got.captured.status === HttpStatus.BAD_REQUEST &&
              /then add each member/.test(got.captured.text),
+           split: held === true &&
+             got.captured.status === HttpStatus.BAD_REQUEST &&
+             /in separate requests/.test(got.captured.text),
            held: held === true &&
              got.captured.status === HttpStatus.ACCEPTED,
            id: (answer.approval && answer.approval.id) || '' };
@@ -406,6 +411,94 @@ function membersOfSchema(doc, schema, depth) {
   }
   log.debug("Leaving membersOfSchema().");
   return out;
+}
+
+// H. THE GROUP OF AGENT SUPERVISORS (#3271), who release from quarantine: a
+// realm's own setting, so it is held where the realm's control is on, inside
+// the realm and from outside it.
+async function supervisors(t, id, ann, ben) {
+  log.debug("Entering supervisors(). " + id);
+  const key = 'roles.agentSupervisorGroup';
+  let passed = false;
+  realms.create({ id: id, domain: id + '.example.net',
+                  name: 'two-person supervisors' });
+  try {
+    config.setOverride('admin.dualControl', false);
+    const open = ask(ann, 'setRealmSetting',
+                     { id: id, key: key, value: 'dcd-watch' }).held;
+    realms.setOverride(id, 'admin.dualControl', true);
+    const outside = [
+      ['setRealmSetting', { id: id, key: key, value: 'dcd-watch' }],
+      ['setRealmSetting', { id: id, key: key, value: '' }],
+      ['unsetRealmSetting', { id: id, key: key }]
+    ].map(function (one) {
+      return ask(ann, one[0], one[1]).held;
+    });
+    t.equal(JSON.stringify([open].concat(outside)),
+            JSON.stringify([false, true, false, true]),
+            'H1. from outside the realm, naming the group is held by the ' +
+            'realm\'s own control, and a reset of it; writing the value it ' +
+            'has is not');
+    let held = ask(ann, 'setRealmSetting',
+                   { id: id, key: key, value: 'dcd-watch' });
+    await realms.run(realms.get(id), async function () {
+      ldap.createUser('kim', { invent: false });
+      const doors = [['setSetting', { key: key, value: 'dcd-watch' }],
+        ['setSettings', { [key]: 'dcd-watch', 'saml.organizationName': 'X' }],
+        ['addGroupMember', { group: 'dcd-watch', member: 'kim' }],
+        ['createGroup', { group: 'dcd-watch', members: ['kim'] }]];
+      const before = doors.map(function (one) {
+        return ask(ann, one[0], one[1]).held;
+      });
+      ldap.createGroup('dcd-watch', { members: ['kim'] });
+      const late = await approve(ben, held.id);
+      t.check(before.join() === 'true,true,false,false' && !late.ok &&
+              late.status === HttpStatus.CONFLICT && !config.value(key),
+              'H2. inside it too; and one whose group was given a member ' +
+              'since is not run', JSON.stringify([before, late]));
+      config.setOverride(key, 'dcd-watch');
+      const after = doors.slice(2).concat([
+        ['createGroup', { group: 'dcd-watch' }],
+        ['resetSetting', { key: key }],
+        ['setSetting', { key: key, value: 'dcd-watch' }]
+      ]).map(function (one) {
+        const got = ask(ann, one[0], one[1]);
+        return got.held ? 'held' : (got.refused ? 'refused' : 'runs');
+      });
+      t.equal(after.join(), 'held,refused,runs,held,runs',
+              'H3. with the group named, a member of it and a reset are ' +
+              'held, and a create of it with members is refused; a create ' +
+              'without members and the same value are neither');
+    });
+    // The two settings different administrators decide, in one save.
+    const wide = 'workers.requestCount';
+    config.setOverride('admin.dualControl', true);
+    const splits = realms.run(realms.get(id), function () {
+      return [{ [key]: 'dcd-other', [wide]: 2 }, { [key]: 'dcd-other' },
+              { [wide]: 2 }].map(function (body) {
+        return ask(ann, 'setSettings', body).split;
+      });
+    });
+    config.setOverride('admin.dualControl', false);
+    t.check(config.isProcessWide(wide) &&
+            splits.join() === 'true,false,false',
+            'H5. in one save with a setting of the whole service it is ' +
+            'asked for apart, and either alone is not', splits.join());
+    realms.setOverride(id, key, 'dcd-watch');
+    held = ask(ann, 'unsetRealmSetting', { id: id, key: key });
+    const out = await approve(ben, held.id);
+    t.check(held.held && out.ok === true &&
+            !(realms.get(id).overrides || {})[key],
+            'H4. and an approved one, with nothing changed since, is made',
+            JSON.stringify(out));
+    passed = true;
+  } finally {
+    dualControl.resetForTests();
+    if (passed) {
+      realms.remove(id);
+    }
+  }
+  log.debug("Leaving supervisors().");
 }
 
 async function run(t) {
@@ -1087,6 +1180,9 @@ async function run(t) {
                                      unset]));
       dualControl.resetForTests();
     });
+    // While ann and ben still hold Admin Write. The finally below removes
+    // them, and with one administrator an act runs at once.
+    await supervisors(t, 'dcs' + stamp, ann, ben);
   } finally {
     before.forEach(function (one) {
       if (one.set) {

@@ -21,7 +21,8 @@
 // So this draws each page as the static console draws it — its `/admin-api`
 // operation's answer, rendered by its renderer (`tests/tools/console_page`)
 // — and requires a control for every setting of every group homed on it:
-// `name="<key>"`, or `name="<key>.ordered"` for an ordered choice. A page
+// `name="<key>"`, or `name="<key>.ordered"` for an ordered choice,
+// `.entries` for a list of pairs and `.boxes` for check boxes (#3256). A page
 // the drawer cannot reach is a failure too, named with what it threw.
 //
 //   1. the table names at least the pages it is known to;
@@ -69,8 +70,9 @@ const log = require('bunyan').createLogger({
 // A control for the setting, in each shape `web_settings.ts` draws one.
 function drawsControl(html, key) {
   log.debug("Entering drawsControl().");
-  const drawn = html.indexOf('name="' + key + '"') >= 0 ||
-                html.indexOf('name="' + key + '.ordered"') >= 0;
+  const drawn = ['', '.ordered', '.entries', '.boxes'].some(function (end) {
+    return html.indexOf('name="' + key + end + '"') >= 0;
+  });
   log.debug("Leaving drawsControl(). " + drawn);
   return drawn;
 }

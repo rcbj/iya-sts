@@ -61,7 +61,7 @@ endpoint that asks a client who it is.
 **A delegation can require a person to approve each transaction.** The agent
 names one action in its token exchange, such as deleting a record or paying
 an invoice, and waits. The person sees it on the
-portal's **Agent approvals** page, with a passkey where the delegation says
+portal's **Agents** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
 **The person sees which agent acts for them.** A request that came through a
@@ -227,13 +227,13 @@ Security Administrator says what an agent nobody has scored counts as, in
 `agents.unassessedRisk` or on one agent. `/admin-api/agent-risk` shows and sets
 the scores, and marks an agent as compromised.
 
-**Directory → Agent delegations** in the console finds a delegation by its
+**Directory → Agents → Delegations** in the console finds a delegation by its
 agent, by the person who delegated or sponsors it and by its state, shows one
 with its chain, limits, open sessions, approvals and history, and suspends,
 resumes or revokes it with a reason. `GET /admin-api/agent-delegations` answers
 that list, and a page of the newest when nothing is named.
 
-**Directory → Agent holds** finds the restriction holds that stop an agent, a
+**Directory → Agents → Holds** finds the restriction holds that stop an agent, a
 delegation's agent or a platform's, places one and lifts one, each with a
 reason. It offers only what the caller may do.
 

@@ -23,6 +23,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import AgentPeople = require('./web_agent_people');
 
 // WHICH PLACEHOLDERS ACTUALLY EXPAND IN AN ASSERTION, which is not the list the
 // claims page advertises and is worth being exact about rather than tidy.
@@ -160,11 +161,11 @@ class ClaimsPage {
    */
   static claimPreviewForm(path, previewUser, values, t) {
     return '<form method="get" action="' + kit.esc(path) +
-           '"><div class="formrow">' +
-      '<label for="user">' + t.html('consoleClaims.showValuesFor') +
-      '</label>' +
-      '<input type="text" id="user" name="user" size="20" value="' +
-      kit.esc(previewUser) + '"><button ' +
+           '">' +
+      AgentPeople.defaultButton(t.html('consoleClaims.show')) +
+      '<div class="formrow">' +
+      AgentPeople.live(t, 'lUser', t.html('consoleClaims.showValuesFor'),
+                       previewUser, path, { id: 'user' }) + '<button ' +
       'class="secondary">' + t.html('consoleClaims.show') + '</button>' +
       kit.note((values.entryFound
         ? t.html('consoleClaims.previewFound')
@@ -1128,11 +1129,12 @@ class ClaimsPage {
       kit.note(t.html('consoleClaims.pacTick')) +
       ClaimsPage.claimAttributeSection(setId, json, pageUrl, t)) +
       kit.frame('<h2>' + t.html('consoleClaims.tgtHeading') + '</h2>' +
-      '<form method="get" action="/admin/kerberos/claims"><div ' +
-      'class="formrow"><label for="kuser">' + t.html('consoleClaims.for') +
-      '</label><input type="text" ' +
-      'id="kuser" name="user" size="20" value="' +
-      kit.esc(json.preview.user) + '"><button class="secondary">' +
+      '<form method="get" action="/admin/kerberos/claims">' +
+      AgentPeople.defaultButton(t.html('consoleClaims.show')) +
+      '<div class="formrow">' +
+      AgentPeople.live(t, 'lUser', t.html('consoleClaims.for'),
+                       json.preview.user, '/admin/kerberos/claims',
+                       { id: 'kuser' }) + '<button class="secondary">' +
       t.html('consoleClaims.show') + '</button></div></form>' + preview +
       kit.note(t.html('consoleClaims.tgtNote')));
   }

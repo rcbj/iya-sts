@@ -8,9 +8,14 @@
 // ---------------------------------------------------------------------------
 // `/admin-api/agent-hosts` (#3028, section 17).
 //
-//   * `GET /admin-api/agent-hosts` — every host's counters.
-//   * `GET /admin-api/agent-hosts?host=<id>` — one host. An unknown
+//   * `GET /admin-api/agent-hosts` — a page of the hosts `q` finds, with
+//     their counters. The search is the register's index, so only the
+//     page's hosts are read.
+//   * `GET /admin-api/agent-hosts?host=<id>` — one host, a page of its
+//     live sessions and one of the agents that run on it. An unknown
 //     id is the module's not-found refusal, HTTP 404.
+//   * `GET /admin-api/agent-hosts/new` — what a create takes, for the
+//     console's create page.
 //   * `POST /admin-api/agent-hosts/create` — an administrator.
 //   * `POST /admin-api/agent-hosts/update` — an administrator.
 //   * `POST /admin-api/agent-hosts/delete` — an administrator.
@@ -33,7 +38,9 @@
 // NO OPERATION HERE OPENS A SESSION. A host session is opened by the
 // host's own authentication at the door that issues its grant
 // (`common/agent_host_sessions.ts`), and a request to this API is an
-// administrator's. Ending one is an administrator's act.
+// administrator's. Ending one is an administrator's act, and the id a
+// session is listed by is good for that alone: it is a digest, and no
+// token or grant is in any answer here.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -41,6 +48,8 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import HttpStatus = require('../common/http_status');
+import CommonProperties = require('../common/properties');
+import CreateForms = require('../admin-core/create_forms');
 import AgentDoor = require('./agent_door');
 
 type Json = any;
@@ -55,6 +64,7 @@ interface AgentHostsApiDeps {
   loadHosts(): Json;
   loadHolds(): Json;
   loadAgents(): Json;
+  loadPlatforms(): Json;
 }
 
 const NO_HOST = 'No such host.';
@@ -63,6 +73,8 @@ const NO_PRINCIPAL = 'An owner or an operator has to be a person or a ' +
   'group in this directory.';
 
 const BASE = '/admin-api/agent-hosts';
+
+const NEW_PATH = BASE + '/new';
 
 const CREATE_PATH = BASE + '/create';
 
@@ -111,6 +123,9 @@ class AgentHostsApi {
       },
       loadAgents: function (): Json {
         return require('../common/agents');
+      },
+      loadPlatforms: function (): Json {
+        return require('../common/agent_platforms');
       }
     };
   }
@@ -326,7 +341,62 @@ class AgentHostsApi {
   }
 
   /**
-   * Lists every host, or reads one by `?host=`. A value that is not
+   * One list's place in the answer: which rows of it, and its paging.
+   *
+   * @param query - the request's query, for `per`
+   * @param page - the page of this list that was asked for
+   * @param total - how many rows it has
+   * @param param - the parameter that moves it
+   * @returns `{ offset, limit, paging }`
+   */
+  private cut(query: Json, page: Json, total: number, param: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentHostsApi.cut(). " + param);
+    const of = this.deps.loadAgents().pageOf({ page: page, per: query.per },
+      total);
+    log.debug("Leaving AgentHostsApi.cut().");
+    // JSON leaves out what is undefined: the offset is this module's.
+    return { offset: of.offset, limit: of.perPage, paging: Object.assign({},
+      of, { param: param, noun: '', offset: undefined }) };
+  }
+
+  /**
+   * A page of the agents that run on a host: those of its OAuth client, and
+   * those of each outside platform registered to run there.
+   *
+   * @param host - the host
+   * @param query - the request's query
+   * @returns `{ agents, agentsPaging }`, both null where the agents could
+   *   not be read
+   */
+  private agentsOn(host: Json, query: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentHostsApi.agentsOn().");
+    let out: Json = { agents: null, agentsPaging: null };
+    try {
+      const agents = this.deps.loadAgents();
+      const platforms = this.deps.loadPlatforms();
+      const refs = (host.clientId ? [agents.clientRef(host.clientId)] : [])
+        .concat(platforms.list().filter((one: Json) => one.host === host.id &&
+          platforms.hostFor(one.issuer, one.tenantValue) === host.id)
+          .map((one: Json) => agents.platformRef(one.issuer,
+            one.tenantValue)));
+      const cut = this.cut(query, query.agentsPage,
+        agents.running(refs, 0, 1).total, 'agentsPage');
+      out = { agents: agents.running(refs, cut.offset, cut.limit).rows,
+              agentsPaging: cut.paging };
+    } catch (e) {
+      // The page says they could not be read. It is not told as none.
+      log.warn('agent hosts: the agents of ' + host.id + ' could not be ' +
+        'read: ' + ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentHostsApi.agentsOn().");
+    return out;
+  }
+
+  /**
+   * A page of the hosts `q` finds, or one host by `?host=` with a page of
+   * its live sessions and of the agents that run on it. A value that is not
    * one string is not the list.
    *
    * @param req - the request
@@ -343,17 +413,32 @@ class AgentHostsApi {
       const missing = raw === undefined || raw === null || raw === '';
       if (!missing) {
         const result = store.get(raw);
-        this.answer(res, result, {
+        if (!result || result.ok !== true) {
+          this.sendStore(res, result);
+          log.debug("Leaving AgentHostsApi.list(). Refused.");
+          return;
+        }
+        const live = store.liveSessions(result.host.id);
+        const cut = this.cut(query, query.sessionsPage, live.length,
+          'sessionsPage');
+        this.sendJson(res, HttpStatus.OK, Object.assign({
           ok: true,
-          host: result && result.host
-        });
+          host: result.host,
+          sessions: live.slice(cut.offset, cut.offset + cut.limit),
+          sessionsPaging: cut.paging
+        }, this.agentsOn(result.host, query)));
         log.debug("Leaving AgentHostsApi.list(). One.");
         return;
       }
-      const listed = store.reports();
+      const q = typeof query.q === 'string' ? query.q.trim() : '';
+      const found = store.find(q);
+      const cut = this.cut(query, query.page, found.length, 'page');
       this.sendJson(res, HttpStatus.OK, {
         ok: true,
-        hosts: (listed && listed.hosts) || []
+        hosts: store.reports(found.slice(cut.offset,
+          cut.offset + cut.limit)),
+        filter: { q: q },
+        paging: cut.paging
       });
       log.debug("Leaving AgentHostsApi.list().");
     } catch (e) {
@@ -530,6 +615,10 @@ class AgentHostsApi {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AgentHostsApi.buildRoutes().");
+    const pageParameter = (name: string, what: string): Json => ({
+      name: name, in: 'query', required: false,
+      schema: { type: 'integer', minimum: 1, examples: [1] },
+      description: what + ' A page past the end returns the last one.' });
     const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE,
         tag: 'Directory', operationId: 'getAgentHosts',
@@ -538,35 +627,59 @@ class AgentHostsApi {
           { name: 'host', in: 'query', required: false,
             schema: { type: 'string', maxLength: 128 },
             description: 'One host, by the id this service assigned. ' +
-              'Empty is the list of counters.' }
+              'Empty is the list of counters.' },
+          { name: 'q', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 256 },
+            description: 'Beginnings of words of the display name or the ' +
+              'client id, all of which have to match, or a whole host id.' },
+          pageParameter('page', 'Which page of the list to return.'),
+          pageParameter('sessionsPage', 'With host: which page of its ' +
+            'live sessions.'),
+          pageParameter('agentsPage', 'With host: which page of the ' +
+            'agents that run on it.'),
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1,
+              maximum: CommonProperties.AGENT_PAGE_MAX, examples: [50] },
+            description: 'Rows per page. Defaults to ' +
+              CommonProperties.AGENT_PAGE_DEFAULT + ' and is capped at ' +
+              CommonProperties.AGENT_PAGE_MAX + '.' }
         ],
         handler: function (req, res, next): void {
           self.list(req, res, next);
         } },
+      { method: 'GET', path: NEW_PATH,
+        tag: 'Directory', operationId: 'getNewAgentHostForm',
+        mirrors: 'GET /admin/agent-hosts/new',
+        handler: function (_req, res): void {
+          log.debug("Entering the management API new-agent-host endpoint.");
+          self.sendJson(res, HttpStatus.OK, {
+            createFields: CreateForms.fieldsOf('agentHosts') });
+          log.debug("Leaving the management API new-agent-host endpoint.");
+        } },
       { method: 'POST', path: CREATE_PATH,
         tag: 'Directory', operationId: 'createAgentHost',
-        mirrors: 'POST /admin/agent-hosts/create',
+        mirrors: 'POST /admin/agent-hosts and POST /admin/agent-hosts/new',
         handlerOwnsBody: true,
         handler: function (req, res, next): Promise<void> {
           return self.create(req, res, next);
         } },
       { method: 'POST', path: UPDATE_PATH,
         tag: 'Directory', operationId: 'updateAgentHost',
-        mirrors: 'POST /admin/agent-hosts/update',
+        mirrors: 'POST /admin/agent-hosts',
         handlerOwnsBody: true,
         handler: function (req, res, next): Promise<void> {
           return self.update(req, res, next);
         } },
       { method: 'POST', path: DELETE_PATH,
         tag: 'Directory', operationId: 'deleteAgentHost',
-        mirrors: 'POST /admin/agent-hosts/delete',
+        mirrors: 'POST /admin/agent-hosts',
         handlerOwnsBody: true,
         handler: function (req, res, next): Promise<void> {
           return self.delete(req, res, next);
         } },
       { method: 'POST', path: END_PATH,
         tag: 'Directory', operationId: 'endAgentHostSession',
-        mirrors: 'POST /admin/agent-hosts/end-session',
+        mirrors: 'POST /admin/agent-hosts',
         handlerOwnsBody: true,
         handler: function (req, res, next): void {
           self.end(req, res, next);

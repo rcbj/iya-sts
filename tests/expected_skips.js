@@ -302,11 +302,16 @@ function everyJobRuns(t) {
   }) && kinds.every(function (one) { return !!expected.KINDS[one]; }),
           'D1. the kinds tests.yml starts are read, and each has a list',
           kinds.join(', '));
-  const inFuzz = /fuzz\) echo "([^"]+)"/.exec(read('tests/tools/modes.sh'))[1];
+  // Comma-separated: schemathesis and credential_fuzz (#2248).
+  const inFuzz = /fuzz\) echo "([^"]+)"/.exec(
+    read('tests/tools/modes.sh'))[1].split(',');
   const runs = function (entry) {
     log.debug('Entering runs(). ' + entry.file);
     const found = kinds.filter(function (kind) {
-      return (kind !== 'fuzz' || entry.file.indexOf(inFuzz) >= 0) &&
+      const chosen = inFuzz.some(function (token) {
+        return entry.file.indexOf(token) >= 0;
+      });
+      return (kind !== 'fuzz' || chosen) &&
         !expected.expectedWhy(entry, kind, null);
     });
     log.debug('Leaving runs().');

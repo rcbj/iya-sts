@@ -13590,6 +13590,7 @@ class AdminApi {
       username: me.caller ? String(me.caller.name || '') : '',
       authority: me.authority || null, identityRealm: me.realm || null,
       readGroup: me.readGroup, writeGroup: me.writeGroup,
+      securityGroup: me.securityGroup,
       read: !!me.read,
       write: !!me.write || holds.indexOf('ADMIN_WRITE') >= 0,
       security: !!me.security || holds.indexOf('SECURITY_ADMIN') >= 0,
@@ -13844,6 +13845,7 @@ class AdminApi {
       mode: mode.current(),
       readGroup: config.value('admin.readGroup'),
       writeGroup: config.value('admin.writeGroup'),
+      securityGroup: config.value('admin.securityGroup'),
       console: {
         available: rbac.available(),
         open: !!(roster && roster.open),
@@ -14487,9 +14489,18 @@ class AdminApi {
         const dpopRequired = realms.run(realms.get(tokenRealm), function () {
           return senderConstraints.accessTokenDpopRequired();
         });
+        // The either-one rule follows the same split (#3477). Read in the
+        // ambient realm, a realm that left it on would refuse the
+        // service-wide API client's bearer the moment the default realm
+        // had turned it off.
+        const senderConstraintRequired = realms.run(
+          realms.get(tokenRealm), function () {
+            return senderConstraints.issuanceConstraintRequired();
+          });
         const required = senderConstraints.accessTokenRefusal({
           where: 'the management API',
           dpopRequired: dpopRequired,
+          senderConstraintRequired: senderConstraintRequired,
           clientBound: clientBound,
           boundJkt: boundJkt,
           proofOk: proofOk,
@@ -14508,7 +14519,7 @@ class AdminApi {
                   ' error="' + required.error + '", scope="' + scopesWanted +
                   '"');
           // error-code: none — marked above with the refusal's own code, one of
-          // STS-OAUTH-0527 to 0531.
+          // STS-OAUTH-0527 to 0531 or STS-OAUTH-1056.
           return self.sendJson(res, 401, { error: required.error,
                                            errors: [required.description] });
         }

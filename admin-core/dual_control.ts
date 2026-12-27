@@ -133,6 +133,7 @@ const STATES = Object.freeze(['pending', 'approved', 'done', 'failed',
 // The settings.
 const SETTING = 'admin.dualControl';
 const LIFETIME_SETTING = 'admin.dualControlLifetimeHours';
+const SUPERVISOR_SETTING = 'roles.agentSupervisorGroup';
 
 // Whether SCIM may change administrators. Switching it off is held (#3279;
 // rcbj, 2026-12-24, to the merger); switching it on is not.
@@ -141,7 +142,8 @@ const SCIM_SETTING = 'scim.protectAdministrators';
 // The console roles whose groups name administrators. ADMIN_READ is among
 // them: a read role is an administrator role the console treats as one, and
 // granting it is an act rcbj named. The settings that name those groups are
-// `common/roles.js`'s (`consoleGroupSettings()`).
+// `common/roles.js`'s, and the Agent Supervisors' group is named beside
+// them (`roleGroupSettings()`).
 const CONSOLE_ROLE_NAMES = Object.freeze(['ADMIN_READ', 'ADMIN_WRITE',
                                           'SECURITY_ADMIN']);
 
@@ -216,18 +218,22 @@ interface RowContext {
   onIn(realmId: string): boolean;
   // The people holding a console roster role (`write`, `security`) here.
   holders(rosterRole: string): string[];
-  // Whether a group, by its cn or its DN, is a console role's group.
-  isConsoleGroup(group: string): boolean;
-  // The console roles a group confers, by its cn or its DN, in one text.
+  // Whether a group, by its cn or its DN, is a console role's group, or the
+  // realm's group of Agent Supervisors.
+  isRoleGroup(group: string): boolean;
+  // The roles a group confers, by its cn or its DN, in one text.
   rolesOfGroup(group: string): string;
-  // The settings a settings operation's body would change that name a console
-  // role's group.
+  // The settings a settings operation's body would change that name such a
+  // group.
   groupSettingsChanged(body: Json): string[];
   // Whether that body switches `scim.protectAdministrators` off, in the realm
   // given ('' the ambient one).
   endsScimProtection(body: Json, realmId: string): boolean;
   // What those settings name now and who is in the groups they would name.
   groupSettingsBasis(body: Json, all: boolean): string;
+  // The same of a realm's own setting written from outside it, in the realm
+  // the body's `id` names; '' where it changes none of them.
+  realmGroupBasis(body: Json): string;
   // Whether revoking this certificate takes a signing key of the realm out of
   // use: one that signs now or next (a credential signer included), or a
   // retired one revoked as compromised.
@@ -342,7 +348,6 @@ function asReset(body: Json): Json {
   const b = body || {};
   return { reset: String(b.reset || b.key || '').trim() };
 }
-
 // The members a create of a group carries, read as its handler reads them:
 // a list, or one text split at line ends and commas.
 function membersIn(body: Json): string[] {
@@ -367,10 +372,11 @@ function newGroupIn(body: Json): string {
 
 // What the settings operations' rows say.
 const SETTINGS_WHAT = 'Change two-person approval, which group holds an ' +
-  'administrator role, or switch off the protection of administrators ' +
-  'from SCIM';
+  'administrator role or supervises agents, or switch off the protection ' +
+  'of administrators from SCIM';
 const REALM_SETTING_WHAT = 'Turn a realm\'s two-person approval off, change ' +
-  'its lifetime, or switch off the protection of its administrators from SCIM';
+  'its lifetime, change its Agent Supervisors, or switch off the ' +
+  'protection of its administrators from SCIM';
 
 // ---------------------------------------------------------------------------
 // THE TABLE. One row per `/admin-api` operation; see the header.
@@ -399,10 +405,11 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       return CONSOLE_ROLE_NAMES.indexOf(
         String((body || {}).role || '').trim().toUpperCase()) >= 0;
     } },
+  // The group of Agent Supervisors too (#3271): they release from quarantine.
   { operationId: 'addGroupMember',
     what: 'Add a member to an administrator role\'s group',
     when: function (body: Json, ctx: RowContext): boolean {
-      return ctx.isConsoleGroup(String((body || {}).group || '').trim());
+      return ctx.isRoleGroup(String((body || {}).group || '').trim());
     },
     basis: function (body: Json, ctx: RowContext): string {
       return ctx.rolesOfGroup(String((body || {}).group || '').trim());
@@ -542,7 +549,11 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     what: REALM_SETTING_WHAT,
     when: function (body: Json, ctx: RowContext): boolean {
       return settingWrite(body) ||
-        ctx.endsScimProtection(body, String((body || {}).id || ''));
+        ctx.endsScimProtection(body, String((body || {}).id || '')) ||
+        ctx.realmGroupBasis(body) !== '';
+    },
+    basis: function (body: Json, ctx: RowContext): string {
+      return ctx.realmGroupBasis(body);
     },
     alsoIn: function (body: Json): string {
       return String((body || {}).id || '');
@@ -552,7 +563,13 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     when: function (body: Json, ctx: RowContext): boolean {
       return touchesControl((body || {}).key) ||
         ctx.endsScimProtection({ reset: (body || {}).key },
-                               String((body || {}).id || ''));
+                               String((body || {}).id || '')) ||
+        ctx.realmGroupBasis({ id: (body || {}).id,
+                              reset: (body || {}).key }) !== '';
+    },
+    basis: function (body: Json, ctx: RowContext): string {
+      return ctx.realmGroupBasis({ id: (body || {}).id,
+                                   reset: (body || {}).key });
     },
     alsoIn: function (body: Json): string {
       return String((body || {}).id || '');
@@ -570,7 +587,7 @@ const REFUSED: ReadonlyArray<HeldRow> = Object.freeze([
       'which a second administrator approves.',
     when: function (body: Json, ctx: RowContext): boolean {
       return membersIn(body).length > 0 &&
-        ctx.isConsoleGroup(newGroupIn(body));
+        ctx.isRoleGroup(newGroupIn(body));
     } }
 ]);
 
@@ -794,13 +811,15 @@ class DualControl {
     return held;
   }
 
-  // The settings that name a console role's group: `common/roles.js`'s, which
-  // is the one list of them.
-  private consoleGroupSettings(): string[] {
+  // The settings that name a group a member of which is an administrator or
+  // an Agent Supervisor (#3271), who releases from quarantine: the console
+  // roles' (`common/roles.js`'s one list) and the supervisors'.
+  private roleGroupSettings(): string[] {
     const { log } = this.deps;
-    log.debug("Entering DualControl.consoleGroupSettings().");
-    log.debug("Leaving DualControl.consoleGroupSettings().");
-    return this.deps.loadRoles().CONSOLE_GROUP_SETTINGS.slice(0);
+    log.debug("Entering DualControl.roleGroupSettings().");
+    log.debug("Leaving DualControl.roleGroupSettings().");
+    return this.deps.loadRoles().CONSOLE_GROUP_SETTINGS
+      .concat(SUPERVISOR_SETTING);
   }
 
   // Those a settings operation's body names, to set or to reset.
@@ -808,7 +827,7 @@ class DualControl {
     const { log } = this.deps;
     log.debug("Entering DualControl.groupSettingsIn().");
     const named = SecurityOperations.settingsNamedIn(body);
-    const out = this.consoleGroupSettings().filter(function (key: string) {
+    const out = this.roleGroupSettings().filter(function (key: string) {
       return named.indexOf(key) >= 0;
     });
     log.debug("Leaving DualControl.groupSettingsIn(). " + out.length);
@@ -949,17 +968,22 @@ class DualControl {
    * @returns the sentence, or ''
    */
   splitProblem(act: Json): string {
-    const { log } = this.deps;
+    const { log, config } = this.deps;
     log.debug("Entering DualControl.splitProblem(). " + act.operationId);
     const wide = this.processWrites(act);
     const row = this.rowOf(act.operationId);
-    // The realm's own control, and not whatever else holds the act: a change
-    // of the group that holds a role is the service's alone (#3279).
+    // What is the realm's own: its control and its Agent Supervisors. A
+    // change of the group that holds a console role is the service's (#3279).
     const refused = wide.length > 0 && !!row && this.on('') &&
-      controlWrite(act.operationId, act.body);
+      (controlWrite(act.operationId, act.body) ||
+       this.rowContext().groupSettingsChanged(act.body).some(
+         function (key: string): boolean {
+           return !config.isProcessWide(key);
+         }));
     log.debug("Leaving DualControl.splitProblem(). " + refused);
-    return refused ? 'This changes the realm\'s two-person approval and ' +
-      wide.slice(0, 5).join(', ') + ', which belongs to the whole service. ' +
+    return refused ? 'This changes the realm\'s two-person approval, or its ' +
+      'Agent Supervisors, and ' + wide.slice(0, 5).join(', ') +
+      ', which belongs to the whole service. ' +
       'Send the two in separate requests.' : '';
   }
 
@@ -1155,23 +1179,24 @@ class DualControl {
       },
       // The name as given, for a group that is not there to be read, and
       // the one the directory resolves it to.
-      isConsoleGroup: function (group: string): boolean {
-        log.debug("Entering isConsoleGroup().");
-        const answer = self.consoleGroupSettings().some(
-          function (key: string) {
-            return SecurityOperations.sameName(group, config.value(key));
-          }) || self.deps.loadRbac().rolesOfGroupNamed(
-          group, self.deps.realms.currentId()).length > 0;
-        log.debug("Leaving isConsoleGroup(). " + answer);
+      isRoleGroup: function (group: string): boolean {
+        log.debug("Entering isRoleGroup().");
+        const answer = !!this.rolesOfGroup(group);
+        log.debug("Leaving isRoleGroup(). " + answer);
         return answer;
       },
       rolesOfGroup: function (group: string): string {
         log.debug("Entering rolesOfGroup().");
+        const rbac = self.deps.loadRbac();
+        const realm = self.deps.realms.currentId();
+        const names: string[] = rbac.namesOfGroup(group, realm);
         // The settings too: one group may be named by several.
-        const held = self.deps.loadRbac().rolesOfGroupNamed(
-          group, self.deps.realms.currentId()).concat(
-          self.consoleGroupSettings().filter(function (key: string) {
-            return SecurityOperations.sameName(group, config.value(key));
+        const held = rbac.rolesOfGroupNamed(group, realm).concat(
+          self.roleGroupSettings().filter(function (key: string) {
+            const named = String(config.value(key) || '').trim();
+            return !!named && names.some(function (name: string): boolean {
+              return SecurityOperations.sameName(name, named);
+            });
           }));
         log.debug("Leaving rolesOfGroup(). " + held.length);
         return held.sort().join(' ');
@@ -1206,7 +1231,7 @@ class DualControl {
       },
       groupSettingsBasis: function (body: Json, all: boolean): string {
         log.debug("Entering groupSettingsBasis().");
-        const keys = all ? self.consoleGroupSettings()
+        const keys = all ? self.roleGroupSettings()
           : self.groupSettingsIn(body);
         const out = keys.map(function (key: string) {
           const now = String(config.value(key) || '').trim();
@@ -1218,6 +1243,19 @@ class DualControl {
         });
         log.debug("Leaving groupSettingsBasis(). " + out.length);
         return out.length ? JSON.stringify(out) : '';
+      },
+      realmGroupBasis: function (body: Json): string {
+        log.debug("Entering realmGroupBasis().");
+        const ctx = this;
+        const realm = self.deps.realms.get(String((body || {}).id || ''));
+        // One that is not there changes nothing, and its handler says so.
+        const out = !realm ? '' : self.deps.realms.run(realm, function () {
+          return ctx.groupSettingsChanged(body).some(function (key: string) {
+            return !config.isProcessWide(key);
+          }) ? ctx.groupSettingsBasis(body, false) : '';
+        });
+        log.debug("Leaving realmGroupBasis(). " + !!out);
+        return out;
       },
       // The realm is read as `PkiAdmin.scopeFrom()` reads it.
       endsSigningKey: function (body: Json): boolean {
@@ -1385,8 +1423,9 @@ class DualControl {
                     detail: { operation: spec.operationId } });
       log.debug("Leaving DualControl.hold(). Refused for another act.");
       return { held: false, refused: true, code: 'STS-ADMIN-1142',
-               errors: ['Two-person approval is on, and this would make ' +
-                        'somebody an administrator. ' + spec.row.instead] };
+               errors: ['Two-person approval is on, and this would give ' +
+                        'somebody a role that it holds. ' +
+                        spec.row.instead] };
     }
     const pending = self.pendingCount();
     if (pending >= MAX_PENDING) {
