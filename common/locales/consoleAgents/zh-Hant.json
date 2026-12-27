@@ -9,7 +9,6 @@
   "expires": "到期時間",
   "reason": "原因",
   "create": "註冊",
-  "show": "顯示",
   "empty": "此領域中沒有代理程式。",
   "notFound": "沒有這個代理程式。",
   "activate": "啟用",

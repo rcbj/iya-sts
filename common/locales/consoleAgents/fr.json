@@ -9,7 +9,6 @@
   "expires": "Expiration",
   "reason": "Motif",
   "create": "Enregistrer",
-  "show": "Afficher",
   "empty": "Aucun agent dans ce domaine.",
   "notFound": "Cet agent n’existe pas.",
   "activate": "Activer",

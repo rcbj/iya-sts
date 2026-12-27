@@ -39,6 +39,26 @@ attribute names are in the [LDAP schema](ldap-schema.md) and the
 [directory model](data-model-directory.md). This page does not copy either
 list.
 
+## The directory objects
+
+An agent is one entry. The things around it are entries of their own, and
+a credential is a reference on the agent, not a second identity.
+
+[![The directory objects around one agent](agent-directory.svg)](agent-directory.svg)
+
+| Object | What it is | What it is not |
+|---|---|---|
+| Person | The owner, the sponsor, or an operator | The agent |
+| Agent | The identity, under `ou=agents` | Its OAuth client, its certificate, or its SPIFFE ID |
+| Delegation | What a person passed on, under `ou=delegations` | A token, and not authority by itself |
+| Application | The OAuth client recorded as a credential | The agent |
+| Agent host | Where that client runs. A gateway is one | A permission to call a tool |
+| Platform registration | An outside issuer whose WAG or ID-JAG this realm redeems | A tenant, and not required when the person and the tool are in this realm |
+
+A person, a group, or an application is named by its entry. Renaming it
+does not move what it owns. Deleting it does not make a later entry of the
+same name the owner.
+
 ## Lifecycle
 
 An agent starts **pending**. Nothing moves it except an explicit act:

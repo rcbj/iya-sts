@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1240" width="1400" height="1240"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1288" width="1400" height="1288"
      font-family="Helvetica, Arial, sans-serif" font-size="14" role="img"
      aria-labelledby="title desc">
   <title id="title">How the parts of agent identity work together</title>
@@ -26,7 +26,7 @@
     .num { fill: #ffffff; font-weight: bold; font-size: 14px; }
     .small { fill: #ffffff; font-weight: bold; font-size: 12px; }
   </style>
-  <rect width="1400" height="1240" fill="#ffffff"/>
+  <rect width="1400" height="1288" fill="#ffffff"/>
   <text class="title" x="40" y="38">How the parts work together: Alice’s assistant reads payroll</text>
   <rect class="person" x="40" y="70" width="220" height="72" rx="8"/>
   <text class="head" x="150.0" y="96" text-anchor="middle">Administrator</text>
@@ -34,6 +34,9 @@
   <rect class="person" x="320" y="70" width="235" height="72" rx="8"/>
   <text class="head" x="437.5" y="96" text-anchor="middle">Alice</text>
   <text class="text" x="437.5" y="116" text-anchor="middle">the person the agent works for</text>
+  <rect class="work" x="1080" y="70" width="280" height="72" rx="8"/>
+  <text class="head" x="1220" y="96" text-anchor="middle">Agent host</text>
+  <text class="text" x="1220" y="116" text-anchor="middle">where the agent runs</text>
   <rect class="work" x="590" y="270" width="220" height="72" rx="8"/>
   <text class="head" x="700.0" y="296" text-anchor="middle">The agent</text>
   <text class="text" x="700.0" y="316" text-anchor="middle">Alice’s assistant</text>
@@ -144,4 +147,6 @@
   <text class="text" x="42" y="1092">Somebody places a hold on Alice’s agents at this gateway.</text><text class="no" x="500" y="1092">The next call is refused until the hold is lifted.</text>
   <text class="text" x="42" y="1116">The gateway or the tool cannot reach Iya-STS.</text><text class="no" x="500" y="1116">Nothing runs.</text>
   <text class="head" x="40" y="1160">Good to know</text><text class="text" x="42" y="1186">Steps 4 to 8 are as they are with agentgateway, which asks for the decision itself. With the other tested gateways the tool asks.</text><text class="text" x="42" y="1210">With Bifrost and Obot, Alice’s sign-in is for the tool, so there is no exchange in steps 4 and 7.</text>
+  <text class="text" x="42" y="1234">Alice keeps the tokens of her own sign-in. The agent’s token, the gateway’s and the tool’s are not given to her.</text>
+  <text class="text" x="42" y="1258">The gateway in this picture is one agent host. An agent whose host is not known gets no token.</text>
 </svg>

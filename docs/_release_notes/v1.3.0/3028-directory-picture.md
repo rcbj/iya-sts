@@ -1,0 +1,28 @@
+---
+title: "The agent directory, drawn, and one link on each agent"
+kind: fixed
+issue: 3028
+---
+
+Directory → Agents links each agent's id once. The second link on that
+cell went to the same page.
+
+[Agents](agents.md#the-directory-objects) draws the directory objects
+around one agent: the person, the agent, the delegation, the OAuth
+client, the agent host, and a platform registration when the issuer is
+outside the realm. The parts diagram names the agent host, and it says
+that Alice keeps the tokens of her own sign-in. The agent's token, the
+gateway's and the tool's are not given to her.
+
+An ID-JAG is spent once. Its `jti` is reserved in the used-assertion
+history, which postgres shares across the cluster. A token response
+spends it, and any other response releases it. The tool never sees the
+assertion. A `tenant` claim is used only when that issuer's registration
+says the issuer has several tenants.
+
+[Agent gateways](agent-gateways.md#why-the-applications-stay-separate)
+says why the person's sign-in application and the agent's client stay
+two records, and why a gateway keeps an audience, a client and a
+decision caller. The gateway is an agent because a client id is never
+an actor. MCP there is JSON-RPC: `tools/list` and `tools/call`, with
+each tool's schema coming from the tool server.

@@ -9,7 +9,6 @@
   "expires": "到期时间",
   "reason": "原因",
   "create": "注册",
-  "show": "显示",
   "empty": "此领域中没有代理。",
   "notFound": "没有这个代理。",
   "activate": "激活",
