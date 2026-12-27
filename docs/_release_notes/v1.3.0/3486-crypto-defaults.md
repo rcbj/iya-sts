@@ -2,6 +2,7 @@
 title: "Cryptographic defaults are stricter, and each can be restored"
 kind: behaviour-change
 issue: 3486
+pr: 3490
 ---
 
 A product install now refuses several things a 1.2.x install accepted, and
