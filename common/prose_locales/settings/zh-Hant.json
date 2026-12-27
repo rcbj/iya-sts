@@ -5672,16 +5672,16 @@
     "text": "用戶端 jwks_uri 快取（秒）"
   },
   "oauth2.clientJwksCacheS|description": {
-    "en": "8c50ae2db4ad0039",
-    "text": "用戶端已註冊之 jwks_uri 所回應的金鑰集，在重新擷取前使用多久。零表示每個需要金鑰的要求都擷取一次。缺少斷言所指 kid 的金鑰集會更早重新擷取（oauth2.clientJwksRefetchS）。"
+    "en": "d4b9e84664c1fb2b",
+    "text": "用戶端已註冊之 jwks_uri 所回應的金鑰集，在重新擷取前使用多久。零表示保留一秒。缺少斷言所指 kid 的金鑰集會更早重新擷取（oauth2.clientJwksRefetchS）。此服務的每個處理程序各自保留一份副本。"
   },
   "oauth2.clientJwksRefetchS|label": {
     "en": "3568db81ee25eefa",
     "text": "用戶端 jwks_uri 重新擷取間隔（秒）"
   },
   "oauth2.clientJwksRefetchS|description": {
-    "en": "f3e3bda0497f3e23",
-    "text": "未知的 kid 可強制對同一個 jwks_uri 進行兩次擷取的最短間隔，讓輪替了金鑰的用戶端能很快被反映，而一連串捏造的 kid 也無法讓此服務在每個要求上都進行擷取。"
+    "en": "e50612cd379bbda6",
+    "text": "未知的 kid 可強制對同一個 jwks_uri 進行兩次擷取的最短間隔，讓輪替了金鑰的用戶端能很快被反映，而一連串捏造的 kid 也無法讓此服務在每個要求上都進行擷取。此服務的每個處理程序各自計算這段時間。"
   },
   "oauth2.requestUriFragmentCheck|label": {
     "en": "77cc593618f5d2c5",
