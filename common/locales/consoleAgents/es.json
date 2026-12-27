@@ -9,7 +9,6 @@
   "expires": "Caducidad",
   "reason": "Motivo",
   "create": "Registrar",
-  "show": "Mostrar",
   "empty": "No hay agentes en este dominio.",
   "notFound": "No existe ese agente.",
   "activate": "Activar",

@@ -9,7 +9,6 @@
   "expires": "Expires",
   "reason": "Reason",
   "create": "Register",
-  "show": "Show",
   "empty": "No agents in this realm.",
   "notFound": "No such agent.",
   "activate": "Activate",

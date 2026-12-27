@@ -20,9 +20,20 @@ identifies the agent, issues the token for each tool, and decides each call.
 **It never forwards the person's token.** A tool that receives a token
 addressed to somebody else has to refuse it.
 
-The gateway is an application in the realm, and it is also an
-[agent host](agents.md#agent-hosts). An agent whose host is not known gets no
-token.
+The gateway is an application in the realm. It is also an
+[agent](agents.md), because a client id is never an actor: the delegation
+chain names the gateway's agent, and the token exchanged onward can name
+that agent in `act`. The same application is the client of an
+[agent host](agents.md#agent-hosts), which is where that exchange runs.
+An agent whose host is not known gets no token.
+
+The gateway speaks the
+[Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25)
+as JSON-RPC 2.0. A tool is not a URL path and a verb. The methods that
+matter here are `tools/list` and `tools/call`. `tools/list` returns each
+tool's name and the JSON Schema of its arguments. `tools/call` sends
+that name and those arguments. The tool server publishes the schema.
+This service does not.
 
 ## A worked example
 
@@ -203,6 +214,35 @@ that exchanges tokens. This service holds a token to the first audience it was
 exchanged for, and refuses to exchange it for another. A gateway that opens
 several tool servers for one inbound token gets a token for the first, and is
 refused for the rest.
+
+### Why the applications stay separate
+
+The assistant in the worked example uses two applications.
+
+The application the person signs in to has the authorization-code grant
+and a redirect URI. It holds that person's session. The agent's client
+has the token-exchange grant. It is the credential recorded on the agent,
+and it is who asks for the next token. They stay two. One client would
+let the browser client exchange tokens for tools, and would record the
+sign-in client as the agent's credential.
+
+A gateway adds three records, for three roles. This service asks for the
+split. The tested gateways use the same three. They do not add another.
+
+| Record | What it is |
+|---|---|
+| The gateway's audience | The application the inbound token is addressed to |
+| The gateway's client | The gateway agent's credential, and the client id of its agent host. It exchanges that token for one addressed to a tool. It is not given `refresh_token` |
+| The decision caller | By default a client certificate in `authzen-peps`, scoped to the gateway's application. A caller that authenticates with a token is a third application, with `client_credentials` and the evaluate permission, and it is not the client that exchanges tokens |
+
+The tool server is a further application, with its own audience. A
+payroll demonstration therefore shows the person's sign-in application,
+the agent's client, the three gateway records, and the payroll
+application.
+
+A grouping on the console would only be a view of those records.
+Collapsing them into one application would mix who a token is for, who
+asks for the next token, and who may ask for a decision.
 
 ### agentgateway
 
