@@ -212,6 +212,8 @@ class IdentityAssertionIssue {
     } else if (resources.length > 1) {
       payload.resource = resources;
     }
+    // certificate-header: none — an identity assertion is verified against
+    // the issuer's JWKS by `kid`, and names no certificate.
     const signed = helpers.signJwt(payload, {
       grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
       client_id: clientId
