@@ -7,8 +7,9 @@
 // tests/authorization_details_par.js — AN OPTION TO ACCEPT
 // authorization_details ONLY IN A PUSHED REQUEST (#2185, ASVS 5.0.0 10.4.15).
 //
-// `oauth2.authorizationDetailsRequirePar`, OFF by default (rcbj: a policy
-// option, never the default). Against the real authorization endpoint, in a
+// `oauth2.authorizationDetailsRequirePar`, on in product and off in
+// development (#3477). The in-process suite sets the environment to false,
+// under a test's own override. Against the real authorization endpoint, in a
 // child (requiring the stack registers its routes on the shared app): off, a
 // request carrying authorization_details is not refused for it; on, it is
 // refused as a 400 on this server naming the setting, and a request carrying
@@ -115,15 +116,21 @@ if (process.env[CHILD]) {
 
 module.exports = {
   name: 'authorization_details_par',
-  describe: 'oauth2.authorizationDetailsRequirePar: off by default; on, ' +
-            'authorization_details only in a pushed request (#2185)',
+  describe: 'oauth2.authorizationDetailsRequirePar: on in product; ' +
+            'authorization_details only in a pushed request (#2185, #3477)',
   run: async function (t) {
     const config = require('../common/config');
     const row = config.SETTINGS.filter(function (one) {
       return one.key === SETTING;
     })[0];
-    t.check(row && row.dflt === false && row.runtime === true,
-            'the option exists, off by default, per realm');
+    t.check(row && row.runtime === true && row.derived === true &&
+            typeof row.dflt === 'function',
+            'the option exists, derived, per realm');
+    config.setOverride('global.mode', 'development');
+    t.check(row.dflt() === false, 'development leaves it off');
+    config.setOverride('global.mode', 'product');
+    t.check(row.dflt() === true, 'product turns it on');
+    config.clearOverride('global.mode');
     const run = childProcess.spawnSync(process.execPath, [__filename], {
       env: Object.assign({}, process.env, { [CHILD]: '1',
                                             LOG_LEVEL: 'fatal' }),

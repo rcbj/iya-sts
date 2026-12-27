@@ -2848,6 +2848,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1033` | A person's answer to a CIBA request or a device authorization was refused because the claim store could not be asked whether the request had already been answered (#2845). It fails closed: nothing is recorded, and the person may try again. | none — the portal answers HTTP 503 with Retry-After under this code; the console test control (STS-ADMIN-0813) refuses |
 | `STS-OAUTH-1034` | A refresh was refused for now because the token register, which says what the refresh token rests on, could not be read. Nothing was spent or issued, and the same refresh token works once the store answers. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1035` | Not every token of the grant could be read at the revocation endpoint. Those that could be read are revoked, and the client sends its request again. | RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1056` | A resource refused an access token that is not sender-constrained while oauth2.accessTokenRequireSenderConstraint is on: the token carries neither a proved DPoP binding nor a matching client certificate (ASVS 5.0.0 10.3.5, #3477). Either binding is enough. A token bound to a key but presented without the proof is refused here too. | 401 invalid_token with a WWW-Authenticate challenge (RFC 6750 section 3.1) |
+| `STS-OAUTH-1057` | Client authentication was refused because the method is not a replay-resistant public-key method while oauth2.requirePublicKeyClientAuthentication is on (ASVS 5.0.0 10.4.16, #3477). A shared secret and a public client are refused, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. | 401 invalid_client |
 
 ## STS-SAML
 

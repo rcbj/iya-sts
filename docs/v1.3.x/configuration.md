@@ -581,17 +581,72 @@ dressed up as a refusal.
 
 ### `oauth2.accessTokenRequireSenderConstraint`
 
-Off, and meant to stay off unless every client of the realm can bind its
-tokens (ASVS 5.0.0 10.3.5 and 10.4.14). On, the token endpoint issues an access
-token only to a request that binds it: a DPoP proof (RFC 9449) or the
-connection's client certificate (RFC 8705), either one, for every grant. A
-request with neither is refused `invalid_dpop_proof` (`STS-OAUTH-1013`). The
-authorization endpoint refuses a `response_type` that would mint a token in the
-browser (implicit and hybrid `token`, `STS-OAUTH-1014`), because that token
-could never be bound. The two settings above refuse an unbound token at the
-resources; this one refuses to mint it. Clients that send plain client
-credentials, `/admin/api-explorer` and most off-the-shelf libraries stop
-getting tokens while it is on.
+On in product and off in development (ASVS 5.0.0 10.3.5 and 10.4.14). On,
+the token endpoint issues an access token only to a request that binds it:
+a DPoP proof (RFC 9449) or the connection's client certificate (RFC 8705),
+either one, for every grant. A request with neither is refused
+`invalid_dpop_proof` (`STS-OAUTH-1013`). A resource then refuses a presented
+token bound to neither (`STS-OAUTH-1056`, `invalid_token`). The
+authorization endpoint refuses a `response_type` that would mint a token in
+the browser (implicit and hybrid `token`, `STS-OAUTH-1014`), because that
+token could never be bound.
+
+The two settings above still require one named binding and stay off. Either
+binding is enough for this one. A certificate on the connection does not
+count unless the token itself carries that binding.
+
+The console, the user portal and the report application already send DPoP,
+so they keep working. The seeded `sts-api-client` is issued a bearer token,
+so a default product install refuses it at `/admin-api` as well as at the
+token endpoint (the public-key setting below). The console remains the way
+in. `/admin/api-explorer` and a library that sends a plain bearer stop
+working while this is on. Set
+`STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false` to mint and
+accept bearer tokens. An operator can turn the setting off, and the four
+public clients this service seeds stay public, so a later assessment can
+still find the control incomplete.
+
+### `oauth2.requirePushedAuthorizationRequests`
+
+On in product and off in development (ASVS 5.0.0 10.4.13). The
+authorization endpoint refuses, with `invalid_request` and a 400 on this
+server, any request that does not carry a `request_uri` this service issued
+at `/oauth2/par`. Discovery publishes
+`require_pushed_authorization_requests`. The endpoint itself stays on
+(`oauth2.pushedAuthorizationRequests`). The console, the portal and the
+report application push when discovery requires it.
+
+`oauth2.authorizationDetailsRequirePar` is on in product as well (ASVS
+5.0.0 10.4.15). A request that carries RFC 9396 `authorization_details`
+and did not come through that push is refused (`STS-OAUTH-1015`), and a
+signed request object passed by value is refused too, because it travels
+in the browser. A request with no `authorization_details` is unaffected.
+Set `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false` to allow a
+request in the browser's query, and
+`STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false` to accept rich
+authorization requests on the front channel.
+
+### `oauth2.requirePublicKeyClientAuthentication`
+
+On in product and off in development (ASVS 5.0.0 10.4.16). A client
+authenticates with a replay-resistant public-key method:
+`private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth`,
+`saml2_bearer` or an attestation method. A shared secret
+(`client_secret_basic`, `client_secret_post`, `client_secret_jwt`) is
+refused `invalid_client` (`STS-OAUTH-1057`), and so is a public client,
+except `sts-admin-console`, `sts-user-portal`, `sts-report` and
+`sts-remote-pep` while their method is `none`. Those four stay public: the
+three browsers cannot hold a private key, and the remote PEP proves its
+key on the grant assertion rather than as client authentication. They do
+not meet 10.4.16. An omitted method is `client_secret_basic` and is
+refused. Device authorization and revocation refuse a public client that
+is not one of those four. Discovery omits the refused methods while this
+is on. Set
+`STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false` to allow
+secrets and other public clients. The seeded `sts-api-client` uses a
+shared secret, so it does not authenticate on a default product install
+until that variable is set; the console remains the way in.
+
 ### `oauth2.delegatedPermissionsEnforced` — the OTHER mode, and not part of the first
 
 Off by default, runtime, and settable on a trust realm. **It matters in
@@ -2081,7 +2136,7 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.httpSignatureMaxAgeS` | `STS_OAUTH2_HTTP_SIGNATURE_MAX_AGE_S` | `60` | yes | How far a signed resource request's `created` may be from this server's clock, in either direction, before it is refused with 401. The draft recommends 1 minute. |
 | `oauth2.httpSignatureResponseAlg` | `STS_OAUTH2_HTTP_SIGNATURE_RESPONSE_ALG` | `ES256` | yes | Which of the realm's keys signs a resource response, by its JWS algorithm: `ES256` (default), `ES384`, `EdDSA` (Ed25519 only under FAPI 2.0, so `oauth2.eddsaCurve` must be `Ed25519`), `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`, or (#2685) one of the seven JOSE composites (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519 and ML-DSA-87-Ed448). **Warning:** the ML-DSA and composite choices are post-quantum and only an RFC 9964 (or draft-ietf-jose-pq-composite-sigs) client can verify them. They are not FAPI 2.0 algorithms. The RSA key is not offered: it is published as RS256, which FAPI 2.0 does not allow. |
 | `oauth2.accessTokenRequireMtls` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_MTLS` | `false` | yes | The RFC 8705 half of the row above, at the same surfaces: a presented access token must carry `cnf["x5t#S256"]` and the connection must carry that certificate. **It needs the main port bound as HTTPS** (`global.https`), and the debugger's listener ASKS for a client certificate so that a bound token can be presented there at all — asked for, never required, the posture the main port takes. Where a certificate cannot be asked for the affected request is refused with `STS-OAUTH-0527` rather than let through. |
-| `oauth2.accessTokenRequireSenderConstraint` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT` | `false` | yes | Off by default. On, the token endpoint issues an access token only to a request that binds it, by a DPoP proof or the connection's client certificate, and the authorization endpoint refuses a `token` response type (ASVS 5.0.0 10.3.5, 10.4.14). |
+| `oauth2.accessTokenRequireSenderConstraint` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT` | `false` (`true` in product) | yes | On in product and off in development. The token endpoint issues an access token only to a request that binds it, by a DPoP proof or the connection's client certificate, either one, and a resource refuses a presented token bound to neither (`STS-OAUTH-1056`). The authorization endpoint refuses a `token` response type (ASVS 5.0.0 10.3.5, 10.4.14). Set `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false` to mint and accept bearer tokens. The two named-binding rows stay off. |
 | `oauth2.openRegistration` | `STS_OAUTH2_OPEN_REGISTRATION` | `false` | yes | Whether POST /oauth2/register (RFC 7591) accepts a registration from anybody who can reach it IN PRODUCT MODE. Development always does — it is how a client under test registers itself — and this setting changes nothing there. In product it is OFF, the endpoint refuses with `access_denied` naming this setting, and `registration_endpoint` is left out of both discovery documents: a published endpoint that refuses every caller is a promise broken. Create applications through /admin or /admin-api instead, which require a credential. Turning it on is a decision to let the internet mint confidential clients on this authorization server. |
 | `oauth2.softwareStatementRequireTrustedIssuer` | `STS_OAUTH2_SOFTWARE_STATEMENT_REQUIRE_TRUSTED_ISSUER` | `true` | yes | Whether registration refuses a `software_statement` whose issuer nothing in this realm trusts, with `unapproved_software_statement`, in both modes. Off, such a statement is accepted UNVERIFIED: its claims lose to the JSON, the entry records it as untrusted, and it never opens a closed endpoint. A malformed, unsigned, badly signed or expired statement is refused either way. |
 | `oauth2.softwareStatementOpensRegistration` | `STS_OAUTH2_SOFTWARE_STATEMENT_OPENS_REGISTRATION` | `true` | yes | Whether a registration carrying a TRUSTED software statement is accepted where `POST /oauth2/register` is otherwise closed (product mode, `oauth2.openRegistration` off). While on, `registration_endpoint` stays advertised, and a client registered this way must present a trusted statement from the same issuer with every RFC 7592 update. |
@@ -2101,8 +2156,9 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.requestObjectEncryptionKeyBits` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of the realm's RSA request object encryption key, published in the JWKS with `use: "enc"`. Read when a key set is made. |
 | `oauth2.requestObjectEncryptionCurve` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE` | `P-256` | yes | The curve of the realm's EC request object encryption key (ECDH-ES), published beside the RSA one. Read when a key set is made. |
 | `oauth2.pushedAuthorizationRequests` | `STS_OAUTH2_PUSHED_AUTHORIZATION_REQUESTS` | `true` | yes | RFC 9126: offer `POST /oauth2/par` and publish `pushed_authorization_request_endpoint`. Off, the member is removed and the endpoint answers 404; a `request_uri` already issued stays usable. |
-| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` | yes | RFC 9126 section 4 for the whole realm: an authorization request that was not pushed is refused `invalid_request`. Published as `require_pushed_authorization_requests`. A client's own member and a named authorization server's do the same for that client or server. |
-| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` | yes | Off by default. On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), so a rich authorization request never travels in the browser's address (ASVS 5.0.0 10.4.15). A request with no `authorization_details` is unaffected. |
+| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` (`true` in product) | yes | RFC 9126 section 4 for the whole realm, on in product and off in development (ASVS 5.0.0 10.4.13): an authorization request that was not pushed is refused `invalid_request`. Published as `require_pushed_authorization_requests`. A client's own member and a named authorization server's do the same for that client or server. Set `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false` to allow a request in the browser's query. |
+| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.15). On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), and refuses a signed request object passed by value for the same reason. A request with no `authorization_details` is unaffected. Set `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false` to accept them on the front channel. |
+| `oauth2.requirePublicKeyClientAuthentication` | `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.16). On, a client authenticates with a replay-resistant public-key method (`private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth`, `saml2_bearer` or an attestation method). A shared secret and any other public client are refused `invalid_client` (`STS-OAUTH-1057`). `sts-admin-console`, `sts-user-portal`, `sts-report` and `sts-remote-pep` stay public while their method is `none`. An omitted method is `client_secret_basic` and is refused. Discovery omits the refused methods while this is on. Set `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false` to allow secrets and other public clients. |
 | `oauth2.parRequestUriLifetimeS` | `STS_OAUTH2_PAR_REQUEST_URI_LIFETIME_S` | `60` | yes | The `expires_in` of a pushed `request_uri`, 5 to 600 seconds. It covers the whole sign-in: the `request_uri` is read again after the sign-in and consent screens and spent when the authorization response is issued. |
 | `oauth2.parMaxRequests` | `STS_OAUTH2_PAR_MAX_REQUESTS` | `10000` | yes | How many live pushed requests one realm holds. Expired ones are swept first; a full store refuses the next push 503 rather than forgetting a live one. |
 | `oauth2.parMaxBodyBytes` | `STS_OAUTH2_PAR_MAX_BODY_BYTES` | `65536` | yes | The largest body `/oauth2/par` accepts; a larger one is 413. |
