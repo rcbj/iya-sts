@@ -161,6 +161,45 @@ model PolicyPostLogin {
     field: #{key: "pivTarget", type: "enum", dflt: "reissue", values: #["reissue", "rekey"], optional: true, label: "PIV re-issue: what is issued"}
   })
   stsPostLoginPivTarget?: string;
+  // U8 (#2013): one-time-code-only second factors can be phished.
+  @attr(#{
+    kind: "single",
+    what: "OFF BY DEFAULT. Ask people whose only second factor is a TOTP, HOTP or Yubico OTP code to register a passkey after sign-in.",
+    field: #{key: "codeEnabled", type: "bool", dflt: false, optional: true, label: "Ask one-time-code users to register a passkey"}
+  })
+  stsPostLoginCodeEnabled?: boolean;
+  @attr(#{
+    kind: "single",
+    what: "How long Skip puts the one-time-code passkey activity off for that person.",
+    field: #{key: "codeSnoozeDays", type: "int", dflt: 7, min: 1, max: 90, unit: "days", optional: true, label: "One-time-code passkey: Skip puts it off for"}
+  })
+  stsPostLoginCodeSnoozeDays?: int32;
+  @attr(#{
+    kind: "single",
+    what: "Counted from the first invitation. When it passes, Skip is gone and sign-in is held until the person registers a passkey. 0 means no deadline.",
+    field: #{key: "codeGraceDays", type: "int", dflt: 0, min: 0, max: 3650, unit: "days", optional: true, label: "One-time-code passkey: allotted time"}
+  })
+  stsPostLoginCodeGraceDays?: int32;
+  // U9 (#2013): the lost-key marker records a token loss that left no
+  // passkey or PIV credential. Its own window is independent of U8.
+  @attr(#{
+    kind: "single",
+    what: "OFF BY DEFAULT. Ask a person after a hardware-token loss left them without a passkey or PIV certificate to register a replacement passkey at their next sign-in.",
+    field: #{key: "lostTokenEnabled", type: "bool", dflt: false, optional: true, label: "Ask after a lost token"}
+  })
+  stsPostLoginLostTokenEnabled?: boolean;
+  @attr(#{
+    kind: "single",
+    what: "How long Skip puts the lost-token replacement activity off for that person.",
+    field: #{key: "lostTokenSnoozeDays", type: "int", dflt: 1, min: 1, max: 90, unit: "days", optional: true, label: "Lost-token replacement: Skip puts it off for"}
+  })
+  stsPostLoginLostTokenSnoozeDays?: int32;
+  @attr(#{
+    kind: "single",
+    what: "Counted from the first invitation. When it passes, Skip is gone and sign-in is held until the replacement passkey is registered. 0 means no deadline.",
+    field: #{key: "lostTokenGraceDays", type: "int", dflt: 0, min: 0, max: 3650, unit: "days", optional: true, label: "Lost-token replacement: allotted time"}
+  })
+  stsPostLoginLostTokenGraceDays?: int32;
   @attr(#{
     kind: "single",
     what: "Which named post-login profile wins where several are named for one sign-in — by the application and by the person's groups: the lowest, from 1 to 1000.",

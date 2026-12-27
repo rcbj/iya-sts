@@ -16,6 +16,7 @@
   "approvals.currency": "Currency",
   "approvals.transaction": "Transaction",
   "approvals.details": "Details the agent sent",
+  "approvals.detailsUnchecked": "Details the agent sent that nobody described to this service, so they are not checked",
   "approvals.agent": "Agent",
   "approvals.through": "Through",
   "approvals.for": "On behalf of",

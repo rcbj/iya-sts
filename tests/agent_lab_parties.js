@@ -471,7 +471,8 @@ async function issuers(t, w) {
                  claims: { sub: 'bot' } } }));
   const parts = w.realm.forms[0].get('assertion').split('.');
   const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
-  const ok = crypto.verify('sha256', Buffer.from(parts[0] + '.' + parts[1]),
+  // An outside issuer signs with ES384 (#3334).
+  const ok = crypto.verify('sha384', Buffer.from(parts[0] + '.' + parts[1]),
     { key: crypto.createPublicKey({ key: jwks.keys[0], format: 'jwk' }),
       dsaEncoding: 'ieee-p1363' }, Buffer.from(parts[2], 'base64url'));
   t.check(ok && claims.iss === 'https://other.example' &&
