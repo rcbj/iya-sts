@@ -70,5 +70,7 @@
   "removeNote": "Inte samma sak som att återställa den: återställning ångrar en åsidosättning, detta publicerar en FRÅNVARO.",
   "deleteHeading": "Ta bort den här auktoriseringsservern",
   "delete": "Ta bort",
-  "deleteNote": "De två URL:erna fortsätter att svara — med tjänstens eget dokument — eftersom en okonfigurerad sökväg alltid har serverats så."
+  "deleteNote": "De två URL:erna fortsätter att svara — med tjänstens eget dokument — eftersom en okonfigurerad sökväg alltid har serverats så.",
+  "defaultRole": "Realmens standardauktoriseringsserver är identitetsleverantören: den utfärdar en identitetsförsäkran. En namngiven resursauktoriseringsserver löser in en.",
+  "realmDefault": "realmens standard"
 }

@@ -90,7 +90,9 @@
 // the unprefixed endpoints are the `default` one. That is the same path
 // component OpenID Connect Discovery already appends the well-known segment to,
 // so a client that fetched `/{id}/.well-known/openid-configuration` finds
-// endpoints beside it rather than somewhere else.
+// endpoints beside it rather than somewhere else. The console lists that
+// default server even when no profile is stored for it (`defaultListed()`).
+// A stored profile whose id is `default` is that same unprefixed server.
 //
 // EVERY AUTHORIZATION SERVER STARTS EQUAL. A profile that has never been
 // configured has the defaults `asMetadata()` builds — the same capabilities the
@@ -1944,16 +1946,60 @@ class AuthorizationServers {
       seenAt: profile.seenAt ? new Date(profile.seenAt).toISOString() : '',
       createdAt: profile.createdAt
         ? new Date(profile.createdAt).toISOString() : '',
-      urls: {
-        oauth: '/.well-known/oauth-authorization-server/' + profile.id,
-        oidc: '/' + profile.id + '/.well-known/openid-configuration',
-        // ITS OWN ENDPOINTS, which is what makes it an authorization server
-        // rather than a document about one. They are what its metadata
-        // advertises, so a client that read that document is already using
-        // them.
-        authorize: '/' + profile.id + '/oauth2/authorize',
-        token: '/' + profile.id + '/oauth2/token'
-      }
+      // ITS OWN ENDPOINTS, which is what makes it an authorization server
+      // rather than a document about one. They are what its metadata
+      // advertises, so a client that read that document is already using
+      // them. The id `default` is the unprefixed server.
+      urls: this.urlsOf(profile.id)
+    };
+  }
+
+  // The discovery and token URLs of one profile. `default` is the
+  // unprefixed server; a prefixed URL for that id would name a different
+  // authorization server than the one the path selects.
+  private urlsOf(id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.urlsOf().");
+    log.debug("Leaving AuthorizationServers.urlsOf().");
+    if (id === DEFAULT_ID) {
+      return {
+        oauth: '/.well-known/oauth-authorization-server',
+        oidc: '/.well-known/openid-configuration',
+        authorize: '/oauth2/authorize',
+        token: '/oauth2/token'
+      };
+    }
+    return {
+      oauth: '/.well-known/oauth-authorization-server/' + id,
+      oidc: '/' + id + '/.well-known/openid-configuration',
+      authorize: '/' + id + '/oauth2/authorize',
+      token: '/' + id + '/oauth2/token'
+    };
+  }
+
+  /**
+   * The realm's default authorization server, for the console list.
+   * A stored profile named `default` is that server. When none is stored,
+   * the unprefixed endpoints are still that server. This view says so
+   * without writing a profile. An empty `createdAt` is that case: the
+   * page draws the row and offers no set, remove or delete.
+   *
+   * @returns the view
+   */
+  defaultListed(): Json {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.defaultListed().");
+    const stored = this.view(DEFAULT_ID);
+    if (stored) {
+      log.debug("Leaving AuthorizationServers.defaultListed(). Stored.");
+      return stored;
+    }
+    log.debug("Leaving AuthorizationServers.defaultListed(). Unprefixed.");
+    return {
+      id: DEFAULT_ID, label: '', description: '',
+      overrides: {}, removed: [], changedAt: '', memberCount: 0,
+      autoCreated: false, seen: 0, seenAt: '', createdAt: '',
+      urls: this.urlsOf(DEFAULT_ID)
     };
   }
 
@@ -2050,6 +2096,7 @@ export = {
   resourceAuthorization: slot.forward('resourceAuthorization'),
   isResourceAuthorization: slot.forward('isResourceAuthorization'),
   issuesIdentityAssertion: slot.forward('issuesIdentityAssertion'),
+  defaultListed: slot.forward('defaultListed'),
   setMember: slot.forward('setMember'),
   removeMember: slot.forward('removeMember'),
   resetMember: slot.forward('resetMember'),

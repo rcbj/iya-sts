@@ -7046,6 +7046,16 @@ a refresh token it issued to that same client. An access token is not
 one. The answer has `token_type` `N_A` and carries no refresh token. A
 refresh token that fails its own check is recorded under that check.
 
+**Draft section 4.1's deployment is already what this code does**, and
+nothing was added for it. The argument is
+`docs/v1.3.x/agent-tokens.md`, *The deployment section 4.1 assumes*. For
+each identity provider a Resource Authorization Server is configured to
+trust, redemption recognizes that issuer, resolves `sub` to the one linked
+person, and binds the assertion to the authenticated client. A SAML subject
+and an access token as the subject stay refused. The pairwise `sub` the
+draft describes later is not computed, and there is no ID-JAG cache of its
+own: a spent `jti` is the used-assertion history.
+
 **An agent is made at its first use only after the policies were asked about
 it as it will be** (`wouldIssue()`, with `proposed` for the agent and `rows`
 for its delegation). It is `issue()`'s own question, so a new rule about

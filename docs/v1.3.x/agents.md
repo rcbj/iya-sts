@@ -581,6 +581,11 @@ second door to these acts, under the same rules; see
 [SCIM](scim.md#agents). **An agent can hold a credential about itself**, in a
 wallet, with `oid4vci.agentCredentials` on; it grants nothing. See
 [OpenID4VCI](oid4vci.md#credentials-about-agents). Both are off by default.
+A verifiable credential is issued for a person and, separately, for an
+agent. The identity credential is about a person. `AgentCredential` and
+`DelegationCredential` are about an agent and a delegation to one, and
+only when `oid4vci.agentCredentials` is on. They grant nothing. An
+identity assertion is not a verifiable credential.
 
 ## What an agent may do
 

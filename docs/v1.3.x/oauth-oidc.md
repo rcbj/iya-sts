@@ -2288,6 +2288,14 @@ profile is an authorization server in its own right, with its own endpoints
 and its own audience. **A credential does not cross between them**: a code
 issued by one is refused at another's token endpoint.
 
+The page lists the realm's default authorization server as well as every
+named profile. The realm's default authorization server is the identity
+provider: it issues an identity assertion. A named Resource Authorization
+Server redeems one. That default server is the unprefixed endpoints. It is
+listed even when no profile named `default` is stored, and opening the row
+does not create a profile. A profile whose id is `default` is that same
+server.
+
 Any metadata member can be set, including one this service has never heard of.
 Members marked *enforced* on the page drive the endpoints — response types,
 grant types, PKCE methods, client authentication methods, DPoP algorithms, the
