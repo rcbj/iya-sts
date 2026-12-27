@@ -2,6 +2,7 @@
 title: "The Authorization servers page lists the realm's default server"
 kind: changed
 issue: 3028
+pr: 3487
 ---
 
 The Authorization servers page lists the realm's default authorization
