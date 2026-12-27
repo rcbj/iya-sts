@@ -87,6 +87,25 @@ process.env.STS_REALMS_MAX_COUNT = process.env.STS_REALMS_MAX_COUNT ||
 // keepSuiteKeyWaivers() puts this one back unless that child named it.
 process.env.STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY =
   process.env.STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY || 'true';
+// PRODUCT REQUIRES SENDER-CONSTRAINED TOKENS, A PUSHED AUTHORIZATION
+// REQUEST, authorization_details ONLY THROUGH THAT PUSH, AND PUBLIC-KEY
+// CLIENT AUTHENTICATION (#3477, ASVS 5.0.0 10.3.5, 10.4.13 to 10.4.16).
+// A file that sets global.mode to product would otherwise refuse the
+// bearer tokens, front-channel codes and client secrets this suite is
+// written against. The environment layer, under a test's own override.
+// A child that builds its own env drops every STS_ name (one part must
+// not inherit the last); keepSuiteOauthWaivers() puts these four back
+// unless that child named them. A deployment leaves the four at the
+// product default.
+process.env.STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT =
+  process.env.STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT || 'false';
+process.env.STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS =
+  process.env.STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS || 'false';
+process.env.STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR =
+  process.env.STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR || 'false';
+process.env.STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION =
+  process.env.STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION ||
+  'false';
 
 const fs = require('fs');
 const path = require('path');
@@ -110,6 +129,12 @@ function keepSuiteKeyWaivers(options) {
     log.debug('Leaving keepSuiteKeyWaivers(). No env of its own.');
     return;
   }
+  // The debugger API child is an allow-list. A suite setting on it is
+  // the leak tests/debugger_api_process.js exists to catch.
+  if (options.env.DEBUGGER_LISTEN_SOCKET !== undefined) {
+    log.debug('Leaving keepSuiteKeyWaivers(). Debugger allow-list.');
+    return;
+  }
   SUITE_KEY_WAIVERS.forEach(function (name) {
     if (options.env[name] === undefined &&
         process.env[name] !== undefined) {
@@ -117,6 +142,39 @@ function keepSuiteKeyWaivers(options) {
     }
   });
   log.debug('Leaving keepSuiteKeyWaivers().');
+}
+
+// The four waivers above. A fresh child env omits them, and an omitted
+// derived bool follows the mode: product then requires a pushed request
+// and a public-key client, which is what public_clients_product.js hit.
+const SUITE_OAUTH_WAIVERS = [
+  'STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT',
+  'STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS',
+  'STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR',
+  'STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION'
+];
+
+function keepSuiteOauthWaivers(options) {
+  log.debug('Entering keepSuiteOauthWaivers().');
+  if (!options || !options.env) {
+    log.debug('Leaving keepSuiteOauthWaivers(). No env of its own.');
+    return;
+  }
+  // The debugger API child is an allow-list: PATH, HOME, LANG, TZ and the
+  // contract. tests/debugger_api_process.js asserts nothing of this process
+  // crossed. These four are suite settings, and putting them on that child
+  // is the leak the assertion exists to catch.
+  if (options.env.DEBUGGER_LISTEN_SOCKET !== undefined) {
+    log.debug('Leaving keepSuiteOauthWaivers(). Debugger allow-list.');
+    return;
+  }
+  SUITE_OAUTH_WAIVERS.forEach(function (name) {
+    if (options.env[name] === undefined &&
+        process.env[name] !== undefined) {
+      options.env[name] = process.env[name];
+    }
+  });
+  log.debug('Leaving keepSuiteOauthWaivers().');
 }
 
 // The options object of a child_process call, whichever argument it is.
@@ -146,6 +204,7 @@ function patchChildProcess() {
     const wrapped = function () {
       const args = Array.prototype.slice.call(arguments);
       keepSuiteKeyWaivers(optionsOfChild(args));
+      keepSuiteOauthWaivers(optionsOfChild(args));
       return original.apply(this, args);
     };
     childProcess[name] = wrapped;
@@ -353,6 +412,8 @@ async function runOne(file) {
 
 async function main() {
   log.debug('Entering main().');
+  // Before any test file is loaded, so a spawn it captured at require
+  // time is the wrapper. A second call would wrap the wrapper.
   patchChildProcess();
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {

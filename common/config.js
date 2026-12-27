@@ -8370,19 +8370,21 @@ const SETTINGS = [
     group: 'OAuth 2.0 / OIDC',
     label: 'Issue only sender-constrained access tokens',
     env: 'STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'OFF BY DEFAULT, and meant to stay off unless every ' +
-                 'client of the realm can bind its tokens (ASVS 5.0.0 ' +
-                 '10.3.5 and 10.4.14, #2183). On, the token endpoint issues ' +
-                 'an access token only to a request that binds it: a DPoP ' +
-                 'proof (RFC 9449) or the client certificate of the ' +
-                 'connection (RFC 8705), either one, for every grant. The ' +
-                 'authorization endpoint refuses a response_type that would ' +
-                 'mint a token in the browser (implicit and hybrid `token`), ' +
-                 'which could never be bound. A client that sends neither ' +
-                 'is refused with invalid_dpop_proof naming this setting. ' +
-                 'The two rows above refuse an unbound token at the ' +
-                 'resources; this one refuses to mint it.' },
+    dflt: strongerInProduct(true, false), derived: true, runtime: true,
+    description: 'On in product and off in development (ASVS 5.0.0 ' +
+                 '10.3.5 and 10.4.14, #3477). On, an access token is ' +
+                 'issued only to a request that binds it, by a DPoP proof ' +
+                 '(RFC 9449) or the client certificate of the connection ' +
+                 '(RFC 8705), either one, for every grant, and a resource ' +
+                 'refuses a presented token bound to neither. The ' +
+                 'authorization endpoint refuses a response_type that ' +
+                 'would mint a token in the browser (implicit and hybrid ' +
+                 '`token`), which could never be bound. A client that ' +
+                 'sends neither binding is refused with invalid_dpop_proof ' +
+                 'naming this setting. Set ' +
+                 'STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false ' +
+                 'to mint and accept bearer tokens. The two rows above ' +
+                 'still require one named binding and stay off.' },
 
   { key: 'oauth2.openRegistration', group: 'OAuth 2.0 / OIDC',
     label: 'Open dynamic client registration (product mode)',
@@ -12232,14 +12234,16 @@ const SETTINGS = [
     group: 'OAuth 2.0 / OIDC',
     label: 'Require pushed authorization requests',
     env: 'STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'RFC 9126 section 4\'s global policy: the authorization ' +
-                 'endpoint refuses, with invalid_request and a 400 on this ' +
-                 'server, any request that does not carry a request_uri this ' +
-                 'service issued at /oauth2/par. Published as ' +
-                 'require_pushed_authorization_requests. OFF by default, ' +
-                 'because every client sending a plain authorization request ' +
-                 'would be refused. A client can ask the same of itself with ' +
+    dflt: strongerInProduct(true, false), derived: true, runtime: true,
+    description: 'RFC 9126 section 4\'s global policy, on in product and ' +
+                 'off in development (ASVS 5.0.0 10.4.13, #3477): the ' +
+                 'authorization endpoint refuses, with invalid_request and ' +
+                 'a 400 on this server, any request that does not carry a ' +
+                 'request_uri this service issued at /oauth2/par. Published ' +
+                 'as require_pushed_authorization_requests. Set ' +
+                 'STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false ' +
+                 'to allow a request in the browser\'s query. A client can ' +
+                 'ask the same of itself with ' +
                  'oauthRequirePushedAuthorizationRequests on its entry ' +
                  '(require_pushed_authorization_requests at registration), ' +
                  'and a named authorization server\'s profile can publish ' +
@@ -12249,17 +12253,43 @@ const SETTINGS = [
     group: 'OAuth 2.0 / OIDC',
     label: 'Accept authorization_details only in a pushed request',
     env: 'STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'OFF BY DEFAULT (ASVS 5.0.0 10.4.15, #2185). On, the ' +
-                 'authorization endpoint refuses, with invalid_request and a ' +
-                 '400 on this server, a request that carries RFC 9396 ' +
-                 'authorization_details and did not come through a ' +
-                 'request_uri issued at /oauth2/par, so a rich ' +
-                 'authorization request never travels in the browser\'s ' +
-                 'address. A signed request object passed by value is ' +
-                 'refused too: it travels in the browser as well. A request ' +
-                 'with no authorization_details is not affected; the row ' +
-                 'above makes every request pushed.' },
+    dflt: strongerInProduct(true, false), derived: true, runtime: true,
+    description: 'On in product and off in development (ASVS 5.0.0 ' +
+                 '10.4.15, #2185, #3477). On, the authorization endpoint ' +
+                 'refuses, with invalid_request and a 400 on this server, ' +
+                 'a request that carries RFC 9396 authorization_details and ' +
+                 'did not come through a request_uri issued at ' +
+                 '/oauth2/par, so a rich authorization request never ' +
+                 'travels in the browser\'s address. A signed request ' +
+                 'object passed by value is refused too: it travels in the ' +
+                 'browser as well. A request with no authorization_details ' +
+                 'is not affected. Set ' +
+                 'STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false to ' +
+                 'accept them on the front channel.' },
+
+  { key: 'oauth2.requirePublicKeyClientAuthentication',
+    group: 'OAuth 2.0 / OIDC',
+    label: 'Require public-key client authentication',
+    env: 'STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION',
+    type: 'bool', dflt: strongerInProduct(true, false), derived: true,
+    runtime: true,
+    description: 'On in product and off in development (ASVS 5.0.0 ' +
+                 '10.4.16, #3477). On, a client authenticates with a ' +
+                 'replay-resistant public-key method: private_key_jwt, ' +
+                 'tls_client_auth, self_signed_tls_client_auth, ' +
+                 'saml2_bearer or an attestation method. A shared secret ' +
+                 '(client_secret_basic, client_secret_post, ' +
+                 'client_secret_jwt) is refused invalid_client, and so is ' +
+                 'a public client, except sts-admin-console, ' +
+                 'sts-user-portal, sts-report and sts-remote-pep while ' +
+                 'their method is none. Those four stay public: the three ' +
+                 'browsers cannot hold a private key, and the remote PEP ' +
+                 'proves its key on the grant assertion rather than as ' +
+                 'client authentication. An omitted method is ' +
+                 'client_secret_basic and is refused. Set ' +
+                 'STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=' +
+                 'false to allow secrets and other public clients. ' +
+                 'Discovery omits the refused methods while this is on.' },
 
   { key: 'oauth2.parRequestUriLifetimeS', group: 'OAuth 2.0 / OIDC',
     label: 'Pushed request_uri lifetime (seconds)',

@@ -71,6 +71,8 @@ const DIRECTORY = [
     scope: 'directory.read', operation: 'read', collection: 'people' }];
 
 const WORLD = {
+  // An agent is shown what it may see and nothing else.
+  shortens: true,
   people: ['alice'],
   agents: ['assistant'],
   classes: ['read=read', 'pay=reversible'],

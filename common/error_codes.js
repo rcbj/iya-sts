@@ -13886,6 +13886,23 @@ const CODES = [
   // STS-OAUTH-1036 through STS-OAUTH-1055 were numbered for the
   // identity-assertion and workload grants of #3028 and dropped
   // before they shipped. Those numbers are not reused.
+  { code: 'STS-OAUTH-1056',
+    summary: 'A resource refused an access token that is not ' +
+      'sender-constrained while oauth2.accessTokenRequireSenderConstraint ' +
+      'is on: the token carries neither a proved DPoP binding nor a ' +
+      'matching client certificate (ASVS 5.0.0 10.3.5, #3477). Either ' +
+      'binding is enough. A token bound to a key but presented without ' +
+      'the proof is refused here too.',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
+  { code: 'STS-OAUTH-1057',
+    summary: 'Client authentication was refused because the method is not ' +
+      'a replay-resistant public-key method while ' +
+      'oauth2.requirePublicKeyClientAuthentication is on (ASVS 5.0.0 ' +
+      '10.4.16, #3477). A shared secret and a public client are refused, ' +
+      'except sts-admin-console, sts-user-portal, sts-report and ' +
+      'sts-remote-pep while their method is none.',
+    spec: '401 invalid_client' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -27853,6 +27870,57 @@ const CODES = [
     summary: 'A credential reference was not bound to an agent because the ' +
       'store every process shares could not say whether it is bound ' +
       'already. Nothing was changed (#3028).',
+    spec: '' },
+  // The schemas on an agent's entry (#3267).
+  { code: 'STS-AGENT-0852',
+    summary: 'An agent named a transaction that is not what its schema ' +
+      'for the operation says, such as a consequential one ' +
+      'without a reason. Nobody was asked and nothing was spent ' +
+      '(#3267).',
+    spec: 'RFC 9396 invalid_authorization_details (400); RFC 9635 ' +
+      'invalid_request (400)' },
+  { code: 'STS-AGENT-0853',
+    summary: 'The JSON Schemas on an agent\'s entry could not be read, ' +
+      'are not what their digest says, or could not be stored. ' +
+      'Its transaction is refused and can be sent again. The log ' +
+      'line says why (#3267).',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0854',
+    summary: 'This service\'s own answer about an agent\'s transaction is ' +
+      'not what the schema of that answer says. It is a fault of ' +
+      'this service: nothing was issued, no approval was spent ' +
+      'and the agent is told only to try again (#3267).',
+    spec: 'HTTP 503 temporarily_unavailable' },
+  { code: 'STS-AGENT-0855',
+    summary: 'A JSON Schema registered for an agent was rejected: it is ' +
+      'not one, it uses a keyword, a pattern or a kind of value ' +
+      'that is not allowed, or no delegation of the agent names ' +
+      'the operation. Nothing was stored (#3267).',
+    spec: '' },
+  { code: 'STS-AGENT-0856',
+    summary: 'An agent holds as many versions of its JSON Schemas as it ' +
+      'can, so a new one was not stored: 75 percent for those a ' +
+      'delegation makes, all of it for those a security administrator ' +
+      'registers. An operation that needs it is refused. Register a ' +
+      'version for that operation (#3267).',
+    spec: 'HTTP 409 on /admin-api; RFC 6749 invalid_request (400); ' +
+      'RFC 9635 invalid_request (400)' },
+  { code: 'STS-AGENT-0857',
+    summary: 'The versions of an agent\'s JSON Schemas take 60 percent or ' +
+      'more of what one agent can hold. Nothing is refused yet ' +
+      '(#3267).',
+    spec: '' },
+  { code: 'STS-AGENT-0858',
+    summary: 'A write would have changed, removed or added a version of ' +
+      'an agent\'s JSON Schemas on its entry. Nobody may, whatever ' +
+      'their role: a new version is registered through the ' +
+      'management API (#3267).',
+    spec: 'LDAP insufficientAccessRights (50)' },
+  { code: 'STS-AGENT-0859',
+    summary: 'A consequential transaction of an agent that was ' +
+      'registered before its schemas did not say why. It was let ' +
+      'through and recorded. A security administrator makes it a ' +
+      'refusal by registering a version (#3267).',
     spec: '' },
   // What the security review of the agent code found: 0870 to 0889.
   { code: 'STS-AGENT-0870',

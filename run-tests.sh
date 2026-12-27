@@ -2843,6 +2843,17 @@ do
       "AUDIT_EXPORT_ALLOW_NONE=true"
       "STS_SECURITY_OUTBOUND_ALLOWED_HOSTS=${STS_SECURITY_OUTBOUND_ALLOWED_HOSTS:-${STS_TEST_OUTBOUND_HOSTS}}"
       "STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false"
+      # ASVS 5.0.0 10.3.5 and 10.4.13 to 10.4.16 (#3477): product requires a
+      # sender-constrained access token, a pushed authorization request,
+      # authorization_details only through that push, and public-key
+      # client authentication. The suite uses bearer tokens, front-channel
+      # codes and client secrets, so it turns the four off. A deployment
+      # leaves them at the product default. The deployed test environments
+      # set the same four off in their tfvars.
+      "STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false"
+      "STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false"
+      "STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false"
+      "STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false"
       # The jobs issue an application assertion key and read it back
       # (#3486). Product no longer stores it. Development jobs take the
       # compose waiver. A deployment leaves the setting off.

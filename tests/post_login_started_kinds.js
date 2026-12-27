@@ -54,6 +54,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const PASSKEY = 'pqc-passkey-migration';
 const MAIL = 'pqc-mail-encryption';
 const PIV = 'piv-reissue';
+const CODE = 'code-to-passkey';
+const LOST = 'lost-token-replacement';
 
 // ---------------------------------------------------------------------------
 // A. The table.
@@ -62,7 +64,8 @@ function tableChecks(t) {
   log.debug("Entering tableChecks().");
   const Kinds = require('../common/post_login_kinds');
   const MailTemplates = require('../common/mail_templates');
-  t.equal(Kinds.startableIds().join(','), [PASSKEY, MAIL, PIV].join(','),
+  t.equal(Kinds.startableIds().join(','),
+    [PASSKEY, MAIL, PIV, CODE, LOST].join(','),
     'A. every activity may be started, in the table\'s order');
   t.equal(Kinds.templateOf(PASSKEY), 'post-login-reminder',
     'the passkey migration keeps the reminder template it always had');
@@ -282,7 +285,8 @@ async function startedChecks(t) {
     'and its reminder is asked as the passkey migration\'s',
     JSON.stringify(d.sent));
   t.equal(d.activities.view().activities.join(','),
-    [PASSKEY, MAIL, PIV].join(','), 'the view offers all three');
+    [PASSKEY, MAIL, PIV, CODE, LOST].join(','),
+    'the view offers every activity');
   log.debug("Leaving startedChecks().");
 }
 
