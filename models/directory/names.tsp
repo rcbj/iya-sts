@@ -602,6 +602,7 @@ namespace IyaSts.Directory;
   "stsAgentCreatedBy", "stsAgentExpiresAt", "stsAgentCapability",
   "stsAgentOperator", "stsAgentApprovalPolicy", "stsAgentUnassessedRisk",
   "stsAgentCompromised", "stsAgentCredential", "stsAgentCounted",
+  "stsAgentRequestSchema", "stsAgentResponseSchema",
   "stsAgentValidFrom", "stsAgentAutonomyLevel",
   "stsAgentDeputy", "stsAgentSponsorOffer",
   "stsAgentForbiddenOperation", "stsAgentForbiddenResource",
