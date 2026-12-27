@@ -66,6 +66,8 @@ Scope: `admin:read`.
 | `endpoints` | object |  | The realm's RFC 8414 authorization server metadata as this service builds it, with UMA's members added (`oauth2.asMetadata()`), or nothing when UMA is off. An authorization server profile's overrides are not in it (#2671): they move no endpoint, and /admin-api/authorization-servers carries them. GET /.well-known/uma2-configuration is the document as published. |
 | `endpoints.acr_values_supported` | list |  |  |
 | `endpoints.acr_values_supported[]` | string |  |  |
+| `endpoints.agent_registration_versions_supported` | list |  |  |
+| `endpoints.agent_registration_versions_supported[]` | string |  |  |
 | `endpoints.assertion_encryption_alg_values_supported` | list |  |  |
 | `endpoints.assertion_encryption_alg_values_supported[]` | string |  |  |
 | `endpoints.assertion_encryption_enc_values_supported` | list |  |  |
@@ -361,6 +363,8 @@ Scope: `admin:read`.
 | `settings.groups[].group` | string |  |  |
 | `settings.groups[].settings` | list |  |  |
 | `settings.groups[].settings[].appconfigPath` | string |  |  |
+| `settings.groups[].settings[].csvAliases` | list |  | The members of `csvValues` that are a second spelling of another member. |
+| `settings.groups[].settings[].csvAliases[]` | string |  |  |
 | `settings.groups[].settings[].csvValueNotes` | map |  |  |
 | `settings.groups[].settings[].csvValueNotes.{key}` | string |  |  |
 | `settings.groups[].settings[].csvValues` | list |  |  |
@@ -370,6 +374,23 @@ Scope: `admin:read`.
 | `settings.groups[].settings[].description` | string |  |  |
 | `settings.groups[].settings[].editRefusal` | string, or null |  |  |
 | `settings.groups[].settings[].editable` | boolean |  |  |
+| `settings.groups[].settings[].entries` | object |  | Present on a setting that is a list of pairs: the separator of the entries, the sign between the parts, what each part is, and which of two entries with the same key counts (`first`, `last` or `all`). |
+| `settings.groups[].settings[].entries.key` | object |  |  |
+| `settings.groups[].settings[].entries.key.kind` | string |  |  |
+| `settings.groups[].settings[].entries.key.label` | string |  |  |
+| `settings.groups[].settings[].entries.key.suggestions` | list |  |  |
+| `settings.groups[].settings[].entries.key.suggestions[]` | object |  | Nested deeper than this page draws. |
+| `settings.groups[].settings[].entries.repeated` | string |  |  |
+| `settings.groups[].settings[].entries.separator` | string |  |  |
+| `settings.groups[].settings[].entries.sign` | string |  |  |
+| `settings.groups[].settings[].entries.value` | object |  |  |
+| `settings.groups[].settings[].entries.value.above` | number |  |  |
+| `settings.groups[].settings[].entries.value.kind` | string |  |  |
+| `settings.groups[].settings[].entries.value.label` | string |  |  |
+| `settings.groups[].settings[].entries.value.optional` | boolean |  |  |
+| `settings.groups[].settings[].entries.value.unit` | string |  |  |
+| `settings.groups[].settings[].entries.value.values` | list |  |  |
+| `settings.groups[].settings[].entries.value.values[]` | object |  | Nested deeper than this page draws. |
 | `settings.groups[].settings[].enumValues` | list |  |  |
 | `settings.groups[].settings[].enumValues[]` | string |  |  |
 | `settings.groups[].settings[].env` | list, or string, or null |  |  |

@@ -8325,19 +8325,21 @@ const SETTINGS = [
     group: 'OAuth 2.0 / OIDC',
     label: 'Issue only sender-constrained access tokens',
     env: 'STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'OFF BY DEFAULT, and meant to stay off unless every ' +
-                 'client of the realm can bind its tokens (ASVS 5.0.0 ' +
-                 '10.3.5 and 10.4.14, #2183). On, the token endpoint issues ' +
-                 'an access token only to a request that binds it: a DPoP ' +
-                 'proof (RFC 9449) or the client certificate of the ' +
-                 'connection (RFC 8705), either one, for every grant. The ' +
-                 'authorization endpoint refuses a response_type that would ' +
-                 'mint a token in the browser (implicit and hybrid `token`), ' +
-                 'which could never be bound. A client that sends neither ' +
-                 'is refused with invalid_dpop_proof naming this setting. ' +
-                 'The two rows above refuse an unbound token at the ' +
-                 'resources; this one refuses to mint it.' },
+    dflt: strongerInProduct(true, false), derived: true, runtime: true,
+    description: 'On in product and off in development (ASVS 5.0.0 ' +
+                 '10.3.5 and 10.4.14, #3477). On, an access token is ' +
+                 'issued only to a request that binds it, by a DPoP proof ' +
+                 '(RFC 9449) or the client certificate of the connection ' +
+                 '(RFC 8705), either one, for every grant, and a resource ' +
+                 'refuses a presented token bound to neither. The ' +
+                 'authorization endpoint refuses a response_type that ' +
+                 'would mint a token in the browser (implicit and hybrid ' +
+                 '`token`), which could never be bound. A client that ' +
+                 'sends neither binding is refused with invalid_dpop_proof ' +
+                 'naming this setting. Set ' +
+                 'STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false ' +
+                 'to mint and accept bearer tokens. The two rows above ' +
+                 'still require one named binding and stay off.' },
 
   { key: 'oauth2.openRegistration', group: 'OAuth 2.0 / OIDC',
     label: 'Open dynamic client registration (product mode)',
@@ -8487,6 +8489,10 @@ const SETTINGS = [
     label: 'Rotate these clients\' secrets automatically',
     env: 'STS_OAUTH2_CLIENT_SECRET_AUTO_ROTATE', type: 'csv', dflt: '',
     runtime: true,
+    entries: { separator: ',', sign: '=', repeated: 'last',
+      key: { kind: 'text', label: 'Client id' },
+      value: { kind: 'text', label: 'Push to (destination/secret name)',
+               optional: true } },
     description: 'The applications whose client secret the daily ' +
                  'oauth2.client-secret-expiry job ROTATES before it ' +
                  'expires, comma-separated. Each entry is a `client_id`, ' +
@@ -9557,6 +9563,17 @@ const SETTINGS = [
     description: 'How many backchannel authentication requests may wait for ' +
                  'one person at once; more are refused access_denied, so no ' +
                  'client can flood somebody\'s sign-in requests page.' },
+
+  { key: 'oauth2.cibaMailPerson', group: 'OAuth 2.0 / OIDC',
+    label: 'CIBA mails the person',
+    env: 'STS_OAUTH2_CIBA_MAIL_PERSON', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Whether a person is sent an email, with a link to their ' +
+                 'sign-in requests page, when a backchannel authentication ' +
+                 'request waits for them (#3322). It needs mail to be ' +
+                 'configured. Off by default. The user portal they have open ' +
+                 'says so either way, and an agent\'s request for an ' +
+                 'approval is mailed whatever this says.' },
 
   { key: 'oauth2.cibaNotifyTimeoutMs', group: 'OAuth 2.0 / OIDC',
     label: 'CIBA notification timeout (ms)',
@@ -12168,14 +12185,16 @@ const SETTINGS = [
     group: 'OAuth 2.0 / OIDC',
     label: 'Require pushed authorization requests',
     env: 'STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'RFC 9126 section 4\'s global policy: the authorization ' +
-                 'endpoint refuses, with invalid_request and a 400 on this ' +
-                 'server, any request that does not carry a request_uri this ' +
-                 'service issued at /oauth2/par. Published as ' +
-                 'require_pushed_authorization_requests. OFF by default, ' +
-                 'because every client sending a plain authorization request ' +
-                 'would be refused. A client can ask the same of itself with ' +
+    dflt: strongerInProduct(true, false), derived: true, runtime: true,
+    description: 'RFC 9126 section 4\'s global policy, on in product and ' +
+                 'off in development (ASVS 5.0.0 10.4.13, #3477): the ' +
+                 'authorization endpoint refuses, with invalid_request and ' +
+                 'a 400 on this server, any request that does not carry a ' +
+                 'request_uri this service issued at /oauth2/par. Published ' +
+                 'as require_pushed_authorization_requests. Set ' +
+                 'STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false ' +
+                 'to allow a request in the browser\'s query. A client can ' +
+                 'ask the same of itself with ' +
                  'oauthRequirePushedAuthorizationRequests on its entry ' +
                  '(require_pushed_authorization_requests at registration), ' +
                  'and a named authorization server\'s profile can publish ' +
@@ -12185,17 +12204,43 @@ const SETTINGS = [
     group: 'OAuth 2.0 / OIDC',
     label: 'Accept authorization_details only in a pushed request',
     env: 'STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'OFF BY DEFAULT (ASVS 5.0.0 10.4.15, #2185). On, the ' +
-                 'authorization endpoint refuses, with invalid_request and a ' +
-                 '400 on this server, a request that carries RFC 9396 ' +
-                 'authorization_details and did not come through a ' +
-                 'request_uri issued at /oauth2/par, so a rich ' +
-                 'authorization request never travels in the browser\'s ' +
-                 'address. A signed request object passed by value is ' +
-                 'refused too: it travels in the browser as well. A request ' +
-                 'with no authorization_details is not affected; the row ' +
-                 'above makes every request pushed.' },
+    dflt: strongerInProduct(true, false), derived: true, runtime: true,
+    description: 'On in product and off in development (ASVS 5.0.0 ' +
+                 '10.4.15, #2185, #3477). On, the authorization endpoint ' +
+                 'refuses, with invalid_request and a 400 on this server, ' +
+                 'a request that carries RFC 9396 authorization_details and ' +
+                 'did not come through a request_uri issued at ' +
+                 '/oauth2/par, so a rich authorization request never ' +
+                 'travels in the browser\'s address. A signed request ' +
+                 'object passed by value is refused too: it travels in the ' +
+                 'browser as well. A request with no authorization_details ' +
+                 'is not affected. Set ' +
+                 'STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false to ' +
+                 'accept them on the front channel.' },
+
+  { key: 'oauth2.requirePublicKeyClientAuthentication',
+    group: 'OAuth 2.0 / OIDC',
+    label: 'Require public-key client authentication',
+    env: 'STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION',
+    type: 'bool', dflt: strongerInProduct(true, false), derived: true,
+    runtime: true,
+    description: 'On in product and off in development (ASVS 5.0.0 ' +
+                 '10.4.16, #3477). On, a client authenticates with a ' +
+                 'replay-resistant public-key method: private_key_jwt, ' +
+                 'tls_client_auth, self_signed_tls_client_auth, ' +
+                 'saml2_bearer or an attestation method. A shared secret ' +
+                 '(client_secret_basic, client_secret_post, ' +
+                 'client_secret_jwt) is refused invalid_client, and so is ' +
+                 'a public client, except sts-admin-console, ' +
+                 'sts-user-portal, sts-report and sts-remote-pep while ' +
+                 'their method is none. Those four stay public: the three ' +
+                 'browsers cannot hold a private key, and the remote PEP ' +
+                 'proves its key on the grant assertion rather than as ' +
+                 'client authentication. An omitted method is ' +
+                 'client_secret_basic and is refused. Set ' +
+                 'STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=' +
+                 'false to allow secrets and other public clients. ' +
+                 'Discovery omits the refused methods while this is on.' },
 
   { key: 'oauth2.parRequestUriLifetimeS', group: 'OAuth 2.0 / OIDC',
     label: 'Pushed request_uri lifetime (seconds)',
@@ -16982,6 +17027,7 @@ const SETTINGS = [
     // its reader turns back into dc+sd-jwt.
     csvValues: ['dc+sd-jwt', 'jwt_vc_json', 'ldp_vc', 'mso_mdoc',
                 'dc sd-jwt'],
+    csvAliases: ['dc sd-jwt'], ordered: true,
     description: 'The credential formats a wallet sign-in asks for, in ' +
                  'order of preference: one DCQL credential query each, and ' +
                  'a credential set saying any one will do. Each signs in ' +
@@ -18519,8 +18565,9 @@ const SETTINGS = [
                  'realm (the console\'s admin.readGroup, admin.writeGroup ' +
                  'and admin.securityGroup, the groups named by ' +
                  'roles.remotePepGroup, roles.xacmlUserGroup, ' +
-                 'roles.authzenPepGroup and roles.pivKeyRecoveryGroup, and ' +
-                 'the groups the SSF and report roles list: a create, a ' +
+                 'roles.authzenPepGroup, roles.pivKeyRecoveryGroup and ' +
+                 'roles.agentSupervisorGroup, and the groups the SSF ' +
+                 'and report roles list: a create, a ' +
                  'create or rename naming one of them, a PUT, a PATCH, a ' +
                  'delete, inside a Bulk too) and any change or delete of ' +
                  'the User of a person who holds a console role here or is ' +
@@ -19998,6 +20045,7 @@ const SETTINGS = [
     // Mirrors ssf/ssf_streams.ts's DELIVERY_METHODS, and the push / poll
     // shorthand offeredDeliveryMethods() maps onto them.
     csvValues: ['urn:ietf:rfc:8935', 'urn:ietf:rfc:8936', 'push', 'poll'],
+    csvAliases: ['push', 'poll'],
     description: 'Which of SSF\'s two delivery methods this transmitter ' +
                  'will agree to, published in delivery_methods_supported ' +
                  'and enforced at stream creation. The values are the RFC ' +
@@ -21440,6 +21488,20 @@ const SETTINGS = [
   { key: 'risk.signalFactors', group: 'Risk',
     label: 'Signal factors',
     env: 'STS_RISK_SIGNAL_FACTORS', type: 'csv', dflt: '', runtime: true,
+    entries: { separator: ',', sign: '=', repeated: 'last',
+      key: { kind: 'text', label: 'Signal',
+        suggestions: ['tor-exit', 'reputation', 'operator-deny',
+                      'operator-allow', 'automated-client', 'new-tls-stack',
+                      'new-device', 'account-failures', 'network-failures',
+                      'network-signups', 'new-federated-provider',
+                      'federated-provider-weight', 'reported-not-me',
+                      'authenticator-compromised', 'totp-replay',
+                      'compromised-device', 'browser-token-replayed',
+                      'browser-token-foreign', 'browser-context-changed',
+                      'non-compliant-device', 'unregistered-device',
+                      'compliant-attested-device', 'compliant-device'] },
+      value: { kind: 'number', label: 'Factor', above: 0,
+               unit: 'times' } },
     description: 'Factors over the built-in ones, as signal=factor, ' +
                  'comma-separated (tor-exit=8,new-device=1.5) — what ' +
                  'Monitoring → Risk Scoring\'s calibration suggests, applied ' +
@@ -22086,6 +22148,20 @@ const SETTINGS = [
                  'role until an administrator adds them to the group. Empty ' +
                  'lets nobody recover another person\'s key; the holder ' +
                  'recovers their own on the portal.' },
+  { key: 'roles.agentSupervisorGroup', group: 'Roles',
+    label: 'Group of Agent Supervisors',
+    env: 'STS_ROLES_AGENT_SUPERVISOR_GROUP', type: 'string',
+    dflt: '', runtime: true,
+    description: 'The directory group whose members are this realm\'s Agent ' +
+                 'Supervisors (#3271), for example agent-supervisors. In ' +
+                 'the user portal they place and lift holds, suspend and ' +
+                 'resume an agent or a delegation, quarantine and release ' +
+                 'an agent, and do the periodic review, as the ' +
+                 'access-control policy allows. They have no access to the ' +
+                 'admin console. They are told of holds, of quarantine and ' +
+                 'of reviews that are due, in place of the administrators. ' +
+                 'Empty, the default, is nobody: the administrators do ' +
+                 'this and are told.' },
   { key: 'roles.authzenPepGroup', group: 'Roles',
     label: 'Group granting the AUTHZEN_PEPS role',
     env: 'STS_ROLES_AUTHZEN_PEP_GROUP', type: 'string',
@@ -23269,6 +23345,9 @@ const SETTINGS = [
     label: 'docker sigstore: allowed signer identities',
     env: 'STS_SPIFFE_DOCKER_SIGSTORE_ALLOWED_IDENTITIES', type: 'csv',
     dflt: '', runtime: true, csvPatterns: 'identity-pairs',
+    entries: { separator: ',', sign: '=', repeated: 'all',
+      key: { kind: 'text', label: 'Issuer' },
+      value: { kind: 'text', label: 'Subject' } },
     description: 'SPIRE\'s allowed_identities, one issuer=subject pair per ' +
                  'element: the OIDC issuer and the subject a keyless ' +
                  'signing certificate must name. Either half containing one ' +
@@ -23563,6 +23642,10 @@ const SETTINGS = [
   { key: 'spiffe.brokers', group: 'SPIFFE',
     label: 'SPIFFE Broker API: authorized brokers',
     env: 'STS_SPIFFE_BROKERS', type: 'string', dflt: '', runtime: true,
+    entries: { separator: ' ', sign: '=', repeated: 'first',
+      key: { kind: 'text', label: 'SPIFFE ID' },
+      value: { kind: 'flags', label: 'Reference types',
+               values: ['pid', 'k8s', '*'] } },
     description: 'Who may call the SPIFFE Broker API, and with which ' +
                  'workload references: entries separated by spaces, each ' +
                  '<SPIFFE ID>=<types>, the types comma-separated from pid ' +
@@ -25003,6 +25086,9 @@ const SETTINGS = [
     label: 'Transfers this realm permits',
     env: 'STS_CELL_PERMITTED_TRANSFERS', type: 'csv', dflt: '',
     runtime: true,
+    entries: { separator: ',', sign: '>', repeated: 'all',
+      key: { kind: 'text', label: 'Home jurisdiction (* for any)' },
+      value: { kind: 'text', label: 'Serving jurisdiction (* for any)' } },
     description: 'The loosenings of the strict default (#98 D4): each ' +
                  'entry is `<home>><serving>` — `us>ca` means a session of a ' +
                  'person homed in `us` may be HELD in a `ca` cell, with the ' +
@@ -26357,6 +26443,14 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.agents', group: 'Portal pages',
+    label: 'Show Agents', env: 'STS_PORTAL_PAGES_AGENTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   { key: 'portalPages.agentApprovals', group: 'Portal pages',
     label: 'Show Agent approvals', env: 'STS_PORTAL_PAGES_AGENT_APPROVALS',
     type: 'bool', dflt: true, runtime: true,
@@ -26394,6 +26488,15 @@ const SETTINGS = [
   { key: 'portalPages.agentSponsorships', group: 'Portal pages',
     label: 'Show Agent sponsorships',
     env: 'STS_PORTAL_PAGES_AGENT_SPONSORSHIPS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.agentSupervision', group: 'Portal pages',
+    label: 'Show Agent supervision',
+    env: 'STS_PORTAL_PAGES_AGENT_SUPERVISION',
     type: 'bool', dflt: true, runtime: true,
     description: 'On, the default, the user portal may show this page. ' +
                  'Off, the page is left out of the column and a direct ' +
@@ -26834,6 +26937,10 @@ const SETTINGS = [
     label: 'Classes of operations',
     env: 'STS_AGENTS_OPERATION_CLASSES', type: 'csv', dflt: '',
     csvClasses: ['read', 'reversible', 'consequential'], runtime: true,
+    entries: { separator: ',', sign: '=', repeated: 'all',
+      key: { kind: 'text', label: 'Operation' },
+      value: { kind: 'choice', label: 'Class',
+               values: ['read', 'reversible', 'consequential'] } },
     description: 'What an operation does, as operation=class: read, ' +
                  'reversible or consequential. The access-control policy ' +
                  'about AI agents (agent-authorization) says which classes ' +
@@ -26880,6 +26987,25 @@ const SETTINGS = [
                  'portal. Empty, the default, nobody signs it. It gives ' +
                  'no right over an agent. Only a Security Administrator ' +
                  'may change it.' },
+  { key: 'agents.registrationSponsor', group: 'Agents',
+    label: 'Person who answers for agents that register themselves',
+    env: 'STS_AGENTS_REGISTRATION_SPONSOR', type: 'string', dflt: '',
+    maxLength: 256, runtime: true,
+    description: 'The username of the owner and sponsor of every AI agent ' +
+                 'that registers itself at the client registration ' +
+                 'endpoint, with the agent_registration member. Empty, the ' +
+                 'default, no agent registers itself and the member is not ' +
+                 'understood. Such an agent is pending and can do nothing ' +
+                 'until its owner or an administrator activates it. The ' +
+                 'access-control policy says whose agents may register. ' +
+                 'Only a Security Administrator may change it.' },
+  { key: 'agents.registrationsWaiting', group: 'Agents',
+    label: 'Most registered agents that wait',
+    env: 'STS_AGENTS_REGISTRATIONS_WAITING', type: 'int',
+    dflt: 20, min: 1, max: 1000, runtime: true,
+    description: 'How many agents that registered themselves may be pending ' +
+                 'at once. Past it, a registration is refused until some of ' +
+                 'them are activated or ended.' },
   { key: 'agents.auditTrailExport', group: 'Agents',
     label: 'Export an agent\'s audit trail ' +
            '(draft-sharif-agent-audit-trail-12)',
@@ -29517,6 +29643,25 @@ function selectAllRules(setting) {
 }
 
 /**
+ * The members of a row's closed set that only spell another member again: the
+ * ones the row names, and the URI of a short event name.
+ *
+ * @param setting - the setting's row
+ * @returns the spellings, or undefined where there are none
+ */
+function csvAliasesOf(setting) {
+  log.debug("Entering csvAliasesOf().");
+  const values = setting.csvValues || [];
+  const named = setting.csvAliases || [];
+  const out = values.filter(function (one) {
+    return named.indexOf(one) >= 0 || (/^https:/.test(one) &&
+      values.indexOf(one.slice(one.lastIndexOf('/') + 1)) >= 0);
+  });
+  log.debug("Leaving csvAliasesOf(). " + out.length);
+  return out.length ? out : undefined;
+}
+
+/**
  * Describes one setting in the one shape the console, the management API
  * and the OpenAPI example all use.
  *
@@ -29545,10 +29690,16 @@ function describe(setting) {
     // only where the row declares one — the same absent-unless-meaningful
     // rule as `enumValues` beside it, so every open list describes as before.
     csvValues: setting.csvValues || undefined,
+    // The members of that set which are a second spelling of another one, so
+    // the console does not offer both (#3256).
+    csvAliases: csvAliasesOf(setting),
     // A `csv` row whose ORDER is a preference (2026-10-01), and the sentence
     // drawn beside each of its values — absent on every other row.
     ordered: setting.ordered ? true : undefined,
     csvValueNotes: setting.csvValueNotes || undefined,
+    // A LIST OF PAIRS (#3256): what the two halves of each entry are, for the
+    // console's editor. It changes neither the stored text nor its check.
+    entries: setting.entries || undefined,
     // WHAT AN ORDERED ROW'S SELECT ALL TICKS (#1130), absent on every row
     // that does not narrow it.
     selectAll: setting.selectAll ? selectAllRules(setting) : undefined,

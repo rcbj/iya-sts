@@ -581,17 +581,72 @@ dressed up as a refusal.
 
 ### `oauth2.accessTokenRequireSenderConstraint`
 
-Off, and meant to stay off unless every client of the realm can bind its
-tokens (ASVS 5.0.0 10.3.5 and 10.4.14). On, the token endpoint issues an access
-token only to a request that binds it: a DPoP proof (RFC 9449) or the
-connection's client certificate (RFC 8705), either one, for every grant. A
-request with neither is refused `invalid_dpop_proof` (`STS-OAUTH-1013`). The
-authorization endpoint refuses a `response_type` that would mint a token in the
-browser (implicit and hybrid `token`, `STS-OAUTH-1014`), because that token
-could never be bound. The two settings above refuse an unbound token at the
-resources; this one refuses to mint it. Clients that send plain client
-credentials, `/admin/api-explorer` and most off-the-shelf libraries stop
-getting tokens while it is on.
+On in product and off in development (ASVS 5.0.0 10.3.5 and 10.4.14). On,
+the token endpoint issues an access token only to a request that binds it:
+a DPoP proof (RFC 9449) or the connection's client certificate (RFC 8705),
+either one, for every grant. A request with neither is refused
+`invalid_dpop_proof` (`STS-OAUTH-1013`). A resource then refuses a presented
+token bound to neither (`STS-OAUTH-1056`, `invalid_token`). The
+authorization endpoint refuses a `response_type` that would mint a token in
+the browser (implicit and hybrid `token`, `STS-OAUTH-1014`), because that
+token could never be bound.
+
+The two settings above still require one named binding and stay off. Either
+binding is enough for this one. A certificate on the connection does not
+count unless the token itself carries that binding.
+
+The console, the user portal and the report application already send DPoP,
+so they keep working. The seeded `sts-api-client` is issued a bearer token,
+so a default product install refuses it at `/admin-api` as well as at the
+token endpoint (the public-key setting below). The console remains the way
+in. `/admin/api-explorer` and a library that sends a plain bearer stop
+working while this is on. Set
+`STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false` to mint and
+accept bearer tokens. An operator can turn the setting off, and the four
+public clients this service seeds stay public, so a later assessment can
+still find the control incomplete.
+
+### `oauth2.requirePushedAuthorizationRequests`
+
+On in product and off in development (ASVS 5.0.0 10.4.13). The
+authorization endpoint refuses, with `invalid_request` and a 400 on this
+server, any request that does not carry a `request_uri` this service issued
+at `/oauth2/par`. Discovery publishes
+`require_pushed_authorization_requests`. The endpoint itself stays on
+(`oauth2.pushedAuthorizationRequests`). The console, the portal and the
+report application push when discovery requires it.
+
+`oauth2.authorizationDetailsRequirePar` is on in product as well (ASVS
+5.0.0 10.4.15). A request that carries RFC 9396 `authorization_details`
+and did not come through that push is refused (`STS-OAUTH-1015`), and a
+signed request object passed by value is refused too, because it travels
+in the browser. A request with no `authorization_details` is unaffected.
+Set `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false` to allow a
+request in the browser's query, and
+`STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false` to accept rich
+authorization requests on the front channel.
+
+### `oauth2.requirePublicKeyClientAuthentication`
+
+On in product and off in development (ASVS 5.0.0 10.4.16). A client
+authenticates with a replay-resistant public-key method:
+`private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth`,
+`saml2_bearer` or an attestation method. A shared secret
+(`client_secret_basic`, `client_secret_post`, `client_secret_jwt`) is
+refused `invalid_client` (`STS-OAUTH-1057`), and so is a public client,
+except `sts-admin-console`, `sts-user-portal`, `sts-report` and
+`sts-remote-pep` while their method is `none`. Those four stay public: the
+three browsers cannot hold a private key, and the remote PEP proves its
+key on the grant assertion rather than as client authentication. They do
+not meet 10.4.16. An omitted method is `client_secret_basic` and is
+refused. Device authorization and revocation refuse a public client that
+is not one of those four. Discovery omits the refused methods while this
+is on. Set
+`STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false` to allow
+secrets and other public clients. The seeded `sts-api-client` uses a
+shared secret, so it does not authenticate on a default product install
+until that variable is set; the console remains the way in.
+
 ### `oauth2.delegatedPermissionsEnforced` — the OTHER mode, and not part of the first
 
 Off by default, runtime, and settable on a trust realm. **It matters in
@@ -1434,10 +1489,10 @@ The console's settings page is drawn from that same answer.
 
 **In the console each group is on the page for the protocol it configures** —
 `/admin/kerberos`, `/admin/ldap`, `/admin/saml2`, `/admin/scim`, and so on.
-`/admin/config` holds the five settings that belong to no protocol — the bind
-address, the port, the scheme, the proxy header and the log level — and is
-otherwise the INDEX: every group, its size, what is overridden right now, and
-the page that draws it. Every one of those forms posts to the same endpoint,
+`/admin/config` holds the groups that belong to no protocol, each on a tab of
+its own, and is otherwise the INDEX: every group, its size, what is overridden
+right now, and the page that draws it. [Editing settings in the
+console](#editing-settings-in-the-console) describes the page. Every one of those forms posts to the same endpoint,
 so there is one store however many pages draw the door. The console shows each
 setting's effective value and **which level it came from** (or the trust
 realm's own value) — the question it exists to answer, since the levels are
@@ -1449,6 +1504,40 @@ response headers and bodies, status, elapsed time — and every assertion, JWT a
 SD-JWT VC both before and after signing or encryption, which is the point of
 development mode. The shipped appconfig files set `info`; `STS_LOG_LEVEL=debug` asks for the
 whole record.
+
+## Editing settings in the console
+
+**Server configuration → Configuration** has one tab for the index and one for
+each group it edits: Global, Key material, Web security, Signing algorithms,
+Reporting and Transactions. The address names the open tab.
+
+**Find a setting** above the tabs searches every setting of the service, on
+this page and on every other, by key, name and description. A result opens the
+page and the tab that hold the setting.
+
+A setting that is a list has controls of its own:
+
+| The setting is | It is drawn as | Example |
+|---|---|---|
+| a list of pairs | one line per entry, with **Add an entry** and **Remove** | `risk.signalFactors` |
+| a choice from a fixed list | a check box for each value | `gnap.tokenFormats` |
+| a choice from a fixed list, in order of preference | a check box and an order number for each value | `webauthn.algorithms` |
+
+What is stored has not changed: the setting is the same text the management API
+and the environment variable take.
+
+- **An entry the editor cannot read** is shown as it is stored, and a save
+  keeps it.
+- **An entry with the same key as another** is marked when it has no effect.
+  Which of the two counts depends on the setting, and the line says which.
+- **A part of an entry may not contain the character that separates the
+  entries.** The save is refused, names the entry, and changes nothing.
+
+**A save sends only the settings that were changed.** A setting left alone gets
+no override, and a value another administrator saved in the meantime stays.
+Changes not yet saved are marked *not saved*, on the setting and on its tab.
+They stay when another tab is opened or saved, and when a save is refused.
+Leaving the page or loading it again discards them.
 
 ## Changing one at runtime
 
@@ -2081,7 +2170,7 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.httpSignatureMaxAgeS` | `STS_OAUTH2_HTTP_SIGNATURE_MAX_AGE_S` | `60` | yes | How far a signed resource request's `created` may be from this server's clock, in either direction, before it is refused with 401. The draft recommends 1 minute. |
 | `oauth2.httpSignatureResponseAlg` | `STS_OAUTH2_HTTP_SIGNATURE_RESPONSE_ALG` | `ES256` | yes | Which of the realm's keys signs a resource response, by its JWS algorithm: `ES256` (default), `ES384`, `EdDSA` (Ed25519 only under FAPI 2.0, so `oauth2.eddsaCurve` must be `Ed25519`), `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`, or (#2685) one of the seven JOSE composites (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519 and ML-DSA-87-Ed448). **Warning:** the ML-DSA and composite choices are post-quantum and only an RFC 9964 (or draft-ietf-jose-pq-composite-sigs) client can verify them. They are not FAPI 2.0 algorithms. The RSA key is not offered: it is published as RS256, which FAPI 2.0 does not allow. |
 | `oauth2.accessTokenRequireMtls` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_MTLS` | `false` | yes | The RFC 8705 half of the row above, at the same surfaces: a presented access token must carry `cnf["x5t#S256"]` and the connection must carry that certificate. **It needs the main port bound as HTTPS** (`global.https`), and the debugger's listener ASKS for a client certificate so that a bound token can be presented there at all — asked for, never required, the posture the main port takes. Where a certificate cannot be asked for the affected request is refused with `STS-OAUTH-0527` rather than let through. |
-| `oauth2.accessTokenRequireSenderConstraint` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT` | `false` | yes | Off by default. On, the token endpoint issues an access token only to a request that binds it, by a DPoP proof or the connection's client certificate, and the authorization endpoint refuses a `token` response type (ASVS 5.0.0 10.3.5, 10.4.14). |
+| `oauth2.accessTokenRequireSenderConstraint` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT` | `false` (`true` in product) | yes | On in product and off in development. The token endpoint issues an access token only to a request that binds it, by a DPoP proof or the connection's client certificate, either one, and a resource refuses a presented token bound to neither (`STS-OAUTH-1056`). The authorization endpoint refuses a `token` response type (ASVS 5.0.0 10.3.5, 10.4.14). Set `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false` to mint and accept bearer tokens. The two named-binding rows stay off. |
 | `oauth2.openRegistration` | `STS_OAUTH2_OPEN_REGISTRATION` | `false` | yes | Whether POST /oauth2/register (RFC 7591) accepts a registration from anybody who can reach it IN PRODUCT MODE. Development always does — it is how a client under test registers itself — and this setting changes nothing there. In product it is OFF, the endpoint refuses with `access_denied` naming this setting, and `registration_endpoint` is left out of both discovery documents: a published endpoint that refuses every caller is a promise broken. Create applications through /admin or /admin-api instead, which require a credential. Turning it on is a decision to let the internet mint confidential clients on this authorization server. |
 | `oauth2.softwareStatementRequireTrustedIssuer` | `STS_OAUTH2_SOFTWARE_STATEMENT_REQUIRE_TRUSTED_ISSUER` | `true` | yes | Whether registration refuses a `software_statement` whose issuer nothing in this realm trusts, with `unapproved_software_statement`, in both modes. Off, such a statement is accepted UNVERIFIED: its claims lose to the JSON, the entry records it as untrusted, and it never opens a closed endpoint. A malformed, unsigned, badly signed or expired statement is refused either way. |
 | `oauth2.softwareStatementOpensRegistration` | `STS_OAUTH2_SOFTWARE_STATEMENT_OPENS_REGISTRATION` | `true` | yes | Whether a registration carrying a TRUSTED software statement is accepted where `POST /oauth2/register` is otherwise closed (product mode, `oauth2.openRegistration` off). While on, `registration_endpoint` stays advertised, and a client registered this way must present a trusted statement from the same issuer with every RFC 7592 update. |
@@ -2101,8 +2190,9 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.requestObjectEncryptionKeyBits` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of the realm's RSA request object encryption key, published in the JWKS with `use: "enc"`. Read when a key set is made. |
 | `oauth2.requestObjectEncryptionCurve` | `STS_OAUTH2_REQUEST_OBJECT_ENCRYPTION_CURVE` | `P-256` | yes | The curve of the realm's EC request object encryption key (ECDH-ES), published beside the RSA one. Read when a key set is made. |
 | `oauth2.pushedAuthorizationRequests` | `STS_OAUTH2_PUSHED_AUTHORIZATION_REQUESTS` | `true` | yes | RFC 9126: offer `POST /oauth2/par` and publish `pushed_authorization_request_endpoint`. Off, the member is removed and the endpoint answers 404; a `request_uri` already issued stays usable. |
-| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` | yes | RFC 9126 section 4 for the whole realm: an authorization request that was not pushed is refused `invalid_request`. Published as `require_pushed_authorization_requests`. A client's own member and a named authorization server's do the same for that client or server. |
-| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` | yes | Off by default. On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), so a rich authorization request never travels in the browser's address (ASVS 5.0.0 10.4.15). A request with no `authorization_details` is unaffected. |
+| `oauth2.requirePushedAuthorizationRequests` | `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS` | `false` (`true` in product) | yes | RFC 9126 section 4 for the whole realm, on in product and off in development (ASVS 5.0.0 10.4.13): an authorization request that was not pushed is refused `invalid_request`. Published as `require_pushed_authorization_requests`. A client's own member and a named authorization server's do the same for that client or server. Set `STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS=false` to allow a request in the browser's query. |
+| `oauth2.authorizationDetailsRequirePar` | `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.15). On, the authorization endpoint refuses a request that carries RFC 9396 `authorization_details` and was not pushed (a 400 on this server, `STS-OAUTH-1015`), and refuses a signed request object passed by value for the same reason. A request with no `authorization_details` is unaffected. Set `STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR=false` to accept them on the front channel. |
+| `oauth2.requirePublicKeyClientAuthentication` | `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION` | `false` (`true` in product) | yes | On in product and off in development (ASVS 5.0.0 10.4.16). On, a client authenticates with a replay-resistant public-key method (`private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth`, `saml2_bearer` or an attestation method). A shared secret and any other public client are refused `invalid_client` (`STS-OAUTH-1057`). `sts-admin-console`, `sts-user-portal`, `sts-report` and `sts-remote-pep` stay public while their method is `none`. An omitted method is `client_secret_basic` and is refused. Discovery omits the refused methods while this is on. Set `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false` to allow secrets and other public clients. |
 | `oauth2.parRequestUriLifetimeS` | `STS_OAUTH2_PAR_REQUEST_URI_LIFETIME_S` | `60` | yes | The `expires_in` of a pushed `request_uri`, 5 to 600 seconds. It covers the whole sign-in: the `request_uri` is read again after the sign-in and consent screens and spent when the authorization response is issued. |
 | `oauth2.parMaxRequests` | `STS_OAUTH2_PAR_MAX_REQUESTS` | `10000` | yes | How many live pushed requests one realm holds. Expired ones are swept first; a full store refuses the next push 503 rather than forgetting a live one. |
 | `oauth2.parMaxBodyBytes` | `STS_OAUTH2_PAR_MAX_BODY_BYTES` | `65536` | yes | The largest body `/oauth2/par` accepts; a larger one is 413. |
@@ -2147,6 +2237,7 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.cibaMaxExpiryS` | `STS_OAUTH2_CIBA_MAX_EXPIRY_S` | `600` | yes | The longest a client's requested_expiry may make a request wait; a longer one is cut to this. |
 | `oauth2.cibaIntervalS` | `STS_OAUTH2_CIBA_INTERVAL_S` | `5` | yes | The interval a poll-mode or ping-mode client is told to wait between token requests. Polling sooner is answered slow_down, and the interval grows by five seconds. |
 | `oauth2.cibaMaxPendingPerPerson` | `STS_OAUTH2_CIBA_MAX_PENDING_PER_PERSON` | `5` | yes | How many backchannel authentication requests may wait for one person at once; more are refused access_denied, so no client can flood somebody's sign-in requests page. |
+| `oauth2.cibaMailPerson` | `STS_OAUTH2_CIBA_MAIL_PERSON` | `false` | yes | Whether a person is sent an email, with a link to their sign-in requests page, when a backchannel authentication request waits for them (#3322). It needs mail to be configured. Off by default. The user portal they have open says so either way, and an agent's request for an approval is mailed whatever this says. |
 | `oauth2.cibaNotifyTimeoutMs` | `STS_OAUTH2_CIBA_NOTIFY_TIMEOUT_MS` | `5000` | yes | How long one ping or push to a client's notification endpoint may take. |
 | `oauth2.cibaNotifyAttempts` | `STS_OAUTH2_CIBA_NOTIFY_ATTEMPTS` | `5` | yes | How many times a ping or push is tried before it is given up (dead-lettered). |
 | `oauth2.cibaNotifyBackoffMs` | `STS_OAUTH2_CIBA_NOTIFY_BACKOFF_MS` | `2000` | yes | The wait before a failed ping or push is tried again, doubling each time. |
@@ -2693,10 +2784,13 @@ definition already lets them edit stays editable either way. See
 | `portalPages.ciba` | `STS_PORTAL_PAGES_CIBA` | `true` | yes | Whether the user portal shows Sign-in requests. |
 | `portalPages.accessRequests` | `STS_PORTAL_PAGES_ACCESS_REQUESTS` | `true` | yes | Whether the user portal shows Access requests. |
 | `portalPages.accessRequest` | `STS_PORTAL_PAGES_ACCESS_REQUEST` | `true` | yes | Whether the user portal shows Your access requests. |
-| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows Agent approvals. |
-| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows Agent notifications. |
-| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows Agent hosts. |
-| `portalPages.agentDelegations` | `STS_PORTAL_PAGES_AGENT_DELEGATIONS` | `true` | yes | Whether the user portal shows Agent delegations. |
+| `portalPages.agents` | `STS_PORTAL_PAGES_AGENTS` | `true` | yes | Whether the user portal shows Agents, with all its tabs. |
+| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows the Approvals tab of Agents. |
+| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows the Notifications tab of Agents. |
+| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows the Hosts tab of Agents. |
+| `portalPages.agentDelegations` | `STS_PORTAL_PAGES_AGENT_DELEGATIONS` | `true` | yes | Whether the user portal shows the Delegations tab of Agents. |
+| `portalPages.agentSponsorships` | `STS_PORTAL_PAGES_AGENT_SPONSORSHIPS` | `true` | yes | Whether the user portal shows the Sponsorships tab of Agents. |
+| `portalPages.agentSupervision` | `STS_PORTAL_PAGES_AGENT_SUPERVISION` | `true` | yes | Whether the user portal shows the Supervision tab of Agents, to an Agent Supervisor. |
 | `portalPages.device` | `STS_PORTAL_PAGES_DEVICE` | `true` | yes | Whether the user portal shows Sign in a device. |
 | `portalPages.claimSources` | `STS_PORTAL_PAGES_CLAIM_SOURCES` | `true` | yes | Whether the user portal shows Claim sources. |
 | `portalPages.connectedAccounts` | `STS_PORTAL_PAGES_CONNECTED_ACCOUNTS` | `true` | yes | Whether the user portal shows Connected accounts. |
@@ -2948,7 +3042,7 @@ credential is CHECKED; `mode.gatesScim()` is the one place the gate is decided.
 | `scim.bulkMaxPayloadSize` | `SCIM_BULK_MAX_PAYLOAD_SIZE` | `1048576` | yes | The largest BulkRequest body in bytes, published as bulk.maxPayloadSize and CHECKED against that number rather than against the express body parser's service-wide 5 MB. |
 | `scim.authDiscovery` | `SCIM_AUTH_DISCOVERY` | `false` | yes | Whether /ServiceProviderConfig, /ResourceTypes and /Schemas need a credential as well. Off, the default, conforms to RFC 7643 section 5 (authenticationSchemes SHOULD be readable without prior authentication); **on departs from that SHOULD**. |
 | `scim.inventOnCreate` | `SCIM_INVENT_ON_CREATE` | `true` | yes | Development mode only: whether a person a SCIM client creates is filled in with the invented persona and the /admin/vc attributes the client did not send. Off, a create writes exactly what was sent. Product invents nothing either way. |
-| `scim.protectAdministrators` | `SCIM_PROTECT_ADMINISTRATORS` | `true` | yes | **On by default** (#2733): `/scim/v2` refuses, from every caller, any write of a group that confers one of this service's own roles in the realm (the console's three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`, `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`, and the SSF and report roles' groups) and any change or delete of the User of a console administrator or the realm's bootstrap administrator, 403. Off restores the earlier behaviour; [SCIM](scim.md#administrators-are-not-written-over-scim). |
+| `scim.protectAdministrators` | `SCIM_PROTECT_ADMINISTRATORS` | `true` | yes | **On by default** (#2733): `/scim/v2` refuses, from every caller, any write of a group that confers one of this service's own roles in the realm (the console's three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`, `roles.authzenPepGroup`, `roles.pivKeyRecoveryGroup` and `roles.agentSupervisorGroup`, and the SSF and report roles' groups) and any change or delete of the User of a console administrator or the realm's bootstrap administrator, 403. Off restores the earlier behaviour; [SCIM](scim.md#administrators-are-not-written-over-scim). |
 | `scim.agents` | `SCIM_AGENTS` | `false` | yes | Whether `/scim/v2/Agents` answers, and `/ResourceTypes` and `/Schemas` list the Agent resource. **Off by default.** A write goes through the acts of `/admin-api/agents`: beside `scim:write` the caller holds ADMIN_WRITE, or owns or operates the agent; an agent is refused. The names are those of an expired individual Internet-Draft, not of a standard, and may change. [SCIM](scim.md#agents). |
 | `scim.agentGovernance` | `SCIM_AGENT_GOVERNANCE` | `false` | yes | Whether an Agent over SCIM carries the extension of `draft-kushwaha-scim-agent-governance-00`: the lifecycle state with its reason, the autonomy level, and when the agent is valid. **Off by default**, and nothing without `scim.agents`. The names are an individual Internet-Draft's and may change. [Governance over SCIM](scim.md#the-governance-of-an-agent). |
 | `scim.authRealm` | `SCIM_AUTH_REALM` | `SCIM` | yes | The protection space named in every WWW-Authenticate challenge, and — for HTTP Digest and HOBA — a value that is hashed or signed OVER, so changing it invalidates every credential computed against the old one. |
@@ -3015,6 +3109,7 @@ application's own page rather than in a setting.
 | `roles.maxRoles` | `STS_ROLES_MAX` | `200` | yes | How many role entries `ou=roles` will hold, per trust realm. |
 | `roles.remotePepGroup` | `STS_ROLES_REMOTE_PEP_GROUP` | `remote-peps` | yes | The directory group whose members hold the built-in `REMOTE_PEPS` role, which is what `POST /xacml/pep/register`, `GET /xacml/pep/policies`, `POST /xacml/pep/heartbeat` and `POST /xacml/pip` require. A remote Policy Enforcement Point presenting a client certificate this service VERIFIED is somebody it can NAME; membership of this group is what makes them somebody it lets IN, and the two are kept apart on purpose — **the certificate says who and the group says whether**, so a perfectly valid certificate for the wrong common name is refused while being fully authenticated. Setting it to the empty string means nobody holds the role, which closes those four endpoints to every caller including a correctly configured PEP. |
 | `roles.pivKeyRecoveryGroup` | `STS_ROLES_PIV_KEY_RECOVERY_GROUP` | `piv-key-recovery` | yes | The directory group whose members hold the built-in PIV_KEY_RECOVERY role (#1955), which the access-control policy requires, beside Admin Write, to recover another person's escrowed piv-key-management key (piv.keyEscrow). That key decrypts the person's mail, so nobody holds the role until an administrator adds them to the group. Empty lets nobody recover another person's key; the holder recovers their own on the portal. |
+| `roles.agentSupervisorGroup` | `STS_ROLES_AGENT_SUPERVISOR_GROUP` | *(empty)* | yes | The directory group whose members are this realm's [Agent Supervisors](agent-governance.md#the-agent-supervisor), for example `agent-supervisors`. In the user portal they place and lift holds, suspend and resume an agent or a delegation, quarantine and release an agent, and do the periodic review, as the access-control policy allows. They have no access to the admin console, and are told of holds, of quarantine and of overdue reviews in place of the administrators. Empty is nobody: the administrators do this and are told. |
 | `roles.authzenPepGroup` | `STS_ROLES_AUTHZEN_PEP_GROUP` | `authzen-peps` | yes | The directory group whose members hold the built-in AUTHZEN_PEPS role, which is what the AuthZEN Authorization API under /access/v1 requires. |
 | `roles.xacmlUserGroup` | `STS_ROLES_XACML_USER_GROUP` | `xacml-users` | yes | The same arrangement for the built-in `XACML_USER` role, which is what the three XACML endpoints proper require — `GET /xacml`, `POST /xacml/pdp` and `GET /xacml/policies`. **It is a SECOND group and not the same one**, because `/xacml/pep/*` publishes the documents this service enforces its own access with and `POST /xacml/pip` publishes a named person's directory attributes; one group granting both would make admitting a caller to the XACML surface proper silently admit it to those. A person is granted the role by being put in this group — one line on `/admin/ldap/directory` or one `ldapmodify` — and it takes effect on the very next request, because membership is resolved at decision time. Setting it to the empty string closes those three endpoints to everybody, which is how to take the XACML surface away without turning `xacml.enabled` off and losing the embedded issuance and access PEPs with it. `xacml.enforceAccess` is the other way, and it opens both sets at once. |
 

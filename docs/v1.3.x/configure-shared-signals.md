@@ -469,7 +469,8 @@ holds. Taken from `sts_ssf_conformance.js` and `sts_ssf_allowed_events.js`.
 
 **Console:** on **Protocols → Shared Signals**, tab **RISC**, under **Emit one
 by hand**, type the **Account** (or use **Find an account**), pick the
-**Event**, and click **Emit**.
+**Event**, and click **Emit**. The reasons are chosen from a list; **Other**
+takes one in your own words.
 
 **API:**
 ```bash

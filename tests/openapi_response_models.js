@@ -882,12 +882,23 @@ function unionsAndExceptions(t) {
   models.install({ use: function () {} }, '/api', function () {
     return doc;
   });
+  // `use(prefix, fn)` mounts one API. `use(fn)` is the catch-all that
+  // answers a synchronous throw outside every published prefix (#1960).
   models.answerExceptions({ use: function (prefix, fn) {
-    uses.push([prefix, fn]);
+    if (typeof prefix === 'function') {
+      uses.push(['', prefix]);
+    } else {
+      uses.push([prefix, fn]);
+    }
   } });
-  t.equal(uses.length, 1, 'one handler per published API');
+  t.equal(uses.length, 2, 'one handler per published API, and a catch-all');
+  t.equal(uses[0][0], '/api', 'the published API is mounted first');
   t.equal(uses[0][1].length, 4, 'and express reads four arguments as an ' +
           'error handler');
+  t.equal(uses[1][0], '', 'the catch-all has no prefix');
+  t.equal(uses[1][1], uses[0][1], 'and it is the same answer');
+  t.equal(uses[1][1].length, 4, 'which express also reads as an error ' +
+          'handler');
   const response = fakeResponse('text/html');
   response.statusCode = HttpStatus.OK;
   uses[0][1](new RangeError('Invalid time value'),
@@ -902,12 +913,20 @@ function unionsAndExceptions(t) {
     return line.indexOf('Invalid time value') >= 0;
   }), 'with its code, and the operator told what it was');
   let passed = null;
+  let askedOf = 0;
   models.answerExceptions({ use: function (prefix, fn) {
-    fn({ status: HttpStatus.BAD_REQUEST }, {}, fakeResponse('text/html'),
-      function (err) {
-      passed = err;
-    });
+    const handler = typeof prefix === 'function' ? prefix : fn;
+    if (typeof handler !== 'function') {
+      return;
+    }
+    askedOf += 1;
+    handler({ status: HttpStatus.BAD_REQUEST }, {},
+      fakeResponse('text/html'), function (err) {
+        passed = err;
+      });
   } });
+  t.equal(askedOf, 2, 'the pass-through is asked of the mount and the ' +
+          'catch-all');
   t.check(passed && passed.status === HttpStatus.BAD_REQUEST,
           'a status below 500 is somebody else\'s');
   // The answer is to what was asked, whatever the request says by the send.

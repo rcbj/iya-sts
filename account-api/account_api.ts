@@ -213,6 +213,12 @@ const PROVIDERS: Array<() => Json> = [
     return require('../portal/portal_agent_sponsorships');
   },
   function () {
+    return require('../portal/portal_agent_supervision');
+  },
+  function () {
+    return require('../portal/portal_agent_people');
+  },
+  function () {
     return require('../portal/portal_agent_accountability');
   },
   function () {
@@ -820,8 +826,12 @@ class AccountApi {
                            input): unknown {
           const since = Number((input && input.query &&
                                 input.query.since) || 0) || 0;
-          return self.json(res, 200, require('../ssf/ssf_receivers')
-            .announcementsFor('user-portal', since));
+          return self.json(res, 200, Object.assign(
+            require('../ssf/ssf_receivers')
+              .announcementsFor('user-portal', since),
+            // And what waits for this person (#3322).
+            { attention: require('../common/attention')
+              .of(String((caller && caller.sub) || ''), since) }));
         } },
       { method: 'GET', path: BASE + '/locale', operationId: 'getLocale',
         access: 'public',

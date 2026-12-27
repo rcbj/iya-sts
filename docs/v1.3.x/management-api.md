@@ -41,6 +41,15 @@ client was `sts-management-api` itself; a script that still authenticates as
 `sts-management-api` is now refused `invalid_client` and has to use
 `sts-api-client`.
 
+In product, `oauth2.requirePublicKeyClientAuthentication` refuses
+`client_secret_basic`, so this seeded client does not authenticate until an
+operator sets `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false`.
+`oauth2.accessTokenRequireSenderConstraint` also refuses the unbound bearer
+it would be issued (`STS-OAUTH-1056` at `/admin-api`, `STS-OAUTH-1013` at
+the token endpoint). The console, the public client `sts-admin-console`,
+sends DPoP and remains the way in. The example below is the shape of the
+call once those two settings are off. Development leaves both off.
+
 | Scope | Lets the token |
 |---|---|
 | `admin:read` | make any `GET` request |

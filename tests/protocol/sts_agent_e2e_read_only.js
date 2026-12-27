@@ -94,7 +94,7 @@ async function scenario(s) {
   facts: { person: 'alice', agents: [to], scopes: ['payroll.read'],
            delegation: grant.id, outcome: 'done' },
   page: { who: 'alice', delegation: grant.id, shows: ['Active',
-    s.services.payroll.audience], hides: ['payroll.pay'] },
+    s.services.payroll.client], hides: ['payroll.pay'] },
   token: { none: 'A grant issues nothing.' },
   received: { none: 'Nothing was called yet.' },
   audit: { action: 'delegation.grant', q: grant.id } });

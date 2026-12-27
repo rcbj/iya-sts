@@ -3492,7 +3492,7 @@
     "text": "إصدار رموز وصول مقيدة بالمرسل فقط"
   },
   "oauth2.accessTokenRequireSenderConstraint|description": {
-    "en": "24f1fba61fc8e5d2",
+    "en": "6e5a41761b328922",
     "text": "معطّل افتراضيًا، ويُقصد أن يبقى معطّلًا ما لم يكن كل عميل في النطاق قادرًا على ربط رموزه (ASVS 5.0.0 10.3.5 و10.4.14، #2183). عند تفعيله، لا تُصدر نقطة نهاية الرمز رمز وصول إلا لطلب يربطه: إثبات DPoP (RFC 9449) أو شهادة العميل للاتصال (RFC 8705)، أيّهما، لكل نوع منح. وترفض نقطة نهاية التفويض response_type يُصدر رمزًا في المتصفح (`token` الضمني والهجين)، إذ لا يمكن ربطه أبدًا. ويُرفض العميل الذي لا يرسل أيًّا منهما بـ invalid_dpop_proof مع تسمية هذا الإعداد. يرفض الصفّان أعلاه رمزًا غير مربوط عند الموارد؛ وهذا يرفض إصداره."
   },
   "oauth2.openRegistration|label": {
@@ -4254,6 +4254,14 @@
   "oauth2.cibaMaxPendingPerPerson|description": {
     "en": "e0322c6bd77e8642",
     "text": "عدد طلبات مصادقة القناة الخلفية التي يجوز أن تنتظر شخصًا واحدًا في وقت واحد؛ وما زاد يُرفض بـ access_denied، حتى لا يستطيع عميل إغراق صفحة طلبات تسجيل الدخول الخاصة بأحد."
+  },
+  "oauth2.cibaMailPerson|label": {
+    "en": "0c4e94411707db3a",
+    "text": "يرسل CIBA بريدًا إلى الشخص"
+  },
+  "oauth2.cibaMailPerson|description": {
+    "en": "237e3710eb499fdf",
+    "text": "هل يُرسَل إلى الشخص بريد إلكتروني، مع رابط إلى صفحة طلبات تسجيل الدخول الخاصة به، عندما ينتظره طلب مصادقة عبر القناة الخلفية (#3322). يتطلب ذلك أن يكون البريد مهيأً. متوقف افتراضيًا. تُظهر بوابة المستخدم المفتوحة لديه ذلك في الحالتين، ويُرسَل طلب الوكيل للموافقة بالبريد أيًّا كانت هذه القيمة."
   },
   "oauth2.cibaNotifyTimeoutMs|label": {
     "en": "0912ad20505effb5",
@@ -5728,7 +5736,7 @@
     "text": "اشتراط طلبات التفويض المدفوعة"
   },
   "oauth2.requirePushedAuthorizationRequests|description": {
-    "en": "822efb2b3e3dc3ea",
+    "en": "4c7208e614df18f3",
     "text": "السياسة العامة وفق RFC 9126 section 4: ترفض نقطة نهاية التفويض، بـ invalid_request و400 على هذا الخادم، أي طلب لا يحمل request_uri أصدرته هذه الخدمة عند /oauth2/par. تُنشر كـ require_pushed_authorization_requests. متوقفة افتراضيًا، لأن كل عميل يرسل طلب تفويض عادي سيُرفض. يمكن لعميل أن يطلب الأمر نفسه لنفسه عبر oauthRequirePushedAuthorizationRequests على مدخله (require_pushed_authorization_requests عند التسجيل)، ويمكن لملف تعريف خادم تفويض مسمًّى أن ينشره."
   },
   "oauth2.authorizationDetailsRequirePar|label": {
@@ -5736,8 +5744,16 @@
     "text": "قبول authorization_details فقط في طلب مدفوع"
   },
   "oauth2.authorizationDetailsRequirePar|description": {
-    "en": "fd2ce3adf8912ed5",
+    "en": "cfb64b37d0f7043e",
     "text": "معطّل افتراضيًا (ASVS 5.0.0 10.4.15، #2185). عند تفعيله، ترفض نقطة نهاية التفويض، بـ invalid_request ورمز 400 على هذا الخادم، طلبًا يحمل authorization_details وفق RFC 9396 ولم يأتِ عبر request_uri صادر من /oauth2/par، حتى لا ينتقل طلب تفويض غني أبدًا في عنوان المتصفح. ويُرفض أيضًا كائن طلب موقّع يُمرَّر بالقيمة: فهو ينتقل في المتصفح كذلك. ولا يتأثر طلب بلا authorization_details؛ والصف أعلاه يجعل كل طلب مدفوعًا."
+  },
+  "oauth2.requirePublicKeyClientAuthentication|label": {
+    "en": "b7b4cda8e5e2c33b",
+    "text": "Require public-key client authentication"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|description": {
+    "en": "e4fbd79d6e99f317",
+    "text": "On in product and off in development (ASVS 5.0.0 10.4.16, #3477). On, a client authenticates with a replay-resistant public-key method: private_key_jwt, tls_client_auth, self_signed_tls_client_auth, saml2_bearer or an attestation method. A shared secret (client_secret_basic, client_secret_post, client_secret_jwt) is refused invalid_client, and so is a public client, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. Those four stay public: the three browsers cannot hold a private key, and the remote PEP proves its key on the grant assertion rather than as client authentication. An omitted method is client_secret_basic and is refused. Set STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false to allow secrets and other public clients. Discovery omits the refused methods while this is on."
   },
   "oauth2.parRequestUriLifetimeS|label": {
     "en": "25024915c069671f",
@@ -9292,8 +9308,8 @@
     "text": "رفض عمليات الكتابة عبر SCIM على المسؤولين"
   },
   "scim.protectAdministrators|description": {
-    "en": "4eb32f124b42b255",
-    "text": "مُفعّل افتراضيًا: يرفض /scim/v2، من كل مستدعٍ — بما في ذلك Security Administrator — أي كتابة لمجموعة تمنح أحد أدوار هذه الخدمة الخاصة في هذا النطاق (مجموعات وحدة التحكم admin.readGroup وadmin.writeGroup وadmin.securityGroup، والمجموعات التي تسميها roles.remotePepGroup وroles.xacmlUserGroup وroles.authzenPepGroup وroles.pivKeyRecoveryGroup، والمجموعات التي تدرجها أدوار SSF والتقارير: إنشاء، أو إنشاء أو إعادة تسمية تسمّي إحداها، أو PUT، أو PATCH، أو حذف، وكذلك داخل Bulk) وأي تغيير أو حذف لـ User لشخص يحمل دورًا في وحدة التحكم هنا أو هو مسؤول التمهيد للنطاق، مع 403 وError من SCIM. القراءات دون تغيير. وهكذا لا يستطيع عميل SCIM، أيًّا كان نطاقه، أن يجعل أحدًا مسؤولًا لهذا النطاق أو أن يغيّر مسؤولًا. عند الإيقاف، تُسمح هذه الكتابات كما كانت قبل 1.2.0، وتظل مجموعة Security Administrator وحاملوها يتطلبون مستدعيًا يحمل SECURITY_ADMIN."
+    "en": "a5b8e9c648475116",
+    "text": "مُفعّل افتراضيًا: يرفض /scim/v2، من كل مستدعٍ — بما في ذلك Security Administrator — أي كتابة لمجموعة تمنح أحد أدوار هذه الخدمة الخاصة في هذا النطاق (مجموعات وحدة التحكم admin.readGroup وadmin.writeGroup وadmin.securityGroup، والمجموعات التي تسميها roles.remotePepGroup وroles.xacmlUserGroup وroles.authzenPepGroup وroles.pivKeyRecoveryGroup وroles.agentSupervisorGroup، والمجموعات التي تدرجها أدوار SSF والتقارير: إنشاء، أو إنشاء أو إعادة تسمية تسمّي إحداها، أو PUT، أو PATCH، أو حذف، وكذلك داخل Bulk) وأي تغيير أو حذف لـ User لشخص يحمل دورًا في وحدة التحكم هنا أو هو مسؤول التمهيد للنطاق، مع 403 وError من SCIM. القراءات دون تغيير. وهكذا لا يستطيع عميل SCIM، أيًّا كان نطاقه، أن يجعل أحدًا مسؤولًا لهذا النطاق أو أن يغيّر مسؤولًا. عند الإيقاف، تُسمح هذه الكتابات كما كانت قبل 1.2.0، وتظل مجموعة Security Administrator وحاملوها يتطلبون مستدعيًا يحمل SECURITY_ADMIN."
   },
   "scim.agents|label": {
     "en": "f53f66dfface21fd",
@@ -11450,6 +11466,14 @@
   "roles.pivKeyRecoveryGroup|description": {
     "en": "801616eea12559a5",
     "text": "مجموعة الدليل التي يحمل أعضاؤها الدور المدمج PIV_KEY_RECOVERY ‏(#1955)، الذي تشترطه سياسة التحكم في الوصول، إلى جانب كتابة المسؤول، لاسترداد مفتاح piv-key-management المودَع لشخص آخر (piv.keyEscrow). يفك ذلك المفتاح تشفير بريد الشخص، لذا لا يحمل أحد هذا الدور حتى يضيفه مسؤول إلى المجموعة. القيمة الفارغة لا تسمح لأحد باسترداد مفتاح شخص آخر؛ ويسترد الحامل مفتاحه على البوابة."
+  },
+  "roles.agentSupervisorGroup|label": {
+    "en": "4ba010da94704e80",
+    "text": "مجموعة مشرفي الوكلاء"
+  },
+  "roles.agentSupervisorGroup|description": {
+    "en": "3f8ef205827d167e",
+    "text": "مجموعة الدليل التي أعضاؤها هم مشرفو الوكلاء في هذا النطاق (#3271)، مثل agent-supervisors. في بوابة المستخدم يضعون الاحتجاز ويرفعونه، ويعلّقون وكيلًا أو تفويضًا ويستأنفونه، ويضعون وكيلًا في الحجر ويخرجونه منه، ويجرون المراجعة الدورية، بقدر ما تسمح به سياسة التحكم في الوصول. ليس لهم وصول إلى وحدة تحكم الإدارة. يُبلَّغون بالاحتجاز والحجر والمراجعات المستحقة بدلًا من المسؤولين. فارغة، وهي القيمة الافتراضية، تعني لا أحد: يقوم المسؤولون بذلك ويُبلَّغون به."
   },
   "roles.authzenPepGroup|label": {
     "en": "8dacfdf5504e732a",
@@ -14527,6 +14551,14 @@
     "en": "807b209cdd2761ef",
     "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
   },
+  "portalPages.agents|label": {
+    "en": "cf11093d1e95df31",
+    "text": "إظهار الوكلاء"
+  },
+  "portalPages.agents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
+  },
   "portalPages.agentApprovals|label": {
     "en": "d45918efcd78f76d",
     "text": "إظهار موافقات الوكيل"
@@ -14564,6 +14596,14 @@
     "text": "إظهار رعاية الوكلاء"
   },
   "portalPages.agentSponsorships|description": {
+    "en": "807b209cdd2761ef",
+    "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
+  },
+  "portalPages.agentSupervision|label": {
+    "en": "89b0ea68880e166c",
+    "text": "إظهار الإشراف على الوكلاء"
+  },
+  "portalPages.agentSupervision|description": {
     "en": "807b209cdd2761ef",
     "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
   },
@@ -14982,6 +15022,22 @@
   "agents.accountablePerson|description": {
     "en": "1ed6103448f69e4f",
     "text": "اسم المستخدم للشخص الوحيد الذي يقرأ سجل المساءلة عن وكلاء نطاق الثقة ويوقّعه في بوابة المستخدم. وعند تركه فارغًا، وهو الافتراضي، لا يوقّعه أحد. ولا يمنح ذلك أي حق على وكيل. ولا يجوز تغيير ذلك إلا لمسؤول الأمن."
+  },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "الشخص المسؤول عن الوكلاء الذين يسجلون أنفسهم"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "اسم المستخدم لمالك وكفيل كل وكيل ذكاء اصطناعي يسجل نفسه عند نقطة تسجيل العملاء باستخدام العضو agent_registration. إذا كان فارغًا، وهو الافتراضي، فلا يسجل أي وكيل نفسه ولا يُفهم هذا العضو. يكون هذا الوكيل معلقًا ولا يمكنه فعل شيء حتى يفعّله مالكه أو مسؤول. تحدد سياسة التحكم في الوصول من يجوز لوكلائه التسجيل. لا يجوز تغييره إلا لمسؤول الأمان."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "أقصى عدد من الوكلاء المسجلين المنتظرين"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "عدد الوكلاء الذين سجلوا أنفسهم ويمكن أن يكونوا معلقين في الوقت نفسه. بعد ذلك يُرفض التسجيل حتى يُفعَّل بعضهم أو يُنهى."
   },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",

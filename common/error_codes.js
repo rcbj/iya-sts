@@ -13886,6 +13886,23 @@ const CODES = [
   // STS-OAUTH-1036 through STS-OAUTH-1055 were numbered for the
   // identity-assertion and workload grants of #3028 and dropped
   // before they shipped. Those numbers are not reused.
+  { code: 'STS-OAUTH-1056',
+    summary: 'A resource refused an access token that is not ' +
+      'sender-constrained while oauth2.accessTokenRequireSenderConstraint ' +
+      'is on: the token carries neither a proved DPoP binding nor a ' +
+      'matching client certificate (ASVS 5.0.0 10.3.5, #3477). Either ' +
+      'binding is enough. A token bound to a key but presented without ' +
+      'the proof is refused here too.',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
+  { code: 'STS-OAUTH-1057',
+    summary: 'Client authentication was refused because the method is not ' +
+      'a replay-resistant public-key method while ' +
+      'oauth2.requirePublicKeyClientAuthentication is on (ASVS 5.0.0 ' +
+      '10.4.16, #3477). A shared secret and a public client are refused, ' +
+      'except sts-admin-console, sts-user-portal, sts-report and ' +
+      'sts-remote-pep while their method is none.',
+    spec: '401 invalid_client' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -19932,8 +19949,8 @@ const CODES = [
     summary: 'A SCIM write of an administrator was refused, whoever asked: ' +
       'a create, PUT, PATCH or delete of a group that confers one of this ' +
       'service\'s own roles in the realm (the console\'s three, the ' +
-      'groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and ' +
-      'PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by ' +
+      'groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS, ' +
+      'PIV_KEY_RECOVERY and AGENT_SUPERVISOR, and the groups the SSF and report roles list; by ' +
       'cn or DN, or a displayName naming one), or a PUT, PATCH or delete ' +
       'of the User of a person who holds a console role in the realm or ' +
       'is its bootstrap administrator, while scim.protectAdministrators is ' +
@@ -23209,6 +23226,12 @@ const CODES = [
       'service remembers the reactions it took, and was given up. Nothing ' +
       'more is done about it.',
     spec: 'none (logged)' },
+  { code: 'STS-SSF-0176',
+    summary: 'A person could not be told in the user portal they have open ' +
+      'that something waits for them, or was answered (#3322): building or ' +
+      'sending the attention event failed. What waits is stored and is on ' +
+      'its page.',
+    spec: 'none: logged' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -23597,7 +23620,8 @@ const CODES = [
   { code: 'STS-MAIL-0010',
     summary: 'A message was not queued because its recipient reached a rate ' +
       'ceiling (mail.ratePerRecipient or mail.ratePerCategory in ' +
-      'mail.rateWindowS).',
+      'mail.rateWindowS). It is recorded once in that window for a person ' +
+      'and a ceiling, however many messages went over it.',
     spec: '' },
   { code: 'STS-MAIL-0011',
     summary: 'A message was not queued because the recipient\'s entry has ' +
@@ -25120,6 +25144,15 @@ const CODES = [
       'verification and the format named no more specific code.',
     spec: 'HTTP 401 invalid_token or 403 insufficient_scope at a ' +
       'resource server (WWW-Authenticate: GNAP)' },
+  { code: 'STS-GNAP-0547',
+    summary: 'A GNAP access token was introspected as inactive (unknown, ' +
+      'revoked, expired, its grant ended, not for this resource server, ' +
+      'not bound as the request says, or not carrying the access asked). ' +
+      'The HTTP answer is RFC 9767 section 3.3 active false and does not ' +
+      'carry this code. A more specific code is recorded when the token ' +
+      'ended because its owner, its client or its agent delegation did.',
+    spec: 'HTTP 200 active false (RFC 9767 section 3.3); recorded, not ' +
+      'sent' },
   { code: 'STS-GNAP-0550',
     summary: 'The GNAP demonstration resource server was reached while it ' +
       'is turned off (gnap.demoResourceServer). ' +
@@ -27842,6 +27875,11 @@ const CODES = [
     summary: 'How many tokens recording an OAuth client for an agent would ' +
       'revoke could not be read. Nothing was changed (#3028).',
     spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0832',
+    summary: 'The operations a realm has named for its agents ' +
+      '(agents.operationClasses, agents.neverOperations) could not be read ' +
+      'for a list of them (#3028).',
+    spec: 'HTTP 503' },
   // One credential reference bound by two processes at once: 0850 to 0869.
   { code: 'STS-AGENT-0850',
     summary: 'A credential reference was not bound to an agent because ' +
@@ -27923,6 +27961,97 @@ const CODES = [
     summary: 'An agent host was given an owner or an operator this ' +
       'directory does not hold. Nothing was stored. In a service of several ' +
       'cells, name a person in the cell they are homed in (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0873',
+    summary: 'A backchannel authentication request named an ' +
+      'agent_transaction and cannot be a request for an approval: the ' +
+      'client is no agent\'s own, or the detail did not come alone or is ' +
+      'malformed. Nobody was asked (#3322).',
+    spec: 'RFC 9396 invalid_authorization_details' },
+  { code: 'STS-AGENT-0874',
+    summary: 'A person who owns no agent host and is no Agent Supervisor ' +
+      'asked the portal\'s agent pages to find people (#3322).',
+    spec: 'HTTP 403' },
+  // Agent Supervisors (#3271): 0880 to 0889.
+  { code: 'STS-AGENT-0880',
+    summary: 'An Agent Supervisor was refused an act that lifts a ' +
+      'restriction, or a review, on an agent, a delegation or a hold that ' +
+      'is their own: they own, operate, sponsor, delegated or are held by ' +
+      'it (#3271).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0881',
+    summary: 'The Agent Supervisors of a realm could not be read, so its ' +
+      'administrators were told about an agent instead (#3271).',
+    spec: '' },
+  { code: 'STS-AGENT-0882',
+    summary: 'An Agent Supervisor acted on an agent, a delegation or a hold ' +
+      'that somebody else had changed since the page was drawn. Nothing ' +
+      'was done, and the answer says who changed it (#3271).',
+    spec: 'HTTP 409' },
+  { code: 'STS-AGENT-0883',
+    summary: 'A request on the supervision page named an act that a ' +
+      'supervisor does not have on that kind of object (#3271).',
+    spec: 'HTTP 400' },
+  { code: 'STS-AGENT-0884',
+    summary: 'Another Agent Supervisor\'s act on the same agent or ' +
+      'delegation did not end in time. This one did nothing (#3271).',
+    spec: 'HTTP 409' },
+  { code: 'STS-AGENT-0885',
+    summary: 'The agents, holds or delegations could not be read or ' +
+      'changed for an Agent Supervisor, and the request was not carried ' +
+      'out (#3271).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0886',
+    summary: 'A person who is no Agent Supervisor of the realm, or whom the ' +
+      'access-control policy does not let read agents, asked for the ' +
+      'supervision page (#3271).',
+    spec: 'HTTP 403' },
+  // Agents that register themselves (#3309): 0890 to 0899.
+  { code: 'STS-AGENT-0890',
+    summary: 'The access-control policy does not let whoever sent a client ' +
+      'registration register the agent it describes: by default only an ' +
+      'agent described in a trusted software statement registers itself ' +
+      '(#3309).',
+    spec: 'HTTP 403, access_denied' },
+  { code: 'STS-AGENT-0891',
+    summary: 'The agent_registration member of a client registration is not what ' +
+      'version 1 of the extension defines. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0892',
+    summary: 'A client registration named an owner or a sponsor for its agent ' +
+      'outside a trusted software statement. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0893',
+    summary: 'Another agent was registering itself in the realm at that moment. ' +
+      'Nothing was registered (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0894',
+    summary: 'An agent could not register itself: the claim that keeps such ' +
+      'registrations one at a time, or the store behind it, did not answer. ' +
+      'Nothing was registered (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0895',
+    summary: 'An agent was not registered because agents.registrationsWaiting ' +
+      'agents that registered themselves are pending already (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0896',
+    summary: 'An agent registered itself as an instance of its software that has a ' +
+      'client already. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0897',
+    summary: 'The registration of an agent failed part way and was taken back, or ' +
+      'the agent could not be made: the log line says why. Check that ' +
+      'agents.registrationSponsor names an enabled person (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0898',
+    summary: 'Part of an agent\'s registration that was taken back is still there. ' +
+      'The log line names the agent and the client: end the one and delete ' +
+      'the other (#3309).',
+    spec: '' },
+  { code: 'STS-AGENT-0899',
+    summary: 'The sponsor that a publisher named for an agent was not asked. The ' +
+      'agent is registered, and the person agents.registrationSponsor names ' +
+      'still answers for it (#3309).',
     spec: '' },
   { code: 'STS-AGENT-0920',
     summary: 'A call was sent again with the state of one that waits for a ' +
@@ -34857,11 +34986,17 @@ const CODES = [
       'or it now needs a Security Administrator and was asked for without ' +
       'one. It is recorded as failed; ask for it again (#3279).',
     spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1141',
+    summary: 'A settings save was refused before its check: an entry of a ' +
+      'setting drawn as rows of pairs has an empty part, or holds the ' +
+      'character that separates the entries or the parts, and would have ' +
+      'been stored as something else (#3256). Nothing was saved.',
+    spec: 'none (a console refusal, drawn on the page)' },
   { code: 'STS-ADMIN-1142',
-    summary: 'Two-person approval is on, and an administrator role\'s group ' +
-      'was to be created with members in it. It is created with nobody in ' +
-      'it, and each member is added by an act of its own, which a second ' +
-      'administrator approves (#3279).',
+    summary: 'Two-person approval is on, and the group of an administrator ' +
+      'role or of the Agent Supervisors was to be created with members in ' +
+      'it. It is created with nobody in it, and each member is added by an ' +
+      'act of its own, which a second administrator approves (#3279).',
     spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +

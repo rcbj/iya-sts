@@ -9,6 +9,8 @@
   "overridesInForce": "{n} Laufzeitüberschreibung(en) in Kraft, irgendwo im Dienst:",
   "resetAll": "Alle zurücksetzen",
   "noOverrides": "Nirgendwo in diesem Dienst ist eine Laufzeitüberschreibung in Kraft: Jeder Wert kommt aus der Umgebung oder aus einer der beiden Appconfig-Dateien.",
+  "realmSettings": "Dieser Vertrauensbereich hat {n} eigene Einstellung(en). Einige wurden beim Anlegen des Bereichs gesetzt. Jede wird in ihrer eigenen Zeile zurückgesetzt:",
+  "realmSettingsNone": "Dieser Vertrauensbereich hat selbst keine Einstellung gesetzt: Jeder Wert ist der des gesamten Dienstes.",
   "resetAllHere": "<strong>Alle zurücksetzen steht hier und auf keiner Protokollseite</strong>, weil es jede Überschreibung im Dienst löscht und nicht nur die darunter. Eine Schaltfläche, die das von der Kerberos-Seite aus erreichte, wäre das einzige Steuerelement dieser Konsole, dessen Wirkungsradius von der Stelle des Drückens aus unsichtbar wäre.",
   "whereEdited": "Wo jede Einstellung bearbeitet wird",
   "wholeTable": "Die gesamte Tabelle, Gruppe für Gruppe, in der Reihenfolge, in der <code>config.js</code> sie deklariert. Die Spalte <em>Seite</em> ist, wo das Formular dieser Gruppe gezeichnet wird; die Zahlen gelten für die Gruppe, und <em>Überschrieben</em> ist, wie viele davon gerade eine Laufzeitüberschreibung in Kraft haben.",
@@ -18,5 +20,8 @@
   "thOverridden": "Überschrieben",
   "thPage": "Seite",
   "pagesAnd": " und ",
-  "overJson": "Die gesamte Tabelle über JSON — jede Einstellung, gleich welche Seite sie bearbeitet — liegt unter <code>/admin/config?format=json</code> und <code>GET /admin-api/config</code>; die vier Aktionen auf diesen Seiten sind <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> und <code>/reset-all</code>."
+  "overJson": "Die gesamte Tabelle über JSON — jede Einstellung, gleich welche Seite sie bearbeitet — liegt unter <code>/admin/config?format=json</code> und <code>GET /admin-api/config</code>; die vier Aktionen auf diesen Seiten sind <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> und <code>/reset-all</code>.",
+  "find": "Einstellung suchen",
+  "found": "{n} Einstellung(en) gefunden.",
+  "foundMore": "{n} Einstellungen gefunden; die ersten {shown} werden gezeigt."
 }

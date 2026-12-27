@@ -50,5 +50,20 @@
   "forms.fixed": "<strong>{fixed} von diesen {all} können nicht geändert werden, während dieser Dienst läuft.</strong> Sie werden mit deaktivierten Eingaben und dem Grund neben jeder gezeigt, statt verborgen: sie waren verbraucht, als dieser Dienst bereits lauschte — ein gebundener Socket, die Namen eines Zertifikats, die Kerberos-Prinzipaldatenbank und ihre Langzeitschlüssel, der Base-DN des Verzeichnisses — und eine Änderung an einem anzunehmen täte nichts und läse sich, als hätte sie gewirkt.",
   "forms.overridden": "{n} davon hat einen geltenden Laufzeit-Override: ",
   "forms.overriddenEnd": ". Das Zurücksetzen jeder Zeile setzt sie auf den Wert zurück, den ihre Datei oder Umgebungsvariable vorgibt.",
-  "forms.tail": " enthält die ganze Tabelle — jede Einstellung, die dieser Dienst hat, welche Seite sie auch bearbeitet — und die Zeilen, die zu keinem Protokoll gehören. Dieselben Einstellungen als JSON stehen unter <code>{path}?format=json</code> und <code>GET /admin-api/config</code>; die vier Aktionen sind <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> und <code>/reset-all</code>."
+  "forms.tail": " enthält die ganze Tabelle — jede Einstellung, die dieser Dienst hat, welche Seite sie auch bearbeitet — und die Zeilen, die zu keinem Protokoll gehören. Dieselben Einstellungen als JSON stehen unter <code>{path}?format=json</code> und <code>GET /admin-api/config</code>; die vier Aktionen sind <code>POST /admin-api/config/set</code>, <code>/set-many</code>, <code>/reset</code> und <code>/reset-all</code>.",
+  "entries.asStored": "Wie gespeichert",
+  "entries.unread": "Dieser Editor kann den Eintrag nicht lesen. Er wird so gezeigt, wie er gespeichert ist, und unverändert behalten.",
+  "entries.laterIdle": "Dieser Eintrag hat keine Wirkung: Ein früherer mit demselben Namen gilt.",
+  "entries.earlierIdle": "Dieser Eintrag hat keine Wirkung: Ein späterer mit demselben Namen gilt.",
+  "entries.entry": "Eintrag {n}",
+  "entries.remove": "Entfernen",
+  "entries.removeEntry": "Eintrag {n} entfernen",
+  "entries.choose": "(auswählen)",
+  "entries.optional": "(optional)",
+  "entries.none": "Keine Einträge.",
+  "entries.add": "Eintrag hinzufügen",
+  "boxes.legend": "Zutreffendes ankreuzen.",
+  "boxes.outside": "keiner der bekannten Werte",
+  "unsaved": "nicht gespeichert",
+  "nothingChanged": "Es wurde keine Einstellung geändert, daher wurde nichts gespeichert."
 }
