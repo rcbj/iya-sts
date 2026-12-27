@@ -4187,7 +4187,11 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
   called, `publish` seen and not called, `purge` neither. A gateway that
   forgets to ask, or asks one question for both, fails on one of them.
 * **WHO ASKS DEPENDS ON THE GATEWAY, AND THE JOB'S HEADER SAYS.**
-  agentgateway asks this service's AuthZEN endpoint itself. The other three
+  agentgateway asks this service's AuthZEN endpoint itself in this job, and by
+  Envoy external authorization in the scenarios (`agent_e2e_gateways.js`,
+  #3334). That cannot shorten a list, so where a world says `shortens`
+  (`sts_agent_e2e_discovery`) it asks about the list alone by AuthZEN. The
+  other three
   have no client for one, so the tool server asks (`asks: true`), with the
   same enforcement point's certificate. Bifrost's open-source edition and
   Obot exchange no token either, so the person delegates to the gateway
@@ -4286,6 +4290,8 @@ other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
   An agent of another organization has `identity` from `w.signInAt()`, and
   `outbound` sends its requests by the companion's outbound gateway, whose
   arrivals are at `outbound:<name>-<service>`.
+  agentgateway checks no key: asked by external authorization, Iya-STS does
+  (#3334), which is why it has the capability.
 * **PRODUCT SETTINGS THAT ARE NOT GUESSED.** ContextForge hands a peer its own
   token only when `AUTH_HEADER_NAME` moves its caller's elsewhere, and still
   takes what it exchanges from `Authorization`: a caller of a tool sends it in
