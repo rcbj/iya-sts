@@ -62,6 +62,11 @@ const LIVE = {
   covers: function () {
     return true;
   },
+  // No delegation is registered, so the kind is said here. '' is not
+  // an approval, and answer() would leave the request pending (#3328).
+  kindOf: function () {
+    return 'ciba';
+  },
   schemas: function () {
     return require('./tools/agent_schemas_open');
   }
