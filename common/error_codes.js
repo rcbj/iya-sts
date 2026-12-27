@@ -13886,6 +13886,23 @@ const CODES = [
   // STS-OAUTH-1036 through STS-OAUTH-1055 were numbered for the
   // identity-assertion and workload grants of #3028 and dropped
   // before they shipped. Those numbers are not reused.
+  { code: 'STS-OAUTH-1056',
+    summary: 'A resource refused an access token that is not ' +
+      'sender-constrained while oauth2.accessTokenRequireSenderConstraint ' +
+      'is on: the token carries neither a proved DPoP binding nor a ' +
+      'matching client certificate (ASVS 5.0.0 10.3.5, #3477). Either ' +
+      'binding is enough. A token bound to a key but presented without ' +
+      'the proof is refused here too.',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
+  { code: 'STS-OAUTH-1057',
+    summary: 'Client authentication was refused because the method is not ' +
+      'a replay-resistant public-key method while ' +
+      'oauth2.requirePublicKeyClientAuthentication is on (ASVS 5.0.0 ' +
+      '10.4.16, #3477). A shared secret and a public client are refused, ' +
+      'except sts-admin-console, sts-user-portal, sts-report and ' +
+      'sts-remote-pep while their method is none.',
+    spec: '401 invalid_client' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -25127,6 +25144,15 @@ const CODES = [
       'verification and the format named no more specific code.',
     spec: 'HTTP 401 invalid_token or 403 insufficient_scope at a ' +
       'resource server (WWW-Authenticate: GNAP)' },
+  { code: 'STS-GNAP-0547',
+    summary: 'A GNAP access token was introspected as inactive (unknown, ' +
+      'revoked, expired, its grant ended, not for this resource server, ' +
+      'not bound as the request says, or not carrying the access asked). ' +
+      'The HTTP answer is RFC 9767 section 3.3 active false and does not ' +
+      'carry this code. A more specific code is recorded when the token ' +
+      'ended because its owner, its client or its agent delegation did.',
+    spec: 'HTTP 200 active false (RFC 9767 section 3.3); recorded, not ' +
+      'sent' },
   { code: 'STS-GNAP-0550',
     summary: 'The GNAP demonstration resource server was reached while it ' +
       'is turned off (gnap.demoResourceServer). ' +
@@ -27980,6 +28006,53 @@ const CODES = [
       'access-control policy does not let read agents, asked for the ' +
       'supervision page (#3271).',
     spec: 'HTTP 403' },
+  // Agents that register themselves (#3309): 0890 to 0899.
+  { code: 'STS-AGENT-0890',
+    summary: 'The access-control policy does not let whoever sent a client ' +
+      'registration register the agent it describes: by default only an ' +
+      'agent described in a trusted software statement registers itself ' +
+      '(#3309).',
+    spec: 'HTTP 403, access_denied' },
+  { code: 'STS-AGENT-0891',
+    summary: 'The agent_registration member of a client registration is not what ' +
+      'version 1 of the extension defines. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0892',
+    summary: 'A client registration named an owner or a sponsor for its agent ' +
+      'outside a trusted software statement. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0893',
+    summary: 'Another agent was registering itself in the realm at that moment. ' +
+      'Nothing was registered (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0894',
+    summary: 'An agent could not register itself: the claim that keeps such ' +
+      'registrations one at a time, or the store behind it, did not answer. ' +
+      'Nothing was registered (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0895',
+    summary: 'An agent was not registered because agents.registrationsWaiting ' +
+      'agents that registered themselves are pending already (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0896',
+    summary: 'An agent registered itself as an instance of its software that has a ' +
+      'client already. Nothing was registered (#3309).',
+    spec: 'HTTP 400, invalid_client_metadata' },
+  { code: 'STS-AGENT-0897',
+    summary: 'The registration of an agent failed part way and was taken back, or ' +
+      'the agent could not be made: the log line says why. Check that ' +
+      'agents.registrationSponsor names an enabled person (#3309).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0898',
+    summary: 'Part of an agent\'s registration that was taken back is still there. ' +
+      'The log line names the agent and the client: end the one and delete ' +
+      'the other (#3309).',
+    spec: '' },
+  { code: 'STS-AGENT-0899',
+    summary: 'The sponsor that a publisher named for an agent was not asked. The ' +
+      'agent is registered, and the person agents.registrationSponsor names ' +
+      'still answers for it (#3309).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

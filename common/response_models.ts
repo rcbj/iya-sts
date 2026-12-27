@@ -702,25 +702,31 @@ class ResponseModels {
   answerExceptions(app: Json): void {
     const self = this;
     this.deps.log.debug("Entering ResponseModels.answerExceptions().");
-    this.prefixes.forEach(function (prefix: string) {
-      app.use(prefix, function (err: Json, req: Json, res: Json, next: Json) {
-        if (ResponseHandler.offer('route', err, req, res, function () {
-          if (res.headersSent || Number(err && err.status) < 500) {
-            return false;
-          }
-          self.reportException(req, res, err);
-          // error-code: none — `reportException()` marked STS-API-0140.
-          res.status(HttpStatus.INTERNAL_SERVER_ERROR).set('Cache-Control',
-                                                           'no-store')
-             .type('application/json');
-          res.send(FAILED_BODY);
-          return true;
-        })) {
-          return;
+    function answer(err: Json, req: Json, res: Json, next: Json): Json {
+      if (ResponseHandler.offer('route', err, req, res, function () {
+        if (res.headersSent || Number(err && err.status) < 500) {
+          return false;
         }
-        return next(err);
-      });
+        self.reportException(req, res, err);
+        // error-code: none — `reportException()` marked STS-API-0140.
+        res.status(HttpStatus.INTERNAL_SERVER_ERROR).set('Cache-Control',
+                                                         'no-store')
+           .type('application/json');
+        res.send(FAILED_BODY);
+        return true;
+      })) {
+        return undefined;
+      }
+      return next(err);
+    }
+    // Keep the API-specific handlers first so their plugins retain the
+    // existing ordering, then cover unprefixed routes and errors bubbling
+    // out of mounted routers. Without this last handler Express sends its
+    // default HTML 500 for a synchronous throw outside a published API.
+    this.prefixes.forEach(function (prefix: string) {
+      app.use(prefix, answer);
     });
+    app.use(answer);
     this.deps.log.debug("Leaving ResponseModels.answerExceptions().");
   }
 

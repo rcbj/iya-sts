@@ -2848,6 +2848,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1033` | A person's answer to a CIBA request or a device authorization was refused because the claim store could not be asked whether the request had already been answered (#2845). It fails closed: nothing is recorded, and the person may try again. | none — the portal answers HTTP 503 with Retry-After under this code; the console test control (STS-ADMIN-0813) refuses |
 | `STS-OAUTH-1034` | A refresh was refused for now because the token register, which says what the refresh token rests on, could not be read. Nothing was spent or issued, and the same refresh token works once the store answers. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1035` | Not every token of the grant could be read at the revocation endpoint. Those that could be read are revoked, and the client sends its request again. | RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1056` | A resource refused an access token that is not sender-constrained while oauth2.accessTokenRequireSenderConstraint is on: the token carries neither a proved DPoP binding nor a matching client certificate (ASVS 5.0.0 10.3.5, #3477). Either binding is enough. A token bound to a key but presented without the proof is refused here too. | 401 invalid_token with a WWW-Authenticate challenge (RFC 6750 section 3.1) |
+| `STS-OAUTH-1057` | Client authentication was refused because the method is not a replay-resistant public-key method while oauth2.requirePublicKeyClientAuthentication is on (ASVS 5.0.0 10.4.16, #3477). A shared secret and a public client are refused, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. | 401 invalid_client |
 
 ## STS-SAML
 
@@ -5218,6 +5220,7 @@ Raised from: gnap/.
 | `STS-GNAP-0544` | The key of a presented key-bound GNAP access token, or the request content, could not be read. | HTTP 401 invalid_request (WWW-Authenticate: GNAP) at a resource server; HTTP 401 with WWW-Authenticate at the SSF transmitter |
 | `STS-GNAP-0545` | The key proof with a presented GNAP access token did not verify and the verifier named no more specific code. | HTTP 401 invalid_token (WWW-Authenticate: GNAP) at a resource server; HTTP 401 with WWW-Authenticate at the SSF transmitter |
 | `STS-GNAP-0546` | A presented GNAP access token failed its format's verification and the format named no more specific code. | HTTP 401 invalid_token or 403 insufficient_scope at a resource server (WWW-Authenticate: GNAP) |
+| `STS-GNAP-0547` | A GNAP access token was introspected as inactive (unknown, revoked, expired, its grant ended, not for this resource server, not bound as the request says, or not carrying the access asked). The HTTP answer is RFC 9767 section 3.3 active false and does not carry this code. A more specific code is recorded when the token ended because its owner, its client or its agent delegation did. | HTTP 200 active false (RFC 9767 section 3.3); recorded, not sent |
 | `STS-GNAP-0550` *(retired)* | The GNAP demonstration resource server was reached while it is turned off (gnap.demoResourceServer). Retired 2026-10-12 (#593): the demonstration resource server was deleted; the test peer plays a GNAP resource server | HTTP 404 GNAP invalid_request |
 | `STS-GNAP-0551` *(retired)* | The GNAP demonstration resource server was called with no access token; it answered with the RS-first challenge of RFC 9635 section 9.1. Retired 2026-10-12 (#593): the demonstration resource server was deleted; the test peer plays a GNAP resource server | HTTP 401 invalid_token with WWW-Authenticate: GNAP as_uri, access, referrer |
 | `STS-GNAP-0552` *(retired)* | The GNAP demonstration resource server refused a presented token whose refusal carried no more specific code. Retired 2026-10-12 (#593): the demonstration resource server was deleted; the test peer plays a GNAP resource server | HTTP 401 invalid_token (WWW-Authenticate: GNAP) |
@@ -5839,6 +5842,16 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0884` | Another Agent Supervisor's act on the same agent or delegation did not end in time. This one did nothing (#3271). | HTTP 409 |
 | `STS-AGENT-0885` | The agents, holds or delegations could not be read or changed for an Agent Supervisor, and the request was not carried out (#3271). | HTTP 503 |
 | `STS-AGENT-0886` | A person who is no Agent Supervisor of the realm, or whom the access-control policy does not let read agents, asked for the supervision page (#3271). | HTTP 403 |
+| `STS-AGENT-0890` | The access-control policy does not let whoever sent a client registration register the agent it describes: by default only an agent described in a trusted software statement registers itself (#3309). | HTTP 403, access_denied |
+| `STS-AGENT-0891` | The agent_registration member of a client registration is not what version 1 of the extension defines. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
+| `STS-AGENT-0892` | A client registration named an owner or a sponsor for its agent outside a trusted software statement. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
+| `STS-AGENT-0893` | Another agent was registering itself in the realm at that moment. Nothing was registered (#3309). | HTTP 503 |
+| `STS-AGENT-0894` | An agent could not register itself: the claim that keeps such registrations one at a time, or the store behind it, did not answer. Nothing was registered (#3309). | HTTP 503 |
+| `STS-AGENT-0895` | An agent was not registered because agents.registrationsWaiting agents that registered themselves are pending already (#3309). | HTTP 503 |
+| `STS-AGENT-0896` | An agent registered itself as an instance of its software that has a client already. Nothing was registered (#3309). | HTTP 400, invalid_client_metadata |
+| `STS-AGENT-0897` | The registration of an agent failed part way and was taken back, or the agent could not be made: the log line says why. Check that agents.registrationSponsor names an enabled person (#3309). | HTTP 503 |
+| `STS-AGENT-0898` | Part of an agent's registration that was taken back is still there. The log line names the agent and the client: end the one and delete the other (#3309). | — |
+| `STS-AGENT-0899` | The sponsor that a publisher named for an agent was not asked. The agent is registered, and the person agents.registrationSponsor names still answers for it (#3309). | — |
 
 ## STS-HWTOKEN
 

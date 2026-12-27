@@ -3492,7 +3492,7 @@
     "text": "إصدار رموز وصول مقيدة بالمرسل فقط"
   },
   "oauth2.accessTokenRequireSenderConstraint|description": {
-    "en": "24f1fba61fc8e5d2",
+    "en": "6e5a41761b328922",
     "text": "معطّل افتراضيًا، ويُقصد أن يبقى معطّلًا ما لم يكن كل عميل في النطاق قادرًا على ربط رموزه (ASVS 5.0.0 10.3.5 و10.4.14، #2183). عند تفعيله، لا تُصدر نقطة نهاية الرمز رمز وصول إلا لطلب يربطه: إثبات DPoP (RFC 9449) أو شهادة العميل للاتصال (RFC 8705)، أيّهما، لكل نوع منح. وترفض نقطة نهاية التفويض response_type يُصدر رمزًا في المتصفح (`token` الضمني والهجين)، إذ لا يمكن ربطه أبدًا. ويُرفض العميل الذي لا يرسل أيًّا منهما بـ invalid_dpop_proof مع تسمية هذا الإعداد. يرفض الصفّان أعلاه رمزًا غير مربوط عند الموارد؛ وهذا يرفض إصداره."
   },
   "oauth2.openRegistration|label": {
@@ -5736,7 +5736,7 @@
     "text": "اشتراط طلبات التفويض المدفوعة"
   },
   "oauth2.requirePushedAuthorizationRequests|description": {
-    "en": "822efb2b3e3dc3ea",
+    "en": "4c7208e614df18f3",
     "text": "السياسة العامة وفق RFC 9126 section 4: ترفض نقطة نهاية التفويض، بـ invalid_request و400 على هذا الخادم، أي طلب لا يحمل request_uri أصدرته هذه الخدمة عند /oauth2/par. تُنشر كـ require_pushed_authorization_requests. متوقفة افتراضيًا، لأن كل عميل يرسل طلب تفويض عادي سيُرفض. يمكن لعميل أن يطلب الأمر نفسه لنفسه عبر oauthRequirePushedAuthorizationRequests على مدخله (require_pushed_authorization_requests عند التسجيل)، ويمكن لملف تعريف خادم تفويض مسمًّى أن ينشره."
   },
   "oauth2.authorizationDetailsRequirePar|label": {
@@ -5744,8 +5744,16 @@
     "text": "قبول authorization_details فقط في طلب مدفوع"
   },
   "oauth2.authorizationDetailsRequirePar|description": {
-    "en": "fd2ce3adf8912ed5",
+    "en": "cfb64b37d0f7043e",
     "text": "معطّل افتراضيًا (ASVS 5.0.0 10.4.15، #2185). عند تفعيله، ترفض نقطة نهاية التفويض، بـ invalid_request ورمز 400 على هذا الخادم، طلبًا يحمل authorization_details وفق RFC 9396 ولم يأتِ عبر request_uri صادر من /oauth2/par، حتى لا ينتقل طلب تفويض غني أبدًا في عنوان المتصفح. ويُرفض أيضًا كائن طلب موقّع يُمرَّر بالقيمة: فهو ينتقل في المتصفح كذلك. ولا يتأثر طلب بلا authorization_details؛ والصف أعلاه يجعل كل طلب مدفوعًا."
+  },
+  "oauth2.requirePublicKeyClientAuthentication|label": {
+    "en": "b7b4cda8e5e2c33b",
+    "text": "Require public-key client authentication"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|description": {
+    "en": "e4fbd79d6e99f317",
+    "text": "On in product and off in development (ASVS 5.0.0 10.4.16, #3477). On, a client authenticates with a replay-resistant public-key method: private_key_jwt, tls_client_auth, self_signed_tls_client_auth, saml2_bearer or an attestation method. A shared secret (client_secret_basic, client_secret_post, client_secret_jwt) is refused invalid_client, and so is a public client, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. Those four stay public: the three browsers cannot hold a private key, and the remote PEP proves its key on the grant assertion rather than as client authentication. An omitted method is client_secret_basic and is refused. Set STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false to allow secrets and other public clients. Discovery omits the refused methods while this is on."
   },
   "oauth2.parRequestUriLifetimeS|label": {
     "en": "25024915c069671f",
@@ -15006,6 +15014,22 @@
   "agents.accountablePerson|description": {
     "en": "1ed6103448f69e4f",
     "text": "اسم المستخدم للشخص الوحيد الذي يقرأ سجل المساءلة عن وكلاء نطاق الثقة ويوقّعه في بوابة المستخدم. وعند تركه فارغًا، وهو الافتراضي، لا يوقّعه أحد. ولا يمنح ذلك أي حق على وكيل. ولا يجوز تغيير ذلك إلا لمسؤول الأمن."
+  },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "الشخص المسؤول عن الوكلاء الذين يسجلون أنفسهم"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "اسم المستخدم لمالك وكفيل كل وكيل ذكاء اصطناعي يسجل نفسه عند نقطة تسجيل العملاء باستخدام العضو agent_registration. إذا كان فارغًا، وهو الافتراضي، فلا يسجل أي وكيل نفسه ولا يُفهم هذا العضو. يكون هذا الوكيل معلقًا ولا يمكنه فعل شيء حتى يفعّله مالكه أو مسؤول. تحدد سياسة التحكم في الوصول من يجوز لوكلائه التسجيل. لا يجوز تغييره إلا لمسؤول الأمان."
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "أقصى عدد من الوكلاء المسجلين المنتظرين"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "عدد الوكلاء الذين سجلوا أنفسهم ويمكن أن يكونوا معلقين في الوقت نفسه. بعد ذلك يُرفض التسجيل حتى يُفعَّل بعضهم أو يُنهى."
   },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",
