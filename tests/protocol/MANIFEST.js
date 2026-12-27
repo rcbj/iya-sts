@@ -497,6 +497,10 @@ const JOBS = [
   // German; and the agent pages draw a time as the console does.
   // `local: true`: the pages are ours. The realm is removed.
   { file: 'sts_reason_control.js',       browser: true, local: true },
+  // WHAT AN AGENT'S REQUESTS MUST HOLD (#3267): the versioned schemas on its
+  // entry, made with no act of anybody, a tool's own beside them, and nobody
+  // who may change one. In a realm of its own. `local: true`: the act is ours.
+  { file: 'sts_agent_schemas.js',        browser: false, local: true },
   // WHAT TIME DOES TO AN AGENT (#3028): an emailed evidence link after its
   // fifteen minutes, and an agent in quarantine counted against its
   // platform's limit once its place is no longer held. In a service the job

@@ -146,6 +146,20 @@ model Agent {
   })
   stsAgentCompromised?: string;
 
+  @protectedField(#{why: "What the agent's requests are checked with. Nobody changes or removes a value, and only the register adds one."})
+  @attr(#{
+    kind: "multi",
+    what: "One version of a JSON Schema for the transactions the agent asks for, as one JSON value: operation, use, version, source, reason, at, by, digest and schema. No door writes it, whoever asks: a new version is registered beside the others."
+  })
+  stsAgentRequestSchema?: (DirectoryJson)[];
+
+  @protectedField(#{why: "What this service's answers to the agent are checked with. Nobody changes or removes a value, and only the register adds one."})
+  @attr(#{
+    kind: "multi",
+    what: "One version of a JSON Schema for what the agent is answered, as one JSON value of the same members as a request schema's. The use result is what a tool answers, which this service keeps and does not check."
+  })
+  stsAgentResponseSchema?: (DirectoryJson)[];
+
   @protectedField(#{why: "It decides when the agent may first be used."})
   @attr(#{
     kind: "single",
