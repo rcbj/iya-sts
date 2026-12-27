@@ -628,7 +628,7 @@ async function test() {
   if (!pushCaFile) {
     // No directory shared with the service, so it cannot be told to trust
     // the CA this job made — see outbound_test_ca.js.
-    log.info("[skip] section 6: " + testCa.skipReason());
+    log.warn("[skip] section 6: " + testCa.skipReason());
   } else {
     const pushed = [];
     const callbackHost = process.env.GNAP_PUSH_HOST || "localhost";

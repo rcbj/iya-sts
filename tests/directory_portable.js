@@ -1245,7 +1245,7 @@ async function againstMariadb(t) {
   log.debug("Entering againstMariadb().");
   const url = process.env.STS_TEST_MARIADB_URL || '';
   if (!url) {
-    t.log.info('=== C. skipped: STS_TEST_MARIADB_URL names no database ===');
+    t.skip('C', 'STS_TEST_MARIADB_URL names no database');
     log.debug("Leaving againstMariadb(). Skipped.");
     return;
   }
@@ -1319,9 +1319,8 @@ async function throughTheDriver(t, url) {
       if (!/sts_changes|\$1/.test(String(e.sql || '') + String(e.message))) {
         throw e;
       }
-      t.log.info('D3. skipped: the driver\'s recordChanges() has no MariaDB ' +
-                 'path in this tree yet (' + String(e.message).slice(0, 80) +
-                 ')');
+      t.skip('D3', 'the driver\'s recordChanges() has no MariaDB path in ' +
+             'this tree yet (' + String(e.message).slice(0, 80) + ')');
     }
     if (flushed) {
       const back = await driver.readEntry('default', key);

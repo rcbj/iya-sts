@@ -89,7 +89,7 @@ async function againstMariadb(t) {
   log.debug("Entering againstMariadb().");
   const url = process.env.STS_TEST_MARIADB_URL || '';
   if (!url) {
-    t.log.info('=== B. skipped: STS_TEST_MARIADB_URL names no database ===');
+    t.skip('B', 'STS_TEST_MARIADB_URL names no database');
     log.debug("Leaving againstMariadb(). Skipped.");
     return;
   }

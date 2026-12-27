@@ -499,8 +499,7 @@ async function partG(t) {
   log.debug("Entering partG().");
   const url = process.env.STS_TEST_POSTGRES_URL || '';
   if (!url) {
-    t.log.info('=== G. skipped: STS_TEST_POSTGRES_URL names no database ' +
-      '(the in-process suite has none) ===');
+    t.skip('G', 'STS_TEST_POSTGRES_URL names no database');
     log.debug("Leaving partG(). Skipped.");
     return;
   }

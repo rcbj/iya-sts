@@ -533,8 +533,8 @@ function run(t) {
     }
   });
   if (cases.indexOf('softhsm') < 0) {
-    t.check(true, 'SKIPPED, NOT PASSED: no SoftHSM2 here, so the CA keys ' +
-                  'were held only to the fake module');
+    t.skip('SoftHSM2', 'it is not installed here, so ' +
+           'the CA keys were held only to the fake module');
   }
   log.debug("Leaving run().");
 }

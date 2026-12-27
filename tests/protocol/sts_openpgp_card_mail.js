@@ -68,6 +68,7 @@ try {
   appconfigProblem = e;
   appconfig = {};
 }
+const { declineToRun } = require("./expectation");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_openpgp_card_mail",
                                 level: appconfig.LOG_LEVEL || "info" });
@@ -434,10 +435,10 @@ async function test() {
   if (!listener.ok) {
     assert.match(listener.why, /cell/i, "the custom listener for " +
                  WKD_HOST + " was refused: " + listener.why);
-    log.info("SKIPPED: this service runs as several cells, where no " +
-             "custom listener may exist, so openpgpkey." + DOMAIN +
-             " cannot be served by name (" + listener.why.slice(0, 160) +
-             ")");
+    declineToRun(log, "this service runs as several cells, where no " +
+                 "custom listener may exist, so openpgpkey." + DOMAIN +
+                 " cannot be served by name (" + listener.why.slice(0, 160) +
+                 ")");
     log.debug("Leaving test(). Cells.");
     return;
   }
@@ -679,8 +680,8 @@ async function cleanUp() {
 async function main() {
   log.debug("Entering main().");
   if (!lab.available()) {
-    log.info("SKIPPED: no CLIENT_LAB_URL, so there is no client lab " +
-             "(an AWS target, or ./run-coverage.sh).");
+    declineToRun(log, "no CLIENT_LAB_URL, so there is no client lab " +
+                 "(an AWS target, or ./run-coverage.sh)");
     log.debug("Leaving main(). No lab.");
     return;
   }

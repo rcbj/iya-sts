@@ -331,6 +331,7 @@ async function main() {
   }
   let passed = 0;
   const failures = [];
+  const skipped = [];
   for (const file of files) {
     const t = await runOne(file);
     if (!t) {
@@ -339,10 +340,16 @@ async function main() {
     }
     passed += t.passed();
     failures.push.apply(failures, t.failures());
+    skipped.push.apply(skipped, t.skipped().map(function (one) {
+      return t.name + ': ' + one;
+    }));
   }
   log.info('---------------------------------------------------------------');
   log.info(files.length + ' test file(s), ' + passed +
            ' assertion(s) passed, ' + failures.length + ' failed.');
+  if (skipped.length) {
+    log.warn(skipped.length + ' section(s) skipped: ' + skipped.join('; '));
+  }
   if (failures.length) {
     failures.forEach(function (f) {
       log.error('FAILED: ' + f);
