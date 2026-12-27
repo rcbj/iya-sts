@@ -115,6 +115,12 @@ const PQC_MAIL_ENCRYPTION = 'pqc-mail-encryption';
  */
 const PIV_REISSUE = 'piv-reissue';
 
+/** A person whose second factor is only a one-time code should add a passkey. */
+const CODE_TO_PASSKEY = 'code-to-passkey';
+
+/** Replace a passkey or PIV certificate lost with a hardware token. */
+const LOST_TOKEN_REPLACEMENT = 'lost-token-replacement';
+
 /**
  * Every post-login activity, in the order a sign-in asks those of one
  * exposure.
@@ -138,7 +144,18 @@ const KINDS: readonly KindRow[] = Object.freeze([
   Object.freeze({ id: PIV_REISSUE, exposure: 'forgery' as Exposure,
                   module: './post_login_piv', startable: true,
                   template: 'post-login-reminder-piv-reissue',
-                  policySwitch: 'pivEnabled' })
+                  policySwitch: 'pivEnabled' }),
+  // #2013 U8: one-time codes can be phished; a passkey is the replacement.
+  Object.freeze({ id: CODE_TO_PASSKEY, exposure: 'other' as Exposure,
+                  module: './post_login_code', startable: true,
+                  template: 'post-login-reminder',
+                  policySwitch: 'codeEnabled' }),
+  // #2013 U9: the loss marker is written when a hardware token is reported.
+  Object.freeze({ id: LOST_TOKEN_REPLACEMENT,
+                  exposure: 'other' as Exposure,
+                  module: '', startable: true,
+                  template: 'post-login-reminder',
+                  policySwitch: 'lostTokenEnabled' })
 ]);
 
 /**
@@ -163,6 +180,10 @@ class PostLoginKinds {
    * The PIV certificate re-issue's id (#2009 P3).
    */
   static readonly PIV_REISSUE = PIV_REISSUE;
+  /** The one-time-code migration (#2013 U8). */
+  static readonly CODE_TO_PASSKEY = CODE_TO_PASSKEY;
+  /** Replacement after a lost hardware token (#2013 U9). */
+  static readonly LOST_TOKEN_REPLACEMENT = LOST_TOKEN_REPLACEMENT;
   /**
    * The table.
    */

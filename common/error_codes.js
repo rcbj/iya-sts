@@ -33693,6 +33693,11 @@ const CODES = [
     summary: 'A rotation of the krbtgt key could not be queued on the ' +
       'scheduler (the scheduler is off, or refused the run).',
     spec: 'HTTP 400 { ok: false, errors } / 303 with error=' },
+  { code: 'STS-ADMIN-0612',
+    summary: 'A token was revoked; its jti and the revocation reason are ' +
+      'written to the service log, including when revocation runs inside a ' +
+      'scheduler job.',
+    spec: 'none (logged only)' },
   { code: 'STS-ADMIN-0620',
     summary: 'Regenerating an application\'s client secret was refused: the ' +
       'application is not in the registry.',

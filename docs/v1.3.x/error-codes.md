@@ -7055,6 +7055,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0609` | The Kerberos key register has no directory in this process, so a principal could be neither listed nor changed. | HTTP 400 { ok: false, errors } / 303 with error= |
 | `STS-ADMIN-0610` | "Rotate and invalidate" of the krbtgt key was asked for without the typed confirmation "invalidate"; nothing was queued. | HTTP 400 { ok: false, errors } / 303 with error= |
 | `STS-ADMIN-0611` | A rotation of the krbtgt key could not be queued on the scheduler (the scheduler is off, or refused the run). | HTTP 400 { ok: false, errors } / 303 with error= |
+| `STS-ADMIN-0612` | A token was revoked; its jti and the revocation reason are written to the service log, including when revocation runs inside a scheduler job. | none (logged only) |
 | `STS-ADMIN-0620` | Regenerating an application's client secret was refused: the application is not in the registry. | HTTP 400 { ok: false, errors } / 303 with error= |
 | `STS-ADMIN-0640` | A certificate details view was asked for with a value that is not a SHA-256 certificate fingerprint (64 hexadecimal digits). | the page with a dialog saying so / HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0641` | A certificate details view named a fingerprint this service does not hold in the trust realm the request was reached in. | the page with a dialog saying so / HTTP 404 { ok: false, errors } |

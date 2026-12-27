@@ -173,9 +173,8 @@ class AgentsPage {
       const href = PAGE + '?agent=' + encodeURIComponent(
         String(agent.id || ''));
       return '<tr><td><a href="' + esc(href) + '"><code>' +
-        esc(agent.id) + '</code></a> ' +
-        '<a href="' + esc(href) + '">' + t.html('consoleAgents.show') +
-        '</a></td><td>' + esc(agent.displayName || '—') + '</td><td>' +
+        esc(agent.id) + '</code></a></td><td>' +
+        esc(agent.displayName || '—') + '</td><td>' +
         esc(agent.purpose || '—') + '</td><td>' +
         esc(agent.owner || '—') + '</td><td>' +
         esc(agent.sponsor || '—') + '</td><td>' +

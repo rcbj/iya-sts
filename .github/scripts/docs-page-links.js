@@ -39,7 +39,7 @@ const SOURCE = /^([^#?]+)\.md(#.*)?$/;
  * The page with its links corrected, and what could not be.
  *
  * @param html - the rendered page
- * @param there - whether a page exists, by its path from this page's folder
+ * @param there - resolves a page path, or returns false when none exists
  * @returns `{ html, fixed, broken }`
  */
 function corrected(html, there) {
@@ -51,12 +51,14 @@ function corrected(html, there) {
       return all;
     }
     const page = found[1] + '.html';
-    if (!there(decodeURIComponent(page))) {
+    const resolved = there(decodeURIComponent(page));
+    if (!resolved) {
       broken.push(href);
       return all;
     }
     fixed += 1;
-    return before + page + (found[2] || '') + after;
+    const target = typeof resolved === 'string' ? encodeURI(resolved) : page;
+    return before + target + (found[2] || '') + after;
   });
   return { html: out, fixed: fixed, broken: broken };
 }
@@ -69,6 +71,26 @@ function corrected(html, there) {
  */
 function run(site) {
   const total = { pages: 0, fixed: 0, broken: [] };
+  const versions = fs.readdirSync(site, { withFileTypes: true })
+    .filter(function (entry) {
+      return entry.isDirectory() && /^v\d+\.\d+\.(?:\d+|x)$/.test(entry.name);
+    })
+    .map(function (entry) { return entry.name; })
+    .sort(function (left, right) {
+      const number = function (version) {
+        return version.slice(1).split('.').map(function (part) {
+          return part === 'x' ? Number.MAX_SAFE_INTEGER : Number(part);
+        });
+      };
+      const a = number(left);
+      const b = number(right);
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) {
+          return b[i] - a[i];
+        }
+      }
+      return 0;
+    });
   const walk = function (dir, depth) {
     fs.readdirSync(dir, { withFileTypes: true }).forEach(function (entry) {
       const file = path.join(dir, entry.name);
@@ -83,7 +105,32 @@ function run(site) {
       }
       const html = fs.readFileSync(file, 'utf8');
       const done = corrected(html, function (page) {
-        return fs.existsSync(path.resolve(dir, page));
+        const local = path.resolve(dir, page);
+        if (fs.existsSync(local)) {
+          return true;
+        }
+        const relativeDir = path.relative(site, dir).split(path.sep);
+        const currentVersion = versions.indexOf(relativeDir[0]) >= 0
+          ? relativeDir[0] : null;
+        if (!currentVersion) {
+          return false;
+        }
+        const currentRoot = path.join(site, currentVersion);
+        const relativePage = path.relative(currentRoot, local);
+        if (relativePage === '..' || relativePage.startsWith('..' + path.sep) ||
+            path.isAbsolute(relativePage)) {
+          return false;
+        }
+        for (const version of versions) {
+          if (version === currentVersion) {
+            continue;
+          }
+          const candidate = path.join(site, version, relativePage);
+          if (fs.existsSync(candidate)) {
+            return path.relative(dir, candidate).split(path.sep).join('/');
+          }
+        }
+        return false;
       });
       if (done.fixed) {
         fs.writeFileSync(file, done.html);
