@@ -335,8 +335,13 @@ class XacmlFields {
       return '';
     }
     const by = ACTS[action];
-    return !by ? action : action + '.' +
-      (by === 'template' ? rest[0] : rest.join('.'));
+    if (!by) {
+      return action;
+    }
+    // Built in two steps: `action` followed by `:` is how an audit site
+    // is read, and this key is not one.
+    const tail = by === 'template' ? rest[0] : rest.join('.');
+    return action + '.' + tail;
   }
 
   /**
@@ -353,8 +358,12 @@ class XacmlFields {
       return '';
     }
     const by = ACTS[action];
-    return !by ? action : action + '.' +
-      String(([] as unknown[]).concat((fields || {})[by])[0] || '');
+    if (!by) {
+      return action;
+    }
+    const first = String(([] as unknown[]).concat((fields || {})[by])[0] ||
+      '');
+    return action + '.' + first;
   }
 
   /**

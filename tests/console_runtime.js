@@ -273,11 +273,12 @@ function childMain() {
       thrown = String((e && e.message) || e);
     });
     note(/connection was closed/.test(thrown) &&
-         /could not be opened/.test(cut.env.document.body.innerHTML) &&
-         /connection was closed/.test(cut.env.document.body.innerHTML),
+         /could not be drawn/.test(cut.env.document.body.innerHTML) &&
+         /connection was lost while \/admin-api\/me was read/.test(
+           cut.env.document.body.innerHTML),
          '2c. and so is a request that got no answer, which the browser ' +
          'still records', thrown + ' ' +
-         cut.env.document.body.innerHTML.slice(0, 300));
+         cut.env.document.body.innerHTML.slice(0, 400));
 
     // --- 3. a nonce is asked for once, and sent ---
     let refused = false;

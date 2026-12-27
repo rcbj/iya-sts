@@ -187,6 +187,7 @@ function everyBox(t) {
     'xApplications.role-issuance.requirePhishingResistant',
     'xApplications.transaction-token-issuance.clients',
     'xOne.abac.resource', 'xOne.fga-default.application',
+    'xOne.mcp-server.application',
     'xOperations.agent-authorization.deniedOperations',
     'xOwner.uma-owner-default.owner',
     'xRoles.rbac.adminRoles', 'xRoles.rbac.readerRoles'],
