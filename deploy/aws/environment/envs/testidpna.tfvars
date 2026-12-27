@@ -67,6 +67,11 @@ extra_environment = {
   # conformance runs follow the 302 as a browser would. Here rather than as
   # a runtime override, which reset-environment.js clears before every run.
   STS_SECURITY_PROTOCOL_LEAVING_NOTICE = "false"
+  # AN APPLICATION'S ASSERTION PRIVATE KEY STAYS ON THE ENTRY (#3486).
+  # Product no longer stores it. The jobs issue a key and then read it
+  # back from the application, so the suite keeps the sealed copy. A
+  # deployment leaves the setting off.
+  STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY = "true"
 }
 
 sts_mode                = "product"

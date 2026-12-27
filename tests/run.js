@@ -79,6 +79,14 @@ process.env.LDAP_MAX_ENTRIES = process.env.LDAP_MAX_ENTRIES || '100000';
 // suite; env/local.js, the image default, does not.
 process.env.STS_REALMS_MAX_COUNT = process.env.STS_REALMS_MAX_COUNT ||
   '100000';
+// AN APPLICATION'S ISSUED ASSERTION KEY STAYS ON THE ENTRY (#3486).
+// Product no longer stores it. The files here issue a key and then read
+// it back, so the suite keeps the sealed copy. A test that deletes the
+// variable sees the default. A deployment leaves the setting off.
+// A child that builds its own env drops every STS_ name.
+// keepSuiteKeyWaivers() puts this one back unless that child named it.
+process.env.STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY =
+  process.env.STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY || 'true';
 
 const fs = require('fs');
 const path = require('path');
@@ -87,6 +95,63 @@ const harness = require('./harness');
 
 const log = bunyan.createLogger({ name: 'run',
                                   level: process.env.LOG_LEVEL || 'info' });
+
+// The waiver above. A fresh child env omits it, and an omitted bool is
+// the default, which is off: the child would then issue a key and find
+// the entry empty. An explicit false is kept. A child with no env object
+// inherits this process and is left alone.
+const SUITE_KEY_WAIVERS = [
+  'STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY'
+];
+
+function keepSuiteKeyWaivers(options) {
+  log.debug('Entering keepSuiteKeyWaivers().');
+  if (!options || !options.env) {
+    log.debug('Leaving keepSuiteKeyWaivers(). No env of its own.');
+    return;
+  }
+  SUITE_KEY_WAIVERS.forEach(function (name) {
+    if (options.env[name] === undefined &&
+        process.env[name] !== undefined) {
+      options.env[name] = process.env[name];
+    }
+  });
+  log.debug('Leaving keepSuiteKeyWaivers().');
+}
+
+// The options object of a child_process call, whichever argument it is.
+// An args array and a callback are not it.
+function optionsOfChild(args) {
+  log.debug('Entering optionsOfChild().');
+  let found = null;
+  args.forEach(function (one) {
+    if (found || !one || typeof one !== 'object' || Array.isArray(one)) {
+      return;
+    }
+    found = one;
+  });
+  log.debug('Leaving optionsOfChild().');
+  return found;
+}
+
+function patchChildProcess() {
+  log.debug('Entering patchChildProcess().');
+  const childProcess = require('child_process');
+  ['spawn', 'spawnSync', 'fork', 'exec', 'execSync', 'execFile',
+   'execFileSync'].forEach(function (name) {
+    const original = childProcess[name];
+    // No Entering/Leaving pair: one line per spawn would drown a suite
+    // that forks a child per case, and the two functions it calls
+    // already record the decision.
+    const wrapped = function () {
+      const args = Array.prototype.slice.call(arguments);
+      keepSuiteKeyWaivers(optionsOfChild(args));
+      return original.apply(this, args);
+    };
+    childProcess[name] = wrapped;
+  });
+  log.debug('Leaving patchChildProcess().');
+}
 
 // This file and the harness are not tests. Everything else here is — and
 // `tools/` is a DIRECTORY, so the report generator and the coverage renderer
@@ -288,6 +353,7 @@ async function runOne(file) {
 
 async function main() {
   log.debug('Entering main().');
+  patchChildProcess();
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
     process.stdout.write(USAGE + '\n');

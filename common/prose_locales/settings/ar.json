@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58 (مؤقت) · هجين ما بعد الكم: ML-DSA-44 وEd25519، يُتحقَّق من كليهما (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "استخدام خوارزميات غير آمنة (التطوير فقط)"
@@ -2100,7 +2108,7 @@
     "text": "أصغر مفتاح RSA يجوز أن يكون لمفتاح شريك جديد (بت)"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "أصغر مفتاح RSA يقبله هذا النطاق من جهة أخرى: توقيع JWS (تأكيد عميل، أو إثبات DPoP، أو كائن طلب، أو ID Token لشريك)، وتوقيع رسالة HTTP، وشهادة يعتمد عليها (شهادة عميل TLS أو PKINIT، أو بطاقة ذكية، أو مرساة مخزن ثقة)، وأصغر مجموعة Diffie-Hellman وفق RFC 3526 يعرضها PKINIT. المفتاح المسجل مسبقًا عند أول تشغيل للإصدار 1.2.0 يُقبل عند 2048 ما دام keys.peerRsaHonourGrandfathered مفعّلًا. القيمة الافتراضية في وضع الإنتاج 3072 (NIST SP 800-57: نحو 128 بت من الأمان)، وفي وضع التطوير 2048، وهو الحد الأدنى في RFC 7518 وRFC 8230؛ ولا يُقبل في الإنتاج شيء أقل من 2048. التثبيت المُرقّى من 1.1.x يحتفظ بالقيمة 2048 (يخزنها نص الترقية) حتى يرفعها المشغّل. مفاتيح المرور في WebAuthn (COSE) غير مشمولة: يبقيها RFC 8230 عند 2048، ومفاتيح التصديق في Windows Hello وTPM هي RSA-2048. لتوقيعات XML حدّها الأدنى الخاص، saml.xmlSignatureMinRsaBits."
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "ما إذا كان تخزين شهادة خارجية على شخص أو تطبيق (add-certificate، في وحدة التحكم أو عبر /admin-api) يرفض شهادة يقل مفتاح RSA فيها عن keys.peerRsaMinBits أو saml.xmlSignatureMinRsaBits، وهما الحدان الأدنيان اللذان تواجههما عند تسجيل الدخول بالشهادة وفي طلب WS-Trust موقّع. مفعّل افتراضيًا، فلا تُخزَّن شهادة سيُرفض كل استخدام لها. عند تعطيله تُخزَّن كما كانت من قبل، ويظل كل استخدام يرفضها. لا يُعاد تقييم شهادة مخزنة مسبقًا أبدًا."
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -5307,6 +5323,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "المدة التي يجوز لمفتاح EAB صادر في وحدة التحكم، أو عبر /admin-api، أو في بوابة المستخدم أن ينتظرها قبل أن يربط حسابًا. كل واحد يربط حسابًا واحدًا ولا غيره."
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "تشغيل خادم EST"
@@ -6520,7 +6544,7 @@
     "text": "الاستمرار في قبول مفاتيح RSA المسجلة قبل الحد الأدنى"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "ما إذا كان مفتاح RSA لشريك، أقل من saml.xmlSignatureMinRsaBits وكان مسجلًا بالفعل عندما شُغِّل الإصدار 1.2.0 أول مرة في هذا النطاق (مُستثنى بأثر سابق، STS-SAML-0122)، يظل يتحقق من توقيعات XML. يُرفض المفتاح المسجل بعد ذلك أيًّا كانت قيمة هذا الإعداد. مفعّل افتراضيًا خلال 1.2.x؛ ويوقفه الإصدار 1.3.0، لذا أضف بصمة كل مفتاح مُستثنى إلى saml.xmlSignatureRsaExemptKeys للاحتفاظ به."
   },
   "saml.organizationName|label": {
@@ -8484,7 +8508,7 @@
     "text": "تنسيقات بيانات اعتماد تسجيل الدخول بالمحفظة"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "تنسيقات بيانات الاعتماد التي يطلبها تسجيل الدخول بالمحفظة، بترتيب التفضيل: استعلام بيانات اعتماد DCQL واحد لكل منها، ومجموعة بيانات اعتماد تقول إن أياً منها يكفي. ولا يسجّل كل منها الدخول إلا بإثبات حامل جديد — Key Binding JWT أو VP JWT أو إثبات Data Integrity أو توقيع جهاز mdoc — لهذا الطلب. وتُتجاهل الأسماء غير المعروفة؛ وغيابها جميعاً يعني الأربعة كلها. والمحفظة التي تجيب عن أول استعلام تقرأه فقط تجيب بالتنسيق الأول هنا. ولا يُسجِّل mso_mdoc دخول أحد إلا إذا أصدره نطاق الثقة هذا."
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -10992,7 +11016,7 @@
     "text": "قبول بيانات FIDO الوصفية الموقعة بمفتاح RSA-2048"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "يُخضع توقيع ملف BLOB الخاص بـ FIDO MDS3، ومفتاح شهادة التوقيع الخاصة به، للحد الأدنى لـ RSA البالغ 2048 بت في RFC 7518 بدلاً من `keys.peerRsaMinBits` (#3005). توقّع FIDO ملف BLOB بمفتاح RSA-2048، ولا يختار أي نشر هذا الحجم؛ لذا عند التفعيل — وهو الافتراضي — يُحمَّل ملف BLOB الحقيقي في وضع المنتج، الذي يبلغ حده الأدنى لمفتاح الطرف الآخر 3072. عند الإيقاف يخضع لـ `keys.peerRsaMinBits`، ويُرفض ملف BLOB الحالي من FIDO. يُرفض المفتاح الأقل من 2048 بت في الحالتين، وتُجرى بقية فحوص السلسلة كما كانت."
   },
   "risk.mdsUrl|label": {

@@ -917,6 +917,11 @@ services:
       # because an empty string is not a false value for a derived
       # default and would turn the notice on (`!!function` is true).
       - STS_SECURITY_PROTOCOL_LEAVING_NOTICE
+      # AN APPLICATION'S ISSUED ASSERTION KEY STAYS ON THE ENTRY (#3486).
+      # The jobs read it back after issue. Explicit, with a default of
+      # true: an empty value is not a false for this bool. A deployment
+      # leaves the setting off.
+      - STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY=${STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY:-true}
       - STS_SECURITY_REQUESTS_PER_ADDRESS_PER_MINUTE=${STS_SECURITY_REQUESTS_PER_ADDRESS_PER_MINUTE:-0}
       # A SIGNED-IN SUBJECT'S BUDGETS (#2167) are off here, as the address
       # ceiling above is: the fuzz profile and the portal and report jobs

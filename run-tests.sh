@@ -2843,6 +2843,10 @@ do
       "AUDIT_EXPORT_ALLOW_NONE=true"
       "STS_SECURITY_OUTBOUND_ALLOWED_HOSTS=${STS_SECURITY_OUTBOUND_ALLOWED_HOSTS:-${STS_TEST_OUTBOUND_HOSTS}}"
       "STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false"
+      # The jobs issue an application assertion key and read it back
+      # (#3486). Product no longer stores it. Development jobs take the
+      # compose waiver. A deployment leaves the setting off.
+      "STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY=true"
     )
   fi
 

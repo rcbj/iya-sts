@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58（暂定） · 混合后量子：ML-DSA-44 和 Ed25519，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "使用不安全的算法（仅限开发）"
@@ -2100,7 +2108,7 @@
     "text": "新的对方密钥允许的最小 RSA 密钥（位）"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "此领域从他方接受的最小 RSA 密钥：JWS（客户端断言、DPoP 证明、请求对象、合作方的 ID Token）、HTTP 消息签名、其所依赖的证书（TLS 或 PKINIT 客户端证书、智能卡、信任库锚点），以及 PKINIT 提供的最小 RFC 3526 Diffie-Hellman 组。1.2.0 首次运行时已注册的密钥，在 keys.peerRsaHonourGrandfathered 开启期间按 2048 保留。产品模式默认 3072（NIST SP 800-57：约 128 位安全强度），开发模式为 2048，即 RFC 7518 和 RFC 8230 的下限；产品模式不接受低于 2048 的密钥。从 1.1.x 升级的安装保留 2048（升级脚本会存储该值），直到运维人员调高。WebAuthn 通行密钥（COSE）不在此列：RFC 8230 将其保持在 2048，Windows Hello 和 TPM 的证明密钥为 RSA-2048。XML 签名有自己的下限 saml.xmlSignatureMinRsaBits。"
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "在人员或应用程序上存储外部证书（add-certificate，通过控制台或 /admin-api）时，是否拒绝 RSA 密钥低于 keys.peerRsaMinBits 或 saml.xmlSignatureMinRsaBits 的证书，这两个下限是该证书在证书登录和已签名的 WS-Trust 请求中会遇到的。默认开启，因此不会存储每次使用都会被拒绝的证书。关闭时按原样存储，每次使用仍会拒绝它。已存储的证书永远不会被重新判定。"
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -5307,6 +5323,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "在控制台、通过 /admin-api 或在用户门户上签发的 EAB 密钥，在绑定账户之前可以等待多长时间。每个密钥只绑定一个账户，不能绑定其他账户。"
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "运行 EST 服务器"
@@ -6520,7 +6544,7 @@
     "text": "继续接受在下限之前注册的 RSA 密钥"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "合作方低于 saml.xmlSignatureMinRsaBits 的 RSA 密钥，若在本领域首次运行 1.2.0 时已注册（保留旧有，STS-SAML-0122），是否仍可验证 XML 签名。之后注册的密钥无论此设置如何都会被拒绝。1.2.x 期间默认开启；1.3.0 将其关闭，因此请将每个保留密钥的摘要加入 saml.xmlSignatureRsaExemptKeys 以继续使用。"
   },
   "saml.organizationName|label": {
@@ -8484,7 +8508,7 @@
     "text": "钱包登录凭证格式"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "钱包登录按优先顺序请求的凭证格式：每种格式一个 DCQL 凭证查询，并有一个凭证集表示任意一个均可。每种格式都只在为此请求提供了新的持有者证明——密钥绑定 JWT、VP JWT、Data Integrity 证明或 mdoc 设备签名——时才能登录。未知名称会被忽略；完全不指定则表示全部四种。只应答它读到的第一个查询的钱包，会以此处的第一种格式应答。只有本领域签发的 mso_mdoc 才能让人登录。"
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -10992,7 +11016,7 @@
     "text": "接受以 RSA-2048 签名的 FIDO 元数据"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "对 FIDO MDS3 BLOB 的签名及其签名证书的密钥，采用 RFC 7518 的 2048 位 RSA 下限，而不是 `keys.peerRsaMinBits`（#3005）。FIDO 使用 RSA-2048 密钥签署 BLOB，任何部署都无法选择该长度；因此开启时（默认）真实的 BLOB 可在产品模式下加载，而产品模式对对方密钥的下限是 3072。关闭时采用 `keys.peerRsaMinBits`，FIDO 当前的 BLOB 将被拒绝。低于 2048 位的密钥在两种情况下都会被拒绝，证书链的其他检查照常进行。"
   },
   "risk.mdsUrl|label": {

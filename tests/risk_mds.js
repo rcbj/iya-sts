@@ -190,29 +190,28 @@ async function run(t) {
           'B4. nor one whose chain ends at somebody else\'s root',
           elsewhere.reason);
 
-  // --- B5. FIDO's RSA-2048 signer under product's peer floor (#3005) ------
-  // FIDO signs the real BLOB with RSA-2048; keys.peerRsaMinBits is 3072 in
-  // product. risk.mdsAcceptRsa2048, on by default, holds the BLOB to RFC
-  // 7518's 2048 instead; off, the peer floor refuses it.
-  // In product: development skips the size check altogether
+  // --- B5. FIDO's RSA-2048 signer under product's peer floor (#3005,
+  // #3486). FIDO signs the real BLOB with RSA-2048. Product's
+  // risk.mdsAcceptRsa2048 is off, so the peer floor refuses it. On
+  // restores RFC 7518's 2048. Development skips the size check
   // (mode.usesBrokenAlgorithms), as tests/acme_jws.js says.
   config.setOverride('global.mode', 'product');
   config.setOverride('keys.peerRsaMinBits', 3072);
-  const at3072 = await pki.verifyFidoMdsBlob(good,
-                                             { anchorsPem: fido.rootPem });
-  config.setOverride('risk.mdsAcceptRsa2048', false);
   const strict = await pki.verifyFidoMdsBlob(good,
                                              { anchorsPem: fido.rootPem });
+  config.setOverride('risk.mdsAcceptRsa2048', true);
+  const accepted = await pki.verifyFidoMdsBlob(good,
+                                               { anchorsPem: fido.rootPem });
   config.clearOverride('risk.mdsAcceptRsa2048');
   config.clearOverride('keys.peerRsaMinBits');
   config.clearOverride('global.mode');
-  t.check(at3072.ok && at3072.payload.no === 5,
-          'B5a. under keys.peerRsaMinBits 3072, a BLOB signed with ' +
-          'RSA-2048 verifies by default (risk.mdsAcceptRsa2048)',
-          at3072.reason);
   t.check(!strict.ok && /3072-bit floor/.test(strict.reason),
-          'B5b. and with risk.mdsAcceptRsa2048 off, the peer floor refuses ' +
-          'it', strict.reason);
+          'B5a. in product a BLOB signed with RSA-2048 is refused at the ' +
+          'peer floor (risk.mdsAcceptRsa2048 is off by default)',
+          strict.reason);
+  t.check(accepted.ok && accepted.payload.no === 5,
+          'B5b. with risk.mdsAcceptRsa2048 on, the same BLOB verifies',
+          accepted.reason);
 
   // --- L0. asked before any BLOB is loaded (#1080) -------------------------
   const before = await riskDatasets.describeAuthenticator(REVOKED);
