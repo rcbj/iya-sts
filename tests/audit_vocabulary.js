@@ -119,6 +119,9 @@ const BUILT = {
   // ---- common/agent_handover.ts: `audited()`, asked with literals.
   'common/agent_handover.ts|action': {
     via: { call: 'this.audited', arg: 0 } },
+  // ---- common/agent_schemas.ts: `note()`, asked with literals.
+  'common/agent_schemas.ts|action': {
+    via: { call: 'this.note', arg: 0 } },
   // ---- common/agent_standing.ts: `record()`, whose `stop()` builds its own.
   'common/agent_standing.ts|action': {
     via: { call: 'this.record', arg: 1 },

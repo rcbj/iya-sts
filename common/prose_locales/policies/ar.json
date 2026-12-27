@@ -2135,6 +2135,70 @@
     "en": "62cd10d46f6184a6",
     "text": "على أي مفتاح تكون الشهادة الجديدة. reissue: شهادة جديدة على مفتاح تُعيد البطاقة توليده في الفتحة نفسها، توقّعها سلطة الإصدار EST في النطاق. rekey: مفتاح موضوع ما بعد كمي (ML-DSA أو SLH-DSA) في فتحة توقيع (9a أو 9c أو 9e)، تشهد عليه البطاقة. ولا يُطلب شيء لفتحة مفتاح موضوعها ما بعد كمي أصلًا. ولا يُطلب شيء للفتحة 9d: فمفتاحها KEM، ولا يستطيع KEM توقيع طلب الشهادة في هذا التسجيل."
   },
+  "postLogin.FIELDS.codeEnabled.label": {
+    "en": "44a41d8cdf8d0d4b",
+    "text": "اطلب من مستخدمي الرمز لمرة واحدة تسجيل مفتاح مرور"
+  },
+  "postLogin.FIELDS.codeEnabled.what": {
+    "en": "17d63360d7dd25eb",
+    "text": "متوقف افتراضيًا. اطلب من الأشخاص الذين عاملهم الثاني الوحيد هو رمز TOTP أو HOTP أو Yubico OTP أن يسجلوا مفتاح مرور بعد تسجيل الدخول."
+  },
+  "postLogin.FIELDS.codeSnoozeDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "أيام"
+  },
+  "postLogin.FIELDS.codeSnoozeDays.label": {
+    "en": "7c2e3bb45b0d957b",
+    "text": "مفتاح مرور للرمز لمرة واحدة: التخطي يؤجله مدة"
+  },
+  "postLogin.FIELDS.codeSnoozeDays.what": {
+    "en": "85e4a53dbae7f7a3",
+    "text": "المدة التي يؤجل بها التخطي نشاط مفتاح المرور للرمز لمرة واحدة لهذا الشخص."
+  },
+  "postLogin.FIELDS.codeGraceDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "أيام"
+  },
+  "postLogin.FIELDS.codeGraceDays.label": {
+    "en": "88e7a22e8c137354",
+    "text": "مفتاح مرور للرمز لمرة واحدة: الوقت الممنوح"
+  },
+  "postLogin.FIELDS.codeGraceDays.what": {
+    "en": "662e79f409a77921",
+    "text": "يُحسب من أول دعوة. عند انقضائه يزول التخطي ويُعلَّق تسجيل الدخول حتى يسجل الشخص مفتاح مرور. ‏0 يعني بلا موعد نهائي."
+  },
+  "postLogin.FIELDS.lostTokenEnabled.label": {
+    "en": "2bc69b108e45ee0f",
+    "text": "اسأل بعد رمز مفقود"
+  },
+  "postLogin.FIELDS.lostTokenEnabled.what": {
+    "en": "e9ba8a446c67ccd2",
+    "text": "متوقف افتراضيًا. اطلب من شخص، بعد أن تركه فقدان رمز عتادي بلا مفتاح مرور ولا شهادة PIV، أن يسجل مفتاح مرور بديلاً عند تسجيل الدخول التالي."
+  },
+  "postLogin.FIELDS.lostTokenSnoozeDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "أيام"
+  },
+  "postLogin.FIELDS.lostTokenSnoozeDays.label": {
+    "en": "244d3b5265ce67bb",
+    "text": "بديل الرمز المفقود: التخطي يؤجله مدة"
+  },
+  "postLogin.FIELDS.lostTokenSnoozeDays.what": {
+    "en": "d27b6971649b684d",
+    "text": "المدة التي يؤجل بها التخطي نشاط بديل الرمز المفقود لهذا الشخص."
+  },
+  "postLogin.FIELDS.lostTokenGraceDays.unit": {
+    "en": "ab51004e9d71a485",
+    "text": "أيام"
+  },
+  "postLogin.FIELDS.lostTokenGraceDays.label": {
+    "en": "8691dc1358cda660",
+    "text": "بديل الرمز المفقود: الوقت الممنوح"
+  },
+  "postLogin.FIELDS.lostTokenGraceDays.what": {
+    "en": "a97563b61a83d881",
+    "text": "يُحسب من أول دعوة. عند انقضائه يزول التخطي ويُعلَّق تسجيل الدخول حتى يُسجَّل مفتاح المرور البديل. ‏0 يعني بلا موعد نهائي."
+  },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
     "text": "صنف هذه الخدمة لملف نشاط ما بعد تسجيل الدخول: ما يُطلب من الشخص فعله بعد تسجيل الدخول. يُسمّى بالملف (`cn=default`، أو ملف مسمّى يسمّيه تطبيق أو مجموعة)."
@@ -2222,6 +2286,30 @@
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
     "en": "62cd10d46f6184a6",
     "text": "على أي مفتاح تكون الشهادة الجديدة. reissue: شهادة جديدة على مفتاح تُعيد البطاقة توليده في الفتحة نفسها، توقّعها سلطة الإصدار EST في النطاق. rekey: مفتاح موضوع ما بعد كمي (ML-DSA أو SLH-DSA) في فتحة توقيع (9a أو 9c أو 9e)، تشهد عليه البطاقة. ولا يُطلب شيء لفتحة مفتاح موضوعها ما بعد كمي أصلًا. ولا يُطلب شيء للفتحة 9d: فمفتاحها KEM، ولا يستطيع KEM توقيع طلب الشهادة في هذا التسجيل."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginCodeEnabled.what": {
+    "en": "17d63360d7dd25eb",
+    "text": "متوقف افتراضيًا. اطلب من الأشخاص الذين عاملهم الثاني الوحيد هو رمز TOTP أو HOTP أو Yubico OTP أن يسجلوا مفتاح مرور بعد تسجيل الدخول."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginCodeSnoozeDays.what": {
+    "en": "85e4a53dbae7f7a3",
+    "text": "المدة التي يؤجل بها التخطي نشاط مفتاح المرور للرمز لمرة واحدة لهذا الشخص."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginCodeGraceDays.what": {
+    "en": "662e79f409a77921",
+    "text": "يُحسب من أول دعوة. عند انقضائه يزول التخطي ويُعلَّق تسجيل الدخول حتى يسجل الشخص مفتاح مرور. ‏0 يعني بلا موعد نهائي."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginLostTokenEnabled.what": {
+    "en": "e9ba8a446c67ccd2",
+    "text": "متوقف افتراضيًا. اطلب من شخص، بعد أن تركه فقدان رمز عتادي بلا مفتاح مرور ولا شهادة PIV، أن يسجل مفتاح مرور بديلاً عند تسجيل الدخول التالي."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginLostTokenSnoozeDays.what": {
+    "en": "d27b6971649b684d",
+    "text": "المدة التي يؤجل بها التخطي نشاط بديل الرمز المفقود لهذا الشخص."
+  },
+  "postLogin.SCHEMA.attributes.stsPostLoginLostTokenGraceDays.what": {
+    "en": "a97563b61a83d881",
+    "text": "يُحسب من أول دعوة. عند انقضائه يزول التخطي ويُعلَّق تسجيل الدخول حتى يُسجَّل مفتاح المرور البديل. ‏0 يعني بلا موعد نهائي."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",

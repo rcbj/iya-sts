@@ -84,10 +84,10 @@ class AgentIssuers {
       const name = String(one.name || "");
       if (!this.held.has(name)) {
         const pair = crypto.generateKeyPairSync("ec",
-                                                { namedCurve: "P-256" });
+                                                { namedCurve: "P-384" });
         this.held.set(name, { privateKey: pair.privateKey,
           jwk: Object.assign(pair.publicKey.export({ format: "jwk" }),
-            { kid: crypto.randomUUID(), alg: "ES256", use: "sig" }) });
+            { kid: crypto.randomUUID(), alg: "ES384", use: "sig" }) });
       }
       this.held.get(name).issuer = String(one.issuer || "");
       this.held.get(name).people = [].concat(one.people || []).map(String);
@@ -124,11 +124,11 @@ class AgentIssuers {
       throw new Error("no issuer " + asked.issuer);
     }
     const now = Math.floor(Date.now() / 1000);
-    const signed = segment({ alg: "ES256", typ: String(asked.typ || "JWT"),
+    const signed = segment({ alg: "ES384", typ: String(asked.typ || "JWT"),
       kid: held.jwk.kid }) + "." + segment(Object.assign({
       iss: held.issuer, iat: now, jti: crypto.randomUUID(),
       exp: now + CompanionProperties.ASSERTION_LIFE_S }, asked.claims));
-    const signature = crypto.sign("sha256", Buffer.from(signed),
+    const signature = crypto.sign("sha384", Buffer.from(signed),
       { key: held.privateKey, dsaEncoding: "ieee-p1363" });
     log.debug("Leaving AgentIssuers.sign().");
     return signed + "." + signature.toString("base64url");
@@ -147,7 +147,7 @@ class AgentIssuers {
     const parts = String(token || "").split(".");
     let claims = null;
     try {
-      if (parts.length === 3 && crypto.verify("sha256",
+      if (parts.length === 3 && crypto.verify("sha384",
         Buffer.from(parts[0] + "." + parts[1]), {
           key: crypto.createPublicKey({ key: held.jwk, format: "jwk" }),
           dsaEncoding: "ieee-p1363" }, Buffer.from(parts[2], "base64url"))) {
