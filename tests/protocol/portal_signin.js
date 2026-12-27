@@ -451,6 +451,7 @@ async function signInToThePortal(base, user, log2, options) {
     "token endpoint answered " + issued.status + " " +
     JSON.stringify(issued.json).slice(0, 300));
   let token = issued.json.access_token;
+  let idToken = issued.json.id_token || "";
   let refreshToken = issued.json.refresh_token || "";
 
   async function refresh() {
@@ -460,6 +461,7 @@ async function signInToThePortal(base, user, log2, options) {
       client_id: "sts-user-portal", resource: resource });
     if (answer.status === HttpStatus.OK && answer.json.access_token) {
       token = answer.json.access_token;
+      if (answer.json.id_token) idToken = answer.json.id_token;
       refreshToken = answer.json.refresh_token || refreshToken;
     }
     log.debug("Leaving refresh().");
@@ -581,6 +583,11 @@ async function signInToThePortal(base, user, log2, options) {
     base: base,
     get token() {
       return token;
+    },
+    // The signed OIDC ID Token, used as `id_token_hint` at the authorization
+    // and logout endpoints by the credential fuzzer (#2248).
+    get idToken() {
+      return idToken;
     },
     get refreshToken() {
       return refreshToken;

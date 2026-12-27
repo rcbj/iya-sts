@@ -176,7 +176,6 @@ var config = {
     httpSignatureResponseAlg: "ES256",             // Signed response algorithm
     accessTokenRequireDpop: false,                 // Require DPoP for every access token
     accessTokenRequireMtls: false,                 // Require mutual TLS for every access token
-    accessTokenRequireSenderConstraint: false,     // Issue only sender-constrained access tokens
     openRegistration: false,                       // Open dynamic client registration (product mode)
     softwareStatementRequireTrustedIssuer: true,   // Refuse a software statement from an undeclared issuer
     softwareStatementOpensRegistration: true,      // A trusted software statement opens a closed registration endpoint
@@ -279,8 +278,6 @@ var config = {
     requestUriCacheS: 0,                           // request_uri content cache (s)
     requestObjectEncryptionCurve: "P-256",         // Request object encryption: EC curve
     pushedAuthorizationRequests: true,             // Pushed authorization requests (RFC 9126)
-    requirePushedAuthorizationRequests: false,     // Require pushed authorization requests
-    authorizationDetailsRequirePar: false,         // Accept authorization_details only in a pushed request
     parRequestUriLifetimeS: 60,                    // Pushed request_uri lifetime (seconds)
     parMaxRequests: 10000,                         // Pushed requests held at once
     parMaxBodyBytes: 65536,                        // Largest pushed authorization request (bytes)
@@ -2105,6 +2102,8 @@ var config = {
     neverResources: "",              // Resources no agent may use
     reviewIntervalDays: 0,           // Review agents every (days)
     accountablePerson: "",           // Person who answers for the agents
+    registrationSponsor: "",         // Person who answers for agents that register themselves
+    registrationsWaiting: 20,        // Most registered agents that wait
     auditTrailExport: false,         // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
     decisionRetentionDays: 30,       // Keep decisions about agents (days)
     decisionsKept: 10000,            // Most decisions about agents kept

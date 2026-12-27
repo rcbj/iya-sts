@@ -3492,7 +3492,7 @@
     "text": "केवल प्रेषक-बद्ध एक्सेस टोकन जारी करें"
   },
   "oauth2.accessTokenRequireSenderConstraint|description": {
-    "en": "24f1fba61fc8e5d2",
+    "en": "6e5a41761b328922",
     "text": "डिफ़ॉल्ट रूप से बंद, और तब तक बंद रहने के लिए जब तक रियल्म का हर क्लाइंट अपने टोकन बाँध न सके (ASVS 5.0.0 10.3.5 और 10.4.14, #2183)। चालू होने पर टोकन एंडपॉइंट केवल उस अनुरोध को एक्सेस टोकन जारी करता है जो उसे बाँधता है: एक DPoP प्रमाण (RFC 9449) या कनेक्शन का क्लाइंट प्रमाणपत्र (RFC 8705), दोनों में से कोई भी, हर ग्रांट के लिए। प्राधिकरण एंडपॉइंट ऐसा response_type अस्वीकार करता है जो ब्राउज़र में टोकन जारी करे (इम्प्लिसिट और हाइब्रिड `token`), जिसे कभी बाँधा नहीं जा सकता। जो क्लाइंट दोनों में से कुछ नहीं भेजता, उसे इस सेटिंग का नाम लेते हुए invalid_dpop_proof से अस्वीकार किया जाता है। ऊपर की दो पंक्तियाँ संसाधनों पर अबद्ध टोकन अस्वीकार करती हैं; यह उसे जारी करने से इनकार करती है।"
   },
   "oauth2.openRegistration|label": {
@@ -5736,7 +5736,7 @@
     "text": "पुश्ड प्राधिकरण अनुरोधों की आवश्यकता"
   },
   "oauth2.requirePushedAuthorizationRequests|description": {
-    "en": "822efb2b3e3dc3ea",
+    "en": "4c7208e614df18f3",
     "text": "RFC 9126 section 4 की वैश्विक नीति: प्राधिकरण एंडपॉइंट, invalid_request और इस सर्वर पर 400 के साथ, किसी भी ऐसे अनुरोध को अस्वीकार करता है जो /oauth2/par पर इस सेवा द्वारा जारी request_uri न रखता हो। require_pushed_authorization_requests के रूप में प्रकाशित। डिफ़ॉल्ट रूप से बंद, क्योंकि सादा प्राधिकरण अनुरोध भेजने वाला हर क्लाइंट अस्वीकार हो जाएगा। एक क्लाइंट अपनी प्रविष्टि पर oauthRequirePushedAuthorizationRequests से स्वयं के लिए भी यही माँग सकता है (पंजीकरण पर require_pushed_authorization_requests), और एक नामित प्राधिकरण सर्वर की प्रोफ़ाइल इसे प्रकाशित कर सकती है।"
   },
   "oauth2.authorizationDetailsRequirePar|label": {
@@ -5744,8 +5744,16 @@
     "text": "authorization_details केवल पुश किए गए अनुरोध में स्वीकार करें"
   },
   "oauth2.authorizationDetailsRequirePar|description": {
-    "en": "fd2ce3adf8912ed5",
+    "en": "cfb64b37d0f7043e",
     "text": "डिफ़ॉल्ट रूप से बंद (ASVS 5.0.0 10.4.15, #2185)। चालू होने पर प्राधिकरण एंडपॉइंट, इस सर्वर पर invalid_request और 400 के साथ, ऐसा अनुरोध अस्वीकार करता है जिसमें RFC 9396 authorization_details हों और जो /oauth2/par पर जारी request_uri से न आया हो, ताकि कोई रिच प्राधिकरण अनुरोध कभी ब्राउज़र के पते में न जाए। मान के रूप में भेजा गया हस्ताक्षरित अनुरोध ऑब्जेक्ट भी अस्वीकार होता है: वह भी ब्राउज़र में जाता है। बिना authorization_details वाला अनुरोध प्रभावित नहीं होता; ऊपर की पंक्ति हर अनुरोध को पुश किया हुआ बनाती है।"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|label": {
+    "en": "b7b4cda8e5e2c33b",
+    "text": "Require public-key client authentication"
+  },
+  "oauth2.requirePublicKeyClientAuthentication|description": {
+    "en": "e4fbd79d6e99f317",
+    "text": "On in product and off in development (ASVS 5.0.0 10.4.16, #3477). On, a client authenticates with a replay-resistant public-key method: private_key_jwt, tls_client_auth, self_signed_tls_client_auth, saml2_bearer or an attestation method. A shared secret (client_secret_basic, client_secret_post, client_secret_jwt) is refused invalid_client, and so is a public client, except sts-admin-console, sts-user-portal, sts-report and sts-remote-pep while their method is none. Those four stay public: the three browsers cannot hold a private key, and the remote PEP proves its key on the grant assertion rather than as client authentication. An omitted method is client_secret_basic and is refused. Set STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false to allow secrets and other public clients. Discovery omits the refused methods while this is on."
   },
   "oauth2.parRequestUriLifetimeS|label": {
     "en": "25024915c069671f",
@@ -15006,6 +15014,22 @@
   "agents.accountablePerson|description": {
     "en": "1ed6103448f69e4f",
     "text": "उस एक व्यक्ति का उपयोगकर्ता नाम जो उपयोगकर्ता पोर्टल में विश्वास क्षेत्र के एजेंटों की जवाबदेही का अभिलेख पढ़ता और उस पर हस्ताक्षर करता है। खाली, जो डिफ़ॉल्ट है, में कोई हस्ताक्षर नहीं करता। इससे किसी एजेंट पर कोई अधिकार नहीं मिलता। इसे केवल सुरक्षा व्यवस्थापक बदल सकता है।"
+  },
+  "agents.registrationSponsor|label": {
+    "en": "e9a7ba1310503d76",
+    "text": "स्वयं पंजीकृत होने वाले एजेंटों के लिए उत्तरदायी व्यक्ति"
+  },
+  "agents.registrationSponsor|description": {
+    "en": "4ce5515fd545b1fe",
+    "text": "हर उस AI एजेंट के स्वामी और प्रायोजक का उपयोगकर्ता नाम, जो agent_registration सदस्य के साथ क्लाइंट पंजीकरण एंडपॉइंट पर स्वयं को पंजीकृत करता है। खाली, जो डिफ़ॉल्ट है, होने पर कोई एजेंट स्वयं को पंजीकृत नहीं करता और यह सदस्य समझा नहीं जाता। ऐसा एजेंट लंबित रहता है और जब तक उसका स्वामी या कोई व्यवस्थापक उसे सक्रिय न करे, कुछ नहीं कर सकता। पहुँच-नियंत्रण नीति बताती है कि किसके एजेंट पंजीकृत हो सकते हैं। इसे केवल सुरक्षा व्यवस्थापक बदल सकता है।"
+  },
+  "agents.registrationsWaiting|label": {
+    "en": "0868d22a68d6c196",
+    "text": "प्रतीक्षारत पंजीकृत एजेंटों की अधिकतम संख्या"
+  },
+  "agents.registrationsWaiting|description": {
+    "en": "e7cbc73a032ee06b",
+    "text": "स्वयं पंजीकृत हुए कितने एजेंट एक साथ लंबित रह सकते हैं। इससे अधिक होने पर पंजीकरण तब तक अस्वीकार किया जाता है, जब तक उनमें से कुछ सक्रिय या समाप्त न हो जाएँ।"
   },
   "agents.auditTrailExport|label": {
     "en": "02ba8c3ba15e90a6",

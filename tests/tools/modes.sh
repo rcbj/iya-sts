@@ -486,7 +486,7 @@ stsModeDescription()
     cluster)  echo "a multi-node production deployment: 2 such nodes active-active on one postgres, behind an L4 load balancer, a new connection per request" ;;
     cluster-portable) echo "the cluster mode on the portable coordination statements a second database engine runs (#677): no LISTEN/NOTIFY, lock rows, a one-second poll — by name only (--modes=cluster-portable)" ;;
     cells)    echo "two cells of one service (#98): cella (us) and cellb (ca), product mode, each on its own postgres over a shared global-tier postgres, the inter-cell channel between them" ;;
-    fuzz)     echo "the single-node production deployment on a network-isolated stack (#1299), for Schemathesis to fuzz the four APIs and the protocol surface — its own jobs only (stsModeJobFilter: schemathesis)" ;;
+    fuzz)     echo "the single-node product stack on an internal, network-isolated network (#1299, #2248), with Schemathesis and OAuth/OIDC, SAML, GNAP and Kerberos credential mutation fuzzing — its own jobs only (stsModeJobFilter: schemathesis,credential_fuzz)" ;;
     *)        echo "unknown" ;;
   esac
 }
@@ -628,15 +628,15 @@ stsModeIsFuzz()
 # why, rather than start a stack to run nothing (run-tests.sh,
 # modeFilterLeavesNothing()).
 #
-# `fuzz` is the only mode with a fixed subset: Schemathesis and its two
-# in-process files (`schemathesis_plan`, `schemathesis_realm_lanes`), exactly
-# what `--only=schemathesis` chose while the mode was named by hand. `cells`
-# and `mariadb` run the whole list.
+# `fuzz` is the only mode with a fixed subset: Schemathesis and its
+# in-process files, plus the credential mutation job and plan check
+# (`credential_fuzz`).
+# `cells` and `mariadb` run the whole list.
 # ---------------------------------------------------------------------------
 stsModeJobFilter()
 {
   case "$1" in
-    fuzz) echo "schemathesis" ;;
+    fuzz) echo "schemathesis,credential_fuzz" ;;
     *)    echo "" ;;
   esac
 }

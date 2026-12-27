@@ -299,14 +299,16 @@ The token must carry the `openid` scope, or the answer is 403
 
 The RP POSTs its authorization request to `/oauth2/par`, authenticating as it
 would at the token endpoint. The answer is a `request_uri`, which the RP then
-uses at `/oauth2/authorize`. PAR is on by default.
+uses at `/oauth2/authorize`. The endpoint is on by default. Product
+mode also requires every authorization request to be pushed
+(`oauth2.requirePushedAuthorizationRequests`).
 
 **Settings** (on `/admin/oauth2`):
 
 | Setting | Default | What it does |
 |---|---|---|
 | `oauth2.pushedAuthorizationRequests` | `true` | Serves the endpoint; `false` makes it answer 404. |
-| `oauth2.requirePushedAuthorizationRequests` | `false` | Refuses a plain authorization request from every client. |
+| `oauth2.requirePushedAuthorizationRequests` | `false` (`true` in product) | Refuses a plain authorization request from every client. |
 | `oauth2.parRequestUriLifetimeS` | `60` | Sets how long a `request_uri` is valid. |
 
 **To require PAR from one client only:**
