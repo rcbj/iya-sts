@@ -2848,6 +2848,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1033` | A person's answer to a CIBA request or a device authorization was refused because the claim store could not be asked whether the request had already been answered (#2845). It fails closed: nothing is recorded, and the person may try again. | none — the portal answers HTTP 503 with Retry-After under this code; the console test control (STS-ADMIN-0813) refuses |
 | `STS-OAUTH-1034` | A refresh was refused for now because the token register, which says what the refresh token rests on, could not be read. Nothing was spent or issued, and the same refresh token works once the store answers. | HTTP 503 temporarily_unavailable |
 | `STS-OAUTH-1035` | Not every token of the grant could be read at the revocation endpoint. Those that could be read are revoked, and the client sends its request again. | RFC 7009 section 2.2.1: HTTP 503 temporarily_unavailable |
+| `STS-OAUTH-1056` | No protected resource metadata is published at this URL. A document is served only for a resource an administrator configured on a Resource Authorization Server in this realm, and only at the well-known URL that resource identifier builds (RFC 9728 section 3). Nothing is published for any other audience. | HTTP 404 (Express) |
 
 ## STS-SAML
 
@@ -7267,7 +7268,9 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
 | `STS-ADMIN-1140` | An approved administrator act was not run: the administrator role, group or members it concerns changed after it was asked for, or it now needs a Security Administrator and was asked for without one. It is recorded as failed; ask for it again (#3279). | HTTP 409 { ok: false, errors } |
 | `STS-ADMIN-1142` | Two-person approval is on, and an administrator role's group was to be created with members in it. It is created with nobody in it, and each member is added by an act of its own, which a second administrator approves (#3279). | HTTP 400 { ok: false, errors } |
-| `STS-ADMIN-1143` | A Resource Authorization Server's configuration (resource_authorization) was not stored because it was not an object of issuers and an optional policy, or null to clear it. Nothing was changed. It is not a discovery member (#3028). | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1143` | A Resource Authorization Server's configuration (resource_authorization) was not stored because it was not an object of issuers, an optional policy and an optional protectedResources list, or null to clear it. Nothing was changed. It is not a discovery member (#3028). | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1144` | A Resource Authorization Server's protectedResources list was not stored. An entry was not an https resource identifier (a fragment, userinfo, query, trailing slash, the well-known path itself, a dot segment, a non-canonical form), or the list was too long, duplicated a resource, named a path another realm serves, or was not a list of entries. Nothing was changed (#3028). | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1145` | The name protected_resources was refused as a discovery override, removal or reset. The list is published only from a Resource Authorization Server's protectedResources configuration. Nothing was changed (#3028). | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

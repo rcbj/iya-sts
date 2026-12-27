@@ -3038,5 +3038,13 @@
   "endpoints.socket.mainPortTransport": {
     "en": "f09855213e0c9733",
     "text": "TLS (ein Clientzertifikat wird erbeten, nie verlangt)"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource.name": {
+    "en": "9a0f0c7bafd0e846",
+    "text": "Protected Resource Metadata"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
+    "en": "c7d7898e170bdcab",
+    "text": "Protected Resource Metadata (a resource path)"
   }
 }

@@ -372,7 +372,7 @@
     "text": "full : enregistre un client, renvoie ses identifiants et un jeton d’accès d’enregistrement ; une software statement (section 2.3) est vérifiée contre la clé de ce domaine ou celle d’un éditeur déclaré, ses revendications priment et elle est renvoyée sans modification, les deux erreurs de déclaration de la section 3.2.2 sont renvoyées, et la console et /admin-api émettent des déclarations au nom de ce domaine. La portée enregistrée (section 2) est la liste de ce qui peut être émis au client (oauthAllowedScope) et elle est renvoyée ; un enregistrement ne peut pas déclarer les portées protégées propres à ce service. Les valeurs par défaut de la section 2 sont appliquées, stockées et renvoyées (client_secret_basic, authorization_code, code), grant_types et response_types sont vérifiés l’un par rapport à l’autre et APPLIQUÉS aux points de terminaison de jeton et d’autorisation, jwks et jwks_uri ensemble sont refusés, et un jwks_uri est récupéré selon la politique sortante et mis en cache (#120). Aucun jeton d’accès initial (section 3) n’est émis ; une software statement de confiance est la réponse de ce service à un point de terminaison fermé."
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "cc680abcc3ba2efd",
+    "en": "d44fb502826d8b9a",
     "text": "partial : CONSOMMÉ, non publié. /admin/applications/new lit le document de métadonnées d’une ressource protégée — collé, téléversé ou récupéré depuis une URL — vérifie chaque membre de la section 2 et la correspondance de ressource de la section 3.3, et en crée une application. Ce service ne publie aucune métadonnée de ressource protégée qui lui soit propre, ne lit pas de paramètre resource_metadata de WWW-Authenticate (section 5) et ne vérifie pas signed_metadata."
   },
   "stsmetadata.specs.rfc7592.coverage": {
@@ -4814,5 +4814,13 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "un paramètre"
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

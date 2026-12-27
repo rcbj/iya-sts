@@ -372,7 +372,7 @@
     "text": "full：注册客户端，返回其凭据和注册访问令牌；软件声明（第 2.3 节）针对本领域的密钥或已声明发布者的密钥进行验证，其声明优先，并原样返回，第 3.2.2 节的两种声明错误都会返回，控制台和 /admin-api 以本领域的身份签发声明。注册的 scope（第 2 节）是可签发给该客户端的列表（oauthAllowedScope），并会返回；注册不得声明本服务自己的受保护范围。第 2 节的默认值会被应用、存储并返回（client_secret_basic、authorization_code、code），grant_types 和 response_types 会相互核对，并在令牌端点和授权端点得到执行，同时提供 jwks 和 jwks_uri 会被拒绝，jwks_uri 按出站策略获取并缓存（#120）。不签发初始访问令牌（第 3 节）；受信任的软件声明是本服务对封闭端点的回答。"
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "cc680abcc3ba2efd",
+    "en": "d44fb502826d8b9a",
     "text": "partial：只使用，不发布。/admin/applications/new 读取受保护资源的元数据文档——粘贴、上传或从 URL 获取——检查第 2 节的每个成员以及第 3.3 节的资源匹配，并据此创建应用。本服务不发布自己的受保护资源元数据，不读取 WWW-Authenticate 的 resource_metadata 参数（第 5 节），也不验证 signed_metadata。"
   },
   "stsmetadata.specs.rfc7592.coverage": {
@@ -4814,5 +4814,13 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "一个参数"
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }

@@ -176,6 +176,9 @@ class OauthOidcProperties {
   static readonly RESOURCE_ISSUERS_MAX = 16;
   static readonly RESOURCE_VALUES_MAX = 32;
   static readonly RESOURCE_TEXT_MAX = 2048;
+  // How many RFC 9728 protected resources one Resource Authorization
+  // Server may publish. Absent or empty publishes nothing.
+  static readonly PROTECTED_RESOURCES_MAX = 32;
   // The same file: how long a first use holds its workload and its place, a
   // day, and the longest name an agent made there is given.
   static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;

@@ -27,6 +27,12 @@
 // The trust list is server configuration. It is not in either discovery
 // document and not in the profile the admin API returns.
 //
+// RFC 9728 metadata is published only for a resource an administrator
+// configured on that server. Until the list is present the well-known
+// paths answer 404. The document is read at the URL the specification
+// builds, with the well-known segment before the resource path. A query
+// does not choose the document.
+//
 // `local: true`. The realm is removed. This job does not pin
 // `oauth2.issuer`: a pin would make every server the same issuer, and the
 // audience check would no longer tell them apart.
@@ -311,10 +317,129 @@ async function stillThere() {
   log.debug('Leaving stillThere().');
 }
 
+async function answered(target) {
+  log.debug('Entering answered(). ' + target);
+  const response = await fetch(target, { redirect: 'manual' });
+  const text = await response.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    log.debug('Caught in answered(): ' + ((e && e.message) || e));
+    json = null;
+  }
+  log.debug('Leaving answered(). ' + response.status);
+  return {
+    status: response.status, text: text, json: json || {},
+    type: String(response.headers.get('content-type') || ''),
+    cache: String(response.headers.get('cache-control') || '')
+  };
+}
+
+async function protectedResources() {
+  log.debug('Entering protectedResources().');
+  const resource = BASE + '/payroll';
+  const inserted = ROOT + '/.well-known/oauth-protected-resource/realm/' +
+    REALM + '/payroll';
+  const beforePath = await kit.call('GET', inserted);
+  const beforeHost = await kit.call('GET', ROOT +
+    '/.well-known/oauth-protected-resource');
+  job.check('7. nothing is published until a resource is configured',
+    function () {
+      assert.strictEqual(beforePath.status, HttpStatus.NOT_FOUND, inserted);
+      assert.strictEqual(beforeHost.status, HttpStatus.NOT_FOUND);
+    });
+  const set = await kit.admin(BASE, '/authorization-servers/set', {
+    id: SERVER_A, member: 'resource_authorization',
+    value: { issuers: [{ issuer: state.outside.issuer,
+      federation: LOGIN_A }],
+    policy: { scopes: [state.world.scope] },
+    protectedResources: [{ resource: resource, scopes: ['notes.read'],
+      resourceName: 'Payroll' }] }
+  });
+  const setText = JSON.stringify(set);
+  privateMatter(setText, 'the protected-resource configuration');
+  job.check('7. configuring a resource does not echo its URL', function () {
+    assert.ok(setText.indexOf(resource) < 0, setText.slice(0, 400));
+    assert.ok(setText.indexOf('/payroll') < 0, setText.slice(0, 400));
+  });
+  const doc = await answered(inserted);
+  privateMatter(doc.text, 'the protected resource document');
+  job.check('7. the inserted URL serves that resource and this server',
+    function () {
+      assert.strictEqual(doc.status, HttpStatus.OK, doc.text.slice(0, 300));
+      assert.ok(doc.type.indexOf('application/json') >= 0, doc.type);
+      assert.strictEqual(doc.cache.split(',')[0].trim(), 'no-store',
+        doc.cache);
+      assert.strictEqual(doc.json.resource, resource);
+      assert.deepStrictEqual(doc.json.authorization_servers, [state.a]);
+      assert.deepStrictEqual(doc.json.scopes_supported, ['notes.read']);
+      assert.strictEqual(doc.json.resource_name, 'Payroll');
+      assert.strictEqual(doc.json.jwks_uri, undefined);
+      assert.strictEqual(doc.json.signed_metadata, undefined);
+    });
+  const asked = 'https://evil.example/payroll';
+  const queried = await answered(inserted + '?resource=' +
+    encodeURIComponent(asked));
+  job.check('7. a query does not choose the document', function () {
+    assert.strictEqual(queried.status, HttpStatus.OK);
+    assert.strictEqual(queried.json.resource, resource);
+    assert.ok(queried.text.indexOf('evil.example') < 0,
+      queried.text.slice(0, 400));
+  });
+  const aOauth = await document(
+    '/.well-known/oauth-authorization-server/' + SERVER_A);
+  const aOidc = await document('/' + SERVER_A +
+    '/.well-known/openid-configuration');
+  const bOauth = await document(
+    '/.well-known/oauth-authorization-server/' + SERVER_B);
+  const bOidc = await document('/' + SERVER_B +
+    '/.well-known/openid-configuration');
+  const idpOauth = await document(
+    '/.well-known/oauth-authorization-server');
+  const idpOidc = await document('/.well-known/openid-configuration');
+  privateMatter(JSON.stringify(aOauth), 'A after publication');
+  job.check('7. only the configured server lists the resource',
+    function () {
+      assert.deepStrictEqual(aOauth.protected_resources, [resource]);
+      assert.deepStrictEqual(aOidc.protected_resources, [resource]);
+      assert.strictEqual(bOauth.protected_resources, undefined);
+      assert.strictEqual(bOidc.protected_resources, undefined);
+      assert.strictEqual(idpOauth.protected_resources, undefined);
+      assert.strictEqual(idpOidc.protected_resources, undefined);
+    });
+  const other = await kit.call('GET', ROOT +
+    '/.well-known/oauth-protected-resource/realm/' + REALM + '/other');
+  job.check('7. another path under the realm is not a document',
+    function () {
+      assert.strictEqual(other.status, HttpStatus.NOT_FOUND);
+    });
+  const bad = await kit.refusedAs(BASE, 'STS-ADMIN-1144', function () {
+    return kit.call('POST', BASE + '/admin-api/authorization-servers/set',
+      { id: SERVER_A, member: 'resource_authorization',
+        value: { issuers: [{ issuer: state.outside.issuer,
+          federation: LOGIN_A }],
+        policy: { scopes: [state.world.scope] },
+        protectedResources: [{ resource: 'http://payroll.example/x' }] } });
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && r.json.ok === false;
+  });
+  const kept = await answered(inserted);
+  job.check('7. a resource that is not https leaves the document',
+    function () {
+      assert.ok(bad.text.indexOf('resource_authorization') < 0,
+        bad.text.slice(0, 300));
+      assert.strictEqual(kept.status, HttpStatus.OK);
+      assert.strictEqual(kept.json.resource, resource);
+    });
+  log.debug('Leaving protectedResources().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await setUp();
   await discovery();
+  await protectedResources();
   await subjects();
   await audiences();
   await stillThere();

@@ -1962,13 +1962,19 @@ const SPECS: Spec[] = [
               'statement is this service\'s answer to a closed endpoint.' },
   { id: 'rfc9728', name: 'RFC 9728 — OAuth 2.0 Protected Resource Metadata',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc9728',
-    coverage: 'partial: CONSUMED, not published. /admin/applications/new ' +
-              'reads a protected resource\'s metadata document — pasted, ' +
-              'uploaded or fetched from a URL — checks every section 2 member ' +
-              'and section 3.3\'s resource match, and creates an application ' +
-              'from it. This service publishes no protected resource metadata ' +
-              'of its own, does not read a WWW-Authenticate resource_metadata ' +
-              'parameter (section 5), and does not verify signed_metadata.' },
+    coverage: 'partial: CONSUMED, and published only for a resource an ' +
+              'administrator configured on a Resource Authorization Server. ' +
+              '/admin/applications/new reads a protected resource\'s ' +
+              'metadata document — pasted, uploaded or fetched from a URL — ' +
+              'checks every section 2 member and section 3.3\'s resource ' +
+              'match, and creates an application from it. This service does ' +
+              'not publish a document for every audience. A Resource ' +
+              'Authorization Server publishes one at ' +
+              '/.well-known/oauth-protected-resource, for a resource it was ' +
+              'configured with, and names those resources in ' +
+              'protected_resources. It does not read a WWW-Authenticate ' +
+              'resource_metadata parameter (section 5), and does not verify ' +
+              'signed_metadata.' },
   { id: 'rfc7592', name: 'RFC 7592 — Dynamic Client Registration Management',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc7592',
     coverage: 'full for the three operations: read, update and delete a ' +
@@ -9874,6 +9880,26 @@ const ENDPOINTS: EndpointEntry[] = [
           '[realm/<id>][/<server>] and answered INSIDE that realm (#119), so ' +
           'a realm\'s document names the realm\'s issuer and keys; anything ' +
           'else is a 404 and creates no server.' },
+  { path: '/.well-known/oauth-protected-resource',
+    group: 'OAuth 2.0 / OIDC',
+    name: 'Protected Resource Metadata',
+    specs: ['rfc9728', 'rfc8414'],
+    what: 'RFC 9728 section 3, for a resource identifier with no path. ' +
+          'Served only when an administrator configured that resource on a ' +
+          'Resource Authorization Server in this realm. application/json, ' +
+          'Cache-Control: no-store. Absent, the path is a 404 and nothing ' +
+          'is published for any other audience.' },
+  { path: '/.well-known/oauth-protected-resource/*',
+    group: 'OAuth 2.0 / OIDC',
+    name: 'Protected Resource Metadata (a resource path)',
+    specs: ['rfc9728', 'rfc8414'],
+    what: 'RFC 9728 section 3 inserts ' +
+          '/.well-known/oauth-protected-resource before the resource path, ' +
+          'including a realm prefix. The returned resource member is that ' +
+          'identifier. Served only for a resource an administrator ' +
+          'configured on a Resource Authorization Server in the realm the ' +
+          'path names. A query does not choose the document. Absent, the ' +
+          'path is a 404.' },
   { path: '/.well-known/webfinger', group: 'OAuth 2.0 / OIDC',
     name: 'WebFinger issuer discovery', specs: ['oidc-discovery', 'rfc7033'],
     what: 'OpenID Connect Discovery section 2 (#119): the issuer for an ' +

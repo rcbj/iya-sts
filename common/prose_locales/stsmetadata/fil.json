@@ -372,7 +372,7 @@
     "text": "full: nagpaparehistro ng client, ibinabalik ang mga credential nito at isang registration access token; vine-verify ang software statement (section 2.3) laban sa key ng realm na ito o ng isang idineklarang publisher, nangingibabaw ang mga claim nito at ibinabalik ito nang walang pagbabago, ibinabalik ang parehong statement error ng section 3.2.2, at nag-iissue ang console at /admin-api ng mga statement bilang realm na ito. Ang nakarehistrong scope (section 2) ay ang listahang maaaring i-issue sa client (oauthAllowedScope) at ibinabalik; hindi maaaring magdeklara ang isang registration ng sariling mga protektadong scope ng serbisyong ito. Inilalapat, iniimbak at ibinabalik ang mga default ng section 2 (client_secret_basic, authorization_code, code), sinusuri laban sa isa't isa ang grant_types at response_types at IPINAPATUPAD sa token at authorization endpoint, tinatanggihan ang jwks at jwks_uri nang magkasama, at kinukuha ang jwks_uri sa ilalim ng outbound policy at kina-cache (#120). Hindi ini-issue ang initial access token (section 3); ang pinagkakatiwalaang software statement ang sagot ng serbisyong ito sa isang saradong endpoint."
   },
   "stsmetadata.specs.rfc9728.coverage": {
-    "en": "cc680abcc3ba2efd",
+    "en": "d44fb502826d8b9a",
     "text": "partial: KINOKONSUMO, hindi inilalathala. Binabasa ng /admin/applications/new ang metadata document ng isang protected resource — idinikit, in-upload o kinuha mula sa URL — sinusuri ang bawat member ng section 2 at ang resource match ng section 3.3, at gumagawa ng application mula rito. Walang inilalathalang sariling protected resource metadata ang serbisyong ito, hindi nito binabasa ang resource_metadata parameter ng WWW-Authenticate (section 5), at hindi nito vine-verify ang signed_metadata."
   },
   "stsmetadata.specs.rfc7592.coverage": {
@@ -4814,5 +4814,13 @@
   "stsmetadata.param.aParameter": {
     "en": "24ece2f78749cf6a",
     "text": "isang parameter"
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource.what": {
+    "en": "1677e65be8c041ab",
+    "text": "RFC 9728 section 3, for a resource identifier with no path. Served only when an administrator configured that resource on a Resource Authorization Server in this realm. application/json, Cache-Control: no-store. Absent, the path is a 404 and nothing is published for any other audience."
+  },
+  "stsmetadata.endpoints./.well-known/oauth-protected-resource/*.what": {
+    "en": "edb23dd9f6f6a3e0",
+    "text": "RFC 9728 section 3 inserts /.well-known/oauth-protected-resource before the resource path, including a realm prefix. The returned resource member is that identifier. Served only for a resource an administrator configured on a Resource Authorization Server in the realm the path names. A query does not choose the document. Absent, the path is a 404."
   }
 }
