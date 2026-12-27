@@ -97,6 +97,10 @@ administrators of a trust realm see the delegations of that realm.
 
 Revoking is final, and revokes what was passed on.
 
+**Monitoring → Delegation → the picture** shows the delegations that were
+used: who an agent acted for, and what it reached
+([Admin console → The pictures](admin-console.md#the-pictures)).
+
 ### In the user portal
 
 A person makes, reads, suspends, resumes and revokes their own delegations at

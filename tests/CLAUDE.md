@@ -1860,6 +1860,7 @@ Three rules that are not optional here:
 | `debugger_seed.js` | **THE DEBUGGER'S APPLICATION ENTRY IS SEEDED IN EVERY INSTALL** (#541, 2026-10-09; one entry since #1717): in product mode with the debugger off, a seed of the default realm writes `sts-debugger-ui` beside `sts-admin-console`, the client with its redirect URI, and no `sts-debugger-api`. |
 | `i18n_catalogs.js` | **THE LANGUAGE CATALOGS ARE WHOLE AND EVERY TRANSLATION SAYS WHAT ITS ENGLISH SAYS** (#539, 2026-10-09): `common/locales/catalogs.json` is consistent and every offered locale answered; every key of every catalog exists in English with the same parameters and inline markup and nothing but the four allowed elements; every base catalog holds every key; every `t.html('ns.key'` / `t.text('ns.key'` the source names exists; BCP 47 lookup (zh-HK never Simplified, tl is Filipino, fr-CA overlays fr, an unanswered language passed over, Arabic drawn right to left, and a listed base catalog answering its offered regions). Needs only `common/i18n`. |
 | `agent_catalogs.js` | **NO AGENT STRING IS LEFT IN ENGLISH** (#3028, 2026-12-23): the two catalog tests hold that a key exists and is current, and neither sees a translation that is the English copied, or a page that draws a literal. Every message whose namespace or key says "agent" (pages, prose, mail) differs from its English in the nine base catalogs, unless `SAME` names the word for that language; and every `/portal/agent…` and `/admin/agent…` page, drawn with a silent translator, has no letter left. A new agent page owes a view in `VIEWS`. Only agent strings: the same check over every namespace would fail on older untranslated ones. |
+| `agent_schemas.js` | **THE JSON SCHEMAS ON AN AGENT'S ENTRY** (#3267): what is generated, what is refused before a person is asked, a waiting approval's own version, an agent from before, a tool's schema, the bounds, and that no door changes a value. Two processes that number a version at once are in `agent_register_races.js`. Over HTTP and LDAPS: `protocol/sts_agent_schemas.js`. |
 | `agent_risk.js`, `agent_facts_retention.js`, `agent_risk_nodes.js`, `agent_risk_policy.js`, `agent_risk_events.js` | **THE RISK OF AN AGENT** (#3028, section 15): the level of a score and which scores count; the cap and the retention; two nodes over one store; what the real policies make of a level, of an agent nobody assessed and of a compromise mark, and when a session ends; what the doors see, scored. `risk/CLAUDE.md` argues the rules. Over HTTP: `protocol/sts_agent_risk.js`, and case 13 of `protocol/sts_agent_standing.js`; in a browser, `protocol/sts_agent_risk_console.js`; across a restart in product mode, `protocol/sts_persistence_postgres.js`. |
 | `tests/protocol/sts_agent_moved_clock.js` **(ours)** | **WHAT TIME DOES TO AN AGENT** (#3028), in a service the job starts itself (`agent_own_service_kit.js`) with `tools/moved_clock.js` preloaded, so that its clock can be moved: an emailed evidence link after its fifteen minutes, and an agent in quarantine counted against its platform's limit once its first-use place is no longer held. No running service's clock can be moved, by design; a job that needs that starts its own. |
 | `agent_delegator_kind.js` | **AN AGENT ACTS ON THE DELEGATION OF WHOEVER WAS AUTHENTICATED** (#3028): a person and an application of one name, each delegating in turn, at the token exchange and WS-Trust over HTTP and at GNAP's derivation; a SAML name two parties have. Over HTTP also: `protocol/sts_agent_token.js` 21. |
@@ -4189,7 +4190,11 @@ realm) and `agent_gateway_tools.js` (the tool servers, in the job's process).
   called, `publish` seen and not called, `purge` neither. A gateway that
   forgets to ask, or asks one question for both, fails on one of them.
 * **WHO ASKS DEPENDS ON THE GATEWAY, AND THE JOB'S HEADER SAYS.**
-  agentgateway asks this service's AuthZEN endpoint itself. The other three
+  agentgateway asks this service's AuthZEN endpoint itself in this job, and by
+  Envoy external authorization in the scenarios (`agent_e2e_gateways.js`,
+  #3334). That cannot shorten a list, so where a world says `shortens`
+  (`sts_agent_e2e_discovery`) it asks about the list alone by AuthZEN. The
+  other three
   have no client for one, so the tool server asks (`asks: true`), with the
   same enforcement point's certificate. Bifrost's open-source edition and
   Obot exchange no token either, so the person delegates to the gateway
@@ -4288,6 +4293,8 @@ other.** `E2E_GATEWAYS=lab,obot` is a hand run over some.
   An agent of another organization has `identity` from `w.signInAt()`, and
   `outbound` sends its requests by the companion's outbound gateway, whose
   arrivals are at `outbound:<name>-<service>`.
+  agentgateway checks no key: asked by external authorization, Iya-STS does
+  (#3334), which is why it has the capability.
 * **PRODUCT SETTINGS THAT ARE NOT GUESSED.** ContextForge hands a peer its own
   token only when `AUTH_HEADER_NAME` moves its caller's elsewhere, and still
   takes what it exchanges from `Authorization`: a caller of a tool sends it in

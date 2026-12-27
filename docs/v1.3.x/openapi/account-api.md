@@ -1668,6 +1668,7 @@ Scope: `account:manage`.
 | `rows[].audiences[]` | string |  |  |
 | `rows[].currency` | string |  |  |
 | `rows[].details` | list |  | What else the agent said about it, exactly as sent. |
+| `rows[].details[].checked` | boolean | yes | Whether the agent's schema for the operation says what this detail holds. One it does not name is only what the agent wrote. |
 | `rows[].details[].name` | string | yes |  |
 | `rows[].details[].value` | string | yes |  |
 | `rows[].expiresAt` | string |  |  |
