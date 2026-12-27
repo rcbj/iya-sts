@@ -2,6 +2,7 @@
 title: "A product install requires bound tokens, pushed requests, and public-key client authentication"
 kind: behaviour-change
 issue: 3477
+pr: 3484
 ---
 
 In product mode an access token is issued only when the request binds it, by
