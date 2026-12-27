@@ -861,7 +861,10 @@ rules read for a token:
   directory's mail index gives a name), fail-closed as the portal's page is;
 * a `session-revoked` naming a session reaches only tokens issued on it
   (`record.sessionId`);
-* a token issued after the event's second is left alone — the event's
+* a token issued at or after the event instant is left alone. Compare the
+  event timestamp in epoch seconds with the token register's millisecond
+  issuance time directly, so a token from the same second is not revoked —
+  the event's
   `event_timestamp`, else the SET's `toe`, else its `iat` (2026-11-10: RISC
   gives `event_timestamp` to one type of fourteen, so an activation or reset
   link's `account-credential-change-required` narrowed nothing and revoked a
