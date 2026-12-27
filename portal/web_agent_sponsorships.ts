@@ -92,7 +92,8 @@ class AgentSponsorshipPages {
         [heading, word('purpose'), word('from'), word('asked'), ''],
         asked.map(function (row: Json): string[] {
           return [agent(row), kit.esc(String(row.purpose || '')),
-            kit.esc(String(row.from || '')), kit.esc(String(row.at || '')),
+            kit.esc(String(row.from || '')),
+            kit.esc(kit.instantText(row.at, t)),
             AgentSponsorshipPages.button(row.id, 'accept',
               word('accept')) +
             AgentSponsorshipPages.button(row.id, 'decline',

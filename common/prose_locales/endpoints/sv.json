@@ -1431,6 +1431,14 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agent-operations.name": {
+    "en": "b108c651b01f6820",
+    "text": "Agenternas åtgärder"
+  },
+  "endpoints.route./admin-api/agents/new.name": {
+    "en": "c3794e3cb2a81806",
+    "text": "Formulär för ny agent"
+  },
   "endpoints.route./admin-api/agents/clientTokens.name": {
     "en": "3949787431e823e4",
     "text": "Token som en klient skulle förlora"
@@ -1506,6 +1514,10 @@
   "endpoints.route./admin-api/agent-hosts.name": {
     "en": "cee7dfa862b82044",
     "text": "Agentvärdar"
+  },
+  "endpoints.route./admin-api/agent-hosts/new.name": {
+    "en": "7a7c6efcf1f39103",
+    "text": "Formulär för ny agentvärd"
   },
   "endpoints.route./admin-api/agent-hosts/create.name": {
     "en": "46b2a532d9f7965b",

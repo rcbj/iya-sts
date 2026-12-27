@@ -265,13 +265,17 @@ function childMain() {
     const large = [];
     const unanswered = [];
     for (const target of portal) {
+      // One agent is named. Without the id the operation is incomplete,
+      // and a person who is not a supervisor is refused.
+      const asked = target === '/account-api/agent-supervision/agent'
+        ? target + '?id=none' : target;
       // Decoded, which is what is sent: this API compresses nothing.
-      const r = await person.api('GET', target);
+      const r = await person.api('GET', asked);
       const bytes = Buffer.byteLength(r.text || '');
       // 403 is an answer too: a page for sponsors, asked by nobody's sponsor.
       if (r.status !== HttpStatus.OK &&
           r.status !== HttpStatus.FORBIDDEN) {
-        unanswered.push(target + ' ' + r.status);
+        unanswered.push(asked + ' ' + r.status);
       }
       if (bytes > BUDGET) {
         large.push(target + ' ' + bytes);

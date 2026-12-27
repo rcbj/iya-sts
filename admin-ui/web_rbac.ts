@@ -84,10 +84,8 @@ class RbacPage {
         '</td></tr>';
     }).join('');
 
-    // WHO CAN BE PICKED. `stats.userRows()` is who has authenticated and the
-    // directory is who has an entry; admin_rbac.js unions them, because a list
-    // built from either alone would silently omit half the people somebody
-    // wants to grant a role to.
+    // WHO CAN BE PICKED: the directory's people, each marked where they have
+    // signed in as well. A role is granted to nobody else (STS-ADMIN-0920).
     //
     // **IT WAS A `<select>` OF ALL OF THEM UNTIL 2026-09-13 AND IS A SEARCH
     // NOW**, for the reason /admin/delegation's person chooser stopped being

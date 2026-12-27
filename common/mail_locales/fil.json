@@ -182,8 +182,8 @@
     },
     "agent-approval-waiting": {
       "subject": "Naghihintay ng iyong pag-apruba ang kahilingan ng isang ahente sa {{service}}",
-      "text": "Kumusta {{user}},\n\nMay gustong gawin ang isang ahente na nangangailangan ng pag-apruba, at isa ka sa mga taong maaaring sumagot. Mag-sign in sa user portal at buksan ang Mga pag-apruba ng ahente para makita ang operasyon, ang resource at ang mga detalye, at aprubahan o tanggihan ito.\n\nDumaan ito sa mga ahenteng ito, ayon sa pagkakasunod-sunod: {{agents}}\n\nWalang mangyayari hangga’t walang nag-aapruba nito.\n",
-      "html": "<p>Kumusta <strong>{{user}}</strong>,</p><p>May gustong gawin ang isang ahente na nangangailangan ng pag-apruba, at isa ka sa mga taong maaaring sumagot. Mag-sign in sa user portal at buksan ang Mga pag-apruba ng ahente para makita ang operasyon, ang resource at ang mga detalye, at aprubahan o tanggihan ito.</p><p>Dumaan ito sa mga ahenteng ito, ayon sa pagkakasunod-sunod: <strong>{{agents}}</strong></p><p>Walang mangyayari hangga’t walang nag-aapruba nito.</p>"
+      "text": "Kumusta {{user}},\n\nMay gustong gawin ang isang ahente na nangangailangan ng pag-apruba, at isa ka sa mga taong maaaring sumagot. Mag-sign in sa user portal at buksan ang Mga pag-apruba ng ahente para makita ang operasyon, ang resource at ang mga detalye, at aprubahan o tanggihan ito.\n\nAng gusto nitong gawin, sa sarili nitong salita: {{asks}}\n\nDumaan ito sa mga ahenteng ito, ayon sa pagkakasunod-sunod: {{agents}}\n\nWalang mangyayari hangga’t walang nag-aapruba nito.\n\n{{link}}\n",
+      "html": "<p>Kumusta <strong>{{user}}</strong>,</p><p>May gustong gawin ang isang ahente na nangangailangan ng pag-apruba, at isa ka sa mga taong maaaring sumagot. Mag-sign in sa user portal at buksan ang Mga pag-apruba ng ahente para makita ang operasyon, ang resource at ang mga detalye, at aprubahan o tanggihan ito.</p><p>Ang gusto nitong gawin, sa sarili nitong salita: <strong>{{asks}}</strong></p><p>Dumaan ito sa mga ahenteng ito, ayon sa pagkakasunod-sunod: <strong>{{agents}}</strong></p><p>Walang mangyayari hangga’t walang nag-aapruba nito.</p><p><a href=\"{{link}}\">{{link}}</a></p>"
     },
     "agent-state": {
       "subject": "Nagbago ang estado ng isang ahente sa {{service}}",
@@ -192,8 +192,8 @@
     },
     "agent-sponsor-asked": {
       "subject": "Hinihilingan kang maging sponsor ng isang ahente sa {{service}}",
-      "text": "Umalis na ang sponsor ng ahente na {{agent}}, at hinihilingan kang pumalit. Mag-sign in sa user portal at buksan ang Mga sponsorship ng ahente para tanggapin o tanggihan ito. Walang magbabago hangga’t hindi mo tinatanggap.\n",
-      "html": "<p>Umalis na ang sponsor ng ahente na <strong>{{agent}}</strong>, at hinihilingan kang pumalit. Mag-sign in sa user portal at buksan ang Mga sponsorship ng ahente para tanggapin o tanggihan ito. Walang magbabago hangga’t hindi mo tinatanggap.</p>"
+      "text": "Umalis na ang sponsor ng ahente na {{agent}}, at hinihilingan kang pumalit. Mag-sign in sa user portal at buksan ang Mga sponsorship ng ahente para tanggapin o tanggihan ito. Walang magbabago hangga’t hindi mo tinatanggap.\n\n{{link}}\n",
+      "html": "<p>Umalis na ang sponsor ng ahente na <strong>{{agent}}</strong>, at hinihilingan kang pumalit. Mag-sign in sa user portal at buksan ang Mga sponsorship ng ahente para tanggapin o tanggihan ito. Walang magbabago hangga’t hindi mo tinatanggap.</p><p><a href=\"{{link}}\">{{link}}</a></p>"
     },
     "agent-sponsor-missing": {
       "subject": "Walang sponsor ang isang ahente sa {{service}}",

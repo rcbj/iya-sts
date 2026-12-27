@@ -128,11 +128,14 @@ function run(t) {
   // THE FUZZ MODE'S OWN JOB FILTER, and only fuzz's: the launcher hands it
   // to the runner for that mode alone, so the other five keep every job.
   const filters = /stsModeJobFilter\(\)\s*\{([\s\S]*?)\n\}/.exec(text);
-  t.check(!!filters && /fuzz\) echo "schemathesis" ;;/.test(filters[1]) &&
+  t.check(!!filters &&
+          /fuzz\) echo "schemathesis,credential_fuzz" ;;/
+            .test(filters[1]) &&
           /\*\)\s+echo "" ;;/.test(filters[1]) &&
           (filters[1].match(/\) echo "[^"]+"/g) || []).length === 1,
-          'stsModeJobFilter() names schemathesis for fuzz and nothing for ' +
-          'any other mode', filters ? filters[1].trim() : 'no function');
+          'stsModeJobFilter() names schemathesis and credential_fuzz ' +
+          'for fuzz, and nothing for any other mode',
+          filters ? filters[1].trim() : 'no function');
   const launcher = fs.readFileSync(path.join(ROOT, 'run-tests.sh'), 'utf8');
   t.check(/MODE_FILTER="\$\(stsModeJobFilter "\$\{MODE\}"\)"/
             .test(launcher) &&

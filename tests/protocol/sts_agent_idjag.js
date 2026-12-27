@@ -408,7 +408,7 @@ async function fromHere() {
       fromId.json.issued_token_type === exchanges.TYPE + 'id-jag' &&
       fromId.json.refresh_token === undefined, fromId.text.slice(0, 300));
   });
-  await kit.refusedAs(BASE, 'STS-AGENT-0875', function () {
+  await kit.refusedAs(BASE, 'STS-AGENT-0902', function () {
     return ask(signed.access_token, 'access_token');
   }, refused('invalid_request'));
   job.check('8. an access token is not an identity assertion',

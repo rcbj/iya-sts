@@ -291,7 +291,7 @@ async function audiences() {
   }, refused('invalid_grant'));
   job.check('3. the web client cannot present the agent\'s assertion',
     function () {});
-  await kit.refusedAs(BASE, 'STS-AGENT-0877', function () {
+  await kit.refusedAs(BASE, 'STS-AGENT-0904', function () {
     return redeem(state.b, SERVER_B);
   }, refused('access_denied'));
   job.check('5. B refuses the same person the realm already allowed, and ' +

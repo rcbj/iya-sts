@@ -420,6 +420,71 @@ async function ceilings(t) {
             '4b. the per-recipient ceiling counts every category (four in ' +
             'all)', JSON.stringify([other.ok, over.refused]));
   });
+  await withRealm(t, realms, realmId('mail-asks'),
+                  { 'mail.ratePerCategory': 2, 'mail.ratePerRecipient': 5 },
+                  async function () {
+    const m = makeMail({ transports: stubTransports() });
+    const codes = [];
+    for (const template of ['password-changed', 'password-changed',
+      'password-changed', 'agent-approval-waiting', 'agent-approval-waiting',
+      'agent-approval-waiting', 'test-message', 'access-request']) {
+      const r = m.send({ username: 'dana', template: template,
+        values: { user: 'dana', username: 'dana', agents: 'a', asks: 'pay',
+                  client: 'c', rights: 'r', expiresMinutes: '5' },
+        links: { link: '/portal/' } });
+      codes.push(r.ok ? 'ok' : r.refused[0].code);
+    }
+    t.equal(codes.join(','), 'ok,ok,STS-MAIL-0010,ok,ok,STS-MAIL-0010,ok,' +
+            'STS-MAIL-0010',
+            '4a. an approval that waits is counted by itself, and in the ' +
+            'ceiling over everything');
+  });
+  await withRealm(t, realms, realmId('mail-over'),
+                  { 'mail.ratePerCategory': 1, 'mail.ratePerRecipient': 5 },
+                  async function () {
+    const rows = [];
+    const held = {};
+    let down = false;
+    // Two nodes: a claim is the whole service's.
+    const claims = { claim: async function (opts) {
+      if (down) {
+        throw new Error('the claim store is down');
+      }
+      const key = opts.scope + opts.value;
+      const fresh = !held[key];
+      held[key] = opts.ttlMs;
+      return fresh ? { ok: true, handle: {} } : { ok: false, reason: 'used' };
+    } };
+    const node = function () {
+      return makeMail({ transports: stubTransports(), claims: claims,
+        audit: { audit: function (row) { rows.push(row); } } });
+    };
+    const nodes = [node(), node()];
+    const ask = function (m) {
+      return m.send({ username: 'dana', template: 'agent-approval-waiting',
+        values: { user: 'dana', agents: 'a', asks: 'pay' },
+        links: { link: '/portal/agent-approvals' } });
+    };
+    const settled = function () {
+      return new Promise(function (go) { setTimeout(go, 20); });
+    };
+    const over = function () {
+      return rows.filter((row) => row.errorCode === 'STS-MAIL-0010');
+    };
+    ask(nodes[0]);
+    const said = [0, 1, 0, 1, 0].map((n) => ask(nodes[n]).refused[0].code);
+    await settled();
+    t.check(said.every((code) => code === 'STS-MAIL-0010') &&
+      over().length === 1 && over()[0].target === 'dana' &&
+      Object.values(held).indexOf(3600000) >= 0,
+    '4e. five over the ceiling at two nodes are each refused, and ' +
+      'recorded once for the window', JSON.stringify([said, over(), held]));
+    down = true;
+    ask(nodes[0]);
+    await settled();
+    t.equal(over().length, 2, '4e. where the store cannot say whether it ' +
+      'was recorded, it is recorded');
+  });
   await withRealm(t, realms, realmId('mail-dedup'), {}, async function () {
     const m = makeMail({ transports: stubTransports() });
     const first = m.send({ username: 'dana', template: 'sessions-ended',

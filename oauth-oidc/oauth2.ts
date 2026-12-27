@@ -2307,6 +2307,10 @@ class OAuth2Server {
     // endpoint, the endpoint is advertised — see registrationReachable().
     if (!self.registrationReachable()) {
       delete metadata.registration_endpoint;
+    } else {
+      // Our extension member, where the realm takes it (#3309).
+      Object.assign(metadata,
+        require('../common/agent_registration').advertised());
     }
     // RFC 9126: NO PAR ENDPOINT IS ADVERTISED WHERE IT IS SWITCHED OFF, for the
     // registration endpoint's reason one block up. Section 5 makes the member's
@@ -9244,7 +9248,10 @@ class OAuth2Server {
           hostIds: hostId === undefined ? undefined : [hostId],
           grant: String(body.grant || body.kind),
           scopes: checked.scopes, audiences: checked.audiences,
-          resources: body.resources || []
+          resources: body.resources || [],
+          // Only a request for an approval names one (#3322).
+          ...(body.transaction ? { settles: true,
+                                   transaction: body.transaction } : {})
         });
       if (!granted || granted.ok !== true) {
         const refused = this.agentGrantRefused(granted);
@@ -9267,6 +9274,7 @@ class OAuth2Server {
         scopes: granted.scopes,
         audiences: granted.audiences,
         operations: granted.operations,
+        risk: granted.risk, asks: granted.asks === true,
         stsAgent: stsFromMap || String(checked.stsAgent || '')
       };
       log.debug("Leaving OAuth2Server.applyAgentGrant().");
@@ -9329,7 +9337,8 @@ class OAuth2Server {
         resources: input.resources,
         holderJkt: input.jkt,
         holderRequired: !!input.jkt,
-        agentSession: input.agentSession
+        agentSession: input.agentSession,
+        transaction: input.transaction
       });
     if (granted.refused === true) {
       log.debug("Leaving OAuth2Server.agentPersonGrant(). Refused.");
@@ -9340,6 +9349,7 @@ class OAuth2Server {
       String(input.clientId), granted.claims.relationshipId);
     const out = {
       refused: false,
+      granted: granted,
       options: {
         ...granted.claims,
         act: act,
@@ -9355,6 +9365,116 @@ class OAuth2Server {
       }
     };
     log.debug("Leaving OAuth2Server.agentPersonGrant(). Granted.");
+    return out;
+  }
+
+  /**
+   * The approval an agent asks for over CIBA (#3322). It is the exchange's
+   * own question about the exchange's own record: the first call asks a
+   * person, and the one after the answer spends it. The token is for that one
+   * transaction, and carries no ID Token: a backup approver may have
+   * answered, so nothing was proved about the person's sign-in.
+   *
+   * @param input - `base`, `clientId`, `username`, `scope`, `resources`,
+   *   `jkt`, `agentSession`, `transaction`, the checked `agent_transaction`,
+   *   `chosen`, whether this service chose the session, `settled`, whether
+   *   the approval was spent when it was asked for, and `mayMint`
+   * @returns a promise of `{ refused: false, options }`, or of `{ refused:
+   *   true, code, error, sentence, bound }`; `bound` names what a pending
+   *   approval waits on
+   */
+  private async agentApprovalGrant(input: Json): Promise<Json> {
+    const { log, config } = this.deps;
+    log.debug("Entering OAuth2Server.agentApprovalGrant().");
+    const entry = input.transaction;
+    const scope = String(input.scope || '').split(/\s+/)
+      .filter(function (one) {
+        return one && one !== 'openid';
+      }).join(' ');
+    const asked = this.agentPersonGrant(Object.assign({}, input, {
+      grant: 'urn:openid:params:grant-type:ciba', scope: scope,
+      details: null, transaction: { operation: entry.actions[0],
+        resource: entry.identifier, id: entry.transaction_id } }));
+    if (asked.refused || !asked.granted) {
+      log.debug("Leaving OAuth2Server.agentApprovalGrant(). Refused.");
+      return asked.refused
+        ? Object.assign({ error: 'access_denied' }, asked)
+        : { refused: true, code: 'STS-AGENT-0873',
+            error: 'invalid_authorization_details',
+            sentence: 'Only an agent\'s own client may ask for the approval ' +
+                      'of an agent_transaction.' };
+    }
+    const claims = asked.granted.claims;
+    const options: Json = Object.assign({}, asked.options, {
+      operations: entry.actions.slice(), authorization_details: [entry],
+      agentBinding: undefined, withRefresh: false,
+      lifetimeCapS: Number(config.value('agents.approvedTokenLifetimeS')) });
+    const bound = { relationshipId: claims.relationshipId,
+                    sessionId: claims.sessionId,
+                    transactionId: entry.transaction_id };
+    const held = require('../common/agent_delegations').liveById(
+      claims.relationshipId);
+    const finished: Json = { agentId: claims.actor, skip: false,
+      refused: false, sessionId: claims.sessionId, scope: options.scope,
+      audiences: asked.granted.audiences, risk: asked.granted.risk,
+      operations: asked.granted.operations };
+    let out: Json = held.ok !== true
+      ? { refused: true, code: 'STS-AGENT-0105', sentence: AGENT_UNDELEGATED }
+      : finished;
+    if (held.ok === true && input.settled !== true) {
+      if (asked.granted.asks || require('../common/agent_approvals')
+        .requiresApproval(held.relationship)) {
+        out = await this.settleTokenExchangeApproval({
+          clientId: input.clientId, details: [entry],
+          grant: 'urn:openid:params:grant-type:ciba',
+          mayMint: function (): void {
+            if (input.mayMint) {
+              input.mayMint(options);
+            }
+          } }, held.relationship, finished, input.chosen === true);
+      }
+      // One that needs nobody's approval is not asked for here.
+      out = this.withoutStrayTransaction(out, [entry]);
+    }
+    log.debug("Leaving OAuth2Server.agentApprovalGrant(). " + out.refused);
+    return out.refused === true
+      ? Object.assign({}, out, { bound: bound,
+          error: out.error || 'invalid_authorization_details' })
+      : { refused: false, options: options, bound: bound };
+  }
+
+  /**
+   * The `agent_transaction` a backchannel request names, where it names one.
+   * Details of other types are not read here, as they never were.
+   *
+   * @param raw - `authorization_details`: text, or a signed request's array
+   * @returns `{}` for none, `{ entry }`, or `{ error }`
+   */
+  private cibaTransaction(raw: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.cibaTransaction().");
+    const approvals = require('../common/agent_approvals');
+    const type = approvals.constructor.TYPE;
+    let list: Json = raw;
+    try {
+      list = typeof raw === 'string' && raw ? JSON.parse(raw) : raw;
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.cibaTransaction(): " +
+                ((e && e.message) || e));
+      list = null;
+    }
+    const all: Json[] = Array.isArray(list) ? list : [];
+    let out: Json = {};
+    if (all.some(function (one) {
+      return !!one && one.type === type;
+    })) {
+      const read = all.length === 1 ? approvals.readTransaction(all[0])
+        : { error: 'An ' + type + ' is asked for alone: one request, one ' +
+                   'approval.' };
+      out = read.error ? { error: read.error }
+        : { entry: Object.assign({ type: type }, read.transaction) };
+    }
+    log.debug("Leaving OAuth2Server.cibaTransaction(). " + !!out.entry);
     return out;
   }
 
@@ -21306,15 +21426,42 @@ class OAuth2Server {
                           cibaGrantGone.description);
       }
       const cibaPlan = record.grantManagement || null;
-      const agentCiba = self.agentPersonGrant({ base: base, grant: grant,
-        clientId: String(client.client_id || ''),
-        username: record.username,
-        scope: cibaPlan ? cibaPlan.scope : record.scope,
-        resources: [], jkt: dpopJkt, agentSession: body.agent_session });
+      const mintedFor = function (options: Json): Json {
+        return {
+          jkt: dpopJkt, user: person, client_id: client.client_id,
+          scope: cibaPlan ? cibaPlan.scope : record.scope,
+          auth_time: record.approval.authTime,
+          amr: record.approval.amr, acr: record.approval.acr || undefined,
+          // THE SIGN-ON SESSION THE PERSON APPROVED ON (#239), so its end
+          // revokes these tokens' refresh token as it does every grant's.
+          session_id: record.approval.sessionId || undefined,
+          grant: 'ciba',
+          grant_id: cibaPlan ? cibaPlan.id : undefined,
+          grant_gen: cibaPlan ? cibaPlan.gen : undefined,
+          ...options
+        };
+      };
+      const approvalAsked = record.agentApproval || null;
+      const agentCiba = approvalAsked && person
+        ? await self.agentApprovalGrant({ base: base,
+          clientId: String(client.client_id || ''),
+          username: record.username, scope: record.scope,
+          resources: approvalAsked.resources, jkt: dpopJkt,
+          transaction: approvalAsked.transaction,
+          agentSession: approvalAsked.agentSession,
+          settled: approvalAsked.settled,
+          mayMint: function (options: Json): void {
+            mayMint(mintedFor(options));
+          } })
+        : self.agentPersonGrant({ base: base, grant: grant,
+          clientId: String(client.client_id || ''),
+          username: record.username,
+          scope: cibaPlan ? cibaPlan.scope : record.scope,
+          resources: [], jkt: dpopJkt, agentSession: body.agent_session });
       if (agentCiba.refused) {
         log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: no delegation.");
-        return cibaRefuse(agentCiba.code, 'invalid_grant',
-                          agentCiba.sentence);
+        return cibaRefuse(agentCiba.code, approvalAsked
+          ? agentCiba.error : 'invalid_grant', agentCiba.sentence);
       }
       if (!person || !(await ciba.redeem(record))) {
         log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: redeemed " +
@@ -21322,19 +21469,7 @@ class OAuth2Server {
         return cibaRefuse('STS-OAUTH-0660', 'invalid_grant', 'The tokens ' +
                           'for this request have already been issued.');
       }
-      const cibaIssued = await issue({
-        jkt: dpopJkt, user: person, client_id: client.client_id,
-        scope: cibaPlan ? cibaPlan.scope : record.scope,
-        auth_time: record.approval.authTime,
-        amr: record.approval.amr, acr: record.approval.acr || undefined,
-        // THE SIGN-ON SESSION THE PERSON APPROVED ON (#239), so its end
-        // revokes these tokens' refresh token as it does every grant's.
-        session_id: record.approval.sessionId || undefined,
-        grant: 'ciba',
-        grant_id: cibaPlan ? cibaPlan.id : undefined,
-        grant_gen: cibaPlan ? cibaPlan.gen : undefined,
-        ...agentCiba.options
-      });
+      const cibaIssued = await issue(mintedFor(agentCiba.options));
       self.deps.grantManagement.apply(cibaPlan);
       log.debug("Leaving OAuth2Server.tokenGrant(). CIBA tokens issued.");
       return respond(cibaIssued);
@@ -25014,7 +25149,7 @@ class OAuth2Server {
   }
 
   private async backchannelAuthentication(req: Req, res: Res): Promise<Json> {
-    const { log, parseBody, validation, errorCodes, applications, ciba, fapi,
+    const { log, parseBody, bodyValues, validation, errorCodes, applications, ciba, fapi,
             stepUp } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.backchannelAuthentication().");
@@ -25267,6 +25402,51 @@ class OAuth2Server {
       return refuse(grantPlan.refusal.code, 400, grantPlan.refusal.error,
                     grantPlan.refusal.description);
     }
+    // AN AGENT ASKS FOR AN APPROVAL (#3322). The approval's own record is
+    // made, or found, first; this request then waits for its answer.
+    const named = self.cibaTransaction(params.authorization_details);
+    if (named.error) {
+      log.debug("Leaving OAuth2Server.backchannelAuthentication(). The " +
+                "transaction.");
+      return refuse('STS-AGENT-0873', 400, 'invalid_authorization_details',
+                    named.error);
+    }
+    let agentApproval: Json = null;
+    if (named.entry) {
+      const wanted = self.parseResourceIndicators(params === body
+        ? bodyValues(req, body, 'resource') : params.resource);
+      if (wanted.error) {
+        log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
+                  "Resource.");
+        return refuse('STS-OAUTH-0154', 400, 'invalid_target', wanted.error);
+      }
+      const chosen = !params.agent_session;
+      const settled = await self.agentApprovalGrant({ base: base,
+        clientId: clientId, username: hinted.username, scope: scope,
+        resources: wanted.resources, jkt: '', transaction: named.entry,
+        agentSession: String(params.agent_session || ''), chosen: chosen });
+      if (settled.refused && settled.error !== 'authorization_pending') {
+        log.debug("Leaving OAuth2Server.backchannelAuthentication(). No " +
+                  "approval to ask for.");
+        return refuse(settled.code, settled.error === 'access_denied' ? 403
+          : 400, settled.error, settled.sentence);
+      }
+      agentApproval = {
+        waitsMs: settled.refused ? require('../common/agent_approvals')
+          .waitsFor(settled.bound) : 0,
+        ask: { transaction: named.entry, resources: wanted.resources,
+               relationshipId: settled.bound.relationshipId,
+               agentSession: settled.bound.sessionId,
+               settled: !settled.refused } };
+      if (settled.refused && !agentApproval.waitsMs) {
+        // It is being written at another node at this moment.
+        log.debug("Leaving OAuth2Server.backchannelAuthentication(). Being " +
+                  "asked elsewhere.");
+        return refuse(settled.code, 503, 'temporarily_unavailable',
+                      'This approval is being asked for. Send the request ' +
+                      'again.');
+      }
+    }
     const acrValues = params.acr_values
       ? (stepUp.parseAcrValues(String(params.acr_values)).values || []) : [];
     const made = ciba.create({
@@ -25279,12 +25459,22 @@ class OAuth2Server {
       bindingMessage: binding, mode: registered.mode,
       notificationToken: notification,
       notificationEndpoint: registered.endpoint,
-      requestedExpiry: expiry, base: base
+      requestedExpiry: expiry, base: base, agentApproval: agentApproval
     });
     if (!made.ok) {
       log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
                 made.code);
       return refuse(made.code, 403, made.error, made.description);
+    }
+    if (agentApproval && agentApproval.waitsMs) {
+      const state = require('../common/agent_approvals').follow({
+        relationshipId: agentApproval.ask.relationshipId,
+        transactionId: named.entry.transaction_id }, made.record.key, binding);
+      if (state === 'approved' || state === 'denied') {
+        await ciba.approvalAnswered(made.record.key, state === 'approved');
+      }
+    } else if (agentApproval) {
+      await ciba.notifyAnswered(made.stored);
     }
     const acknowledgement: Json = { auth_req_id: made.record.id,
                                     expires_in: made.expiresIn };
@@ -25477,10 +25667,16 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). An agent client.");
       throw new Error(agentClient.description);
     }
-    const agentPush = this.agentPersonGrant({ base: record.base,
-      grant: 'urn:openid:params:grant-type:ciba',
-      clientId: record.clientId, username: record.username,
-      scope: plan ? plan.scope : record.scope, resources: [], jkt: '' });
+    const asked = record.agentApproval || null;
+    const agentPush = asked ? await this.agentApprovalGrant({
+      base: record.base, clientId: record.clientId,
+      username: record.username, scope: record.scope,
+      resources: asked.resources, jkt: '', transaction: asked.transaction,
+      agentSession: asked.agentSession, settled: asked.settled })
+      : this.agentPersonGrant({ base: record.base,
+        grant: 'urn:openid:params:grant-type:ciba',
+        clientId: record.clientId, username: record.username,
+        scope: plan ? plan.scope : record.scope, resources: [], jkt: '' });
     if (agentPush.refused) {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). No delegation.");
       throw errorCodes.mark(new Error(agentPush.sentence), agentPush.code);
@@ -26509,6 +26705,19 @@ class OAuth2Server {
       return self.oauthError(res, 400, registrationCheck.error,
                         registrationCheck.description);
     }
+    // THE CLIENT OF AN AGENT THAT REGISTERS ITSELF (#3309): one extension
+    // member, and nothing changes for a registration without it.
+    const agentRegistration = require('../common/agent_registration');
+    const forAgent = agentRegistration.asked(metadata);
+    const agentRefused = forAgent &&
+      agentRegistration.refusal(metadata, resolved.statement);
+    if (agentRefused) {
+      errorCodes.mark(res, agentRefused.errorCode);
+      log.debug("Leaving OAuth2Server.registerClient(). No agent.");
+      // error-code: none — marked above, with the refusal's own code.
+      return self.oauthError(res, agentRefused.status, agentRefused.error,
+                             agentRefused.description);
+    }
     // The prefix and both sizes are settings since 2026-09-12; the defaults are
     // the literals that were here. The secret and the registration access token
     // share a size because both ARE secrets and neither is weaker than the
@@ -26516,14 +26725,20 @@ class OAuth2Server {
     const secretBytes = Number(config.value('oauth2.registeredSecretBytes'));
     const clientId = String(config.value('oauth2.registeredClientIdPrefix') ||
                             '') +
-                     randomId(Number(
-                       config.value('oauth2.registeredClientIdBytes')) || 8);
+                     ((forAgent && agentRegistration.AgentRegistration
+                       .instance(metadata, resolved.statement)) ||
+                      randomId(Number(
+                        config.value('oauth2.registeredClientIdBytes')) || 8));
     // The management URI names the authorization server the client
     // registered at (#120): `/{id}/oauth2/register/{client_id}` for a named
     // one, which is where its RFC 7592 routes are.
     const record = self.clientRecord(self.asBaseOf(req), metadata, clientId,
                                      randomId(secretBytes),
                                      randomId(secretBytes));
+    if (forAgent) {
+      log.debug("Leaving OAuth2Server.registerClient(). For an agent.");
+      return self.registerAgentClient(res, record, resolved.statement);
+    }
     // Into the directory, under ou=applications. The response below is composed
     // from `record` rather than read back, because the two are the same object
     // and a read-back would only be able to differ.
@@ -26547,6 +26762,46 @@ class OAuth2Server {
               clientId +
               ".");
     log.debug("Leaving OAuth2Server.registerClient().");
+  }
+
+  /**
+   * Stores the client of an agent that registers itself, with the pending
+   * agent that holds it, and answers (#3309).
+   *
+   * @param res - the response
+   * @param record - the client's registration
+   * @param statement - the software statement as it was resolved, or null
+   * @returns a promise of the answer
+   */
+  private async registerAgentClient(res: Res, record: Json,
+                                    statement: Json): Promise<Json> {
+    const { log, applications, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.registerAgentClient().");
+    const agentRegistration = require('../common/agent_registration');
+    const member = agentRegistration.AgentRegistration.MEMBER;
+    const made = await agentRegistration.make({ metadata: record,
+      clientId: record.client_id,
+      store: function (agentId: string): Json {
+        record[member] = Object.assign({}, record[member],
+                                       { agent_id: agentId });
+        return applications.register(record.client_id, record,
+                                     { softwareStatement: statement });
+      } });
+    if (!made.ok) {
+      errorCodes.mark(res, made.errorCode);
+      log.debug("Leaving OAuth2Server.registerAgentClient(). Refused.");
+      // error-code: none — marked above, with the refusal's own code.
+      return this.oauthError(res, made.status, made.error, made.description);
+    }
+    // The state is said once and not stored: it changes, and the
+    // registration does not.
+    const answer = Object.assign({}, record, { [member]:
+      Object.assign({}, record[member], { agent_status: 'pending' }) });
+    res.status(HttpStatus.CREATED).type('application/json')
+       .set('Cache-Control', 'no-store')
+       .send(JSON.stringify(answer, null, 2));
+    log.debug("Leaving OAuth2Server.registerAgentClient().");
+    return undefined;
   }
 
   private withRegisteredClient(req: Req, res: Res, handler: Json): Json {

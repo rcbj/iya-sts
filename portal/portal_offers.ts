@@ -74,7 +74,12 @@ class PortalOffers {
     log.debug("Entering PortalOffers.sectionOf(). " + key);
     const kit = require('./web_portal_kit');
     const shell = require('./web_portal_shell');
+    const tabs = require('./web_agent_tabs');
     let found = '';
+    // A tab of Agents is of the section that lists Agents.
+    if (tabs.TABS.some((one: Json): boolean => one.key === key)) {
+      key = shell.offerKeyOf(tabs.HOME);
+    }
     (kit.NAV || []).forEach(function (section: Json): void {
       (section.items || []).forEach(function (item: Json): void {
         if (shell.offerKeyOf(item.path) === key) {
@@ -286,7 +291,7 @@ class PortalOffers {
     const held: Json = {
       passkey: false, totp: false, recovery: false, hotp: false,
       yubiotp: false, appPassword: false, hardware: false, piv: false,
-      openpgp: false, smime: false, selfIssued: false
+      openpgp: false, smime: false, selfIssued: false, supervisor: false
     };
     const note = function (where: string, e: Json): void {
       log.debug("Entering note().");
@@ -294,6 +299,14 @@ class PortalOffers {
                 ((e && e.message) || e));
       log.debug("Leaving note().");
     };
+    try {
+      const rules = require('../common/agent_administration');
+      held.supervisor = !rules.decide({ kind: 'agent', id: '', act: 'read',
+        caller: rules.fromPortal({ username: name }), relations: [],
+        state: [], preview: true });
+    } catch (e) {
+      note('supervision', e);
+    }
     try {
       const credentials = require('../common/credentials');
       held.passkey = (credentials.keysOf(name) || []).length > 0;
@@ -357,11 +370,71 @@ class PortalOffers {
   }
 
   /**
+   * What the person has under Agents, and how much of it waits for them
+   * (#3272). A register that cannot be read says nothing, and its tab is
+   * drawn.
+   *
+   * @param username - the person
+   * @param supervisor - whether they are an Agent Supervisor (#3271)
+   * @returns `{ agentHosts, agentSponsorships, waiting }`, a member absent
+   *   where it could not be read
+   */
+  static agentsOf(username: string, supervisor?: boolean): Json {
+    log.debug("Entering PortalOffers.agentsOf().");
+    const name = String(username || '');
+    const out: Json = { waiting: {} };
+    const read = function (what: string, one: () => void): void {
+      log.debug("Entering read(). " + what);
+      try {
+        one();
+      } catch (e) {
+        // Not known to be empty, so the tab is drawn: its page says why.
+        log.debug("Caught in PortalOffers.agentsOf(): " + what + ": " +
+                  ((e && e.message) || e));
+        out[what] = true;
+      }
+      log.debug("Leaving read().");
+    };
+    if (!name) {
+      log.debug("Leaving PortalOffers.agentsOf(). Nobody.");
+      return out;
+    }
+    read('agentApprovals', function (): void {
+      out.waiting.agentApprovals = require('./portal_agent_approvals')
+        .PortalAgentApprovals.pending(require('../common/agent_approvals')
+          .waitingFor(name));
+    });
+    read('agentHosts', function (): void {
+      const keys = require('../common/agent_administration')
+        .fromPortal({ username: name }).keys || [];
+      out.agentHosts = require('../common/agent_hosts')
+        .stewardedBy(keys).length > 0;
+    });
+    read('agentSponsorships', function (): void {
+      const view = require('./portal_agent_sponsorships').view(name, {});
+      out.waiting.agentSponsorships = view.paging.total;
+      out.agentSponsorships = view.accountable || view.paging.total > 0 ||
+        view.deputyPaging.total > 0;
+    });
+    if (supervisor) {
+      read('agentSupervision', function (): void {
+        const tab = require('./web_agent_tabs').TABS.find(
+          (one: Json): boolean => one.key === 'agentSupervision');
+        out.waiting.agentSupervision = tab.waiting({
+          waiting: require('./portal_agent_supervision').waiting() });
+      });
+    }
+    log.debug("Leaving PortalOffers.agentsOf().");
+    return out;
+  }
+
+  /**
    * The offer catalog for holdings already known. `forPerson()` reads
    * them; a test passes the ones a certificate or a DID would be.
    *
    * @param held - each credential the person holds, absent meaning none
-   * @returns `{ pages, tabs, cards }`, every member a boolean
+   * @returns `{ pages, tabs, cards, waiting }`: booleans, and `waiting` a
+   *   number for a tab of Agents
    */
   static decide(held?: Json): Json {
     log.debug("Entering PortalOffers.decide().");
@@ -383,7 +456,10 @@ class PortalOffers {
       yubiotp: yubi || !!h.yubiotp,
       piv: PortalOffers.pivEnrolOn() || !!h.piv,
       ssh: PortalOffers.sshIssueOn(),
-      openpgp: openpgp || mail || !!h.openpgp || !!h.smime
+      openpgp: openpgp || mail || !!h.openpgp || !!h.smime,
+      // The other tabs of Agents are for everybody.
+      agentHosts: !!h.agentHosts,
+      agentSponsorships: !!h.agentSponsorships
     };
     const anyTab = tabs.hardware || tabs.oath || tabs.yubiotp || tabs.piv ||
       tabs.ssh || tabs.openpgp;
@@ -438,6 +514,10 @@ class PortalOffers {
       agentHosts: PortalOffers.pageOn('agentHosts', true),
       agentDelegations: PortalOffers.pageOn('agentDelegations', true),
       agentSponsorships: PortalOffers.pageOn('agentSponsorships', true),
+      // AGENT SUPERVISION (#3271): only for whom the policy lets read it.
+      agentSupervision: PortalOffers.pageOn('agentSupervision',
+        !!h.supervisor),
+      agents: false,
       device: PortalOffers.pageOn('device',
         PortalOffers.truthy('oauth2.deviceAuthorization')),
       claimSources: PortalOffers.pageOn('claimSources',
@@ -476,19 +556,24 @@ class PortalOffers {
       openpgpEnrol: openpgp,
       pivEnrol: PortalOffers.pivEnrolOn()
     };
+    pages.agents = PortalOffers.pageOn('agents',
+      !!require('./web_agent_tabs').first({ pages: pages, tabs: tabs }));
     log.debug("Leaving PortalOffers.decide().");
-    return { pages: pages, tabs: tabs, cards: cards };
+    return { pages: pages, tabs: tabs, cards: cards,
+             waiting: Object.assign({}, h.waiting) };
   }
 
   /**
    * The offer catalog for a person, read at the request.
    *
    * @param username - the person
-   * @returns `{ pages, tabs, cards }`
+   * @returns `{ pages, tabs, cards, waiting }`
    */
   static async forPerson(username: string): Promise<Json> {
     log.debug("Entering PortalOffers.forPerson().");
-    const held = await PortalOffers.holdings(username);
+    const own = await PortalOffers.holdings(username);
+    const held = Object.assign(own,
+      PortalOffers.agentsOf(username, own.supervisor));
     const out = PortalOffers.decide(held);
     log.debug("Leaving PortalOffers.forPerson().");
     return out;

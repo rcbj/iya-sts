@@ -182,8 +182,8 @@
     },
     "agent-approval-waiting": {
       "subject": "La solicitud de un agente espera su aprobación en {{service}}",
-      "text": "Hola, {{user}}:\n\nUn agente quiere hacer algo que necesita aprobación, y usted es una de las personas que pueden responder. Inicie sesión en el portal de usuario y abra Aprobaciones de agentes para ver la operación, el recurso y los detalles, y aprobarla o denegarla.\n\nLa solicitud pasó por estos agentes, en este orden: {{agents}}\n\nNo ocurre nada si nadie la aprueba.\n",
-      "html": "<p>Hola, <strong>{{user}}</strong>:</p><p>Un agente quiere hacer algo que necesita aprobación, y usted es una de las personas que pueden responder. Inicie sesión en el portal de usuario y abra Aprobaciones de agentes para ver la operación, el recurso y los detalles, y aprobarla o denegarla.</p><p>La solicitud pasó por estos agentes, en este orden: <strong>{{agents}}</strong></p><p>No ocurre nada si nadie la aprueba.</p>"
+      "text": "Hola, {{user}}:\n\nUn agente quiere hacer algo que necesita aprobación, y usted es una de las personas que pueden responder. Inicie sesión en el portal de usuario y abra Aprobaciones de agentes para ver la operación, el recurso y los detalles, y aprobarla o denegarla.\n\nLo que quiere hacer, con sus propias palabras: {{asks}}\n\nLa solicitud pasó por estos agentes, en este orden: {{agents}}\n\nNo ocurre nada si nadie la aprueba.\n\n{{link}}\n",
+      "html": "<p>Hola, <strong>{{user}}</strong>:</p><p>Un agente quiere hacer algo que necesita aprobación, y usted es una de las personas que pueden responder. Inicie sesión en el portal de usuario y abra Aprobaciones de agentes para ver la operación, el recurso y los detalles, y aprobarla o denegarla.</p><p>Lo que quiere hacer, con sus propias palabras: <strong>{{asks}}</strong></p><p>La solicitud pasó por estos agentes, en este orden: <strong>{{agents}}</strong></p><p>No ocurre nada si nadie la aprueba.</p><p><a href=\"{{link}}\">{{link}}</a></p>"
     },
     "agent-state": {
       "subject": "Un agente cambió de estado en {{service}}",
@@ -192,8 +192,8 @@
     },
     "agent-sponsor-asked": {
       "subject": "Se le pide que patrocine un agente en {{service}}",
-      "text": "El patrocinador del agente {{agent}} se ha ido y se le pide a usted que asuma esa función. Inicie sesión en el portal de usuario y abra Patrocinio de agentes para aceptar o rechazar. Nada cambia si no acepta.\n",
-      "html": "<p>El patrocinador del agente <strong>{{agent}}</strong> se ha ido y se le pide a usted que asuma esa función. Inicie sesión en el portal de usuario y abra Patrocinio de agentes para aceptar o rechazar. Nada cambia si no acepta.</p>"
+      "text": "El patrocinador del agente {{agent}} se ha ido y se le pide a usted que asuma esa función. Inicie sesión en el portal de usuario y abra Patrocinio de agentes para aceptar o rechazar. Nada cambia si no acepta.\n\n{{link}}\n",
+      "html": "<p>El patrocinador del agente <strong>{{agent}}</strong> se ha ido y se le pide a usted que asuma esa función. Inicie sesión en el portal de usuario y abra Patrocinio de agentes para aceptar o rechazar. Nada cambia si no acepta.</p><p><a href=\"{{link}}\">{{link}}</a></p>"
     },
     "agent-sponsor-missing": {
       "subject": "Un agente no tiene patrocinador en {{service}}",

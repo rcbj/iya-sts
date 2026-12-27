@@ -198,5 +198,9 @@
   "roles.builtIn.PIV_KEY_RECOVERY.what": {
     "en": "f2c6cc9cd65c5fc0",
     "text": "En som återställer deponerade PIV-nyckelhanteringsnycklar: den som är medlem i gruppen som anges av `roles.pivKeyRecoveryGroup` (standard \"piv-key-recovery\"). Det är vad det kräver, utöver Admin Write, att återställa en annan persons deponerade piv-key-management-nyckel via /admin-api/hardware-tokens/recover-key eller konsolen, och inget annat: den nyckeln dekrypterar innehavarens e-post. Innehavaren återställer sin egen på portalen utan den."
+  },
+  "roles.builtIn.AGENT_SUPERVISOR.what": {
+    "en": "37018cc9b9a31e56",
+    "text": "En tillsynsperson för agenter: en person i gruppen som anges av `roles.agentSupervisorGroup`, som är tom tills en administratör anger en. I användarportalen sätter och häver personen spärrar, pausar och återupptar en agent eller en delegering, sätter en agent i karantän och släpper den, och gör den regelbundna granskningen, så långt åtkomstpolicyn tillåter. Rollen ger ingen åtkomst till administrationskonsolen och ingen behörighet."
   }
 }

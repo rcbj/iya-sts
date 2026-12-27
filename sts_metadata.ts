@@ -7909,6 +7909,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'an owner. An agent is not a person, a client, a service ' +
           'account or a device. One id is one agent. Mirrors GET ' +
           '/admin/agents.' },
+  { path: '/admin-api/agent-operations', group: 'Management API',
+    name: 'Agent operations', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). The operations this realm has named for its ' +
+          'agents, each with its class and whether it is forbidden. ' +
+          'Mirrors GET /admin/agents.' },
+  { path: '/admin-api/agents/new', group: 'Management API',
+    name: 'New agent form', specs: ['openapi'],
+    what: 'NON-SPEC (#3256). What an agent may be registered with, as JSON: ' +
+          'each field of the create and whether the create refuses without ' +
+          'it — the owner and the sponsor are required, the rest are not. ' +
+          'IT REGISTERS NOTHING: the create is POST ' +
+          '/admin-api/agents/create. Mirrors GET /admin/agents/new.' },
   { path: '/admin-api/agents/clientTokens', group: 'Management API',
     name: 'Tokens a client would lose', specs: ['openapi'],
     what: 'NON-SPEC (#3028). How many live access and refresh tokens ' +
@@ -8053,32 +8065,42 @@ const ENDPOINTS: EndpointEntry[] = [
           '/admin/agent-risk.' },
   { path: '/admin-api/agent-hosts', group: 'Management API',
     name: 'Agent hosts', specs: ['openapi'],
-    what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +
-          'and their session counters. ?host= is one host. Mirrors ' +
-          'GET /admin/agent-hosts.' },
+    what: 'NON-SPEC (#3028). A page of the hosts this realm\'s agents run ' +
+          'on, found by ?q=, and their session counters. ?host= is one ' +
+          'host, with its live sessions and the agents that run on it. ' +
+          'Mirrors GET /admin/agent-hosts.' },
+  { path: '/admin-api/agent-hosts/new', group: 'Management API',
+    name: 'New agent host form', specs: ['openapi'],
+    what: 'NON-SPEC (#3271). What an agent host may be created with, as ' +
+          'JSON: each field of the create and whether the create refuses ' +
+          'without it — the name and an owner are required, the rest are ' +
+          'not. IT CREATES NOTHING: the create is POST ' +
+          '/admin-api/agent-hosts/create. Mirrors GET ' +
+          '/admin/agent-hosts/new.' },
   { path: '/admin-api/agent-hosts/create', group: 'Management API',
     name: 'Create an agent host', specs: ['openapi'],
     effect: 'creates an agent host',
     what: 'NON-SPEC (#3028). An administrator names the owners and ' +
           'operators, each a person or a group in the directory. ' +
-          'Mirrors POST /admin/agent-hosts/create.' },
+          'Mirrors POST /admin/agent-hosts and POST ' +
+          '/admin/agent-hosts/new.' },
   { path: '/admin-api/agent-hosts/update', group: 'Management API',
     name: 'Change an agent host', specs: ['openapi'],
     effect: 'changes an agent host',
     what: 'NON-SPEC (#3028). The last owner cannot be removed. ' +
-          'Mirrors POST /admin/agent-hosts/update.' },
+          'Mirrors POST /admin/agent-hosts.' },
   { path: '/admin-api/agent-hosts/delete', group: 'Management API',
     name: 'Delete an agent host', specs: ['openapi'],
     effect: 'deletes an agent host',
     what: 'NON-SPEC (#3028). Its sessions and holds go with it, ' +
           'and its agents are refused for want of a host. Mirrors ' +
-          'POST /admin/agent-hosts/delete.' },
+          'POST /admin/agent-hosts.' },
   { path: '/admin-api/agent-hosts/end-session', group: 'Management API',
     name: 'End an agent-host session', specs: ['openapi'],
     effect: 'ends one agent-host session',
     what: 'NON-SPEC (#3028). The ended session still counts ' +
           'among the unique sessions. Mirrors POST ' +
-          '/admin/agent-hosts/end-session.' },
+          '/admin/agent-hosts.' },
   { path: '/admin-api/agent-holds', group: 'Management API',
     name: 'Agent holds', specs: ['openapi'],
     what: 'NON-SPEC (#3028). One page of the restriction holds ' +
@@ -11338,7 +11360,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'unapproved_software_statement. The client_id prefix, the random ' +
           'sizes and ' +
           'client_secret_expires_at are settings ' +
-          '(oauth2.registeredClientIdPrefix and its neighbours).' },
+          '(oauth2.registeredClientIdPrefix and its neighbours). While ' +
+          'agents.registrationSponsor names a person, the member ' +
+          'agent_registration, an extension of this service, registers an ' +
+          'AI agent with the client: both or neither, the agent pending and ' +
+          'owned by that person.' },
   { path: '/oauth2/register/:client_id', group: 'OAuth 2.0 / OIDC',
     name: 'Registered client management', specs: ['rfc7592', 'rfc6750'],
     what: 'Read, update or delete a registered client, guarded by its ' +

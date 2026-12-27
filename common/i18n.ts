@@ -117,6 +117,10 @@ const FOOTER_NAMESPACE = 'footer';
  */
 const BROWSER_NAMESPACE = 'browser';
 
+// The usual reasons for an act (`web_reason_field.ts`, #3322): the console and
+// the portal offer them.
+const REASONS_NAMESPACE = 'reasons';
+
 const { log } = helpers;
 
 /**
@@ -405,7 +409,7 @@ class I18n {
     // translator says a missing passkey or a failed copy from these.
     const spaces = Object.keys(this.messages).filter(function (ns) {
       return ns.indexOf(prefix) === 0 || ns === FOOTER_NAMESPACE ||
-        ns === BROWSER_NAMESPACE;
+        ns === BROWSER_NAMESPACE || ns === REASONS_NAMESPACE;
     });
     negotiated.chain.forEach((tag) => {
       const flat: Record<string, string> = {};

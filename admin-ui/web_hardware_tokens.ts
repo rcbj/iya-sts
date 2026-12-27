@@ -51,6 +51,7 @@
 // nothing, and is bundled for a browser.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 
 type Json = any;
 
@@ -104,11 +105,9 @@ class HardwareTokensPage {
     }
     if (r.blocked) {
       return open + '<input type="hidden" name="action" value="unblock">' +
-        '<input type="text" name="reason" size="24" maxlength="256" ' +
-        'required aria-label="' +
-        esc(t.text('consoleHardwareTokens.unblockReason')) +
-        '" placeholder="' +
-        esc(t.text('consoleHardwareTokens.unblockReason')) + '">' +
+        '<label>' + t.html('consoleHardwareTokens.unblockReason') + ' ' +
+        ReasonField.control('tokenBack', t, { max: 256, required: true }) +
+        '</label> ' +
         '<button type="submit">' + t.html('consoleHardwareTokens.unblock') +
         '</button></form>';
     }
@@ -199,10 +198,11 @@ class HardwareTokensPage {
         '</td><td>' + HardwareTokensPage.credentialsCell(t, r) + '</td><td>' +
         (lost ? t.html('consoleHardwareTokens.' +
                        (r.lossReason === 'stolen' ? 'stolenOn' : 'lostOn'),
-                       { at: r.lostAt, by: r.lostBy })
+                       { at: WebKit.instantText(r.lostAt), by: r.lostBy })
               : t.html('consoleHardwareTokens.active')) +
         (r.unblockedAt ? '<br><small>' +
-          t.html('consoleHardwareTokens.unblockedOn', { at: r.unblockedAt,
+          t.html('consoleHardwareTokens.unblockedOn', {
+            at: WebKit.instantText(r.unblockedAt),
             by: r.unblockedBy, why: r.unblockReason }) + '</small>' : '') +
         // #3182: the same number under another maker, in use.
         ((r.sameSerial || []).length ? '<br><strong>' +
@@ -219,13 +219,13 @@ class HardwareTokensPage {
         '</td><td>' + HardwareTokensPage.lossForms(t, r, c) + '</td></tr>';
     }).join('');
     const table = tokens.length
-      ? '<table class="grid"><thead><tr><th>' +
+      ? '<div class="wide"><table class="grid"><thead><tr><th>' +
         t.html('consoleHardwareTokens.thToken') + '</th><th>' +
         t.html('consoleHardwareTokens.thHolder') + '</th><th>' +
         t.html('consoleHardwareTokens.thEvidence') + '</th><th>' +
         t.html('consoleHardwareTokens.thCredentials') + '</th><th>' +
         t.html('consoleHardwareTokens.thStatus') + '</th><th></th></tr>' +
-        '</thead><tbody>' + rows + '</tbody></table>'
+        '</thead><tbody>' + rows + '</tbody></table></div>'
       : WebKit.note(t.html('consoleHardwareTokens.none'));
     return table;
   }

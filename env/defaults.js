@@ -217,6 +217,7 @@ var config = {
     cibaMaxExpiryS: 600,                           // CIBA request longest lifetime (s)
     cibaIntervalS: 5,                              // CIBA poll interval (s)
     cibaMaxPendingPerPerson: 5,                    // CIBA requests waiting per person
+    cibaMailPerson: false,                         // CIBA mails the person
     cibaNotifyTimeoutMs: 5000,                     // CIBA notification timeout (ms)
     cibaNotifyAttempts: 5,                         // CIBA notification attempts
     cibaNotifyBackoffMs: 2000,                     // CIBA notification backoff (ms)
@@ -1674,6 +1675,7 @@ var config = {
     remotePepGroup: "remote-peps",           // Group granting the REMOTE_PEPS role
     xacmlUserGroup: "xacml-users",           // Group granting the XACML_USER role
     pivKeyRecoveryGroup: "piv-key-recovery", // Group granting the PIV_KEY_RECOVERY role
+    agentSupervisorGroup: "",                // Group of Agent Supervisors
     authzenPepGroup: "authzen-peps"          // Group granting the AUTHZEN_PEPS role
   },
 
@@ -2030,11 +2032,13 @@ var config = {
     ciba: true,                       // Show Sign-in requests
     accessRequests: true,             // Show Access requests
     accessRequest: true,              // Show Your access requests
+    agents: true,                     // Show Agents
     agentApprovals: true,             // Show Agent approvals
     agentNotifications: true,         // Show Agent notifications
     agentHosts: true,                 // Show Agent hosts
     agentDelegations: true,           // Show Agent delegations
     agentSponsorships: true,          // Show Agent sponsorships
+    agentSupervision: true,           // Show Agent supervision
     device: true,                     // Show Sign in a device
     claimSources: true,               // Show Claim sources
     connectedAccounts: true           // Show Connected accounts
@@ -2098,6 +2102,8 @@ var config = {
     neverResources: "",              // Resources no agent may use
     reviewIntervalDays: 0,           // Review agents every (days)
     accountablePerson: "",           // Person who answers for the agents
+    registrationSponsor: "",         // Person who answers for agents that register themselves
+    registrationsWaiting: 20,        // Most registered agents that wait
     auditTrailExport: false,         // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
     decisionRetentionDays: 30,       // Keep decisions about agents (days)
     decisionsKept: 10000,            // Most decisions about agents kept
