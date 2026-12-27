@@ -25152,6 +25152,15 @@ const CODES = [
       'verification and the format named no more specific code.',
     spec: 'HTTP 401 invalid_token or 403 insufficient_scope at a ' +
       'resource server (WWW-Authenticate: GNAP)' },
+  { code: 'STS-GNAP-0547',
+    summary: 'A GNAP access token was introspected as inactive (unknown, ' +
+      'revoked, expired, its grant ended, not for this resource server, ' +
+      'not bound as the request says, or not carrying the access asked). ' +
+      'The HTTP answer is RFC 9767 section 3.3 active false and does not ' +
+      'carry this code. A more specific code is recorded when the token ' +
+      'ended because its owner, its client or its agent delegation did.',
+    spec: 'HTTP 200 active false (RFC 9767 section 3.3); recorded, not ' +
+      'sent' },
   { code: 'STS-GNAP-0550',
     summary: 'The GNAP demonstration resource server was reached while it ' +
       'is turned off (gnap.demoResourceServer). ' +
