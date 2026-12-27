@@ -2,6 +2,7 @@
 title: "A Resource Authorization Server can publish protected resource metadata"
 kind: added
 issue: 3028
+pr: 3488
 ---
 
 A Resource Authorization Server publishes an
