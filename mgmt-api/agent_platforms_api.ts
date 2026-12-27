@@ -27,6 +27,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
 import ApiRows = require('../common/api_rows');
+import CommonProperties = require('../common/properties');
 import AgentDoor = require('./agent_door');
 
 type Json = any;
@@ -40,6 +41,8 @@ interface AgentPlatformsApiDeps {
   // The register, lazily: requiring it here would build it before the
   // composition root installs one.
   loadPlatforms(): Json;
+  // Whose paging every agent list has.
+  loadAgents(): Json;
 }
 
 const BASE = '/admin-api/agent-platforms';
@@ -80,6 +83,9 @@ class AgentPlatformsApi {
       door: new AgentDoor(AgentDoor.defaultDeps()),
       loadPlatforms: function (): Json {
         return require('../common/agent_platforms');
+      },
+      loadAgents: function (): Json {
+        return require('../common/agents');
       }
     };
   }
@@ -130,6 +136,31 @@ class AgentPlatformsApi {
   }
 
   /**
+   * The registrations of an answer: all of them, or one page of those a
+   * search finds.
+   *
+   * @param rows - the registrations, as views
+   * @param query - `q`, `page` and `per`
+   * @returns `{ platforms }`, with `paging` where one of the three was asked
+   */
+  searched(rows: Json[], query: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentPlatformsApi.searched().");
+    let out: Json = { platforms: rows };
+    if (query.q || query.page || query.per) {
+      const q = String(query.q || '').trim().toLowerCase();
+      const found = rows.filter((one) => [one.name, one.issuer,
+        one.tenantValue, one.id].join('\n').toLowerCase().indexOf(q) >= 0);
+      const cut = this.deps.loadAgents().pageOf(query, found.length);
+      out = { platforms: found.slice(cut.offset, cut.offset + cut.perPage),
+        // The offset is this module's; JSON leaves out what is undefined.
+        paging: Object.assign(cut, { noun: '', offset: undefined }) };
+    }
+    log.debug("Leaving AgentPlatformsApi.searched().");
+    return out;
+  }
+
+  /**
    * Builds the operations' route table.
    *
    * @returns the route rows
@@ -146,7 +177,21 @@ class AgentPlatformsApi {
           { name: 'platform', in: 'query', required: false,
             schema: { type: 'string', maxLength: 128 },
             description: 'One registration, by the id this service ' +
-              'assigned. Omitted is all of them.' }
+              'assigned. Omitted is all of them.' },
+          { name: 'q', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 256 },
+            description: 'Only those with this text in their name, issuer, ' +
+              'tenant value or id, without case.' },
+          { name: 'page', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1 },
+            description: 'Which page to return, clamped. Without q, page ' +
+              'and per the answer is all of them.' },
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1,
+              maximum: CommonProperties.AGENT_PAGE_MAX, examples: [50] },
+            description: 'Rows per page. Defaults to ' +
+              CommonProperties.AGENT_PAGE_DEFAULT + ' and is capped at ' +
+              CommonProperties.AGENT_PAGE_MAX + '.' }
         ],
         handler: function (req, res): void {
           log.debug("Entering the management API platform read.");
@@ -160,8 +205,8 @@ class AgentPlatformsApi {
               self.sendRefusal(res, MISSING_CODE, [NO_SUCH],
                 HttpStatus.NOT_FOUND);
             } else {
-              self.sendJson(res, HttpStatus.OK,
-                { ok: true, platforms: found });
+              self.sendJson(res, HttpStatus.OK, Object.assign({ ok: true },
+                self.searched(found, req.query || {})));
             }
           } catch (e) {
             log.error(codes.tag('STS-AGENT-0606') +

@@ -120,6 +120,23 @@ function doors(owner) {
                body: function () {
                  return { owner: owner };
                } },
+    agents: { act: function (body) {
+                return require('../common/agents')
+                  .act('create', body, 'test');
+              },
+              body: function () {
+                return { owner: owner, sponsor: owner };
+              } },
+    // The store takes a name of the directory: the API resolves the text.
+    agentHosts: { act: function (body) {
+                    return require('../common/agent_hosts').create(
+                      { administrator: true, name: 'test' }, body);
+                  },
+                  body: function () {
+                    return { displayName: fresh('host'),
+                             owners: [require('../common/agents')
+                               .person(owner).dn] };
+                  } },
     attributeSources: { act: function (body) {
                           return attributeSources.act(Object.assign(
                             { action: 'add-source' }, body), CTX);

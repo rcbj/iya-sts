@@ -22,6 +22,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import ReasonField = require('../common/web_reason_field');
 import SettingsForms = require('./web_settings');
 
 type Json = any;
@@ -316,7 +317,7 @@ class DevicesPage {
         (c.source ? t.html('consoleDevices.deviceHtml.by',
                            { who: c.source }) : '') +
         (c.actor ? ', ' + esc(c.actor) : '') +
-        (c.reason ? ': ' + esc(c.reason) : '')
+        (c.reason ? ': ' + esc(ReasonField.said(c.reason, t)) : '')
         : t.html('consoleDevices.deviceHtml.neverChanged');
     };
     // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the facts and
@@ -359,7 +360,8 @@ class DevicesPage {
             previous: d.riskChange.previous ||
                       t.text('consoleDevices.deviceHtml.unassessed'),
             at: d.riskChange.at, who: d.riskChange.source }) +
-          (d.riskChange.reason ? ': ' + esc(d.riskChange.reason) : '') +
+          (d.riskChange.reason ? ': ' +
+            esc(ReasonField.said(d.riskChange.reason, t)) : '') +
           '</small>' : '') + '</td></tr>' +
       '<tr><th>' + t.html('consoleDevices.deviceHtml.thNativeSso') +
       '</th><td>' + (d.nativeSso ? (d.sessionLive
@@ -426,9 +428,9 @@ class DevicesPage {
       '<select id="dev-c-status" name="status">' +
       this.options(vocabulary.compliance, d.compliance, null) +
       '</select><label for="dev-c-reason">' +
-      t.html('consoleDevices.deviceHtml.reason') + '</label><input ' +
-      'type="text" ' +
-      'id="dev-c-reason" name="reason" size="40" maxlength="500"></div>' +
+      t.html('consoleDevices.deviceHtml.reason') + '</label>' +
+      ReasonField.control('compliance', t, { id: 'dev-c-reason',
+                                             max: 500 }) + '</div>' +
       '<div class="formrow"><button type="submit">' +
       t.html('consoleDevices.deviceHtml.setCompliance') + '</button>' +
       '</div></form>');
@@ -440,17 +442,16 @@ class DevicesPage {
         hidden('action', 'set-status') + hidden('id', d.id) +
         hidden('status', 'active') + '<div class="formrow"><label ' +
         'for="dev-s-reason">' + t.html('consoleDevices.deviceHtml.reason') +
-        '</label><input type="text" ' +
-        'id="dev-s-reason" name="reason" size="40" maxlength="500">' +
-        '<button type="submit">' +
+        '</label>' + ReasonField.control('deviceBack', t,
+          { id: 'dev-s-reason', max: 500 }) + '<button type="submit">' +
         t.html('consoleDevices.deviceHtml.restore') + '</button></div></form>'
       : kit.note(t.html('consoleDevices.deviceHtml.markNote')) +
         '<form method="post" action="' + LIST + '">' +
         hidden('action', 'set-status') + hidden('id', d.id) +
         hidden('status', 'compromised') + '<div class="formrow"><label ' +
         'for="dev-s-reason">' + t.html('consoleDevices.deviceHtml.reason') +
-        '</label><input type="text" ' +
-        'id="dev-s-reason" name="reason" size="40" maxlength="500">' +
+        '</label>' + ReasonField.control('deviceLost', t,
+          { id: 'dev-s-reason', max: 500 }) +
         '<button type="submit" class="danger">' +
         t.html('consoleDevices.deviceHtml.markCompromised') + '</button>' +
         '</div></form>'));

@@ -281,8 +281,14 @@ is yours.
 `mail.ratePerRecipient` and `mail.ratePerCategory` cap how many messages one
 person is sent in `mail.rateWindowS`, counted across the cluster. A storm of
 events or a hostile "forgot password" button therefore cannot turn this service
-into a mail cannon (`STS-MAIL-0010`). A notice about one act is sent once in
-`mail.dedupWindowS`, however many doors reported it.
+into a mail cannon (`STS-MAIL-0010`). A message that waits for the person's
+answer (an agent's request for approval, or a client's request for access) has
+a category ceiling of its own, so notices do not use it up. It still counts
+toward `mail.ratePerRecipient`. The first message over a ceiling is recorded in
+the audit log, and the others in the same `mail.rateWindowS` are not. Nothing
+is lost when an approval's message is over it: the request waits on the
+person's page, and a portal they have open is told as always. A notice about
+one act is sent once in `mail.dedupWindowS`, however many doors reported it.
 
 The outbox holds at most `mail.maxRows` rows per realm (10,000). The oldest
 finished rows go first, and a pending row never: a message that would take

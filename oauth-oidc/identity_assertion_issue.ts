@@ -137,7 +137,7 @@ class IdentityAssertionIssue {
     const clientId = String(input.clientId || '');
     if (input.clientAuthenticated !== true || !clientId) {
       log.debug("Leaving IdentityAssertionIssue.mint(). The client.");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0873',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0900',
         'invalid_client',
         'The client that asks for an identity assertion has to ' +
         'authenticate.', HttpStatus.UNAUTHORIZED);
@@ -149,7 +149,7 @@ class IdentityAssertionIssue {
     const kind = String(input.subjectTokenType || '');
     if (kind !== REFRESH_TYPE && kind !== ID_TOKEN_TYPE) {
       log.debug("Leaving IdentityAssertionIssue.mint(). Not an identity.");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0875',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0902',
         'invalid_request',
         'The subject_token of an identity assertion has to be an ID ' +
         'Token or a refresh token. An access token is not an identity ' +
@@ -158,7 +158,7 @@ class IdentityAssertionIssue {
     const audience = IdentityAssertionIssue.oneAudience(input.audiences);
     if (!audience) {
       log.debug("Leaving IdentityAssertionIssue.mint(). The audience.");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0874',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0901',
         'invalid_target',
         'Name the one authorization server the identity assertion is ' +
         'for, in audience.');
@@ -183,7 +183,7 @@ class IdentityAssertionIssue {
           'invalid_grant',
           'The refresh token is expired, so no identity assertion is ' +
           'issued from it.')
-        : IdentityAssertionIssue.refusal('STS-AGENT-0875',
+        : IdentityAssertionIssue.refusal('STS-AGENT-0902',
           'invalid_request',
           'The ID Token is expired, so no identity assertion is issued ' +
           'from it.');
@@ -259,7 +259,7 @@ class IdentityAssertionIssue {
         !IdentityAssertionIssue.hears(claims, clientId) ||
         OTHER_TYPS.indexOf(typ) >= 0) {
       log.debug("Leaving IdentityAssertionIssue.idTokenClaims().");
-      return IdentityAssertionIssue.refusal('STS-AGENT-0875',
+      return IdentityAssertionIssue.refusal('STS-AGENT-0902',
         'invalid_request',
         'The ID Token could not be verified as one this authorization ' +
         'server issued for the client that asks.');

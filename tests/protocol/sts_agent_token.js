@@ -428,7 +428,7 @@ async function approvals() {
       { requested_token_type: TYPE + 'wag' });
   }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));
   job.check('4. an exchange never issues a workload grant', function () {});
-  await kit.refusedAs(BASE, 'STS-AGENT-0875', function () {
+  await kit.refusedAs(BASE, 'STS-AGENT-0902', function () {
     return exchange(asking.client, person,
       { requested_token_type: TYPE + 'id-jag' });
   }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));

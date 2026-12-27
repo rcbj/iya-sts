@@ -284,7 +284,8 @@ async function test() {
       'risk.assessSignIns': false, 'transactions.enforce': 'warn' } });
   const w = await worlds.world(BASE);
   const agent = await w.agent('one', true);
-  agent.host = (await kit.call('GET', BASE + '/admin-api/agent-hosts'))
+  agent.host = (await kit.call('GET', BASE +
+    '/admin-api/agent-hosts?q=' + encodeURIComponent(agent.client)))
     .json.hosts.filter(function (one) {
       return one.clientId === agent.client;
     })[0].id;

@@ -492,11 +492,12 @@ in `iss`. A sign-in that fails one of these does not complete.
 
 ### Requiring a sender constraint — six settings
 
-Neither mode requires DPoP or mutual TLS. OAuth 2.1 section 4.3.1 lets a public
-client's refresh token be **either** sender-constrained **or** rotated, and this
-service rotates. RFC 9700 section 2.2.1 makes a sender-constrained access token
-a SHOULD. These six settings go further, and every one of them is **off by
-default**:
+Neither mode requires DPoP or mutual TLS by name. OAuth 2.1 section 4.3.1
+lets a public client's refresh token be **either** sender-constrained **or**
+rotated, and this service rotates. RFC 9700 section 2.2.1 makes a
+sender-constrained access token a SHOULD. Five of these six settings stay
+**off unless set**. `oauth2.accessTokenRequireSenderConstraint` is **on in
+product and off in development** (ASVS 5.0.0 10.3.5 and 10.4.14):
 
 | Setting | Effect |
 |---|---|
@@ -505,22 +506,32 @@ default**:
 | `oauth2.refreshTokenRequireMtls` | the same for a client certificate (section 7.1 still passes a certificate-authenticated client) |
 | `oauth2.accessTokenRequireDpop` | every protected resource refuses an access token that is not DPoP-bound and proved |
 | `oauth2.accessTokenRequireMtls` | the same for a certificate-bound token |
-| `oauth2.accessTokenRequireSenderConstraint` | no access token is minted unless the request binds it, by a DPoP proof or the connection's client certificate, either one; the authorization endpoint refuses a `token` response type (ASVS 5.0.0 10.3.5, 10.4.14) |
+| `oauth2.accessTokenRequireSenderConstraint` | on in product, off in development: no access token is minted unless the request binds it, by a DPoP proof or the connection's client certificate, either one; a resource refuses a presented token bound to neither (`STS-OAUTH-1056`); the authorization endpoint refuses a `token` response type (ASVS 5.0.0 10.3.5, 10.4.14). Set `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false` to mint and accept bearer tokens |
 
 * **The refresh settings refuse the whole token request**, access token
   included. Half a token set is worse than an error, because the client finds
   the missing half an hour later, at a refresh it cannot make.
 * **An unbound refresh token is refused**, not bound on first use. Binding it
   would let whoever holds it choose the key.
-* **The access-token settings apply at the resource side only.** The token
-  endpoint keeps minting Bearer tokens and the resources refuse them, so a
-  client can be driven against the refusal. They cover UserInfo, the
+* **The two named-binding settings apply at the resource side only.**
+  `oauth2.accessTokenRequireDpop` and `oauth2.accessTokenRequireMtls` leave
+  the token endpoint minting Bearer tokens, and the resources refuse them,
+  so a client can be driven against the refusal. They cover UserInfo, the
   OpenID4VCI endpoints, `/scim/v2`, Shared Signals,
   `/admin-api` and the debugger. They do not cover GNAP tokens, a registration
   access token, or endpoints that take a token as a parameter (introspection,
   revocation, token exchange). A token this service did not issue is held to
   the rule too. `/admin/api-explorer` stops working while
   `oauth2.accessTokenRequireDpop` is on.
+* **The sender-constraint setting covers issuance and the resource.** While
+  it is on, the token endpoint refuses to mint an unbound token
+  (`STS-OAUTH-1013`) and a resource refuses a presented token bound to
+  neither (`STS-OAUTH-1056`). A proved DPoP binding or a matching client
+  certificate is enough. The two named-binding settings stay off, so a
+  token that carries one of those bindings is accepted. The console, the
+  portal and the report application already send DPoP. An operator can
+  turn the setting off, and those public clients stay public, so a later
+  assessment can still find the control incomplete.
 * **The mutual TLS settings need `global.https`.** Without it, every affected
   request is refused.
 * The console and portal clients (`sts-admin-console`, `sts-user-portal`) are

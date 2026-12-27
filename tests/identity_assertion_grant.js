@@ -208,13 +208,13 @@ function childMain() {
         narrowed.scope.indexOf(w.WRITE) < 0,
       '7. the realm would have allowed both', JSON.stringify(narrowed));
       const denied = await w.refusedFor('7. and another server\'s policy ' +
-        'refuses the same person', 'STS-AGENT-0877', wideJag(),
+        'refuses the same person', 'STS-AGENT-0904', wideJag(),
       Object.assign({}, wideAsk, { resourceAs: { issuers: resource.issuers,
         policy: { deny: true } } }));
       note(denied.error === 'access_denied', '7. as access denied',
         denied.error);
       await w.refusedFor('7. an issuer this server did not configure',
-        'STS-AGENT-0876', wideJag(), Object.assign({}, wideAsk,
+        'STS-AGENT-0903', wideJag(), Object.assign({}, wideAsk,
           { resourceAs: { issuers: [{ issuer: 'https://nope.example',
             federation: OTHER }] } }));
       await w.refusedFor('7. a mail address links nobody on this server',

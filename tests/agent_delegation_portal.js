@@ -26,6 +26,11 @@
 //  5. A person who is not in the directory, a missing scope, something that
 //     is not an agent, and one too many are refused.
 //  6. How many agents in a row is at most what the realm allows a person.
+//  7. The form offers what is configured: the person's own agents by name,
+//     the permissions its client may ask for in the application's words, and
+//     what the realm's rules ask about each time. A grant of one names no
+//     audience and has the right ones, and the page draws no id and no
+//     address outside its folded part.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -270,6 +275,16 @@ function ending(t, ask, alice) {
     other.status === HttpStatus.OK,
     'fixture: a chain of two, and the child\'s own delegation',
     JSON.stringify([top, child, other]));
+  const pages = require('../portal/web_agent_delegations');
+  const said = ask(alice, 'GET', ONE, { id: top.body.id }).body.delegation;
+  const table = pages.render({ kind: 'delegation', delegation: said },
+    { t: { html: String }, query: {} }).split('<details')[0];
+  t.equal(ask(alice, 'GET', LIST, { agent: a }).body.offer.backupGroup, '',
+    '4. no group is chosen for somebody who never named one');
+  t.check(said.delegateNames.length === 1 &&
+    said.delegateNames[0].indexOf('urn:') < 0 &&
+    table.indexOf(said.delegateNames[0]) > 0 && table.indexOf(b) < 0,
+  '4. the page names the agent it may be passed to', JSON.stringify(said));
   const open = function (agent, id) {
     return sessions.open({ agentId: agent, delegationId: id,
       audience: AUDIENCE }).session.id;
@@ -390,6 +405,182 @@ function depth(t, ask, alice) {
   log.debug('Leaving depth().');
 }
 
+function offering(t, ask, alice, bob) {
+  log.debug('Entering offering().');
+  t.log.info('=== 7. the form offers what is configured ===');
+  const applications = require('../common/applications');
+  const actions = require('../admin-core/admin_actions');
+  const pages = require('../portal/web_agent_delegations');
+  const at = function (name) {
+    log.debug('Entering at().');
+    log.debug('Leaving at().');
+    return 'https://adp-' + name + '-' + RUN + '.example/';
+  };
+  const app = function (name, more) {
+    log.debug('Entering app().');
+    const id = 'adp-' + name + '-' + RUN;
+    actions.applicationsAction(Object.assign({ action: 'create',
+      identifier: id, name: name, 'field.oauthClientId': id,
+      'field.oauthAudience': at(name) }, more), ['oauth2']);
+    log.debug('Leaving app().');
+    return id;
+  };
+  const add = function (id, attribute, value) {
+    log.debug('Entering add().');
+    const said = actions.applicationsAction({ action: 'add',
+      application: id, attribute: attribute, value: value });
+    log.debug('Leaving add().');
+    return said;
+  };
+  const payroll = app('payroll', { 'field.oauthPermissionBaseUri':
+    at('payroll'), 'field.oauthPermission': 'read|Read payroll entries' });
+  add(payroll, 'oauthPermission', 'pay|Pay somebody');
+  add(payroll, 'oauthPermission', 'close|Close the books');
+  const bridge = app('bridge', {});
+  const client = app('client', {});
+  // Another agent's client, which this one's requests go through.
+  const middle = app('middle', {});
+  const other = agentOf(bob, 'between ' + RUN);
+  agents.act('issueCredential', { id: other.replace('urn:uuid:', ''),
+    kind: 'oauth-client', ref: middle }, ADMIN);
+  [payroll, bridge, middle].forEach(function (one) {
+    add(client, 'appAllowedToDelegateTo', one);
+  });
+  ['read', 'pay'].forEach(function (one) {
+    add(client, 'oauthDelegatedPermission', at('payroll') + one);
+  });
+  t.check(applications.permissionsOf(applications.get(payroll)).length === 3,
+    'fixture: an application with three permissions');
+  const urn = agentOf(alice, 'offered ' + RUN);
+  agents.act('issueCredential', { id: urn.replace('urn:uuid:', ''),
+    kind: 'oauth-client', ref: client }, ADMIN);
+  config.setOverride('agents.operationClasses',
+                     'read=read,pay=consequential');
+  try {
+    const list = ask(alice, 'GET', LIST).body;
+    t.check(list.offer === null && list.agents.some(function (one) {
+      return one.id === urn && one.name === 'offered ' + RUN;
+    }), '7. her agent is there by its name', JSON.stringify(list.agents));
+    t.check(!ask(bob, 'GET', LIST).body.agents.some((one) => one.id === urn),
+      '7. and is not in another person\'s list');
+    const view = ask(alice, 'GET', LIST, { agent: urn }).body;
+    const offer = view.offer || { permissions: [], operations: [] };
+    t.equal(offer.permissions.map((one) => one.description + '=' +
+      one.scopes.join()).sort().join(' '),
+    'Pay somebody=' + at('payroll') + 'pay Read payroll entries=' +
+      at('payroll') + 'read',
+    '7. what its client may ask for, as the application describes it, and ' +
+      'not what it may not');
+    t.equal(offer.operations.map((one) => [one.name, one.class,
+      one.asks].join(':')).join(' '), 'read:read:false ' +
+      'pay:consequential:true', '7. with what she is asked about each time');
+    t.check(offer.through.length === 1, '7. and what it passes through',
+      JSON.stringify(offer.through));
+    t.equal((offer.agents || []).map((one) => one.id).join(), other,
+      '7. and the agent it works through, which is not a place');
+    const html = pages.render(view, { t: { html: (key, values) => key + ' ' +
+      Object.values(values || {}).join(' ') }, query: {} });
+    const exact = html.indexOf('id="agent-by-hand"');
+    const form = html.slice(html.indexOf('id="agent-offer"'), exact);
+    t.check(form.indexOf('Read payroll entries') > 0 &&
+      (form.match(/<input type="text"[^>]*>/g) || []).every((one) =>
+        !/ name=/.test(one)) &&
+      form.replace(/<[^>]*>/g, ' ').indexOf('https://') < 0,
+    '7. nothing that is typed is sent, and the form shows no address', form);
+    const typed = html.slice(exact);
+    t.check(exact > 0 && /<details id="agent-by-hand">/.test(html) &&
+      typed.indexOf('type="hidden" name="agent" value="' + urn) > 0 &&
+      typed.indexOf('<option value="' + at('payroll') + 'pay">Pay ' +
+        'somebody<') > 0 &&
+      typed.indexOf('<option value="' + other + '">between ') > 0 &&
+      ['scopes', 'operations', 'delegates'].every((one) =>
+        typed.indexOf('<select data-adds="' + one + '"') > 0),
+    '7. exact values are folded, and what is known is added from lists',
+    typed);
+    const lost = pages.render(list, { t: { html: (key, values) => key + ' ' +
+      Object.values(values || {}).join(' ') },
+    query: { agent: 'nobody' } });
+    t.check(lost.indexOf('portalAgents.offer.unknown nobody') > 0 &&
+      lost.indexOf('<details id="agent-other" open>') > 0 &&
+      lost.indexOf('name="scopes"') < 0,
+    '7. an id nobody has is said to be unknown, and asked for again', lost);
+    adding(t);
+    const made = ask(alice, 'POST', LIST, { agent: urn,
+      scopes: [at('payroll') + 'read'], operations: ['read'],
+      expiresInDays: 1 });
+    const row = made.status === HttpStatus.OK ?
+      delegations.read(made.body.id).relationship : { audiences: [] };
+    const next = String((made.body || {}).go || '');
+    const words = { t: { html: (key, values) => key + ' ' +
+      Object.values(values || {}).join(' ') }, query: {} };
+    const listed = next === '/portal/agent-delegations' ? pages.render(
+      ask(alice, 'GET', LIST).body, words) : '';
+    t.check(made.body.view === undefined &&
+      listed.indexOf('data-id="' + made.body.id) > 0 &&
+      listed.indexOf('portalAgents.offer.unknown') < 0,
+    '7. a grant leads to the list, which has it and names no unknown agent',
+    next + ' ' + listed);
+    t.equal(row.audiences.slice().sort().join(' '),
+      [at('bridge'), at('payroll')].join(' '),
+      '7. a grant that names no audience has the right ones');
+    const shown = made.status === HttpStatus.OK ?
+      ask(alice, 'GET', ONE, { id: made.body.id }).body.delegation : {};
+    t.equal([shown.allows, shown.places && shown.places.length].join('/'),
+      'Read payroll entries/2', '7. and is read back in words');
+    const passed = { agent: 'urn:uuid:to', agentName: 'The second',
+      by: 'urn:uuid:from', byName: 'The first', status: 'active',
+      scopes: ['urn:scope'], allows: ['Read payroll entries'] };
+    const drawn = pages.render({ kind: 'delegation', onward: [passed,
+      Object.assign({}, passed, { agentName: '', agent: 'urn:uuid:none' })],
+    delegation: Object.assign({}, shown, { agentName: 'The first' }) },
+    { t: { html: (key, values) => key + ' ' +
+      Object.values(values || {}).join(' ') }, query: {} });
+    const table = drawn.slice(drawn.lastIndexOf('<table>'));
+    t.check(/The first.*The second.*Read payroll entries/.test(table) &&
+      !/urn:(scope|uuid:(to|from))/.test(table) &&
+      table.indexOf('urn:uuid:none') > 0,
+    '7. what was passed on is in names and words, and an agent with no ' +
+      'name by its id', table);
+    t.equal(ask(alice, 'POST', LIST, { agent: urn, scopes: [],
+      operations: ['read'], expiresInDays: 1 }).code, 'STS-AGENT-0412',
+    '7. a form with no box checked is refused');
+    t.check(ask(alice, 'GET', LIST, { agent: nodeCrypto.randomUUID() })
+      .body.offer === null, '7. an id nobody has offers nothing');
+  } finally {
+    config.clearOverride('agents.operationClasses');
+  }
+  log.debug('Leaving offering().');
+}
+
+// A list that adds to a text field: what is chosen is written once.
+function adding(t) {
+  log.debug('Entering adding().');
+  const AddsField = require('../portal/web_adds_field');
+  let chosen = null;
+  const field = { value: 'typed', addEventListener: () => undefined };
+  const under = {};
+  const list = { value: '', form: { elements: { scopes: field } },
+    options: [{ value: '', textContent: 'Choose' },
+      { value: 'a b', textContent: 'Read' },
+      { value: 'c', textContent: 'Pay' }],
+    closest: () => ({ querySelector: () => under }),
+    getAttribute: () => 'scopes',
+    addEventListener: (name, fn) => { chosen = fn; } };
+  t.equal(AddsField.wire({ querySelectorAll: () => [list] }), 1,
+          '7. a list is wired');
+  ['a b', 'b', ''].forEach(function (one) {
+    list.value = one;
+    chosen();
+  });
+  t.equal(field.value + '/' + list.value, 'typed a b/',
+          '7. what is chosen is added once, beside what was typed');
+  t.equal(under.textContent, 'Read',
+          '7. and what the field holds is named under it');
+  t.equal(AddsField.list('scopes', [], {}), '',
+          '7. and no list is drawn with nothing to add');
+  log.debug('Leaving adding().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   const alice = person('alice');
@@ -402,6 +593,7 @@ function run(t) {
   ending(t, ask, alice);
   refusing(t, ask, alice);
   depth(t, ask, alice);
+  offering(t, ask, alice, bob);
   log.debug('Leaving run().');
 }
 

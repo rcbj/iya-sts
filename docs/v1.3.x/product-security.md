@@ -587,6 +587,31 @@ session cookie) needs Admin Read to read and Admin Write to write.
   holds a public client's `client_id`, so an earlier answer does not cover it.
   This service's own applications are not asked. See
   [Consent](oauth-oidc.md#consent).
+* **A client authenticates with a public key**
+  (`oauth2.requirePublicKeyClientAuthentication`, on in product). A shared
+  secret (`client_secret_basic`, `client_secret_post`, `client_secret_jwt`)
+  is refused `invalid_client` (`STS-OAUTH-1057`), and so is a public client,
+  except `sts-admin-console`, `sts-user-portal`, `sts-report` and
+  `sts-remote-pep` while their method is `none`. Those four stay public and
+  do not meet ASVS 5.0.0 10.4.16: the three browsers cannot hold a private
+  key, and the remote PEP proves its key on the grant assertion rather than
+  as client authentication. An omitted method is `client_secret_basic` and
+  is refused. Device authorization and revocation refuse any other public
+  client. The seeded `sts-api-client` uses a shared secret, so it does not
+  authenticate until
+  `STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION=false`; the console
+  remains the way in. Development leaves the setting off. See
+  [Client authentication](oauth-oidc.md#client-authentication).
+* **An authorization request is pushed.** Product requires a `request_uri`
+  this service issued at `/oauth2/par`
+  (`oauth2.requirePushedAuthorizationRequests`, ASVS 5.0.0 10.4.13).
+  `authorization_details` must come through that push
+  (`oauth2.authorizationDetailsRequirePar`, ASVS 5.0.0 10.4.15). A signed
+  request object passed by value is refused, because it travels in the
+  browser. A request with no `authorization_details` is unaffected. The
+  three browser applications push when discovery requires it. Development
+  leaves both settings off. See
+  [Pushed authorization requests](configure-oidc-flows.md#pushed-authorization-requests).
 * **Single sign-on asks before it signs a person in** to a SAML 2.0 service
   provider, a SAML 1.1 relying party or a WS-Federation relying party, once
   per application, on the same consent screen (ASVS 5.0.0 7.6.2).
@@ -612,11 +637,19 @@ session cookie) needs Admin Read to read and Admin Write to write.
   for highly sensitive requests. These requests are protected by TLS and by
   their token. The console's token is always DPoP-bound, and its DPoP proof
   (RFC 9449) signs the method, the address and a hash of the token, but not
-  the body. No setting adds a body signature. What narrows the gap is binding
-  every token to a key held by the caller: `oauth2.accessTokenRequireDpop`, or
-  `oauth2.accessTokenRequireMtls` for certificate-bound tokens, both off by
-  default, refuse a token presented without its proof at `/admin-api` and
-  SCIM, so a stolen token is of no use alone.
+  the body. No setting adds a body signature. Product already refuses an
+  access token bound to neither a proved DPoP key nor a matching client
+  certificate (`oauth2.accessTokenRequireSenderConstraint`,
+  `STS-OAUTH-1056`) at `/admin-api`, SCIM and the other resources that take
+  a presented access token, and the token endpoint refuses to mint one
+  (`STS-OAUTH-1013`). Either binding is enough. The two named-binding
+  settings, `oauth2.accessTokenRequireDpop` and
+  `oauth2.accessTokenRequireMtls`, stay off and still refuse a token that
+  lacks the one binding they name. Set
+  `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_SENDER_CONSTRAINT=false` to mint and
+  accept bearer tokens. An operator can turn that setting off, and the
+  four public clients this service seeds stay public, so a later assessment
+  can still find the control incomplete.
 
 ## Algorithms
 

@@ -109,7 +109,7 @@ async function scenario(s) {
   facts: { person: 'alice', agents: [to], scopes: ['documents.read'],
            delegation: grant.id, outcome: 'done' },
   page: { who: 'alice', delegation: grant.id, shows: ['Active',
-    s.services.store.audience], hides: ['documents.publish'] },
+    s.services.store.client], hides: ['documents.publish'] },
   token: { none: 'A grant issues nothing.' },
   received: { none: 'Nothing was called yet.' },
   audit: { action: 'delegation.grant', q: grant.id } });
