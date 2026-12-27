@@ -683,7 +683,10 @@ const MAP_KEY_PROSE = Object.freeze({
     '<strong>An AI agent.</strong> An application that an entry under ' +
       '<code>ou=agents</code> names as its client. The software acts under ' +
       'that agent\'s identity, and nobody is sitting at it. The first small ' +
-      'line says where the agent is in its lifecycle.'
+      'line says where the agent is in its lifecycle. A later line names ' +
+      'the agent host that stores that client id, when exactly one does, ' +
+      'and an ID-JAG credential when a workload reference on the agent ' +
+      'names an id-jag registration. Neither line is another party.'
   ]),
   issuance: Object.freeze([
     // Dotted, into the hexagon.
@@ -5636,6 +5639,10 @@ class AdminViews {
     if (agent) parts.push('AI agent, ' + agent.lifecycle);
     if (isPerson) parts.push('person');
     if (isApplication && !agent) parts.push('application');
+    // The host and an ID-JAG credential are further lines of this box.
+    // They are facts of the agent, read from what is already stored.
+    const agentFacts = agent ? this.delegationAgentLines(agent)
+      : { lines: [], title: '' };
     // WHICH STORE HAS NOT HEARD OF IT, and the two are different sentences. A
     // target drawn as a rectangle is missing from `ou=applications` — the
     // REGISTRY — and an initial identity drawn as a figure is missing from
@@ -5645,9 +5652,10 @@ class AdminViews {
     // one.
     const missing = shape === 'person' ? 'not in the directory' : 'not in ' +
         'the registry';
-    const sublabel = parts.length ? parts.join(' + ')
+    const sublabel = (parts.length ? parts.join(' + ')
                    : (node.chiefRole ? node.chiefRole + ', ' + missing :
-                      missing);
+                      missing)) +
+      (agentFacts.lines.length ? '\n' + agentFacts.lines.join('\n') : '');
 
     // Where the box goes when it is clicked. ONE link, where the table draws up
     // to two — an SVG shape can be inside one anchor and the party table under
@@ -5672,6 +5680,7 @@ class AdminViews {
           agent.lifecycle + '. Owner: ' + (agent.owner || 'nobody') +
           '. Purpose: ' + (agent.purpose || 'not given') + '.'
         : '',
+      agentFacts.title,
       node.presented && node.presented !== node.id
         ? 'presented as ' + node.presented : '',
       node.application && node.application !== node.id
@@ -5725,6 +5734,110 @@ class AdminViews {
              identifier: identifierLine, title: title,
              href: href,
              dashed: !isPerson && !isApplication && !agent };
+  }
+
+  // THE HOST AND AN ID-JAG CREDENTIAL OF AN AGENT BOX (#3028). Neither is a
+  // party. A host is the one `hostForClient` names for an OAuth client
+  // reference still on the agent: exactly one host stores that client id,
+  // and none or two is no host. An ID-JAG credential is a workload reference
+  // whose `platform` is a registration with profile `id-jag`. A registration
+  // on its own, a `wag` workload, and an OAuth client are not one. An
+  // unreadable register leaves the lines off: the picture decides nothing.
+  /**
+   * The host and ID-JAG lines of an agent box.
+   *
+   * @param agent - the agent as the register holds it
+   * @returns the extra sublabel lines, and the tooltip sentences
+   */
+  private delegationAgentLines(agent: any):
+      { lines: string[], title: string } {
+    const { log } = this.deps;
+    log.debug("Entering AdminViews.delegationAgentLines().");
+    let lines: string[] = [];
+    let titles: string[] = [];
+    try {
+      const register = require('../common/agents');
+      const hosts = require('../common/agent_hosts');
+      const platforms = require('../common/agent_platforms');
+      const bundle = register.Agents.bundle(agent.records);
+      const credentials = bundle ? bundle.credentials : [];
+      const named: { id: string, name: string, ref: string }[] = [];
+      credentials.forEach(function (cred: any): void {
+        if (!cred || cred.kind !== 'oauth-client' || !cred.ref) {
+          return;
+        }
+        const hostId = String(hosts.hostForClient(cred.ref) || '');
+        if (!hostId || named.some(function (one) {
+          return one.id === hostId;
+        })) {
+          return;
+        }
+        const got = hosts.get(hostId, false);
+        const view = got && got.ok === true ? got.host : null;
+        named.push({
+          id: hostId,
+          name: view && view.displayName ? String(view.displayName) :
+            hostId,
+          ref: String(cred.ref)
+        });
+      });
+      if (named.length === 1) {
+        lines.push('host: ' + named[0].name);
+        titles.push('Agent host: ' + named[0].name + ' (' + named[0].id +
+          '), for the client ' + named[0].ref +
+          '. It is not another party.');
+      } else if (named.length > 1) {
+        lines.push('hosts: ' + named.map(function (one) {
+          return one.name;
+        }).join(', '));
+        titles.push('Agent hosts: ' + named.map(function (one) {
+          return one.name + ' (' + one.id + '), client ' + one.ref;
+        }).join('; ') + '. None of them is another party.');
+      }
+      const jag: { line: string, title: string }[] = [];
+      credentials.forEach(function (cred: any): void {
+        if (!cred || cred.kind !== 'workload' || !cred.platform) {
+          return;
+        }
+        const platform = platforms.get(String(cred.platform));
+        if (!platform || platform.profile !== 'id-jag') {
+          return;
+        }
+        const called = platform.name || platform.issuer ||
+          String(cred.platform);
+        const status = String(cred.status || 'recorded');
+        const pair = [cred.issuer, cred.subject].filter(Boolean)
+          .join(' ');
+        jag.push({
+          line: 'ID-JAG: ' + called + ', ' + status,
+          title: 'ID-JAG credential of this agent: ' + called + ' (' +
+            platform.id + ')' + (pair ? ', ' + pair : '') + ', ' +
+            status + '. A workload reference whose platform is an ' +
+            'id-jag registration, not another party.'
+        });
+      });
+      const shown = jag.length > 3 ? jag.slice(0, 2) : jag;
+      shown.forEach(function (one) {
+        lines.push(one.line);
+        titles.push(one.title);
+      });
+      if (jag.length > 3) {
+        lines.push('ID-JAG: ' + (jag.length - 2) + ' more');
+        jag.slice(2).forEach(function (one) {
+          titles.push(one.title);
+        });
+      }
+    } catch (e) {
+      // A register that cannot be read leaves the box what the other
+      // stores say. The picture does not invent a host or a credential.
+      log.debug("Caught in AdminViews.delegationAgentLines(): " +
+        ((e && (e as Error).message) || e));
+      lines = [];
+      titles = [];
+    }
+    log.debug("Leaving AdminViews.delegationAgentLines(). " +
+      lines.length);
+    return { lines: lines, title: titles.join('\n') };
   }
 
   // THE AGENT A BOX IS (#3028), asked of the agent register by the client the

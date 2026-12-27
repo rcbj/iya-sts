@@ -208,7 +208,7 @@
     "text": "<strong>Gris et en pointillés, partant de l’hexagone : ce service a ÉMIS vers cette partie.</strong> Elle va vers celui qui a DEMANDÉ — l’intermédiaire lorsqu’une chaîne en a un, l’identité initiale sinon."
   },
   "delegation.mapKey.param.row14": {
-    "en": "c0cbbe3c3fc5d67e",
+    "en": "f4fe32ce7f64bcea",
     "text": "<strong>Un agent d’IA.</strong> Une application qu’une entrée sous <code>ou=agents</code> désigne comme son client. Le logiciel agit sous l’identité de cet agent, et personne n’est assis devant. La première petite ligne dit où en est l’agent dans son cycle de vie."
   },
   "delegation.mapKey.param.issuance0": {

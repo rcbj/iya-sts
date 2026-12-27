@@ -99,7 +99,11 @@ Revoking is final, and revokes what was passed on.
 
 **Monitoring → Delegation → the picture** shows the delegations that were
 used: who an agent acted for, and what it reached
-([Admin console → The pictures](admin-console.md#the-pictures)).
+([Admin console → The pictures](admin-console.md#the-pictures)). The agent's
+box also names its [host](agents.md#agent-hosts) when exactly one host stores
+the client's id, and an ID-JAG credential when a workload reference on the
+agent names an [id-jag registration](agents.md#agent-platforms). The host and
+the credential are facts of that box, not further parties.
 
 ### In the user portal
 

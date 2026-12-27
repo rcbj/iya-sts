@@ -376,6 +376,26 @@ class DelegationPage {
       '</tr>';
   }
 
+  // The host and ID-JAG sentences of an agent box. The picture draws them
+  // from the sublabel; the table draws the same lines.
+  /**
+   * The host and ID-JAG lines of an agent's look, as HTML.
+   *
+   * @param look - the node's look
+   * @returns the lines, or ''
+   */
+  static agentFactMarkup(look) {
+    const lines = String((look && look.sublabel) || '').split('\n')
+      .filter(function (line) {
+        return line.indexOf('host: ') === 0 ||
+          line.indexOf('hosts: ') === 0 ||
+          line.indexOf('ID-JAG: ') === 0;
+      });
+    return lines.map(function (line) {
+      return '<br><span class="state-none">' + kit.esc(line) + '</span>';
+    }).join('');
+  }
+
   // One node, as a row of the party index under the picture. The party cell is
   // `delegationPartyCell()`'s, so a box that links to one page in the diagram
   // still offers BOTH links here — see the note in delegationNodeLook().
@@ -419,6 +439,7 @@ class DelegationPage {
                   : look.shape === 'agent'
                     ? t.html('consoleDelegation.shapeAgent')
                     : look.shape) +
+        DelegationPage.agentFactMarkup(look) +
         (look.dashed
           ? '<br><span class="state-none" title="' +
             t.html('consoleDelegation.shapeDashedTitle') + '">' +
@@ -909,6 +930,7 @@ class DelegationPage {
                   : look.shape === 'agent'
                     ? t.html('consoleDelegation.shapeAgent')
                     : look.shape) +
+        DelegationPage.agentFactMarkup(look) +
         (look.dashed
           ? '<br><span class="state-none" title="' +
             t.html('consoleDelegation.shapeDashedTitle') + '">' +

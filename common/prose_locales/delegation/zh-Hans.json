@@ -208,7 +208,7 @@
     "text": "<strong>灰色虚线，从六边形出发：本服务向该参与方签发了凭据。</strong>它指向提出请求的一方——链中有中间方时指向中间方，没有时指向初始身份。"
   },
   "delegation.mapKey.param.row14": {
-    "en": "c0cbbe3c3fc5d67e",
+    "en": "f4fe32ce7f64bcea",
     "text": "<strong>一个 AI 代理。</strong>由 <code>ou=agents</code> 下的条目指明为其客户端的应用。软件以该代理的身份行事，没有人坐在它前面。第一行小字说明该代理处于其生命周期的哪个阶段。"
   },
   "delegation.mapKey.param.issuance0": {

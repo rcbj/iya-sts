@@ -208,7 +208,7 @@
     "text": "<strong>Abo at dashed, mula sa hexagon: NAG-ISSUE ang serbisyong ito sa party na iyon.</strong> Napupunta ito sa kung sino ang HUMINGI — ang intermediary kapag may chain, ang initial identity kapag wala."
   },
   "delegation.mapKey.param.row14": {
-    "en": "c0cbbe3c3fc5d67e",
+    "en": "f4fe32ce7f64bcea",
     "text": "<strong>Isang AI agent.</strong> Isang application na pinangalanan ng isang entry sa ilalim ng <code>ou=agents</code> bilang client nito. Kumikilos ang software sa ilalim ng pagkakakilanlan ng agent na iyon, at walang taong nakaupo rito. Sinasabi ng unang maliit na linya kung nasaan ang agent sa lifecycle nito."
   },
   "delegation.mapKey.param.issuance0": {

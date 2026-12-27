@@ -83,7 +83,9 @@
 //     `ou=applications`.
 //   * AN AI AGENT is a rectangle with a robot's head in it (#3028): an agent
 //     acts through its client, so it is that application's box, and a reader
-//     has to see that nobody is sitting at it.
+//     has to see that nobody is sitting at it. A host and an ID-JAG
+//     credential, when the look's sublabel carries them, are further lines
+//     of that same box. This file does not decide that they are there.
 //   * THIS SERVICE is a hexagon, and it carries the TRUST REALM, because a
 //     realm is a whole logical copy of this service and the picture of one
 //     realm is not the picture of another.
@@ -637,11 +639,25 @@ class DelegationDrawing {
     // https://esb.example.com` is 44 characters and would otherwise be cut to
     // `entityID / AppliesTo: https://…`, which keeps the half a reader already
     // knew and throws away the half they opened the picture for.
-    const subLines = (look.sublabel ?
-                      self.wrapLabel(look.sublabel, MAX_LABEL_CHARS + 6, 1)
-                      : [])
-      .concat(look.identifier ?
-              self.wrapLabel(look.identifier, MAX_LABEL_CHARS + 6, 2) : []);
+    //
+    // A newline in the sublabel is another sentence, each wrapped to one
+    // line. An agent's host and an ID-JAG credential are those sentences.
+    // A sublabel with no newline is the one line it has always been.
+    const subLines = [];
+    String(look.sublabel || '').split('\n').forEach(function (sentence) {
+      if (sentence) {
+        self.wrapLabel(sentence, MAX_LABEL_CHARS + 6, 1)
+          .forEach(function (line) {
+            subLines.push(line);
+          });
+      }
+    });
+    if (look.identifier) {
+      self.wrapLabel(look.identifier, MAX_LABEL_CHARS + 6, 2)
+        .forEach(function (line) {
+          subLines.push(line);
+        });
+    }
     let textW = 0;
     lines.forEach(function (one) {
       textW = Math.max(textW, self.textWidth(one, LABEL_SIZE));

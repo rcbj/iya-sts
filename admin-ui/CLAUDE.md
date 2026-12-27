@@ -3141,7 +3141,7 @@ merely FILTERS a list is not a drill-down, and this is not a filter, it is a
 second VIEW of the same list. A nineteenth sidebar tab would have shown nothing
 the tab above it does not already hold.
 
-Eight things about it are decisions rather than defaults.
+Eleven things about it are decisions rather than defaults.
 
 * **THE MODEL IS IN `../common/delegation.js` AND THE DRAWING IS IN
   `delegation_map.ts`, AND NEITHER KNOWS WHAT THE OTHER KNOWS.** `graph()` says
@@ -3204,6 +3204,19 @@ Eight things about it are decisions rather than defaults.
   (`delegationNodeRow()`, `userNodeRow()`), so the table and the picture cannot
   come to say different things, and the key has a row of its own explaining that
   the two small lines are different sentences.
+
+* **AN AGENT'S HOST AND AN ID-JAG CREDENTIAL ARE LINES OF THAT BOX, NOT
+  PARTIES.** `graph()` still has only parties and this service. The host is
+  the one `agent_hosts.hostForClient()` names for an OAuth client reference
+  on the agent: exactly one host stores that client id, and none or two is
+  no host. A host is not an entry under `ou=agents`, and the console has no
+  page of one, so the box still leads to the agent's page. An ID-JAG
+  credential is a workload reference whose `platform` is a registration with
+  profile `id-jag`. A registration on its own, a `wag` workload and an OAuth
+  client are not drawn as one. The sentences are further lines of
+  `look.sublabel` and of the tooltip, and both party tables draw them,
+  because the look's fields are closed and a new member would be a second
+  schema.
 
 * **IT IS `delegationView()`'s GRAPH, NOT A SECOND CALL.** That function builds
   it beside `chainList()` and puts it in `json.graph`, so this page, the

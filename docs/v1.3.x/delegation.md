@@ -1670,7 +1670,11 @@ refused before the policy is asked (`wst:InvalidRequest`, `STS-WSTRUST-0031`
     audience it registered, its client_id, or the subject it acts under
     with a `client_credentials` token (`urn:sts:client:<id>` in product);
   * an [AI agent](agents.md) is one box with the client it authenticates as,
-    marked as an agent;
+    marked as an agent. When exactly one [agent host](agents.md#agent-hosts)
+    stores that client id, the box names the host. When a workload reference
+    on the agent names an [id-jag registration](agents.md#agent-platforms),
+    the box names that ID-JAG credential. The host and the credential are
+    facts of the agent, not further parties;
   * drill-downs per chain, per application and per person.
 * **Who may act for whom** (the page's *policy* section) lists the configured
   relationships, actors with their semantics and subject groups, and

@@ -1688,6 +1688,10 @@ issued to.
 * A **rectangle with a robot's head inside** is an [AI agent](agents.md),
   under its display name, with where it is in its lifecycle. An agent and the
   client it authenticates as are one box, which leads to the agent's page.
+  When exactly one [agent host](agents.md#agent-hosts) stores that client id,
+  a later line names the host. When a workload reference on the agent names
+  an [id-jag registration](agents.md#agent-platforms), a later line names that
+  ID-JAG credential. Neither is another party on the picture.
 * *Acts for* is the delegation relationship — amber for an impersonation,
   green for a delegation. *Reaches* is what the credential was FOR: its
   audience. A dashed grey line from the hexagon is this service having issued

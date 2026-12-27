@@ -208,7 +208,7 @@
     "text": "<strong>從六角形出發的灰色虛線：本服務已「簽發」給該當事方。</strong>它指向「提出要求」的一方——鏈中有中介者時為中介者，沒有時為初始身分。"
   },
   "delegation.mapKey.param.row14": {
-    "en": "c0cbbe3c3fc5d67e",
+    "en": "f4fe32ce7f64bcea",
     "text": "<strong>一個 AI 代理程式。</strong>由 <code>ou=agents</code> 下的項目指明為其用戶端的應用程式。軟體以該代理程式的身分行事，沒有人坐在它前面。第一行小字說明該代理程式處於其生命週期的哪個階段。"
   },
   "delegation.mapKey.param.issuance0": {
