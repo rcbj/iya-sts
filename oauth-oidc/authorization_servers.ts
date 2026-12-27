@@ -51,6 +51,27 @@
 // `oauth2.rfc9700` has and it is kept for the same reason.
 //
 // ---------------------------------------------------------------------------
+// resource_authorization IS NOT A METADATA MEMBER (#3028, 2026-12-26).
+//
+// An identity assertion (ID-JAG) is redeemed at the authorization server
+// whose issuer identifier is the assertion's audience. That server is a
+// Resource Authorization Server. It has its own issuer, its own token
+// endpoint and its own policy, and it does not inherit the identity
+// provider's allow merely because both live in this process. Which identity
+// providers it trusts, which federation relationship resolves the subject,
+// and whether it narrows or refuses, are configuration of THIS server.
+//
+// The same `set` action stores it, under the reserved name
+// `resource_authorization`, on the profile rather than in `overrides`. A
+// value in `overrides` is published. The draft's section 9.7 says an
+// authorization server must not disclose its issuer allow list through the
+// discovery document, so this name never enters `overrides` or `removed`,
+// and `view()` does not return it. `remove` and `reset` of the name clear
+// it and publish nothing. An unknown member is still stored and published;
+// this name is the exception because publishing it would be the disclosure
+// the draft forbids, and because it changes what the token endpoint does.
+//
+// ---------------------------------------------------------------------------
 // A PROFILE IS THE AUTHORIZATION SERVER, NOT A DOCUMENT ABOUT ONE.
 //
 // This started as a way to publish a different discovery document per path, and
@@ -636,6 +657,9 @@ const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/;
 // ---------------------------------------------------------------------------
 import OauthOidcProperties = require('./properties');
 const MAX_PROFILES = OauthOidcProperties.MAX_PROFILES;
+// The reserved name of a Resource Authorization Server's configuration.
+// It is not a discovery member. See the file header.
+const RESOURCE_AUTHORIZATION = 'resource_authorization';
 const CHANGE_CLAIM_MS = OauthOidcProperties.PROFILE_CHANGE_CLAIM_MS;
 const CHANGE_READS = OauthOidcProperties.PROFILE_CHANGE_READS;
 const CHANGE_READ_MS = OauthOidcProperties.PROFILE_CHANGE_READ_MS;
@@ -897,7 +921,10 @@ class AuthorizationServers {
              // many times. An auto-created one has been asked for once by
              // definition; the count is what /admin/sts-metadata lists the
              // accessed ones by.
-             createdAt: Date.now(), seenAt: 0, seen: 0, autoCreated: false };
+             createdAt: Date.now(), seenAt: 0, seen: 0, autoCreated: false,
+             // Null until somebody configures this server as a Resource
+             // Authorization Server. Absent from the discovery document.
+             resourceAs: null };
   }
 
   /**
@@ -1347,6 +1374,224 @@ class AuthorizationServers {
     return { ok: true, profile: this.view(id) };
   }
 
+  // A non-empty string within the bound, or null.
+  private resourceText(value: unknown): string | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.resourceText().");
+    const text = typeof value === 'string' ? value.trim() : '';
+    const ok = !!text && text.length <= OauthOidcProperties.RESOURCE_TEXT_MAX;
+    log.debug("Leaving AuthorizationServers.resourceText(). " + ok);
+    return ok ? text : null;
+  }
+
+  // Every element a non-empty string, within the cap, or null.
+  private resourceStrings(value: unknown, cap: number): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.resourceStrings().");
+    if (!Array.isArray(value) || value.length > cap) {
+      log.debug("Leaving AuthorizationServers.resourceStrings(). No.");
+      return null;
+    }
+    const out: string[] = [];
+    for (let i = 0; i < value.length; i++) {
+      const text = this.resourceText(value[i]);
+      if (!text) {
+        log.debug("Leaving AuthorizationServers.resourceStrings(). No.");
+        return null;
+      }
+      out.push(text);
+    }
+    log.debug("Leaving AuthorizationServers.resourceStrings().");
+    return out;
+  }
+
+  // Why `resource_authorization` cannot be stored, or null when it can.
+  // `null` and `false` clear the role.
+  private resourceAuthorizationProblem(value: unknown): string | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.resourceAuthorizationProblem().");
+    if (value === null || value === false) {
+      log.debug("Leaving AuthorizationServers." +
+                "resourceAuthorizationProblem(). Cleared.");
+      return null;
+    }
+    const bad = 'resource_authorization is this server\'s own ' +
+      'configuration, not a discovery member. It is an object whose ' +
+      'issuers are { issuer, federation }, with an optional policy of ' +
+      'deny, scopes and resources, or null to clear it.';
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      log.debug("Leaving AuthorizationServers." +
+                "resourceAuthorizationProblem(). Not an object.");
+      return bad;
+    }
+    const row = value as Json;
+    const names = Object.keys(row);
+    if (!names.every(function (one: string): boolean {
+      return one === 'issuers' || one === 'policy';
+    }) || !Array.isArray(row.issuers)) {
+      log.debug("Leaving AuthorizationServers." +
+                "resourceAuthorizationProblem(). The shape.");
+      return bad;
+    }
+    if (row.issuers.length > OauthOidcProperties.RESOURCE_ISSUERS_MAX) {
+      log.debug("Leaving AuthorizationServers." +
+                "resourceAuthorizationProblem(). Too many issuers.");
+      return bad;
+    }
+    const seen: Record<string, boolean> = {};
+    for (let i = 0; i < row.issuers.length; i++) {
+      const one = row.issuers[i];
+      const issuer = one && typeof one === 'object' && !Array.isArray(one)
+        ? this.resourceText(one.issuer) : null;
+      const federation = issuer ? this.resourceText(one.federation) : null;
+      if (!one || typeof one !== 'object' || Array.isArray(one) ||
+          !Object.keys(one).every(function (key: string): boolean {
+            return key === 'issuer' || key === 'federation';
+          }) || !issuer || !federation || seen[issuer]) {
+        log.debug("Leaving AuthorizationServers." +
+                  "resourceAuthorizationProblem(). An issuer.");
+        return bad;
+      }
+      seen[issuer] = true;
+    }
+    if (row.policy !== undefined) {
+      const policy = row.policy;
+      if (!policy || typeof policy !== 'object' || Array.isArray(policy) ||
+          !Object.keys(policy).every(function (key: string): boolean {
+            return key === 'deny' || key === 'scopes' || key === 'resources';
+          }) || (policy.deny !== undefined &&
+            typeof policy.deny !== 'boolean') ||
+          (policy.scopes !== undefined && !this.resourceStrings(policy.scopes,
+            OauthOidcProperties.RESOURCE_VALUES_MAX)) ||
+          (policy.resources !== undefined && this.resourceStrings(
+            policy.resources, OauthOidcProperties.RESOURCE_VALUES_MAX) ===
+            null)) {
+        log.debug("Leaving AuthorizationServers." +
+                  "resourceAuthorizationProblem(). The policy.");
+        return bad;
+      }
+    }
+    log.debug("Leaving AuthorizationServers.resourceAuthorizationProblem().");
+    return null;
+  }
+
+  // The stored copy. `null` and `false` clear the role.
+  private resourceAuthorizationStored(value: unknown): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.resourceAuthorizationStored().");
+    if (value === null || value === false) {
+      log.debug("Leaving AuthorizationServers." +
+                "resourceAuthorizationStored(). Cleared.");
+      return null;
+    }
+    const row = value as Json;
+    const issuers = row.issuers.map((one: Json) => ({
+      issuer: this.resourceText(one.issuer),
+      federation: this.resourceText(one.federation)
+    }));
+    const stored: Json = { issuers: issuers };
+    if (row.policy) {
+      const policy: Json = {};
+      if (row.policy.deny !== undefined) {
+        policy.deny = row.policy.deny === true;
+      }
+      if (row.policy.scopes) {
+        policy.scopes = this.resourceStrings(row.policy.scopes,
+          OauthOidcProperties.RESOURCE_VALUES_MAX);
+      }
+      if (row.policy.resources) {
+        policy.resources = this.resourceStrings(row.policy.resources,
+          OauthOidcProperties.RESOURCE_VALUES_MAX);
+      }
+      stored.policy = policy;
+    }
+    log.debug("Leaving AuthorizationServers.resourceAuthorizationStored(). " +
+              issuers.length);
+    return stored;
+  }
+
+  // Clears the role and any copy that was published by mistake. Returns
+  // whether anything was there.
+  private dropResourceAuthorization(profile: Json, name: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.dropResourceAuthorization().");
+    if (name !== RESOURCE_AUTHORIZATION) {
+      log.debug("Leaving AuthorizationServers." +
+                "dropResourceAuthorization(). Not that name.");
+      return false;
+    }
+    const had = !!profile.resourceAs ||
+      Object.prototype.hasOwnProperty.call(profile.overrides || {}, name) ||
+      (profile.removed || []).indexOf(name) >= 0;
+    profile.resourceAs = null;
+    if (profile.overrides) {
+      delete profile.overrides[name];
+    }
+    profile.removed = (profile.removed || []).filter(function (one) {
+      return one !== name;
+    });
+    log.debug("Leaving AuthorizationServers.dropResourceAuthorization(). " +
+              had);
+    return had;
+  }
+
+  /**
+   * The Resource Authorization Server configuration of one profile, or null
+   * when this server is not one. A copy: the caller cannot publish it by
+   * editing the stored row.
+   *
+   * @param id - the profile id; the default server when it is empty
+   * @returns `{ issuers, policy }` or null
+   */
+  resourceAuthorization(id: unknown): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.resourceAuthorization().");
+    const key = String(id || DEFAULT_ID).trim() || DEFAULT_ID;
+    const profile = this.get(key);
+    const row = profile && profile.resourceAs;
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      log.debug("Leaving AuthorizationServers.resourceAuthorization(). No.");
+      return null;
+    }
+    log.debug("Leaving AuthorizationServers.resourceAuthorization().");
+    return JSON.parse(JSON.stringify(row));
+  }
+
+  /**
+   * Whether this profile redeems an identity assertion as a Resource
+   * Authorization Server.
+   *
+   * @param id - the profile id
+   * @returns true when that role is configured
+   */
+  isResourceAuthorization(id: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.isResourceAuthorization().");
+    const out = !!this.resourceAuthorization(id);
+    log.debug("Leaving AuthorizationServers.isResourceAuthorization(). " +
+              out);
+    return out;
+  }
+
+  /**
+   * Whether this profile issues an identity assertion. The default server
+   * always does, including when it is also a Resource Authorization Server.
+   * A named server does unless it is one: that server redeems, and
+   * advertising issuance there would describe a server that is not there.
+   *
+   * @param id - the profile id
+   * @returns true when this server issues
+   */
+  issuesIdentityAssertion(id: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.issuesIdentityAssertion().");
+    const key = String(id || DEFAULT_ID).trim() || DEFAULT_ID;
+    const out = key === DEFAULT_ID || !this.isResourceAuthorization(key);
+    log.debug("Leaving AuthorizationServers.issuesIdentityAssertion(). " +
+              out);
+    return out;
+  }
+
   /**
    * Overrides one member of a profile.
    *
@@ -1391,6 +1636,39 @@ class AuthorizationServers {
         // line: `https://example.com/token` is the ordinary case.
         value = rawValue;
       }
+    }
+    // THE RESOURCE AUTHORIZATION SERVER (#3028). Not a discovery member:
+    // storing it in overrides would publish the issuer allow list, which
+    // the draft forbids, and would leave the token endpoint unchanged.
+    // Cleared by null or false. A copy that was published by an earlier
+    // mistake is taken out of overrides and removed.
+    if (name === RESOURCE_AUTHORIZATION) {
+      const problem = this.resourceAuthorizationProblem(value);
+      if (problem) {
+        log.debug("Leaving AuthorizationServers.setMember(). Not a " +
+                  "Resource Authorization Server configuration.");
+        return errorCodes.mark({ ok: false, errors: [problem] },
+                                'STS-ADMIN-1143');
+      }
+      this.dropResourceAuthorization(profile, name);
+      profile.resourceAs = this.resourceAuthorizationStored(value);
+      this.save(id, profile);
+      const trusted = profile.resourceAs
+        ? profile.resourceAs.issuers.length : 0;
+      log.info('authorization_servers: profile "' + id + '" ' +
+               (profile.resourceAs
+                 ? 'is a Resource Authorization Server, trusting ' +
+                   trusted + ' identity provider(s). Not published.'
+                 : 'is not a Resource Authorization Server.'));
+      log.debug("Leaving AuthorizationServers.setMember(). Resource " +
+                "authorization.");
+      return { ok: true, profile: this.view(id),
+               message: profile.resourceAs
+                 ? '"' + id + '" redeems an identity assertion as a ' +
+                   'Resource Authorization Server. That configuration is ' +
+                   'not a discovery member and is not published.'
+                 : '"' + id + '" is not a Resource Authorization Server. ' +
+                   'Nothing about that role is published.' };
     }
     // THE FAPI MEMBER IS A SWITCH, NOT A DOCUMENT (#138): a value this
     // service has no profile for is refused rather than stored, because a
@@ -1496,6 +1774,23 @@ class AuthorizationServers {
       log.debug("Leaving AuthorizationServers.removeMember().");
       return { ok: false, errors: ['Which member?'] };
     }
+    // Not an absence in the document: the role is server configuration,
+    // and publishing "this member is absent" would still name it.
+    if (name === RESOURCE_AUTHORIZATION) {
+      const had = this.dropResourceAuthorization(profile, name);
+      this.save(id, profile);
+      log.info('authorization_servers: profile "' + id + '" is not a ' +
+               'Resource Authorization Server.');
+      log.debug("Leaving AuthorizationServers.removeMember(). Resource " +
+                "authorization.");
+      return { ok: true, profile: this.view(id),
+               message: had
+                 ? '"' + id + '" is not a Resource Authorization Server. ' +
+                   'That is not published: resource_authorization is not ' +
+                   'a discovery member.'
+                 : '"' + id + '" was not a Resource Authorization Server, ' +
+                   'so nothing changed.' };
+    }
     delete profile.overrides[name];
     if (profile.removed.indexOf(name) < 0) {
       profile.removed.push(name);
@@ -1533,6 +1828,19 @@ class AuthorizationServers {
                                    '".'] };
     }
     const name = String(member || '').trim();
+    if (name === RESOURCE_AUTHORIZATION) {
+      const had = this.dropResourceAuthorization(profile, name);
+      this.save(id, profile);
+      log.debug("Leaving AuthorizationServers.resetMember(). Resource " +
+                "authorization.");
+      return { ok: true, profile: this.view(id),
+               message: had
+                 ? '"' + id + '" is not a Resource Authorization Server. ' +
+                   'That configuration is not a discovery member, so ' +
+                   'there is nothing to put back into the document.'
+                 : name + ' was not configured on "' + id +
+                   '", so nothing changed.' };
+    }
     const had = Object.prototype.hasOwnProperty.call(profile.overrides,
                                                      name) ||
                 profile.removed.indexOf(name) >= 0;
@@ -1739,6 +2047,9 @@ export = {
   change: slot.forward('change'),
   mergeProfiles: AuthorizationServers.mergeProfiles,
   create: slot.forward('create'),
+  resourceAuthorization: slot.forward('resourceAuthorization'),
+  isResourceAuthorization: slot.forward('isResourceAuthorization'),
+  issuesIdentityAssertion: slot.forward('issuesIdentityAssertion'),
   setMember: slot.forward('setMember'),
   removeMember: slot.forward('removeMember'),
   resetMember: slot.forward('resetMember'),

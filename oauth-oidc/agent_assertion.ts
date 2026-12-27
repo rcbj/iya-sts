@@ -103,8 +103,10 @@ class AgentAssertion {
   }
 
   /**
-   * Whether an RFC 8693 `requested_token_type` is one of the two grants. This
-   * service redeems them and issues neither.
+   * Whether an RFC 8693 `requested_token_type` is one of the two grants.
+   * A workload grant is redeemed and not issued. An identity assertion is
+   * issued by `identity_assertion_issue.ts` at a server that advertises
+   * issuance, and redeemed at the Resource Authorization Server.
    *
    * @param type - the token type asked for
    * @returns true for either

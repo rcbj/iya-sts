@@ -7029,8 +7029,22 @@ issuer's word for a name asks `barred()` there. A read of an UNVERIFIED token
 keys and spent; then `common/agent_issuance.ts` asks the policies. The registration's
 limits and the assertion's own are `limits`, holders of the same coverage
 question as each link of the delegation, so no subset is computed there. A
-check of authority added to that file is a bug. `tests/workload_grant.js`,
-`tests/identity_assertion_grant.js`.
+check of authority added to that file is a bug. The Resource Authorization
+Server's policy (`narrowed()`) is not that check. It runs after
+`agent_issuance` has already permitted the realm's decision, and it is
+this server's own allow: the assertion's scopes are inputs, and another
+authorization server in the same realm does not inherit them. Deleting it
+because this paragraph forbids a coverage comparison would make every
+Resource Authorization Server agree with the identity provider.
+`tests/workload_grant.js`, `tests/identity_assertion_grant.js`.
+
+**An identity assertion is issued from an ID Token or a refresh token**
+(`identity_assertion_issue.ts`). The default authorization server issues
+one. A named Resource Authorization Server redeems and does not. The
+subject is an ID Token this server issued to the authenticated client, or
+a refresh token it issued to that same client. An access token is not
+one. The answer has `token_type` `N_A` and carries no refresh token. A
+refresh token that fails its own check is recorded under that check.
 
 **An agent is made at its first use only after the policies were asked about
 it as it will be** (`wouldIssue()`, with `proposed` for the agent and `rows`

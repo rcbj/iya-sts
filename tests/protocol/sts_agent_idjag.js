@@ -26,6 +26,8 @@
 // 6. A Transaction Token of it, and every replacement, says the same and
 //    lives no longer. The realm's policy may name the issuers it is for.
 // 7. Where that issuer has several tenants, all three name the tenant.
+// 8. This realm's own authorization server issues an identity assertion
+//    from an ID Token or a refresh token, and not from an access token.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -361,13 +363,67 @@ async function tenants() {
   log.debug('Leaving tenants().');
 }
 
+// This realm issues an identity assertion from an ID Token or a refresh
+// token. An access token is not one.
+async function fromHere() {
+  log.debug('Entering fromHere().');
+  const web = state.world.web;
+  await kit.admin(BASE, '/applications/add', { application: web,
+    attribute: 'oauthGrantType', value: exchanges.EXCHANGE });
+  const signed = await state.world.signIn({ whole: true, scope: 'openid' });
+  const audience = 'https://resource-' + STAMP + '.example.com';
+  const ask = function (token, type) {
+    log.debug('Entering ask(). ' + type);
+    log.debug('Leaving ask().');
+    return state.world.token(web, { grant_type: exchanges.EXCHANGE,
+      requested_token_type: exchanges.TYPE + 'id-jag',
+      subject_token: token, subject_token_type: exchanges.TYPE + type,
+      audience: audience });
+  };
+  const fromRefresh = await ask(signed.refresh_token, 'refresh_token');
+  job.check('8. a refresh token is issued an identity assertion',
+    function () {
+      assert.ok(fromRefresh.status === HttpStatus.OK &&
+        fromRefresh.json.token_type === 'N_A' &&
+        fromRefresh.json.issued_token_type ===
+          exchanges.TYPE + 'id-jag' &&
+        fromRefresh.json.refresh_token === undefined &&
+        !!fromRefresh.json.access_token, fromRefresh.text.slice(0, 300));
+    });
+  job.check('8. and that assertion names this client and the audience',
+    function () {
+      const header = JSON.parse(Buffer.from(
+        fromRefresh.json.access_token.split('.')[0], 'base64url')
+        .toString());
+      const claims = exchanges.claimsOf(fromRefresh.json.access_token);
+      assert.strictEqual(header.typ, 'oauth-id-jag+jwt');
+      assert.strictEqual(claims.aud, audience);
+      assert.strictEqual(claims.client_id, web);
+      assert.strictEqual(typeof claims.sub, 'string');
+      assert.ok(claims.sub);
+    });
+  const fromId = await ask(signed.id_token, 'id_token');
+  job.check('8. an ID Token is issued one too', function () {
+    assert.ok(fromId.status === HttpStatus.OK &&
+      fromId.json.issued_token_type === exchanges.TYPE + 'id-jag' &&
+      fromId.json.refresh_token === undefined, fromId.text.slice(0, 300));
+  });
+  await kit.refusedAs(BASE, 'STS-AGENT-0875', function () {
+    return ask(signed.access_token, 'access_token');
+  }, refused('invalid_request'));
+  job.check('8. an access token is not an identity assertion',
+    function () {});
+  log.debug('Leaving fromHere().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await setUp();
   await refusals();
   await transactions(await issued());
   await tenants();
-  assert.ok(job.checks >= 21, 'only ' + job.checks + ' checks ran');
+  await fromHere();
+  assert.ok(job.checks >= 25, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

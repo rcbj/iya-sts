@@ -813,7 +813,7 @@ A registration is for one of two grants:
 | Grant | The assertion names | The registration also needs |
 |---|---|---|
 | Workload Authorization Grant (`wag`) | One agent of the platform | A sponsor and an agent host |
-| Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is |
+| Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is. On a Resource Authorization Server, that relationship is the one the server configured for the assertion's issuer, not the registration's |
 
 Each one has the issuer, its public keys (a JWKS or an https URL of one), and
 the scopes and audiences its agents may be given at most. When one issuer

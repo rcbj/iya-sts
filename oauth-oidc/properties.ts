@@ -166,6 +166,16 @@ class OauthOidcProperties {
   // longest assertion where oauth2.jwtBearerMaxLifetimeS sets no limit.
   static readonly PLATFORM_CLAIM_MAX = 1024;
   static readonly PLATFORM_ASSERTION_MAX_S = 3600;
+  // oauth-oidc/identity_assertion_issue.ts: how long an issued identity
+  // assertion lives. The ID Token or refresh token it was made from may
+  // shorten it.
+  static readonly ID_JAG_LIFE_S = 300;
+  // oauth-oidc/authorization_servers.ts: how many identity providers one
+  // Resource Authorization Server may trust, how many scopes or resources
+  // its policy may name, and how long one of those strings may be.
+  static readonly RESOURCE_ISSUERS_MAX = 16;
+  static readonly RESOURCE_VALUES_MAX = 32;
+  static readonly RESOURCE_TEXT_MAX = 2048;
   // The same file: how long a first use holds its workload and its place, a
   // day, and the longest name an agent made there is given.
   static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;

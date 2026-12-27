@@ -215,14 +215,53 @@ tool in another domain. The assertion names the person and the client, and its
 header has `typ` `oauth-id-jag+jwt`. The realm finds the agent from the client,
 which has to be the `client_id` of the assertion.
 
-The person is the one whose account is linked to that `sub` at that issuer, by
-the federation relationship the registration names. A name or a mail address in
-the assertion links nobody. An `act` may only name the agent that presents it.
+The recommended deployment is two authorization servers. The realm's default
+authorization server is the identity provider: it authenticates the person
+and may issue the assertion. The subject of that request is an ID Token or
+a refresh token this server issued to the authenticated client. An access
+token is not an identity assertion. A refresh token lets the client ask
+again without another sign-in. The answer has `token_type` `N_A` and no
+refresh token. That issuance is not the decision to allow the
+API. The assertion is redeemed at a **Resource Authorization Server**, a
+named authorization server
+([several of them](oauth-oidc.md#multiple-authorization-servers--adminauthorization-servers))
+whose issuer identifier is the assertion's `aud`. A redemption presented
+anywhere else, including at the identity provider when `aud` names a
+Resource Authorization Server, is refused. Several Resource Authorization
+Servers may exist in one realm. Each has its own issuer, token endpoint and
+policy. One's allow is not the other's.
+
+Configure it on **Protocols → OAuth2 / OIDC → Authorization servers** with
+the member `resource_authorization`: the identity-provider issuers it
+trusts, the federation relationship that resolves each issuer's subject,
+and the policy that narrows scopes or resources or refuses with
+`access_denied`. That configuration is not published in the discovery
+document. The Resource Authorization Server advertises the ID-JAG grant
+profile and the JWT bearer grant. The identity provider advertises issuance
+and does not advertise redemption unless that same server is also a
+Resource Authorization Server.
+
+`client_id` in the assertion is the client registered for the agent at the
+Resource Authorization Server. It need not be the client the person used at
+the identity provider. The subject is the one person linked to that `sub`
+at that issuer, on the federation relationship the Resource Authorization
+Server configured for the issuer. When the server is not a Resource
+Authorization Server, and `aud` really is that server, the registration's
+federation relationship is still the one that says which person that is. A
+name or a mail address in the assertion links nobody. An `act` may only
+name the agent that presents it.
+
+The scopes, resources and authorization details in the assertion are
+inputs. The Resource Authorization Server applies its own policy after the
+realm's. It may narrow what it issues, and it may refuse even though the
+identity provider issued the assertion and the assertion asked for more.
+It does not inherit the identity provider's allow because both live in the
+same realm.
 
 The person or an administrator has to have made the delegation beforehand.
 Redeeming an assertion never makes one and never shows a consent screen. A
 valid assertion with no delegation behind it, or with one that lists no
-operations, is refused with `access_denied`.
+operations, is refused with `access_denied`. Identity is not authority.
 
 ## Transaction Tokens
 

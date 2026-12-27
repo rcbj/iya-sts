@@ -208,7 +208,8 @@ async function exchanged() {
         subject_token_type: JWT }],
     ['STS-AGENT-0603', 'a request for a workload grant',
       { requested_token_type: exchanges.TYPE + 'wag' }],
-    ['STS-AGENT-0603', 'a request for an identity assertion',
+    ['STS-AGENT-0875', 'a request for an identity assertion made from ' +
+      'an access token',
       { requested_token_type: exchanges.TYPE + 'id-jag' }]
   ];
   for (const one of cases) {

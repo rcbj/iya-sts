@@ -106,6 +106,35 @@ class AgentPlatformGrant {
   }
 
   /**
+   * The grant profiles one authorization server advertises.
+   *
+   * A workload grant is advertised wherever a platform is registered for
+   * it. An identity assertion is advertised only by a Resource
+   * Authorization Server: the identity provider issues one and is not,
+   * by that alone, the server that redeems it. A Resource Authorization
+   * Server advertises the profile even with no registration, because the
+   * role is what the document describes; redemption still needs a
+   * registration and answers as it always has without one.
+   *
+   * @param resourceServer - this server redeems as a Resource
+   *   Authorization Server
+   * @returns the profiles, or undefined for none
+   */
+  static grantProfiles(resourceServer: boolean): string[] | undefined {
+    log.debug("Entering AgentPlatformGrant.grantProfiles().");
+    const idJag = 'urn:ietf:params:oauth:grant-profile:id-jag';
+    let out = (AgentPlatformGrant.profiles() || []).filter(
+      function (one: string): boolean {
+        return one !== idJag || resourceServer === true;
+      });
+    if (resourceServer === true && out.indexOf(idJag) < 0) {
+      out = out.concat([idJag]);
+    }
+    log.debug("Leaving AgentPlatformGrant.grantProfiles(). " + out.length);
+    return out.length ? out : undefined;
+  }
+
+  /**
    * Who an agent's work began with at another issuer, off a token this realm
    * signed. That token is about somebody of this realm, so `sts_origin` is
    * what says where the work came from: the issuer and its own `sub`, always
@@ -528,7 +557,10 @@ class AgentPlatformGrant {
 
   /**
    * Whom an identity assertion authorization grant is about: the one person
-   * linked to its subject, and the agent whose client presents it.
+   * linked to its subject, and the agent whose client presents it. A
+   * Resource Authorization Server resolves that person through the
+   * federation relationship it configured for the assertion's issuer.
+   * The registration's relationship is not that server's.
    *
    * @param input - `redeem()`'s
    * @param platform - the registration
@@ -554,9 +586,10 @@ class AgentPlatformGrant {
         'No agent of this realm is known by that client.');
     }
     AgentPlatformGrant.actor(platform, claims, agentId, clientId);
+    const federationId = AgentPlatformGrant.federationOf(input, platform);
     const people = require('../federation/federation').peopleLinkedBy(
       require('../federation/federation_links').linkValue(
-        platform.federation, platform.issuer, claims.sub)) || [];
+        federationId, platform.issuer, claims.sub)) || [];
     if (people.length !== 1 || !people[0].username || !people[0].dn) {
       log.debug("Leaving AgentPlatformGrant.identity(). No person.");
       throw new PlatformRefusal('STS-AGENT-0622', 'access_denied',
@@ -603,6 +636,42 @@ class AgentPlatformGrant {
       }
     }
     log.debug("Leaving AgentPlatformGrant.actor().");
+  }
+
+  /**
+   * Which federation relationship identifies the person. Without a
+   * Resource Authorization Server, it is the registration's. With one, it
+   * is the relationship that server configured for this issuer: a link on
+   * the registration's relationship is a different person, and a display
+   * name or a mail address is still nobody.
+   *
+   * @param input - `redeem()`'s, including `resourceAs` when this server
+   *   is a Resource Authorization Server
+   * @param platform - the registration
+   * @returns the federation relationship id
+   * @throws PlatformRefusal when this server does not trust the issuer
+   */
+  private static federationOf(input: Json, platform: Json): string {
+    log.debug("Entering AgentPlatformGrant.federationOf().");
+    if (!input.resourceAs) {
+      log.debug("Leaving AgentPlatformGrant.federationOf(). The " +
+                "registration.");
+      return String(platform.federation || '');
+    }
+    const issuers = Array.isArray(input.resourceAs.issuers)
+      ? input.resourceAs.issuers : [];
+    const row = issuers.filter(function (one: Json): boolean {
+      return !!one && one.issuer === platform.issuer && !!one.federation;
+    })[0];
+    if (!row) {
+      log.debug("Leaving AgentPlatformGrant.federationOf(). Untrusted.");
+      throw new PlatformRefusal('STS-AGENT-0876', 'invalid_grant',
+        'This authorization server does not accept an identity assertion ' +
+        'from that issuer. It trusts only the identity providers it was ' +
+        'configured with, not every platform registered in the realm.');
+    }
+    log.debug("Leaving AgentPlatformGrant.federationOf().");
+    return String(row.federation);
   }
 
   /**
@@ -743,6 +812,62 @@ class AgentPlatformGrant {
   }
 
   /**
+   * What this Resource Authorization Server will actually issue. The
+   * assertion asked for more, and the realm's policy may have allowed it.
+   * Neither is this server's allow. `deny` refuses. A scope list keeps the
+   * intersection, and an empty intersection refuses. A resource list
+   * refuses a target it does not name. Redeeming still does not create a
+   * delegation.
+   *
+   * @param resourceAs - this server's configuration
+   * @param scopes - what the realm's policy permitted
+   * @param operations - the operations on that grant
+   * @param target - the one resource the token is for
+   * @returns the scopes and operations to issue
+   * @throws PlatformRefusal when this server refuses
+   */
+  private static narrowed(resourceAs: Json, scopes: string[],
+      operations: Json, target: string): { scopes: string[],
+      operations: Json } {
+    log.debug("Entering AgentPlatformGrant.narrowed().");
+    const policy = resourceAs.policy && typeof resourceAs.policy === 'object'
+      ? resourceAs.policy : {};
+    const deny = new PlatformRefusal('STS-AGENT-0877', 'access_denied',
+      'This authorization server refuses the access the assertion asked ' +
+      'for. The identity provider issued the assertion, and that is not ' +
+      'this server\'s decision to allow the API.');
+    if (policy.deny === true) {
+      log.debug("Leaving AgentPlatformGrant.narrowed(). Denied.");
+      throw deny;
+    }
+    let kept = scopes.slice();
+    if (Array.isArray(policy.scopes)) {
+      const allowed: string[] = policy.scopes;
+      kept = kept.filter(function (one: string): boolean {
+        return allowed.indexOf(one) >= 0;
+      });
+      if (scopes.length > 0 && kept.length === 0) {
+        log.debug("Leaving AgentPlatformGrant.narrowed(). No scope left.");
+        throw deny;
+      }
+    }
+    if (Array.isArray(policy.resources) &&
+        policy.resources.indexOf(target) < 0) {
+      log.debug("Leaving AgentPlatformGrant.narrowed(). The resource.");
+      throw deny;
+    }
+    const dropped = scopes.filter(function (one: string): boolean {
+      return kept.indexOf(one) < 0;
+    });
+    const left = Array.isArray(operations) ? operations.filter(
+      function (one: string): boolean {
+        return dropped.indexOf(one) < 0;
+      }) : operations;
+    log.debug("Leaving AgentPlatformGrant.narrowed(). " + kept.length);
+    return { scopes: kept, operations: left };
+  }
+
+  /**
    * Asks `common/agent_issuance.ts`, which asks both policies and opens or
    * joins the execution session.
    *
@@ -776,6 +901,23 @@ class AgentPlatformGrant {
         'access_denied', String(granted.errors[0]));
     }
     const person = platform.profile === 'id-jag';
+    // THE RESOURCE AUTHORIZATION SERVER'S OWN ALLOW (#3028). The realm's
+    // policy and the delegation have already permitted this. They are the
+    // identity provider's question, answered in this process, and they are
+    // not this server's decision: two Resource Authorization Servers in
+    // one realm do not share an allow. The assertion's scopes are inputs.
+    // This runs only for an identity assertion presented to a server that
+    // was configured as one. A workload grant ignores `resourceAs`, and so
+    // does redemption at a server that is not one, which is today's
+    // same-server path when the audience really is that server.
+    let scopes: string[] = granted.scopes.slice();
+    let operations = granted.operations;
+    if (person && input.resourceAs) {
+      const narrowed = AgentPlatformGrant.narrowed(input.resourceAs,
+        scopes, operations, asked.target);
+      scopes = narrowed.scopes;
+      operations = narrowed.operations;
+    }
     // The chain begins with the token's subject: the person, or the agent
     // that acts for its sponsor.
     const act = require('./agent_act_chain').onRelationship(undefined,
@@ -786,7 +928,7 @@ class AgentPlatformGrant {
       user: person ? helpers.userFor(who.username)
         : { sub: who.agentId, username: who.agentId },
       token_client_id: clientId || 'urn:sts:agent-platform:' + platform.id,
-      scope: granted.scopes.join(' '), operations: granted.operations,
+      scope: scopes.join(' '), operations: operations,
       idTokenFollowsIssuedScope: true, withRefresh: false,
       audience: asked.target, resources: [asked.target],
       // The token does not outlive the platform's own word for the agent.

@@ -106,6 +106,13 @@ model AuthorizationServerMetadata {
   @member(#{ cite: "RFC 8414 section 2" })
   grant_types_supported?: string[];
 
+  /** Which identity-assertion token types this authorization server
+   * issues (draft section 7.1). Redemption is
+   * `authorization_grant_profiles_supported`, not this member.
+   */
+  @member(#{ cite: "draft-ietf-oauth-identity-assertion-authz-grant-06 section 7.1" })
+  identity_chaining_requested_token_types_supported?: string[];
+
   @member(#{ cite: "RFC 9701 section 7" })
   introspection_encryption_alg_values_supported?: string[];
 

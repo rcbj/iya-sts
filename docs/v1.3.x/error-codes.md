@@ -5684,7 +5684,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0600` | A workload authorization grant or an identity assertion authorization grant was refused because no platform registered in this realm issues it (#3028). | — |
 | `STS-AGENT-0601` | An assertion or a token from another issuer was refused because it names an agent of this realm, or the register could not say (#3028). | — |
 | `STS-AGENT-0602` | An assertion about a person was refused because the client that presented it is an agent's own, or the register could not say (#3028). | — |
-| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant or an identity assertion authorization grant, which this service does not issue (#3028). | — |
+| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant, which this service does not issue, or for an identity assertion at an authorization server that redeems one and does not issue one (#3028). | — |
 | `STS-AGENT-0604` | A token exchange was refused because its subject_token or its actor_token is a workload authorization grant or an identity assertion authorization grant, which only its own grant redeems (#3028). | — |
 | `STS-AGENT-0605` | An agent platform registration was refused because a field was not usable (#3028). | — |
 | `STS-AGENT-0606` | The agent platform register could not be read or written (#3028). | — |
@@ -5820,6 +5820,11 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0870` | An LDAP add, modify or rename wrote an agent, a delegation or a platform registration that names somebody by a DN this directory does not hold. It is refused, because the entry records who has the DN. Add the person, the group or the application first; in a service of several cells, write in the cell the person is homed in (#3028). | LDAP constraintViolation (19) |
 | `STS-AGENT-0871` | What a presented token rests on (its sign-on session, and the issuer the work began at) could not be read from the token register. Nothing was issued and nothing was spent, and the request can be sent again (#3028). | HTTP 503 temporarily_unavailable |
 | `STS-AGENT-0872` | An agent host was given an owner or an operator this directory does not hold. Nothing was stored. In a service of several cells, name a person in the cell they are homed in (#3028). | — |
+| `STS-AGENT-0873` | An identity assertion was not issued because the client did not authenticate. Nothing was issued (#3028). | HTTP 401 invalid_client |
+| `STS-AGENT-0874` | An identity assertion was not issued because audience did not name exactly one authorization server. Nothing was issued (#3028). | HTTP 400 invalid_target |
+| `STS-AGENT-0875` | An identity assertion was not issued because the subject token was not an ID Token or a refresh token this authorization server issued for the client that asked. An access token is not an identity assertion. A refresh token that fails its own check is recorded under that check. Nothing was issued (#3028). | HTTP 400 invalid_request |
+| `STS-AGENT-0876` | An identity assertion was not redeemed because this Resource Authorization Server does not trust the assertion's issuer. The platform registration is not this server's allow list. Nothing was issued (#3028). | HTTP 400 invalid_grant |
+| `STS-AGENT-0877` | An identity assertion was not redeemed because this Resource Authorization Server's own policy refused it or narrowed it to nothing. The identity provider's decision and the realm policy are not this server's allow. Nothing was issued (#3028). | HTTP 400 access_denied |
 
 ## STS-HWTOKEN
 
@@ -7262,6 +7267,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1139` | Revoking every token of a subject was not finished, because not every token could be read. Those that could be are revoked, and the answer says how many; do it again. | HTTP 400 { ok: false, errors } (API) |
 | `STS-ADMIN-1140` | An approved administrator act was not run: the administrator role, group or members it concerns changed after it was asked for, or it now needs a Security Administrator and was asked for without one. It is recorded as failed; ask for it again (#3279). | HTTP 409 { ok: false, errors } |
 | `STS-ADMIN-1142` | Two-person approval is on, and an administrator role's group was to be created with members in it. It is created with nobody in it, and each member is added by an act of its own, which a second administrator approves (#3279). | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-1143` | A Resource Authorization Server's configuration (resource_authorization) was not stored because it was not an object of issuers and an optional policy, or null to clear it. Nothing was changed. It is not a discovery member (#3028). | HTTP 400 { ok: false, errors } |
 
 ## STS-API
 

@@ -20,8 +20,9 @@
 //    tokens. An assertion cannot state a delegation. An ordinary client is
 //    unchanged.
 // 2. RFC 8693: a delegation that requires an approval refuses an access
-//    token without one, and a workload grant or an identity assertion is
-//    never what an exchange issues.
+//    token without one. A workload grant is never issued. An identity
+//    assertion is issued from a refresh token, and not from an access
+//    token.
 // 3. A refresh token from an agent's exchange renews with the delegation's
 //    claims, never wider, and not once the delegation is revoked.
 //    An agent acting for an agent is issued on the delegation between them,
@@ -447,8 +448,29 @@ function childMain() {
         brief(got));
       }
     }
-    note(coded('STS-AGENT-0603') === 4, '2. each is recorded under ' +
-      'STS-AGENT-0603', coded('STS-AGENT-0603'));
+    note(coded('STS-AGENT-0603') === 2, '2. a workload grant is still not ' +
+      'issued', coded('STS-AGENT-0603'));
+    note(coded('STS-AGENT-0875') === 2, '2. an access token is not an ' +
+      'identity assertion', coded('STS-AGENT-0875'));
+    const resourceAs = 'https://resource-' + stamp + '.example.com';
+    const fromRefresh = await as(plain, { grant_type: EXCHANGE,
+      requested_token_type: TYPE + 'id-jag',
+      subject_token: alice.json.refresh_token,
+      subject_token_type: TYPE + 'refresh_token',
+      audience: resourceAs });
+    const jagClaims = claimsOf(fromRefresh);
+    const jagHeader = fromRefresh.json.access_token ? JSON.parse(
+      Buffer.from(fromRefresh.json.access_token.split('.')[0],
+        'base64url').toString()) : {};
+    note(fromRefresh.status === HttpStatus.OK &&
+      fromRefresh.json.token_type === 'N_A' &&
+      fromRefresh.json.issued_token_type === TYPE + 'id-jag' &&
+      fromRefresh.json.refresh_token === undefined &&
+      jagHeader.typ === 'oauth-id-jag+jwt' &&
+      jagClaims.aud === resourceAs && jagClaims.client_id === plain &&
+      typeof jagClaims.sub === 'string' && !!jagClaims.sub,
+    '2. a refresh token is issued an identity assertion',
+    brief(fromRefresh));
     // The exchange's projection settles the execution session.
     const apart = await exchange(renewing.client, 'access_token',
       { agent_session: 'no-such-session' });

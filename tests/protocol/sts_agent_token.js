@@ -423,13 +423,17 @@ async function approvals() {
       assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(
         unapproved), unapproved.text.slice(0, 300));
     });
-  for (const asked of ['wag', 'id-jag']) {
-    await kit.refusedAs(BASE, 'STS-AGENT-0603', function () {
-      return exchange(asking.client, person,
-        { requested_token_type: TYPE + asked });
-    }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));
-    job.check('4. an exchange never issues a ' + asked, function () {});
-  }
+  await kit.refusedAs(BASE, 'STS-AGENT-0603', function () {
+    return exchange(asking.client, person,
+      { requested_token_type: TYPE + 'wag' });
+  }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));
+  job.check('4. an exchange never issues a workload grant', function () {});
+  await kit.refusedAs(BASE, 'STS-AGENT-0875', function () {
+    return exchange(asking.client, person,
+      { requested_token_type: TYPE + 'id-jag' });
+  }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));
+  job.check('4. an access token is not an identity assertion',
+    function () {});
   log.debug('Leaving approvals().');
 }
 

@@ -16,6 +16,9 @@
 // 4. The key it is bound to has to be proven, and it is good once.
 // 5. The checks both kinds share: `workload_grant.js` has each of them.
 // 6. The person's delegation, the agent and the policy each decide.
+// 7. A Resource Authorization Server resolves the person on the federation
+//    relationship it configured, and applies its own policy after the realm
+//    has permitted the grant. The registration's link is not that person.
 //
 // The example is a records service, not the ticket's.
 // ===========================================================================
@@ -171,6 +174,85 @@ function childMain() {
       back();
       await w.accepted('6. and it is issued once the delegation lists them',
         jag(), mine);
+
+      // --- 7. A Resource Authorization Server does not share the allow.
+      const OTHER = 'agk-ras-' + w.stamp;
+      w.must(w.federation.create({ fedId: OTHER,
+        fedRole: 'service-provider', fedProtocol: 'oidc',
+        fedPeer: issuer.issuer }), 'the resource federation');
+      const resource = { issuers: [{ issuer: issuer.issuer,
+        federation: OTHER }], policy: { scopes: [w.READ] } };
+      const wide = w.agent('wide');
+      w.delegate(w.alice, wide, { scopes: [w.READ, w.WRITE],
+        heldScopes: [w.READ, w.WRITE] });
+      const both = w.READ + ' ' + w.WRITE;
+      const wideJag = function (claims) {
+        return jag(Object.assign({ sub: 'person-wide',
+          client_id: wide.client, scope: both }, claims || {}));
+      };
+      const wideAsk = { clientId: wide.client, clientAuthenticated: true,
+        scope: both, resourceAs: resource };
+      const onlyPlatform = await w.refusedFor('7. a subject linked only ' +
+        'on the registration\'s federation', 'STS-AGENT-0622', jag(),
+      Object.assign({ resourceAs: resource }, mine));
+      note(onlyPlatform.error === 'access_denied',
+        '7. as access denied, not by the mail or the name',
+        onlyPlatform.error);
+      w.federation.writeFederationLink('alice-' + w.stamp,
+        w.load('federation/federation_links').linkValue(OTHER,
+          issuer.issuer, 'person-wide'), true);
+      const narrowed = await w.accepted('7. the Resource Authorization ' +
+        'Server keeps only the scope its own policy names', wideJag(),
+      wideAsk);
+      note(narrowed && narrowed.scope === w.READ &&
+        narrowed.scope.indexOf(w.WRITE) < 0,
+      '7. the realm would have allowed both', JSON.stringify(narrowed));
+      const denied = await w.refusedFor('7. and another server\'s policy ' +
+        'refuses the same person', 'STS-AGENT-0877', wideJag(),
+      Object.assign({}, wideAsk, { resourceAs: { issuers: resource.issuers,
+        policy: { deny: true } } }));
+      note(denied.error === 'access_denied', '7. as access denied',
+        denied.error);
+      await w.refusedFor('7. an issuer this server did not configure',
+        'STS-AGENT-0876', wideJag(), Object.assign({}, wideAsk,
+          { resourceAs: { issuers: [{ issuer: 'https://nope.example',
+            federation: OTHER }] } }));
+      await w.refusedFor('7. a mail address links nobody on this server',
+        'STS-AGENT-0622', wideJag({ sub: 'nobody-wide',
+          email: 'alice-' + w.stamp + '@example.test',
+          name: 'alice-' + w.stamp }), wideAsk);
+      const Servers = w.load('oauth-oidc/authorization_servers');
+      const serverId = ('ras' + String(w.stamp).replace(/[^a-z0-9]/gi, ''))
+        .slice(0, 32);
+      const made = Servers.create({ id: serverId, label: 'resource' });
+      const trust = 'trust-' + w.stamp;
+      const set = made.ok ? Servers.setMember(serverId,
+        'resource_authorization', { issuers: [{ issuer: issuer.issuer,
+          federation: trust }], policy: { scopes: [w.READ] } }) : made;
+      note(made.ok === true && set.ok === true &&
+        JSON.stringify(set).indexOf(trust) < 0 &&
+        !(set.profile && set.profile.overrides &&
+          set.profile.overrides.resource_authorization),
+      '7. the trust list is not in the published view',
+      JSON.stringify(set).slice(0, 400));
+      note(Servers.isResourceAuthorization(serverId) === true &&
+        Servers.issuesIdentityAssertion(serverId) === false &&
+        Servers.issuesIdentityAssertion('default') === true,
+      '7. a Resource Authorization Server redeems, and the default ' +
+        'server still issues', '');
+      const Grant = w.load('oauth-oidc/agent_platform_grant');
+      const idJag = 'urn:ietf:params:oauth:grant-profile:id-jag';
+      const off = Grant.grantProfiles(false) || [];
+      const on = Grant.grantProfiles(true) || [];
+      note(off.indexOf(idJag) < 0 && on.indexOf(idJag) >= 0,
+        '7. redemption is advertised only for a Resource Authorization ' +
+        'Server', JSON.stringify({ off: off, on: on }));
+      const bad = Servers.setMember(serverId, 'resource_authorization',
+        'nope');
+      note(bad.ok === false && w.load('common/error_codes').codeOf(bad) ===
+        'STS-ADMIN-1143', '7. a bad configuration is refused',
+      JSON.stringify(bad).slice(0, 300));
+
       w.delegations.revoke(row);
       const gone = await w.ask(jag(), mine);
       note(gone.ok === false && gone.error === 'access_denied',
@@ -183,5 +265,5 @@ module.exports = {
   name: 'identity_assertion_grant',
   describe: 'An identity assertion grant is valid only for its client, its ' +
     'linked person and a proven key (#3028)',
-  run: kit.child(childMain, 'agk-jag', 45)
+  run: kit.child(childMain, 'agk-jag', 57)
 };
