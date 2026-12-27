@@ -33,6 +33,7 @@ function childMain() {
       const applications = w.load('common/applications');
       const agents = w.agents;
       const handover = w.load('common/agent_handover');
+      const HttpStatus = w.load('common/http_status');
       const server = http.createServer(w.load('common/app'));
       await new Promise((done) => server.listen(0, '127.0.0.1', done));
       const port = server.address().port;
@@ -142,8 +143,9 @@ function childMain() {
       // --- 1. Off.
       const usual = await request('POST', '/oauth2/register', plain);
       const off = await byPublisher(described());
-      note(off.status === 201 && !!off.json.client_id && !idOf(off) &&
-        made().length === 0, '1. off, a client is registered and no agent',
+      note(off.status === HttpStatus.CREATED && !!off.json.client_id &&
+        !idOf(off) && made().length === 0,
+      '1. off, a client is registered and no agent',
       off.status + ' ' + off.text.slice(0, 400));
       note((await discovery())
         .agent_registration_versions_supported === undefined,
@@ -165,7 +167,7 @@ function childMain() {
         '2. and every member of the metadata is in the model',
         unnamed.join(', '));
       const ordinary = await request('POST', '/oauth2/register', plain);
-      note(ordinary.status === 201 && made().length === 0 &&
+      note(ordinary.status === HttpStatus.CREATED && made().length === 0 &&
         shape(ordinary) === shape(usual),
       '2. a registration without the member is answered as before',
       shape(usual) + ' then ' + shape(ordinary));
@@ -173,7 +175,8 @@ function childMain() {
         operations: ['read'], resources: [w.AUDIENCE] }));
       const id = idOf(first);
       const held = id ? agents.one(id) : null;
-      note(first.status === 201 && !!held && held.lifecycle === 'pending' &&
+      note(first.status === HttpStatus.CREATED && !!held &&
+        held.lifecycle === 'pending' &&
         first.json.agent_registration.agent_status === 'pending',
       '2. a publisher\'s agent is registered and pending',
       first.status + ' ' + first.text.slice(0, 500));
@@ -195,14 +198,14 @@ function childMain() {
       '2. what it asked for stays on the registration, and its state not',
       JSON.stringify(kept.agent_registration));
       const nobody = await byPublisher(described({ sponsor: 'no-such-one' }));
-      note(nobody.status === 201 && !!idOf(nobody) &&
+      note(nobody.status === HttpStatus.CREATED && !!idOf(nobody) &&
         nobody.text.indexOf('no such') < 0, '2. a sponsor who does not ' +
         'exist changes nothing in the answer', nobody.text.slice(0, 300));
 
       // --- 3. Refusals.
       await refused('3. an agent nobody vouches for',
         () => byAnyone(described()),
-        403, 'access_denied');
+        HttpStatus.FORBIDDEN, 'access_denied');
       const wrong = {
         'a member that is a text': 'agent',
         'a member that is a list': [described()],
@@ -220,8 +223,8 @@ function childMain() {
         'an agent id of its own': described({ agent_id: 'urn:uuid:1' })
       };
       for (const what of Object.keys(wrong)) {
-        await refused('3. ' + what, () => byPublisher(wrong[what]), 400,
-          'invalid_client_metadata');
+        await refused('3. ' + what, () => byPublisher(wrong[what]),
+          HttpStatus.BAD_REQUEST, 'invalid_client_metadata');
       }
       const allow = function (value) {
         const built = w.load('xacml/xacml_templates').build('access-control',
@@ -232,13 +235,13 @@ function childMain() {
       };
       allow('none');
       await refused('3. a publisher\'s agent where the policy says none',
-        () => byPublisher(described()), 403, 'access_denied');
+        () => byPublisher(described()), HttpStatus.FORBIDDEN, 'access_denied');
       allow('publisher, anyone');
       await refused('3. a sponsor nobody vouches for',
-        () => byAnyone(described({ sponsor: bob })), 400,
+        () => byAnyone(described({ sponsor: bob })), HttpStatus.BAD_REQUEST,
         'invalid_client_metadata');
       await refused('3. an owner nobody vouches for',
-        () => byAnyone(described({ owner: bob })), 400,
+        () => byAnyone(described({ owner: bob })), HttpStatus.BAD_REQUEST,
         'invalid_client_metadata');
       // A statement that is not the publisher's own registers nothing, here
       // where the request alone would be enough.
@@ -253,30 +256,31 @@ function childMain() {
         Buffer.from(parts[1], 'base64url')), { agent_registration:
         described({ name: 'Altered' }) }))).toString('base64url');
       await refused('3. an altered software statement',
-        stated(parts.join('.')), 400, 'invalid_software_statement');
+        stated(parts.join('.')), HttpStatus.BAD_REQUEST,
+        'invalid_software_statement');
       await refused('3. a statement signed with another key',
-        stated(statement(claims, other)), 400,
+        stated(statement(claims, other)), HttpStatus.BAD_REQUEST,
         'invalid_software_statement');
       await refused('3. a statement of an issuer nobody trusts',
         stated(statement(Object.assign({ iss: ISS + '/other' }, claims))),
-        400, 'unapproved_software_statement');
+        HttpStatus.BAD_REQUEST, 'unapproved_software_statement');
       await refused('3. … and one beside the member itself',
         stated(statement(Object.assign({ iss: ISS + '/other' }, claims)),
-          claims), 400, 'unapproved_software_statement');
+          claims), HttpStatus.BAD_REQUEST, 'unapproved_software_statement');
       const anyone = await byAnyone(described());
-      note(anyone.status === 201 && !!idOf(anyone), '3. where the policy ' +
-        'says anyone, the request alone is enough',
+      note(anyone.status === HttpStatus.CREATED && !!idOf(anyone),
+        '3. where the policy says anyone, the request alone is enough',
       anyone.text.slice(0, 300));
 
       // --- 4. One instance, and the limit.
       const one = await byPublisher(described({ instance_id: 'i-1' }));
-      note(one.status === 201 && !!idOf(one), '4. an instance is registered',
-        one.text.slice(0, 300));
+      note(one.status === HttpStatus.CREATED && !!idOf(one),
+        '4. an instance is registered', one.text.slice(0, 300));
       await refused('4. the same instance again',
-        () => byPublisher(described({ instance_id: 'i-1' })), 400,
-        'invalid_client_metadata');
+        () => byPublisher(described({ instance_id: 'i-1' })),
+        HttpStatus.BAD_REQUEST, 'invalid_client_metadata');
       const unsigned = await byAnyone(described({ instance_id: 'i-1' }));
-      note(unsigned.status === 201 &&
+      note(unsigned.status === HttpStatus.CREATED &&
         unsigned.json.client_id !== one.json.client_id, '4. an unsigned ' +
         'request does not take a publisher\'s instance',
       unsigned.text.slice(0, 300));
@@ -284,32 +288,34 @@ function childMain() {
       const clients = applications.count();
       const both = await Promise.all([1, 2].map(() =>
         byPublisher(described({ instance_id: 'i-2' }))));
-      note(both.filter((got) => got.status === 201).length === 1 &&
-        made().length === before + 1 && applications.count() === clients + 1,
+      note(both.filter((got) => got.status === HttpStatus.CREATED)
+        .length === 1 && made().length === before + 1 &&
+        applications.count() === clients + 1,
       '4. one instance twice at once is one agent and one client',
       both.map((got) => got.status).join(' '));
       const waiting = () => made().filter((row) =>
         row.lifecycle === 'pending').length;
       config.setOverride('agents.registrationsWaiting', waiting() + 1);
       const last = await byPublisher(described());
-      note(last.status === 201, '4. the last place is taken',
+      note(last.status === HttpStatus.CREATED, '4. the last place is taken',
         last.text.slice(0, 200));
       await refused('4. one more than may wait',
         () => byPublisher(described()),
-        503, 'temporarily_unavailable');
+        HttpStatus.SERVICE_UNAVAILABLE, 'temporarily_unavailable');
       w.must(agents.act('activate', { id: idOf(last) }, 'agk'),
         'an administrator activates one');
       const freed = await byPublisher(described());
-      note(freed.status === 201, '4. and its place is free again',
-        freed.text.slice(0, 200));
+      note(freed.status === HttpStatus.CREATED,
+        '4. and its place is free again', freed.text.slice(0, 200));
       config.setOverride('agents.registrationsWaiting', 1000);
 
       // --- 5. The registration access token.
       const path = '/oauth2/register/' + first.json.client_id;
       const token = first.json.registration_access_token;
       const read = await request('GET', path, undefined, token);
-      note(read.status === 200 && idOf(read) === id, '5. the client reads ' +
-        'its registration', read.status + ' ' + read.text.slice(0, 300));
+      note(read.status === HttpStatus.OK && idOf(read) === id,
+        '5. the client reads its registration',
+      read.status + ' ' + read.text.slice(0, 300));
       const put = await request('PUT', path, Object.assign({}, plain, {
         client_id: first.json.client_id,
         agent_registration: described({ owner: bob }) }), token);
@@ -318,8 +324,10 @@ function childMain() {
         client_id: first.json.client_id, owner: bob, sponsor: bob,
         lifecycle: 'active' }), token);
       const after = agents.one(id);
-      note(put.status === 403 && gone.status === 403 &&
-        sponsored.status === 403 && after.lifecycle === 'pending' &&
+      note(put.status === HttpStatus.FORBIDDEN &&
+        gone.status === HttpStatus.FORBIDDEN &&
+        sponsored.status === HttpStatus.FORBIDDEN &&
+        after.lifecycle === 'pending' &&
         same(after.owner, alice) && same(after.sponsor, alice) &&
         !!applications.get(first.json.client_id),
       '5. it neither changes nor deletes it, and the agent stays pending',
@@ -340,7 +348,8 @@ function childMain() {
         store: () => applications.register(clientId, Object.assign({
           client_id: clientId }, plain), {}) });
       const rest = made();
-      note(failed.ok === false && failed.status === 503 &&
+      note(failed.ok === false &&
+        failed.status === HttpStatus.SERVICE_UNAVAILABLE &&
         !applications.get(clientId) && rest.length === count + 1 &&
         rest.filter((row) => row.createdBy.endsWith(clientId))
           .every((row) => row.lifecycle === 'terminated'),
@@ -348,7 +357,7 @@ function childMain() {
       JSON.stringify(failed) + ' ' + rest.length + ' of ' + count);
       const unstored = await broken.make({ clientId: clientId + '-2',
         metadata: { agent_registration: described() }, store: () => false });
-      note(unstored.ok === false && unstored.status === 400,
+      note(unstored.ok === false && unstored.status === HttpStatus.BAD_REQUEST,
         '6. a client that is not stored has no agent',
         JSON.stringify(unstored));
 
@@ -374,8 +383,8 @@ function childMain() {
           there.then(held);
         });
         w.must({ ok: !!finish }, 'the other node\'s claim');
-        await refused('7. one that another node is making now', atBoth, 503,
-          'temporarily_unavailable');
+        await refused('7. one that another node is making now', atBoth,
+          HttpStatus.SERVICE_UNAVAILABLE, 'temporarily_unavailable');
         finish({ ok: true });
         await there;
 
@@ -411,7 +420,8 @@ function childMain() {
         const ours = await atBoth();
         parked.done(parked.made);
         const won = await theirs;
-        note(won.status === 201 && ours.status === 400 &&
+        note(won.status === HttpStatus.CREATED &&
+          ours.status === HttpStatus.BAD_REQUEST &&
           ours.json.error === 'invalid_client_metadata' &&
           !ours.json.client_id && ours.text.indexOf('STS-') < 0,
         '7. of the same instance at two nodes at once, one is registered ' +
@@ -430,7 +440,8 @@ function childMain() {
         // A node that cannot hear the others decides nothing.
         arrives = async () => ({ caughtUp: false, coordinating: true });
         await refused('7. one at a node that did not catch up',
-          () => byPublisher(described()), 503, 'temporarily_unavailable');
+          () => byPublisher(described()),
+          HttpStatus.SERVICE_UNAVAILABLE, 'temporarily_unavailable');
       } finally {
         lock.persistence = was.persistence;
         reg.make = was.make;

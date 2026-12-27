@@ -45,6 +45,7 @@ import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import config = require('./config');
 import errorCodes = require('./error_codes');
+import HttpStatus = require('./http_status');
 import CommonProperties = require('./properties');
 
 type Json = any;
@@ -299,15 +300,17 @@ class AgentRegistration {
     let out: Refused | null = null;
     if (barred) {
       out = this.refuse(this.deps.errorCodes.codeOf(barred) ||
-        'STS-AGENT-0890', 403, 'access_denied', barred.errors.join(' '));
+        'STS-AGENT-0890', HttpStatus.FORBIDDEN, 'access_denied',
+        barred.errors.join(' '));
     } else {
       const wrong = AgentRegistration.problem(metadata[MEMBER]);
       if (wrong) {
-        out = this.refuse('STS-AGENT-0891', 400, 'invalid_client_metadata',
-          MEMBER + ' ' + wrong);
+        out = this.refuse('STS-AGENT-0891', HttpStatus.BAD_REQUEST,
+          'invalid_client_metadata', MEMBER + ' ' + wrong);
       } else if (!vouched &&
           PEOPLE.some((key) => metadata[MEMBER][key] !== undefined)) {
-        out = this.refuse('STS-AGENT-0892', 400, 'invalid_client_metadata',
+        out = this.refuse('STS-AGENT-0892', HttpStatus.BAD_REQUEST,
+          'invalid_client_metadata',
           MEMBER + ' names an owner or a sponsor only in a software ' +
           'statement this realm trusts.');
       }
@@ -355,7 +358,8 @@ class AgentRegistration {
     }
     if (out && out.locked) {
       out = this.refuse(out.locked === 'busy' ? 'STS-AGENT-0893'
-        : 'STS-AGENT-0894', 503, 'temporarily_unavailable', LATER);
+        : 'STS-AGENT-0894', HttpStatus.SERVICE_UNAVAILABLE,
+        'temporarily_unavailable', LATER);
     }
     log.debug("Leaving AgentRegistration.make(). " + out.ok);
     return out;
@@ -372,12 +376,13 @@ class AgentRegistration {
     if (this.waiting(sponsor) >=
         Number(this.deps.setting('agents.registrationsWaiting'))) {
       log.debug("Leaving AgentRegistration.together(). Full.");
-      return this.refuse('STS-AGENT-0895', 503, 'temporarily_unavailable',
+      return this.refuse('STS-AGENT-0895',
+        HttpStatus.SERVICE_UNAVAILABLE,
         'As many agents wait to be decided as may. Try again later.');
     }
     if (applications.get(input.clientId)) {
       log.debug("Leaving AgentRegistration.together(). There already.");
-      return this.refuse('STS-AGENT-0896', 400, 'invalid_client_metadata',
+      return this.refuse('STS-AGENT-0896', HttpStatus.BAD_REQUEST,
         'That instance is registered already.');
     }
     const actor = { name: MADE_BY + input.clientId };
@@ -388,8 +393,8 @@ class AgentRegistration {
       log.warn(codes.tag('STS-AGENT-0897') + 'an agent could not register ' +
         'itself (' + codes.codeOf(made) + '): ' + (made.errors || [])[0]);
       log.debug("Leaving AgentRegistration.together(). Not made.");
-      return this.refuse('STS-AGENT-0897', 503, 'temporarily_unavailable',
-        LATER);
+      return this.refuse('STS-AGENT-0897',
+        HttpStatus.SERVICE_UNAVAILABLE, LATER);
     }
     const id = String(made.agent.id);
     let stored = false;
@@ -407,9 +412,10 @@ class AgentRegistration {
     if (problem) {
       this.undo(id, stored ? input.clientId : '', actor, problem);
       log.debug("Leaving AgentRegistration.together(). Undone.");
-      return stored ? this.refuse('STS-AGENT-0897', 503,
-        'temporarily_unavailable', LATER) :
-        this.refuse('STS-OAUTH-1003', 400, 'invalid_client_metadata',
+      return stored ? this.refuse('STS-AGENT-0897',
+        HttpStatus.SERVICE_UNAVAILABLE, 'temporarily_unavailable', LATER) :
+        this.refuse('STS-OAUTH-1003', HttpStatus.BAD_REQUEST,
+          'invalid_client_metadata',
           'the client metadata could not be registered.');
     }
     this.deps.audit().record({ action: 'agent.register', outcome: 'success',
