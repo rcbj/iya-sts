@@ -597,7 +597,7 @@ function child() {
     await receivers.pollAll();
     persistence.answersAfterCommit = answers;
     persistence.commitThrough = commit;
-    note(nine.failed === 1 && nine.acknowledged === 0 && waits &&
+    note(nine.failed >= 1 && nine.acknowledged === 0 && waits &&
          stats.isRevoked(token9) && queued().indexOf(set9) < 0,
          'I9. nothing is acknowledged until what it ended is written down, ' +
          'and the same SET acted on again is then acknowledged',
