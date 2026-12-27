@@ -1371,6 +1371,22 @@
     "en": "a019830625c566dd",
     "text": "Une retenue d’agent a été levée"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "Des versions des schémas d’un agent ont été enregistrées"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "Des versions des schémas d’un agent n’ont pas été enregistrées"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "La transaction d’un agent a été vérifiée avec ses schémas"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "La transaction d’un agent n’indiquait pas de motif, ce qui a été consigné"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "Un agent a demandé à une personne d’approuver une transaction"

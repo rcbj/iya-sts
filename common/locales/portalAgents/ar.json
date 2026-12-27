@@ -17,6 +17,7 @@
   "approvals.message": "رسالته",
   "approvals.transaction": "المعاملة",
   "approvals.details": "التفاصيل التي أرسلها الوكيل",
+  "approvals.detailsUnchecked": "تفاصيل أرسلها الوكيل ولم يصفها أحد لهذه الخدمة، ولذلك لم تُفحص",
   "approvals.agent": "الوكيل",
   "approvals.through": "عبر",
   "approvals.for": "نيابة عن",

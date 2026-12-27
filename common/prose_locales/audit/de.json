@@ -1371,6 +1371,22 @@
     "en": "a019830625c566dd",
     "text": "Eine Agentensperre wurde aufgehoben"
   },
+  "audit.actions.agent.schema.registered.label": {
+    "en": "2ea974fb88b1bf10",
+    "text": "Fassungen der Schemas eines Agenten wurden gespeichert"
+  },
+  "audit.actions.agent.schema.refused.label": {
+    "en": "1e071459f92c5f98",
+    "text": "Fassungen der Schemas eines Agenten wurden nicht gespeichert"
+  },
+  "audit.actions.agent.schema.checked.label": {
+    "en": "6345ca9d843ea87c",
+    "text": "Die Transaktion eines Agenten wurde anhand seiner Schemas geprüft"
+  },
+  "audit.actions.agent.schema.warned.label": {
+    "en": "1412c691bb5b9c1d",
+    "text": "Die Transaktion eines Agenten nannte keinen Grund, was aufgezeichnet wurde"
+  },
   "audit.actions.agent.approval.requested.label": {
     "en": "a9396d04ed248a3f",
     "text": "Ein Agent bat eine Person, eine Transaktion zu genehmigen"
