@@ -123,6 +123,14 @@ function keepSuiteOauthWaivers(options) {
     log.debug('Leaving keepSuiteOauthWaivers(). No env of its own.');
     return;
   }
+  // The debugger API child is an allow-list: PATH, HOME, LANG, TZ and the
+  // contract. tests/debugger_api_process.js asserts nothing of this process
+  // crossed. These four are suite settings, and putting them on that child
+  // is the leak the assertion exists to catch.
+  if (options.env.DEBUGGER_LISTEN_SOCKET !== undefined) {
+    log.debug('Leaving keepSuiteOauthWaivers(). Debugger allow-list.');
+    return;
+  }
   SUITE_OAUTH_WAIVERS.forEach(function (name) {
     if (options.env[name] === undefined &&
         process.env[name] !== undefined) {
