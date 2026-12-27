@@ -11,6 +11,7 @@
 
 const kit = require("./protocol/credential_fuzz_kit.js");
 const jws = require("./protocol/jws.js");
+const HttpStatus = require("../common/http_status");
 
 async function run(t) {
   t.log.debug("Entering credential_fuzz_plan.run().");
@@ -81,32 +82,40 @@ async function run(t) {
     "</saml:NameID></saml:Subject><ds:Signature><ds:SignatureValue>YQ==" +
     "</ds:SignatureValue></ds:Signature></saml:Assertion>";
   const expiredAssertion = kit.mutateSaml(assertion, "expired-exp");
-  const expiredAt = /NotOnOrAfter=\"([^\"]+)/.exec(expiredAssertion);
+  const expiredAt = /NotOnOrAfter="([^"]+)/.exec(expiredAssertion);
   t.check(!!expiredAt && Date.parse(expiredAt[1]) < Date.now(),
     "the SAML expiry vector makes NotOnOrAfter expired");
   t.check(!/<ds:Signature>/.test(kit.mutateSaml(assertion,
     "missing-signature")), "the SAML missing-signature vector removes it");
-  const accepted = kit.classifyPresentation({ status: 302, body: "",
-    location: "https://sts.example/authn?next=1" });
-  t.equal(accepted.status, 200,
+  const accepted = kit.classifyPresentation({ status: HttpStatus.FOUND,
+    body: "", location: "https://sts.example/authn?next=1" });
+  t.equal(accepted.status, HttpStatus.OK,
     "a redirect onward counts as the credential having been accepted");
-  const hinted = kit.classifyPresentation({ status: 303, body: "",
+  const hinted = kit.classifyPresentation({
+    status: HttpStatus.SEE_OTHER, body: "",
     location: "https://app.example/cb?error=invalid_request" });
-  t.equal(hinted.status, 400,
+  t.equal(hinted.status, HttpStatus.BAD_REQUEST,
     "a redirect carrying an OAuth error counts as a refusal");
-  t.equal(kit.classifyPresentation({ status: 400,
-    body: "invalid_request" }).status, 400,
+  t.equal(kit.classifyPresentation({ status: HttpStatus.BAD_REQUEST,
+    body: "invalid_request" }).status, HttpStatus.BAD_REQUEST,
     "an explicit client error stays a refusal");
 
-  const refusal = kit.assertRefusal({ status: 401, body: "invalid_token" },
-    "a rejected token");
-  t.equal(refusal.status, 401, "a refusal status is returned to the caller");
+  const refusal = kit.assertRefusal({ status: HttpStatus.UNAUTHORIZED,
+    body: "invalid_token" }, "a rejected token");
+  t.equal(refusal.status, HttpStatus.UNAUTHORIZED,
+    "a refusal status is returned to the caller");
   [[500, "fault"], [401, "STS-OAUTH-0554"], [200, "accepted"]]
     .forEach(function (one) {
       let threw = false;
-      try { kit.assertRefusal({ status: one[0], body: one[1] }); }
-      catch (e) { threw = true; }
-      t.check(threw, "the gate rejects status " + one[0] + " with body " + one[1]);
+      try {
+        kit.assertRefusal({ status: one[0], body: one[1] });
+      } catch (e) {
+        threw = true;
+        t.log.debug("Caught in credential_fuzz_plan.run(): " +
+          ((e && e.message) || e));
+      }
+      t.check(threw, "the gate rejects status " + one[0] +
+        " with body " + one[1]);
     });
   let sent = 0;
   const driven = await kit.run({
@@ -117,10 +126,11 @@ async function run(t) {
     send: async function (credential, target, name, value, fixture, attempt) {
       sent += 1;
       t.equal(value, name, "the adapter receives the selected mutation " + name);
-      return { status: attempt && attempt.prime ? 200 : 401,
+      return { status: attempt && attempt.prime ? HttpStatus.OK
+        : HttpStatus.UNAUTHORIZED,
         body: "invalid credential" };
     },
-    audit: async function (credential, target, name) {
+    audit: async function (_credential, _target, _name) {
       return { recorded: true, code: "STS-AUTHN-0001" };
     }
   });

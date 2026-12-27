@@ -37,6 +37,7 @@ const kit = require("./schemathesis_kit.js");
 const mutations = require("./credential_fuzz_kit.js");
 const consoleSignin = require("./console_signin.js");
 const gnap = require("./gnap_client.js");
+const HttpStatus = require("../../common/http_status");
 
 const log = bunyan.createLogger({ name: "credential_fuzz_gnap",
   level: process.env.LOG_LEVEL || "info" });
@@ -51,7 +52,7 @@ async function adminOk(session, path, body, what) {
   log.debug("Entering adminOk(). " + what);
   const answer = await session.admin.api("POST", path, body);
   const status = answer && answer.status;
-  if (status !== 200 && status !== 201 ||
+  if (status !== HttpStatus.OK && status !== HttpStatus.CREATED ||
       (answer.json && answer.json.ok === false)) {
     log.debug("Leaving adminOk(). Refused.");
     throw new Error(what + ": " + status + " " +
@@ -87,7 +88,7 @@ function rowsOf(answer) {
 async function auditSnapshot(session) {
   log.debug("Entering auditSnapshot().");
   const answer = await session.admin.api("GET", "/admin-api/audit?per=1");
-  if (!answer || answer.status !== 200 || !answer.json) {
+  if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
     log.debug("Leaving auditSnapshot(). Unreadable.");
     throw new Error("could not read the credential fuzz audit cursor: " +
       (answer && answer.status));
@@ -101,7 +102,7 @@ async function auditAfter(session, cursor) {
   let found = null;
   for (let attempt = 0; attempt < 10 && !found; attempt += 1) {
     const answer = await session.admin.api("GET", "/admin-api/audit?per=50");
-    if (!answer || answer.status !== 200) {
+    if (!answer || answer.status !== HttpStatus.OK) {
       log.debug("Leaving auditAfter(). Audit read failed.");
       throw new Error("the audit read answered " + (answer && answer.status));
     }
@@ -132,7 +133,7 @@ async function issuedToken(session, realmName) {
   });
   const token = answer && answer.json && answer.json.access_token;
   const value = token && token.value;
-  if (!answer || answer.status !== 200 || !value) {
+  if (!answer || answer.status !== HttpStatus.OK || !value) {
     log.debug("Leaving issuedToken(). Not issued.");
     throw new Error("GNAP did not issue a token in " + realmName + ": " +
       (answer && answer.status) + " " +
@@ -236,9 +237,9 @@ function mapInactive(answer) {
   const text = String(answer && answer.text || "");
   const status = answer && answer.status;
   const active = answer && answer.json && answer.json.active;
-  if (status === 200 && active === false) {
+  if (status === HttpStatus.OK && active === false) {
     log.debug("Leaving mapInactive(). Inactive.");
-    return { status: 401, body: text };
+    return { status: HttpStatus.UNAUTHORIZED, body: text };
   }
   log.debug("Leaving mapInactive().");
   return { status: status, body: text };
@@ -248,7 +249,7 @@ async function requireAccepted(session) {
   log.debug("Entering requireAccepted().");
   const answer = await introspect(session, session.token, "control");
   const active = !!(answer && answer.json && answer.json.active === true);
-  if (!answer || answer.status !== 200 || !active) {
+  if (!answer || answer.status !== HttpStatus.OK || !active) {
     log.debug("Leaving requireAccepted(). Refused.");
     throw new Error("a valid GNAP access token was not introspected " +
       "active (HTTP " + (answer && answer.status) + "): " +

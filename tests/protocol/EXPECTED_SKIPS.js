@@ -75,8 +75,10 @@ const CLASSES = {
   companion: { what: 'the companion, where the agents\' scenarios run',
                files: /^sts_agent_(e2e_\w+|audit|mcp)\.js$/ },
   cells: { what: 'a second cell', files: /^sts_cells_\w+\.js$/ },
+  // Schemathesis and the credential mutation job (#2248) both need
+  // this mode's product stack, and neither runs in another kind.
   fuzz: { what: 'the fuzz mode\'s own stack',
-          files: /^sts_schemathesis\.js$/ }
+          files: /^sts_(schemathesis|credential_fuzz)\.js$/ }
 };
 
 const DEBUGGER_WHY = 'the embedded debugger is off in product mode';

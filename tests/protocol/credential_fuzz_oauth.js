@@ -33,6 +33,7 @@ const mutations = require("./credential_fuzz_kit.js");
 const portal = require("./portal_signin.js");
 const consoleSignin = require("./console_signin.js");
 const reportSignin = require("./report_signin.js");
+const HttpStatus = require("../../common/http_status");
 
 const log = bunyan.createLogger({ name: "credential_fuzz_oauth",
   level: process.env.LOG_LEVEL || "info" });
@@ -134,7 +135,7 @@ function rowsOf(answer) {
 async function auditSnapshot(session) {
   log.debug("Entering auditSnapshot().");
   const answer = await session.admin.api("GET", "/admin-api/audit?per=1");
-  if (!answer || answer.status !== 200 || !answer.json) {
+  if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
     log.debug("Leaving auditSnapshot(). Unreadable.");
     throw new Error("could not read the credential fuzz audit cursor: " +
       (answer && answer.status));
@@ -148,7 +149,7 @@ async function auditAfter(session, cursor, path) {
   let found = null;
   for (let attempt = 0; attempt < 10 && !found; attempt += 1) {
     const answer = await session.admin.api("GET", "/admin-api/audit?per=50");
-    if (!answer || answer.status !== 200) {
+    if (!answer || answer.status !== HttpStatus.OK) {
       log.debug("Leaving auditAfter(). Audit read failed.");
       throw new Error("the audit read answered " + (answer && answer.status));
     }
@@ -252,7 +253,8 @@ async function sendAccess(session, target, value, fixture, attempt) {
     }
     const challengeHeader = String(response.headers.get("www-authenticate") ||
       "");
-    if (!(response.status === 401 && /use_dpop_nonce/.test(challengeHeader))) {
+    if (!(response.status === HttpStatus.UNAUTHORIZED &&
+        /use_dpop_nonce/.test(challengeHeader))) {
       const seen = await readBody(response);
       log.debug("Leaving sendAccess().");
       return finish(seen);
@@ -325,7 +327,8 @@ async function sendRefresh(session, value, fixture, attempt) {
       // Not JSON: the status and the text are the refusal.
       parsed = {};
     }
-    if (!(response.status === 400 && parsed.error === "use_dpop_nonce")) {
+    if (!(response.status === HttpStatus.BAD_REQUEST &&
+        parsed.error === "use_dpop_nonce")) {
       log.debug("Leaving sendRefresh().");
       return finish({ status: response.status, body: raw,
         location: response.headers.get("location") || "" });
@@ -367,7 +370,7 @@ async function requireAcceptedHint(session) {
   for (let i = 0; i < paths.length; i += 1) {
     const target = { method: "GET", path: paths[i], field: "id_token_hint" };
     const seen = await send(session, credential, target, value, fixture, {});
-    if (seen.status >= 400) {
+    if (seen.status >= HttpStatus.BAD_REQUEST) {
       log.debug("Leaving requireAcceptedHint(). Refused.");
       throw new Error("a valid id_token_hint was refused at " + paths[i] +
         " (HTTP " + seen.status + "): " + String(seen.body).slice(0, 240));

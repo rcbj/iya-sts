@@ -38,6 +38,7 @@ const kit = require("./schemathesis_kit.js");
 const mutations = require("./credential_fuzz_kit.js");
 const saml = require("./saml_xmldsig.js");
 const consoleSignin = require("./console_signin.js");
+const HttpStatus = require("../../common/http_status");
 
 const log = bunyan.createLogger({ name: "credential_fuzz_saml",
   level: process.env.LOG_LEVEL || "info" });
@@ -87,7 +88,7 @@ async function adminOk(session, path, body, what) {
   log.debug("Entering adminOk(). " + what);
   const answer = await session.admin.api("POST", path, body);
   const status = answer && answer.status;
-  if (status !== 200 && status !== 201 ||
+  if (status !== HttpStatus.OK && status !== HttpStatus.CREATED ||
       (answer.json && answer.json.ok === false)) {
     log.debug("Leaving adminOk(). Refused.");
     throw new Error(what + ": " + status + " " +
@@ -100,7 +101,7 @@ async function adminOk(session, path, body, what) {
 async function adminGet(session, path, what) {
   log.debug("Entering adminGet(). " + what);
   const answer = await session.admin.api("GET", path);
-  if (!answer || answer.status !== 200) {
+  if (!answer || answer.status !== HttpStatus.OK) {
     log.debug("Leaving adminGet(). Refused.");
     throw new Error(what + ": " + (answer && answer.status) + " " +
       String(answer && answer.text || "").slice(0, 400));
@@ -243,7 +244,8 @@ async function beginFlow(session, id) {
   remember(jar, response);
   const location = response.headers.get("location") || "";
   await response.text();
-  if (response.status !== 302 && response.status !== 303) {
+  if (response.status !== HttpStatus.FOUND &&
+      response.status !== HttpStatus.SEE_OTHER) {
     log.debug("Leaving beginFlow(). Not a redirect.");
     throw new Error("federation login for " + id + " answered " +
       response.status);
@@ -486,7 +488,7 @@ async function send(session, credential, target, value, fixture) {
 
 function tokenIssued(seen) {
   log.debug("Entering tokenIssued().");
-  if (!seen || seen.status !== 200) {
+  if (!seen || seen.status !== HttpStatus.OK) {
     log.debug("Leaving tokenIssued(). Not 200.");
     return false;
   }
@@ -517,7 +519,8 @@ async function requireAccepted(session) {
     const seen = await send(session, credential, door.target, fixture.wire,
       fixture);
     const tokenDoor = door.target.field !== "SAMLResponse";
-    const accepted = tokenDoor ? tokenIssued(seen) : seen.status < 400;
+    const accepted = tokenDoor ? tokenIssued(seen)
+      : seen.status < HttpStatus.BAD_REQUEST;
     if (!accepted) {
       log.debug("Leaving requireAccepted(). Refused.");
       throw new Error("a valid " + door.kind + " was refused at " +
@@ -538,7 +541,7 @@ function rowsOf(answer) {
 async function auditSnapshot(session) {
   log.debug("Entering auditSnapshot().");
   const answer = await session.admin.api("GET", "/admin-api/audit?per=1");
-  if (!answer || answer.status !== 200 || !answer.json) {
+  if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
     log.debug("Leaving auditSnapshot(). Unreadable.");
     throw new Error("could not read the SAML credential fuzz audit " +
       "cursor: " + (answer && answer.status));
@@ -552,7 +555,7 @@ async function auditAfter(session, cursor, path) {
   let found = null;
   for (let attempt = 0; attempt < 10 && !found; attempt += 1) {
     const answer = await session.admin.api("GET", "/admin-api/audit?per=50");
-    if (!answer || answer.status !== 200) {
+    if (!answer || answer.status !== HttpStatus.OK) {
       log.debug("Leaving auditAfter(). Audit read failed.");
       throw new Error("the audit read answered " + (answer && answer.status));
     }

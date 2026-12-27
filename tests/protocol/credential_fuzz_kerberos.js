@@ -37,6 +37,7 @@ const kit = require("./schemathesis_kit.js");
 const mutations = require("./credential_fuzz_kit.js");
 const consoleSignin = require("./console_signin.js");
 const wire = require("./krb5_wire.js");
+const HttpStatus = require("../../common/http_status");
 
 const log = bunyan.createLogger({ name: "credential_fuzz_kerberos",
   level: process.env.LOG_LEVEL || "info" });
@@ -96,7 +97,7 @@ function tell(say, message) {
 async function settingOf(admin, key) {
   log.debug("Entering settingOf(). " + key);
   const answer = await admin.api("GET", "/admin-api/config");
-  if (!answer || answer.status !== 200 || !answer.json) {
+  if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
     log.debug("Leaving settingOf(). Unreadable.");
     throw new Error("could not read " + key + ": HTTP " +
       (answer && answer.status));
@@ -136,7 +137,8 @@ async function advertisedSpn(base) {
     method: "GET", redirect: "manual" });
   const body = await answer.text();
   const spn = answer.headers.get("x-krb5-service-principal") || "";
-  if (answer.status !== 401 || spn.indexOf("/") < 0 ||
+  if (answer.status !== HttpStatus.UNAUTHORIZED ||
+      spn.indexOf("/") < 0 ||
       spn.indexOf("@") < 0) {
     log.debug("Leaving advertisedSpn(). No principal.");
     throw new Error("GET /authn/spnego did not challenge with a service " +
@@ -493,16 +495,17 @@ async function kdcPresent(bytes) {
   if (reply.kind === "KRB-ERROR") {
     const text = wire.errorSummary(reply.error).toString();
     log.debug("Leaving kdcPresent(). Refused.");
-    return { status: 401, body: text };
+    return { status: HttpStatus.UNAUTHORIZED, body: text };
   }
   log.debug("Leaving kdcPresent(). Accepted.");
-  return { status: 200, body: "" };
+  return { status: HttpStatus.OK, body: "" };
 }
 
 async function requireControls() {
   log.debug("Entering requireControls().");
   const accepted = await spnegoPresent(await spnegoToken(home.service));
-  if (accepted.status < 200 || accepted.status >= 300) {
+  if (accepted.status < HttpStatus.OK ||
+      accepted.status >= HttpStatus.MULTIPLE_CHOICES) {
     log.debug("Leaving requireControls(). SPNEGO refused.");
     throw new Error("a valid service ticket was refused at " +
       "/authn/spnego (HTTP " + accepted.status + "): " +
@@ -510,7 +513,7 @@ async function requireControls() {
   }
   const built = await kdcPresent(await buildTgsRequest(home.tgt,
     home.realm, home.sname));
-  if (built.status !== 200) {
+  if (built.status !== HttpStatus.OK) {
     log.debug("Leaving requireControls(). The built TGS-REQ was refused.");
     throw new Error("a TGS-REQ built from the real TGT was refused: " +
       built.body);
@@ -529,7 +532,7 @@ async function auditSnapshot(session) {
   log.debug("Entering auditSnapshot().");
   const answer = await session.admin.api("GET",
     "/admin-api/audit?per=1");
-  if (!answer || answer.status !== 200 || !answer.json) {
+  if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
     log.debug("Leaving auditSnapshot(). Unreadable.");
     throw new Error("could not read the credential fuzz audit cursor: " +
       (answer && answer.status));
@@ -577,7 +580,7 @@ async function auditAfter(session, cursor, door) {
   for (let attempt = 0; attempt < AUDIT_TRIES && !found; attempt += 1) {
     const answer = await session.admin.api("GET",
       "/admin-api/audit?per=50");
-    if (!answer || answer.status !== 200) {
+    if (!answer || answer.status !== HttpStatus.OK) {
       log.debug("Leaving auditAfter(). Audit read failed.");
       throw new Error("the audit read answered " +
         (answer && answer.status));

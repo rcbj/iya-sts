@@ -19,6 +19,7 @@
 // ===========================================================================
 
 const CODE = /STS-[A-Z0-9]+-\d{4}/;
+const HttpStatus = require("../../common/http_status");
 
 // Target routes are the actual validation doors. The Kerberos KDC path is a
 // non-HTTP protocol adapter and is kept distinct from the SPNEGO HTTP door.
@@ -298,11 +299,12 @@ function classifyPresentation(response) {
   const body = String((response &&
     (response.body || response.text)) || "");
   const location = String((response && response.location) || "");
-  if (status === 302 || status === 303) {
+  if (status === HttpStatus.FOUND || status === HttpStatus.SEE_OTHER) {
     if (/[?&#]error=/.test(location) || /id_token_hint/.test(body)) {
-      return { status: 400, body: body || location, location: location };
+      return { status: HttpStatus.BAD_REQUEST, body: body || location,
+        location: location };
     }
-    return { status: 200, body: body, location: location };
+    return { status: HttpStatus.OK, body: body, location: location };
   }
   return { status: status, body: body, location: location };
 }
@@ -312,8 +314,11 @@ function assertRefusal(response, label) {
   const body = String(response && (response.body || response.text || ""));
   const where = label || "mutated credential";
   if (!Number.isFinite(status)) throw new Error(where + ": no HTTP status");
-  if (status >= 500) throw new Error(where + ": returned server error " + status);
-  if (status >= 200 && status < 300) {
+  if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+    throw new Error(where + ": returned server error " + status);
+  }
+  if (status >= HttpStatus.OK &&
+      status < HttpStatus.MULTIPLE_CHOICES) {
     throw new Error(where + ": accepted the credential with HTTP " + status);
   }
   const leaked = body.match(CODE);
