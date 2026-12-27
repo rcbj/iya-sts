@@ -12,8 +12,8 @@
     "text": "keines. Keine objectClass wird erzwungen und kein Attribut gegen eine Syntax geprüft, sodass ein Eintrag beliebige Attribute tragen darf, die ein Client sendet. Ein echtes Verzeichnis würde das meiste davon ablehnen."
   },
   "ldap.service.authenticationFacts": {
-    "en": "50b11d2cbd23b36a",
-    "text": "wo das Protokoll, das die Anmeldedaten akzeptiert hat, sagt, WIE sie vorgelegt wurden — das ist heute der Anmeldebildschirm und sonst nichts, denn amr ist ein OIDC-Vokabular —, trägt der Eintrag außerdem authnMethod (jede Methode nach RFC 8176, die diese Person hier verwendet hat, angesammelt), mfaAuthenticated (TRUE oder FALSE für die JÜNGSTE Authentifizierung, jedes Mal überschrieben) und mfaLastAuthTime (wann eine Mehrfaktorauthentifizierung zuletzt stattfand, wird nie gelöscht). Das sind eigene Namen dieses Dienstes und kein Schema. Eine WebAuthn-Zeremonie nach einem Passwort schreibt TRUE; dieselbe Zeremonie passwortlos schreibt authnMethod hwk ohne pwd daneben und mfaAuthenticated FALSE, denn ein Faktor bleibt ein Faktor, so phishing-resistent er auch ist. NICHTS hier liest sie: kein Token trägt sie, und kein Endpunkt entscheidet irgendetwas anhand ihrer, genau wie eine Gruppe hier nichts gewährt — außer den zwei Gruppen, die entscheiden, wer die Admin-Konsole verwenden darf, was die eine Ausnahme irgendwo in diesem Verzeichnis ist und auf diese Konsole beschränkt bleibt."
+    "en": "c8f39456451771e1",
+    "text": "wo das Protokoll, das die Anmeldedaten akzeptiert hat, sagt, WIE sie vorgelegt wurden — das ist heute der Anmeldebildschirm und sonst nichts, denn amr ist ein OIDC-Vokabular —, trägt der Eintrag außerdem authnMethod (jede Methode nach RFC 8176, die diese Person hier verwendet hat, angesammelt), mfaAuthenticated (TRUE oder FALSE für die JÜNGSTE Authentifizierung, jedes Mal überschrieben) und mfaLastAuthTime (wann eine Mehrfaktorauthentifizierung zuletzt stattfand, wird nie gelöscht). Das sind eigene Namen dieses Dienstes und kein Schema. Eine WebAuthn-Zeremonie nach einem Passwort schreibt TRUE; dieselbe Zeremonie passwortlos schreibt authnMethod hwk ohne pwd daneben und mfaAuthenticated FALSE, denn ein Faktor bleibt ein Faktor, so phishing-resistent er auch ist. NICHTS hier liest sie: kein Token trägt sie, und kein Endpunkt entscheidet irgendetwas anhand ihrer, genau wie eine Gruppe hier nichts gewährt — außer den drei Gruppen, die entscheiden, wer die Admin-Konsole verwenden darf, was die eine Ausnahme irgendwo in diesem Verzeichnis ist und auf diese Konsole beschränkt bleibt."
   },
   "ldap.service.implementation": {
     "en": "8097f8996f966e83",
@@ -1140,8 +1140,8 @@
     "text": "DIE VERMITTLER, DIE DIESE ANWENDUNG AKZEPTIERT, als für jemand anderen handelnd, wenn sie das ZIEL einer Delegation ist — das ressourcenbasierte Analogon zu msDS-AllowedToActOnBehalfOfOtherIdentity von Kerberos, gesetzt am hinteren Ende. Ein Bezeichner der vermittelnden Anwendung je Wert."
   },
   "applications.schema.attributes.appDelegationSubjectGroup.what": {
-    "en": "ccd774803e78bb21",
-    "text": "DIE PERSONEN, FÜR DIE DIESER VERMITTLER HANDELN DARF, als Gruppen-DNs: ein Subjekt muss Mitglied einer von ihnen sein. LEER BEDEUTET JEDER, der nicht geschützt ist — eine Person mit stsNotDelegated oder ein Mitglied der Liste Admin Read oder Admin Write der Konsole wird nie delegiert, was auch immer dies sagt."
+    "en": "72d3699bab0e7f66",
+    "text": "DIE PERSONEN, FÜR DIE DIESER VERMITTLER HANDELN DARF, als Gruppen-DNs: ein Subjekt muss Mitglied einer von ihnen sein. LEER BEDEUTET JEDER, der nicht geschützt ist — eine Person mit stsNotDelegated oder ein Mitglied der Liste Admin Read, Admin Write oder Security Administrator der Konsole wird nie delegiert, was auch immer dies sagt."
   },
   "applications.schema.attributes.appDelegationSemantics.what": {
     "en": "9faf00ab16755dec",

@@ -12,8 +12,8 @@
     "text": "wala. Walang objectClass na ipinapatupad at walang attribute na sinusuri laban sa syntax, kaya puwedeng magdala ang entry ng anumang attribute na ipadala ng client. Tatanggihan ng totoong directory ang karamihan doon."
   },
   "ldap.service.authenticationFacts": {
-    "en": "50b11d2cbd23b36a",
-    "text": "kung saan sinasabi ng protocol na tumanggap ng credential KUNG PAANO ito ipinakita — na ngayon ay ang sign-in screen at wala nang iba, dahil OIDC vocabulary ang amr — may dala rin ang entry na authnMethod (bawat RFC 8176 method na ginamit ng taong ito rito, naipon), mfaAuthenticated (TRUE o FALSE para sa PINAKAHULING authentication, pinapatungan bawat beses) at mfaLastAuthTime (kung kailan huling nangyari ang multi-factor, hindi kailanman kini-clear). Sariling mga pangalan ito ng serbisyong ito at hindi schema. Sumusulat ng TRUE ang WebAuthn ceremony pagkatapos ng password; ang parehong ceremony na ginamit nang passwordless ay sumusulat ng authnMethod hwk nang walang pwd sa tabi nito at mfaAuthenticated FALSE, dahil ang isang factor ay isang factor gaano man ito ka-phishing-resistant. Walang anuman dito ang BUMABASA sa kanila: walang token na nagdadala nito at walang endpoint na nagpapasya batay dito, eksaktong gaya ng walang ibinibigay ang group dito — maliban sa dalawang group na nagpapasya kung sino ang puwedeng gumamit ng admin console, na siyang nag-iisang eksepsiyon saanman sa directory na ito at limitado sa console na iyon."
+    "en": "c8f39456451771e1",
+    "text": "kung saan sinasabi ng protocol na tumanggap ng credential KUNG PAANO ito ipinakita — na ngayon ay ang sign-in screen at wala nang iba, dahil OIDC vocabulary ang amr — may dala rin ang entry na authnMethod (bawat RFC 8176 method na ginamit ng taong ito rito, naipon), mfaAuthenticated (TRUE o FALSE para sa PINAKAHULING authentication, pinapatungan bawat beses) at mfaLastAuthTime (kung kailan huling nangyari ang multi-factor, hindi kailanman kini-clear). Sariling mga pangalan ito ng serbisyong ito at hindi schema. Sumusulat ng TRUE ang WebAuthn ceremony pagkatapos ng password; ang parehong ceremony na ginamit nang passwordless ay sumusulat ng authnMethod hwk nang walang pwd sa tabi nito at mfaAuthenticated FALSE, dahil ang isang factor ay isang factor gaano man ito ka-phishing-resistant. Walang anuman dito ang BUMABASA sa kanila: walang token na nagdadala nito at walang endpoint na nagpapasya batay dito, eksaktong gaya ng walang ibinibigay ang group dito — maliban sa tatlong group na nagpapasya kung sino ang puwedeng gumamit ng admin console, na siyang nag-iisang eksepsiyon saanman sa directory na ito at limitado sa console na iyon."
   },
   "ldap.service.implementation": {
     "en": "8097f8996f966e83",
@@ -1140,8 +1140,8 @@
     "text": "ANG MGA INTERMEDIARY NA TINATANGGAP NG APPLICATION NA ITO bilang kumikilos para sa iba kapag ito ang TARGET ng isang delegation — ang resource-based na katapat ng msDS-AllowedToActOnBehalfOfOtherIdentity ng Kerberos, itinatakda sa back end. Isang intermediary application identifier bawat value."
   },
   "applications.schema.attributes.appDelegationSubjectGroup.what": {
-    "en": "ccd774803e78bb21",
-    "text": "ANG MGA TAONG PUWEDENG KATAWANIN NG INTERMEDIARY NA ITO, bilang mga group DN: ang subject ay dapat miyembro ng isa sa mga ito. ANG WALANG LAMAN AY NANGANGAHULUGANG KAHIT SINO na hindi protektado — ang taong may dalang stsNotDelegated, o miyembro ng Admin Read o Admin Write roster ng console, ay hindi kailanman dine-delegate anuman ang sabihin nito."
+    "en": "72d3699bab0e7f66",
+    "text": "ANG MGA TAONG PUWEDENG KATAWANIN NG INTERMEDIARY NA ITO, bilang mga group DN: ang subject ay dapat miyembro ng isa sa mga ito. ANG WALANG LAMAN AY NANGANGAHULUGANG KAHIT SINO na hindi protektado — ang taong may dalang stsNotDelegated, o miyembro ng Admin Read, Admin Write o Security Administrator roster ng console, ay hindi kailanman dine-delegate anuman ang sabihin nito."
   },
   "applications.schema.attributes.appDelegationSemantics.what": {
     "en": "9faf00ab16755dec",

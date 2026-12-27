@@ -327,7 +327,7 @@ protocol.
 | | Who it is for | Difference |
 |---|---|---|
 | `/logout` | a person, about themselves | no console role needed; it is the browser that loads the notifications |
-| `/admin/logout` | an operator, about somebody else | behind the console's two roles; filtered and paged; has two **NON-SPEC** undos — restoring a revoked token, and clearing a Kerberos sign-out instant (development mode only) |
+| `/admin/logout` | an operator, about somebody else | behind the console's roles; filtered and paged; has two **NON-SPEC** undos — restoring a revoked token, and clearing a Kerberos sign-out instant (development mode only) |
 | `GET|POST /admin-api/logout` | a test | five operations: `global`, `end`, `retry-backchannel`, `restore-token`, `restore-kerberos` (refused in product mode) |
 
 All three call one pair of functions, which is what stops them coming to

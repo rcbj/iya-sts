@@ -53,7 +53,8 @@
 //     default-realm token under another realm's prefix
 //     (`report_api.ts`), the caller's roles are the default realm's, and
 //     `realm` on the caller says so. `serviceAdministrator()` is the one
-//     question that crossing asks — Admin Read or Admin Write on the
+//     question that crossing asks — Admin Read, Admin Write or Security
+//     Administrator on the
 //     default realm's roster, now — and a definition or job such a caller
 //     makes records `ownerRealm`, so its schedule, its owner's name and its
 //     notice are asked in the realm the owner's identity lives in.
@@ -167,8 +168,9 @@ function reportInOwnerRealm<T>(ownerRealm: string, fn: () => T): T {
 }
 
 /**
- * Whether a person is a service administrator now: Admin Read or Admin
- * Write on the DEFAULT realm's console roster (#1038). Asked of a
+ * Whether a person is a service administrator now: Admin Read, Admin Write or
+ * Security Administrator on the DEFAULT realm's console roster (#1038). Asked
+ * of a
  * default-realm caller reaching another realm's reports, and of the owner
  * of a definition made that way when its schedule runs.
  *

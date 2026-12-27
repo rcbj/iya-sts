@@ -1048,8 +1048,8 @@
     "text": "/admin-api exige un jeton d’accès et un rôle"
   },
   "mode.requirements.management-api.development": {
-    "en": "a91239e28663677c",
-    "text": "Un jeton d’accès OAuth 2.0 portant admin:read ou admin:write, tant que adminApi.authRequired est activé (par défaut). Désactivé : ouvert. C’est ce que pilotent les tests et le moyen de revenir lorsque personne ne détient de rôle — ce qui signifie aussi que quiconque peut atteindre ce port peut s’attribuer les deux rôles par son intermédiaire."
+    "en": "1d87b7fd1e973188",
+    "text": "Un jeton d’accès OAuth 2.0 portant admin:read ou admin:write, tant que adminApi.authRequired est activé (par défaut). Désactivé : ouvert. C’est ce que pilotent les tests et le moyen de revenir lorsque personne ne détient de rôle — ce qui signifie aussi que quiconque peut atteindre ce port peut s’attribuer les rôles de la console par son intermédiaire."
   },
   "mode.requirements.management-api.product": {
     "en": "2b5a59d171c39596",
@@ -1072,8 +1072,8 @@
     "text": "La console n’est pas ouverte à tous avant l’arrivée de son administrateur d’amorçage"
   },
   "mode.requirements.console-bootstrap-window.development": {
-    "en": "3e57442382188f6c",
-    "text": "Jusqu’à ce que l’administrateur d’amorçage d’un domaine se connecte pour la première fois à /admin — ou, si aucun n’a été amorcé, tant que la liste est vide —, chaque personne connectée détient les deux rôles de la console dans ce domaine, tant que admin.openWhenEmpty est activé. Toute connexion de ce compte ferme la fenêtre."
+    "en": "5ec7fc0e4e672e48",
+    "text": "Jusqu’à ce que l’administrateur d’amorçage d’un domaine se connecte pour la première fois à /admin — ou, si aucun n’a été amorcé, tant que la liste est vide —, chaque personne connectée détient les rôles de la console dans ce domaine (les trois dans le domaine par défaut, Admin Read et Admin Write dans un domaine de confiance), tant que admin.openWhenEmpty est activé. Toute connexion de ce compte ferme la fenêtre."
   },
   "mode.requirements.console-bootstrap-window.product": {
     "en": "80feb38828e08d3d",
@@ -1304,8 +1304,8 @@
     "text": "N’importe quelle connexion voit chaque entrée et chaque attribut sauf une clé Kerberos, et n’importe quel DN peut effectuer un bind — y compris celui d’une application —, ce qui permet à un test de piloter le socket brut sans aucune préparation."
   },
   "mode.requirements.directory-read-authorization.product": {
-    "en": "4e4200c1388999dd",
-    "text": "Une personne détenant Admin Read ou Admin Write — sur la liste du domaine par défaut, qui couvre tous les domaines, ou sur celle d’un domaine, qui couvre ce domaine — lit chaque entrée de sa portée. Toute autre personne lit sa PROPRE entrée en entier ; d’une autre personne, uniquement les attributs que nomme ldap.directoryReadableAttributes (aucun par défaut, si bien qu’une autre personne n’apparaît pas du tout) ; un groupe uniquement si elle en est membre, et alors ses cn, description et objectClass (ses membres aussi avec ldap.groupMembersReadable) ; et les conteneurs, par leur nom. Les applications, fédérations, politiques, rôles, ancres de confiance et enregistrements SPIFFE lui sont invisibles. Une entrée que le lecteur n’a pas le droit de voir répond noSuchObject (32) exactement comme une entrée absente, un attribut qu’il n’a pas le droit de lire est absent du résultat ET d’un filtre de recherche, et une comparaison portant sur un tel attribut est refusée avec 50. Un DN de bind qui ne nomme pas une personne — celui d’une application, d’une fédération — est refusé avec 49 avant que son mot de passe ne soit lu. Le root DSE et une lecture de base d’une entrée de CRL restent ouverts, et les identifiants restent cachés à tous."
+    "en": "72534f3609d46cc1",
+    "text": "Une personne détenant Admin Read, Admin Write ou Security Administrator — sur la liste du domaine par défaut, qui couvre tous les domaines, ou sur celle d’un domaine, qui couvre ce domaine — lit chaque entrée de sa portée. Toute autre personne lit sa PROPRE entrée en entier ; d’une autre personne, uniquement les attributs que nomme ldap.directoryReadableAttributes (aucun par défaut, si bien qu’une autre personne n’apparaît pas du tout) ; un groupe uniquement si elle en est membre, et alors ses cn, description et objectClass (ses membres aussi avec ldap.groupMembersReadable) ; et les conteneurs, par leur nom. Les applications, fédérations, politiques, rôles, ancres de confiance et enregistrements SPIFFE lui sont invisibles. Une entrée que le lecteur n’a pas le droit de voir répond noSuchObject (32) exactement comme une entrée absente, un attribut qu’il n’a pas le droit de lire est absent du résultat ET d’un filtre de recherche, et une comparaison portant sur un tel attribut est refusée avec 50. Un DN de bind qui ne nomme pas une personne — celui d’une application, d’une fédération — est refusé avec 49 avant que son mot de passe ne soit lu. Le root DSE et une lecture de base d’une entrée de CRL restent ouverts, et les identifiants restent cachés à tous."
   },
   "mode.requirements.directory-binds.what": {
     "en": "3f010c21151814fb",

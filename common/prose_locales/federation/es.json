@@ -416,8 +416,8 @@
     "text": "UNA REGLA ADEMÁS DE LA POLÍTICA: una expresión regular con la que el DN de la entrada local debe coincidir COMPLETO (se ancla automáticamente), como uid=[^,]+,ou=users,.* — para una entrada que este inicio de sesión crearía, el DN en que se crearía. Como máximo 256 caracteres, sin referencias inversas y sin cuantificador aplicado a un grupo que esté a su vez cuantificado, y se prueba contra 1024 caracteres como máximo, así que un patrón no puede hacerse retroceder durante minutos. Vacío: sin patrón."
   },
   "fed.schema.attributes.fedMayAssertAdministrators.what": {
-    "en": "74c845779242205c",
-    "text": "PERMITIR QUE ESTE SOCIO INICIE LA SESIÓN DE UN ADMINISTRADOR DE LA CONSOLA. DESACTIVADO de forma predeterminada, y desactivado significa que una persona en la lista de Admin Read o Admin Write — o que tenga REMOTE_PEPS — se rechaza sea lo que sea que se cumpla, incluido un vínculo válido (STS-FED-0093). Activarlo convierte la clave de firma de este socio en una llave de la consola para cada administrador vinculado a él."
+    "en": "92508f603753f075",
+    "text": "PERMITIR QUE ESTE SOCIO INICIE LA SESIÓN DE UN ADMINISTRADOR DE LA CONSOLA. DESACTIVADO de forma predeterminada, y desactivado significa que una persona en la lista de Admin Read, Admin Write o Security Administrator — o que tenga REMOTE_PEPS — se rechaza sea lo que sea que se cumpla, incluido un vínculo válido (STS-FED-0093). Activarlo convierte la clave de firma de este socio en una llave de la consola para cada administrador vinculado a él."
   },
   "fed.schema.attributes.fedSignalEmailMatch.what": {
     "en": "9a124c8b72f692ec",

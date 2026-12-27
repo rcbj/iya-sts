@@ -6035,8 +6035,9 @@ function realmSupport() {
             'READS and WRITES the realm it is reached in, and /admin/users ' +
             'lists the realm\'s own people. The ADMIN ROLES are held TWICE, ' +
             'deliberately, since 2026-09-14 (#32): the DEFAULT realm\'s ' +
-            'cn=admin-read and cn=admin-write are the SERVICE roster and ' +
-            'administer every realm, and each other realm has the same two ' +
+            'cn=admin-read, cn=admin-write and cn=security-admin are the ' +
+            'SERVICE roster and ' +
+            'administer every realm, and each other realm has the same three ' +
             'groups in its own ou=groups, seeded with an `admin` account, ' +
             'whose members administer THAT realm only — every page and ' +
             'operation about the whole process (the store, the database, ' +

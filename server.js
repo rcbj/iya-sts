@@ -366,7 +366,7 @@ function announce() {
            '?format=json for the machine-readable form, or use the Download ' +
            'button on the page). It is a console page, so it is behind ' +
            'the console gate like the rest of /admin — a sign-on session and ' +
-           'one of two roles, unconditionally since global.mode replaced ' +
+           'one of three roles, unconditionally since global.mode replaced ' +
            'admin.authRequired on 2026-09-06; it was at ' +
            '/sts-metadata until 2026-08-24.');
   log.info('The management API is at /admin-api — every /admin control over ' +
@@ -861,7 +861,7 @@ serviceState.start({
   // start left, unless this process wrote that file itself; see
   // credentials.bootstrap().
   // THE BOOTSTRAP ADMINISTRATOR FIRST (2026-09-13): `admin.bootstrapUsername`
-  // in the default realm, made if absent, in both console roles, and forced to
+  // in the default realm, made if absent, in the console roles, and forced to
   // change its password at its first sign-in. `credentials.bootstrap()` below
   // then gives that account its generated password in product mode. See
   // admin-ui/admin_rbac.ts's seedBootstrapAdministrator().

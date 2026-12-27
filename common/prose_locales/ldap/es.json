@@ -12,8 +12,8 @@
     "text": "ninguno. No se impone ningún objectClass y ningún atributo se comprueba contra una sintaxis, así que una entrada puede llevar los atributos que envíe un cliente. Un directorio real rechazaría la mayor parte de eso."
   },
   "ldap.service.authenticationFacts": {
-    "en": "50b11d2cbd23b36a",
-    "text": "cuando el protocolo que aceptó la credencial dice CÓMO se presentó — que hoy es la pantalla de inicio de sesión y nada más, ya que amr es un vocabulario de OIDC —, la entrada lleva también authnMethod (todos los métodos RFC 8176 que esta persona ha usado aquí, acumulados), mfaAuthenticated (TRUE o FALSE para la autenticación MÁS RECIENTE, sobrescrito cada vez) y mfaLastAuthTime (cuándo ocurrió la última autenticación multifactor, nunca se borra). Son nombres propios de este servicio y no de esquema. Una ceremonia WebAuthn tras una contraseña escribe TRUE; la misma ceremonia usada sin contraseña escribe authnMethod hwk sin pwd al lado y mfaAuthenticated FALSE, porque un factor es un factor por muy resistente al phishing que sea. Nada aquí los LEE: ningún token los lleva y ningún endpoint decide nada con ellos, igual que aquí un grupo no concede nada — salvo los dos grupos que deciden quién puede usar la consola de administración, que son la única excepción en todo este directorio y se limitan a esa consola."
+    "en": "c8f39456451771e1",
+    "text": "cuando el protocolo que aceptó la credencial dice CÓMO se presentó — que hoy es la pantalla de inicio de sesión y nada más, ya que amr es un vocabulario de OIDC —, la entrada lleva también authnMethod (todos los métodos RFC 8176 que esta persona ha usado aquí, acumulados), mfaAuthenticated (TRUE o FALSE para la autenticación MÁS RECIENTE, sobrescrito cada vez) y mfaLastAuthTime (cuándo ocurrió la última autenticación multifactor, nunca se borra). Son nombres propios de este servicio y no de esquema. Una ceremonia WebAuthn tras una contraseña escribe TRUE; la misma ceremonia usada sin contraseña escribe authnMethod hwk sin pwd al lado y mfaAuthenticated FALSE, porque un factor es un factor por muy resistente al phishing que sea. Nada aquí los LEE: ningún token los lleva y ningún endpoint decide nada con ellos, igual que aquí un grupo no concede nada — salvo los tres grupos que deciden quién puede usar la consola de administración, que son la única excepción en todo este directorio y se limitan a esa consola."
   },
   "ldap.service.implementation": {
     "en": "8097f8996f966e83",
@@ -1140,8 +1140,8 @@
     "text": "LOS INTERMEDIARIOS QUE ESTA APLICACIÓN ACEPTA como actuando en nombre de otra persona cuando es el DESTINO de una delegación — el análogo basado en recursos del msDS-AllowedToActOnBehalfOfOtherIdentity de Kerberos, definido en el lado posterior. Un identificador de aplicación intermediaria por valor."
   },
   "applications.schema.attributes.appDelegationSubjectGroup.what": {
-    "en": "ccd774803e78bb21",
-    "text": "LAS PERSONAS EN CUYO NOMBRE PUEDE ACTUAR ESTE INTERMEDIARIO, como DN de grupo: un sujeto debe ser miembro de uno de ellos. VACÍO SIGNIFICA CUALQUIERA que no esté protegido — una persona con stsNotDelegated, o un miembro de la lista Admin Read o Admin Write de la consola, nunca se delega diga lo que diga esto."
+    "en": "72d3699bab0e7f66",
+    "text": "LAS PERSONAS EN CUYO NOMBRE PUEDE ACTUAR ESTE INTERMEDIARIO, como DN de grupo: un sujeto debe ser miembro de uno de ellos. VACÍO SIGNIFICA CUALQUIERA que no esté protegido — una persona con stsNotDelegated, o un miembro de la lista Admin Read, Admin Write o Security Administrator de la consola, nunca se delega diga lo que diga esto."
   },
   "applications.schema.attributes.appDelegationSemantics.what": {
     "en": "9faf00ab16755dec",

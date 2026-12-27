@@ -160,7 +160,7 @@ const config = require('../common/config');
 // THE TRUST REALM REGISTRY, and this module is the one place in this service
 // that needs more of it than the ambient value. It reads `currentId()` to build
 // a DN, `get()`/`run()` to seed a named realm's subtree the moment it is
-// defined, and `DEFAULT_ID` to pin the two admin console roles to the default
+// defined, and `DEFAULT_ID` to name the default
 // realm. It requires only config.js, so it closes no cycle and moves no route
 // — the ordinary direction, no slot. See the naming-context block below.
 const realms = require('../common/realms');
@@ -365,7 +365,7 @@ const groupClaims = require('../common/group_claims');
 // other direction would drag every /admin/ldap route to the front of the
 // router.
 const roles = require('../common/roles');
-// The admin console's two roles, which are two groups in THIS directory.
+// The admin console's roles, which are three groups in THIS directory.
 // Required outright rather than through a slot in the other direction because
 // it registers no route (rule 3), so nothing about the require order changes by
 // naming it here; the slot below is what carries this module's functions the
@@ -6971,7 +6971,7 @@ seed();
 // `uid=alice,ou=users,dc=acme,dc=example,dc=com` shares nothing with
 // `uid=alice,ou=users,dc=example,dc=com` but a first name.
 //
-// **THE TWO ADMIN ROLE GROUPS ARE NOT SEEDED ANYWHERE AND ARE NOT THE POINT
+// **THE ADMIN ROLE GROUPS ARE NOT SEEDED ANYWHERE AND ARE NOT THE POINT
 // HERE.** `ou=groups` under a realm is that realm's. Until 2026-09-14 the
 // console read the roles from the DEFAULT realm only; since #32 a
 // `cn=admin-write` created inside `acme` grants acme's roles and nothing
@@ -19425,11 +19425,12 @@ if (typeof krb5Trusts.setDirectory === 'function') {
 }
 
 // The SIXTH, and it is the first one that hands over a WRITER as well as
-// readers — which is the whole of what makes the admin console's two roles work
+// readers — which is the whole of what makes the admin console's roles work
 // the way every other membership in this service works.
 //
-// `admin_rbac.js` decides who may use `/admin`, and it decides it out of two
-// ORDINARY GROUPS in this directory: `cn=admin-read` and `cn=admin-write` under
+// `admin_rbac.js` decides who may use `/admin`, and it decides it out of three
+// ORDINARY GROUPS in this directory: `cn=admin-read`, `cn=admin-write` and
+// `cn=security-admin` under
 // `ou=groups` by default. It is a slot rather than a require in the other
 // direction for exactly the reason the console's own five are (rule 3e): a
 // require of this module from there would pull every `/admin/ldap/*` route into
@@ -20095,7 +20096,7 @@ if (typeof adminRbac.setDirectory === 'function') {
   adminRbac.setDirectory(defaultView);
 } else {
   log.warn('ldap: admin_rbac.js offers no setDirectory(), so the admin ' +
-           'console cannot read or grant its two roles. The console gate is ' +
+           'console cannot read or grant its roles. The console gate is ' +
            'unconditional, so that leaves /admin reachable only while ' +
            'admin.openWhenEmpty is on. The directory itself is unaffected.');
 }
@@ -26199,7 +26200,7 @@ const SERVICE_PROSE = Object.freeze({
     'no pwd beside it and mfaAuthenticated FALSE, because one factor is ' +
     'one factor however phishing-resistant it is. Nothing here READS them: ' +
     'no token carries them and no endpoint decides anything on them, ' +
-    'exactly as a group here grants nothing — bar the two groups that ' +
+    'exactly as a group here grants nothing — bar the three groups that ' +
     'decide who may use the admin console, which is the one exception ' +
     'anywhere in this directory and is confined to that console.',
   enforcedRules: Object.freeze([
@@ -32734,7 +32735,7 @@ function writePerson(dn, attributes, options) {
 // THE BOOTSTRAP ADMINISTRATOR CANNOT BE DELETED OR RENAMED (2026-09-13).
 //
 // `admin.bootstrapUsername` in the DEFAULT realm is the account a new instance
-// is administered through: seeded into both console roles, forced to change its
+// is administered through: seeded into the console roles, forced to change its
 // password, and — until it first signs in to the console — the reason every
 // signed-in person may use the console (`admin-ui/admin_rbac.ts`). Deleting it
 // would leave a service whose console roster is whatever happened to be left,

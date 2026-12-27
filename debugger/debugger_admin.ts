@@ -16,7 +16,7 @@
 // the reading that answers "why is it not where I set it".
 //
 // **THERE IS NO CONTROL ON IT BUT THE SETTINGS**, and none of those opens the
-// gate: who may use the debugger is the two console roles on `/admin/rbac`,
+// gate: who may use the debugger is the console roles on `/admin/rbac`,
 // and this page links there rather than repeating them.
 //
 // ---------------------------------------------------------------------------

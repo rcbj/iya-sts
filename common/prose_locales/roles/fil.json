@@ -32,8 +32,8 @@
     "text": "Ang ISANG application na pinagmamay-ari ng role na ito (#310), ayon sa identifier nito sa ou=applications; kapag wala, realm-wide ang role. Pinangangalanang `<role>@<application>` sa register ang role ng application, kaya puwedeng magkaroon ang dalawang application ng kani-kaniyang `reader`; dala ito ng token o assertion para sa application na iyon bilang `<role>`, at hindi ito dala kailanman ng token ng ibang application. Puwede itong pangalanan ng `appRequiredRole` ng application bilang `<role>`."
   },
   "roles.schema.attributes.roleAllowedMemberType.what": {
-    "en": "d68c39dff61cf682",
-    "text": "SINO ANG PUWEDENG HUMAWAK ng role na ito (#93): `user` (mga tao, direkta o sa pamamagitan ng group) at `application` (isang application bilang ito mismo). Multi-valued; kapag wala, puwede ang dalawa — bawat role na isinulat bago ito. Tinatanggihan ang miyembro ng uri na hindi pinapayagan ng role kapag isinusulat ang role. Hindi malilimitahan ang dalawang console role: ibinibigay ng roster ang mga tao nila at ng seed ang application nila."
+    "en": "2288bcae3cd46c01",
+    "text": "SINO ANG PUWEDENG HUMAWAK ng role na ito (#93): `user` (mga tao, direkta o sa pamamagitan ng group) at `application` (isang application bilang ito mismo). Multi-valued; kapag wala, puwede ang dalawa — bawat role na isinulat bago ito. Tinatanggihan ang miyembro ng uri na hindi pinapayagan ng role kapag isinusulat ang role. Hindi malilimitahan ang mga console role: ibinibigay ng roster ang mga tao nila at ng seed ang application nila."
   },
   "roles.schema.attributes.displayName.what": {
     "en": "96a85a48288e9845",
@@ -140,8 +140,8 @@
     "text": "Pagsulat ng Shared Signals. Nagbibigay ng pahintulot na ssf.manage. Natatanggap ito ng isang tao habang kabilang siya sa grupo ng tungkuling ito, na inihasik bilang ssf-manage, at miyembro ng tungkuling ito ang aplikasyon na pinapasukan niya. Natatanggap ito ng isang aplikasyon sa sarili nitong token habang miyembro ito. Hindi nito pinahihintulutan ang ssf.read."
   },
   "roles.native.REPORT_USE.what": {
-    "en": "7457776f7906d309",
-    "text": "Mga ulat, bilang user. Nagpapahintulot sa permission na report:use: ang reports application at /report-api para sa mga definition at job na pag-aari ng may hawak o ibinahagi sa kanya, ayon sa pasya ng access-control policy. Hawak ito ng isang tao sa pamamagitan ng grupo ng role na ito, na na-seed bilang report-users, bilang direktang miyembro, o sa roster ng console (Admin Read o Admin Write); hawak ito ng isang application bilang miyembro at ibinibigay ito sa sarili nitong token, na umaabot lamang sa mga definition at job na ito mismo ang nagtakda. Ang bootstrap client, ang sts-api-client, ay isine-seed bilang miyembro."
+    "en": "0b93f800b7f643e2",
+    "text": "Mga ulat, bilang user. Nagpapahintulot sa permission na report:use: ang reports application at /report-api para sa mga definition at job na pag-aari ng may hawak o ibinahagi sa kanya, ayon sa pasya ng access-control policy. Hawak ito ng isang tao sa pamamagitan ng grupo ng role na ito, na na-seed bilang report-users, bilang direktang miyembro, o sa roster ng console (Admin Read, Admin Write o Security Administrator); hawak ito ng isang application bilang miyembro at ibinibigay ito sa sarili nitong token, na umaabot lamang sa mga definition at job na ito mismo ang nagtakda. Ang bootstrap client, ang sts-api-client, ay isine-seed bilang miyembro."
   },
   "roles.native.REPORT_ADMIN.what": {
     "en": "d17c8f34f20ced92",

@@ -2250,7 +2250,7 @@ in every file, including the ones in the source comments. This is the index.
 | 6a (SCIM), 6a-ii | `scim.ts`, `scim_auth.ts` | `scim/CLAUDE.md` |
 | 6a (SPIFFE) | `spiffe_server.js` | `spiffe/CLAUDE.md` |
 | 7, 7a | The console/API parity rule, the breadcrumb trail | `mgmt-api/CLAUDE.md`, `admin-ui/CLAUDE.md` |
-| 8, 8a, 8b | The console's gate, its two roles, and the claim they qualify | `admin-ui/CLAUDE.md` |
+| 8, 8a, 8b | The console's gate, its roles, and the claim they qualify | `admin-ui/CLAUDE.md` |
 
 Two rules share the number `6a` and always did — one for SCIM and one for
 SPIFFE. They are now in different files, which is the first thing that has ever
@@ -7564,12 +7564,14 @@ is written down.
   saying person or application) — so the remote PEP decides on the same roles
   issuance does, for a subject that came with no scopes at all.
 
-**ADMIN_READ AND ADMIN_WRITE ARE THE TWO CONSOLE ROLES.** Configured entries
+**ADMIN_READ, ADMIN_WRITE AND, SINCE #645, SECURITY_ADMIN ARE THE CONSOLE
+*ROLES.** Configured entries
 seeded in every realm (`seedConsoleRoles()`, beside the internal
 applications), each authorizing its own admin scope, each held by the
 realm's `sts-api-client` (`sts-management-api` until #1139 made that the
 management API's resource object). Their groups are `admin.readGroup` /
-`admin.writeGroup`, read when the entry is read rather than stored; a PERSON's
+`admin.writeGroup` / `admin.securityGroup`, read when the entry is read rather
+than stored; a PERSON's
 membership is answered by the console roster (`admin_rbac.ts`), which carries
 development's open console and the bootstrap administrator's claim to the API
 door (rcbj's decision 2 on #303). So `/admin/rbac` is the one door for people,
@@ -7608,7 +7610,7 @@ no other**. It is a fact about the TOKEN, so:
 * **Not the PIP's**: `configuredRolesOf()` answers what a SUBJECT holds, and a
   conferred role is not one — the built-in roles' reason.
 * **Two kinds of role cannot be conferred** (`roles.write()`): one only
-  applications may hold (`STS-XACML-0088`), and the two console roles, whose
+  applications may hold (`STS-XACML-0088`), and the console roles, whose
   people are the roster's (`STS-XACML-0089`) — the reason a person cannot be
   written onto them is the reason a client cannot hand them out.
 * **`write()` keeps `roleConferredBy` when a caller does not name it.** Every
@@ -13165,20 +13167,20 @@ something untrue. It is the failure the drift checks exist to prevent, committed
 in the prose those checks do not read.
 
 All five ask now. Each asks **after its own check and never instead of it** —
-the console's two roles, SCIM's six RFC 7644 schemes and SPIRE's per-method
+the console's roles, SCIM's six RFC 7644 schemes and SPIRE's per-method
 table all still decide first, so a refusal a caller sees is the most specific
 one available and an unedited service behaves exactly as it did.
 
 | Surface | Where it asks | What decided first |
 |---|---|---|
-| `admin-console` | `admin-ui/admin.ts`'s gate | the two console roles |
+| `admin-console` | `admin-ui/admin.ts`'s gate | the console roles |
 | `user-portal` | `portal/portal.ts`'s `requireSignIn()` | a sign-on session |
 | `scim` | `scim/scim_auth.ts`'s `authenticate()` funnel | six RFC 7644 schemes, then the scope |
 | `spire-server-api` | `spiffe/spiffe_grpc.ts`'s `prepareCall()` | SPIRE's own per-method table |
-| `management-api` | `mgmt-api/admin_api.ts`'s middleware — for an access token (`adminApi.authRequired`, on by default, every mode), and for a console session in **product mode** with that setting off | the token's scopes, or the two console roles |
+| `management-api` | `mgmt-api/admin_api.ts`'s middleware — for an access token (`adminApi.authRequired`, on by default, every mode), and for a console session in **product mode** with that setting off | the token's scopes, or the console roles |
 | `xacml-pep-api` | `xacml/xacml.ts`'s `pepAccess()`, including `POST /xacml/pip` | a VERIFIED client certificate resolved to a directory entry |
 | `xacml-api` | `xacml/xacml.ts`'s `xacmlAccess()` | the same chain, with `XACML_USER` on the end |
-| `protocol-debugger` | `debugger/debugger_access.ts` | the two console roles, carried in the request |
+| `protocol-debugger` | `debugger/debugger_access.ts` | the console roles, carried in the request |
 
 **THE TWO XACML ROWS AND THE DEBUGGER ARE NOT LIKE THE FIVE ABOVE THEM, AND
 THE DIFFERENCE IS THE DEFAULT.** The five are surfaces an operator NARROWS:

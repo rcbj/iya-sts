@@ -272,8 +272,8 @@
     "text": "Second facteur pour les administrateurs"
   },
   "authn.FIELDS.requireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "Pour toute personne détenant un rôle de console (Admin Read ou Admin Write) qui ne détient aucun second facteur. `offer` : l’étape qui en configure un lui est présentée, avec un bouton Ignorer, à chaque connexion. `always` : elle doit en configurer un avant d’être connectée — sauf l’administrateur intégré du domaine par défaut (admin.bootstrapUsername), à qui il n’est jamais que proposé, afin qu’un service ne se retrouve jamais sans personne capable de se connecter. `if-held` : comme tout le monde, selon le champ ci-dessus. PLUS FAIBLE QUE `always` : un administrateur protégé par un seul mot de passe est un administrateur que devient quiconque possède ce mot de passe."
+    "en": "d514674b92b7422f",
+    "text": "Pour toute personne détenant un rôle de console (Admin Read, Admin Write ou Security Administrator) qui ne détient aucun second facteur. `offer` : l’étape qui en configure un lui est présentée, avec un bouton Ignorer, à chaque connexion. `always` : elle doit en configurer un avant d’être connectée — sauf l’administrateur intégré du domaine par défaut (admin.bootstrapUsername), à qui il n’est jamais que proposé, afin qu’un service ne se retrouve jamais sans personne capable de se connecter. `if-held` : comme tout le monde, selon le champ ci-dessus. PLUS FAIBLE QUE `always` : un administrateur protégé par un seul mot de passe est un administrateur que devient quiconque possède ce mot de passe."
   },
   "authn.FIELDS.requireAttestedHardware.label": {
     "en": "231d6b2e19c32f3c",
@@ -520,8 +520,8 @@
     "text": "`if-held` : un second facteur est demandé à une personne lorsqu’elle en détient un (ou lorsque son entrée indique stsMfaRequired). `always` : il est demandé à tout le monde dans ce domaine, et quelqu’un qui n’en détient aucun est invité à en enregistrer un à sa prochaine connexion. Ce champ a remplacé authn.mfaRequired. Il n’existe pas de « jamais » : un facteur détenu est toujours demandé."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireSecondFactorForAdministrators.what": {
-    "en": "b66258c1b032dec3",
-    "text": "Pour toute personne détenant un rôle de console (Admin Read ou Admin Write) qui ne détient aucun second facteur. `offer` : l’étape qui en configure un lui est présentée, avec un bouton Ignorer, à chaque connexion. `always` : elle doit en configurer un avant d’être connectée — sauf l’administrateur intégré du domaine par défaut (admin.bootstrapUsername), à qui il n’est jamais que proposé, afin qu’un service ne se retrouve jamais sans personne capable de se connecter. `if-held` : comme tout le monde, selon le champ ci-dessus. PLUS FAIBLE QUE `always` : un administrateur protégé par un seul mot de passe est un administrateur que devient quiconque possède ce mot de passe."
+    "en": "d514674b92b7422f",
+    "text": "Pour toute personne détenant un rôle de console (Admin Read, Admin Write ou Security Administrator) qui ne détient aucun second facteur. `offer` : l’étape qui en configure un lui est présentée, avec un bouton Ignorer, à chaque connexion. `always` : elle doit en configurer un avant d’être connectée — sauf l’administrateur intégré du domaine par défaut (admin.bootstrapUsername), à qui il n’est jamais que proposé, afin qu’un service ne se retrouve jamais sans personne capable de se connecter. `if-held` : comme tout le monde, selon le champ ci-dessus. PLUS FAIBLE QUE `always` : un administrateur protégé par un seul mot de passe est un administrateur que devient quiconque possède ce mot de passe."
   },
   "authn.SCHEMA.attributes.stsAuthnRequireAttestedHardware.what": {
     "en": "2ac1dc57bed7309d",

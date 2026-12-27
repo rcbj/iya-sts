@@ -245,7 +245,7 @@ class AdminApiDocs {
   // one page a browser could not open — the console linked to it and the link
   // answered 401. Putting it behind the console's own session makes it
   // reachable again by the people it was written for, and it is a stronger gate
-  // rather than a weaker one: a session AND one of two roles, instead of
+  // rather than a weaker one: a session AND one of the roles, instead of
   // nothing at all.
   //
   // **WHAT THIS FUNCTION RETURNS IS AN `inner`**, in the sense `admin.js`'s

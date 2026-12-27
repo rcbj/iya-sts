@@ -32,8 +32,8 @@
     "text": "Den ENDA applikation som den här rollen tillhör (#310), med sin identifierare i ou=applications; saknas den är rollen sfärsövergripande. En applikations roll namnges `<role>@<application>` i registret, så två applikationer kan var och en ha en `reader`; en token eller ett intyg för den applikationen bär den som `<role>`, och ingen annan applikations token bär den alls. Applikationens `appRequiredRole` får namnge den som `<role>`."
   },
   "roles.schema.attributes.roleAllowedMemberType.what": {
-    "en": "d68c39dff61cf682",
-    "text": "VEM SOM FÅR HA den här rollen (#93): `user` (personer, direkt eller via en grupp) och `application` (en applikation som sig själv). Flervärt; saknas det får båda — varje roll som skrevs före det. En medlem av ett slag som rollen inte tillåter vägras när rollen skrivs. De två konsolrollerna kan inte begränsas: förteckningen beviljar deras personer och sådden deras applikation."
+    "en": "2288bcae3cd46c01",
+    "text": "VEM SOM FÅR HA den här rollen (#93): `user` (personer, direkt eller via en grupp) och `application` (en applikation som sig själv). Flervärt; saknas det får båda — varje roll som skrevs före det. En medlem av ett slag som rollen inte tillåter vägras när rollen skrivs. Konsolrollerna kan inte begränsas: förteckningen beviljar deras personer och sådden deras applikation."
   },
   "roles.schema.attributes.displayName.what": {
     "en": "96a85a48288e9845",
@@ -140,8 +140,8 @@
     "text": "Shared Signals-skrivning. Auktoriserar behörigheten ssf.manage. En person får den bara så länge personen tillhör den här rollens grupp, sådd som ssf-manage, och programmet personen loggar in i är medlem i rollen. Ett program får den på sin egen token bara så länge det är medlem. Den auktoriserar inte ssf.read."
   },
   "roles.native.REPORT_USE.what": {
-    "en": "7457776f7906d309",
-    "text": "Rapporter, som användare. Auktoriserar behörigheten report:use: rapportapplikationen och /report-api för de definitioner och jobb som innehavaren äger eller har fått delade, enligt vad åtkomstkontrollpolicyn beslutar. En person innehar den via rollens grupp, som seedas som report-users, som direkt medlem, eller på konsolens roster (Admin Read eller Admin Write); en applikation innehar den som medlem och utfärdas den på sin egen token, och når bara de definitioner och jobb den själv definierat. Uppstartsklienten, sts-api-client, seedas som medlem."
+    "en": "0b93f800b7f643e2",
+    "text": "Rapporter, som användare. Auktoriserar behörigheten report:use: rapportapplikationen och /report-api för de definitioner och jobb som innehavaren äger eller har fått delade, enligt vad åtkomstkontrollpolicyn beslutar. En person innehar den via rollens grupp, som seedas som report-users, som direkt medlem, eller på konsolens roster (Admin Read, Admin Write eller Security Administrator); en applikation innehar den som medlem och utfärdas den på sin egen token, och når bara de definitioner och jobb den själv definierat. Uppstartsklienten, sts-api-client, seedas som medlem."
   },
   "roles.native.REPORT_ADMIN.what": {
     "en": "d17c8f34f20ced92",

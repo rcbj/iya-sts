@@ -8,8 +8,8 @@
     "text": "無。不強制任何 objectClass，也不依語法檢查任何屬性，因此項目可攜帶客戶端送來的任何屬性。真正的目錄會拒絕其中大部分。"
   },
   "ldap.service.authenticationFacts": {
-    "en": "50b11d2cbd23b36a",
-    "text": "當接受憑證的協定說明了它「如何」被出示時——目前只有登入畫面會這樣做，因為 amr 是 OIDC 的詞彙——項目還會攜帶 authnMethod（此人在此用過的每種 RFC 8176 方法，累積記錄）、mfaAuthenticated（「最近一次」身分驗證為 TRUE 或 FALSE，每次覆寫）與 mfaLastAuthTime（上次進行多因素驗證的時間，從不清除）。這些是本服務自己的名稱，不是結構描述。在密碼之後進行的 WebAuthn 儀式會寫入 TRUE；同一儀式以無密碼方式使用時，會寫入 authnMethod hwk 而旁邊沒有 pwd，mfaAuthenticated 為 FALSE，因為一個因素就是一個因素，無論它多麼能抵抗網絡釣魚。這裡沒有任何東西會「讀取」它們：沒有權杖攜帶它們，也沒有端點依據它們做任何決定，就像這裡的群組不授予任何東西一樣——除了決定誰可以使用管理主控台的兩個群組，這是此目錄中唯一的例外，且僅限於該主控台。"
+    "en": "c8f39456451771e1",
+    "text": "當接受憑證的協定說明了它「如何」被出示時——目前只有登入畫面會這樣做，因為 amr 是 OIDC 的詞彙——項目還會攜帶 authnMethod（此人在此用過的每種 RFC 8176 方法，累積記錄）、mfaAuthenticated（「最近一次」身分驗證為 TRUE 或 FALSE，每次覆寫）與 mfaLastAuthTime（上次進行多因素驗證的時間，從不清除）。這些是本服務自己的名稱，不是結構描述。在密碼之後進行的 WebAuthn 儀式會寫入 TRUE；同一儀式以無密碼方式使用時，會寫入 authnMethod hwk 而旁邊沒有 pwd，mfaAuthenticated 為 FALSE，因為一個因素就是一個因素，無論它多麼能抵抗網絡釣魚。這裡沒有任何東西會「讀取」它們：沒有權杖攜帶它們，也沒有端點依據它們做任何決定，就像這裡的群組不授予任何東西一樣——除了決定誰可以使用管理主控台的三個群組，這是此目錄中唯一的例外，且僅限於該主控台。"
   },
   "ldap.service.enforcedRules.4": {
     "en": "a41fc8c3be6cf1bc",

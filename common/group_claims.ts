@@ -831,8 +831,8 @@ class GroupClaims {
       // the API is read by people who never open the console.
       grants: 'A group here grants nothing. No endpoint in this service ' +
               'reads this claim and nothing decides anything on it; the ' +
-              'token merely carries it. The two admin-console roles are the ' +
-              'one exception and are not an exception to THIS sentence: they ' +
+              'token merely carries it. The admin-console roles are the one ' +
+              'exception and are not an exception to THIS sentence: they ' +
               'are read from the directory by /admin and never from this ' +
               'claim, so a token carrying admin-write can still do nothing a ' +
               'token without it cannot.',

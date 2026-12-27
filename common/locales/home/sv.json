@@ -10,7 +10,7 @@
   "docsNote": "Webbplatsen på GitHub Pages: komma igång, konfiguration och det som medvetet inte kontrolleras.",
   "consoleLabel": "Administrationskonsolen på den här instansen",
   "consoleNote": "Allt som den här processen har gjort, och inställningarna som ändrar vad dess protokollslutpunkter gör.",
-  "consoleRoles": "Den kräver också en av två roller.",
+  "consoleRoles": "Den kräver också en av sina tre roller.",
   "consoleOpen": "Den är öppen på den här instansen.",
   "consoleMetadata": "Varje slutpunkt som tjänsten har registrerat listas där, på /admin/sts-metadata.",
   "portalLabel": "Användarportalen på den här instansen",

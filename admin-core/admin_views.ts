@@ -11215,7 +11215,7 @@ class AdminViews {
           ldapsPort: info.ldapsPort, ldapsListening: info.ldapsListening,
           // WHAT THE PAGE DRAWS AND THIS ANSWER DID NOT CARRY (#446): the
           // paging control's own object, the directory's size for the fourth
-          // tile, and the two console groups the caveat names.
+          // tile, and the two of the console groups the caveat names by cn.
           paging: pagingJson, entryCount: info.entryCount,
           adminGroups: { read: config.value('admin.readGroup'),
                          write: config.value('admin.writeGroup') },
