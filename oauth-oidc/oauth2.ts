@@ -2730,21 +2730,24 @@ class OAuth2Server {
    * (`identity_assertion_issue.ts`'s header), or null for a server of no
    * realm here.
    *
-   * WHOSE IT IS IS TOLD BY ITS PATH, RELATIVE TO A REALM'S PREFIX, never by
-   * comparing it with this request's base: that base follows the Host
-   * header, and a server of this process must stay one under any name the
-   * request arrives by. So:
-   *   * a path that opens with a realm's prefix is that realm's, whatever
-   *     its origin;
-   *   * a default-realm path naming one of its named servers (`/{id}`) is
-   *     the default realm's, whatever its origin;
-   *   * the bare root, or another default-realm path, is this process's
-   *     only at an origin it is known by: this request's, the pinned public
-   *     base (`global.publicBaseUrl`), or the pinned issuer of this realm or
-   *     the default one. Anything else is an outside server.
-   * A pinned `oauth2.issuer` is every server of its realm at once
-   * (`issuerFor()`), so the value equal to it is that realm's, and any of
-   * its Resource Authorization Servers trusting `issuer` redeems it.
+   * IN THIS ORDER:
+   *   * A PINNED `oauth2.issuer` is every server of its realm at once
+   *     (`issuerFor()`), so the value equal to the pin of this realm, or
+   *     of another, is that realm's, whatever its path says, and any of
+   *     its Resource Authorization Servers trusting `issuer` redeems it.
+   *     This realm's pin is asked first.
+   *   * ONLY AT AN ORIGIN THIS SERVICE IS KNOWN BY is a value this
+   *     process's at all: this request's own, `global.publicBaseUrl`, every
+   *     listener's advertised base, and every realm's pin. At any other
+   *     origin it is an outside server, whatever its path looks like.
+   *   * THERE, WHOSE IT IS IS TOLD BY ITS PATH, RELATIVE TO A REALM'S
+   *     PREFIX, never by comparing it with this request's base, which
+   *     follows the Host header: a path opening with a realm's prefix is
+   *     that realm's, and any other is the default realm's.
+   * Unpinned, an origin is known by the Host header a request came with, so
+   * under another name a server of this process is an outside one; it is
+   * still only issued for when the client's application lists it, and the
+   * assertion names the issuer of that other name.
    * A server of another realm is judged by THAT realm's configuration,
    * read with that realm ambient. A path of this process that names no
    * server is one, and redeems nothing.
@@ -2786,14 +2789,13 @@ class OAuth2Server {
     // The pinned issuer of a realm, or '' (issuerOf('') is '' unpinned).
     const pinnedOf = (id: string): string => realms.run(id, () =>
       this.issuerOf(''));
-    const path = url.pathname.replace(/\/+$/, '');
-    const matched = path ? realms.matchPath(path) : null;
-    const realm = matched && !matched.form ? matched.realm : null;
-    const realmId = realm ? String(realm.id) : realms.DEFAULT_ID;
-    const rest = realm ? String(matched.rest || '').replace(/\/+$/, '') :
-      path;
-    const trustsIn = (ids: string[] | null): boolean => realms.run(realmId,
-      () => {
+    const bare = function (value: string): string {
+      log.debug("Entering bare().");
+      log.debug("Leaving bare().");
+      return value.replace(/\/+$/, '');
+    };
+    const trustsIn = (inRealm: string, ids: string[] | null): boolean =>
+      realms.run(inRealm, () => {
         const every = ids || (authorizationServers.list() || [])
           .map(function (view: Json): string {
             return String((view && view.id) || '');
@@ -2807,35 +2809,52 @@ class OAuth2Server {
             });
         });
       });
-    const pinned = pinnedOf(realmId);
-    if (pinned && pinned.replace(/\/+$/, '') ===
-        audience.replace(/\/+$/, '')) {
-      const trusts = trustsIn(null);
-      log.debug("Leaving OAuth2Server.identityAssertionServer(). The " +
-                "pinned issuer of " + realmId + ": " + trusts);
-      return { trusts: trusts };
+    // This realm's pin first, then every other realm's.
+    const current = String(realms.currentId());
+    const ids = [current].concat((realms.list() || [])
+      .map(function (one: Json): string {
+        return String(one.id);
+      }).filter(function (id: string): boolean {
+        return id !== current;
+      }));
+    const pins: string[] = [];
+    for (const id of ids) {
+      const pin = pinnedOf(id);
+      if (pin) {
+        pins.push(pin);
+      }
+      if (pin && bare(pin) === bare(audience)) {
+        const trusts = trustsIn(id, null);
+        log.debug("Leaving OAuth2Server.identityAssertionServer(). The " +
+                  "pinned issuer of " + id + ": " + trusts);
+        return { trusts: trusts };
+      }
     }
+    const known = [originOf(baseUrlOf(req)),
+      originOf(config.value('global.publicBaseUrl'))]
+      .concat(listenerMap.ownOrigins(), pins.map(originOf))
+      .filter(Boolean);
+    if (known.indexOf(url.origin) < 0) {
+      log.debug("Leaving OAuth2Server.identityAssertionServer(). An " +
+                "outside server.");
+      return null;
+    }
+    const path = url.pathname.replace(/\/+$/, '');
+    const matched = path ? realms.matchPath(path) : null;
+    const realm = matched && !matched.form ? matched.realm : null;
+    const realmId = realm ? String(realm.id) : realms.DEFAULT_ID;
+    const rest = realm ? String(matched.rest || '').replace(/\/+$/, '') :
+      path;
     const named = /^\/[^/]+$/.test(rest) ? rest.slice(1) : '';
     const exists = named !== '' && realms.run(realmId, () =>
       (authorizationServers.list() || []).some(function (view: Json) {
         return !!view && String(view.id) === named;
       }));
-    if (!realm) {
-      const known = [originOf(baseUrlOf(req)),
-        originOf(config.value('global.publicBaseUrl')),
-        originOf(pinnedOf(realms.currentId())), originOf(pinned)]
-        .filter(Boolean);
-      if (!exists && known.indexOf(url.origin) < 0) {
-        log.debug("Leaving OAuth2Server.identityAssertionServer(). An " +
-                  "outside server.");
-        return null;
-      }
-    }
     let trusts = false;
     if (rest === '') {
-      trusts = trustsIn([authorizationServers.DEFAULT_ID]);
+      trusts = trustsIn(realmId, [authorizationServers.DEFAULT_ID]);
     } else if (exists) {
-      trusts = trustsIn([named]);
+      trusts = trustsIn(realmId, [named]);
     }
     log.debug("Leaving OAuth2Server.identityAssertionServer(). Of " +
               realmId + ": " + trusts);

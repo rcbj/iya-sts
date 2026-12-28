@@ -265,9 +265,13 @@ lists, in `oauthIdentityAssertionAudience`, the issuer identifier of each
 authorization server it may be issued an assertion for. `audience` must be
 exactly one of them. A server of this service, in this realm or another,
 must also be a Resource Authorization Server that trusts the issuing
-server's issuer, by its own realm's configuration. Which realm a server
-is of is told by its path, not by the host name a request arrives by. An
-outside server is declared by being listed. Any other audience is refused
+server's issuer, by its own realm's configuration. A value is this
+service's only at an origin it is known by: the request's own,
+`global.publicBaseUrl`, a listener's advertised base, or a realm's pinned
+`oauth2.issuer`, which is that realm's whatever its path. There, the path
+says which realm a server is of. Set `global.publicBaseUrl` so that the
+host name a request arrives by changes none of this. An outside server is
+declared by being listed. Any other audience is refused
 with `invalid_target`, and nothing is signed:
 
 | Audience | Code |
