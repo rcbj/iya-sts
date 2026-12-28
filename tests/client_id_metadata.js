@@ -652,6 +652,113 @@ function childMain() {
          'H11. a pre-registered client is ordinary and never fetched again',
          JSON.stringify([made, again, dials(P)]));
 
+    // --- K. An administrator's acts, and the pages that draw them -----------
+    const adminActions = require(ROOT + '/admin-core/admin_actions');
+    const act = function (action, body) {
+      return adminActions.applicationsAction(Object.assign({ action: action },
+        body), [], { via: 'api', actor: 'admin', request: req });
+    };
+    const R = 'https://acts.example/c';
+    pages[R] = { body: document(R) };
+    made = await act('register-client-document', { application: R });
+    note(made.ok && dials(R) === 1 &&
+         applications.clientConfigOf(R).known, 'K1. registers a client from ' +
+         'its document', JSON.stringify(made));
+    made = await act('register-client-document', { application: R });
+    note(!made.ok && errorCodes.codeOf(made) === 'STS-OAUTH-1121' &&
+         JSON.stringify(made).indexOf('STS-') < 0,
+         'K2. and refuses to do it twice', JSON.stringify(made));
+    made = await act('refresh-client-document', { application: 'nobody' });
+    note(!made.ok && errorCodes.codeOf(made) === 'STS-OAUTH-1120',
+         'K3. a client with no document has none to fetch',
+         JSON.stringify(made));
+    made = await act('publish-client-document', { document: '[1]' });
+    note(!made.ok && errorCodes.codeOf(made) === 'STS-OAUTH-1122',
+         'K4. what is not a JSON object is not published',
+         JSON.stringify(made));
+    made = await act('publish-client-document', { document:
+      JSON.stringify({ client_name: '<b>Mine</b>',
+                       redirect_uris: ['http://127.0.0.1/cb'] }) });
+    const listed = cimd.publishedView();
+    note(made.ok && listed.accepts && listed.publishes &&
+         listed.published.length === 1 &&
+         listed.published[0].clientId === made.clientId &&
+         listed.published[0].createdBy === 'admin',
+         'K5. one is published from the form\'s text, and listed',
+         JSON.stringify([made, listed]));
+    const Pages = require(ROOT + '/admin-ui/web_applications');
+    const tr = require(ROOT + '/admin-ui/web_kit').context().t;
+    let drawn = Pages.clientDocumentsSection(tr, listed);
+    note(drawn.indexOf('value="register-client-document"') > 0 &&
+         drawn.indexOf('value="publish-client-document"') > 0 &&
+         drawn.indexOf('value="unpublish-client-document"') > 0 &&
+         drawn.indexOf('&lt;b&gt;Mine') > 0 && drawn.indexOf('<b>') < 0,
+         'K6. the create page draws the three forms, escaped', drawn);
+    note(Pages.clientDocumentsSection(tr, { accepts: false,
+      publishes: false, published: [] }) === '',
+         'K7. and none of them where the realm has it off');
+    drawn = Pages.clientDocumentSection(tr, cimd.describe(A), '');
+    note(drawn.indexOf('value="refresh-client-document"') > 0 &&
+         drawn.indexOf('app.example') > 0 &&
+         Pages.clientDocumentSection(tr, cimd.describe(R), '') === '',
+         'K8. only a client whose document is fetched has the panel', drawn);
+    const Display = require(ROOT + '/authn/web_client_display');
+    set('clientIdMetadataReviewed', '');
+    drawn = Display.render(applications.clientDisplayOf(A), { html:
+      function (key, values) {
+        return key + (values ? '=' + Object.values(values).join() : '');
+      } }, 'consent');
+    note(drawn.indexOf('consent.client.host=app.example') >= 0 &&
+         drawn.indexOf('consent.client.unchecked') >= 0,
+         'K9. a person is shown the host, and that the name is unchecked',
+         drawn);
+    note((await act('unpublish-client-document',
+                    { application: made.clientId })).ok &&
+         cimd.publishedView().published.length === 0,
+         'K10. and the published one is withdrawn');
+
+    // --- L. This service as such a client -----------------------------------
+    const federation = require(ROOT + '/federation/federation');
+    const relationship = function (id, fields) {
+      const results = [federation.create({ fedId: id,
+        fedRole: 'service-provider', fedProtocol: 'oidc',
+        fedPeer: 'https://op.example' })];
+      const all = Object.assign({ fedSsoUrl: 'https://op.example/authorize',
+        fedTokenUrl: 'https://op.example/token',
+        fedJwksUri: 'https://op.example/jwks',
+        fedClientId: base + '/federation/client-metadata/' + id }, fields,
+        { fedEnabled: 'TRUE' });
+      Object.keys(all).forEach(function (field) {
+        results.push(federation.update(id, { field: field,
+                                             value: all[field] }));
+      });
+      return JSON.stringify(results.filter(function (x) { return !x.ok; }));
+    };
+    let wrong = relationship('cimd-key', { fedFapi: '2-security' });
+    r = await send('GET', '/federation/client-metadata/cimd-key');
+    note(r.status === 200 &&
+         r.json.client_id === base + '/federation/client-metadata/cimd-key' &&
+         r.json.token_endpoint_auth_method === 'private_key_jwt' &&
+         r.json.jwks.keys.length === 1 && !r.json.jwks.keys[0].d &&
+         r.json.redirect_uris.length === 1 &&
+         r.headers['cache-control'] === 'no-store',
+         'L1. a relationship that signs with a key describes itself at its ' +
+         'client_id', wrong + r.status + r.text);
+    note(!Doc.secretProblem(r.json),
+         'L2. and its document would be accepted here',
+         JSON.stringify(Doc.secretProblem(r.json)));
+    wrong = relationship('cimd-secret', { fedClientSecret: 'shared-secret' });
+    r = await send('GET', '/federation/client-metadata/cimd-secret');
+    note(r.status === 404 && codes.indexOf('STS-FED-0300') >= 0 &&
+         r.text.indexOf('STS-') < 0,
+         'L3. one that holds a shared secret has no document',
+         wrong + r.status + r.text);
+    wrong = relationship('cimd-other', { fedFapi: '2-security',
+                                         fedClientId: 'plain' });
+    r = await send('GET', '/federation/client-metadata/cimd-other');
+    note(r.status === 404, 'L4. nor one registered under another client_id',
+         wrong + r.status);
+
     // --- I. The clean-up ----------------------------------------------------
     clock += 91 * 24 * 3600 * 1000;
     const kept = instance({ agents: function () {
