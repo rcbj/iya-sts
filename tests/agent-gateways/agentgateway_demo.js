@@ -229,6 +229,10 @@ async function administrator(w) {
     attribute: 'oauthResourceAuthorizationServer', value: SERVER });
   const disc = await kit.call('GET', base +
     '/.well-known/oauth-authorization-server/' + SERVER);
+  // The sign-in application may be issued identity assertions for this
+  // server, and for no other: an application lists each one (#3492).
+  await kit.admin(base, '/applications/add', { application: w.web,
+    attribute: 'oauthIdentityAssertionAudience', value: base + '/' + SERVER });
   assert.strictEqual(disc.status, HttpStatus.OK, disc.text.slice(0, 300));
   // The companion's assistant asks with the ID Token, and its payroll
   // service accepts that server's tokens too.

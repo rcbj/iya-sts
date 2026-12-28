@@ -56,6 +56,7 @@ const HOST_NAME = 'host-own-client-3028';
 const HOST_NAME_B = 'host-own-client-3028-b';
 const AUDIENCE = 'https://api.example/own-3028';
 const SCOPE = 'own.read';
+const ELSEWHERE = 'https://api.example/not-delegated-3028';
 const EXTRA = 'own.extra';
 const SID = 'sid-own-client-3028';
 const FUTURE = '2099-01-01T00:00:00Z';
@@ -239,7 +240,7 @@ function exchangeOf(spec) {
     clientId: spec.clientId,
     subject: subject,
     scope: SCOPE + ' ' + EXTRA,
-    audiences: [AUDIENCE]
+    audiences: spec.audiences || [AUDIENCE]
   };
   if (Object.prototype.hasOwnProperty.call(spec, 'actorClaims')) {
     body.actorClaims = spec.actorClaims;
@@ -477,6 +478,31 @@ function standsIn(t, ctx) {
   t.check(refusedAsChain(notAgents),
     '13. a token not issued to the agent\'s own client is refused',
     detail(notAgents));
+  // THE DELEGATION'S LIMITS HOLD THROUGH THE GATEWAY (rcbj, 2026-12-28):
+  // the gateway is no agent, and what it is issued is never wider than
+  // the agent's delegation, nor issued while that delegation, or the
+  // agent, is stopped.
+  const wider = ask({ audiences: [AUDIENCE, ELSEWHERE] });
+  const widerGot = wider.result || {};
+  t.check(!wider.thrown && (widerGot.refused === true ||
+      (JSON.stringify(widerGot.audiences || []) ===
+        JSON.stringify([AUDIENCE]) &&
+       String(widerGot.scope).indexOf(EXTRA) < 0)),
+    '11. a stand-in that asks for an audience outside the delegation is ' +
+      'not issued it', detail(wider));
+  const paused = delegations.suspend(id);
+  const whilePaused = ask();
+  delegations.resume(id);
+  t.check(paused && paused.ok === true && !whilePaused.thrown &&
+    whilePaused.result && whilePaused.result.refused === true,
+    '11. no stand-in while the agent\'s delegation is suspended',
+    detail({ paused: paused, whilePaused: whilePaused }));
+  const again = ask();
+  const againGot = again.result || {};
+  t.check(!again.thrown && againGot.refused === false &&
+    againGot.scope === SCOPE && againGot.relationshipId === id,
+    '11. after the delegation resumes, the stand-in is again issued ' +
+      'exactly the delegation', detail(again));
   // Two gateways listed: neither presents a token addressed to the other.
   const gw2 = applications.createApplication({ identifier: CLIENT_GW2,
     fields: { oauthClientId: [CLIENT_GW2] } });
@@ -661,6 +687,37 @@ function actorToken(t, ctx) {
   log.debug('Leaving actorToken().');
 }
 
+// A SUSPENDED AGENT HAS NO GATEWAY TO STAND IN FOR IT (rcbj, 2026-12-28).
+// Last, because resuming an agent does not give its client credential
+// back, and every row above needs that client.
+function agentStopped(t, ctx) {
+  log.debug('Entering agentStopped().');
+  const hop = delegations.live(ctx.personDn, ctx.urn);
+  const id = hop && hop.ok === true ? String(hop.relationship.id) : '';
+  const named = applications.updateApplication(CLIENT, { attribute:
+    'oauthAgentGateway', mode: 'add', value: CLIENT_GW, actor: ACTOR });
+  const ask = function () {
+    return project(ctx.server, { clientId: CLIENT_GW,
+      personDn: ctx.personDn, actorClaims: null, sid: SID,
+      act: { sub: ctx.urn }, issued: { client_id: CLIENT,
+        relationshipId: id, act: { sub: ctx.urn },
+        aud: [AUDIENCE, CLIENT_GW] } });
+  };
+  const before = ask();
+  const stopped = agents.act('suspend', { id: ctx.agentId }, ACTOR);
+  const whileStopped = ask();
+  t.check(!!id && named && named.ok === true && before.result &&
+    before.result.refused === false && stopped && stopped.ok === true &&
+    !whileStopped.thrown && whileStopped.result &&
+    whileStopped.result.refused === true,
+    '11. no stand-in while the agent itself is suspended',
+    detail({ before: before, stopped: stopped,
+      whileStopped: whileStopped }));
+  applications.updateApplication(CLIENT, { attribute:
+    'oauthAgentGateway', mode: 'remove', value: CLIENT_GW, actor: ACTOR });
+  log.debug('Leaving agentStopped().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   const ctx = prepare(t);
@@ -672,6 +729,7 @@ function run(t) {
   faultWithChain(t, ctx);
   twoAgents(t, ctx);
   actorToken(t, ctx);
+  agentStopped(t, ctx);
   log.debug('Leaving run().');
 }
 

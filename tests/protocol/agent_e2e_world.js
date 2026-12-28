@@ -580,6 +580,15 @@ async function make(root, spec, gateway, state) {
   // realm issued, which is also how the realm is chosen, and the rules on the
   // gateway's API say which question each request is. A tool has an act of
   // its own, and whatever only opens the connection or lists tools is `list`.
+  async function gatewayRulesOn(application) {
+    log.debug('Entering gatewayRulesOn(). ' + application);
+    for (const value of w.gatewayRules || []) {
+      await kit.admin(base, '/applications/add', { application: application,
+        attribute: 'appExtAuthzRule', value: value });
+    }
+    log.debug('Leaving gatewayRulesOn().');
+  }
+
   async function asksByEnvoy() {
     log.debug('Entering asksByEnvoy().');
     await application(pep, null, { oauthAllowedScope: [],
@@ -617,9 +626,10 @@ async function make(root, spec, gateway, state) {
                       tool.name);
         }));
       }));
-    for (const value of w.gatewayRules) {
-      await kit.admin(base, '/applications/add', { application: w.gatewayApp,
-        attribute: 'appExtAuthzRule', value: value });
+    // The gateway client's own application is made below, with the other
+    // parties: where it is the one asked about, its rules wait for it.
+    if (!spec.gatewayStandsIn) {
+      await gatewayRulesOn(w.gatewayApi);
     }
     log.debug('Leaving asksByEnvoy().');
   }
@@ -706,6 +716,9 @@ async function make(root, spec, gateway, state) {
                 }) } : {},
               gateway.clientFields ? gateway.clientFields(w) : {}));
   w.secrets['the gateway\'s client secret'] = secrets[own];
+  if (spec.gatewayStandsIn) {
+    await gatewayRulesOn(own);
+  }
   w.secrets['the model provider\'s key'] = w.model.key;
 
   /** The host an agent runs on, which the realm has to know. */

@@ -182,13 +182,67 @@ function stage(scenario, w, report, uncovered) {
     });
   };
 
-  /** The call of a tool that ran since the last task began. */
+  // WHAT AN AGENT'S TOKEN CARRIES IS NEVER WIDER THAN ITS DELEGATION
+  // (rcbj, 2026-12-28): a token that reached a tool with an agent in its
+  // `act` chain, whoever presented it, a gateway included, names the
+  // delegation it was issued on, and its scopes and audiences are that
+  // delegation's. One taken past the delegation is what went wrong once,
+  // with nothing failing, because the gateway asked before each call.
+  async function delegationProblem(claims) {
+    log.debug('Entering delegationProblem().');
+    if (!claims || !claims.act) {
+      log.debug('Leaving delegationProblem(). No agent acting.');
+      return '';
+    }
+    if (!claims.relationshipId) {
+      log.debug('Leaving delegationProblem(). None named.');
+      return 'an agent acted and the token names no delegation: ' +
+        JSON.stringify(claims).slice(0, 600);
+    }
+    const r = await kit.call('GET', w.base +
+      '/admin-api/agent-delegations?relationship=' +
+      encodeURIComponent(String(claims.relationshipId)));
+    const held = (r.json || {}).relationship;
+    if (!held) {
+      log.debug('Leaving delegationProblem(). Unread.');
+      return 'the delegation ' + claims.relationshipId + ' could not be ' +
+        'read: ' + r.status + ' ' + String(r.text).slice(0, 300);
+    }
+    // A token carries a permission's last part, or the whole identifier.
+    const scopes = String(claims.scope || '').split(/\s+/).filter(Boolean);
+    const wider = scopes.filter(function (one) {
+      return !(held.scopes || []).some(function (whole) {
+        return whole === one || String(whole).endsWith('/' + one);
+      });
+    });
+    const places = [].concat(held.audiences || [], held.resources || []);
+    const elsewhere = [].concat(claims.aud || []).filter(function (one) {
+      return places.indexOf(one) < 0;
+    });
+    log.debug('Leaving delegationProblem().');
+    return wider.length || elsewhere.length
+      ? 'wider than the delegation ' + claims.relationshipId + ': scopes ' +
+        JSON.stringify(wider) + ', audiences ' + JSON.stringify(elsewhere) +
+        '; it holds ' + JSON.stringify({ scopes: held.scopes,
+          audiences: held.audiences, resources: held.resources })
+      : '';
+  }
+
+  /** The call of a tool that ran since the last task began. Every call of
+   * it that arrived is checked against the delegation its token names. */
   s.ran = async function (tool) {
     log.debug('Entering ran(). ' + tool);
     const found = (await s.reached(w.serviceOf(tool).party)).filter(
       function (row) {
         return row.tool === tool && row.ok;
       });
+    for (const row of found) {
+      const problem = await delegationProblem(row.claims);
+      s.check('a token that reached ' + tool + ' is within its delegation',
+        function () {
+          assert.strictEqual(problem, '');
+        });
+    }
     log.debug('Leaving ran(). ' + found.length);
     return found[found.length - 1] || null;
   };

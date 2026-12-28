@@ -17,3 +17,10 @@ including this service's own APIs, is refused at a named authorization
 server after the upgrade.** Ask the authorization server the application
 maps to. The refusal is `invalid_target`. A redemption that is refused for
 this does not spend the assertion.
+
+**Upgrading.** An application with no `oauthResourceAuthorizationServer` is
+mapped to the default authorization server, so a named authorization server
+no longer issues tokens for it. Before upgrading, set
+`oauthResourceAuthorizationServer` to the profile's id on every application
+whose tokens a named authorization server issues, or whose identity
+assertions it redeems.

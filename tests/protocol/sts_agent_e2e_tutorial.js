@@ -513,6 +513,11 @@ async function resourceServer(s, subject) {
   }
   const disc = await kit.call('GET', s.base +
     '/.well-known/oauth-authorization-server/' + SERVER);
+  // The sign-in application may be issued identity assertions for this
+  // server, and for no other: an application lists each one (#3492).
+  await kit.admin(s.base, '/applications/add', { application: w.web,
+    attribute: 'oauthIdentityAssertionAudience',
+    value: s.base + '/' + SERVER });
   s.check('4. the Resource Authorization Server publishes its own RFC 8414 ' +
     'document', function () {
     assert.strictEqual(disc.status, HttpStatus.OK, disc.text.slice(0, 300));
