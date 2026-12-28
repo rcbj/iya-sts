@@ -1359,8 +1359,20 @@ async function scenario(s) {
   log.debug('Leaving scenario().');
 }
 
+// Where the assistant redeems its identity assertion at the payroll
+// service's server, Alice is asked there, as the draft has it (rcbj,
+// 2026-12-28), and the gateway only carries the call: a call held at its
+// external authorization would ask her first, for another transaction.
+function worldFor(gateway) {
+  log.debug('Entering worldFor().');
+  const redeems = AT_SERVER.indexOf(gateway.name) >= 0;
+  log.debug('Leaving worldFor(). ' + redeems);
+  return redeems ? Object.assign({}, WORLD, { overrides: Object.assign({},
+    WORLD.overrides, { 'authzen.extAuthzHoldCalls': false }) }) : WORLD;
+}
+
 e2e.play({ name: 'tutorial', paper: '14.1',
   title: 'The agentgateway tutorial: a person\'s assistant reads, and pays ' +
     'with her approval',
-  needs: ['takesToken', 'exchanges', 'asksAuthzen'], world: WORLD,
+  needs: ['takesToken', 'exchanges', 'asksAuthzen'], world: worldFor,
   run: scenario });

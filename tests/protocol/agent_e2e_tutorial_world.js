@@ -41,7 +41,9 @@ const WORLD = {
   people: ['alice', 'dana'],
   agents: ['assistant'],
   classes: ['payroll.read=read', 'pay=consequential'],
-  // The video's call waits at the gateway: external authorization holds it.
+  // The video's call waits at the gateway: external authorization holds it,
+  // except where the assistant is asked about at the payroll service's
+  // server (the tutorial's worldFor()).
   overrides: Object.assign({ 'authzen.extAuthzHoldCalls': true }, MAIL),
   services: [{ name: 'payroll', tools: [
     { name: 'payroll-read', description: 'Reads payroll exceptions.',
