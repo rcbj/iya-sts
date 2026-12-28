@@ -280,8 +280,8 @@ fault. Each refusal names its code at the place it refuses:
 | Code | Refusals | Why that one |
 |---|---|---|
 | `InvalidScope` | `0030` (#496: product, an `AppliesTo` that resolves to no registered application) | 1.3 section 4.1 calls `wsp:AppliesTo` "the scope for which this security token is desired", so an AppliesTo this STS serves nobody under is section 11's "The request scope is invalid" — the exact sentence, where InvalidRequest would have been true and said less |
-| `InvalidRequest` | `0031` (#496: product, an RST that issues and carries no `AppliesTo`, or an empty one), `0001` (not well-formed, qualified with 1.3's namespace: there is no document to read the request's own off), `0008` and a delegated token's `0004` / `0005` / `0007` (the token inside `OnBehalfOf` / `ActAs`), a delegated JWT's `0026` / `0028` (#477), `0076` (#1668: response encryption is on and the request names no recipient certificate element), `0078` (a `wst:EncryptionAlgorithm` or `wst:EncryptWith` while response encryption is off, or naming a cipher other than the one configured), `0021`, `0025`, a delegated Kerberos token's `0054`, `0055`, `0058`–`0060` and `0063` (#658: no TLS for a Kerberos proof key), `0067` (a Renew or Cancel of a Kerberos token) | the REQUEST carries, or lacks, something that makes it unanswerable. A delegated token that does not verify is not FailedAuthentication: the requester did authenticate |
-| `FailedAuthentication` | `0002`, `0003`, the requester's own `0004` / `0005` / `0007` and its own JWT's `0026` / `0028` (#519), `0009`, `0010`, the connection's certificate's `0034`–`0039` (#1046, #1061), a signed request's `0040`–`0047`, `0049`, `0050`, `0052`, `0053` (#521), the requester's Kerberos token's `0054`–`0057` and a Kerberos-keyed signature's `0069` (#658) | the requester did not authenticate. One fault for a wrong password and an unknown user, the enumeration rule `requesterCredential()` states |
+| `InvalidRequest` | `0031` (#496: product, an RST that issues and carries no `AppliesTo`, or an empty one), `0001` (not well-formed, qualified with 1.3's namespace: there is no document to read the request's own off), `0008` and a delegated token's `0004` / `0005` / `0007` (the token inside `OnBehalfOf` / `ActAs`), a delegated JWT's `0026` / `0028` (#477) and `0089` / `0090`, `0076` (#1668: response encryption is on and the request names no recipient certificate element), `0078` (a `wst:EncryptionAlgorithm` or `wst:EncryptWith` while response encryption is off, or naming a cipher other than the one configured), `0021`, `0025`, a delegated Kerberos token's `0054`, `0055`, `0058`–`0060` and `0063` (#658: no TLS for a Kerberos proof key), `0067` (a Renew or Cancel of a Kerberos token) | the REQUEST carries, or lacks, something that makes it unanswerable. A delegated token that does not verify is not FailedAuthentication: the requester did authenticate |
+| `FailedAuthentication` | `0002`, `0003`, the requester's own `0004` / `0005` / `0007` and its own JWT's `0026` / `0028` (#519) and `0089` / `0090`, `0009`, `0010`, the connection's certificate's `0034`–`0039` (#1046, #1061), a signed request's `0040`–`0047`, `0049`, `0050`, `0052`, `0053` (#521), the requester's Kerberos token's `0054`–`0057` and a Kerberos-keyed signature's `0069` (#658) | the requester did not authenticate. One fault for a wrong password and an unknown user, the enumeration rule `requesterCredential()` states |
 | `AuthenticationBadElements` | `0040` when the reading's code is `STS-KEYS-0163` (#521): a signature that does not cover the Body or the Timestamp | section 11's "Insufficient Digest Elements", exactly |
 | `ExpiredData` | `0006`, in either seat, a JWT's `0027` in either seat (#477, #519), and a signed request's Timestamp, `0048` (#521) | "The request data is out-of-date" is the more exact answer for an expired assertion than FailedAuthentication or InvalidRequest. `checkedAssertion()` returns it; the seat supplies the code for its other refusals |
 | `BadRequest` | `0062` (#658: `wstrust.issueKerberos` off) and `0064` (an AppliesTo that is no Kerberos service) | section 11's "The request was invalid or malformed" is InvalidRequest's; BadRequest's own sentence in 1.4 is "The specified RequestSecurityToken is not understood" — a token type this STS does not issue here, which is what both are |
@@ -556,6 +556,102 @@ fault unless all four of these hold:
 
 **Development** reads it unverified and believes it, as it believes a
 NameID.
+
+**A JWT THAT VERIFIES IS TAKEN ONLY WHILE IT STILL STANDS, IN EITHER SEAT
+AND IN EVERY MODE.** `readOwnJwt()` asks `common/token_standing.ts` what
+every other door that takes this realm's access token asks: not revoked,
+its person not disabled, the sign-on session it was issued on still
+live.
+Product asks it of the verified claims; development of a JWT that verifies
+under this realm's key (`standingProblem()`), as the token exchange asks
+only of a subject_token it verified, and still believes one that does not.
+A refusal is `0089`, and `0090` where the records cannot be read (nothing
+is assumed), with the seat's fault: FailedAuthentication for the
+credential, InvalidRequest inside `OnBehalfOf` / `ActAs`.
+`tests/wstrust_jwt_standing.js`.
+
+**A ValidateTarget holding a JWT answers `wst:Status` invalid** unless the
+JWT verifies under this realm's key within its `exp` (`0091`, in every
+mode) and still stands (`0089`); where its standing cannot be read the
+Validate is refused, `wst:RequestFailed` (`0090`), since neither status
+would be true (`validatedJwtProblem()`). An agent's token is asked
+`agentTokenProblem()` first, as before.
+
+**AND VALIDATE ANSWERS VALID ONLY FOR A TOKEN IT VERIFIED, IN EVERY MODE.**
+Until then it answered valid for anything in the target, a SAML assertion
+whatever it was and text included. A SAML assertion (2.0 or 1.1) is valid
+only where `checkedAssertion()` passes (the signature under any generation
+of this realm's XML key, the Conditions within `oauth2.clockSkewS`, a
+subject; `0093`), its Issuer is the realm's one name at the request's base
+(`0094`), and it stands (`0089`): its person not disabled and their
+registration one that signs in (`TokenStanding` with no jti), not revoked by
+an administrator (`admin_stats.isAssertionRevoked()`, below), a SessionIndex
+that names a sign-on session still live, and a subject with an entry, a
+person or an application (`validatedAssertionProblem()`). An encrypted
+assertion is opened by the request's own decryption
+(`WsEncryption.openRequest()`) where the ciphertext is to a key this realm
+holds and the application admits it; otherwise the request is refused before
+Validate (`0075`, `0080`). Anything else in the target, text or a
+`BinarySecurityToken` of another value type, is invalid (`0092`); an empty
+one is `0014`. A Kerberos token is the acceptor's, as before. **A target
+holding more than one token is invalid (`0092`)**, asked before anything in
+it is read: more than one element, or more than one assertion or
+`BinarySecurityToken` anywhere inside, an assertion in another's Advice
+included — the shape of a signature-wrapping attack. **A JWT there is valid
+only as a token of this realm's issuer** (`0091`): its `iss` is the realm's
+(readOwnJwt()'s product check), its header `typ` is `at+jwt`, `JWT`,
+`dpop+id_token` (a DPoP-bound ID Token) or none, it names a subject, and it
+carries no `events`, no `vc` or `vct` and no claim `typ` of `Refresh` or
+`UserInfo` — so a Logout Token, a signed introspection or UserInfo response,
+a software statement, a JARM response, a request object, a verifiable
+credential and a transaction or refresh token, each of which this realm's
+key signs, are invalid. A GNAP access token is invalid too (its `iss` is its
+grant endpoint, `typ` `gnap-at+jwt`; WS-Trust never took one), and a token
+encrypted to a resource server does not verify here.
+
+**AN ASSERTION OF THIS REALM IS ASKED THE SAME STANDING IN EVERY SEAT**
+(`assertionStandingProblem()`): as the requester's credential
+(`messageCredential()`, `wst:FailedAuthentication`), inside OnBehalfOf and
+ActAs (`delegatedSubject()`, `wst:InvalidRequest`), and in a ValidateTarget.
+Its Issuer is the realm's one name, at the request's base, at the realm's
+own, or at the configured base where one is pinned (a custom listener's
+advertised management base or `global.publicBaseUrl`; `pinnedIssuer()`) —
+what WS-Trust, SAML SSO and WS-Federation all write (`0094`). Without a
+pinned base an assertion issued under one host name and presented under
+another is refused; it is not revoked; its SessionIndex, where that names a
+sign-on session rather than the assertion's own ID, is still live; and its
+person is not disabled (`0089`; `0090` where that cannot be read). Product
+asks it of every assertion, which must verify; development believes an
+unverified assertion's NameID whole, as it believes an unverified JWT, and
+asks it of one that verifies. Only Validate asks for the subject's entry.
+
+**A REVOKED ASSERTION IS FOUND BY ITS ID IN ONE READ**: an administrator's
+revocation of a SAML 2.0 or 1.1 artifact (`admin_stats.revokeArtifact()`,
+and `revokeArtifactsWhere()` through it; `restoreArtifact()` clears it) is
+also written to `admin_stats.revokedAssertionIds`, a persisted per-realm
+store keyed `<kind> <ID>` and expiring at the assertion's own expiry plus
+`oauth2.clockSkewS`, so
+every process and node reads one answer and the store's expiry purge (and
+`oauth2.expired-token-purge` for each process's copy) removes it once no
+door would accept the assertion anyway. Revocations made before that store
+existed are not in it until they are revoked again: `revokeArtifact()`
+indexes an artifact it finds already revoked, so revoking an older revoked
+assertion again has it enforced. Otherwise it lapses at its own expiry.
+
+**IN A DEPLOYMENT OF SEVERAL CELLS, VALIDATE REFUSES WHAT IT CANNOT ASK**
+(`standingElsewhere()`): a Validate is served where it arrived or at its
+requester's home, and the person a target's token is about is resident in
+one cell, with the token register and the sign-on sessions each cell's own.
+Where the target's subject is neither held in this cell nor an application,
+the Validate is refused `wst:RequestFailed` (`0090`) rather than answered
+valid on facts nobody read. The token register is not asked: WS-Trust's own
+JWTs are signed without a record there and a record may be evicted, so a
+missing one would refuse a good token in its own cell. It is not routed to
+the subject's home: a request is placed by its requester's credential
+(`homeNameOf()`), and a second placement by the target would need its own
+relay. The credential seat is served at the requester's home already; a
+delegated subject homed elsewhere is read through `delegatedHere()`'s
+projection, as before.
 
 What the rest of the request needs is read off the JWT as an assertion's
 is:

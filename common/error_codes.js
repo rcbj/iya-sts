@@ -13276,6 +13276,55 @@ const CODES = [
       'a SOAP request cannot prove.',
     spec: 'SOAP Fault wst:FailedAuthentication (HTTP 500), WS-Trust 1.4 ' +
       'section 11' },
+  { code: 'STS-WSTRUST-0089',
+    summary: 'A JWT this realm signed or a SAML assertion it issued, ' +
+      'presented as a WS-Trust requester\'s credential, inside ' +
+      'OnBehalfOf/ActAs or in a ValidateTarget, no longer stands: it was ' +
+      'revoked, its account is disabled, or the sign-on session it was ' +
+      'issued on has ended (common/token_standing.ts); in a ' +
+      'ValidateTarget, an assertion whose subject has no entry. Asked of ' +
+      'a token that verifies, in every mode. In a ValidateTarget, the ' +
+      'token is answered invalid.',
+    spec: 'SOAP Fault wst:InvalidRequest for a delegated token, ' +
+      'wst:FailedAuthentication for the requester\'s (HTTP 500); in a ' +
+      'Validate, wst:Status invalid (HTTP 200). WS-Trust 1.4 sections 7 ' +
+      'and 11' },
+  { code: 'STS-WSTRUST-0090',
+    summary: 'Whether a JWT this realm signed or a SAML assertion it ' +
+      'issued, presented as a WS-Trust requester\'s credential, inside ' +
+      'OnBehalfOf/ActAs or in a ValidateTarget, still stands ' +
+      'could not be read (the token register, or the realm, could not ' +
+      'answer; in a deployment of several cells, a ValidateTarget whose ' +
+      'subject is held in another cell). Nothing is assumed: it is ' +
+      'refused, in a ValidateTarget too.',
+    spec: 'SOAP Fault wst:InvalidRequest for a delegated token, ' +
+      'wst:FailedAuthentication for the requester\'s, wst:RequestFailed ' +
+      'for a Validate (HTTP 500), WS-Trust 1.4 section 11' },
+  { code: 'STS-WSTRUST-0091',
+    summary: 'A JWT in a WS-Trust ValidateTarget does not verify with this ' +
+      'realm\'s own key, or has expired, or is not a token of this ' +
+      'realm\'s issuer (another iss; a Logout Token, a signed response, ' +
+      'a software statement, a JARM response, a request object, a ' +
+      'verifiable credential, a GNAP, transaction or refresh token), in ' +
+      'every mode.',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0092',
+    summary: 'A WS-Trust ValidateTarget holds something that is neither a ' +
+      'SAML assertion, a JWT nor a Kerberos token (text, or a ' +
+      'BinarySecurityToken of another value type), or holds more than ' +
+      'one token, so nothing was verified, in every mode.',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0093',
+    summary: 'A SAML assertion in a WS-Trust ValidateTarget does not verify ' +
+      'with any generation of this realm\'s XML signing key, is unsigned, ' +
+      'is outside its Conditions (oauth2.clockSkewS), or names nobody, in ' +
+      'every mode.',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
+  { code: 'STS-WSTRUST-0094',
+    summary: 'A SAML assertion in a WS-Trust ValidateTarget verifies, but ' +
+      'its Issuer is not this realm\'s one name at the request\'s base ' +
+      '(#523).',
+    spec: 'wst:Status invalid (HTTP 200), WS-Trust 1.4 section 7' },
   { code: 'STS-WSFED-0001',
     summary: 'A wsignin1.0 request carried wreqptr, which this service ' +
       'refuses to dereference (fetching a URL from a query parameter ' +

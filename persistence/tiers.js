@@ -342,6 +342,7 @@ const GLOBAL_MINTED = {
   // the next (#98 §5).
   'admin_stats.revokedJtis': 'revoked token ids',
   'admin_stats.revokedArtifacts': 'revoked artifacts',
+  'admin_stats.revokedAssertionIds': 'revoked assertion ids',
   // Client-chosen replay keys — see the block above.
   'dpop.seenJtis': 'DPoP proof ids already seen',
   'krb5.replayCache': 'Kerberos authenticators already seen',
