@@ -921,6 +921,8 @@ CREATE TABLE IF NOT EXISTS sts_node_snapshots (
 -- WHERE EVERY PROCESS READING THE CHANGE LOG HAS GOT TO (#46 section 8): the
 -- low-water mark each coordinating process reports, which `sts_changes` is
 -- trimmed below. `persistence/persistence_replication.js` argues the bound.
+-- `started_at` is a time in a row an earlier release wrote, and
+-- `-applied - 1` in a row whose process vouches for `applied` (#3459).
 CREATE TABLE IF NOT EXISTS sts_change_readers (
   origin      text   PRIMARY KEY,
   node_id     text   NOT NULL DEFAULT '',

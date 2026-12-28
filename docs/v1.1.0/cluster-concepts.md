@@ -142,8 +142,9 @@ everything after it.
 - **Order does not matter.** Applying a change reads the row as it is now,
   rather than replaying an operation. A transaction that commits late leaves
   a gap in the numbering; later changes are applied at once and the gap is
-  asked for again on every pull, for up to ten minutes (`STS-STORE-0049` if
-  it never arrives).
+  asked for again on every pull until it arrives, however large the
+  transaction was, or until the database says that it was rolled back
+  (`STS-STORE-0049`).
 - **The log is trimmed** below the lowest position every reading process has
   reported, and only once a row is older than
   `persistence.changeLogRetentionS` (an hour). The

@@ -20289,8 +20289,7 @@ const SETTINGS = [
                  'process that has not reported for this long, or whose ' +
                  'cluster node is no longer a member, is taken to be gone. ' +
                  'Keep it well above the longest pause a live process could ' +
-                 'survive and above ten minutes, which is how long a reader ' +
-                 'waits for a change that committed late. 0 turns the trim ' +
+                 'survive. 0 turns the trim ' +
                  'off, and the log grows for ever, which is what it did ' +
                  'before 2026-09-14.' },
 

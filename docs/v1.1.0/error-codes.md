@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5858** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5861** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 112
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 55
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 115
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 118
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 34
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 89
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -392,7 +392,7 @@ Raised from: persistence/.
 | `STS-STORE-0046` | The database store could not be asked whether an assertion has been used; the assertion is refused. | — |
 | `STS-STORE-0047` | Sweeping expired used-assertion rows, or removing a removed realm's, failed; the rows are ignored by every read and expire. | — |
 | `STS-STORE-0048` | Confirming or releasing a used-assertion claim when its response finished failed; the row stays reserved until the assertion expires. | — |
-| `STS-STORE-0049` | A change-log sequence number this process stepped past never became visible within the hole lifetime, and is no longer asked for; it was a transaction that rolled back. | — |
+| `STS-STORE-0049` | Change-log sequence numbers this process stepped past belong to no change (their transactions rolled back, or never used them), and are no longer asked for. Nothing needs doing. | — |
 | `STS-STORE-0050` | A conditional write of a signing-key or certificate-authority row found the row inserted and removed by other writers twice while it waited, and wrote nothing. | — |
 | `STS-STORE-0051` | A certificate authority another node wrote was adopted and the TLS listener could not be reconciled with it. | — |
 | `STS-STORE-0052` | A directory entry this process added was already in the store as a DIFFERENT entry another node created first, or it changed an entry another node had deleted and made again (STS-STORE-0216); the stored entry was kept and this process's copy replaced by it. | none — logged |
@@ -433,7 +433,7 @@ Raised from: persistence/.
 | `STS-STORE-0087` | Another process's rows of a store read when its page is drawn (`contributionsOnRead`, #820) could not be read. Nothing is lost: they stay noted and are read at the next refresh, and the page draws what this process already holds. | none |
 | `STS-STORE-0088` | A replicated directory change of a realm this process never came to define waited ten minutes for the realm and was dropped. | — |
 | `STS-STORE-0089` | A replicated minted-row change names its row under a data encryption key this process does not hold, even after reading the data-key rows again, and was skipped (another build's or a removed realm's); said once per key. | — |
-| `STS-STORE-0090` | The change-log sequence jumped by more than a thousand numbers between two rows a pull read (a setval, a sequence restored out of step); the numbers between are asked for as one range rather than one by one. | — |
+| `STS-STORE-0090` | More than a thousand change-log numbers in a row are not visible while later ones are: a large transaction is still committing, or the sequence was moved. They are asked for until they appear or the database says that none will. Nothing needs doing. | — |
 | `STS-STORE-0091` | The store was refused at open: the change log's sequence is not dense (an increment above one or a cache above one), so every reader would wait for numbers no transaction will commit. | — |
 | `STS-STORE-0092` | One minted row was DROPPED after a flush bisect isolated it as the row whose commit fails with a permanent data error (a value a column can never hold — an out-of-range bigint expiry, a value too long, a MariaDB strict-mode refusal) that would wedge the realm's every later write if re-journalled; every other row in the batch committed, the realm keeps flushing, and a post-mortem audit row records what was dropped. | — |
 | `STS-STORE-0100` | A value was refused on MariaDB because it is longer than its keyed column; it is never truncated, which would make it another row's key. | — |
@@ -459,6 +459,9 @@ Raised from: persistence/.
 | `STS-STORE-0174` | A realm another process changed could not be applied in this one: the realm registry refused the replicated update. This process keeps the realm as it was until a later change applies, and does not write its copy back over the store. | none — logged; the request that wrote it was already answered |
 | `STS-STORE-0175` | A minted row another process wrote could not be merged into the copy this process holds (the store's merge threw), so the arriving row replaced the held copy, as it did before such rows were merged. | none — logged |
 | `STS-STORE-0216` | A request changed a directory entry that another process had deleted, or deleted and made again, before the change was stored. The change is not stored, and it is answered 503 with Retry-After (LDAP: unavailable, 52). Sent again, it meets the entry that is there now (#3327). | none — a 503 with Retry-After |
+| `STS-STORE-0217` | The database could not say whether missing change-log numbers were rolled back. This process goes on asking for them, so no change is lost; if it keeps coming, look at the database. | — |
+| `STS-STORE-0218` | More change-log numbers are missing than a process asks for one by one, so the youngest of them are read again whole by every pull until they appear or the database proves them. No change is lost, and the older ones are still given up as they are proven; look for a transaction that stays open. | — |
+| `STS-STORE-0219` | A change-log number has been missing for more than ten minutes and the database cannot rule out that it is still to come: a transaction or a statement that may write it is open. No change is lost, and the change log is not trimmed above it meanwhile. The line names what may hold it; end that if nobody needs it. | — |
 
 ## STS-CLUSTER
 

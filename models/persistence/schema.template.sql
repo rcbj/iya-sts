@@ -743,6 +743,8 @@ ALTER TABLE sts_changes SET (autovacuum_vacuum_scale_factor=0.02, autovacuum_vac
 -- WHERE EVERY PROCESS READING THE CHANGE LOG HAS GOT TO (#46 section 8): the
 -- low-water mark each coordinating process reports, which `sts_changes` is
 -- trimmed below. `persistence/persistence_replication.js` argues the bound.
+-- `started_at` is a time in a row an earlier release wrote, and
+-- `-applied - 1` in a row whose process vouches for `applied` (#3459).
 --@table sts_change_readers
 
 -- RISK SCORING (#62, 2026-09-22, schema version 7): the external datasets a
