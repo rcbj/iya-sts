@@ -80,7 +80,8 @@ the administrator does in the video and prints what to do next:
   "Summarize this week's payroll exceptions." or "Pay Acme for invoice 1042.";
 - Mailpit's page, where the hold notice and the approval request arrive.
 
-From there you play the video: the assistant reads through agentgateway,
+[Play the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md)
+takes you through it step by step. From there you play the video: the assistant reads through agentgateway,
 paying is refused, Alice suspends and resumes, Dana holds the agent and
 restores it, Alice revokes, and a payment she delegated waits until she
 approves it.

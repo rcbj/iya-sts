@@ -9,6 +9,10 @@ Two narrated videos of one run. Alice works in payroll, and her payroll assistan
 * TOC
 {:toc}
 
+## Try It Yourself
+
+One command sets up the same run on your own machine, and [Play the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md) takes you through it step by step, with the video's timestamps beside each step. The command itself is in [Run the example yourself](agent-gateways.md#run-the-example-yourself).
+
 ## The Videos
 
 * **The short version:** [Iya-STS and agentgateway, in nine and a half minutes](https://www.youtube.com/watch?v=SzqpCpqLneQ) (9 min 24 s). Cut from the full video: Alice's delegation, her sign-in, the assistant's read through agentgateway with both token exchanges, the supervisor's hold, Alice taking the delegation back, a payment that waits for her approval, and the audit log.
@@ -57,6 +61,7 @@ The tools, and how the recording, the narration and the captions were put togeth
 
 ## Related
 
+* [Play the agentgateway tutorial yourself](agentgateway-tutorial-hands-on.md): the same run, step by step, on your own machine
 * [Agent identity](agent-identity.md): the overview of agents in Iya-STS
 * [Agent gateways](agent-gateways.md): what a gateway asks, and how it is configured
 * [Agent delegation](agent-delegation.md) and [Agent approvals](agent-approvals.md)
