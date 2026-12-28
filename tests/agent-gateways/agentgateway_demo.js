@@ -93,6 +93,40 @@ function untokened(text) {
   return String(text || '').replace(/eyJ[A-Za-z0-9_.-]+/g, '(a token)');
 }
 
+// The payroll Resource Authorization Server, made by the administrator.
+// The gateway trusts its key set from the start, and a path nobody
+// configured is made, with the defaults, when it is first asked for: an
+// unconfigured one made that way is removed and made again, as the
+// administrator would.
+async function createdServer(base) {
+  log.debug('Entering createdServer().');
+  const asked = { id: SERVER, label: 'Payroll resource authorization server' };
+  const api = base + '/admin-api/authorization-servers';
+  const made = await kit.call('POST', api + '/create', asked);
+  if (made.status !== HttpStatus.OK || made.json.ok === false) {
+    const listed = await kit.call('GET', api);
+    // Wherever the answer lists it.
+    const find = function (value) {
+      if (!value || typeof value !== 'object') {
+        return null;
+      }
+      if (value.id === SERVER && 'autoCreated' in value) {
+        return value;
+      }
+      return Object.keys(value).map(function (key) {
+        return find(value[key]);
+      }).filter(Boolean)[0] || null;
+    };
+    const one = find(listed.json);
+    assert.ok(one && one.autoCreated === true && !one.memberCount,
+      'create ' + made.status + ' ' + made.text.slice(0, 300) + ' ' +
+      listed.text.slice(0, 600));
+    await kit.admin(base, '/authorization-servers/delete', { id: SERVER });
+    await kit.admin(base, '/authorization-servers/create', asked);
+  }
+  log.debug('Leaving createdServer().');
+}
+
 async function admins(base, where) {
   log.debug('Entering admins(). ' + where);
   let r = await kit.call('GET', base + '/admin-api' + where);
@@ -211,8 +245,7 @@ async function administrator(w) {
       return CLASSICAL.indexOf(one.kty) >= 0;
     }) }), federation: FEDERATION, scopes: scopes,
     audiences: [w.audience] });
-  await kit.admin(base, '/authorization-servers/create', { id: SERVER,
-    label: 'Payroll resource authorization server' });
+  await createdServer(base);
   const resource = base + '/payroll';
   await kit.admin(base, '/authorization-servers/set', { id: SERVER,
     member: 'resource_authorization', value: {
@@ -226,6 +259,10 @@ async function administrator(w) {
   assert.ok(AT_SERVER.indexOf(w.gateway.name) >= 0, 'agentgateway is not ' +
             'one of the gateways that exchange at ' + SERVER);
   await kit.admin(base, '/applications/set', { application: svc.client,
+    attribute: 'oauthResourceAuthorizationServer', value: SERVER });
+  // The gateway is that server's resource too: the assistant redeems its
+  // identity assertion there for the gateway's token (draft section 4.4).
+  await kit.admin(base, '/applications/set', { application: w.gatewayApp,
     attribute: 'oauthResourceAuthorizationServer', value: SERVER });
   const disc = await kit.call('GET', base +
     '/.well-known/oauth-authorization-server/' + SERVER);
@@ -241,7 +278,8 @@ async function administrator(w) {
     // the word for a secret as one written down.)
     secret:
       w.secretOf(w.web), audience: disc.json.issuer,
-    issue: base + '/oauth2/token', redeem: disc.json.token_endpoint });
+    issue: base + '/oauth2/token', redeem: disc.json.token_endpoint,
+    redeems: true });
   assert.strictEqual(film.status, HttpStatus.OK, film.text.slice(0, 200));
   log.debug('Leaving administrator().');
   return { own: own, ras: disc.json.issuer };

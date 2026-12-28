@@ -480,6 +480,25 @@ class AgentApprovals {
   }
 
   /**
+   * Whether a delegation covers one operation on one resource now, as
+   * `settle()` asks before anybody is asked. An identity assertion that
+   * carries a transaction is checked by it before it is signed (#3028).
+   *
+   * @param relationshipId - the delegation
+   * @param operation - the transaction's operation
+   * @param resource - its resource
+   * @returns true where it does
+   */
+  covers(relationshipId: string, operation: string,
+      resource: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.covers().");
+    const out = this.deps.covers(relationshipId, operation, resource);
+    log.debug("Leaving AgentApprovals.covers(). " + out);
+    return out;
+  }
+
+  /**
    * Whether an approval given as one kind is enough, as the policy says it
    * (`xacml/agent_boundary.ts`, `approval-strength`).
    *

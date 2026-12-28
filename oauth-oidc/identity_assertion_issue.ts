@@ -30,7 +30,20 @@
 // nobody, and copying one into the assertion would invite a later reader
 // to treat it as an identifier.
 //
-// Nothing here asks the policies, creates a delegation or shows consent.
+// Nothing here asks the policies, creates a delegation or shows consent,
+// with one exception, below.
+//
+// ONE TRANSACTION MAY BE CARRIED (#3028, rcbj 2026-12-28). The draft lets
+// an assertion carry `authorization_details` (section 3.1), which the
+// identity provider processes on the exchange. Here that is ONE RFC 9396
+// entry of type `agent_transaction`, asked for by an agent's own client,
+// about an operation and a resource the person's delegation to that agent
+// covers now (STS-AGENT-0909 to 0911 otherwise). Nobody is asked here:
+// the person approves when the Resource Authorization Server redeems the
+// assertion (`agent_platform_grant.ts`), because the approval is of the
+// one token that server issues, in the agent's execution session, and
+// that token does not exist until then. Checking the delegation first
+// means an assertion that could never be approved is not signed.
 //
 // THE AUDIENCE IS AN AUTHORIZATION SERVER THE REALM KNOWS, ASKED FOR BY A
 // CLIENT ALLOWED TO ASK FOR IT (2026-12-28). The draft leaves the choice of
@@ -101,7 +114,8 @@ class IdentityAssertionIssue {
    *   `clientId` and whether it is `clientAuthenticated`; `audiences`, the
    *   token-exchange audience parameter; `resources` and `scope` as asked;
    *   `subjectToken` and `subjectTokenType`; `algorithm`;
-   *   `permittedAudiences` and `serverOf`, which `targetRefusal()` reads
+   *   `permittedAudiences` and `serverOf`, which `targetRefusal()` reads;
+   *   `details`, the request's authorization_details, or null
    * @returns the token response, or a refusal
    */
   static issue(input: Json): Issued | Refused {
@@ -273,6 +287,12 @@ class IdentityAssertionIssue {
       log.debug("Leaving IdentityAssertionIssue.mint(). The mapping.");
       return mapped;
     }
+    const transaction = IdentityAssertionIssue.transactionOf(input,
+      claims, clientId);
+    if (transaction && transaction.ok === false) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). The transaction.");
+      return transaction;
+    }
     const payload: Json = {
       iss: input.issuer, sub: claims.sub, aud: audience,
       client_id: clientId, iat: now, exp: now + life,
@@ -297,6 +317,9 @@ class IdentityAssertionIssue {
     } else if (resources.length > 1) {
       payload.resource = resources;
     }
+    if (transaction && transaction.ok === true) {
+      payload.authorization_details = [transaction.entry];
+    }
     // certificate-header: none — an identity assertion is verified against
     // the issuer's JWKS by `kid`, and names no certificate.
     const signed = helpers.signJwt(payload, {
@@ -312,6 +335,80 @@ class IdentityAssertionIssue {
     }
     log.debug("Leaving IdentityAssertionIssue.mint(). Issued.");
     return { ok: true, response: response };
+  }
+
+  // The one transaction the assertion carries, or null where the request
+  // names none. A refusal where it names more than one, one that is not an
+  // `agent_transaction`, one an ordinary client asks for, or one outside
+  // the person's delegation to the client's agent.
+  private static transactionOf(input: Json, claims: Json,
+      clientId: string): { ok: true, entry: Json } | Refused | null {
+    log.debug("Entering IdentityAssertionIssue.transactionOf().");
+    const details = Array.isArray(input.details) ? input.details : [];
+    if (!details.length) {
+      log.debug("Leaving IdentityAssertionIssue.transactionOf(). None.");
+      return null;
+    }
+    const approvals = require('../common/agent_approvals');
+    const read = details.length === 1
+      ? approvals.readTransaction(details[0]) : {};
+    if (!read.transaction) {
+      log.debug("Leaving IdentityAssertionIssue.transactionOf(). " +
+                "Not one transaction.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0909',
+        'invalid_authorization_details',
+        'An identity assertion carries one authorization_details entry, ' +
+        'of type agent_transaction, or none.');
+    }
+    let agentId = '';
+    let relationshipId = '';
+    try {
+      const owner = require('../common/agents').agentForOauthClient(
+        clientId);
+      agentId = owner && owner.ok === true ? String(owner.agentId || '')
+        : '';
+      const TokenParty = require('../common/token_party');
+      const person = TokenParty.dnOf(TokenParty.of(claims));
+      const hop = agentId && person ? require('../common/agent_delegations')
+        .live(person, agentId) : null;
+      relationshipId = hop && hop.ok === true
+        ? String(hop.relationship.id) : '';
+    } catch (e) {
+      // The register could not be asked, which is not the answer that the
+      // client is no agent's: the assertion is refused.
+      log.debug("Caught in IdentityAssertionIssue.transactionOf(): " +
+                ((e && (e as Error).message) || e));
+      agentId = '';
+    }
+    if (!agentId) {
+      log.debug("Leaving IdentityAssertionIssue.transactionOf(). " +
+                "No agent's client.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0910',
+        'invalid_authorization_details',
+        'Only an agent\'s own client may ask for an identity assertion ' +
+        'that carries a transaction.');
+    }
+    const entry = read.transaction;
+    let covered = false;
+    try {
+      covered = !!relationshipId && approvals.covers(relationshipId,
+        entry.actions[0], entry.identifier);
+    } catch (e) {
+      // A delegation that could not be read covers nothing.
+      log.debug("Caught in IdentityAssertionIssue.transactionOf(): " +
+                ((e && (e as Error).message) || e));
+      covered = false;
+    }
+    if (!covered) {
+      log.debug("Leaving IdentityAssertionIssue.transactionOf(). " +
+                "Outside the delegation.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0911',
+        'invalid_authorization_details',
+        'The person\'s delegation to this agent does not cover that ' +
+        'transaction.');
+    }
+    log.debug("Leaving IdentityAssertionIssue.transactionOf().");
+    return { ok: true, entry: details[0] };
   }
 
   // The resources, when they name registered applications, must map to

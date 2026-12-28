@@ -51,7 +51,7 @@ tests/agent-gateways/agentgateway-demo.sh up
 * the payroll assistant, registered under **Directory → Agents**, active, with Alice as its owner and sponsor;
 * the group `agent-supervisors`, with Dana in it, named as the realm's agent supervisors;
 * the application Alice signs in to, the assistant's own client, which names the gateway's client in `oauthAgentGateway` and may be issued identity assertions for `payroll-as` (`oauthIdentityAssertionAudience`);
-* the payroll Resource Authorization Server, `payroll-as`, which agentgateway exchanges tokens at.
+* the payroll Resource Authorization Server, `payroll-as`, which governs both the gateway and the payroll service. The assistant redeems its identity assertion there, and agentgateway exchanges tokens there.
 
 agentgateway's configuration (13:50 in the video) is already written: its MCP listener is on port 3000.
 
@@ -65,7 +65,12 @@ In Alice's browser, sign in to the portal as Alice and open the delegations page
 
 *In the video: 19:57 to 24:09.*
 
-In Alice's browser, open the assistant's page on port 9900, and press **Summarize this week's payroll exceptions.** The assistant signs Alice in to its application first. She is asked nothing while her portal sign-in lasts. Then it calls the reading tool through agentgateway: the ID token is exchanged for the assistant's token, agentgateway asks Iya-STS, the token is exchanged again for the payroll service, and the answer comes back. If the realm refuses the sign-in, the page says why.
+In Alice's browser, open the assistant's page on port 9900, and press **Summarize this week's payroll exceptions.** The assistant signs Alice in to its application first. She is asked nothing while her portal sign-in lasts. Then it follows the [Identity Assertion Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/):
+
+1. Its application exchanges Alice's ID Token at the realm for an identity assertion, addressed to `payroll-as`, for the gateway and for reading.
+2. It redeems the assertion at `payroll-as` for its token to agentgateway.
+3. It calls the reading tool through agentgateway. agentgateway checks that token against `payroll-as`'s keys and asks Iya-STS.
+4. agentgateway exchanges the token at `payroll-as` for the payroll service, and the answer comes back. If the realm refuses the sign-in, the page says why.
 
 ## Step 5: A Payment She Never Allowed
 
@@ -97,7 +102,7 @@ Back as Alice, revoke the delegation. The next call is refused, although the tok
 
 Make a new delegation on the same form, with the values the script printed for reading and paying. Then ask **Pay Acme for invoice 1042.** again:
 
-1. The payment waits. agentgateway asked, and Iya-STS answered that Alice's approval is needed.
+1. The payment waits. agentgateway asked, and Iya-STS answered that Alice's approval is needed. The assistant asks for an identity assertion that carries this one payment, and redeems it at `payroll-as`, which waits for Alice.
 2. **Ask again** on the assistant's page still waits, and asks Alice nothing new.
 3. Alice is told on the portal's approvals page, `/portal/agent-approvals`, and Mailpit has the request. She sees what would be paid, to whom and who asks, and approves it.
 4. **Ask again** goes on, and Acme Ltd is paid 100.00 USD, once.

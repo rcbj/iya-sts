@@ -643,7 +643,7 @@ class Lab {
    * job never posts this.
    *
    * @param {object} asked - `client`, `secret`, `audience`, `issue`,
-   *   `redeem`
+   *   `redeem`, `redeems`
    * @returns {object} the answer
    */
   filmIdentity(asked) {
@@ -656,8 +656,11 @@ class Lab {
       return { status: HttpStatus.BAD_REQUEST,
                body: { ok: false, why: "incomplete" } };
     }
+    // `redeems`: the assistant redeems the assertion at that server for
+    // the token it shows the gateway, as the draft has it.
     this.film = { client: client, audience: String(body.audience),
-      issue: String(body.issue || ""), redeem: String(body.redeem) };
+      issue: String(body.issue || ""), redeem: String(body.redeem),
+      redeems: body.redeems === true };
     // The payroll token is issued by that server, so its issuer is not
     // the realm's default. The service accepts that one issuer as well.
     this.service.resourceIssuer = this.film.audience;

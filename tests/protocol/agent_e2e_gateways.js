@@ -733,9 +733,19 @@ function agentgatewayConfiguration(w) {
   const jwt = function (audience) {
     log.debug('Entering jwt().');
     log.debug('Leaving jwt().');
-    return { mode: 'strict', issuer: w.metadata.issuer,
-             audiences: [audience], jwks: { url: w.metadata.jwks_uri } };
+    // Where the world's resources are a Resource Authorization Server's,
+    // the assistant's token for the gateway is that server's: issued when
+    // the identity assertion is redeemed there.
+    const issuer = w.spec.exchangesAt ? w.base + '/' + w.spec.exchangesAt
+      : w.metadata.issuer;
+    return { mode: 'strict', issuer: issuer, audiences: [audience],
+      jwks: { url: w.spec.exchangesAt ? issuer + '/oauth2/jwks'
+        : w.metadata.jwks_uri } };
   };
+  // A token bound to a key comes as `Authorization: DPoP`, and
+  // agentgateway looks for `Bearer` alone.
+  const either = { expression: 'request.headers["authorization"]' +
+    '.regexReplace("(?i)^(bearer|dpop) +", "")' };
   const enforcement = { backendTLS: { root: '/gateway/ca.pem',
     cert: '/gateway/pep.crt', key: '/gateway/pep.key' } };
   // Iya-STS decides about every request, and without its answer none goes
@@ -757,8 +767,7 @@ function agentgatewayConfiguration(w) {
         // reads it there. It may be one that is bound to a key, which is
         // sent under another word: Iya-STS then asks for the key's proof.
         jwtAuth: Object.assign(jwt(w.audience), { preserveToken: true,
-          location: { expression: 'request.headers["authorization"]' +
-            '.regexReplace("(?i)^(bearer|dpop) +", "")' } }),
+          location: either }),
         extAuthz: list ? { conditional: [list.asks, extAuthz] } : extAuthz,
         ...(list ? { mcpAuthorization: { rules: list.rules } } : {}) },
       endpoints: services(w).map(function (service) {
@@ -782,7 +791,8 @@ function agentgatewayConfiguration(w) {
       }) } };
   if (w.model) {
     configuration.llm = { gateways: 'models',
-      policies: { jwtAuth: jwt(w.audience) },
+      policies: { jwtAuth: Object.assign(jwt(w.audience),
+        { location: either }) },
       models: [{ name: w.model.name, provider: { custom: {
         formats: [{ type: 'completions' }] } }, params: {
         baseUrl: w.lab + '/model/v1', model: w.model.name,

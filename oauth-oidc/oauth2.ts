@@ -10340,8 +10340,10 @@ class OAuth2Server {
   /**
    * The one action an exchange names for a person to approve. One token, one
    * transaction: another detail beside it would be granted on an approval
-   * that never showed it. A ticket, a WAG and an ID-JAG carry no
-   * authorization_details, so what was approved would be lost.
+   * that never showed it. A ticket and a WAG carry no authorization_details,
+   * so what was approved would be lost. An ID-JAG carries its transaction in
+   * its own claim, and is settled where it is redeemed
+   * (`agent_platform_grant.ts`), not exchanged.
    *
    * @param input - `projectTokenExchange()`'s input
    * @returns the operation, the resource and the transaction's id, or null
@@ -10381,8 +10383,9 @@ class OAuth2Server {
     const approvals = require('../common/agent_approvals');
     const details = Array.isArray(input.details) ? input.details : [];
     // One token, one transaction: another detail beside it would be granted
-    // on an approval that never showed it. A ticket, a WAG and an ID-JAG
-    // carry no authorization_details, so what was approved would be lost.
+    // on an approval that never showed it. A ticket and a WAG carry no
+    // authorization_details, so what was approved would be lost. An ID-JAG
+    // is settled where it is redeemed (`agent_platform_grant.ts`).
     const named = details.length === 1 &&
       (!input.tokenType || input.tokenType ===
         'urn:ietf:params:oauth:token-type:access_token')
@@ -21456,6 +21459,11 @@ class OAuth2Server {
           // refuses after the realm has permitted.
           resourceAs: authorizationServers.resourceAuthorization(
             self.profileOf(req)),
+          // What the mint would refuse, asked before an approval is spent.
+          mayMint: function (opts: Json): void {
+            mayMint(Object.assign({ jkt: dpopJkt, client_id: client.client_id,
+              grant: assertionGrant.GRANT_TYPE }, opts));
+          },
           request: req });
         if (redeemed.ok === false) {
           errorCodes.mark(res, redeemed.code);
@@ -22215,6 +22223,7 @@ class OAuth2Server {
           clientAuthenticated: clientObservation.authenticated === true,
           audiences: bodyValues(req, body, 'audience'),
           resources: requestedResources, scope: String(body.scope || ''),
+          details: requestedDetails || null,
           subjectToken: subjectToken,
           subjectTokenType: String(body.subject_token_type || '').trim(),
           algorithm: self.accessTokenAlg(req),

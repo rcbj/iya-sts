@@ -7087,6 +7087,25 @@ a refresh token it issued to that same client. An access token is not
 one. The answer has `token_type` `N_A` and carries no refresh token. A
 refresh token that fails its own check is recorded under that check.
 
+**An identity assertion may carry ONE transaction, and the person approves
+it when it is REDEEMED** (#3028, rcbj's decisions of 2026-12-28). The draft
+lets an assertion carry `authorization_details` (section 3.1). Issuing puts
+one `agent_transaction` entry in it, asked for by an agent's own client, and
+only where the person's delegation to that agent covers its operation on its
+resource now (`STS-AGENT-0909` to `0911` otherwise). Nobody is asked then.
+Redemption reads the claim (`STS-AGENT-0912` when it is not one transaction)
+and settles it through `agent_approvals.ts`'s `settleIssuance()`, as an
+exchange does: `authorization_pending` until the person answers, with the
+assertion given back so the client presents it again, then one token for that
+operation alone, carrying the entry, not renewed, and the approval spent once.
+**Why at redemption, not at issuance**: an approval is hashed over the token
+it is for, the execution session included, and that token and session exist
+only at the Resource Authorization Server. Asking at issuance would approve
+something weaker than what is spent. The request's own `authorization_details`
+on the redemption are still refused (`STS-AGENT-0631`): the draft's
+redemption has none, so what is approved is what was signed.
+`tests/identity_assertion_transaction.js`.
+
 **A Resource Authorization Server publishes RFC 9728 metadata only for a
 resource it was configured with** (`protectedResources` on the same
 `resourceAs` object, still not a discovery member and still absent from

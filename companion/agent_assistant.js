@@ -383,23 +383,38 @@ class AgentAssistant {
 
   /**
    * An identity assertion from this realm's ID token, and the access
-   * token the gateway is shown. The assertion is issued here for the
-   * resource authorization server. The access token is also issued here,
-   * for the audience the caller named. An access token is not the
-   * assertion's subject.
+   * token the gateway is shown.
+   *
+   * Where the film redeems (`film.redeems`), this is the draft's flow
+   * (draft-ietf-oauth-identity-assertion-authz-grant-06): the assertion
+   * is asked for the resource authorization server, for the resource the
+   * caller named, with its scope and any one transaction, and the access
+   * token is the one that server issues when it is redeemed there. The
+   * redemption names no scope and no resource: what was signed is what
+   * is asked for. Until a transaction is approved it answers
+   * `authorization_pending`.
+   *
+   * Otherwise the assertion is only issued, and the access token is
+   * exchanged for the ID token here: the gateway then exchanges at this
+   * realm's default authorization server.
    *
    * @param {object} run - the run
-   * @param {object} access - `{ audience, scope }`
+   * @param {object} access - `{ audience, scope, details }`
    * @param {string} subject - the ID token
-   * @param {object} film - `client`, `audience`, `issue`, `redeem`
+   * @param {object} film - `client`, `audience`, `issue`, `redeem`,
+   *   `redeems`
    * @returns {Promise<object>} `{ token }` or `{ error }`
    */
   async identityAssertion(run, access, subject, film) {
     log.debug("Entering AgentAssistant.identityAssertion().");
-    const issued = await this.lab.service.token(film.client, {
+    const asked = film.redeems ? Object.assign({
+      resource: String(access.audience || ""),
+      scope: String(access.scope || "") }, access.details ? {
+      authorization_details: JSON.stringify(access.details) } : {}) : {};
+    const issued = await this.lab.service.token(film.client, Object.assign({
       grant_type: EXCHANGE, requested_token_type: ID_JAG,
       subject_token: subject, subject_token_type: ID_TOKEN,
-      audience: film.audience }, null, film.issue);
+      audience: film.audience }, asked), null, film.issue);
     const assertion = String(issued.token || "");
     run.steps.push({ step: "assertion", place: film.audience,
       ok: !!assertion, error: issued.error || "",
@@ -408,6 +423,23 @@ class AgentAssistant {
       log.debug("Leaving AgentAssistant.identityAssertion(). " +
                 (issued.error || "refused"));
       return { error: issued.error || "no-assertion" };
+    }
+    if (film.redeems) {
+      // Bound to the assistant's own key: this server redeems an assertion
+      // only with a proof of possession, and the token it issues is bound
+      // to that key. Every call with that token proves it too.
+      if (!run.key) {
+        run.key = new AgentKey();
+      }
+      const redeemed = await this.lab.service.token(film.client, {
+        grant_type: JWT_BEARER, assertion: assertion }, run.key,
+      film.redeem);
+      run.steps.push({ step: "redeem", place: film.redeem,
+        ok: !!redeemed.token, error: redeemed.error || "",
+        claims: claimsOf(String(redeemed.token || "")) });
+      log.debug("Leaving AgentAssistant.identityAssertion(). Redeemed: " +
+                (redeemed.token ? "yes" : (redeemed.error || "no")));
+      return redeemed;
     }
     // What the gateway is shown is a token this authorization server
     // issued, for the gateway. The assertion's audience is the resource
@@ -586,7 +618,10 @@ class AgentAssistant {
     const subject = access.subjectToken || run.asked.subjectToken;
     const film = this.lab.film;
     let got;
-    if (film && film.client && film.issue) {
+    if (film && film.client && film.redeems) {
+      got = await this.identityAssertion(run, Object.assign({}, access,
+        { details: [detail] }), subject, film);
+    } else if (film && film.client && film.issue) {
       got = await this.lab.service.token(film.client, {
         grant_type: EXCHANGE, subject_token: subject,
         subject_token_type: ID_TOKEN,

@@ -351,10 +351,10 @@ Of the draft's optional claims, these are the ones this service copies:
 | `amr` | The subject token's `amr` is a non-empty array |
 | `scope` | The request asked. That value, not an entitlement |
 | `resource` | The request named one. A string, or an array |
+| `authorization_details` | An agent's client asked for one transaction its delegation covers ([below](#an-assertion-that-carries-one-transaction)) |
 
 Mail, name and `preferred_username` are not copied. Neither are `email`,
-`acr`, `authorization_details`, `act`, `tenant`, `aud_tenant`, `aud_sub`
-and `sub_id`.
+`acr`, `act`, `tenant`, `aud_tenant`, `aud_sub` and `sub_id`.
 
 ### The deployment section 4.1 assumes
 
@@ -458,6 +458,34 @@ The tool never sees the assertion. Redeeming it returns an access token,
 and the tool is shown only that token. The one-time use is enforced on
 the assertion's `jti` at the authorization server that accepts it, before
 that token exists.
+
+### An assertion that carries one transaction
+
+An agent's own client may ask for an identity assertion that carries one
+transaction a person has to approve, such as a payment. The token exchange
+names it in `authorization_details`: one entry of type `agent_transaction`,
+the same entry an [approval](agent-approvals.md) names. The realm puts it in
+the assertion's `authorization_details` claim only where the person's
+delegation to that agent covers the transaction's operation on its
+resource. Nobody is asked then, and anything else is refused with
+`invalid_authorization_details`, with nothing signed:
+
+| Request | Code |
+|---|---|
+| Not exactly one `agent_transaction` entry | `STS-AGENT-0909` |
+| From a client that is no agent's own | `STS-AGENT-0910` |
+| A transaction the person's delegation does not cover | `STS-AGENT-0911` |
+
+The person is asked when the Resource Authorization Server redeems the
+assertion, because the approval is of the one token that server issues, in
+the agent's execution session. Until they answer, the redemption is refused
+with `authorization_pending` and the assertion is not spent, so the client
+presents it again. Once they approve, the token names that operation alone,
+carries the entry, has no refresh token, and the approval is spent once. A
+denial is `access_denied`. An assertion whose claim is not one transaction is
+`invalid_grant` (`STS-AGENT-0912`). The redemption itself takes no
+`authorization_details` (`STS-AGENT-0631`): what is approved is what was
+signed.
 
 ## Transaction Tokens
 

@@ -28254,6 +28254,27 @@ const CODES = [
       'the client is not allowed one for that authorization server. ' +
       'Nothing was signed.',
     spec: 'HTTP 400 invalid_target' },
+  { code: 'STS-AGENT-0909',
+    summary: 'No identity assertion was issued: the request\'s ' +
+      'authorization_details were not one entry of type agent_transaction. ' +
+      'An assertion carries one transaction or none. Nothing was signed.',
+    spec: 'HTTP 400 invalid_authorization_details' },
+  { code: 'STS-AGENT-0910',
+    summary: 'No identity assertion was issued: a client that is no ' +
+      'agent\'s own asked for one that carries a transaction, or the ' +
+      'agent register could not be asked. Only an agent\'s client may. ' +
+      'Nothing was signed.',
+    spec: 'HTTP 400 invalid_authorization_details' },
+  { code: 'STS-AGENT-0911',
+    summary: 'No identity assertion was issued: the person has no live ' +
+      'delegation to the client\'s agent, or it does not cover the ' +
+      'transaction\'s operation on its resource. Nothing was signed.',
+    spec: 'HTTP 400 invalid_authorization_details' },
+  { code: 'STS-AGENT-0912',
+    summary: 'An identity assertion was not redeemed: its ' +
+      'authorization_details claim is not one entry of type ' +
+      'agent_transaction. The assertion is given back.',
+    spec: 'HTTP 400 invalid_grant' },
   { code: 'STS-AGENT-0920',
     summary: 'A call was sent again with the state of one that waits for a ' +
       'person, and no request of that agent, session and call waits ' +

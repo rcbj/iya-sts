@@ -197,6 +197,40 @@ function audiencesOf(claims) {
 // The audit rows of one action since `since`, for which `match` holds.
 // A GET whose answer's headers are wanted: `kit.call()` keeps only the
 // status and the body.
+// The payroll Resource Authorization Server, made by the administrator.
+// The gateway trusts its key set from the start, and a path nobody
+// configured is made, with the defaults, when it is first asked for: an
+// unconfigured one made that way is removed and made again, as the
+// administrator would.
+async function createdServer(base) {
+  log.debug('Entering createdServer().');
+  const asked = { id: SERVER, label: 'Payroll resource authorization server' };
+  const api = base + '/admin-api/authorization-servers';
+  const made = await kit.call('POST', api + '/create', asked);
+  if (made.status !== HttpStatus.OK || made.json.ok === false) {
+    const listed = await kit.call('GET', api);
+    // Wherever the answer lists it.
+    const find = function (value) {
+      if (!value || typeof value !== 'object') {
+        return null;
+      }
+      if (value.id === SERVER && 'autoCreated' in value) {
+        return value;
+      }
+      return Object.keys(value).map(function (key) {
+        return find(value[key]);
+      }).filter(Boolean)[0] || null;
+    };
+    const one = find(listed.json);
+    assert.ok(one && one.autoCreated === true && !one.memberCount,
+      'create ' + made.status + ' ' + made.text.slice(0, 300) + ' ' +
+      listed.text.slice(0, 600));
+    await kit.admin(base, '/authorization-servers/delete', { id: SERVER });
+    await kit.admin(base, '/authorization-servers/create', asked);
+  }
+  log.debug('Leaving createdServer().');
+}
+
 async function withHeaders(target) {
   log.debug('Entering withHeaders().');
   const response = await fetch(target, { redirect: 'manual' });
@@ -490,8 +524,7 @@ async function resourceServer(s, subject) {
       return CLASSICAL.indexOf(one.kty) >= 0;
     }) }), federation: FEDERATION, scopes: scopes,
     audiences: [w.audience] });
-  await kit.admin(s.base, '/authorization-servers/create', { id: SERVER,
-    label: 'Payroll resource authorization server' });
+  await createdServer(s.base);
   const resource = s.base + '/payroll';
   await kit.admin(s.base, '/authorization-servers/set', { id: SERVER,
     member: 'resource_authorization', value: {
@@ -505,6 +538,13 @@ async function resourceServer(s, subject) {
   const mapped = AT_SERVER.indexOf(s.gateway.name) >= 0;
   if (mapped) {
     await kit.admin(s.base, '/applications/set', { application: svc.client,
+      attribute: 'oauthResourceAuthorizationServer', value: SERVER });
+    // The gateway is a resource of that server too: the assistant's token
+    // for it is the one that server issues when the identity assertion is
+    // redeemed there (draft section 4.4), and the gateway exchanges it
+    // there for the payroll token.
+    await kit.admin(s.base, '/applications/set', {
+      application: w.gatewayApp,
       attribute: 'oauthResourceAuthorizationServer', value: SERVER });
   } else {
     s.notCovered('the payroll service mapped to ' + SERVER, s.gateway.title +
@@ -530,6 +570,8 @@ async function resourceServer(s, subject) {
     assert.ok(grants.indexOf(JWT_BEARER) >= 0, grants.join(' '));
     assert.ok(grants.indexOf(EXCHANGE) >= 0, grants.join(' '));
     assert.ok(disc.json.jwks_uri, 'its key set');
+    // The gateway's configuration names it before the server exists.
+    assert.strictEqual(disc.json.jwks_uri, disc.json.issuer + '/oauth2/jwks');
   });
   const parsed = new URL(resource);
   const metaAt = parsed.origin + '/.well-known/oauth-protected-resource' +
@@ -564,7 +606,8 @@ async function resourceServer(s, subject) {
   // service accepts that server's tokens too.
   const film = await w.at('/film-identity', { client: w.web,
     secret: w.secretOf(w.web), audience: disc.json.issuer,
-    issue: s.base + '/oauth2/token', redeem: disc.json.token_endpoint });
+    issue: s.base + '/oauth2/token', redeem: disc.json.token_endpoint,
+    redeems: mapped });
   assert.strictEqual(film.status, HttpStatus.OK, film.text.slice(0, 200));
   const list = await admins(s, '/authorization-servers');
   s.check('4. the console lists the server', function () {
@@ -747,6 +790,27 @@ async function reads(s, grant, ras, jwks) {
   const assertion = (said.steps || []).filter(function (one) {
     return one.step === 'assertion';
   })[0] || {};
+  const redeemed = (said.steps || []).filter(function (one) {
+    return one.step === 'redeem';
+  })[0] || null;
+  if (ras.mapped) {
+    s.check('5. the application redeemed the assertion at the Resource ' +
+      'Authorization Server for the gateway\'s token, asking nothing the ' +
+      'assertion did not say', function () {
+      assert.ok(redeemed && redeemed.ok === true, told(said));
+      assert.strictEqual(redeemed.place, ras.token);
+      const c = assertion.claims || {};
+      assert.strictEqual(c.resource, w.audience);
+      assert.ok(String(c.scope || '').indexOf('payroll.read') >= 0,
+                String(c.scope));
+      assert.strictEqual(redeemed.claims.iss, ras.issuer);
+      assert.deepStrictEqual(audiencesOf(redeemed.claims), [w.audience]);
+    });
+  } else {
+    s.notCovered('the assertion redeemed', s.gateway.title + ' exchanges ' +
+      'at the realm\'s default authorization server, so the assistant ' +
+      'exchanges the ID Token there');
+  }
   s.check('5. the application asked for an identity assertion with the ID ' +
     'Token, for the Resource Authorization Server', function () {
     assert.strictEqual(assertion.ok, true, told(assertion));
@@ -761,7 +825,8 @@ async function reads(s, grant, ras, jwks) {
   s.check('5. the assistant\'s token: Alice\'s, the assistant acting, for ' +
     'the gateway alone, reading alone, on her delegation', function () {
     assert.ok(mine, told(said));
-    assert.strictEqual(mine.iss, w.metadata.issuer);
+    assert.strictEqual(mine.iss, ras.mapped ? ras.issuer
+      : w.metadata.issuer);
     assert.strictEqual(mine.sub, s.subject);
     assert.deepStrictEqual(chainOf(mine), [s.agents.assistant.urn]);
     assert.deepStrictEqual(audiencesOf(mine), [w.audience]);
@@ -813,6 +878,50 @@ async function reads(s, grant, ras, jwks) {
   return { said: said, mine: mine };
 }
 
+// A DPoP proof (RFC 9449) of `pair` for one POST to `url`.
+function dpopProof(pair, url) {
+  log.debug('Entering dpopProof().');
+  const part = function (value) {
+    return Buffer.from(JSON.stringify(value)).toString('base64url');
+  };
+  const input = part({ alg: 'ES256', typ: 'dpop+jwt',
+    jwk: pair.publicKey.export({ format: 'jwk' }) }) + '.' +
+    part({ jti: crypto.randomBytes(12).toString('base64url'), htm: 'POST',
+      htu: url, iat: Math.floor(Date.now() / 1000) });
+  const signature = crypto.sign('sha256', Buffer.from(input), {
+    key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  log.debug('Leaving dpopProof().');
+  return input + '.' + signature;
+}
+
+// The assistant's token for the gateway, got the way the assistant gets
+// it: where the gateway is the Resource Authorization Server's resource,
+// an identity assertion redeemed there with a proof of a key, as the draft
+// has it; otherwise the ID Token exchanged at the realm.
+async function assistantToken(s, ras) {
+  log.debug('Entering assistantToken().');
+  const w = s.world;
+  const scope = w.permissions(w.audience, ['payroll.read']).join(' ');
+  if (!ras.mapped) {
+    log.debug('Leaving assistantToken(). Exchanged.');
+    return w.token(w.web, { grant_type: EXCHANGE,
+      subject_token: w.rawIdToken, subject_token_type: ID_TOKEN,
+      resource: w.audience, scope: scope });
+  }
+  const jag = await w.token(w.web, { grant_type: EXCHANGE,
+    requested_token_type: ID_JAG, subject_token: w.rawIdToken,
+    subject_token_type: ID_TOKEN, audience: ras.issuer,
+    resource: w.audience, scope: scope });
+  assert.ok(jag.json.access_token, 'the assertion: ' + jag.text.slice(0, 300));
+  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const out = await kit.call('POST', ras.token, new URLSearchParams({
+    client_id: w.web, client_secret: w.secretOf(w.web),
+    grant_type: JWT_BEARER, assertion: jag.json.access_token }),
+  { DPoP: dpopProof(pair, ras.token) });
+  log.debug('Leaving assistantToken(). Redeemed.');
+  return out;
+}
+
 // The gateway's own exchange of the assistant's token, done here: what it
 // gets, and that it gets no more than Alice delegated; and another client
 // with the same token, which the assistant's application does not name.
@@ -823,10 +932,7 @@ async function standsIn(s, grant, ras) {
   const gw = w.gatewayClient;
   const read = w.permissions(svc.audience, ['payroll.read']);
   const pay = w.permissions(svc.audience, ['payroll.pay']);
-  const own = await w.token(w.web, { grant_type: EXCHANGE,
-    subject_token: w.rawIdToken, subject_token_type: ID_TOKEN,
-    resource: w.audience,
-    scope: w.permissions(w.audience, ['payroll.read']).join(' ') });
+  const own = await assistantToken(s, ras);
   assert.ok(own.json.access_token, 'the assistant\'s token: ' +
             own.text.slice(0, 300));
   // Where the payroll service is mapped to its own server, the gateway

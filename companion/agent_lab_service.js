@@ -172,6 +172,8 @@ class AgentLabService extends PepAppIdentity {
     log.debug("Entering AgentLabService.token(). " + client);
     // An explicit endpoint is the film's sign-in client, which keeps a
     // secret. Every other caller still authenticates with private_key_jwt.
+    // A key is proven either way: a redemption of an identity assertion
+    // has to prove the key its token is bound to.
     const posted = endpoint ? String(endpoint) : "";
     if (!posted && !this.keys.has(client)) {
       log.debug("Leaving AgentLabService.token(). No key.");
@@ -191,7 +193,7 @@ class AgentLabService extends PepAppIdentity {
         method: "POST",
         headers: Object.assign({
           "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "application/json" }, key && !posted ? {
+          Accept: "application/json" }, key ? {
           DPoP: key.proof("POST", url) } : {}),
         body: new URLSearchParams(Object.assign({ client_id: client },
           auth, form)).toString() });
