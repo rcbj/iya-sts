@@ -174,6 +174,9 @@ import refreshTokenCrypto = require('../oauth-oidc/refresh_token_crypto');
 // RFC 9728 protected resource metadata, for `load-resource-metadata`. A
 // library: it registers nothing and requires nothing that reaches back here.
 import resourceMetadata = require('../oauth-oidc/protected_resource_metadata');
+// OAuth Client ID Metadata Documents (#3516), for the four client-document
+// actions.
+import clientIdMetadata = require('../oauth-oidc/client_id_metadata');
 // RFC 7591 SECTION 2.3 (2026-09-13): a LIBRARY (rule 3) registering no route,
 // which signs a software statement as this realm and writes it onto the entry.
 import softwareStatement = require('../oauth-oidc/software_statement');
@@ -658,7 +661,11 @@ const APPLICATION_ACTIONS = ['create', 'set', 'add', 'remove',
                              'upload-wstrust-decryption-key',
                              'remove-wstrust-decryption-key',
                              'revoke-registration', 'refresh-metadata',
-                             'load-resource-metadata', 'generate-did-key',
+                             'load-resource-metadata',
+                             'refresh-client-document',
+                             'register-client-document',
+                             'publish-client-document',
+                             'unpublish-client-document', 'generate-did-key',
                              'sign-domain-linkage', 'set-custom-claim',
                              'remove-custom-claim', 'set-claim-attributes',
                              'set-claim-selections',
@@ -9098,7 +9105,9 @@ class AdminActions {
                       'issue-wstrust-decryption-key',
                       'upload-wstrust-decryption-key',
                       'remove-wstrust-decryption-key',
-                      'revoke-registration', 'generate-did-key',
+                      'revoke-registration', 'refresh-client-document',
+                      'register-client-document',
+                      'unpublish-client-document', 'generate-did-key',
                       'sign-domain-linkage', 'set-custom-claim',
                       'remove-custom-claim', 'set-claim-attributes',
                       'set-claim-selections',
@@ -10170,6 +10179,40 @@ class AdminActions {
         .then(function (result) {
           return self.refusedBy('STS-ADMIN-0644', result);
         });
+    }
+
+    // ---------------------------------------------------------------------
+    // OAUTH CLIENT ID METADATA DOCUMENTS (#3516): fetch one again, register a
+    // client from one for good, and publish or withdraw one for a client
+    // under development. `client_id_metadata.ts` decides everything about
+    // them. Promises, for `refresh-metadata`'s reason.
+    if (action === 'refresh-client-document') {
+      log.debug("Leaving AdminActions.applicationsAction(). Fetching a " +
+                "client document again.");
+      return clientIdMetadata.expire(identifier).then(function (result) {
+        return self.refusedBy('STS-OAUTH-1120', result);
+      });
+    }
+    if (action === 'register-client-document') {
+      log.debug("Leaving AdminActions.applicationsAction(). Registering a " +
+                "client from its document.");
+      return clientIdMetadata.preRegister((context || {}).request || {},
+                                          identifier, actor)
+        .then(function (result) {
+          return self.refusedBy('STS-OAUTH-1121', result);
+        });
+    }
+    if (action === 'publish-client-document') {
+      log.debug("Leaving AdminActions.applicationsAction(). Publishing a " +
+                "client document.");
+      return this.refusedBy('STS-OAUTH-1122', clientIdMetadata.publish(
+        (context || {}).request || {}, body.document, actor));
+    }
+    if (action === 'unpublish-client-document') {
+      log.debug("Leaving AdminActions.applicationsAction(). Withdrawing a " +
+                "client document.");
+      return this.refusedBy('STS-OAUTH-1120',
+                            clientIdMetadata.unpublish(identifier, actor));
     }
 
     // ---------------------------------------------------------------------

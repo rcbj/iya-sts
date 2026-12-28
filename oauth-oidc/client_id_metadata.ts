@@ -471,7 +471,7 @@ class ClientIdMetadata {
     let document: Json = own ? own.document : null;
     let lifetimeS = Math.min(least, greatest);
     if (!own) {
-      const got = await this.fetch(req, url);
+      const got = await this.fetchDocument(req, url);
       if (!got.ok) {
         log.debug("Leaving ClientIdMetadata.read(). Not fetched.");
         return got;
@@ -570,16 +570,16 @@ class ClientIdMetadata {
 
   // The document over the wire: `fetchPublished()`'s rules, and the realm's
   // own size limit, a short time limit, and public addresses only.
-  private async fetch(req: Req, url: string): Promise<Outcome> {
+  private async fetchDocument(req: Req, url: string): Promise<Outcome> {
     const { log, config, fedHttp, websecurity } = this.deps;
-    log.debug("Entering ClientIdMetadata.fetch().");
+    log.debug("Entering ClientIdMetadata.fetchDocument().");
     const host = new URL(url).host;
     const most = OauthOidcProperties.CLIENT_DOCUMENT_HOST_LIMIT;
     const allowed = await websecurity().attemptShared('client-id-document',
       req, host, { identity: most, address: Number.MAX_SAFE_INTEGER,
                    identityOnly: true, windowS: 60, code: 'STS-OAUTH-1114' });
     if (!allowed.ok) {
-      log.debug("Leaving ClientIdMetadata.fetch(). Rate limited.");
+      log.debug("Leaving ClientIdMetadata.fetchDocument(). Rate limited.");
       return this.told(url, this.refuse('STS-OAUTH-1114', 'This client ' +
         'cannot be read just now. Try again.', true),
         host + ' was asked for ' + most + ' documents in a minute');
@@ -590,7 +590,7 @@ class ClientIdMetadata {
       timeoutMs: OauthOidcProperties.CLIENT_DOCUMENT_FETCH_MS,
       publicOnly: this.publicOnly() });
     if (got.ok && got.status === HttpStatus.OK) {
-      log.debug("Leaving ClientIdMetadata.fetch(). Fetched.");
+      log.debug("Leaving ClientIdMetadata.fetchDocument(). Fetched.");
       return { ok: true, body: got.body, contentType: got.contentType,
                headers: got.headers || {} };
     }
@@ -600,7 +600,7 @@ class ClientIdMetadata {
         status >= HttpStatus.INTERNAL_SERVER_ERROR ||
         status === HttpStatus.TOO_MANY_REQUESTS ||
         status === HttpStatus.REQUEST_TIMEOUT) {
-      log.debug("Leaving ClientIdMetadata.fetch(). Transient.");
+      log.debug("Leaving ClientIdMetadata.fetchDocument(). Transient.");
       return this.told(url, this.refuse('STS-OAUTH-1102', 'The document at ' +
         'this client_id could not be fetched just now. Try again.', true),
         why);
@@ -613,7 +613,7 @@ class ClientIdMetadata {
       : got.kind === 'too-large' ? 'it is too large'
       : status ? 'its address answered ' + status
       : 'this authorization server may not fetch it';
-    log.debug("Leaving ClientIdMetadata.fetch(). " + code);
+    log.debug("Leaving ClientIdMetadata.fetchDocument(). " + code);
     return this.told(url, this.refuse(code, 'The document at this ' +
       'client_id cannot be used: ' + said + '.'), why);
   }
@@ -968,7 +968,7 @@ class ClientIdMetadata {
     log.debug("Entering ClientIdMetadata.expire().");
     const name = stsCrypto.sha256Hex(Buffer.from(clientId, 'utf8'));
     const got: Json = await lock.withLock(name, function (): Json {
-      const row = rows.get(clientId);
+      const row = ClientIdUrl.looksLike(clientId) ? rows.get(clientId) : null;
       if (row) {
         rows.set(clientId, Object.assign({}, row, { until: 0 }));
       }
@@ -1043,7 +1043,7 @@ class ClientIdMetadata {
   publish(req: Req, document: Json, actor: string): Json {
     const { log, validation, applications } = this.deps;
     log.debug("Entering ClientIdMetadata.publish().");
-    const base = helpers.baseUrlOf(req);
+    const base = helpers.baseUrlOf(req, 'oauth-oidc');
     let given = document;
     if (typeof given === 'string') {
       try {
@@ -1075,11 +1075,16 @@ class ClientIdMetadata {
           : 'leave client_id out, this service chooses it'));
     }
     const row = ClientIdService.publish(base, given, actor);
+    if (row) {
+      this.audited(row.url, actor, 'A development client\'s metadata ' +
+                   'document was published');
+    }
     log.debug("Leaving ClientIdMetadata.publish(). " + !!row);
     return row
       ? { ok: true, clientId: row.url,
           expiresAt: new Date(row.expiresAt).toISOString(),
-          message: 'The document is published. Its URL is the client_id.' }
+          message: 'The document is published. Its client_id is ' + row.url +
+                   '.' }
       : this.act('STS-OAUTH-1122', 'This realm publishes no more documents.');
   }
 
@@ -1087,16 +1092,51 @@ class ClientIdMetadata {
    * Takes a published document away. Its client is refused from then on.
    *
    * @param clientId - its client_id
+   * @param actor - who asked
    * @returns the act's answer
    */
-  unpublish(clientId: string): Json {
+  unpublish(clientId: string, actor: string): Json {
     const { log } = this.deps;
     log.debug("Entering ClientIdMetadata.unpublish().");
     const gone = ClientIdService.remove(clientId);
+    if (gone) {
+      this.audited(clientId, actor, 'A development client\'s metadata ' +
+                   'document was withdrawn');
+    }
     log.debug("Leaving ClientIdMetadata.unpublish(). " + gone);
     return gone ? { ok: true, message: 'The document is no longer published.' }
       : this.act('STS-OAUTH-1120', 'This realm publishes no document at ' +
                  'that client_id.');
+  }
+
+  /**
+   * What the console's create page shows: whether the realm takes and
+   * publishes documents, and the ones it publishes.
+   *
+   * @returns `{ accepts, publishes, published }`
+   */
+  publishedView(): Json {
+    const { log } = this.deps;
+    log.debug("Entering ClientIdMetadata.publishedView().");
+    log.debug("Leaving ClientIdMetadata.publishedView().");
+    return { accepts: ClientIdUrl.enabled(),
+             publishes: ClientIdService.enabled(),
+             published: ClientIdService.list().map(function (row: Json) {
+               return { clientId: row.url,
+                        name: String(row.document.client_name || ''),
+                        createdBy: row.createdBy,
+                        createdAt: new Date(row.createdAt).toISOString(),
+                        expiresAt: new Date(row.expiresAt).toISOString() };
+             }) };
+  }
+
+  private audited(clientId: string, actor: string, summary: string): void {
+    const { log, audit } = this.deps;
+    log.debug("Entering ClientIdMetadata.audited().");
+    audit().audit({ action: 'application.update', actor: actor,
+                    protocol: 'OAuth 2.0', channel: 'internal',
+                    target: clientId, summary: summary + '.' });
+    log.debug("Leaving ClientIdMetadata.audited().");
   }
 
   // -------------------------------------------------------------------------
@@ -1272,5 +1312,6 @@ export = {
   preRegister: slot.forward('preRegister'),
   publish: slot.forward('publish'),
   unpublish: slot.forward('unpublish'),
+  publishedView: slot.forward('publishedView'),
   cleanUp: slot.forward('cleanUp')
 };

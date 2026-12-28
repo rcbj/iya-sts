@@ -587,6 +587,10 @@
     "en": "2ce72d622f586a26",
     "text": "域的登录徽标"
   },
+  "endpoints.route./web/client-logo/:id.name": {
+    "en": "8fa32c974631b51a",
+    "text": "自我描述的客户端的徽标副本"
+  },
   "endpoints.route./web/photo/:id.name": {
     "en": "f2cc426998480c9c",
     "text": "个人的个人资料照片"
@@ -2127,6 +2131,10 @@
     "en": "eb2fd5ea6de7cf28",
     "text": "Bluesky 关系的客户端元数据 (#746)"
   },
+  "endpoints.route./federation/client-metadata/:id.name": {
+    "en": "d6f48eb2aa050f2c",
+    "text": "关系的客户端元数据文档（#3516）"
+  },
   "endpoints.route./federation/jwks/:id.name": {
     "en": "56f010e78f399989",
     "text": "OpenID Connect 关系的加密密钥（#168）"
@@ -2138,6 +2146,14 @@
   "endpoints.route./.well-known/oauth-authorization-server/*.name": {
     "en": "846fc2797e4d73f5",
     "text": "授权服务器元数据（带路径的颁发者）"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource.name": {
+    "en": "9a0f0c7bafd0e846",
+    "text": "Protected Resource Metadata"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
+    "en": "c7d7898e170bdcab",
+    "text": "Protected Resource Metadata (a resource path)"
   },
   "endpoints.route./.well-known/webfinger.name": {
     "en": "4ee1f8cf469f5a7d",
@@ -2154,6 +2170,10 @@
   "endpoints.route./*/.well-known/openid-configuration.name": {
     "en": "4cd225c57c9e9ff5",
     "text": "OpenID 提供方配置（带路径的颁发者）"
+  },
+  "endpoints.route./oauth2/client-documents/:id.name": {
+    "en": "491e9be6d985772a",
+    "text": "开发中客户端的元数据文档（#3516）"
   },
   "endpoints.route./oauth2/authorize.name": {
     "en": "91ef8dd96110c183",
@@ -3050,13 +3070,5 @@
   "endpoints.socket.mainPortTransport": {
     "en": "f09855213e0c9733",
     "text": "TLS（请求客户端证书，但从不强制要求）"
-  },
-  "endpoints.route./.well-known/oauth-protected-resource.name": {
-    "en": "9a0f0c7bafd0e846",
-    "text": "Protected Resource Metadata"
-  },
-  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
-    "en": "c7d7898e170bdcab",
-    "text": "Protected Resource Metadata (a resource path)"
   }
 }

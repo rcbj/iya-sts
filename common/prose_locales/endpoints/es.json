@@ -587,6 +587,10 @@
     "en": "2ce72d622f586a26",
     "text": "El logotipo de inicio de sesión de un dominio"
   },
+  "endpoints.route./web/client-logo/:id.name": {
+    "en": "8fa32c974631b51a",
+    "text": "El logotipo copiado de un cliente que se describe a sí mismo"
+  },
   "endpoints.route./web/photo/:id.name": {
     "en": "f2cc426998480c9c",
     "text": "La foto de perfil de una persona"
@@ -2127,6 +2131,10 @@
     "en": "eb2fd5ea6de7cf28",
     "text": "Metadatos de cliente de una relación de Bluesky (#746)"
   },
+  "endpoints.route./federation/client-metadata/:id.name": {
+    "en": "d6f48eb2aa050f2c",
+    "text": "El documento de metadatos de cliente de una relación (#3516)"
+  },
   "endpoints.route./federation/jwks/:id.name": {
     "en": "56f010e78f399989",
     "text": "La clave de cifrado de una relación OpenID Connect (#168)"
@@ -2138,6 +2146,14 @@
   "endpoints.route./.well-known/oauth-authorization-server/*.name": {
     "en": "846fc2797e4d73f5",
     "text": "Authorization Server Metadata (emisor con una ruta)"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource.name": {
+    "en": "9a0f0c7bafd0e846",
+    "text": "Protected Resource Metadata"
+  },
+  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
+    "en": "c7d7898e170bdcab",
+    "text": "Protected Resource Metadata (a resource path)"
   },
   "endpoints.route./.well-known/webfinger.name": {
     "en": "4ee1f8cf469f5a7d",
@@ -2154,6 +2170,10 @@
   "endpoints.route./*/.well-known/openid-configuration.name": {
     "en": "4cd225c57c9e9ff5",
     "text": "OpenID Provider Configuration (emisor con una ruta)"
+  },
+  "endpoints.route./oauth2/client-documents/:id.name": {
+    "en": "491e9be6d985772a",
+    "text": "El documento de metadatos de un cliente en desarrollo (#3516)"
   },
   "endpoints.route./oauth2/authorize.name": {
     "en": "91ef8dd96110c183",
@@ -3050,13 +3070,5 @@
   "endpoints.socket.mainPortTransport": {
     "en": "f09855213e0c9733",
     "text": "TLS (se pide un certificado de cliente, nunca se exige)"
-  },
-  "endpoints.route./.well-known/oauth-protected-resource.name": {
-    "en": "9a0f0c7bafd0e846",
-    "text": "Protected Resource Metadata"
-  },
-  "endpoints.route./.well-known/oauth-protected-resource/*.name": {
-    "en": "c7d7898e170bdcab",
-    "text": "Protected Resource Metadata (a resource path)"
   }
 }

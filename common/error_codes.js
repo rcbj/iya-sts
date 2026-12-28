@@ -16813,6 +16813,12 @@ const CODES = [
       '(fedSsoUrl, fedSloUrl, or one a partner\'s document names) is not ' +
       'an absolute http or https URL. It is not written, and not followed.',
     spec: 'refused; HTTP 502 at a sign-in' },
+  { code: 'STS-FED-0300',
+    summary: 'No client metadata document is published at this address ' +
+      '(#3516). One is served only for a usable OpenID Connect ' +
+      'relationship that authenticates with a key and whose fedClientId ' +
+      'is this address.',
+    spec: 'HTTP 404' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +

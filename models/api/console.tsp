@@ -2391,6 +2391,7 @@ op `getConsoleNewApplicationForm`(`responses/200/content/application~1json/schem
       `mode`?: NullableString
     };
     `resourceMetadataImport`?: WithWellKnownAcceptsNonconformingDialsInternalAddresses;
+    `clientDocuments`?: ClientDocumentsPublished;
     `editable`?: ({
       `name`?: string;
       `mode`?: Shape9;
