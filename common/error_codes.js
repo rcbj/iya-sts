@@ -2077,9 +2077,9 @@ const CODES = [
       'expires.',
     spec: '' },
   { code: 'STS-STORE-0049',
-    summary: 'A change-log sequence number this process stepped past never ' +
-      'became visible within the hole lifetime, and is no longer asked for; ' +
-      'it was a transaction that rolled back.',
+    summary: 'Change-log sequence numbers this process stepped past belong ' +
+      'to no change (their transactions rolled back, or never used them), ' +
+      'and are no longer asked for. Nothing needs doing.',
     spec: '' },
   { code: 'STS-STORE-0050',
     summary: 'A conditional write of a signing-key or certificate-authority ' +
@@ -2308,10 +2308,10 @@ const CODES = [
       'realm\'s); said once per key.',
     spec: '' },
   { code: 'STS-STORE-0090',
-    summary: 'The change-log sequence jumped by more than a thousand numbers ' +
-      'between two rows a pull read (a setval, a sequence restored out of ' +
-      'step); the numbers between are asked for as one range rather than ' +
-      'one by one.',
+    summary: 'More than a thousand change-log numbers in a row are not ' +
+      'visible while later ones are: a large transaction is still ' +
+      'committing, or the sequence was moved. They are asked for until they ' +
+      'appear or the database says that none will. Nothing needs doing.',
     spec: '' },
   { code: 'STS-STORE-0091',
     summary: 'The store was refused at open: the change log\'s sequence is ' +
@@ -2745,6 +2745,25 @@ const CODES = [
       'and it is answered 503 with Retry-After (LDAP: unavailable, 52). ' +
       'Sent again, it meets the entry that is there now (#3327).',
     spec: 'none — a 503 with Retry-After' },
+  { code: 'STS-STORE-0217',
+    summary: 'The database could not say whether missing change-log numbers ' +
+      'were rolled back. This process goes on asking for them, so no change ' +
+      'is lost; if it keeps coming, look at the database.',
+    spec: '' },
+  { code: 'STS-STORE-0218',
+    summary: 'More change-log numbers are missing than a process asks for ' +
+      'one by one, so the youngest of them are read again whole by every ' +
+      'pull until they appear or the database proves them. No change is ' +
+      'lost, and the older ones are still given up as they are proven; look ' +
+      'for a transaction that stays open.',
+    spec: '' },
+  { code: 'STS-STORE-0219',
+    summary: 'A change-log number has been missing for more than ten minutes ' +
+      'and the database cannot rule out that it is still to come: a ' +
+      'transaction or a statement that may write it is open. No change is ' +
+      'lost, and the change log is not trimmed above it meanwhile. The line ' +
+      'names what may hold it; end that if nobody needs it.',
+    spec: '' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

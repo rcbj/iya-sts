@@ -218,5 +218,21 @@ class PersistenceProperties {
   static MAX_DEGRADED = 10000;
   // persistence/write_scope.js
   static OVERFLOW_LOG_MS = 60000;
+  // persistence/persistence_replication.js
+  static CHANGE_NUMBERS_PER_READ = 5000;
+  // persistence/persistence_replication.js
+  static CHANGE_GAP_PROOF_AGE_MS = 2 * 60 * 1000;
+  // persistence/persistence_replication.js
+  static CHANGE_GAP_PROOF_EVERY_MS = 15 * 1000;
+  // persistence/persistence_replication.js
+  static CHANGE_GAPS_PER_PROOF = 1000;
+  // persistence/persistence_replication.js
+  static CHANGE_MISSING_MAX = 100000;
+  // persistence/persistence_replication.js
+  static CHANGE_WIDE_RUNS_MAX = 100;
+  // persistence/persistence_postgres.js
+  static CHANGE_GAPS_PER_STATEMENT = 100;
+  // persistence/persistence_postgres.js
+  static CHANGE_GAP_START_SPAN = 200000;
 }
 module.exports = PersistenceProperties;

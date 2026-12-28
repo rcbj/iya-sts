@@ -415,7 +415,7 @@ TypeSpec model `StsChangeReaders`.
 | `origin` | `text` | yes |  |
 | `node_id` | `text` | yes |  |
 | `applied` | `bigint` | yes |  |
-| `started_at` | `bigint` | yes |  |
+| `started_at` | `bigint` | yes | A time, in a row an earlier release wrote; `-applied - 1` in a row whose process vouches for `applied` (#3459). |
 | `reported_at` | `bigint` | yes |  |
 
 ## sts_risk_datasets

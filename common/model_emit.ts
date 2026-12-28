@@ -907,6 +907,9 @@ class ModelEmit {
           return '`' + name + '`';
         }).join(', ') + '.');
     }
+    if (column.note) {
+      parts.push(String(column.note));
+    }
     log.debug("Leaving ModelEmit.columnNotes().");
     return parts.join(' ');
   }

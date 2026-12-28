@@ -24771,8 +24771,7 @@ const SETTINGS = [
                  'process that has not reported for this long, or whose ' +
                  'cluster node is no longer a member, is taken to be gone. ' +
                  'Keep it well above the longest pause a live process could ' +
-                 'survive and above ten minutes, which is how long a reader ' +
-                 'waits for a change that committed late. A value under 60 ' +
+                 'survive. A value under 60 ' +
                  'is taken as 60, because a write whose COMMIT answer was ' +
                  'lost is checked by finding its row in the log. 0 turns ' +
                  'the trim ' +

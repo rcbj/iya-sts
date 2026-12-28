@@ -479,8 +479,8 @@ ever. With several nodes committing at once there is nearly always a hole, so
 every node's view stalled behind every other node's slowest transaction, and a
 transaction slower than four seconds was lost in every process that skipped it.
 It now applies everything visible, remembers each hole, re-asks for the holes on
-every pull (`changesAt()`), and gives one up only after ten minutes
-(`STS-STORE-0049`). **This is safe because every applier reads the CURRENT row
+every pull, and gives one up only when the database says it was rolled back
+(`STS-STORE-0049`; `persistence/CLAUDE.md`, #3459). **This is safe because every applier reads the CURRENT row
 rather than replaying an operation** — order of application does not matter. A
 barrier is satisfied only by a pull that STARTED after it was called
 (`lastCompletedStartNo > needNo`) — since 2026-09-14 that is the whole proof and
