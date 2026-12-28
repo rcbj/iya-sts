@@ -1192,7 +1192,13 @@ async function waits(s, own) {
   // granted operation that needs an approval.
   const grant = await delegates(s, own, ['payroll.read', 'payroll.pay'],
                                 ['payroll.read', 'pay']);
-  if (!(await s.can('approves'))) {
+  // Where the assistant redeems its assertion at the payroll service's
+  // server, it asks for the approval there itself, as the draft has it,
+  // and the gateway only carries the call (`agent_assistant.js`,
+  // `askApproval()`). Otherwise it is the gateway that has to make the
+  // call wait.
+  const redeems = AT_SERVER.indexOf(s.gateway.name) >= 0;
+  if (!redeems && !(await s.can('approves'))) {
     log.debug('Leaving waits(). The gateway cannot.');
     return;
   }

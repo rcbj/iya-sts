@@ -312,7 +312,7 @@ model GrantRequest {
   @shape(#{ maxLength: 256 }) interact_ref?: string;
   existing_access_token?: TokenValue;
 
-  /** This service's own (#3028): the execution session an agent's derivation runs in. */
+  /** This service's own (#3028): the agent session an agent's derivation runs in. */
   @shape(#{ maxLength: 128 }) agent_session?: string;
 
   /** This service's own (#3028): the delegation an agent acts on with nobody present. */

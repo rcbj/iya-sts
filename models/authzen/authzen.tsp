@@ -124,7 +124,7 @@ model Approval {
 
 /**
  * What a question about an AI agent may name (#3028): which of the agent's
- * delegations, or which of its execution sessions, and the transaction an
+ * delegations, or which of its agent sessions, and the transaction an
  * approval is claimed for. Every one is looked up in this service's own
  * registers. Read only when the subject is an agent of the realm.
  */

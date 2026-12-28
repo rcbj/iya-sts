@@ -575,17 +575,24 @@ class AgentAssistant {
 
   /**
    * Puts a token a person approved onto the client that sends the call.
+   * A token bound to the run's key is sent with a proof of THAT token
+   * (RFC 9449 section 4.2, `ath`), so the client's sender changes with it.
    *
+   * @param {object} run - the run
    * @param {object} tool - the offered tool
    * @param {string} token - the access token
    */
-  present(tool, token) {
+  present(run, tool, token) {
     log.debug("Entering AgentAssistant.present().");
     const headers = (tool.client && tool.client.headers) || {};
     const scheme = String(headers.Authorization || "").split(" ")[0] ||
       "Bearer";
     headers.Authorization = scheme + " " + token;
     tool.client.headers = headers;
+    if (run.key) {
+      tool.client.send = this.proving(run, token,
+        (tool.client.access || {}).target);
+    }
     log.debug("Leaving AgentAssistant.present().");
   }
 
@@ -608,8 +615,14 @@ class AgentAssistant {
       log.debug("Leaving AgentAssistant.askApproval(). Not one.");
       return null;
     }
-    const detail = transactionOf(this.approvalId(run, tool.name, args),
-      body.approval, args);
+    // The agent's own name for the transaction, where the call says it in
+    // its `_meta`, so asking again about one it already named is the same
+    // transaction, and a new name is a new one.
+    const said = ((tool.meta || {}).authorization_details || [])[0] || {};
+    const named = typeof said.transaction_id === "string" &&
+      said.transaction_id ? said.transaction_id : "";
+    const detail = transactionOf(named ||
+      this.approvalId(run, tool.name, args), body.approval, args);
     if (!detail) {
       log.debug("Leaving AgentAssistant.askApproval(). Unreadable.");
       return null;
@@ -710,7 +723,7 @@ class AgentAssistant {
         if (asked && asked.pending) {
           step.reason = PENDING;
         } else if (asked && asked.token) {
-          this.present(tool, asked.token);
+          this.present(run, tool, asked.token);
           r = await tool.client.request("tools/call", callFor());
           read(r);
         }

@@ -50,7 +50,7 @@ Alice's assistant may read payroll. Paying somebody needs her approval.
 | 1 | An administrator registers the agent, with Alice as owner and sponsor, and [activates it](agents.md#lifecycle) | A pending agent gets nothing |
 | 2 | The agent's OAuth client is recorded as its credential, and its gateway as its host | An unknown host is refused |
 | 3 | Alice [delegates](agent-delegation.md) `payroll.read` and `payroll.pay` for the payroll audience, with an end date and `approval` set to `ciba` | A scope she does not hold is refused |
-| 4 | The gateway opens an [execution session](agent-tokens.md#execution-sessions) | A session is not a permission |
+| 4 | The gateway opens an [agent session](agent-tokens.md#agent-sessions) | A session is not a permission |
 | 5 | The agent asks to pay. The gateway is told that [a person has to approve it](agents.md#why-it-was-decided), and asks for that. Alice [approves](agent-approvals.md) that payment on her phone | Without her answer, no token |
 | 6 | The gateway [exchanges](agent-tokens.md#token-exchange) her token for one the payroll tool accepts | Another tool refuses it |
 | 7 | The payroll tool asks for a [decision](agent-authorization.md) and pays | A Deny stops it |

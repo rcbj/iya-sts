@@ -61,7 +61,7 @@ agent sends the same call again with the `requestState` it was given.
 | [Agents](agents.md) | The directory entry: registration, lifecycle, credentials, hosts and holds |
 | [Agents that register themselves](agent-registration.md) | An extension of OAuth 2.0 Dynamic Client Registration, and its specification |
 | [Agent delegation](agent-delegation.md) | What a person, an application or an agent passes on, and its limits |
-| [Agent sessions and tokens](agent-tokens.md) | Execution sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
+| [Agent sessions and tokens](agent-tokens.md) | Agent sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
 | [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |
 | [Agent authorization, risk and signals](agent-authorization.md) | The policy decision, the risk facts, and telling others when something changes |
 | [Agent gateways](agent-gateways.md) | An MCP gateway in front of tools, with a worked example |
@@ -74,7 +74,7 @@ agent sends the same call again with the `requestState` it was given.
 | Agent | Which agent this is, who owns it and who sponsors it | What it may do |
 | Credential | How the agent proves itself: an OAuth client, a certificate or a SPIFFE ID | Which agent it is, by itself, or what that agent may do |
 | Delegation | What one party passed to one agent, until when | That a token has to be issued |
-| Execution session | That one run of the agent is under way | That another run is allowed |
+| Agent session | That one run of the agent is under way | That another run is allowed |
 | Approval | That a person agreed to one action, or one recurring activity | Anything outside that action |
 | Agent host | Where agents run | Which agent is asking |
 
@@ -131,7 +131,7 @@ These checks are made in development mode and in product mode alike.
 | A delegator's roles checked at the grant and at each use | In place, for scopes, audiences and resources |
 | A person making a delegation in the user portal | In place |
 | Token exchange, GNAP and WS-Trust for an agent | In place |
-| Execution sessions | In place |
+| Agent sessions | In place |
 | Agent hosts | In place |
 | Restriction holds | In place: a hold covers every agent of one person on one host. The host's owners and operators may place and lift it, and the person and the realm's administrators are told |
 | Approval of one transaction | In place for token exchange and GNAP, and for a call through external authorization (`authzen.extAuthzHoldCalls`, off by default) |

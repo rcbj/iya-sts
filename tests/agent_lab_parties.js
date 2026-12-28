@@ -698,6 +698,25 @@ async function bound(t, w) {
   }
   t.equal(late, 'bad-proof', '11g. an old one is not good again when its id ' +
     'is forgotten');
+
+  // A token a person approved takes the place of the one before it, and the
+  // proof has to name the new one.
+  const sent = [];
+  const assistant = Object.create(AgentAssistant.prototype);
+  assistant.dial = async function (to, options) {
+    log.debug('Entering dial().');
+    sent.push(options.headers);
+    log.debug('Leaving dial().');
+    return {};
+  };
+  const run = { asked: {}, key: key };
+  const client = { headers: { Authorization: 'DPoP tok' }, access: {},
+                   send: assistant.proving(run, 'tok') };
+  assistant.present(run, { client: client }, 'approved');
+  await client.send(url, { method: 'POST', headers: client.headers });
+  t.equal(sent[0].Authorization + ' ' + check.refusal('approved', jkt,
+    shown(sent[0].DPoP)), 'DPoP approved ', '11h. an approved token goes in ' +
+    'with a proof of its own');
   log.debug('Leaving bound().');
 }
 
