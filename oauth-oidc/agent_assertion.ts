@@ -89,17 +89,31 @@ class AgentAssertion {
    */
   static declares(token: unknown): boolean {
     log.debug("Entering AgentAssertion.declares().");
+    const kind = AgentAssertion.kindIn(token);
+    log.debug("Leaving AgentAssertion.declares(). " + kind);
+    return !!kind;
+  }
+
+  /**
+   * The kind a signed token's own header declares, read without verifying,
+   * as `declares()` reads it.
+   *
+   * @param token - the token, or anything else
+   * @returns `wag`, `id-jag` or ''
+   */
+  static kindIn(token: unknown): string {
+    log.debug("Entering AgentAssertion.kindIn().");
     let kind = '';
     try {
       const header = helpers.jsonFromB64u(String(token || '').split('.')[0]);
       kind = AgentAssertion.kindOf(header && header.typ);
     } catch (e) {
       // No JOSE header: a SAML assertion, a ticket or an opaque token.
-      log.debug("Caught in AgentAssertion.declares(): " +
+      log.debug("Caught in AgentAssertion.kindIn(): " +
         ((e && (e as Error).message) || e));
     }
-    log.debug("Leaving AgentAssertion.declares(). " + kind);
-    return !!kind;
+    log.debug("Leaving AgentAssertion.kindIn(). " + kind);
+    return kind;
   }
 
   /**

@@ -490,7 +490,8 @@ function childMain() {
       http.fetchPublished = function (url) {
         asked.push(url);
         const found = published[url];
-        return Promise.resolve({ ok: !!found, status: found ? 200 : 0,
+        return Promise.resolve({ ok: !!found,
+          status: found ? HttpStatus.OK : 0,
           why: found ? '' : 'nobody is there', contentType: '', kind: '',
           url: url, body: Buffer.from(typeof found === 'string' ? found
             : JSON.stringify(found || '')) });

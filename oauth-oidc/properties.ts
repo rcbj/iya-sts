@@ -197,6 +197,14 @@ class OauthOidcProperties {
   // one issuing server records, and how many clients each names.
   static readonly TARGETS_MAX = 256;
   static readonly TARGET_CLIENTS_MAX = 256;
+  // oauth-oidc/continuation_register.ts: the random bits of a continuation
+  // handle, and the longest path one is followed up.
+  static readonly CONTINUATION_BITS = 256;
+  static readonly CONTINUATION_HOPS_MAX = 1024;
+  // oauth-oidc/identity_continuation.ts: the longest an Identity Continuation
+  // Assertion may live, and the most clocks may differ over one.
+  static readonly CONTINUATION_LIFE_S = 300;
+  static readonly CONTINUATION_SKEW_S = 60;
   // The same file: how long a first use holds its workload and its place, a
   // day, and the longest name an agent made there is given.
   static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;

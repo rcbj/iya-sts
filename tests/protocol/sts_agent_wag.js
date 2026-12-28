@@ -94,8 +94,7 @@ async function main() {
       []).indexOf(WAG) >= 0, JSON.stringify(first.about).slice(0, 400));
   });
   const own = await first.world.token(first.agent.client, {
-    grant_type: 'client_credentials', scope: first.world.scope,
-    resource: first.world.audience }, '', {
+    grant_type: 'client_credentials' }, '', {
     DPoP: holder.proof(first.target) });
   assert.ok(exchanges.issued(own), 'the agent\'s own token: ' +
     own.text.slice(0, 400));
@@ -184,6 +183,15 @@ async function main() {
         JSON.stringify(said));
       assert.strictEqual(good.json.refresh_token, undefined);
     });
+  // The grant type for an assertion that names a DPoP key is one too.
+  const bound = await kit.call('POST', second.target, new URLSearchParams({
+    grant_type: 'urn:ietf:params:oauth:grant-type:jwt-dpop',
+    assertion: await grant(), scope: second.world.scope,
+    resource: second.world.audience }),
+  { DPoP: holder.proof(second.target) });
+  job.check('4. and under the JWT DPoP grant', function () {
+    assert.ok(exchanges.issued(bound), bound.text.slice(0, 400));
+  });
   const again = await redeem(once, holder);
   job.check('4. once', function () {
     assert.ok(refused('invalid_grant')(again), again.text.slice(0, 400));
@@ -253,7 +261,7 @@ async function main() {
   }, refused('invalid_request'));
   job.check('6. nor is the agent\'s, without its key', function () {});
 
-  assert.ok(job.checks >= 15, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 16, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: FIRST });
   await kit.admin(ROOT, '/realms/remove', { id: SECOND });
   log.info(job.checks + ' checks passed. Test completed successfully.');

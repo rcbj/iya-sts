@@ -278,7 +278,8 @@ scope=records.read
 
 The answer has the grant in `access_token`, with `token_type` `N_A` and
 `issued_token_type` `urn:ietf:params:oauth:token-type:wag`. The agent presents
-it to the other server as the `assertion` of a `jwt-bearer` request.
+it to the other server as the `assertion` of a `jwt-bearer` request, with a
+DPoP proof from the same key where the grant names one.
 
 ## A person from an outside identity provider
 

@@ -21,9 +21,14 @@
 // `agent_platform_grant.ts` verifies the signature and the key afterwards.
 // Refusing first is also what keeps a wrong proof from spending the
 // assertion's `jti`.
+//
+// A WORKLOAD GRANT IS TAKEN UNDER EITHER (#3517). Its own draft names the
+// bearer grant and no other, and `agent_platform_grant.ts` holds one that
+// names a key to that key whichever it came under.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import AgentAssertion = require('./agent_assertion');
 
 type Json = any;
 
@@ -70,7 +75,7 @@ class DpopAssertionGrant {
     const named = DpopAssertionGrant.keyNamed(assertion);
     let out: { code: string, error: string, sentence: string } | null = null;
     if (grant !== DpopAssertionGrant.GRANT_TYPE) {
-      out = named ? { code: 'STS-AGENT-0947', error: 'invalid_grant',
+      out = named && AgentAssertion.kindIn(assertion) !== 'wag' ? { code: 'STS-AGENT-0947', error: 'invalid_grant',
         sentence: 'The assertion is bound to a DPoP key, so it is presented ' +
           'with grant_type=' + DpopAssertionGrant.GRANT_TYPE + '.' } : null;
     } else if (!proven) {

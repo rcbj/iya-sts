@@ -150,6 +150,12 @@ var config = {
     jwtBearerGrant: true,                          // JWT bearer authorization grant (RFC 7523 section 2.1)
     actorChainDepth: 4,                            // Most actors in one chain
     actorProfile: "off",                           // Actors in identity assertions
+    identityContinuation: "off",                   // Continue work at a further authorization server
+    continuationHops: 16,                          // Most steps in a chain of continued work
+    continuationFanOut: 0,                         // Most branches from one step of continued work
+    continuationRate: 0,                           // Most continuations a minute
+    continuationLifetimeS: 28800,                  // Longest life of a chain of continued work (seconds)
+    continuationRetryS: 60,                        // Repeat a lost continuation answer for (seconds)
     identityAssertionBinding: "auto",              // Bind identity assertions (ID-JAG) to a key
     jwtBearerRequireRegisteredIssuer: true,        // Require a registered assertion issuer
     jwtBearerMaxLifetimeS: 300,                    // Longest assertion lifetime accepted (s)

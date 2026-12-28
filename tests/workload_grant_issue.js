@@ -33,6 +33,7 @@ function childMain() {
     const Issue = w.load('oauth-oidc/workload_grant_issue');
     const applications = w.load('common/applications');
     const codes = w.load('common/error_codes');
+    const HttpStatus = w.load('common/http_status');
     const T = 'urn:ietf:params:oauth:token-type:';
     const THERE = 'https://as.partner.example/' + w.stamp;
     const FAR = 'https://records.partner.example/' + w.stamp;
@@ -137,7 +138,7 @@ function childMain() {
     const unknown = await refused('3. a client that did not authenticate',
       'STS-AGENT-0970', 'invalid_client', desk,
       { clientAuthenticated: false });
-    note(unknown.status === 401, '3. with 401', unknown.status);
+    note(unknown.status === HttpStatus.UNAUTHORIZED, '3. with 401', unknown.status);
     const plain = 'agk-plain-' + w.stamp;
     w.must(applications.createApplication({ identifier: plain,
       protocols: ['oauth2'], fields: { oauthClientId: [plain] } }),
@@ -183,7 +184,7 @@ function childMain() {
       { ownToken: function () {
         throw new Error('the register is not there');
       } });
-    note(broken.status === 503, '4. as something to ask again');
+    note(broken.status === HttpStatus.SERVICE_UNAVAILABLE, '4. as something to ask again');
 
     // --- 5. How far.
     const night = w.agent('night');
@@ -218,7 +219,8 @@ function childMain() {
     await outside('one that is over', { resources: [FAR] });
     w.must(w.agents.act('suspend', { id: desk.id }, 'agk'), 'suspended');
     const stopped = await ask(desk);
-    note(stopped.ok === false && stopped.status === 400,
+    note(stopped.ok === false && stopped.status ===
+      HttpStatus.BAD_REQUEST,
       '5. a suspended agent is issued none', JSON.stringify(stopped));
   });
 }

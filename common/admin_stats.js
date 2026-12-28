@@ -1172,6 +1172,11 @@ function recordJwt(payload, signed, context) {
   if (issuedUnder.assertedBy) {
     record.assertedBy = issuedUnder.assertedBy;
   }
+  // THE HOP OF A CONTINUATION CHAIN IT WAS ISSUED FOR (#3513,
+  // `continuation_assertion_issuer.ts`), the same way.
+  if (issuedUnder.continuation) {
+    record.continuation = issuedUnder.continuation;
+  }
   // On demand (#820 part 3) the bound is the cache's: every record stays in
   // the store until its own expiry, and `revokeWhere()` must still find it.
   if (!tokens.onDemandLive() && tokens.size >= MAX_TOKENS) {
@@ -9491,7 +9496,7 @@ function tokenRecordOf(jti) {
  * @returns `sessionId`, '' for no sign-on session; `sessionAuthenticated`,
  *   as `sessionAuthenticatedOfJti()` says it; and `assertedBy`, the issuer
  *   whose assertion was redeemed for it with that issuer's own subject, or
- *   null
+ *   null; and `continuation`, the hop it was issued for, or null
  */
 function restsOnOrThrow(jti) {
   log.debug("Entering restsOnOrThrow().");
@@ -9499,7 +9504,8 @@ function restsOnOrThrow(jti) {
   log.debug("Leaving restsOnOrThrow().");
   return { sessionId: String(record.sessionId || ''),
     sessionAuthenticated: record.sessionAuthenticated !== false,
-    assertedBy: record.assertedBy || null };
+    assertedBy: record.assertedBy || null,
+    continuation: record.continuation || null };
 }
 
 /**

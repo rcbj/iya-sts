@@ -56,6 +56,7 @@ import claims = require('../cluster/cluster_claims');
 import writeScope = require('../persistence/write_scope');
 import stats = require('../common/admin_stats');
 import TransactionTokenContext = require('./transaction_token_context');
+import ContinuationIssuer = require('./continuation_assertion_issuer');
 import SelfSignedSubject = require('./self_signed_subject');
 import properties = require('./properties');
 
@@ -341,9 +342,11 @@ class TransactionToken {
       return { refused: origin.refused };
     }
     let session = '';
+    let continuation: Json;
     try {
-      session = String(subject.sid || subject.session_id ||
-        stats.sessionIdOfJtiOrThrow(subject.jti) || '');
+      const row = stats.restsOnOrThrow(subject.jti);
+      session = String(subject.sid || subject.session_id || row.sessionId);
+      continuation = ContinuationIssuer.carried(row.continuation);
     } catch (e) {
       // The policy is told of the session, so it is never told of none.
       log.debug("Caught in TransactionToken.issue(): " +
@@ -392,7 +395,8 @@ class TransactionToken {
         session: rests.sessionId, host: held.hostId,
         audience: rests.audiences, risk: held.risk,
         approval: held.approvalId, standing_approval: held.standingId,
-        transaction: held.transaction, requested: context.tctx })
+        transaction: held.transaction, requested: context.tctx,
+        identity_continuation: continuation })
     };
     log.debug("Leaving TransactionToken.issue().");
     return { response: await this.sign(asked, payload, 'issued') };

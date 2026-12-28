@@ -104,6 +104,20 @@ interface Refused {
   extra?: Json;
 }
 
+/** Everything an assertion will say, before it is signed. */
+interface Prepared {
+  ok: true;
+  payload: Json;
+  clientId: string;
+  algorithm: string;
+  scope: string;
+  life: number;
+  // What the subject token said, the person, and the agent whose client asks.
+  claims: Json;
+  person: { username: string, localSub: string };
+  agentId: string;
+}
+
 interface Opened {
   ok: true;
   claims: Json;
@@ -139,9 +153,36 @@ class IdentityAssertionIssue {
    */
   static issue(input: Json): Issued | Refused {
     log.debug("Entering IdentityAssertionIssue.issue().");
-    const made = IdentityAssertionIssue.mint(input || {});
+    const ready = IdentityAssertionIssue.prepare(input || {});
+    const made = ready.ok === true ? IdentityAssertionIssue.sign(ready)
+      : ready;
     log.debug("Leaving IdentityAssertionIssue.issue(). " + made.ok);
     return made;
+  }
+
+  /**
+   * Signs what `prepare()` made.
+   *
+   * @param ready - its answer
+   * @returns the token response
+   */
+  static sign(ready: Prepared): Issued {
+    log.debug("Entering IdentityAssertionIssue.sign().");
+    // certificate-header: none — an identity assertion is verified against
+    // the issuer's JWKS by `kid`, and names no certificate.
+    const signed = helpers.signJwt(ready.payload, {
+      grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      client_id: ready.clientId
+    }, { algorithm: ready.algorithm, header: { typ: ID_JAG_TYP } });
+    const response: Json = {
+      access_token: signed, issued_token_type: ID_JAG_TYPE,
+      token_type: 'N_A', expires_in: ready.life
+    };
+    if (ready.scope) {
+      response.scope = ready.scope;
+    }
+    log.debug("Leaving IdentityAssertionIssue.sign().");
+    return { ok: true, response: response };
   }
 
   // The refusal, with the status the token endpoint answers.
@@ -226,11 +267,19 @@ class IdentityAssertionIssue {
     return ok;
   }
 
-  // Mint, or the refusal. `issue()` logs the outcome.
-  private static mint(input: Json): Issued | Refused {
-    log.debug("Entering IdentityAssertionIssue.mint().");
+  /**
+   * Judges the request and makes the claims, and signs nothing: a caller that
+   * has something to record first (`identity_continuation.ts`) does it
+   * between this and `sign()`.
+   *
+   * @param input - `issue()`'s. `opened`, where the caller has verified the
+   *   subject itself, is `{ claims, person }` in place of a subject token
+   * @returns the claims, or a refusal
+   */
+  static prepare(input: Json): Prepared | Refused {
+    log.debug("Entering IdentityAssertionIssue.prepare().");
     if (!authorizationServers.issuesIdentityAssertion(input.profileId)) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). This server " +
+      log.debug("Leaving IdentityAssertionIssue.prepare(). This server " +
                 "redeems.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0603',
         'invalid_request',
@@ -239,7 +288,7 @@ class IdentityAssertionIssue {
     }
     const clientId = String(input.clientId || '');
     if (input.clientAuthenticated !== true || !clientId) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). The client.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). The client.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0900',
         'invalid_client',
         'The client that asks for an identity assertion has to ' +
@@ -250,9 +299,9 @@ class IdentityAssertionIssue {
     // often names no audience, and the recorded failure is that the
     // access token is not an identity assertion.
     const kind = String(input.subjectTokenType || '');
-    if (kind !== REFRESH_TYPE && kind !== ID_TOKEN_TYPE &&
+    if (!input.opened && kind !== REFRESH_TYPE && kind !== ID_TOKEN_TYPE &&
         kind !== SAML2_TYPE) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). Not an identity.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). Not an identity.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0902',
         'invalid_request',
         'The subject_token of an identity assertion has to be an ID ' +
@@ -262,7 +311,7 @@ class IdentityAssertionIssue {
     const named = IdentityAssertionIssue.oneAudience(input.audiences);
     const audience = named ? Targets.issuerNamed(input.profileId, named) : '';
     if (!audience) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). The audience.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). The audience.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0901',
         'invalid_target',
         'Name the one authorization server the identity assertion is ' +
@@ -270,14 +319,15 @@ class IdentityAssertionIssue {
     }
     const target = IdentityAssertionIssue.targetRefusal(audience, input);
     if (target) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). Not a server " +
+      log.debug("Leaving IdentityAssertionIssue.prepare(). Not a server " +
                 "this client may ask for.");
       return target;
     }
-    const opened = IdentityAssertionIssue.subject(input, clientId,
-      audience);
+    const opened = input.opened
+      ? { ok: true as const, claims: input.opened.claims }
+      : IdentityAssertionIssue.subject(input, clientId, audience);
     if (opened.ok === false) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). The subject.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). The subject.");
       return opened;
     }
     const claims = opened.claims;
@@ -286,7 +336,7 @@ class IdentityAssertionIssue {
       ? claims.exp - now : OauthOidcProperties.ID_JAG_LIFE_S;
     const life = Math.min(OauthOidcProperties.ID_JAG_LIFE_S, left);
     if (!(life >= 1)) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). Expired.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). Expired.");
       const refresh = String(input.subjectTokenType || '') ===
         REFRESH_TYPE;
       return refresh
@@ -301,39 +351,44 @@ class IdentityAssertionIssue {
     }
     const facts = Targets.of(input.profileId, audience);
     if (!(input.resources || []).length && facts.requireResource) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). No resource.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). No resource.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0949',
         'invalid_target',
         'Name the resource the identity assertion is for, in resource.');
     }
     // Section 4.3.3: with no resource asked for, the ones recorded.
-    const forWhat = (input.resources || []).length ? input
-      : Object.assign({}, input, { resources: facts.resources || [] });
+    // And with no scope, the ones recorded.
+    const forWhat = Object.assign({}, input, {
+      resources: (input.resources || []).length ? input.resources
+        : facts.resources || [],
+      scope: String(input.scope || '').trim() ? input.scope
+        : (facts.scopes || []).join(' ') });
     // A resource names an application, and that application is issued
     // only by the authorization server it maps to. The audience of this
     // assertion is that server's issuer, which is not the server issuing
     // the assertion. No resource leaves this as it was.
     const mapped = IdentityAssertionIssue.resourceMapping(forWhat, audience);
     if (mapped) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). The mapping.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). The mapping.");
       return mapped;
     }
     const weak = IdentityAssertionIssue.stepUp(facts, claims);
     if (weak) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). Step-up.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). Step-up.");
       return weak;
     }
     const bound = IdentityAssertionIssue.holder(input, facts);
     if (bound.ok === false) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). No key.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). No key.");
       return bound;
     }
-    const person = IdentityAssertionIssue.personOf(claims, input);
+    const person = input.opened ? input.opened.person
+      : IdentityAssertionIssue.personOf(claims, input);
     const names = person.localSub ? Targets.claims(facts, {
       clientId: clientId, localSub: person.localSub,
       username: person.username }) : null;
     if (!names) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). No subject for it.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). No subject for it.");
       return IdentityAssertionIssue.refusal('STS-AGENT-0943',
         'invalid_target',
         'This service has no identifier of the person that it may tell ' +
@@ -342,19 +397,19 @@ class IdentityAssertionIssue {
     const agent = IdentityAssertionIssue.deputy(person.username, clientId);
     const transaction = IdentityAssertionIssue.transactionOf(input, agent);
     if (transaction && transaction.ok === false) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). The transaction.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). The transaction.");
       return transaction;
     }
     const asked = IdentityAssertionIssue.allowed(forWhat, agent, audience,
       { clientId: clientId, username: person.username, claims: claims });
     if (asked.ok === false) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). Not allowed.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). Not allowed.");
       return asked;
     }
     const acting = IdentityAssertionIssue.actorOf(input, agent, clientId,
       claims);
     if (acting.ok === false) {
-      log.debug("Leaving IdentityAssertionIssue.mint(). The actor.");
+      log.debug("Leaving IdentityAssertionIssue.prepare(). The actor.");
       return acting;
     }
     const payload: Json = Object.assign({ iss: input.issuer, aud: audience },
@@ -386,21 +441,10 @@ class IdentityAssertionIssue {
     if (transaction && transaction.ok === true) {
       payload.authorization_details = [transaction.entry];
     }
-    // certificate-header: none — an identity assertion is verified against
-    // the issuer's JWKS by `kid`, and names no certificate.
-    const signed = helpers.signJwt(payload, {
-      grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
-      client_id: clientId
-    }, { algorithm: input.algorithm, header: { typ: ID_JAG_TYP } });
-    const response: Json = {
-      access_token: signed, issued_token_type: ID_JAG_TYPE,
-      token_type: 'N_A', expires_in: life
-    };
-    if (scope) {
-      response.scope = scope;
-    }
-    log.debug("Leaving IdentityAssertionIssue.mint(). Issued.");
-    return { ok: true, response: response };
+    log.debug("Leaving IdentityAssertionIssue.prepare(). Ready.");
+    return { ok: true, payload: payload, clientId: clientId,
+             algorithm: input.algorithm, scope: scope, life: life,
+             claims: claims, person: person, agentId: agent.agentId };
   }
 
   // Who acts, and what the parties are (`actor_profile.ts`), or no claims
