@@ -52,7 +52,7 @@ a credential is a reference on the agent, not a second identity.
 | Agent | The identity, under `ou=agents` | Its OAuth client, its certificate, or its SPIFFE ID |
 | Delegation | What a person passed on, under `ou=delegations` | A token, and not authority by itself |
 | Application | The OAuth client recorded as a credential | The agent |
-| Agent host | Where that client runs. A gateway is one | A permission to call a tool |
+| Agent host | Where the agent's client runs, such as an agent runtime. A gateway is not one: it is an application | A permission to call a tool |
 | Platform registration | An outside issuer whose WAG or ID-JAG this realm redeems | A tenant, and not required when the person and the tool are in this realm |
 
 A person, a group, or an application is named by its entry. Renaming it
@@ -874,8 +874,10 @@ registration is refused while its sponsor is not a person who can sign in.
 
 ## Agent hosts
 
-An agent host is where agents run: a gateway, a laptop fleet, a build
-system. **An agent whose host is not known is refused.** The host is found
+An agent host is where an agent's client runs: an agent runtime, a laptop
+fleet, a build system. A gateway the agent calls through is not its host,
+and has no host of its own: a gateway is an application, never an agent.
+**An agent whose host is not known is refused.** The host is found
 from the OAuth client that asks for the token: exactly one host in the realm
 has to store that client id. A client on no host, or on two, is an agent
 with no host, and no token is issued about it. The same is asked of an
