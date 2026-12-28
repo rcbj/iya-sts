@@ -3763,9 +3763,37 @@ class ConsoleRuntime extends SpaClient {
     URL.revokeObjectURL(href);
   }
 
+  // A REALM ADMINISTRATOR CANNOT SWITCH IN PLACE. Their token is accepted
+  // only by their own realm's admin API, and the sign-in a refusal starts
+  // goes back to the realm that issued it (`issuerPrefix`, #2200). Choosing
+  // another realm from that console used to do nothing they could see. A
+  // full load of `/admin?realm=` drops the token, remembers the realm and
+  // opens that realm's console, which signs in there.
+  /**
+   * Leaves for another realm's console as a new page.
+   *
+   * @param realmId - the realm, one of the shell's
+   * @returns nothing
+   */
+  leaveToRealm(realmId: string): void {
+    const realm = (this.shell && this.shell.realms || []).filter(
+      function (one) {
+        return one.id === realmId;
+      })[0];
+    if (!realm) {
+      return;
+    }
+    const root = String((this.shell && this.shell.realmRoot) ||
+      this.env.location.origin);
+    this.env.location.assign(root + '/admin?realm=' +
+      encodeURIComponent(String(realm.id)));
+  }
+
   // THE REALM SWITCHER, in place: the server's `/admin/realm-switch` moved
   // the browser to the realm's prefix; here the prefix changes and the page
-  // is drawn again, with the token in hand.
+  // is drawn again, with the token in hand. A service administrator's token
+  // is accepted by every realm, which is what makes this a switch rather
+  // than another sign-in. A realm administrator takes `leaveToRealm()`.
   /**
    * Switches to another realm's copy of a console path.
    *
@@ -3974,7 +4002,12 @@ class ConsoleRuntime extends SpaClient {
     if (method !== 'post') {
       const fields = ConsoleRuntime.fieldsOf(this.formDataOf(form));
       if (page === WebShell.REALM_SWITCH_PATH) {
-        this.switchRealm(String(fields.realm || ''), String(fields.to || ''));
+        const realmId = String(fields.realm || '');
+        if (this.shell && this.shell.navAuthority === 'realm') {
+          this.leaveToRealm(realmId);
+          return;
+        }
+        this.switchRealm(realmId, String(fields.to || ''));
         return;
       }
       const qs = new URLSearchParams(fields).toString();

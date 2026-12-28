@@ -103,6 +103,8 @@ Scope: `admin:read`.
 | `endpoints.grant_management_endpoint` | string |  |  |
 | `endpoints.grant_types_supported` | list |  |  |
 | `endpoints.grant_types_supported[]` | string |  |  |
+| `endpoints.identity_chaining_requested_token_types_supported` | list |  |  |
+| `endpoints.identity_chaining_requested_token_types_supported[]` | string |  |  |
 | `endpoints.introspection_encryption_alg_values_supported` | list |  |  |
 | `endpoints.introspection_encryption_alg_values_supported[]` | string |  |  |
 | `endpoints.introspection_encryption_enc_values_supported` | list |  |  |
@@ -122,6 +124,8 @@ Scope: `admin:read`.
 | `endpoints.op_tos_uri` | string |  |  |
 | `endpoints.permission_endpoint` | string |  | Federated Authorization for UMA 2.0 section 2: the permission endpoint. |
 | `endpoints.pre-authorized_grant_anonymous_access_supported` | boolean |  |  |
+| `endpoints.protected_resources` | list |  |  |
+| `endpoints.protected_resources[]` | string |  |  |
 | `endpoints.pushed_authorization_request_endpoint` | string |  |  |
 | `endpoints.registration_endpoint` | string |  |  |
 | `endpoints.request_object_encryption_alg_values_supported` | list |  |  |

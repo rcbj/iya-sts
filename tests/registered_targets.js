@@ -61,6 +61,12 @@
 //       `sts-report-api` and `sts-resource` are absent, the way a restored
 //       directory that never held them is, /report-api and the default
 //       audience are refused. An operator cannot delete them (#1393).
+//       T7d. AN APPLICATION MAPPED TO AN AUTHORIZATION SERVER (#3028) is
+//       planned only there (`STS-AGENT-0878`), including by its own client
+//       id. Empty and a stored `default` are the realm's default server.
+//       A stored id still names that profile after the profile is removed.
+//       A sighting is not constrained. A base with no server segment stays
+//       the default server even when a profile id equals the realm id.
 //
 // IN PROCESS, in a throwaway realm, because the cases are product's and
 // development's both and a job over HTTP runs in one mode.
@@ -537,6 +543,7 @@ function plan(t, f, base, server) {
   }), 'T7b. the default audience, a client\'s own client_id, a registered ' +
           'application\'s audience and an own API are planned',
           JSON.stringify(planned));
+  mappingPlan(t, f, base, server);
   // An operator's delete is refused (#1393). The absence this plan is
   // specified to refuse is a restored directory that never held the entry,
   // and absentForReseed is that stand-in. It is not an operator door.
@@ -555,6 +562,164 @@ function plan(t, f, base, server) {
   }), 'T7c. with its object deleted, /report-api is refused, and so is the ' +
           'default audience', JSON.stringify(after));
   log.debug("Leaving plan().");
+}
+
+// T7d (#3028): the authorization server an application is mapped to.
+function mappingPlan(t, f, base, server) {
+  log.debug("Entering mappingPlan().");
+  const servers = require('../oauth-oidc/authorization_servers');
+  const RAS = 'payroll-as';
+  const OTHER = 'other-as';
+  const MAPPED = 'https://mapped.rt-registered.example/api';
+  const EXPLICIT = 'https://explicit-default.rt-registered.example/api';
+  const PERM = 'https://perm-mapped.rt-registered.example/';
+  const REALM_AUD = 'https://realm-id.rt-registered.example/api';
+  const IDENTIFIER = 'rt-payroll-app';
+  const asReq = function (id) {
+    log.debug("Entering asReq().");
+    const copy = request({});
+    if (id) {
+      copy.__asProfile = id;
+    }
+    log.debug("Leaving asReq().");
+    return copy;
+  };
+  const askAt = function (m, explicit, clientId, on, at) {
+    log.debug("Entering askAt(). " + m);
+    const out = inMode(m, function () {
+      return server.accessTokenPlan(at || base, '', clientId || 'rt-oauth',
+        explicit, null, on);
+    });
+    log.debug("Leaving askAt().");
+    return {
+      code: out.refusal ? errorCodes.codeOf(out.refusal) || '' : '',
+      error: out.refusal ? out.refusal.error : '',
+      description: out.refusal
+        ? String(out.refusal.description || '') : '',
+      audiences: out.audiences || []
+    };
+  };
+  const madeServers = [RAS, OTHER].map(function (id) {
+    const created = servers.create({ id: id, label: id });
+    const set = created.ok ? servers.setMember(id,
+      'resource_authorization', { issuers: [] }) : created;
+    return !!(created.ok && set.ok);
+  });
+  t.check(madeServers.every(Boolean),
+    'precondition: two Resource Authorization Servers',
+    JSON.stringify(madeServers));
+  const apps = [
+    applications.createApplication({ identifier: IDENTIFIER,
+      protocols: ['oauth2'],
+      fields: { oauthAudience: [MAPPED],
+        oauthClientId: 'rt-mapped-client',
+        oauthResourceAuthorizationServer: RAS } }),
+    applications.createApplication({ identifier: 'rt-explicit-default',
+      protocols: ['oauth2'],
+      fields: { oauthAudience: [EXPLICIT],
+        oauthResourceAuthorizationServer: 'default' } }),
+    applications.createApplication({ identifier: 'rt-mapped-perm',
+      protocols: ['oauth2'],
+      fields: { oauthPermissionBaseUri: PERM,
+        oauthPermission: ['read|Read it'],
+        oauthResourceAuthorizationServer: RAS } })
+  ];
+  t.check(apps.every(function (one) {
+    return one && one.ok;
+  }), 'precondition: the mapped applications were registered',
+      JSON.stringify(apps));
+  const row = applications.resourceServerMismatch(MAPPED, 'default');
+  t.check(!!row && Object.keys(row).sort().join(',') ===
+      'here,mapped,target' && row.target === MAPPED &&
+      row.mapped === RAS && row.here === 'default',
+    'T7d. the mismatch names the audience and the two profiles',
+    JSON.stringify(row));
+  const refused = ['development', 'product'].map(function (m) {
+    return askAt(m, [MAPPED], 'rt-oauth', asReq(''), base);
+  });
+  const own = ['development', 'product'].map(function (m) {
+    return askAt(m, ['rt-mapped-client'], 'rt-mapped-client', asReq(''),
+      base);
+  });
+  t.check(refused.concat(own).every(function (r) {
+    return r.code === 'STS-AGENT-0878' && r.error === 'invalid_target' &&
+      r.description.indexOf(RAS) >= 0 &&
+      r.description.indexOf(IDENTIFIER) < 0;
+  }), 'T7d. a mapped audience, and the client\'s own client id, are ' +
+      'refused at the default server in either mode (STS-AGENT-0878)',
+      JSON.stringify(refused.concat(own)));
+  const allowed = ['development', 'product'].map(function (m) {
+    return askAt(m, [MAPPED], 'rt-oauth', asReq(RAS), base);
+  });
+  t.check(allowed.every(function (r) {
+    return !r.code && r.audiences.length === 1;
+  }), 'T7d. the same audience is planned when the request is that server',
+      JSON.stringify(allowed));
+  const elsewhere = askAt('development', [API], 'rt-api-client', asReq(RAS),
+    base);
+  t.check(elsewhere.code === 'STS-AGENT-0878' &&
+      elsewhere.error === 'invalid_target',
+    'T7d. an application with no mapping is refused at a named server',
+    JSON.stringify(elsewhere));
+  const atDefault = askAt('development', [EXPLICIT], 'rt-oauth', asReq(''),
+    base);
+  const atNamed = askAt('development', [EXPLICIT], 'rt-oauth', asReq(RAS),
+    base);
+  t.check(!atDefault.code && atNamed.code === 'STS-AGENT-0878',
+    'T7d. a stored default is the realm\'s default server',
+    JSON.stringify([atDefault, atNamed]));
+  const permDefault = askAt('development', [PERM], 'rt-oauth', asReq(''),
+    base);
+  const permNamed = askAt('development', [PERM], 'rt-oauth', asReq(RAS),
+    base);
+  t.check(permDefault.code === 'STS-AGENT-0878' && !permNamed.code,
+    'T7d. a permission base is the same mapping',
+    JSON.stringify([permDefault, permNamed]));
+  const namedBase = askAt('development', [MAPPED], 'rt-oauth', null,
+    base + '/' + RAS);
+  t.check(!namedBase.code && namedBase.audiences.length === 1,
+    'T7d. a base under a stored profile, with no request, is that server',
+    JSON.stringify(namedBase));
+  const seen = applications.resourceServerMismatch(f.seen, 'default');
+  const seenNamed = applications.resourceServerMismatch(f.seen, RAS);
+  t.check(seen === null && seenNamed === null,
+    'T7d. a sighting is not constrained',
+    JSON.stringify([seen, seenNamed]));
+  const removed = servers.remove(RAS);
+  t.check(removed.ok === true,
+    'precondition: the mapped profile was removed',
+    JSON.stringify(removed));
+  const still = askAt('development', [MAPPED], 'rt-oauth', asReq(RAS), base);
+  const atHome = askAt('development', [MAPPED], 'rt-oauth', asReq(''), base);
+  const other = askAt('development', [MAPPED], 'rt-oauth', asReq(OTHER),
+    base);
+  const derivedGone = askAt('development', [MAPPED], 'rt-oauth', null,
+    base + '/' + RAS);
+  t.check(!still.code && atHome.code === 'STS-AGENT-0878' &&
+      other.code === 'STS-AGENT-0878' &&
+      derivedGone.code === 'STS-AGENT-0878',
+    'T7d. the stored id still names that profile after it is removed, ' +
+      'and a base that only looks like it is the default server',
+    JSON.stringify([still, atHome, other, derivedGone]));
+  const realmId = String(realms.current().id);
+  const same = servers.create({ id: realmId, label: 'The realm id' });
+  const sameSet = same.ok ? servers.setMember(realmId,
+    'resource_authorization', { issuers: [] }) : same;
+  const realmApp = applications.createApplication({
+    identifier: 'rt-realm-id', protocols: ['oauth2'],
+    fields: { oauthAudience: [REALM_AUD],
+      oauthResourceAuthorizationServer: realmId } });
+  t.check(!!(same.ok && sameSet.ok && realmApp.ok),
+    'precondition: a profile whose id is the realm id',
+    JSON.stringify([same, sameSet, realmApp]));
+  const realmBase = askAt('development', [REALM_AUD], 'rt-oauth', null,
+    base);
+  t.check(realmBase.code === 'STS-AGENT-0878' &&
+      realmBase.description.indexOf(realmId) >= 0,
+    'T7d. a base with no server segment stays the default server even ' +
+      'when a profile id is the realm id',
+    JSON.stringify(realmBase));
+  log.debug("Leaving mappingPlan().");
 }
 
 function run(t) {

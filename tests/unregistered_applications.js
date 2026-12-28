@@ -550,6 +550,19 @@ async function oauth(t, seenOnlyClient) {
           'O1c. product: a client_id registered as an oauthClientId on an ' +
           'entry whose identifier differs passes the check',
           JSON.stringify(aliased));
+  const aliasSeen = inMode('development', function () {
+    return applications.seen({ identifier: 'ua-alias-client',
+      kind: 'oauth2-client', protocol: 'OAuth 2.0 / OIDC', counts: false,
+      note: 'a client id of ua-aliased-entry',
+      fields: { oauthClientId: 'ua-alias-client' } });
+  });
+  t.check(aliasSeen && aliasSeen.identifier === 'ua-aliased-entry' &&
+          !applications.get('ua-alias-client') &&
+          applications.forClientId('ua-alias-client').identifier ===
+            'ua-aliased-entry',
+          'O1d. a sighting of a client_id already listed on an entry is ' +
+          'recorded there, and does not file a second entry',
+          aliasSeen && aliasSeen.identifier);
 
   const token = async function (m, clientId) {
     log.debug("Entering token(). " + m + ' ' + clientId);

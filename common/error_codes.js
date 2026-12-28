@@ -27969,6 +27969,18 @@ const CODES = [
       'nothing. The identity provider\'s decision and the realm policy are ' +
       'not this server\'s allow. Nothing was issued (#3028).',
     spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0878',
+    summary: 'An access token was not issued, an identity assertion that ' +
+      'names a resource was not issued, or an identity assertion was not ' +
+      'redeemed, because the application that audience or resource names ' +
+      'is mapped to a different authorization server than the one that ' +
+      'was asked. Empty and the id default are the realm\'s default ' +
+      'authorization server. A stored id that is not default names that ' +
+      'profile even when the profile is missing. An audience or resource ' +
+      'that names no registered application is not refused for this. ' +
+      'Nothing was issued, and a redemption that is refused here does ' +
+      'not spend the assertion (#3028).',
+    spec: 'HTTP 400 invalid_target' },
   // Agent Supervisors (#3271): 0880 to 0889. 0887 and 0888 are the
   // identity-assertion refusals this branch had recorded as 0873 and 0874,
   // which the film line already uses.

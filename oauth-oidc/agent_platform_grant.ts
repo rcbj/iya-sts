@@ -713,9 +713,47 @@ class AgentPlatformGrant {
       throw new PlatformRefusal('STS-AGENT-0624', 'invalid_target',
         'Name the one resource the token is for.');
     }
+    // Before the assertion is spent. The token endpoint's plan asks the
+    // same question again when it mints; this is the one that still holds
+    // the assertion.
+    const mismatch = AgentPlatformGrant.resourceMapping(input, targets[0]);
+    if (mismatch) {
+      log.debug("Leaving AgentPlatformGrant.asked(). The mapping.");
+      throw mismatch;
+    }
     log.debug("Leaving AgentPlatformGrant.asked().");
     return { scopes: scopes.length ? scopes
       : (said.scopes || platform.scopes), target: targets[0], said: said };
+  }
+
+  /**
+   * The application that resource names, when it is mapped to another
+   * authorization server than the one this request asked.
+   *
+   * The request's mark is the server. An unmarked request, including one
+   * made in process with no request, is the realm's default server.
+   *
+   * @param input - `redeem()`'s
+   * @param target - the one resource
+   * @returns the refusal, or null when this server may issue it
+   */
+  private static resourceMapping(input: Json, target: string):
+      PlatformRefusal | null {
+    log.debug("Entering AgentPlatformGrant.resourceMapping().");
+    const applications = require('../common/applications');
+    const servers = require('./authorization_servers');
+    const marked = input.request && input.request.__asProfile;
+    const here = String(marked || servers.DEFAULT_ID);
+    const mismatch = applications.resourceServerMismatch(target, here);
+    if (!mismatch) {
+      log.debug("Leaving AgentPlatformGrant.resourceMapping(). The same.");
+      return null;
+    }
+    log.debug("Leaving AgentPlatformGrant.resourceMapping(). Refused.");
+    return new PlatformRefusal('STS-AGENT-0878', 'invalid_target',
+      'This authorization server is "' + mismatch.here + '", and "' +
+      mismatch.target + '" is mapped to "' + mismatch.mapped +
+      '". Ask that authorization server.');
   }
 
   /**

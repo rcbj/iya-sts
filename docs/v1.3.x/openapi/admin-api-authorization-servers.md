@@ -123,6 +123,8 @@ Scope: `admin:read`.
 | `capabilities.grant_management_endpoint` | string |  |  |
 | `capabilities.grant_types_supported` | list |  |  |
 | `capabilities.grant_types_supported[]` | string |  |  |
+| `capabilities.identity_chaining_requested_token_types_supported` | list |  |  |
+| `capabilities.identity_chaining_requested_token_types_supported[]` | string |  |  |
 | `capabilities.introspection_encryption_alg_values_supported` | list |  |  |
 | `capabilities.introspection_encryption_alg_values_supported[]` | string |  |  |
 | `capabilities.introspection_encryption_enc_values_supported` | list |  |  |
@@ -141,6 +143,8 @@ Scope: `admin:read`.
 | `capabilities.op_policy_uri` | string |  |  |
 | `capabilities.op_tos_uri` | string |  |  |
 | `capabilities.pre-authorized_grant_anonymous_access_supported` | boolean |  |  |
+| `capabilities.protected_resources` | list |  |  |
+| `capabilities.protected_resources[]` | string |  |  |
 | `capabilities.pushed_authorization_request_endpoint` | string |  |  |
 | `capabilities.registration_endpoint` | string |  |  |
 | `capabilities.request_object_encryption_alg_values_supported` | list |  |  |

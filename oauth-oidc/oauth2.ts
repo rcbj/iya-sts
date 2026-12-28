@@ -11424,6 +11424,81 @@ class OAuth2Server {
   }
 
   /**
+   * The authorization server this access token would be issued by.
+   *
+   * A request a named server's route marked carries that profile. With
+   * no request, as on a CIBA push, the base URL is read: the realm's own
+   * prefix is the default server, and one further segment is a profile
+   * only when that profile is stored.
+   *
+   * @param req - the request, or nothing
+   * @param base - the authorization server's base URL
+   * @returns the profile id
+   */
+  private issuingProfile(req: Json, base: Json): string {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.issuingProfile().");
+    if (req && req.__asProfile) {
+      log.debug("Leaving OAuth2Server.issuingProfile(). Marked.");
+      return String(req.__asProfile);
+    }
+    const id = self.profileIdOfBase(base);
+    log.debug("Leaving OAuth2Server.issuingProfile().");
+    return id;
+  }
+
+  /**
+   * The profile id a base URL names, or the default server.
+   *
+   * The path is the realm prefix, or that prefix plus one segment. A
+   * segment is a profile only when its shape is one this service would
+   * store and the profile is stored. A realm id is not a profile: the
+   * prefix is compared whole before any segment is read.
+   *
+   * @param base - the authorization server's base URL
+   * @returns the profile id
+   */
+  private profileIdOfBase(base: Json): string {
+    const { log, authorizationServers, realms } = this.deps;
+    log.debug("Entering OAuth2Server.profileIdOfBase().");
+    const fallback = authorizationServers.DEFAULT_ID;
+    let path = '';
+    try {
+      path = new URL(String(base || '')).pathname;
+    } catch (e) {
+      // A base that is not a URL names no profile. The caller with no
+      // request is already on the default server.
+      log.debug("Caught in OAuth2Server.profileIdOfBase(): " +
+        ((e && (e as Error).message) || e));
+      path = '';
+    }
+    path = path.replace(/\/+$/, '');
+    const prefix = String(realms.currentPrefix() || '').replace(/\/+$/, '');
+    if (!path || path === prefix) {
+      log.debug("Leaving OAuth2Server.profileIdOfBase(). The default.");
+      return fallback;
+    }
+    let rest = '';
+    if (prefix && path.indexOf(prefix + '/') === 0) {
+      rest = path.slice(prefix.length + 1);
+    } else if (!prefix && path.charAt(0) === '/') {
+      rest = path.slice(1);
+    } else {
+      log.debug("Leaving OAuth2Server.profileIdOfBase(). Not this realm.");
+      return fallback;
+    }
+    if (!rest || rest.indexOf('/') >= 0 ||
+        !authorizationServers.ID_SHAPE.test(rest) ||
+        !authorizationServers.has(rest)) {
+      log.debug("Leaving OAuth2Server.profileIdOfBase(). The default.");
+      return fallback;
+    }
+    log.debug("Leaving OAuth2Server.profileIdOfBase(). " + rest);
+    return rest;
+  }
+
+  /**
    * Plans an access token's audiences and scope from the request, through
    * `jwt_access_token.audiencePlan()`.
    *
@@ -11438,7 +11513,8 @@ class OAuth2Server {
    */
   accessTokenPlan(base: Json, scope: Json, clientId: Json, explicit: Json,
                   details: Json, req?: Json): Json {
-    const { log, jwtAccessToken, richAuthorization, errorCodes } = this.deps;
+    const { log, jwtAccessToken, richAuthorization, errorCodes,
+            applications } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.accessTokenPlan(). scope=" +
               (scope || '(none)'));
@@ -11522,6 +11598,28 @@ class OAuth2Server {
         plan.refusal = errorCodes.mark({ error: 'invalid_target',
           description: 'The access token would be addressed to ' +
             RegisteredTargets.describe(strangers) }, 'STS-OAUTH-0986');
+      }
+    }
+    // AN APPLICATION IS ISSUED ONLY BY THE SERVER IT MAPS TO (#3028).
+    // Empty and `default` are this realm's default server. A stored id
+    // that is not `default` is that profile even when the profile is
+    // gone. The client's own names are not exempt. An audience that names
+    // no registered application is not asked. The first mismatch wins.
+    // Several resources on a code are still refused only when no one of
+    // them could be issued alone: that retry calls this again per resource.
+    if (!plan.refusal) {
+      const here = self.issuingProfile(req || null, base);
+      const audiences = plan.audiences || [];
+      let mapped: Json = null;
+      for (let i = 0; i < audiences.length && !mapped; i++) {
+        mapped = applications.resourceServerMismatch(audiences[i], here);
+      }
+      if (mapped) {
+        plan.refusal = errorCodes.mark({ error: 'invalid_target',
+          description: 'This authorization server is "' + mapped.here +
+            '", and "' + mapped.target + '" is mapped to "' +
+            mapped.mapped + '". Ask that authorization server.' },
+          'STS-AGENT-0878');
       }
     }
     if (plan.stripped.length) {

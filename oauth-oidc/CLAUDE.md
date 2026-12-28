@@ -7059,6 +7059,20 @@ no configured resource is Express's 404 (`STS-OAUTH-1056`). Setting,
 removing or resetting the name `protected_resources` is
 `STS-ADMIN-1145`; a list that cannot be stored is `STS-ADMIN-1144`.
 
+**An application mapped to an authorization server is issued an access
+token only there** (`oauthResourceAuthorizationServer`, read by
+`applications.resourceServerMismatch()`). Empty and `default` are the
+realm's default server. A stored id that is not `default` is that
+profile even when no such profile is stored. `accessTokenPlan()` asks
+it of every audience, including the client's own names, and refuses
+`invalid_target` (`STS-AGENT-0878`) when the issuing profile is another
+one. An audience that names no registered application is not asked. A
+redemption asks the same question in `asked()`, before the assertion is
+spent. An identity assertion that names resources is issued only when
+`audience` is the issuer of the one profile those resources map to; a
+request that names no resource is unchanged. The mapping is not a
+member of protected resource metadata.
+
 **An agent is made at its first use only after the policies were asked about
 it as it will be** (`wouldIssue()`, with `proposed` for the agent and `rows`
 for its delegation). It is `issue()`'s own question, so a new rule about
