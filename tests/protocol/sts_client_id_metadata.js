@@ -31,6 +31,8 @@
 //    Until then the same grant is refused: a document registers no agent.
 // 8. Product mode: the flow of 2, with a pushed authorization request, a
 //    DPoP-bound token and the listener's certificate verified.
+// 9. A client registered from its document once, which is not fetched again,
+//    and a document this realm publishes for a client under development.
 //
 // 8 is SKIPPED where no directory is shared with the service. `local: true`.
 // ===========================================================================
@@ -414,6 +416,44 @@ async function changedKey(realm, host, client) {
   log.debug("Leaving changedKey().");
 }
 
+// Section 9.2, a client registered from its document once; and section 10.13,
+// a document this realm publishes for a client under development.
+async function administered(realm, host) {
+  log.debug("Entering administered().");
+  const once = host.put("/once", { client_name: "Reports",
+    redirect_uris: [host.origin + "/cb"],
+    token_endpoint_auth_method: "none" });
+  const made = await agents.admin(realm.base,
+    "/applications/register-client-document", { application: once });
+  const count = host.hits.length;
+  await codeFlow(realm, once, function () {
+    return {};
+  });
+  K.check("9. a client registered from its document is not fetched again",
+          function () {
+    assert.strictEqual(made.identifier, once);
+    assert.strictEqual(host.hits.length, count);
+  });
+  await K.set(realm.id, "oauth2.clientIdMetadataService", true);
+  const published = await agents.admin(realm.base,
+    "/applications/publish-client-document", { document: JSON.stringify({
+      client_name: "Being built",
+      redirect_uris: [host.origin + "/cb"] }) });
+  const shown = await K.send(published.clientId);
+  K.check("9. a published document is served at the client_id it was given",
+          function () {
+    assert.ok(shown.status === HttpStatus.OK, K.shown(shown));
+    assert.strictEqual(shown.json.client_id, published.clientId);
+  });
+  await agents.admin(realm.base, "/applications/unpublish-client-document",
+                     { application: published.clientId });
+  const gone = await K.send(published.clientId);
+  K.check("9. and withdrawn, it is gone", function () {
+    assert.strictEqual(gone.status, HttpStatus.NOT_FOUND);
+  });
+  log.debug("Leaving administered().");
+}
+
 async function test() {
   log.debug("Entering test().");
   const plain = await documentHost(
@@ -426,6 +466,7 @@ async function test() {
   await assertionIssued(dev, client);
   await changedKey(dev, plain, client);
   await assertionRedeemed(dev, client);
+  await administered(dev, plain);
   const ca = await testCa.makeCa();
   const caFile = testCa.publishCa(ca);
   if (caFile) {
@@ -442,4 +483,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 20);
+K.main(test, 23);
