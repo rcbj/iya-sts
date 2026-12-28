@@ -2376,7 +2376,10 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithFamiliesRulesCapEtc11 { `families`?: (string)[]; `rules`?: (WithFamilyLabelAllowedProfilesEtc8)[]; `cap`?: WithValueSource; `est`?: NullableObject74; `certificates`?: (WithSerialHexFamilyProfileEtc21)[]; `paged`?: WithPagingShown3; `eabKeys`?: (WithKidCreatedAtExpiresAtEtc7)[]; `challenges`?: (WithIdProfileCreatedAtEtc7)[]; `hostNames`?: (string)[]; `keyAlgorithms`?: (string)[]; `json`?: WithFamiliesRulesCertificateCapEtc10 }
 
-@hoisted model WithAttributeTypeLongEtc19 { `attribute`?: string; `type`?: string; `long`?: boolean; `editable`?: StringOrBoolean; `sensitive`?: boolean; `overrides`?: string; `choices`?: NullableArray; `example`?: NullableString; `what`?: string; `families`?: (string)[]; `everyFamily`?: boolean; `declaration`?: boolean; `primaryName`?: boolean; `simple`?: boolean; `group`?: string; `section`?: string; `sectionLabel`?: string; `described`?: WithKeyGroupLabelEtc27; `inSimple`?: boolean }
+// `dropdown` and `choiceOptions` are the Resource Authorization Server
+// control (#3028): one value, drawn as a select whose text is the
+// profile's name. Other field rows omit both members.
+@hoisted model WithAttributeTypeLongEtc19 { `attribute`?: string; `type`?: string; `long`?: boolean; `editable`?: StringOrBoolean; `sensitive`?: boolean; `overrides`?: string; `choices`?: NullableArray; `dropdown`?: boolean; `choiceOptions`?: ({ `value`?: string; `label`?: string })[]; `example`?: NullableString; `what`?: string; `families`?: (string)[]; `everyFamily`?: boolean; `declaration`?: boolean; `primaryName`?: boolean; `simple`?: boolean; `group`?: string; `section`?: string; `sectionLabel`?: string; `described`?: WithKeyGroupLabelEtc27; `inSimple`?: boolean }
 
 @hoisted model WithStepUserTokenEtc22 { `step`?: string; `user`?: string; `token`?: string; `base`?: string; `rules`?: WithEnforcedRules; `webauthnEnabled`?: boolean; `passkeyOffered`?: boolean; `passkeyAlone`?: boolean; `kinds`?: (string)[]; `lanes`?: (string)[]; `totpOffered`?: boolean; `title`?: string; `refused`?: string; `passkey`?: boolean; `secondStep`?: boolean; `wantsTotp`?: boolean; `pending`?: WithIdKindLaneEtc11; `enrolment`?: WithGroupedIssuerQrEtc6; `warning`?: string; `password`?: boolean; `withTotp`?: boolean; `signIn`?: string }
 

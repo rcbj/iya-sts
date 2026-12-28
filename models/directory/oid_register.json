@@ -927,7 +927,8 @@
   "stsAgentRequestSchema": 1850,
   "stsAgentResponseSchema": 1851,
   "stsDelegationUnattended": 1840,
-  "stsDelegationOperationClass": 1808
+  "stsDelegationOperationClass": 1808,
+  "oauthResourceAuthorizationServer": 2019
  },
  "classes": {
   "spiffeAgent": 1,

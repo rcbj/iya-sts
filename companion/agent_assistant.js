@@ -97,6 +97,17 @@ function claimsOf(token) {
   return out;
 }
 
+// The film's sign-in client is named in the ID token. A later call that
+// carries that token and forgets the type is still that token.
+function issuedTo(token, client) {
+  log.debug("Entering issuedTo().");
+  const claims = claimsOf(token);
+  const aud = [].concat(claims && claims.aud !== undefined ? claims.aud : []);
+  const ok = !!client && aud.indexOf(client) >= 0;
+  log.debug("Leaving issuedTo(). " + ok);
+  return ok;
+}
+
 /**
  * The arguments of a model's call.
  *
@@ -282,8 +293,51 @@ class AgentAssistant {
         grant_type: JWT_BEARER,
         assertion: this.lab.issuers.sign(run.asked.assertion) }), run.key);
     }
+    // The film asks with the ID token. The sign-in application, which the
+    // token names, is issued an identity assertion and redeems it. The
+    // access token that comes back is what the gateway is shown.
+    if (this.lab.film &&
+        (/id_token$/.test(String(access.subjectTokenType || "")) ||
+         issuedTo(subject, this.lab.film.client))) {
+      log.debug("Leaving AgentAssistant.token(). By the ID token.");
+      return this.identityAssertion(run, access, subject, this.lab.film);
+    }
     return this.lab.service.exchange(client, subject, Object.assign({},
       access, { workload: run.asked.workload }));
+  }
+
+  /**
+   * An identity assertion from this realm's ID token, redeemed at the
+   * Resource Authorization Server the film named. The subject is the ID
+   * token. An access token is not sent.
+   *
+   * @param {object} run - the run
+   * @param {object} access - `{ audience, scope }`
+   * @param {string} subject - the ID token
+   * @param {object} film - `client`, `audience`, `issue`, `redeem`
+   * @returns {Promise<object>} `{ token }` or `{ error }`
+   */
+  async identityAssertion(run, access, subject, film) {
+    log.debug("Entering AgentAssistant.identityAssertion().");
+    const issued = await this.lab.service.token(film.client, {
+      grant_type: EXCHANGE, requested_token_type: ID_JAG,
+      subject_token: subject, subject_token_type: ID_TOKEN,
+      audience: film.audience }, null, film.issue);
+    const assertion = String(issued.token || "");
+    run.steps.push({ step: "assertion", place: film.audience,
+      ok: !!assertion, error: issued.error || "",
+      subjectTokenType: ID_TOKEN, claims: claimsOf(assertion) });
+    if (!assertion) {
+      log.debug("Leaving AgentAssistant.identityAssertion(). " +
+                (issued.error || "refused"));
+      return { error: issued.error || "no-assertion" };
+    }
+    const redeemed = await this.lab.service.token(film.client, {
+      grant_type: JWT_BEARER, assertion: assertion,
+      resource: access.audience, scope: access.scope || "" }, null,
+    film.redeem);
+    log.debug("Leaving AgentAssistant.identityAssertion().");
+    return redeemed;
   }
 
   /**

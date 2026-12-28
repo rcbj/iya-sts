@@ -319,8 +319,9 @@ async function make(root, spec, gateway, state) {
       'security.outboundAllowedHosts': 'private,loopback,' +
         new URL(landing).hostname }, w.front.caFile
       ? { 'ssf.pushCaFile': w.front.caFile } : {}, { 'mail.transport': 'off',
-      'authzen.callerAuthentication': gateway.asksWithCertificate
-        ? 'mtls' : 'bearer' }, w.kerberosRealm ? {
+      'authzen.callerAuthentication': gateway.asksByEnvoy ||
+        gateway.asksWithCertificate ? 'mtls' : 'bearer' },
+    w.kerberosRealm ? {
       'krb5.realm': w.kerberosRealm, 'krb5.enabled': true,
       'oauth2.tokenExchangeKerberosOutput': true,
       'wstrust.issueKerberos': true } : {},
@@ -564,9 +565,61 @@ async function make(root, spec, gateway, state) {
     oauthAudience: [site], oauthGrantType: ['authorization_code'],
     oauthResponseType: ['code'], appAllowedToDelegateTo: receivers });
 
+  // A gateway that asks by external authorization. Its certificate is one
+  // the realm issued, which is also how the realm is chosen, and the rules
+  // on the gateway's API say which question each request is. A tool has an
+  // act of its own, and whatever only opens the connection or lists tools
+  // is `list`. The film sets `asksByEnvoy`. A protocol job does not, and
+  // keeps the branch below.
+  async function asksByEnvoy() {
+    log.debug('Entering asksByEnvoy().');
+    await application(pep, null, { oauthAllowedScope: [],
+      oauthDelegatedPermission: [], oauthGrantType: ['client_credentials'],
+      appAuthzenApplication: [w.gatewayApi] });
+    const entry = await kit.call('GET', base +
+      '/admin-api/applications?application=' + encodeURIComponent(pep));
+    await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
+      member: entry.json.dn || (entry.json.application || {}).dn });
+    const password = crypto.randomBytes(18).toString('base64url');
+    const made = await kit.admin(base,
+      '/applications/issue-tls-client-certificate', { application: pep,
+        password: password, keyAlg: 'ec-p384', label: 'gateway' });
+    w.pep = { certPem: [made.certificate.certificatePem].concat(
+      made.certificate.chainPem || []).join('\n'),
+    keyPem: String(crypto.createPrivateKey({ key: made.files.key.text,
+      format: 'pem', passphrase: password }).export({ format: 'pem',
+                                                      type: 'pkcs8' })) };
+    w.gatewayRules = [].concat.apply([], (spec.services || []).map(
+      function (one) {
+        const at = w.services[one.name].audience;
+        const rule = function (rpc, action, id, tool) {
+          log.debug('Entering rule(). ' + rpc);
+          log.debug('Leaving rule().');
+          return JSON.stringify(Object.assign({
+            path: '/' + one.name + '/mcp', method: 'POST', rpc: rpc },
+          tool ? { tool: tool } : {}, { action: action,
+            type: tool ? 'tool' : 'mcp-server', id: id }));
+        };
+        return ['initialize', 'notifications/initialized', 'ping',
+                'tools/list'].map(function (rpc) {
+          return rule(rpc, SEEING, at);
+        }).concat(one.tools.map(function (tool) {
+          return rule('tools/call', tool.operation, w.resource(tool.name),
+                      tool.name);
+        }));
+      }));
+    for (const value of w.gatewayRules) {
+      await kit.admin(base, '/applications/add', { application: w.gatewayApi,
+        attribute: 'appExtAuthzRule', value: value });
+    }
+    log.debug('Leaving asksByEnvoy().');
+  }
+
   // Who asks AuthZEN: the product by certificate, this service's default, or
   // whoever in the companion does, by token.
-  if (gateway.asksWithCertificate) {
+  if (gateway.asksByEnvoy) {
+    await asksByEnvoy();
+  } else if (gateway.asksWithCertificate) {
     w.pep = await credentials.mint({
       subject: 'CN=' + pep + ',OU=agent scenarios,O=iya-sts tests' });
     const trusted = await credentials.trustRecorded(root, w.pep.anchorPem,
@@ -854,13 +907,19 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering signIn(). ' + who);
     const verifier = crypto.randomBytes(32).toString('base64url');
     const state = crypto.randomBytes(12).toString('hex');
+    // A film names the sign-in, so the picture can show the nonce that was
+    // sent. A protocol job sends none, and still receives only the access
+    // token from this function.
+    const nonce = process.env.STORY
+      ? crypto.randomBytes(16).toString('base64url') : '';
     const address = w.metadata.authorization_endpoint + '?' +
-      new URLSearchParams({ response_type: 'code', client_id: web,
-        redirect_uri: landing, scope: audience ? w.permissions(audience,
-          wanted || scopes).join(' ') : 'openid',
+      new URLSearchParams(Object.assign({ response_type: 'code',
+        client_id: web, redirect_uri: landing,
+        scope: audience ? w.permissions(audience, wanted || scopes)
+          .join(' ') : 'openid',
         state: state, code_challenge: s256(verifier),
         code_challenge_method: 'S256',
-        resource: audience || site });
+        resource: audience || site }, nonce ? { nonce: nonce } : {}));
     const landed = new URL(await w.people[who].visit(address, landing));
     assert.strictEqual(landed.searchParams.get('state'), state, who +
       '\'s sign-in ended with ' + landed.searchParams.get('error'));
@@ -871,8 +930,18 @@ async function make(root, spec, gateway, state) {
       got.text.slice(0, 300));
     const token = got.json.access_token;
     w.secrets[who + '\'s token ' + Object.keys(w.secrets).length] = token;
-    w.people[who].sub = JSON.parse(Buffer.from(token.split('.')[1],
-      'base64url').toString('utf8')).sub;
+    if (got.json.id_token) {
+      const parts = String(got.json.id_token).split('.');
+      w.rawIdToken = got.json.id_token;
+      w.idToken = { header: JSON.parse(Buffer.from(parts[0], 'base64url')
+        .toString('utf8')), claims: JSON.parse(Buffer.from(parts[1],
+        'base64url').toString('utf8')) };
+      w.nonce = String(w.idToken.claims.nonce || nonce || '');
+      w.people[who].sub = w.idToken.claims.sub;
+    } else {
+      w.people[who].sub = JSON.parse(Buffer.from(token.split('.')[1],
+        'base64url').toString('utf8')).sub;
+    }
     log.debug('Leaving signIn().');
     return token;
   };
@@ -958,6 +1027,7 @@ async function make(root, spec, gateway, state) {
       body.tools.push({ name: name, url: route ? lab + '/outbound/' + route
         : at.url, access: byToken ? { audience: w.audience,
           scope: wanted.join(' '), subjectToken: token,
+          subjectTokenType: asked.subjectTokenType,
           details: (asked.details || {})[name],
           headers: can.takesToken ? at.headers : undefined,
           header: gateway.header, target: at.url,
@@ -1024,8 +1094,16 @@ async function make(root, spec, gateway, state) {
     log.debug('Entering ask(). ' + agent);
     const body = await taskOf(agent, asked, async function () {
       log.debug('Entering subject().');
+      const token = asked.person ? await w.signIn(asked.person) : undefined;
+      const type = String(asked.subjectTokenType || '');
       log.debug('Leaving subject().');
-      return asked.person ? await w.signIn(asked.person) : undefined;
+      // The access token stays the subject unless the caller asked for the
+      // ID token. Catalog refresh never asks, and keeps today's token.
+      if (token && /id_token$/.test(type)) {
+        assert.ok(w.rawIdToken, 'the sign-in issued no ID token');
+        return w.rawIdToken;
+      }
+      return token;
     });
     const r = await w.at('/agents/' + agent + '/task', body);
     assert.strictEqual(r.status, HttpStatus.OK, agent + '\'s task: ' +

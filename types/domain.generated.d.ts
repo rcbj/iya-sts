@@ -668,6 +668,7 @@ declare namespace IyaDomain {
     roleGatedPermission?: string[];
     resourceMetadata?: string;
     resourceMetadataUrl?: string;
+    resourceAuthorizationServer?: string;
     delegatedPermission?: string[];
     globalConsent?: string[];
     globalConsentWithdrawn?: string[];

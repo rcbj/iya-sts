@@ -9145,6 +9145,12 @@ class AdminViews {
       // A closed set of its own (applications.attributeChoices()): one value
       // is chosen from them, a list is ticked from them.
       if (row.choices && row.choices.length && row.type === 'string') {
+        // A dropdown is asked for by the row (#3028). The other closed
+        // sets stay radios.
+        if (row.dropdown) {
+          log.debug("Leaving AdminViews.typedField(). A dropdown.");
+          return Object.assign({}, row, { type: 'select' });
+        }
         log.debug("Leaving AdminViews.typedField(). A closed set.");
         return Object.assign({}, row, { type: 'enum' });
       }

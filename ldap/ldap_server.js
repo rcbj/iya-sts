@@ -7850,15 +7850,21 @@ const directoryHooks = {
         store.set(normalizeDn(stored.dn), stored);
       }
     });
-    // A whole realm replaced: its UUID index describes nothing now (#351).
+    // A whole realm replaced: its UUID index describes nothing now (#351),
+    // and so does every listing. The subtree clocks are per realm and
+    // AMBIENT (#352). This invalidation used to run in whatever realm was
+    // ambient — the default, while another realm's directory was restored —
+    // so it dropped the default realm's listings and left the restored
+    // realm's where its seed had just built them. An entry the restore put
+    // back was then visible to getEntry() and absent from every list that
+    // reads entriesUnder(): the applications page showed the seed and not
+    // the realm's own rows. The call is not a write to be persisted.
+    // persistence.js ignores directoryChanged while it is restoring, and
+    // the call is still required, for the indexes and for those listings.
     realms.run(realms.get(realmId) || realms.DEFAULT_REALM, function () {
       uuidIndexes().dirty = true;
+      touchDirectory();
     });
-    // The reverse group index describes a directory that is no longer there.
-    // This is the one call to touchDirectory() in this file that is NOT a
-    // write to be persisted — persistence.js ignores it, because it is
-    // restoring — and it is still required, for the index.
-    touchDirectory();
     // And the stored claim language tags (#2596), read again when asked.
     try {
       require('../common/claim_locales').realmReplaced(String(realmId));

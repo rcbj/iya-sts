@@ -93,6 +93,11 @@ model OAuthClient {
   @fromAttr(#{attr: "oauthResourceMetadataUrl"})
   `resourceMetadataUrl`?: string;
 
+  // Which Resource Authorization Server this application is mapped to.
+  // Empty means the realm's default authorization server.
+  @fromAttr(#{attr: "oauthResourceAuthorizationServer"})
+  resourceAuthorizationServer?: string;
+
   @fromAttr(#{attr: "oauthDelegatedPermission"})
   `delegatedPermission`?: string[];
 

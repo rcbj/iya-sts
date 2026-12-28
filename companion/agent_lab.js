@@ -637,6 +637,31 @@ class Lab {
     log.debug("Leaving Lab.answer(). " + (out ? out.status : "No path."));
     return out;
   }
+
+  /**
+   * The film's sign-in client and the server it redeems at. A protocol
+   * job never posts this.
+   *
+   * @param {object} asked - `client`, `secret`, `audience`, `issue`,
+   *   `redeem`
+   * @returns {object} the answer
+   */
+  filmIdentity(asked) {
+    log.debug("Entering Lab.filmIdentity().");
+    const body = asked && typeof asked === "object" ? asked : {};
+    const client = String(body.client || "");
+    const secret = String(body.secret || "");
+    if (!client || !secret || !body.audience || !body.redeem) {
+      log.debug("Leaving Lab.filmIdentity(). Incomplete.");
+      return { status: HttpStatus.BAD_REQUEST,
+               body: { ok: false, why: "incomplete" } };
+    }
+    this.film = { client: client, audience: String(body.audience),
+      issue: String(body.issue || ""), redeem: String(body.redeem) };
+    this.service.secrets.set(client, secret);
+    log.debug("Leaving Lab.filmIdentity().");
+    return { status: HttpStatus.OK, body: { ok: true } };
+  }
 }
 
 /**
@@ -774,6 +799,8 @@ class AgentLab {
     } else if (!lab) {
       out = { status: HttpStatus.CONFLICT,
               body: { ok: false, why: "the lab is not set up" } };
+    } else if (req.method === "POST" && under === "/film-identity") {
+      out = lab.filmIdentity(given);
     } else if (about) {
       out = lab.services.metadata(
         (/^\/services\/([^/]+)\/mcp\/?$/.exec(under) || [])[1]);

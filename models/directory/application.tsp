@@ -683,6 +683,18 @@ model Application {
     what: "WHERE THE PROTECTED RESOURCE METADATA DOCUMENT WAS FETCHED FROM, when it was fetched rather than pasted or uploaded. Recorded and never dialled again: the fetch is an administrator's act on /admin/applications/new or POST /admin-api/applications/load-resource-metadata, and nothing refreshes it."
   })
   oauthResourceMetadataUrl?: string;
+  // THE RESOURCE AUTHORIZATION SERVER THIS APPLICATION IS MAPPED TO
+  // (#3028). A profile id. Empty means the realm's default authorization
+  // server. It is not appAuthorizationServer, which records where a client
+  // has been seen. The name's oauth prefix puts it on the OAuth 2.0 /
+  // OpenID Connect tab; it stays out of the simple view.
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    from: "the console, the management API, or by hand",
+    what: "THE RESOURCE AUTHORIZATION SERVER THIS APPLICATION IS MAPPED TO, by that authorization server profile's id. An empty value means the realm's default authorization server, whose id is `default`. The console lists that server and each profile configured as a Resource Authorization Server, showing the profile's name and storing its id."
+  })
+  oauthResourceAuthorizationServer?: string;
   @attr(#{
     editable: "multi",
     kind: "multi",
