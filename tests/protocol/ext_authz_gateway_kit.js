@@ -24,6 +24,12 @@
 //    through. Nor does it when Iya-STS stops while the gateway is connected
 //    to it (the second port asks through a relay, which is cut).
 // 5. A revoked delegation stops the next call.
+// 6. (#3328) With `authzen.extAuthzHoldCalls` on, a call that a person has to
+//    approve is answered "input required" to a client of MCP 2026-07-28,
+//    through the gateway, and does not reach the server. The person sees one
+//    request, however often it is sent. Approved, the same call sent again
+//    runs once; another amount does not. A denied one does not run. A client
+//    that does not say its version is refused as before.
 //
 // Not a job. The realm is removed when the job passed.
 // ---------------------------------------------------------------------------
@@ -45,6 +51,9 @@ const log = require('bunyan').createLogger({ name: 'ext_authz_gateway_kit',
 const PATH = '/files/mcp';
 const OVER = 70000;
 const AT_ONCE = 20;
+
+// The version of MCP in which a call can be answered "input required".
+const WAITS_IN = '2026-07-28';
 
 // A relay of bytes to this service. `stop()` ends what is open and leaves
 // nobody at the address, as a service that stopped does; `start()` puts it
@@ -115,7 +124,7 @@ async function play(gateway, jobLog) {
     tools = await toolServers.start();
     tools.serve({ issuer: w.base, introspect: w.world.introspect,
       servers: [{ name: 'files', audience: w.audience, scopes: [],
-        tools: ['look', 'pay', 'remove'].map(function (one) {
+        tools: ['look', 'pay', 'remove', 'transfer'].map(function (one) {
           return { name: one, operation: one };
         }) }] });
     const at = new URL(root);
@@ -190,8 +199,8 @@ async function play(gateway, jobLog) {
       function () {
         assert.ok(opened.json.result, opened.status + ' ' +
           opened.text.slice(0, 300));
-        assert.deepStrictEqual(listed.names, ['look', 'pay', 'remove'],
-                               listed.text.slice(0, 300));
+        assert.deepStrictEqual(listed.names, ['look', 'pay', 'remove',
+          'transfer'], listed.text.slice(0, 300));
       });
     await calls('1. a tool runs, called with the agent\'s own token', mcp,
                 'look', { at: 'it' }, token);
@@ -297,9 +306,122 @@ async function play(gateway, jobLog) {
     await stops('5. a revoked delegation stops the next call', function () {
       return mcp.call('look');
     }, HttpStatus.UNAUTHORIZED, 'invalid_token');
-    assert.ok(job.checks >= 19, 'only ' + job.checks + ' checks ran');
+    await holds(w, url);
+    assert.ok(job.checks >= 27, 'only ' + job.checks + ' checks ran');
     await w.remove();
     log.debug('Leaving steps().');
+  }
+
+  // 6. A call that waits for a person.
+  async function holds(w, url) {
+    log.debug('Entering holds().');
+    const held = await w.holding();
+    const token = await w.free(held.agent);
+    let id = 100;
+    const send = async function (args, state, headers) {
+      id += 1;
+      const said = { 'MCP-Protocol-Version': WAITS_IN,
+                     'Mcp-Method': 'tools/call', 'Mcp-Name': held.tool };
+      const r = await fetch(url + PATH, { method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Authorization: 'Bearer ' + token }, headers || said),
+        body: JSON.stringify({ jsonrpc: '2.0', id: id, method: 'tools/call',
+          params: Object.assign({ name: held.tool, arguments: args,
+            _meta: { 'io.modelcontextprotocol/protocolVersion': WAITS_IN,
+              'io.modelcontextprotocol/clientCapabilities': {} } },
+          state ? { requestState: state } : {}) }) });
+      const text = await r.text();
+      let json = {};
+      try {
+        json = JSON.parse(text);
+      } catch (e) {
+        log.debug('Caught in send(): ' + ((e && e.message) || e));
+        // Not a message; `text` says what it was.
+      }
+      return { status: r.status, text: text, id: id,
+               result: json.result || {} };
+    };
+    const waits = function (r) {
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+      assert.strictEqual(r.result.resultType, 'input_required',
+                         r.text.slice(0, 300));
+      assert.ok(r.result.requestState, r.text.slice(0, 300));
+      assert.strictEqual(JSON.parse(r.text).id, r.id);
+    };
+    const refused = function (r, error) {
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN,
+                         r.text.slice(0, 300));
+      assert.ok(r.text.indexOf(error) >= 0, r.text.slice(0, 300));
+    };
+    const args = { payee: 'Acme', amount: '40.00', currency: 'EUR',
+                   invoice: 'inv-9' };
+    const before = tools.ran.length;
+    const seen = tools.seen.length;
+    const old = await send(args, '', {});
+    job.check('6. a client that does not say its version is refused as ' +
+      'before', function () {
+      refused(old, 'approval_required');
+    });
+    const first = await send(args);
+    job.check('6. a call that needs a person waits, through the gateway',
+      function () {
+        waits(first);
+      });
+    const again = await send(args, first.result.requestState);
+    const third = await send(args);
+    const portal = await w.person();
+    const rows = await portal.waiting();
+    job.check('6. sent again it still waits, and the person has one request',
+      function () {
+        waits(again);
+        waits(third);
+        assert.strictEqual(rows.length, 1, JSON.stringify(rows));
+        assert.strictEqual(rows[0].operation, held.tool);
+        assert.strictEqual(rows[0].payee, 'Acme');
+        assert.strictEqual(rows[0].amount, '40.00');
+      });
+    job.check('6. nothing of it has reached the server', function () {
+      assert.strictEqual(tools.seen.length, seen);
+    });
+    await portal.answer(rows[0], 'approve');
+    const other = await send(Object.assign({}, args, { amount: '41.00' }),
+                             first.result.requestState);
+    job.check('6. approved, and another amount does not run', function () {
+      refused(other, 'not_approved');
+      assert.strictEqual(tools.ran.length, before);
+    });
+    const many = await Promise.all(Array.from({ length: AT_ONCE },
+      function () {
+        return send(args, first.result.requestState);
+      }));
+    job.check('6. the same call sent twenty times at once runs once',
+      function () {
+        assert.strictEqual(tools.ran.length, before + 1, many.map(
+          function (one) {
+            return one.status + one.text.slice(0, 80);
+          }).join());
+        assert.deepStrictEqual(tools.ran[before].arguments, args);
+        assert.strictEqual(tools.ran[before].tool, held.tool);
+      });
+    const next = await send(Object.assign({}, args, { invoice: 'inv-10' }));
+    const two = await portal.waiting();
+    job.check('6. another call is another request', function () {
+      waits(next);
+      assert.strictEqual(two.filter(function (one) {
+        return one.state === 'pending';
+      }).length, 1, JSON.stringify(two));
+    });
+    await portal.answer(two.filter(function (one) {
+      return one.state === 'pending';
+    })[0], 'deny');
+    const denied = await send(Object.assign({}, args, { invoice: 'inv-10' }),
+                              next.result.requestState);
+    job.check('6. denied, it does not run', function () {
+      refused(denied, 'not_approved');
+      assert.strictEqual(tools.ran.length, before + 1);
+    });
+    log.debug('Leaving holds().');
   }
 
   try {

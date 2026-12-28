@@ -44,6 +44,7 @@ const fs = require('fs');
 const HttpStatus = require('../common/http_status');
 const base = require('./agent_lab');
 const { AgentAssistant } = require('../companion/agent_assistant.js');
+const { McpClient } = require('../companion/agent_mcp.js');
 const { AgentKey, ProofCheck, thumbprint } =
   require('../companion/agent_key.js');
 
@@ -448,6 +449,45 @@ async function approving(t) {
   }).length === 2, '7e. going on makes that call again, then the next, ' +
     'and asks the model once more', made.join());
   log.debug('Leaving approving().');
+}
+
+// The agent's own end of MCP 2026-07-28: a call answered "input required" is
+// sent again as it was, with the state, and the next one without it.
+async function again(t) {
+  log.debug('Entering again().');
+  const agent = Object.create(AgentAssistant.prototype);
+  const sent = [];
+  const client = new McpClient(async function (url, options) {
+    const message = JSON.parse(options.body);
+    sent.push({ headers: options.headers, params: message.params });
+    return { status: HttpStatus.OK, headers: {}, text: JSON.stringify({
+      jsonrpc: '2.0', id: message.id, result: sent.length === 1
+        ? { resultType: 'input_required', requestState: 'kept' }
+        : { resultType: 'complete', content: 'paid' } }) };
+  }, 'http://gateway/mcp', { Authorization: 'Bearer x' }, '2026-07-28');
+  const opened = await client.open();
+  t.check(!!opened.result && !sent.length, '7g. there is no handshake in ' +
+    'MCP 2026-07-28');
+  const run = { steps: [], offered: [{ name: 'pay', place: 'tools',
+                                       client: client }] };
+  const asked = { function: { name: 'pay', arguments: '{"to":"Acme"}' } };
+  await agent.act(run, asked);
+  const said = await agent.act(run, asked);
+  await agent.act(run, asked);
+  t.check(run.steps[0].reason === 'approval-pending' && !run.steps[0].ok &&
+    run.steps[1].ok && said === 'paid', '7g. "input required" is not the ' +
+    'tool\'s answer', JSON.stringify(run.steps));
+  t.check(sent.map(function (one) {
+    return String(one.params.requestState);
+  }).join() === 'undefined,kept,undefined' && sent.every(function (one) {
+    return one.params.arguments.to === 'Acme' &&
+      one.params._meta['io.modelcontextprotocol/protocolVersion'] ===
+        '2026-07-28' && one.headers['MCP-Protocol-Version'] ===
+        '2026-07-28' && one.headers['Mcp-Method'] === 'tools/call' &&
+      one.headers['Mcp-Name'] === 'pay';
+  }), '7g. the same call is sent again with its state, and each says its ' +
+    'version', JSON.stringify(sent));
+  log.debug('Leaving again().');
 }
 
 async function dialling(t, w) {
@@ -971,8 +1011,8 @@ async function run(t) {
   try {
     await setup(w);
     for (const part of [aTask, once, refusals, records, through, model,
-      protocol, peers, waiting, approving, dialling, issuers, outside, bound,
-      signals, legacy, unread]) {
+      protocol, peers, waiting, approving, again, dialling, issuers, outside,
+      bound, signals, legacy, unread]) {
       t.log.info('=== ' + part.name + ' ===');
       await part(t, w);
     }
