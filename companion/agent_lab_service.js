@@ -396,13 +396,17 @@ class AgentLabService extends PepAppIdentity {
     if (!chain.length && c.situation === FOR_SPONSOR) {
       chain.push(String(c.sub));
     }
+    // An application that stands in for the agent, a gateway, acts first, and
+    // the realm names the agent itself in `actor`.
+    const agent = chain.indexOf(String(c.actor)) >= 0 ? String(c.actor)
+      : chain[0];
     if (!chain.length || !c.relationshipId || !c.sessionId) {
       log.debug("Leaving AgentLabService.agentBearer(). No agent.");
       return { why: "not-an-agent" };
     }
     log.debug("Leaving AgentLabService.agentBearer().");
     return Object.assign(read, { caller: { subject: String(c.sub),
-      agent: chain[0], chain: chain, delegation: String(c.relationshipId),
+      agent: agent, chain: chain, delegation: String(c.relationshipId),
       session: String(c.sessionId) } });
   }
 }

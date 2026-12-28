@@ -176,14 +176,18 @@ class AgentTool {
    * @param {string} name - the tool
    * @param {object} headers - the request's headers, names in lower case
    * @param {object} body - `{ arguments }`
+   * @param {object} [known] - the token, where the caller of this has read it
+   *   with `agentBearer()`: a proof of its key is good once, so it cannot be
+   *   read here again
    * @returns {Promise<object>} `{ status, body }`
    */
-  async call(name, headers, body) {
+  async call(name, headers, body, known) {
     log.debug("Entering AgentTool.call(). " + name);
     const tool = this.lab.tool(name);
     const args = (body && body.arguments) || {};
-    const read = tool ? await this.lab.service.agentBearer(
-      headers.authorization, tool.audience) : { why: "no-such-tool" };
+    const read = !tool ? { why: "no-such-tool" } : (known ||
+      await this.lab.service.agentBearer(headers.authorization,
+                                         tool.audience));
     let why = read.why || "";
     const call = { tool: tool, claims: read.claims, caller: read.caller,
                    arguments: args, headers: headers };
