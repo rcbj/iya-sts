@@ -715,6 +715,22 @@ wrong:**
   own authtime, so that rule would refuse every one of them until the service
   signed in again. Nothing older gets through: the KDC issues and renews
   nothing from a sign-in a sign-out ended.
+* **A USER-TO-USER TICKET IS NOT HELD TO A SIGN-OUT**, in the person's own
+  realm or cell or in another: the ticket in `additional-tickets` lends its
+  session key, and whom it names is asked for their name and account only.
+* **EACH REALM OF THIS SERVICE ANSWERS FOR ITS OWN PEOPLE** (#3440). A ticket
+  whose client is of another realm that is served here is asked about in that
+  realm (`clientsRealm()`): the sign-out (`signedOutAt()`, `signOutHorizon()`),
+  the username, whether the account is disabled and whether the realm is being
+  removed (`ticketNameRefusal()`). A realm that cannot be read is
+  KDC_ERR_SVC_UNAVAILABLE. Reads by key, in the one realm, with no lock; it is
+  asked once, since there the client is of the ambient realm. A realm of
+  another service cannot be asked; one of this service that is not served now
+  is not taken for one (`unservedRefusal()`: 29, or 12 where it was removed).
+  S4U2Self across the trust asks the same of the person it names
+  (`namedPersonRefusal()`), and the acceptor also asks its own realm whether
+  the account is disabled (`acceptedClientRefusal()`).
+  `tests/kerberos_home_realm.js` holds it.
 
 **A ticket that has not started is refused wherever one is presented** (RFC
 4120 section 3.2.3, KRB_AP_ERR_TKT_NYV): `krb5_messages.js`'s
@@ -1160,7 +1176,12 @@ matters.
   incoming key; a `non-transitive` one accepts the partner's own people only
   and refers nobody onward; every realm on the path (the client's, then
   `transited`) must be in the record's namespace (the partner or under one of
-  its suffixes) and none may be this realm; an elided hierarchy (`,,`) is
+  its suffixes) and none may be this realm; a record that is not of type
+  `trust-realm` speaks for no realm of this service, whatever its suffixes
+  cover and however the name is spelled (`outsideVoucher()`, #3440, asked of
+  S4U2Proxy's evidence from across a trust too). The client's realm is the
+  ticket's own, whomever its PAC names; the PAC's person stands for it only in
+  S4U2Self for that person (`walkingBack`). An elided hierarchy (`,,`) is
   refused; `krb5.maxReferralHops` (realm-overridable, runtime) bounds the
   crossings. A pass sets TRANSITED-POLICY-CHECKED (cleared from what is
   inherited, so only the KDC that checked says so). `transited` is written
@@ -1402,8 +1423,10 @@ records mark within-forest.
 | 22 | WithinForest (not quarantined): only AlwaysFilter and DomainSpecific apply | WithinForest | ExtraSids | [MS-PAC] 4.1.2.2 | SF-R22 |
 | 23 | Invalid SIDs are AlwaysFilter | all | ExtraSids | [MS-PAC] 4.1.2.2 | **No test: cannot arise** — a structurally invalid SID fails NDR decoding, and the codec then refuses the whole PAC before any filtering; `sidClass()` still classes a malformed text as AlwaysFilter |
 | 24 | CROSS_ORGANIZATION adds OTHER_ORGANIZATION (S-1-5-1000) to ExtraSids. **Partial:** its ACL check (ACTRL_DS_CONTROL_ACCESS on the server's account) has no account security descriptor here to check | all with cross-organization | ExtraSids | [MS-KILE] 3.3.5.7.5; [MS-ADTS] 6.1.6.7.9 TACO | SF-R24 |
+| 25 | From a partner of another service, no SID of a realm served here crosses, its Kerberos on or off and whatever the record's bits: as the logon domain, a UPN_DNS_INFO or PAC_REQUESTOR SID the ticket is refused (`STS-KRB-0239`), as an extra SID or resource group it is dropped, like row 9. A logon domain that is no domain's SID is refused too | all, external records | LogonDomainId, UPN_DNS_INFO, PAC_REQUESTOR, ExtraSids, resource groups | [MS-PAC] 4.1.2.2 (inferred); #3440 | S1, S2 of `kerberos_partner_tickets.js` |
+| 26 | Such a partner's S4U_DELEGATION_INFO goes on only in S4U2Proxy evidence, where this realm adds the service it verified; in any other ticket it is dropped, since this realm verified no such delegation | all, external records | S4U_DELEGATION_INFO | [MS-PAC] 2.9; #3440 | L9, L10 of the same |
 
-**24 rows; 21 tested** (20, 21 and 23 say why not). Where filtering happens:
+**26 rows; 23 tested** (20, 21 and 23 say why not). Where filtering happens:
 a service ticket from a cross-realm TGT, an onward referral, an S4U2Self
 referral walking back, and a cross-realm S4U2Proxy evidence ticket
 (`filterArriving()` in `krb5_kdc.js`) — never for the development partner
@@ -1418,6 +1441,61 @@ topLevelNames: [{ name, enabled }] }`, cross-forest only, `STS-KRB-0237`),
 `claimsTransformation` (`drop-all` | `allow-all`, `STS-KRB-0238`), and the
 attribute bit `pim-trust` (with `treat-as-external` and `forest-transitive`,
 `STS-KRB-0217`). Phase 4's form carries all three.
+
+### Whom a partner's ticket names (#3440, 2026-12-25)
+
+`arrivalProblem()` in `krb5_trusts.ts` is asked of every ticket a partner of
+ANOTHER service issued, before its PAC is read: by `crossRealmPath()` for a
+ticket used for its client, before the role is asked about; by `resolveS4u()`
+for the person an S4U2Self referral carries (`selfCrossing()`, before anybody
+is looked up or created) and for S4U2Proxy evidence. Between two realms of
+this service it is not asked. Refusals are KDC_ERR_POLICY.
+
+| What | Rule | Code |
+|---|---|---|
+| PAC_CLIENT_INFO | is there; ClientId is the ticket's authtime; the name is the client's ([MS-PAC] 2.7), in S4U2Self the named person's with the realm ([MS-SFU] 3.2.5.1.1) | `STS-KRB-0284` |
+| UPN_DNS_INFO | its DNS domain is the client's realm; neither it nor the UPN's suffix is a realm's served here | `STS-KRB-0284` |
+| S4U_DELEGATION_INFO | no service of a realm served here among those that delegated; S4U2proxyTarget may be the service asked for or one of the partner's own ([MS-SFU] 3.2.5.2.4), not another of this service's | `STS-KRB-0285` |
+| No PAC | an ordinary ticket is served, as RFC 4120 has it; evidence was refused already | — |
+
+A canonicalized logon name is no reason to refuse: its SIDs decide (rows 25
+and 5 to 17 above). `mintTicket()` asks the name again of any PAC it carries.
+
+**Two older forms are taken**, from earlier releases of Iya-STS and from MIT,
+as names of the issuer's own realm only and logged through the log interval:
+the bare name in S4U2Self, and a service's first component in its own ticket.
+
+**Three differences from [MS-SFU] in what this service writes and reads**:
+S4U2Self's referral back carries the bare name with the realm in
+UPN_DNS_INFO; a service's own PAC names it by its first component; and
+S4U2Proxy evidence across a trust names the USER as its cname, where
+3.2.5.2.3 has Service 1.
+
+**A `trust-realm` ticket is accepted on the key the partner realm holds.**
+The rules above are not asked of a realm of this service, so a ticket is that
+realm's where the key that opened it is one ITS record holds for referring to
+this realm: its outgoing key, or `previousOutgoing`, which any write that
+replaces the key leaves behind and which counts for `graceSeconds()` as that
+realm has it (`partnerHolds()`). The KDC asks it only of a ticket that has
+OPENED under an inter-realm key (`partnerRefusal()` in `krb5_kdc.js`, after
+the decrypt, for a TGS-REQ's ticket and for S4U2Proxy evidence), so a ticket
+that does not decrypt gets the answer and the code any such ticket gets
+(`STS-KRB-0029`, `STS-KRB-0009`). Anything else is `STS-KRB-0286`,
+KDC_ERR_PATH_NOT_ACCEPTED, with
+a log line that names the record and `unpaired` or `keysDiffer` on the trusts
+page. Two halves written by hand with one password are a pair. A record there
+that does not open, a realm whose tree this process does not hold
+(`kerberosTrustsHeld()`), or a partner realm that is no longer there, is
+`STS-KRB-0272`, KDC_ERR_SVC_UNAVAILABLE. A record that is disabled there still
+holds its key: that says who is referred from now on. Realm names are compared
+exactly, and no two records of a realm differ only in case (`validate()`,
+`STS-KRB-0215`), since the directory names an entry by it.
+
+**An `external` record may not carry the name of a realm served here**, in any
+spelling, that realm's Kerberos on or off (`STS-KRB-0214`). One written before
+the realm had the name is not used (`usable()`, `STS-KRB-0229` in the log,
+`partnerServed` on the trusts page). `tests/kerberos_partner_tickets.js` holds
+all of this, with the partner's KDC in the test.
 
 ### What a realm passes on is what it accepted (2026-12-22)
 
@@ -1482,7 +1560,21 @@ kvno — the two records hold one principal each and must agree on its kvno.
 
 **PAIR** (`mirror()`, distinct from `pair()`, which writes two records from
 nothing) writes the partner trust realm's record for a record held here, or
-makes its keys match where it has one, changing nothing else there. It and a
+changes only its keys where it has one (#3440): Pair writes new generated
+keys to both records, at a kvno above both records' versions, and a
+password or any other source is refused (`STS-KRB-0287`). The keys are not
+in the answer: both records are written here, so nobody has to enter them.
+`pair()` with `otherRealm`, and a rotation, still answer a generated key
+once in `shown`. Each side's replaced incoming key
+is kept as `previousIncoming` and its replaced outgoing key as
+`previousOutgoing`, so a ticket under way is taken for the grace. Both writes
+are validated first, this side is written first and put back if the
+partner's fails. Nothing between the first read and the last write awaits,
+so in one process two Pairs, or a Pair and a rotation, run one after the
+other; the trust records carry no revision, so across processes a write
+between another process's two can leave the keys different, which
+`partnerHolds()` refuses, `health()` reports as `keysDiffer`, and Pair again
+repairs. It and a
 mirrored rotation write ANOTHER realm's directory, so `admin-ui/admin_scope.ts`
 refuses both to a realm administrator (`STS-ADMIN-0787`, and `STS-API-0112`
 for a realm token): a realm administrator manages their realm's trusts and
@@ -2938,8 +3030,12 @@ history now.)
   answered where it arrives because the sign-out instant, the disabled account
   and the PAC's person are the home cell's: a TGT stamped signed out at home
   would be honoured by a cell that never saw the stamp. An S4U2Self request is
-  routed by the PA-FOR-USER user rather than by the service asking.
-* A cross-realm ticket, a multi-component name, a service's own ticket, or a
+  routed by the user it names (PA-FOR-USER, PA-S4U-X509-USER) rather than by
+  the service asking.
+* **A CLIENT OR USER OF ANOTHER REALM THAT IS SERVED HERE** is routed by that
+  realm's name for them (`clientIn()`, #3440), on the bare path, on a realm's
+  own `/KdcProxy` and on port 88 alike.
+* A ticket of a realm that is not served here, a multi-component name, a service's own ticket, or a
   message that does not decode is the KDC's to answer, where it arrived.
 
 **AND THE RAW SOCKETS ON TCP AND UDP 88 (#588, 2026-10-12).** Until this
@@ -2986,13 +3082,41 @@ reply base64 with its refusal; no message is `STS-KRB-0208`) in every mode,
 as every module's operations are, and sets the router only when
 `cells.isMulti()` (`cells.id` is restart-only). `routeMessage()` makes the
 SAME decision as the MS-KKDCP route — `clientOf()`, then the routing index —
-so the two doors cannot disagree; what it does not route (a cross-realm
-ticket, a multi-component name, a service's own ticket, a message that does
+so the two doors cannot disagree; what it does not route (a ticket of a realm
+that is not served here, a multi-component name, a service's own ticket, a message that does
 not decode, a person homed here) is answered where it arrived. A realm's hard
 geofence refuses with `KDC_ERR_POLICY` (12) under the serve policy's code; a
 home that cannot be reached, or answers nothing, is `KDC_ERR_SVC_UNAVAILABLE`
 (29, `STS-KRB-0207`), fail-closed as a relayed MS-KKDCP request is 503 —
 answering it here instead would be the exception this closed.
+
+**A TICKET THAT IS SHOWN IN ANOTHER REQUEST IS ASKED ABOUT (#3440).** An
+S4U2Proxy's evidence, a user-to-user ticket and the acceptor's AP-REQ name a
+person the request is not routed by. `krb5_principals.js` asks
+`refusalAtHome()` there, and at the TGS for a request that was not placed;
+`install()` fills its slot (`setHomeAsker()`, in several cells only) with
+`askHome()`, one call of the operation **`kerberos-client-standing`**, which
+`answerStanding()` answers with the functions the home cell's own doors use.
+The slot is rule 3e's: a require of `krb5_home.ts` from the principal database
+would close a cycle, and a KDC with no cells has nothing to ask.
+
+* The question is the realm that asks, the client's name and realm, the
+  ticket's two instants and the PAC's RID; the answer is `yes`, or `no` with
+  the KRB-ERROR's number and the error code. Only a peer cell can ask.
+* The home is found by key in the routing index, read strictly
+  (`homeOf(…, true)`): an index that cannot be read is 29, never "nobody knows
+  them". Nothing is asked about a person resident here, about a principal this
+  cell holds that is no person's, about a realm another service answers for
+  (it has no home cell, and is not refused for it), or in one cell.
+* One call for each ticket, within the channel's own timeout, never tried
+  again here. A home that cannot be reached, one of an earlier version that
+  does not know the question, one that no longer holds the person, and a
+  person no cell is known to hold are each 29 (60 at the acceptor),
+  `STS-KRB-0207`. **While cells are upgraded one after another that is what a
+  person of a cell not upgraded yet is told at these doors**
+  (`docs/v1.2.x/cells.md`).
+* `/authn/spnego` asks nothing more: the acceptor has asked, and the session
+  is started or refused by this cell's own directory.
 
 **`krb5_kdc.js` gained two exports** (and exports `errorReply` and
 `answerFromSocket` beside them) **and no require**: the router is
