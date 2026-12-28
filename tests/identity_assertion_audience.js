@@ -19,9 +19,11 @@
 //    Resource Authorization Server trusting the issuing server. A server
 //    of another realm of this process is judged by THAT realm's own
 //    configuration, never taken for an outside one (STS-AGENT-0907).
-// 2. Under another Host name, a server of this realm is still one of this
-//    realm's, not an outside one: the issuer it is asked under is not the
-//    one its server trusts, and nothing is issued.
+//    A realm's pinned issuer is that realm's whatever its path says. At an
+//    origin this service is not known by, a path that looks like one of
+//    its servers' is an outside server's.
+// 2. With the public base pinned, under another Host name, a server of
+//    this process is still one, judged by its own configuration.
 // 3. The same audience twice is one audience, issued once as one value. A
 //    variant spelling of a listed value is not that value (STS-AGENT-0908).
 // 4. A value that is not one canonical issuer identifier cannot be listed:
@@ -100,6 +102,7 @@ function childMain() {
     const applications = require(ROOT_DIR + '/common/applications');
     const audit = require(ROOT_DIR + '/common/audit');
     const errorCodes = require(ROOT_DIR + '/common/error_codes');
+    const config = require(ROOT_DIR + '/common/config');
     const realms = require(ROOT_DIR + '/common/realms');
     const servers = require(ROOT_DIR + '/oauth-oidc/authorization_servers');
     const chain = require(ROOT_DIR +
@@ -117,16 +120,20 @@ function childMain() {
     const READ = 'iaa.read';
 
     // The three realms, each with what a sign-in needs.
-    const made = ['a', 'b'].map(function (one) {
+    // Realm C's issuer is pinned to an identifier that does not carry its
+    // realm path, which every server of C then answers to.
+    const PIN = ORIGIN + '/iaa-pin-' + stamp;
+    const made = ['a', 'b', 'c'].map(function (one) {
       return realms.create({ id: 'iaa-' + one + '-' + stamp,
         name: 'iaa ' + one, description: 'Created by ' +
-          'identity_assertion_audience.js' });
+          'identity_assertion_audience.js',
+        overrides: one === 'c' ? { 'oauth2.issuer': PIN } : {} });
     });
     note(made.every(function (one) {
       return one.ok === true;
-    }), 'fixture: realms A and B', JSON.stringify(made).slice(0, 400));
+    }), 'fixture: realms A, B and C', JSON.stringify(made).slice(0, 400));
     const R = { d: realms.DEFAULT_ID, a: made[0].realm.id,
-                b: made[1].realm.id };
+                b: made[1].realm.id, c: made[2].realm.id };
     const prefixOf = function (id) {
       return id === realms.DEFAULT_ID ? '' : '/realm/' + id;
     };
@@ -160,7 +167,7 @@ function childMain() {
     }
     // Each realm's two named servers: `trusts` trusts the issuer of the
     // realm named by `of`, and `other` trusts somebody else's only.
-    const plan = { d: 'a', a: 'd', b: 'a' };
+    const plan = { d: 'a', a: 'd', b: 'a', c: 'c' };
     for (const key of Object.keys(plan)) {
       const at = world[key];
       at.trusts = 'iaa-trusts-' + stamp;
@@ -201,7 +208,13 @@ function childMain() {
     list('a', [world.d.trustsAs, world.d.otherAs, world.b.trustsAs,
       world.b.otherAs]);
     const outside = 'https://as-' + stamp + '.example.org';
-    list('a', [outside]);
+    // At an origin this service is not known by, a path that looks like
+    // one of its servers' is an outside server's.
+    const PARTNER = 'https://partner-' + stamp + '.example';
+    const partnerRealm = PARTNER + prefixOf(world.a.id) + '/' + world.a.other;
+    const partnerNamed = PARTNER + '/' + world.d.other;
+    list('a', [outside, partnerRealm, partnerNamed]);
+    list('c', [PIN]);
 
     const refreshOf = async function (key) {
       const at = world[key];
@@ -217,29 +230,14 @@ function childMain() {
         key, brief(got));
       return got.json.refresh_token || '';
     };
-    const refresh = { d: await refreshOf('d'), a: await refreshOf('a') };
-    // Under another Host name the issuer is another one, so a refresh token
-    // of the real name is not one this server issued. A caller that chose
-    // the name signs in under it as well: the password grant, which
-    // development mode serves, under that name.
+    const refresh = { d: await refreshOf('d'), a: await refreshOf('a'),
+      c: await refreshOf('c') };
     const elsewhere = 'elsewhere-' + stamp + '.example.com:' + port;
-    const refreshElsewhere = async function (key) {
-      const at = world[key];
-      const got = await send('POST', prefixOf(at.id) + '/oauth2/token',
-        { grant_type: 'password', username: at.person, password: 'x',
-          scope: READ, client_id: at.client,
-          client_secret: 'secret-' + at.client }, elsewhere);
-      note(!!got.json.refresh_token, 'fixture: a refresh token under ' +
-        'another Host name in realm ' + key, brief(got));
-      return got.json.refresh_token || '';
-    };
-    const underOtherName = { d: await refreshElsewhere('d'),
-      a: await refreshElsewhere('a') };
     const ask = function (key, audiences, host) {
       const at = world[key];
       const form = new URLSearchParams({ grant_type: EXCHANGE,
         requested_token_type: TYPE + 'id-jag',
-        subject_token: host ? underOtherName[key] : refresh[key],
+        subject_token: refresh[key],
         subject_token_type: TYPE + 'refresh_token', client_id: at.client,
         client_secret: 'secret-' + at.client });
       [].concat(audiences).forEach(function (one) {
@@ -290,14 +288,23 @@ function childMain() {
       world.b.otherAs, 'STS-AGENT-0907');
     await issued('1. and for an outside server it lists', 'a', outside);
 
-    // --- 2. Under another Host name the issuer is another one, which no
-    // server of this process trusts: still this process's servers.
-    await refused('2. under another Host name, the default realm\'s server ' +
-      'trusted by it is still its own, and does not trust that name', 'a',
-    world.d.trustsAs, 'STS-AGENT-0907', elsewhere);
-    await refused('2. and so is the default realm\'s own server, asked ' +
-      'in it', 'd',
-      world.d.otherAs, 'STS-AGENT-0907', elsewhere);
+    await issued('1. a path like a realm\'s, at an origin this service is ' +
+      'not known by, is an outside server\'s', 'a', partnerRealm);
+    await issued('1. and so is one like a default-realm server\'s', 'a',
+      partnerNamed);
+    await issued('1. a realm pinned to an issuer without its realm path is ' +
+      'issued one for its own pin, which its server trusts', 'c', PIN);
+
+    // --- 2. With the public base pinned, the Host header changes nothing:
+    // a server of this process is still one, judged by its configuration.
+    config.setOverride('global.publicBaseUrl', ORIGIN);
+    await issued('2. with the public base pinned, under another Host name, ' +
+      'a server trusting this realm is issued for', 'a', world.d.trustsAs,
+    elsewhere);
+    await refused('2. and one that does not trust it is still this ' +
+      'service\'s, and refused', 'a', world.d.otherAs, 'STS-AGENT-0907',
+    elsewhere);
+    config.clearOverride('global.publicBaseUrl');
 
     // --- 3. One audience, spelled once.
     const twice = await ask('a', [world.d.trustsAs, world.d.trustsAs]);
@@ -333,7 +340,7 @@ function childMain() {
         ' ' + JSON.stringify(written));
     }
 
-    ['a', 'b'].forEach(function (key) {
+    ['a', 'b', 'c'].forEach(function (key) {
       if (findings.every(function (one) {
         return one.ok;
       })) {
