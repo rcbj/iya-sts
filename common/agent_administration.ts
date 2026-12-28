@@ -422,8 +422,13 @@ class AgentAdministration {
       const actor = { name: name, sub: out.sub, realm: out.realm,
         clientId: String(who.clientId || ''), parties: who.parties || [] };
       const isAgent = (): boolean => this.deps.agents().actorIsAgent(actor);
-      // An agent of the caller's own realm is one in every realm.
-      if (isAgent() || (!CallerIdentity.isHere(out) &&
+      // An agent of the caller's own realm is one in every realm. An
+      // application that carries no realm is not a token from a realm
+      // that is gone: the registration door's caller is one, and
+      // looking that realm up refuses every registration (#3309).
+      const askThere = !CallerIdentity.isHere(out) &&
+        (out.realm || who.kind !== 'application');
+      if (isAgent() || (askThere &&
                         CallerIdentity.inOwnRealm(out, isAgent))) {
         out.kind = 'agent';
       } else if (who.delegated === true) {

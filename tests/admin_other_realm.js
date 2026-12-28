@@ -768,8 +768,10 @@ function childMain() {
          'realm, and its policy is asked about their own subject',
          JSON.stringify(who));
     who = seenAs({ name: TWIN, sub: subjectOf(R, TWIN), realm: R });
-    note(who[0] === 'person' && who[1] === 'owner' && who[2].name === TWIN,
-         'H2. control: the realm\'s own administrator owns it',
+    note(who[0] === 'person' && who[1] === 'owner,sponsor' &&
+         who[2].name === TWIN,
+         'H2. control: the realm\'s own administrator owns it, and ' +
+         'sponsors it',
          JSON.stringify(who));
     const kinds = [
       seenAs({ name: ALONE, clientId: CLIENT, realm: D }),
