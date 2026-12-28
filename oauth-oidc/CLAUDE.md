@@ -7021,9 +7021,24 @@ nothing (`docs/v1.3.x/agent-tokens.md`), so the projection refuses it as the
 grant (`STS-AGENT-0110`). A skip there, tried on 2026-12-28 for a film whose
 gateway was a plain client, re-issued an agent's token to any registered
 client with no delegation, hold, lifecycle or approval read, and with no
-`relationshipId` for introspection to read again. A gateway that exchanges
-is an agent below the caller's delegation, as `tests/protocol/agent_e2e_world.js`
-sets it up; `tests/agent_own_client_exchange.js` case 6 holds the refusal.
+`relationshipId` for introspection to read again.
+`tests/agent_own_client_exchange.js` case 9 holds the refusal.
+
+**A GATEWAY IN FRONT OF AN AGENT IS AN APPLICATION, NOT AN AGENT** (rcbj,
+2026-12-28): `exchangeIntermediary()`. A client that is no agent, presenting a
+token this realm issued to an agent's own client whose `act` names that agent,
+stands in for the agent when that client's application lists it in
+`appAllowedToDelegateTo`. The projection then decides the exchange AS THE
+AGENT'S, on the delegation the token was issued on (it must still be the live
+one between the person and the agent), with the host of the agent's client:
+nothing wider than the person delegated, and every hold, approval and
+lifecycle check the agent's own exchange has. No delegation to the gateway is
+made or read, and the issued `act` is the exchange's own nesting (the gateway
+over the token's chain), not `onRelationship()`'s, which ends at the agent.
+Any other client is still 0110. Cases 10 to 13 hold both halves. A gateway
+registered as an agent below the caller's delegation still works (the world's
+default, `tests/protocol/agent_e2e_world.js`; `gatewayStandsIn` is the
+application form, which `sts_agent_e2e_tutorial.js` uses).
 
 **An assertion reaches an agent only as the kind its header declares**
 (`agent_assertion.ts`). The RFC 7523 and 7522 grants, both tokens of an

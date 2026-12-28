@@ -71,10 +71,16 @@ An agent needs its delegation whether or not it sends an `actor_token`. An
 `actor_token` that names anybody else is refused.
 
 **A client that is not an agent cannot exchange a token whose `act` names an
-agent.** The chain is a record and grants nothing, so presenting it is
-refused as if it were the grant (`STS-AGENT-0110`), and nothing is issued. A
-gateway that exchanges an agent's token has to be an agent itself, with a
-delegation made under the caller's (see
+agent, unless the agent's application names it as a gateway.** The chain is a
+record and grants nothing, so presenting it is refused as if it were the grant
+(`STS-AGENT-0110`), and nothing is issued. A gateway in front of the agent is
+an application, not an agent: list its client in `appAllowedToDelegateTo` on
+the application of the agent's client. It can then exchange a token this realm
+issued to that agent's client. The exchange is decided as the agent's, on the
+delegation the token was issued on: the same audiences, scopes, operations,
+holds, approvals and expiry, and the agent's host. Nothing wider is issued, and
+nobody delegates to the gateway. The token it gets carries the gateway in
+`act`, above the agent (see
 [Agent gateways](agent-gateways.md#what-every-gateway-needs-in-the-realm)).
 
 **The person's token is never passed to a tool.** The agent exchanges it for a
@@ -482,9 +488,10 @@ assertion from, and `none` is none. An empty value is the default.
 3. Both have the same `sub`, and the access token was issued on the
    Transaction Token's delegation or on one made under it: `tctx.delegation`
    is the access token's `relationshipId`, or is in its
-   `relationshipAncestors`. An agent such as a gateway that exchanges the
-   token calls the tool on a delegation of its own, under the caller's. Do not
-   compare `act` instead, because two delegations can name the same agents.
+   `relationshipAncestors`. A gateway that exchanges the token calls the tool
+   on the caller's delegation. An agent that exchanges it calls on a
+   delegation of its own, under the caller's. Do not compare `act` instead,
+   because two delegations can name the same agents.
 4. The action is the one in `tctx.transaction`: its operation, resource and
    details, and a payment's payee, amount and currency.
 

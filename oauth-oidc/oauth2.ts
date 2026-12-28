@@ -8981,6 +8981,56 @@ class OAuth2Server {
   }
 
   /**
+   * The agent an application that is no agent stands in front of, if it
+   * may (rcbj, 2026-12-28): the token was issued by this realm to the
+   * agent's own OAuth client, it is the agent's (its `act` names that agent
+   * and no other above it), and that client's application lists the
+   * presenting client, or its application, in `appAllowedToDelegateTo`.
+   *
+   * @param subject - the subject token's claims, issued by this realm
+   * @param clientId - the authenticated client, which is no agent
+   * @returns `{ agentId, client }`, or null
+   */
+  private exchangeIntermediary(subject: Json, clientId: string):
+      { agentId: string, client: string } | null {
+    const { log, delegationPolicy } = this.deps;
+    log.debug("Entering OAuth2Server.exchangeIntermediary().");
+    const issuedTo = String((subject && subject.client_id) || '');
+    const top = String(((subject && subject.act) || {}).sub || '');
+    if (!issuedTo || !top || issuedTo === clientId ||
+        !subject.relationshipId || !delegationPolicy ||
+        typeof delegationPolicy.partyFacts !== 'function') {
+      log.debug("Leaving OAuth2Server.exchangeIntermediary(). Not one.");
+      return null;
+    }
+    const owner = this.exchangeClientAgent(issuedTo);
+    const named = this.exchangeAgentId([top], clientId);
+    if (owner.ok !== true || !owner.agentId || !named ||
+        (named !== owner.agentId && named !== 'urn:uuid:' + owner.agentId &&
+         'urn:uuid:' + named !== owner.agentId)) {
+      log.debug("Leaving OAuth2Server.exchangeIntermediary(). Not the " +
+                "agent's token.");
+      return null;
+    }
+    let allowed = false;
+    try {
+      const facts = delegationPolicy.partyFacts(issuedTo) || {};
+      const front = delegationPolicy.applicationFor(clientId);
+      const names = [clientId, 'urn:sts:client:' + clientId].concat(
+        front && front.identifier ? [String(front.identifier)] : []);
+      allowed = (facts.delegatesTo || []).some(function (one: Json): boolean {
+        return names.indexOf(String(one)) >= 0;
+      });
+    } catch (e) {
+      // The applications could not be read: it is not shown to stand in.
+      log.debug("Caught in OAuth2Server.exchangeIntermediary(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving OAuth2Server.exchangeIntermediary(). " + allowed);
+    return allowed ? { agentId: owner.agentId, client: issuedTo } : null;
+  }
+
+  /**
    * The one agent whose own OAuth client authenticated, if any (#3028).
    *
    * Two agents storing the client, and a register that cannot be read,
@@ -9861,6 +9911,23 @@ class OAuth2Server {
     } else if (subjectAgent) {
       agentId = subjectAgent;
     }
+    // A GATEWAY IN FRONT OF AN AGENT IS NO AGENT (rcbj, 2026-12-28). An
+    // application that is no agent, presenting a token this realm issued to
+    // an agent's own client, stands in that agent's place when that client's
+    // application names it in `appAllowedToDelegateTo`: the exchange is then
+    // the agent's, decided on the delegation the token was issued on and
+    // nothing wider, with the agent's host, and the gateway goes on top of
+    // the chain the token already carries. No delegation to the gateway is
+    // made or read. Any other client is the chain used as the grant
+    // (STS-AGENT-0110), as before.
+    let standIn: Json = null;
+    if (!agentId && !actorClaims && input.ownSubject) {
+      standIn = this.exchangeIntermediary(subject, clientId);
+      if (standIn) {
+        agentId = standIn.agentId;
+        actorAgent = standIn.agentId;
+      }
+    }
     require('../common/agent_metrics').asked({ agentId: agentId });
     const subjectShown = this.exchangePartyText(subjectAgent,
       String(subject.sub || ''), String(subject.username || ''));
@@ -9882,7 +9949,13 @@ class OAuth2Server {
         const delegations = require('../common/agent_delegations');
         const hop = delegations.live(String(subjectLive || ''),
           String(actorLive || ''));
-        if (hop && hop.ok === true && hop.relationship) {
+        if (standIn && !(hop && hop.ok === true && hop.relationship &&
+            String(hop.relationship.id) ===
+              String(subject.relationshipId || ''))) {
+          // The token's own delegation is no longer the live one between
+          // the person and the agent: nothing to stand in on.
+          relationship = null;
+        } else if (hop && hop.ok === true && hop.relationship) {
           relationship = input.ownSubject ? require('./agent_exchange')
             .arrivedWith(hop.relationship, subject) : hop.relationship;
         } else if (actorAgent && !subjectAgent && input.ownSubject) {
@@ -9955,7 +10028,10 @@ class OAuth2Server {
       // not read.
       if (agentId) {
         const hosts = require('../common/agent_hosts');
-        const found = hosts.hostForClient(clientId);
+        // A stand-in has no host: the agent's is the one its own client
+        // runs on.
+        const found = hosts.hostForClient(standIn ? standIn.client
+          : clientId);
         if (typeof found === 'string' && found) {
           evaluated = agentExchange.evaluate(call, found);
         } else {
@@ -9967,8 +10043,8 @@ class OAuth2Server {
         // that is no agent, is the chain used as the grant (STS-AGENT-0110):
         // skipping here re-issued an agent's token to any registered client
         // with no delegation, hold, lifecycle or approval read, and with no
-        // relationshipId for introspection to read again. A gateway that
-        // exchanges is an agent below the caller's delegation.
+        // relationshipId for introspection to read again. A gateway the
+        // agent's application names stands in for it (above).
         evaluated = agentExchange.evaluate(call);
       }
     } catch (e) {
@@ -10020,8 +10096,18 @@ class OAuth2Server {
       ? this.settleTokenExchangeApproval(input, relationship, finished,
         !call.sessionId && !call.priorSessionId)
       : finished;
+    // The issued `act` is the exchange's own nesting, the gateway over the
+    // chain the token carried, not the delegation's, which ends at the
+    // agent and would leave the gateway out.
+    const stoodIn = function (one: Json): Json {
+      if (standIn && one && one.refused !== true && one.skip !== true) {
+        one.standIn = clientId;
+      }
+      return one;
+    };
     log.debug("Leaving OAuth2Server.projectTokenExchange().");
-    return out;
+    return out && typeof out.then === 'function' ? out.then(stoodIn)
+      : stoodIn(out);
   }
 
   /**
@@ -23308,7 +23394,9 @@ class OAuth2Server {
         if (issuedSub) {
           const agentActChain = require('./agent_act_chain');
           const exchanger = String(client.client_id || '');
-          tokenAct = agentRelationship
+          tokenAct = agentRelationship && projected.standIn
+            ? act
+            : agentRelationship
             ? agentActChain.onRelationship(act, issuedSub, actIssuer,
                                            exchanger, agentRelationship)
             : agentActChain.issuedAct(act, issuedSub, actIssuer, exchanger);

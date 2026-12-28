@@ -730,9 +730,25 @@ async function make(root, spec, gateway, state) {
 
   const holder = w.people[(spec.people || [])[0]] || w.people.admin;
   const called = gateway.title + ' ' + stamp;
-  Object.assign(w.agents.gateway, await kit.agent(base, holder.username, own,
-    'A gateway in front of agents.', called), { displayName: called });
-  await w.hosted('gateway');
+  if (spec.gatewayStandsIn) {
+    // THE GATEWAY AS AN APPLICATION (rcbj, 2026-12-28): no agent, no host
+    // and no delegation of its own. Each agent's application names it in
+    // `appAllowedToDelegateTo`, and its exchange is decided on the agent's
+    // delegation. A token names it by its client's subject form.
+    Object.assign(w.agents.gateway, { id: '', displayName: called,
+      urn: 'urn:sts:client:' + own, standsIn: true });
+    for (const name of Object.keys(w.agents).filter(function (one) {
+      return one !== 'gateway';
+    })) {
+      await kit.admin(base, '/applications/add', {
+        application: w.agents[name].client,
+        attribute: 'appAllowedToDelegateTo', value: own });
+    }
+  } else {
+    Object.assign(w.agents.gateway, await kit.agent(base, holder.username,
+      own, 'A gateway in front of agents.', called), { displayName: called });
+    await w.hosted('gateway');
+  }
 
   /**
    * The agents a tool's token names, the one that called the tool first.
@@ -802,7 +818,8 @@ async function make(root, spec, gateway, state) {
     const bridges = terms.bridges || [];
     const audiences = (can.exchanges ? [w.audience] : []).concat(reached);
     const operations = [SEEING].concat(terms.operations);
-    const delegates = (can.exchanges && !alone ? ['gateway'] : []).concat(
+    const delegates = (can.exchanges && !alone && !spec.gatewayStandsIn
+      ? ['gateway'] : []).concat(
       bridges, terms.delegates || []).map(function (name) {
       return w.agents[name].urn;
     });
@@ -826,7 +843,7 @@ async function make(root, spec, gateway, state) {
     const made = { id: id, onward: id, person: who, agent: to,
       depth: terms.depth || PORTAL_HOPS, scopes: terms.scopes,
       operations: operations, approval: approval, audiences: audiences };
-    if (can.exchanges && !alone) {
+    if (can.exchanges && !alone && !spec.gatewayStandsIn) {
       // What the agent lets the gateway do for it, below what it was given.
       // No person's act: an operator puts a gateway in front of an agent.
       made.onward = await below(made, w.agents[agent].urn, 'gateway',

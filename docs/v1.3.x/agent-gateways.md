@@ -20,12 +20,14 @@ identifies the agent, issues the token for each tool, and decides each call.
 **It never forwards the person's token.** A tool that receives a token
 addressed to somebody else has to refuse it.
 
-The gateway is an application in the realm. It is also an
-[agent](agents.md), because a client id is never an actor: the delegation
-chain names the gateway's agent, and the token exchanged onward can name
-that agent in `act`. The same application is the client of an
-[agent host](agents.md#agent-hosts), which is where that exchange runs.
-An agent whose host is not known gets no token.
+The gateway is an application in the realm, and not an agent. It acts for
+the agent that called it, which the person delegated to. The application of
+that agent's client names the gateway's client in `appAllowedToDelegateTo`.
+The gateway may then exchange the agent's token, and the exchange is decided
+as the agent's, on the person's delegation, with the agent's
+[host](agents.md#agent-hosts). The token it gets names the person in `sub`
+and, in `act`, the gateway acting for the agent. A client the agent's
+application does not name is refused (`STS-AGENT-0110`).
 
 The gateway speaks the
 [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25)
@@ -202,19 +204,20 @@ expires or the realm refuses it. Keep the lifetime of these tokens short.
 
 ### What every gateway needs in the realm
 
-1. An [application](applications.md) for the gateway with a client secret,
-   recorded as the gateway agent's credential, and an
-   [agent host](agents.md#agent-hosts) for it. **Do not give it the
-   `refresh_token` grant.**
-2. An application for each tool server, with its own `oauthAudience`.
-3. A [delegation](agent-delegation.md) that ends at the gateway's agent. It
-   lists the audiences, the resources and the operations, one of which is the
+1. An [application](applications.md) for the gateway with a client secret and
+   the token-exchange grant. **Do not give it the `refresh_token` grant.**
+2. The gateway's client in `appAllowedToDelegateTo` on the application of each
+   agent's client that calls through it.
+3. An application for each tool server, with its own `oauthAudience`.
+4. The person's [delegation](agent-delegation.md) to the agent lists the tool
+   servers' audiences, the resources and the operations, one of which is the
    operation a listing asks for. Give each operation the agent runs alone a
    [class](agent-governance.md#what-an-agent-may-do-alone): one the realm gave no
-   class needs a person's approval every time.
-4. Whoever asks for the decision, the gateway or the tool, as an
+   class needs a person's approval every time. Nobody delegates to the
+   gateway.
+5. Whoever asks for the decision, the gateway or the tool, as an
    [AuthZEN caller](authzen.md) scoped to the gateway's application.
-5. The service's Root certificate, where the gateway reads its trusted
+6. The service's Root certificate, where the gateway reads its trusted
    authorities. Never turn verification off.
 
 **An agent needs one token of its own for each tool server** behind a gateway
@@ -240,7 +243,7 @@ split. The tested gateways use the same three. They do not add another.
 | Record | What it is |
 |---|---|
 | The gateway's audience | The application the inbound token is addressed to |
-| The gateway's client | The gateway agent's credential, and the client id of its agent host. It exchanges that token for one addressed to a tool. It is not given `refresh_token` |
+| The gateway's client | Named in `appAllowedToDelegateTo` on the agent's client. It exchanges that token for one addressed to a tool. It is not given `refresh_token` |
 | The decision caller | By default a client certificate in `authzen-peps`, scoped to the gateway's application. A caller that authenticates with a token is a third application, with `client_credentials` and the evaluate permission, and it is not the client that exchanges tokens |
 
 The tool server is a further application, with its own audience. A

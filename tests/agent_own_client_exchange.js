@@ -22,7 +22,9 @@
 // names a person, another client or another agent is refused, and only
 // the agent's own is accepted. A skip on the first case would mean the
 // client was ignored. A client nobody stores, presenting a token whose act
-// chain names the agent, is refused: the chain is not the grant.
+// chain names the agent, is refused: the chain is not the grant, unless the
+// agent's application names that client as a gateway in front of it, which
+// then stands in for the agent on the agent's own delegation.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -46,6 +48,7 @@ const log = require('bunyan').createLogger({
 const CLIENT = 'own-client-3028';
 const CLIENT_B = 'own-client-3028-b';
 const CLIENT_NONE = 'own-client-3028-none';
+const CLIENT_GW = 'own-client-3028-gateway';
 const HOST_NAME = 'host-own-client-3028';
 const HOST_NAME_B = 'host-own-client-3028-b';
 const AUDIENCE = 'https://api.example/own-3028';
@@ -241,6 +244,11 @@ function exchangeOf(spec) {
   if (spec.act) {
     body.act = spec.act;
   }
+  if (spec.issued) {
+    // A token this realm issued to the agent's client, on a delegation.
+    Object.assign(subject, spec.issued);
+    body.ownSubject = true;
+  }
   log.debug('Leaving exchangeOf().');
   return body;
 }
@@ -389,6 +397,61 @@ function chainFromAnotherClient(t, ctx) {
   log.debug('Leaving chainFromAnotherClient().');
 }
 
+// A GATEWAY IN FRONT OF THE AGENT IS AN APPLICATION (rcbj, 2026-12-28):
+// presenting the agent's own token, it stands in for the agent only when the
+// agent's application names it in `appAllowedToDelegateTo`, and then gets
+// the agent's delegation and nothing wider. A token from another
+// delegation, and one not issued to the agent's client, are refused.
+function standsIn(t, ctx) {
+  log.debug('Entering standsIn().');
+  const hop = delegations.live(ctx.personDn, ctx.urn);
+  const id = hop && hop.ok === true ? String(hop.relationship.id) : '';
+  const issued = { client_id: CLIENT, relationshipId: id,
+    act: { sub: ctx.urn } };
+  const ask = function (extra) {
+    return project(ctx.server, Object.assign({ clientId: CLIENT_GW,
+      personDn: ctx.personDn, actorClaims: null, sid: SID,
+      act: { sub: ctx.urn }, issued: issued }, extra || {}));
+  };
+  const gw = applications.createApplication({ identifier: CLIENT_GW });
+  const before = ask();
+  t.check(!!id && gw && gw.ok === true && !before.thrown && before.result &&
+    before.result.refused === true && before.result.code === BAD_ACT,
+    '10. a gateway the agent\'s application does not name is refused ' +
+      '(the chain is not the grant)', detail(before));
+  const named = applications.updateApplication(CLIENT, { attribute:
+    'appAllowedToDelegateTo', mode: 'add', value: CLIENT_GW,
+    actor: ACTOR });
+  const after = ask();
+  const got = after.result || {};
+  t.check(named && named.ok === true && !after.thrown &&
+    got.skip === false && got.refused === false &&
+    got.standIn === CLIENT_GW && got.scope === SCOPE &&
+    String(got.scope).indexOf(EXTRA) < 0 &&
+    got.relationshipId === id &&
+    got.agentId === ctx.urn && got.actor === ctx.urn,
+    '11. a gateway the agent\'s application names stands in for the agent ' +
+      'on the person\'s delegation, and is issued no more than it',
+    detail({ named: named, after: after }));
+  const otherRel = ask({ issued: Object.assign({}, issued,
+    { relationshipId: '00000000-0000-4000-8000-000000000000' }) });
+  t.check(!otherRel.thrown && otherRel.result &&
+    otherRel.result.refused === true && otherRel.result.standIn !== CLIENT_GW,
+    '12. a token from another delegation is not stood in on',
+    detail(otherRel));
+  const notAgents = ask({ issued: Object.assign({}, issued,
+    { client_id: CLIENT_NONE }) });
+  t.check(!notAgents.thrown && notAgents.result &&
+    notAgents.result.refused === true &&
+    notAgents.result.code === BAD_ACT,
+    '13. a token not issued to the agent\'s own client is refused',
+    detail(notAgents));
+  applications.updateApplication(CLIENT, { attribute:
+    'appAllowedToDelegateTo', mode: 'remove', value: CLIENT_GW,
+    actor: ACTOR });
+  log.debug('Leaving standsIn().');
+}
+
 function twoAgents(t, ctx) {
   log.debug('Entering twoAgents().');
   const app = applications.createApplication({
@@ -504,6 +567,7 @@ function run(t) {
   liveOverlap(t, ctx);
   unboundClient(t, ctx);
   chainFromAnotherClient(t, ctx);
+  standsIn(t, ctx);
   twoAgents(t, ctx);
   actorToken(t, ctx);
   log.debug('Leaving run().');
