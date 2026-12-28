@@ -195,6 +195,9 @@ const EARLY_POLICY = "default-src 'none'; frame-ancestors 'none'; " +
  */
 // `authzen/ext_authz.ts`'s CHECK_PATH; a test holds the two equal.
 const EXT_AUTHZ_PATH = '/envoy.service.auth.v3.Authorization/Check';
+// RFC 9728's well-known path, which a realm's own listener serves for that
+// realm's resources (`oauth-oidc/oauth2.ts`).
+const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource';
 
 function enterRealm(req, res, next) {
   log.debug("Entering enterRealm().");
@@ -226,6 +229,18 @@ function enterRealm(req, res, next) {
   if (own && !match && pathname === EXT_AUTHZ_PATH && realms.get(own)) {
     log.debug("Leaving enterRealm(). The listener's realm.");
     enterNamedRealm(req, res, next, realms.get(own));
+    return;
+  }
+  // RFC 9728 section 3 puts the well-known segment BEFORE the resource's
+  // path (#3028), so the metadata of `https://h/realm/<own>/api` is at
+  // `/.well-known/oauth-protected-resource/realm/<own>/api`, which does not
+  // open with the prefix. Only that route reads it, and its handler enters
+  // the realm the path names; a realm's listener lets through its own alone.
+  const metadataOf = PROTECTED_RESOURCE_PATH + '/realm/' + own;
+  if (own && !match && realms.get(own) &&
+      (pathname === metadataOf || pathname.indexOf(metadataOf + '/') === 0)) {
+    log.debug("Leaving enterRealm(). The listener's resource metadata.");
+    next();
     return;
   }
   if (own && !(match && match.realm && match.realm.id === own)) {

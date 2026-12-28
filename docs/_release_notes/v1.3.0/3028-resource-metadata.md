@@ -15,7 +15,10 @@ The document is at the URL the specification builds, with
 `/.well-known/oauth-protected-resource` inserted before the resource path.
 It names the resource and this authorization server, plus the scopes,
 bearer methods, name, authorization-detail types and token-binding flags
-that were set. The same resources are listed in `protected_resources` on
+that were set. Bearer methods are `header`, `body` or `query`. A realm's
+resource is at `/.well-known/oauth-protected-resource/realm/<id>/…`, and a
+realm with a listener of its own serves its resources there too. One
+resource is published by one authorization server of the realm. The same resources are listed in `protected_resources` on
 that server's discovery document. Which issuers the server trusts is still
 not published. The server does not fetch a URL to build the document.
 

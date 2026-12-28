@@ -704,7 +704,7 @@ function shortenedList(w, at, enforcement) {
   // but its sponsor is the subject.
   const body = '{"subject": {"type": "agent", "id": ' +
     'has(jwt.act) ? jwt.act.sub : jwt.sub}, "action": {"name": "list"}, ' +
-    '"context": {"application": ' + literal(w.gatewayApi) +
+    '"context": {"application": ' + literal(w.gatewayApp) +
     ', "sts_agent": {"session": jwt.sessionId, ' +
     '"delegation": jwt.relationshipId}}, "evaluations": [' +
     tools.map(function (tool) {
@@ -765,7 +765,11 @@ function agentgatewayConfiguration(w) {
         return { path: '/' + service.name + '/mcp', targets: [{
           name: service.name, mcp: { host: service.url }, policies: {
             backendAuth: { oauthTokenExchange: { host: at.host,
-              path: at.pathname + '/oauth2/token',
+              // A world whose services are mapped to a Resource
+              // Authorization Server names it, and the gateway exchanges
+              // there, as the tutorial video does.
+              path: at.pathname + (w.spec.exchangesAt
+                ? '/' + w.spec.exchangesAt : '') + '/oauth2/token',
               policies: { backendTLS: { root: '/gateway/ca.pem' } },
               subjectToken: { source: {
                 expression: 'jwt.rawToken.unredacted()' } },

@@ -24,6 +24,11 @@
 // Authorization Server. The web client the person would use at the
 // identity provider is a different client.
 //
+// The tool application is mapped to server A, so a token for its
+// audience is issued there. Server B's own policy is reached by mapping
+// that application to B for that one redemption, then mapping it back:
+// a resource mapped to A is refused at B before B's policy is asked.
+//
 // The trust list is server configuration. It is not in either discovery
 // document and not in the profile the admin API returns.
 //
@@ -105,6 +110,14 @@ async function document(path) {
   return r.json;
 }
 
+function mapTool(server) {
+  log.debug('Entering mapTool(). ' + (server || 'default'));
+  log.debug('Leaving mapTool().');
+  return kit.admin(BASE, '/applications/set', {
+    application: state.world.tool,
+    attribute: 'oauthResourceAuthorizationServer', value: server });
+}
+
 function tokenPath(server) {
   log.debug('Entering tokenPath(). ' + (server || 'default'));
   log.debug('Leaving tokenPath().');
@@ -175,6 +188,7 @@ async function setUp() {
   state.setB = await kit.admin(BASE, '/authorization-servers/set', {
     id: SERVER_B, member: 'resource_authorization',
     value: trust({ deny: true }) });
+  await mapTool(SERVER_A);
   state.idp = (await document(
     '/.well-known/oauth-authorization-server')).issuer;
   state.a = (await document(
@@ -291,9 +305,13 @@ async function audiences() {
   }, refused('invalid_grant'));
   job.check('3. the web client cannot present the agent\'s assertion',
     function () {});
+  // B's policy runs only once the resource is mapped to B. A resource
+  // mapped to A is refused here as the wrong server, before that policy.
+  await mapTool(SERVER_B);
   await kit.refusedAs(BASE, 'STS-AGENT-0904', function () {
     return redeem(state.b, SERVER_B);
   }, refused('access_denied'));
+  await mapTool(SERVER_A);
   job.check('5. B refuses the same person the realm already allowed, and ' +
     'A\'s allow is not B\'s', function () {});
   log.debug('Leaving audiences().');

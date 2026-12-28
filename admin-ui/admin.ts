@@ -3820,16 +3820,17 @@ class AdminConsole {
       // scrollbars independent: the tab list is reachable from anywhere on any
       // page, at any length, and the page under it does not move.
       //
-      // The column is a flex COLUMN so that the two lines above the nav keep
-      // their natural height and the nav takes what is left; `min-height:0` on
-      // the nav is what actually permits it to shrink below its content, which
-      // is the flexbox rule that makes an overflow child scroll instead of
-      // pushing its parent. The cap is `100vh` less the 1rem the sticky top
-      // holds plus 1rem of air below it, which is the geometry once the
-      // column is STUCK. Before the first scroll it is still in flow, an inch
-      // or so down the document, so the card can reach the bottom edge of the
-      // window — CSS cannot subtract an offset it does not know, and the only
-      // way to close that inch would be a script this console does not have.
+      // The column is a flex COLUMN so that what sits above the nav — the
+      // brand and the realm chooser — keeps its height and the nav takes
+      // what is left. `min-height:0` on the nav is what permits it to shrink
+      // below its content, which is the flexbox rule that makes an overflow
+      // child scroll instead of pushing its parent. The cap is `100vh` less
+      // the 1rem the sticky top holds plus 1rem of air below it, which is
+      // the geometry once the column is STUCK. Before the first scroll it
+      // is still in flow, an inch or so down the document, so the card can
+      // reach the bottom edge of the window — CSS cannot subtract an offset
+      // it does not know, and the only way to close that inch would be a
+      // script this console does not have.
       // It costs nothing: the list is scrollable in that state as well.
       // `min-width:0`, or a long realm name in the chooser is the column's
       // least width, and a narrow window scrolls sideways.
@@ -3951,13 +3952,14 @@ class AdminConsole {
       'border-radius:10px}.side>nav::-webkit-scrollbar-thumb{' +
       'background:#a7a7c4;border-radius:10px;border:2px solid #f1f1f6}' +
       '.side>nav::-webkit-scrollbar-thumb:hover{background:#12107c}' +
-      // THE REALM CHOOSER, first inside the nav card and separated from the
-      // sections by a hairline rather than by a card of its own. Its label is
-      // `.navhead`'s metrics on purpose: it sits above a list of choices in the
-      // same column, so anything else would read as a different KIND of thing
-      // and put the reader back to wondering which pane it belonged to.
-      '.realmpick{margin:0 0 12px;padding:0 0 10px;' +
-      'border-bottom:1px solid #e6e6ee}' +
+      // THE REALM CHOOSER, its own card above the scrolling nav. It used to
+      // be the nav's first child, and centring the open section scrolled it
+      // out of the column. Its label is `.navhead`'s metrics on purpose: it
+      // sits above a list of choices in the same column, so anything else
+      // would read as a different KIND of thing.
+      '.side>.realmpick{background:#fff;border:1px solid #d5d5dd;' +
+      'border-radius:10px;padding:10px 12px 8px;margin:0 0 10px;' +
+      'box-shadow:0 6px 24px rgba(0,0,0,.06)}' +
       '.realmpick label{display:block;margin:0 0 4px;font-size:.7em;' +
       'text-transform:uppercase;letter-spacing:.06em;color:#8a8a99;' +
       'font-weight:700}' +
@@ -5217,8 +5219,15 @@ class AdminConsole {
       realm: { id: realms.currentId(), name: realms.current().name },
       // #523: the realm's one issuer, in every protocol.
       wsTrustIssuer: IssuerNames.issuer(),
+      // A REALM ADMINISTRATOR IS CONFINED TO THEIR REALM (#32), and the
+      // chooser drawn above the nav since 2026-12-27 named every realm of
+      // the service to them. They are given their own, as `/realms` gives
+      // them their own row; a service administrator is given every realm.
       realms: realms.active()
-        ? realms.list().map(function (one) {
+        ? realms.list().filter(function (one) {
+          return !navState || navState.authority !== 'realm' ||
+            one.id === (navState.identityRealm || realms.currentId());
+        }).map(function (one) {
           // `prefix` for the static console's switcher, which moves between
           // realms in the browser rather than through `/admin/realm-switch`.
           return { id: one.id, name: one.name, prefix: realms.prefixOf(one) };

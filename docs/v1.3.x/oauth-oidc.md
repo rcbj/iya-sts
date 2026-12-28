@@ -2349,7 +2349,10 @@ The document is served at the URL RFC 9728 section 3 builds by inserting
 `/.well-known/oauth-protected-resource` between the host and the resource
 path. A resource in a realm is
 `/.well-known/oauth-protected-resource/realm/<id>/…`. The `resource`
-member is that identifier. The answer is `application/json` with
+member is that identifier. A realm that has a listener of its own serves
+the same path there for its own resources. The path is read as it was
+sent, so a percent-encoded resource is found as it is written and `%2F`
+is not a slash. The answer is `application/json` with
 `Cache-Control: no-store`. A path that names nothing configured is a 404.
 A query does not choose the document.
 
@@ -2375,9 +2378,17 @@ Configure it on the same `resource_authorization` object, with
 `POST /admin-api/authorization-servers/set`, `member`
 `resource_authorization`, and `protectedResources` inside the value. Each
 entry's `resource` is an `https` URL with no user information, query,
-fragment or trailing slash, written in canonical form. `null` clears the
-role, including the list. `protected_resources` is not set, removed or
-reset as a discovery member.
+fragment or trailing slash, written in canonical form, and served in the
+server's own realm. An entry may also hold `scopes`, `bearerMethods`
+(`header`, `body` or `query`, and nothing else), `resourceName`,
+`authorizationDetailsTypes`, `tlsClientCertificateBoundAccessTokens` and
+`dpopBoundAccessTokensRequired`. A server publishes at most 32 resources.
+**One resource is published by one server in a realm**: a resource
+already in another profile's list is refused. Changes to the profiles of
+one realm are made one at a time, so of two administrators who give one
+resource to two servers at the same moment, the second waits for the first
+and is then refused. `null` clears the role, including the list.
+`protected_resources` is not set, removed or reset as a discovery member.
 
 A name nobody configured is created with the defaults the
 first time it is used. One that was deleted is not, until somebody creates it

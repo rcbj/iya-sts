@@ -863,6 +863,30 @@
     "en": "48f9c0318f104300",
     "text": "Über TLS erhält jedes Cookie das Präfix __Host-, oder __Secure-, wo es ein Domain trägt, und eines ohne Präfix wird ignoriert. Das Präfix wird einmal angewendet, durch den Prozess, der den Socket hält."
   },
+  "mode.requirements.transaction-identifiers.what": {
+    "en": "a5aa197c12e15ca2",
+    "text": "Ein markierter Vorgang braucht eine eigene Transaktionskennung"
+  },
+  "mode.requirements.transaction-identifiers.development": {
+    "en": "db9173f565c55e45",
+    "text": "transactions.enforce ist standardmäßig warn: Ein markierter Vorgang, der ohne Iya-Transaction-ID gesendet wird, läuft, und das Prüfprotokoll hält transaction.missing fest. Eine gesendete Kennung wird einmal eingelöst, und eine zweite Verwendung wird abgelehnt."
+  },
+  "mode.requirements.transaction-identifiers.product": {
+    "en": "350f8605a9d80381",
+    "text": "transactions.enforce ist standardmäßig on: Ein markierter Vorgang, der ohne Iya-Transaction-ID gesendet wird, wird mit 400 abgelehnt, und nichts wird ausgeführt. Ein Administrator kann in einem Bereich warn oder off festlegen, und ein von 1.1.x aktualisierter Speicher behält warn, bis jemand es ändert."
+  },
+  "mode.requirements.protocol-leaving-notice.what": {
+    "en": "8021c19ccd18b8c4",
+    "text": "Eine Protokollweiterleitung, die diesen Dienst verlässt, fragt zuerst die Person"
+  },
+  "mode.requirements.protocol-leaving-notice.development": {
+    "en": "d2f2671527eca11c",
+    "text": "security.protocolLeavingNotice ist standardmäßig ausgeschaltet: Der Browser geht sofort zur Relying Party oder zum Verbundpartner."
+  },
+  "mode.requirements.protocol-leaving-notice.product": {
+    "en": "14ef80df63282465",
+    "text": "security.protocolLeavingNotice ist standardmäßig eingeschaltet: Ein Browser, der diesen Dienst verlassen würde, hält auf einer Seite an, die die Adresse zeigt, mit Fortfahren und Abbrechen, und vor Fortfahren wird nichts übermittelt. Ein Programm, das keine Navigationskopfzeilen eines Browsers sendet, wird weitergeleitet, ebenso eine Adresse dieses Dienstes. Ein Administrator kann es in einem Bereich ausschalten."
+  },
   "mode.requirements.access-decisions-fail-closed.what": {
     "en": "e0e941b53824cae6",
     "text": "Eine Zugriffsentscheidung, die nicht getroffen werden kann, ist eine Ablehnung"
@@ -996,16 +1020,16 @@
     "text": "Der Authorization-Code-Grant und der Refresh-Grant, nicht aber der Client-Credentials-Grant (RFC 6749 Abschnitt 4.4 definiert ihn für vertrauliche Clients; OAuth 2.1 Abschnitt 4.2 sagt es ausdrücklich) und nicht der Resource-Owner-Password-Grant (RFC 9700 Abschnitt 2.4: er ist MUST NOT zu verwenden). Ein vertraulicher Client bleibt unberührt."
   },
   "mode.requirements.introspection.what": {
-    "en": "9f11bb5247c41fb8",
-    "text": "Ein Aufrufer von /oauth2/introspect authentifiziert sich"
+    "en": "7bd02bda39273b3b",
+    "text": "Ein Aufrufer von /oauth2/introspect authentifiziert sich und erfährt nur etwas über Token, die für ihn bestimmt sind"
   },
   "mode.requirements.introspection.development": {
-    "en": "8a4fb8f785e4d1f4",
-    "text": "Eine JSON-Introspektion nach RFC 7662 antwortet jedem, der die Tokenzeichenfolge besitzt, ohne Anmeldedaten des Clients. Eine JWT-Antwort nach RFC 9701 (Accept: application/token-introspection+jwt) ist in beiden Modi die Ausnahme: ihr aud nennt den Ressourcenserver, der angefragt hat, daher muss sich dieser Aufrufer als Client mit hinterlegten Anmeldedaten authentifizieren und wird andernfalls mit 400 invalid_client abgelehnt."
+    "en": "93d1c8c2762d136e",
+    "text": "Eine JSON-Introspektion nach RFC 7662 antwortet jedem, der die Tokenzeichenfolge besitzt, ohne Anmeldedaten des Clients. Eine JWT-Antwort nach RFC 9701 (Accept: application/token-introspection+jwt) ist in beiden Modi die Ausnahme: ihr aud nennt den Ressourcenserver, der angefragt hat, daher muss sich dieser Aufrufer als Client mit hinterlegten Anmeldedaten authentifizieren und wird andernfalls mit 400 invalid_client abgelehnt. Für einen solchen Aufrufer gilt dieselbe Regel wie im Produktmodus: Ein Token, das nicht für ihn bestimmt ist, wird mit active: false beantwortet."
   },
   "mode.requirements.introspection.product": {
-    "en": "b53ed135725fbe0c",
-    "text": "Jede Introspektionsanfrage muss sich als Client mit Anmeldedaten authentifizieren, die sich prüfen lassen — client_secret_basic oder post, eine Client-Assertion oder ein Zertifikat nach RFC 8705 — und wird andernfalls mit 401 invalid_client abgelehnt (400 bei einer JWT-Anfrage, RFC 9701 Abschnitt 5)."
+    "en": "ac34af2ad23d28fb",
+    "text": "Jede Introspektionsanfrage muss sich als Client mit Anmeldedaten authentifizieren, die sich prüfen lassen — client_secret_basic oder post, eine Client-Assertion oder ein Zertifikat nach RFC 8705 — und wird andernfalls mit 401 invalid_client abgelehnt (400 bei einer JWT-Anfrage, RFC 9701 Abschnitt 5). Der Aufrufer erhält Auskunft über ein Token, das ihm selbst ausgestellt wurde, über eines, dessen aud ihn nennt, und über ein Zugriffstoken für die eigenen Ressourcen dieses Dienstes. Jedes andere Token und ein Refresh-Token eines anderen Clients wird mit active: false beantwortet, wie ein ungültiges."
   },
   "mode.requirements.revocation.what": {
     "en": "5677b3fbce656c33",

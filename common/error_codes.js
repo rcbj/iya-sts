@@ -28195,7 +28195,7 @@ const CODES = [
       'agent is registered, and the person agents.registrationSponsor names ' +
       'still answers for it (#3309).',
     spec: '' },
-  // Identity assertions (#3028): 0900 to 0904. 0873 and 0874 already
+  // Identity assertions (#3028): 0900 to 0905. 0873 and 0874 already
   // name the back-channel request and the portal's find-people refusal.
   { code: 'STS-AGENT-0900',
     summary: 'An identity assertion was not issued because the client did ' +
@@ -28225,6 +28225,18 @@ const CODES = [
       'nothing. The identity provider\'s decision and the realm policy are ' +
       'not this server\'s allow. Nothing was issued (#3028).',
     spec: 'HTTP 400 access_denied' },
+  { code: 'STS-AGENT-0905',
+    summary: 'An access token was not issued, an identity assertion that ' +
+      'names a resource was not issued, or an identity assertion was not ' +
+      'redeemed, because the application that audience or resource names ' +
+      'is mapped to a different authorization server than the one that ' +
+      'was asked. Empty and the id default are the realm\'s default ' +
+      'authorization server. A stored id that is not default names that ' +
+      'profile even when the profile is missing. An audience or resource ' +
+      'that names no registered application is not refused for this. ' +
+      'Nothing was issued, and a redemption that is refused here does ' +
+      'not spend the assertion (#3028).',
+    spec: 'HTTP 400 invalid_target' },
   { code: 'STS-AGENT-0906',
     summary: 'No identity assertion was issued: the audience held a comma ' +
       'or white space, so it is a list and not one authorization server\'s ' +

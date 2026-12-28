@@ -575,6 +575,19 @@ function childMain() {
       return one && one.ok === false;
     }), '2. a client cannot be allowed a list, a name or a URL that is not ' +
       'an http(s) issuer identifier', JSON.stringify(written).slice(0, 600));
+    // AN IDENTITY ASSERTION IS NOT AN ID TOKEN (2026-12-28): one presented
+    // as the subject of another exchange is refused, not renewed.
+    const zeroNineBefore = coded('STS-AGENT-0902');
+    const renewed = fromRefresh.json.access_token ? await as(plain, {
+      grant_type: EXCHANGE, requested_token_type: TYPE + 'id-jag',
+      subject_token: fromRefresh.json.access_token,
+      subject_token_type: TYPE + 'id_token',
+      audience: resourceAs }) : null;
+    note(!!renewed &&
+      refusedAs(renewed, HttpStatus.BAD_REQUEST, 'invalid_request') &&
+      coded('STS-AGENT-0902') === zeroNineBefore + 1,
+    '2. an identity assertion presented as an ID Token is refused',
+    renewed ? brief(renewed) : 'none');
     // The exchange's projection settles the execution session.
     const apart = await exchange(renewing.client, 'access_token',
       { agent_session: 'no-such-session' });

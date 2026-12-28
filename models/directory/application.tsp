@@ -701,6 +701,18 @@ model Application {
     what: "WHERE THE PROTECTED RESOURCE METADATA DOCUMENT WAS FETCHED FROM, when it was fetched rather than pasted or uploaded. Recorded and never dialled again: the fetch is an administrator's act on /admin/applications/new or POST /admin-api/applications/load-resource-metadata, and nothing refreshes it."
   })
   oauthResourceMetadataUrl?: string;
+  // THE RESOURCE AUTHORIZATION SERVER THIS APPLICATION IS MAPPED TO
+  // (#3028). A profile id. Empty means the realm's default authorization
+  // server. It is not appAuthorizationServer, which records where a client
+  // has been seen. The name's oauth prefix puts it on the OAuth 2.0 /
+  // OpenID Connect tab; it stays out of the simple view.
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    from: "the console, the management API, or by hand",
+    what: "THE RESOURCE AUTHORIZATION SERVER THIS APPLICATION IS MAPPED TO, by that authorization server profile's id. An empty value means the realm's default authorization server, whose id is `default`. The console lists that server and each profile configured as a Resource Authorization Server, showing the profile's name and storing its id."
+  })
+  oauthResourceAuthorizationServer?: string;
   @attr(#{
     editable: "multi",
     kind: "multi",
@@ -2207,6 +2219,22 @@ model Application {
     what: "THE TARGETS THIS APPLICATION MAY OBTAIN A TOKEN FOR ON SOMEBODY ELSE'S BEHALF, when it is the INTERMEDIARY of a WS-Trust OnBehalfOf / ActAs request or an RFC 8693 token exchange — the analogue of Kerberos's msDS-AllowedToDelegateTo, on the front end. One application identifier (or the literal audience / AppliesTo) per value. Enforced in product mode; development records what would have been refused on /admin/delegation. appAllowedToActOnBehalfOf on the TARGET is the other way to allow the same pair."
   })
   appAllowedToDelegateTo?: string[];
+  // THE GATEWAYS THAT MAY STAND IN FOR THIS AGENT'S CLIENT (#3028, rcbj
+  // 2026-12-28: a gateway in front of an agent is an application, not an
+  // agent). Read only by the token endpoint's exchange
+  // (`OAuth2Server.exchangeIntermediary()`), on the application of the
+  // agent's own OAuth client. It is not appAllowedToDelegateTo, which names
+  // where this application may get a token FOR: a target listed there is
+  // never a gateway because of it. Protected, because a value lets another
+  // client exchange this agent's tokens as the agent.
+  @protectedField(#{why: "It lets another client exchange this agent's tokens as the agent."})
+  @attr(#{
+    editable: "multi",
+    kind: "multi",
+    from: "the console, the management API, or by hand",
+    what: "THE GATEWAYS THAT MAY STAND IN FOR THE AGENT THIS CLIENT BELONGS TO, on the application of an agent's own OAuth client: one gateway client_id or application identifier per value. A listed gateway, presenting a token this realm issued to this client for the agent and addressed to the gateway (its `aud` names the gateway's client_id, application or one of its oauthAudience values), may exchange it in the agent's place, decided on the agent's own delegation. appAllowedToDelegateTo is not read for this. Empty, no gateway may stand in."
+  })
+  oauthAgentGateway?: string[];
   @attr(#{
     editable: "multi",
     kind: "multi",

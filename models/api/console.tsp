@@ -2369,6 +2369,8 @@ op `getConsoleNewApplicationForm`(`responses/200/content/application~1json/schem
       `sensitive`?: boolean;
       `overrides`?: string;
       `choices`?: NullableArray;
+      `dropdown`?: boolean;
+      `choiceOptions`?: ({ `value`?: string; `label`?: string })[];
       `example`?: NullableString;
       `what`?: string;
       `families`?: (string)[];

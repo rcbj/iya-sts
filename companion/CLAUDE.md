@@ -371,6 +371,20 @@ the lab's own. `agent_lab.js`'s header lists their paths:
   `workload` in a task is a JWT-SVID it shows as the actor token. With
   `version: "2026-07-28"` on a tool place it speaks that MCP, and a call
   answered "input required" has the task wait (#3328).
+  A published gateway that answers a tool call with HTTP 403 and
+  `approval_required` is not the lab's wait. The assistant reads that
+  body, asks this realm's token endpoint for one token whose
+  `authorization_details` is that one `agent_transaction`, and sends the
+  call again once the token is issued. Until the person approves, the
+  run waits, and the same call keeps one transaction id. The lab's own
+  gateway still says `approval-pending`, and the assistant waits with
+  the token it already holds. Where a film names a resource
+  authorization server, the identity assertion is issued and not
+  redeemed here: the access token the gateway is shown is issued by
+  this server, and the payroll exchange is the gateway's, at that
+  server. The payroll service accepts that server's issuer as well. The
+  token still needs its delegation and its session: the gateway that
+  exchanges is an agent below the caller's delegation.
   `agent_a2a.js`: an agent that others ask, over A2A 1.0.
 * `agent_issuers.js`: another organization's issuer. A person signs in there
   on a page with a button for each of its people and no password, and its

@@ -93,7 +93,9 @@ const CHECKS = [
   },
   function operation(call) {
     log.debug("Entering operation().");
-    const named = call.claims.operations;
+    // The claim lists what runs alone. Where a gateway asks about each call,
+    // one that a person approved is not in it.
+    const named = call.tool.gatewayAsks ? null : call.claims.operations;
     log.debug("Leaving operation().");
     return Array.isArray(named) && named.indexOf(call.tool.operation) < 0
       ? "another-operation" : "";

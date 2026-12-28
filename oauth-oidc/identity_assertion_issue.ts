@@ -88,9 +88,6 @@ const ID_JAG_TYPE = 'urn:ietf:params:oauth:token-type:id-jag';
 const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
 const REFRESH_TYPE = 'urn:ietf:params:oauth:token-type:refresh_token';
 const ID_JAG_TYP = 'oauth-id-jag+jwt';
-// An ID Token from this server carries no typ. These name something else.
-const OTHER_TYPS = ['Refresh', 'Bearer', 'at+jwt', 'application/at+jwt',
-  'oauth-id-jag+jwt'];
 
 /**
  * Issues an identity assertion authorization grant at the identity
@@ -267,6 +264,15 @@ class IdentityAssertionIssue {
           'The ID Token is expired, so no identity assertion is issued ' +
           'from it.');
     }
+    // A resource names an application, and that application is issued
+    // only by the authorization server it maps to. The audience of this
+    // assertion is that server's issuer, which is not the server issuing
+    // the assertion. No resource leaves this as it was.
+    const mapped = IdentityAssertionIssue.resourceMapping(input, audience);
+    if (mapped) {
+      log.debug("Leaving IdentityAssertionIssue.mint(). The mapping.");
+      return mapped;
+    }
     const payload: Json = {
       iss: input.issuer, sub: claims.sub, aud: audience,
       client_id: clientId, iat: now, exp: now + life,
@@ -308,6 +314,97 @@ class IdentityAssertionIssue {
     return { ok: true, response: response };
   }
 
+  // The resources, when they name registered applications, must map to
+  // one profile, and `audience` must be that profile's issuer. Compared
+  // with the issuer rather than with this server: an identity provider
+  // issues the assertion, and the Resource Authorization Server is who
+  // `audience` names. A request that names no resource is unchanged.
+  private static resourceMapping(input: Json, audience: string):
+      Refused | null {
+    log.debug("Entering IdentityAssertionIssue.resourceMapping().");
+    const resources = (input.resources || []).map(String).filter(Boolean);
+    if (!resources.length) {
+      log.debug("Leaving IdentityAssertionIssue.resourceMapping(). " +
+                "No resource.");
+      return null;
+    }
+    const applications = require('../common/applications');
+    const ids: string[] = [];
+    resources.forEach(function (one: string): void {
+      const entry = applications.applicationForTarget(one);
+      if (!entry) {
+        return;
+      }
+      const id = applications.resourceAuthorizationServerOf(entry);
+      if (ids.indexOf(id) < 0) {
+        ids.push(id);
+      }
+    });
+    if (!ids.length) {
+      log.debug("Leaving IdentityAssertionIssue.resourceMapping(). None.");
+      return null;
+    }
+    if (ids.length !== 1) {
+      log.debug("Leaving IdentityAssertionIssue.resourceMapping(). " +
+                "Several.");
+      return IdentityAssertionIssue.refusal('STS-AGENT-0905',
+        'invalid_target',
+        'Name resources that are mapped to one authorization server.');
+    }
+    const mapped = ids[0];
+    const issuer = IdentityAssertionIssue.issuerForProfile(input, mapped);
+    if (issuer && audience === issuer) {
+      log.debug("Leaving IdentityAssertionIssue.resourceMapping(). " +
+                "The issuer.");
+      return null;
+    }
+    // A stored id that is not a profile id has no issuer to invent.
+    const where = issuer
+      ? ' Put "' + issuer + '" in audience.'
+      : ' audience has to be that authorization server\'s issuer.';
+    log.debug("Leaving IdentityAssertionIssue.resourceMapping(). Refused.");
+    return IdentityAssertionIssue.refusal('STS-AGENT-0905', 'invalid_target',
+      'The resources are mapped to "' + mapped + '".' + where);
+  }
+
+  // This server's issuer, without a named profile's own segment.
+  private static realmRoot(input: Json): string {
+    log.debug("Entering IdentityAssertionIssue.realmRoot().");
+    const issuer = String(input.issuer || '').replace(/\/+$/, '');
+    const profile = String(input.profileId ||
+      authorizationServers.DEFAULT_ID);
+    const suffix = '/' + profile;
+    const root = profile !== authorizationServers.DEFAULT_ID &&
+      issuer.endsWith(suffix)
+      ? issuer.slice(0, issuer.length - suffix.length) : issuer;
+    log.debug("Leaving IdentityAssertionIssue.realmRoot().");
+    return root;
+  }
+
+  // The issuer identifier of the profile the resources map to, or ''
+  // when that id is not one an issuer can be built for.
+  private static issuerForProfile(input: Json, profileId: string): string {
+    log.debug("Entering IdentityAssertionIssue.issuerForProfile().");
+    const fallback = authorizationServers.DEFAULT_ID;
+    const id = String(profileId || fallback);
+    if (id !== fallback && !authorizationServers.ID_SHAPE.test(id)) {
+      log.debug("Leaving IdentityAssertionIssue.issuerForProfile(). " +
+                "No issuer.");
+      return '';
+    }
+    const root = IdentityAssertionIssue.realmRoot(input);
+    if (!root) {
+      log.debug("Leaving IdentityAssertionIssue.issuerForProfile(). " +
+                "No root.");
+      return '';
+    }
+    const jwt = require('./jwt_access_token');
+    const base = id === fallback ? root : root + '/' + id;
+    const issuer = String(jwt.issuerFor(base) || '');
+    log.debug("Leaving IdentityAssertionIssue.issuerForProfile().");
+    return issuer;
+  }
+
   // An ID Token, or a refresh token this server issued to this client.
   private static subject(input: Json, clientId: string,
       audience: string): Opened | Refused {
@@ -332,16 +429,50 @@ class IdentityAssertionIssue {
         ((e && (e as Error).message) || e));
       claims = null;
     }
-    const typ = String((claims && claims.typ) || '');
+    // AN ID TOKEN IS NAMED BY WHAT IT IS, NOT BY WHAT IT IS NOT (2026-12-28).
+    // The token endpoint's `ownTokenKind()` is asked: no `typ` claim, no
+    // `events`, a header that is no Logout Token's and no identity
+    // assertion's. A list of other kinds let an identity assertion, a Logout
+    // Token or a signed UserInfo answer through, and an assertion whose
+    // audience was the client's own id renewed itself without end.
+    const kind = claims && typeof input.tokenKind === 'function'
+      ? String(input.tokenKind(String(input.subjectToken || ''), claims))
+      : '';
     if (!claims || claims.iss !== input.issuer ||
         typeof claims.sub !== 'string' || !claims.sub ||
+        typeof claims.exp !== 'number' ||
         !IdentityAssertionIssue.hears(claims, clientId) ||
-        OTHER_TYPS.indexOf(typ) >= 0) {
+        kind !== 'id_token' ||
+        (claims.jti && IdentityAssertionIssue.spent(String(claims.jti)))) {
       log.debug("Leaving IdentityAssertionIssue.idTokenClaims().");
       return IdentityAssertionIssue.refusal('STS-AGENT-0902',
         'invalid_request',
         'The ID Token could not be verified as one this authorization ' +
-        'server issued for the client that asks.');
+        'server issued for the client that asks, and still stands by.');
+    }
+    // Native SSO's two other questions of the same token: a key-bound ID
+    // Token is used only with a proof from its key, and one that names a
+    // sign-on session lasts only as long as that session. The token
+    // endpoint answers the first; with nobody to ask, nothing is issued,
+    // as refreshClaims() does without its question.
+    const keyBound = typeof input.boundIdTokenRefusal === 'function'
+      ? input.boundIdTokenRefusal(claims)
+      : { code: 'STS-AGENT-0902', error: 'invalid_request',
+          description: 'The ID Token\'s key binding could not be checked.' };
+    if (keyBound) {
+      log.debug("Leaving IdentityAssertionIssue.idTokenClaims(). Key " +
+                "Binding.");
+      return IdentityAssertionIssue.refusal(String(keyBound.code),
+        String(keyBound.error), String(keyBound.description));
+    }
+    if (claims.sid &&
+        !IdentityAssertionIssue.liveSession(String(claims.sid), input)) {
+      log.debug("Leaving IdentityAssertionIssue.idTokenClaims(). The " +
+                "session.");
+      return IdentityAssertionIssue.refusal('STS-OAUTH-0568',
+        'invalid_grant',
+        'This ID Token came from a sign-on session that has ended, so no ' +
+        'identity assertion is issued from it.');
     }
     log.debug("Leaving IdentityAssertionIssue.idTokenClaims(). Open.");
     return { ok: true, claims: claims };
@@ -419,6 +550,21 @@ class IdentityAssertionIssue {
         'invalid_grant',
         'This refresh token lasts only as long as the sign-on session ' +
         'it came from, and that session has ended.');
+    }
+    // THE REST OF WHAT THE REFRESH GRANT ASKS (2026-12-28): the grant is
+    // not revoked or superseded, the consent it stood on is not withdrawn,
+    // and a token bound to an attested instance or to a certificate is used
+    // with it. The token endpoint answers, from the refresh grant's own
+    // checks; nothing here can say yes without it.
+    const standing = typeof input.refreshStanding === 'function'
+      ? input.refreshStanding(claims)
+      : { code: 'STS-OAUTH-0213', error: 'invalid_grant',
+          description: 'The refresh token\'s grant could not be read.' };
+    if (standing) {
+      log.debug("Leaving IdentityAssertionIssue.refreshClaims(). " +
+                "Its grant.");
+      return IdentityAssertionIssue.refusal(String(standing.code),
+        String(standing.error), String(standing.description));
     }
     const limited = IdentityAssertionIssue.limited(claims, input, audience);
     if (limited) {

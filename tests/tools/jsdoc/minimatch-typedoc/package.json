@@ -1,0 +1,18 @@
+{
+  "name": "minimatch",
+  "version": "11.0.28-typedoc.1",
+  "private": true,
+  "description": "minimatch 11.0.28, as TypeDoc 0.28 calls it: TypeDoc asks for minimatch ^10.2.5 and calls Minimatch#matchOne, which minimatch 11 made private. Every match is made by minimatch 11.0.28 (see index.mjs).",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./index.mjs",
+      "default": "./index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "minimatch-11": "npm:minimatch@11.0.28"
+  }
+}

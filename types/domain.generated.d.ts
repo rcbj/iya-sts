@@ -143,6 +143,7 @@ declare namespace IyaDomain {
     softwareStatementPublisher?: string;
     requiredRole?: string[];
     allowedToDelegateTo?: string[];
+    agentGateway?: string[];
     allowedToActOnBehalfOf?: string[];
     delegationSubjectGroup?: string[];
     delegationSemantics?: string[];
@@ -669,6 +670,7 @@ declare namespace IyaDomain {
     roleGatedPermission?: string[];
     resourceMetadata?: string;
     resourceMetadataUrl?: string;
+    resourceAuthorizationServer?: string;
     delegatedPermission?: string[];
     globalConsent?: string[];
     globalConsentWithdrawn?: string[];

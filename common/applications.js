@@ -1888,6 +1888,54 @@ function tokenResponseTypesProblem(values) {
     'which OAuth 2.1 mode and the FAPI profiles override.';
 }
 
+// #3028: the Resource Authorization Server an application is mapped to.
+// The checked values are `default` and each profile configured as one.
+// The console posts an empty value for the realm's default server, so a
+// save of the OAuth tab does not write `default` onto an application that
+// had none. Empty and `default` mean that server. Issuance reads the
+// stored value through `resourceServerMismatch()`: a token for this
+// application is issued only by that profile. The options are filled
+// when the choices are read, for the dropdown's names.
+let resourceAuthorizationServerOptionsCache = null;
+
+/**
+ * The profile ids `oauthResourceAuthorizationServer` may name.
+ *
+ * The dropdown's options are left in
+ * `resourceAuthorizationServerOptionsCache`: the realm's default server
+ * first, posting nothing, then each Resource Authorization Server by its
+ * name. Read when asked, so a profile saved a moment ago is a choice at
+ * once. `authorization_servers` is required here and not at load: this
+ * module is up before that one is asked to list anything.
+ *
+ * @returns the ids, `default` first
+ */
+function resourceAuthorizationServerChoices() {
+  log.debug("Entering resourceAuthorizationServerChoices().");
+  const servers = require('../oauth-oidc/authorization_servers');
+  const fallback = String(servers.DEFAULT_ID);
+  const view = servers.get(fallback);
+  const named = view && String(view.label || '').trim();
+  const options = [{ value: '', label: named || fallback }];
+  const ids = [fallback];
+  servers.list().forEach(function (one) {
+    const id = one && one.id ? String(one.id) : '';
+    if (!id || id === fallback || ids.indexOf(id) >= 0) {
+      return;
+    }
+    if (!servers.isResourceAuthorization(id)) {
+      return;
+    }
+    const text = String(one.label || '').trim() || id;
+    options.push({ value: id, label: text });
+    ids.push(id);
+  });
+  resourceAuthorizationServerOptionsCache = options;
+  log.debug("Leaving resourceAuthorizationServerChoices(). " +
+            ids.length + " server(s).");
+  return ids;
+}
+
 const ATTRIBUTE_CHOICES = {
   oauthGrantType: function () {
     return FLOW_GRANT_TYPES.slice(0);
@@ -2005,6 +2053,9 @@ const ATTRIBUTE_CHOICES = {
   oauthAccessTokenFormat: function () {
     return settingValues('oauth2.accessTokenFormat');
   },
+  // #3028: `default`, or a profile configured as a Resource Authorization
+  // Server. The console shows the names; the stored value is the id.
+  oauthResourceAuthorizationServer: resourceAuthorizationServerChoices,
   // `default` and this realm's named authentication policies (#1148), read
   // when asked: a policy saved a moment ago is a choice at once.
   appAuthnPolicy: function () {
@@ -2130,6 +2181,9 @@ const CHOICES_CHECKED_HERE = ['oauthTokenEndpointAuthMethod',
   'oauthBackchannelAuthenticationRequestSigningAlg', 'gnapKeyProof',
   'gnapSymmetricAlg', 'gnapInteractionStartModes', 'gnapAccessTokenFormat',
   'oauthAccessTokenFormat',
+  // #3028: a profile id, or `default` for the realm's own server. Empty
+  // is the same server and is not checked here.
+  'oauthResourceAuthorizationServer',
   'acmeAllowedProfiles', 'acmeDefaultProfile', 'estAllowedProfiles',
   'estDefaultProfile', 'scepAllowedProfiles', 'scepDefaultProfile',
   'secretDestProvider', 'secretDestPayload', 'appAuthnPolicy',
@@ -2732,6 +2786,8 @@ const CHOICE_IDS = PROTOCOL_IDS.concat(COMBINED_CHOICES.map(function (one) {
 const FIELD_EXAMPLES = {
   appRequiredRole: 'claims-readers',
   appAllowedToDelegateTo: 'api-backend',
+  // A gateway's client_id, on the application of an agent's own client.
+  oauthAgentGateway: 'mcp-gateway',
   appAllowedToActOnBehalfOf: 'web-frontend',
   appDelegationSubjectGroup: 'cn=delegable,ou=groups,dc=example,dc=com',
   appDelegationSemantics: 'delegation',
@@ -3213,7 +3269,15 @@ function applicationFields() {
           return scope.families.indexOf(id) >= 0;
         });
       })[0] || FIELD_GROUPS[0];
-    return {
+    // Read before the row is built. The Resource Authorization Server's
+    // option names are filled as its choices are read (#3028).
+    // Cleared first: the cache is this module's, and a read that failed
+    // would otherwise leave another realm's servers in the dropdown.
+    if (row.name === 'oauthResourceAuthorizationServer') {
+      resourceAuthorizationServerOptionsCache = null;
+    }
+    const choices = attributeChoices(row.name);
+    const field = {
       attribute: row.name,
       // A list is a list of boxes — unless it is only ever SET, which is
       // one value: `oauthClientSecret` (2026-10-01) holds several records
@@ -3224,7 +3288,7 @@ function applicationFields() {
       editable: row.editable,
       sensitive: !!row.sensitive,
       overrides: row.overrides || '',
-      choices: attributeChoices(row.name),
+      choices: choices,
       example: fieldExample(row.name),
       what: row.what || '',
       families: scope.families,
@@ -3241,6 +3305,18 @@ function applicationFields() {
       section: (fieldSectionOf(row.name) || { id: '' }).id,
       sectionLabel: (fieldSectionOf(row.name) || { label: '' }).label
     };
+    // A dropdown rather than radios (#3028). Only this attribute carries
+    // the two members. A false or a null on every other row is not in the
+    // field model, and the whole answer is then refused (STS-API-0139).
+    // The empty choice posts nothing, and the option text is the profile's
+    // name. No cache means the choices could not be read, so it stays a
+    // text box.
+    if (row.name === 'oauthResourceAuthorizationServer' &&
+        Array.isArray(resourceAuthorizationServerOptionsCache)) {
+      field.dropdown = true;
+      field.choiceOptions = resourceAuthorizationServerOptionsCache;
+    }
+    return field;
   });
   log.debug("Leaving applicationFields(). " + rows.length + " field(s).");
   return rows;
@@ -8427,6 +8503,90 @@ function audienceNamesEntry(entry, aud) {
   return named;
 }
 
+// THE AUTHORIZATION SERVER AN APPLICATION IS MAPPED TO (#3028).
+//
+// `oauthResourceAuthorizationServer` names the profile that may issue an
+// access token for this application. Empty and the literal `default` are
+// the realm's default authorization server. A stored id that is not
+// `default` is that profile even when the profile is no longer stored:
+// nothing else is treated as the default. A sighting (`seen()`, no
+// `appRegisteredBy`) is not an application this mapping constrains, the
+// same line `RegisteredTargets.application()` draws. The four spellings
+// are `audienceNamesEntry()`'s.
+/**
+ * The authorization server profile an application is mapped to.
+ *
+ * @param entry - the application's view
+ * @returns `default`, or the stored profile id
+ */
+function resourceAuthorizationServerOf(entry) {
+  log.debug("Entering resourceAuthorizationServerOf().");
+  const servers = require('../oauth-oidc/authorization_servers');
+  const fallback = String(servers.DEFAULT_ID);
+  const raw = entry && entry.fields
+    ? entry.fields.oauthResourceAuthorizationServer : '';
+  const stored = String(Array.isArray(raw) ? (raw[0] || '') : (raw || ''))
+    .trim();
+  const mapped = (!stored || stored === fallback) ? fallback : stored;
+  log.debug("Leaving resourceAuthorizationServerOf(). " + mapped);
+  return mapped;
+}
+
+/**
+ * The registered application a token audience names, or null.
+ *
+ * `oauthAudience`, then a client id, then the registry identifier, then
+ * the permission base. A sighting is not one.
+ *
+ * @param target - an audience or a resource indicator
+ * @returns the view, or null
+ */
+function applicationForTarget(target) {
+  log.debug("Entering applicationForTarget().");
+  const wanted = String(target == null ? '' : target).trim();
+  if (!wanted) {
+    log.debug("Leaving applicationForTarget(). Nothing was asked for.");
+    return null;
+  }
+  const found = forAudience(wanted) || forClientId(wanted) ||
+    get(wanted) || forPermissionBase(wanted) || null;
+  if (found && !String(found.registeredBy || '')) {
+    log.debug("Leaving applicationForTarget(). A sighting.");
+    return null;
+  }
+  log.debug("Leaving applicationForTarget(). " +
+            (found ? "Registered." : "None."));
+  return found;
+}
+
+/**
+ * Whether a token for `target` may be issued by `profileId`.
+ *
+ * @param target - an audience or a resource indicator
+ * @param profileId - the authorization server being asked
+ * @returns null when it may, or `{ target, mapped, here }` when another
+ *   profile is mapped
+ */
+function resourceServerMismatch(target, profileId) {
+  log.debug("Entering resourceServerMismatch().");
+  const servers = require('../oauth-oidc/authorization_servers');
+  const fallback = String(servers.DEFAULT_ID);
+  const here = String(profileId || fallback).trim() || fallback;
+  const entry = applicationForTarget(target);
+  if (!entry) {
+    log.debug("Leaving resourceServerMismatch(). No application.");
+    return null;
+  }
+  const mapped = resourceAuthorizationServerOf(entry);
+  if (mapped === here) {
+    log.debug("Leaving resourceServerMismatch(). The same server.");
+    return null;
+  }
+  log.debug("Leaving resourceServerMismatch(). " + here + " / " + mapped);
+  return { target: String(target == null ? '' : target), mapped: mapped,
+           here: here };
+}
+
 // A PRIVATE KEY PASTED WITH ITS CERTIFICATE (2026-12-22). Every attribute but
 // the sealed and the withheld ones is published, drawn or sent to a partner,
 // so a value holding a private key is refused whole rather than trimmed: the
@@ -10424,6 +10584,24 @@ function seen(detail) {
     log.debug("Leaving seen(). There was no identifier to record.");
     log.debug("Leaving seen().");
     return null;
+  }
+  // A CLIENT_ID ALREADY LISTED ON ONE ENTRY IS THAT ENTRY (2026-12-27).
+  // seen() files a caller under the client_id it presented, and an entry
+  // made from the console may hold several client ids under another
+  // identifier. Filing a second entry under the bare client_id makes two
+  // registrations answer to one caller (STS-REG-0026), and get() then finds
+  // the empty one first. The sighting is recorded on the entry that already
+  // lists the client_id, in either mode: product creates nothing, and this
+  // is not a create.
+  if (!load(identifier).known) {
+    const listed = forClientId(identifier);
+    if (listed && listed.identifier &&
+        String(listed.identifier) !== identifier) {
+      log.debug("Leaving seen(). It is a client_id of " +
+                listed.identifier + ".");
+      return seen(Object.assign({}, info, {
+        identifier: String(listed.identifier) }));
+    }
   }
   const loaded = load(identifier);
   const record = loaded.record;
@@ -19041,6 +19219,25 @@ function isResourceServer(clientId) {
 }
 
 /**
+ * Every REGISTERED application that lists a client_id, sightings left out
+ * (#3028). `forClientId()` answers the first entry and only warns about a
+ * second; a caller that decides who may act for whom on the answer asks
+ * this instead, and takes no entry unless there is exactly one.
+ *
+ * @param clientId - the client_id
+ * @returns the applications' views, possibly empty
+ */
+function registeredForClientId(clientId) {
+  log.debug("Entering registeredForClientId().");
+  const wanted = String(clientId == null ? '' : clientId).trim();
+  const found = wanted ? lookedUp('byClientId', wanted).filter(function (row) {
+    return !!String(row.registeredBy || '');
+  }) : [];
+  log.debug("Leaving registeredForClientId(). " + found.length + ".");
+  return found;
+}
+
+/**
  * Returns the application whose `oauthClientId` lists a value, matched exactly.
  *
  * @param clientId - the client id
@@ -21571,6 +21768,10 @@ module.exports = {
   stepUpAttributeProblem: stepUpAttributeProblem,
   stepUpRequirementOf: stepUpRequirementOf,
   audienceNamesEntry: audienceNamesEntry,
+  // #3028: which authorization server may issue a token for an application.
+  resourceAuthorizationServerOf: resourceAuthorizationServerOf,
+  applicationForTarget: applicationForTarget,
+  resourceServerMismatch: resourceServerMismatch,
   requestUriProblem: requestUriProblem,
   REQUEST_OBJECT_ATTRIBUTES: REQUEST_OBJECT_ATTRIBUTES,
   REQUEST_OBJECT_DEFAULT_ENC: REQUEST_OBJECT_DEFAULT_ENC,
@@ -21726,6 +21927,7 @@ module.exports = {
   // The client_id lookup beside it, exported for oauth2.js's audienceScopes().
   // Two lookups rather than one that tries both — see forClientId()'s header.
   forClientId: forClientId,
+  registeredForClientId: registeredForClientId,
   // Every entry registering it, for a caller choosing among them (the token
   // exchange's Kerberos output, which wants the Kerberos service).
   everyForClientId: everyForClientId,

@@ -215,6 +215,10 @@ interface ApprovalRow extends Bound {
   standingId: string;
   /** The kind it was approved as, which is `approval` where it is absent. */
   given?: string;
+  /** The versions it was checked with (#3267), which a waiting one keeps. */
+  schemas?: Json;
+  /** The details no schema says anything of. */
+  unchecked?: string[];
   /** The call that waits for it, and the newest states its caller was given,
    *  each its time and its hash. */
   call?: string;
@@ -223,10 +227,6 @@ interface ApprovalRow extends Bound {
   ciba?: string;
   /** What the client said in its `binding_message`. */
   message?: string;
-  /** The versions it was checked with (#3267), which a waiting one keeps. */
-  schemas?: Json;
-  /** The details no schema says anything of. */
-  unchecked?: string[];
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;

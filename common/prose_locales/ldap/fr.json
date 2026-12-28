@@ -607,6 +607,10 @@
     "en": "0e8c5a19327706e7",
     "text": "L’ADRESSE D’OÙ LE DOCUMENT DE MÉTADONNÉES DE RESSOURCE PROTÉGÉE A ÉTÉ RÉCUPÉRÉ, lorsqu’il a été récupéré plutôt que collé ou téléversé. Enregistrée et jamais rappelée : la récupération est un acte d’administrateur sur /admin/applications/new ou POST /admin-api/applications/load-resource-metadata, et rien ne l’actualise."
   },
+  "applications.schema.attributes.oauthResourceAuthorizationServer.what": {
+    "en": "fe6b951060e3b768",
+    "text": "LE SERVEUR D’AUTORISATION DE RESSOURCES AUQUEL CETTE APPLICATION EST ASSOCIÉE, par l’id du profil de ce serveur d’autorisation. Une valeur vide désigne le serveur d’autorisation par défaut du domaine, dont l’id est `default`. La console liste ce serveur et chaque profil configuré comme serveur d’autorisation de ressources, en affichant le nom du profil et en enregistrant son id."
+  },
   "applications.schema.attributes.oauthDelegatedPermission.what": {
     "en": "78e514ee83d20e97",
     "text": "UNE PERMISSION QUI A ÉTÉ ACCORDÉE À CETTE APPLICATION SUR UNE AUTRE — l’identifiant de permission complet, URI de base et nom ensemble : `https://example.com/write`. C’est la RELATION DE DÉLÉGATION, et elle est détenue par le CLIENT plutôt que par la ressource pour la raison d’Entra et une de plus : le client est la partie qui la nommera dans une `scope` ; l’entrée qui répond à « cette requête peut-elle être honorée » est donc l’entrée qu’identifie la requête.\n\n**ELLE EST LUE, et elle l’est au seul endroit qui décide de ce que dit un jeton.** Une valeur de `scope` correspondant à une permission définie devient l’`aud` du jeton d’accès (l’URI de base) et sa `scope` (le nom) — voir audienceScopes() dans oauth2.js. En MODE PRODUIT, une permission non accordée est refusée avec `invalid_scope` aux points de terminaison d’autorisation et de jeton, toujours. En développement, elle est signalée et ne REFUSE rien sauf si `oauth2.delegatedPermissionsEnforced` est activé, ce qui n’est pas le cas par défaut : un client en test est mis à l’épreuve des deux réponses.\n\nUNE VALEUR QUI NE CORRESPOND À AUCUNE PERMISSION DÉFINIE N’EST PAS UNE ERREUR ET N’EST PAS MASQUÉE. L’entrée de la ressource a pu être supprimée, ou la permission lui avoir été retirée ; `/admin/delegation` affiche un tel octroi comme ORPHELIN, soit la même honnêteté à trois états que le reste de cette console applique à un nom qu’elle ne peut pas résoudre."
@@ -1142,6 +1146,10 @@
   "applications.schema.attributes.appAllowedToDelegateTo.what": {
     "en": "5308a92257a7b8f9",
     "text": "LES CIBLES POUR LESQUELLES CETTE APPLICATION PEUT OBTENIR UN JETON AU NOM DE QUELQU’UN D’AUTRE, lorsqu’elle est l’INTERMÉDIAIRE d’une requête WS-Trust OnBehalfOf / ActAs ou d’un échange de jeton RFC 8693 — l’équivalent de msDS-AllowedToDelegateTo de Kerberos, côté frontal. Un identifiant d’application (ou l’audience / l’AppliesTo littéral) par valeur. Appliqué en mode produit ; le mode développement consigne sur /admin/delegation ce qui aurait été refusé. appAllowedToActOnBehalfOf sur la CIBLE est l’autre manière d’autoriser la même paire."
+  },
+  "applications.schema.attributes.oauthAgentGateway.what": {
+    "en": "1fc2c23abdf00101",
+    "text": "LES PASSERELLES QUI PEUVENT SE SUBSTITUER À L’AGENT AUQUEL APPARTIENT CE CLIENT, sur l’application du client OAuth propre d’un agent : un client_id de passerelle ou un identifiant d’application par valeur. Une passerelle listée, présentant un jeton que ce domaine a émis à ce client pour l’agent et adressé à la passerelle (son `aud` nomme le client_id de la passerelle, son application ou l’une de ses valeurs oauthAudience), peut l’échanger à la place de l’agent, la décision reposant sur la délégation propre de l’agent. appAllowedToDelegateTo n’est pas lu pour cela. Vide, aucune passerelle ne peut se substituer à l’agent."
   },
   "applications.schema.attributes.appAllowedToActOnBehalfOf.what": {
     "en": "ec2ab22c5113f585",

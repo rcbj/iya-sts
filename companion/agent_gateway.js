@@ -162,8 +162,15 @@ class AgentGateway {
         scopes: String(read.claims.scope || "").split(" ").filter(Boolean),
         audiences: [].concat(read.claims.aud) });
     }
+    // A token this gateway was issued standing in for the agent has the
+    // gateway on top of its chain: the agent is the first that is not this
+    // gateway, in either of its subject forms.
+    const self = String(this.lab.config.gateway.client || "");
+    const agent = (caller.chain || []).filter(function (one) {
+      return one !== self && one !== "urn:sts:client:" + self;
+    })[0] || caller.agent;
     const got = await this.lab.service.evaluate({
-      subject: { type: "agent", id: caller.agent },
+      subject: { type: "agent", id: agent },
       action: { name: operation },
       resource: { type: "tool", id: tool.resource },
       context: { sts_agent: named,

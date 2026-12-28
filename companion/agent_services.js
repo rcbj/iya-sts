@@ -69,6 +69,7 @@ function read(given, origin) {
           description: String(tool.description || tool.name || ""),
           scope: String(tool.scope || ""),
           operation: String(tool.operation || ""),
+          gatewayAsks: tool.gatewayAsks === true,
           resource: String(tool.resource || audience),
           effect: String(tool.effect || EFFECTS[0]),
           collection: String(tool.collection || ""),

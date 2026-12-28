@@ -863,6 +863,30 @@
     "en": "48f9c0318f104300",
     "text": "Sur TLS, chaque cookie est préfixé __Host-, ou __Secure- lorsqu’il porte un Domain, et un cookie sans préfixe est ignoré. Le préfixe est appliqué une seule fois, par le processus qui détient le socket."
   },
+  "mode.requirements.transaction-identifiers.what": {
+    "en": "a5aa197c12e15ca2",
+    "text": "Une opération marquée exige un identifiant de transaction qui lui est propre"
+  },
+  "mode.requirements.transaction-identifiers.development": {
+    "en": "db9173f565c55e45",
+    "text": "transactions.enforce vaut warn par défaut : une opération marquée envoyée sans Iya-Transaction-ID s’exécute, et le journal d’audit consigne transaction.missing. Un identifiant envoyé est échangé une fois, et une seconde utilisation est refusée."
+  },
+  "mode.requirements.transaction-identifiers.product": {
+    "en": "350f8605a9d80381",
+    "text": "transactions.enforce vaut on par défaut : une opération marquée envoyée sans Iya-Transaction-ID est refusée avec 400 et rien n’est fait. Un administrateur peut choisir warn ou off dans un domaine, et un stockage mis à niveau depuis 1.1.x garde warn jusqu’à ce que quelqu’un le change."
+  },
+  "mode.requirements.protocol-leaving-notice.what": {
+    "en": "8021c19ccd18b8c4",
+    "text": "Une redirection de protocole qui quitte ce service demande d’abord à la personne"
+  },
+  "mode.requirements.protocol-leaving-notice.development": {
+    "en": "d2f2671527eca11c",
+    "text": "security.protocolLeavingNotice est désactivé par défaut : le navigateur va aussitôt vers la partie de confiance ou le partenaire de fédération."
+  },
+  "mode.requirements.protocol-leaving-notice.product": {
+    "en": "14ef80df63282465",
+    "text": "security.protocolLeavingNotice est activé par défaut : un navigateur qui quitterait ce service s’arrête sur une page qui montre l’adresse, avec Continuer et Annuler, et rien n’est transmis avant Continuer. Un programme qui n’envoie pas les en-têtes de navigation d’un navigateur est envoyé directement, tout comme une adresse de ce service. Un administrateur peut le désactiver dans un domaine."
+  },
   "mode.requirements.access-decisions-fail-closed.what": {
     "en": "e0e941b53824cae6",
     "text": "Une décision d’accès impossible à prendre vaut refus"
@@ -996,16 +1020,16 @@
     "text": "Les grants authorization code et refresh, et ni le grant client credentials (RFC 6749 section 4.4 le définit pour les clients confidentiels ; OAuth 2.1 section 4.2 le dit explicitement) ni le grant resource owner password (RFC 9700 section 2.4 : il MUST NOT être utilisé). Un client confidentiel n’est pas concerné."
   },
   "mode.requirements.introspection.what": {
-    "en": "9f11bb5247c41fb8",
-    "text": "Un appelant de /oauth2/introspect s’authentifie"
+    "en": "7bd02bda39273b3b",
+    "text": "Un appelant de /oauth2/introspect s’authentifie, et n’apprend rien que sur les jetons qui lui sont destinés"
   },
   "mode.requirements.introspection.development": {
-    "en": "8a4fb8f785e4d1f4",
-    "text": "Une introspection JSON RFC 7662 répond à quiconque détient la chaîne du jeton, sans identifiant client. Une réponse JWT RFC 9701 (Accept: application/token-introspection+jwt) fait exception dans les deux modes : son aud nomme le serveur de ressources qui a demandé, si bien que cet appelant doit s’authentifier comme un client disposant d’un identifiant enregistré, faute de quoi il est refusé avec 400 invalid_client."
+    "en": "93d1c8c2762d136e",
+    "text": "Une introspection JSON RFC 7662 répond à quiconque détient la chaîne du jeton, sans identifiant client. Une réponse JWT RFC 9701 (Accept: application/token-introspection+jwt) fait exception dans les deux modes : son aud nomme le serveur de ressources qui a demandé, si bien que cet appelant doit s’authentifier comme un client disposant d’un identifiant enregistré, faute de quoi il est refusé avec 400 invalid_client. Cet appelant est soumis à la même règle qu’en mode produit : un jeton qui ne lui est pas destiné reçoit la réponse active: false."
   },
   "mode.requirements.introspection.product": {
-    "en": "b53ed135725fbe0c",
-    "text": "Chaque requête d’introspection doit s’authentifier comme un client avec un identifiant qui est vérifié — client_secret_basic ou post, une assertion client ou un certificat RFC 8705 —, faute de quoi elle est refusée avec 401 invalid_client (400 pour une requête JWT, RFC 9701 section 5)."
+    "en": "ac34af2ad23d28fb",
+    "text": "Chaque requête d’introspection doit s’authentifier comme un client avec un identifiant qui est vérifié — client_secret_basic ou post, une assertion client ou un certificat RFC 8705 —, faute de quoi elle est refusée avec 401 invalid_client (400 pour une requête JWT, RFC 9701 section 5). L’appelant est renseigné sur un jeton émis pour lui-même, sur un jeton dont l’aud le nomme et sur un jeton d’accès aux ressources propres de ce service. Tout autre jeton, ainsi qu’un jeton d’actualisation d’un autre client, reçoit la réponse active: false, comme un jeton non valide."
   },
   "mode.requirements.revocation.what": {
     "en": "5677b3fbce656c33",

@@ -141,6 +141,8 @@ runInDocker()
       mkdir -p /tmp/tools
       cp /src/'"${TOOLS}"'/package.json /src/'"${TOOLS}"'/package-lock.json \
          /tmp/tools/
+      # TypeDoc'"'"'s minimatch, a package in the tools directory (its index.mjs).
+      cp -r /src/'"${TOOLS}"'/minimatch-typedoc /tmp/tools/
       cd /tmp/tools
       npm ci --no-audit --no-fund --ignore-scripts --loglevel=error
       cd /src/'"${TOOLS}"'

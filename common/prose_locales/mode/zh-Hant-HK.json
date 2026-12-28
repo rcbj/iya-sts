@@ -112,12 +112,12 @@
     "text": "授權碼與重新整理授權類型；不包括客戶端認證授權類型（RFC 6749 第 4.4 節將其定義給機密客戶端；OAuth 2.1 第 4.2 節明確如此規定），也不包括資源擁有者密碼授權類型（RFC 9700 第 2.4 節：MUST NOT 使用）。機密客戶端不受影響。"
   },
   "mode.requirements.introspection.development": {
-    "en": "8a4fb8f785e4d1f4",
-    "text": "RFC 7662 JSON 內省會回應任何持有權杖字串的人，無需客戶端認證資訊。RFC 9701 JWT 回應（Accept: application/token-introspection+jwt）在兩種模式下都是例外：其 aud 指名提出請求的資源伺服器，因此該呼叫端必須以已登錄認證資訊的客戶端身分進行驗證，否則以 400 invalid_client 拒絕。"
+    "en": "93d1c8c2762d136e",
+    "text": "RFC 7662 JSON 內省會回應任何持有權杖字串的人，無需客戶端認證資訊。RFC 9701 JWT 回應（Accept: application/token-introspection+jwt）在兩種模式下都是例外：其 aud 指名提出請求的資源伺服器，因此該呼叫端必須以已登錄認證資訊的客戶端身分進行驗證，否則以 400 invalid_client 拒絕。此類呼叫端受到與產品模式相同的約束：並非供它使用的權杖以 active: false 回應。"
   },
   "mode.requirements.introspection.product": {
-    "en": "b53ed135725fbe0c",
-    "text": "每個內省請求都必須以能通過驗證的認證資訊作為客戶端進行驗證——client_secret_basic 或 post、客戶端斷言，或 RFC 8705 憑證——否則以 401 invalid_client 拒絕（JWT 請求則為 400，RFC 9701 第 5 節）。"
+    "en": "ac34af2ad23d28fb",
+    "text": "每個內省請求都必須以能通過驗證的認證資訊作為客戶端進行驗證——client_secret_basic 或 post、客戶端斷言，或 RFC 8705 憑證——否則以 401 invalid_client 拒絕（JWT 請求則為 400，RFC 9701 第 5 節）。呼叫端可得知簽發給它自己的權杖、aud 指名它的權杖，以及用於本服務自身資源的存取權杖。任何其他權杖，以及其他客戶端的重新整理權杖，均以 active: false 回應，與無效權杖相同。"
   },
   "mode.requirements.revocation.development": {
     "en": "99c5947846bf5a05",

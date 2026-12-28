@@ -121,8 +121,12 @@ assertion with no interaction is refused, and derives its token instead.
 issuer was trusted to say who a person is. A JWT or a SAML assertion that
 names a local agent is refused at the bearer grants and as either token of an
 exchange. An assertion whose `typ` header says it is a
-[workload grant or an identity assertion](agent-tokens.md) is refused too: no
-platform can be registered yet. An exchange never issues one of those two.
+[workload grant or an identity assertion](agent-tokens.md) is redeemed only
+at its own grant, against a [registered platform](#agent-platforms), and is
+refused as either token of an exchange (`STS-AGENT-0604`). An exchange never
+issues a workload grant (`STS-AGENT-0603`). It issues an identity assertion
+only when it asks for one, at the authorization server that issues them
+([A person from an outside identity provider](agent-tokens.md#a-person-from-an-outside-identity-provider)).
 
 **A person cannot sign in to an agent's own client without delegating to that
 agent.** The authorization code flow, the device grant, CIBA and a GNAP
@@ -495,18 +499,21 @@ reads the same numbers from `POST /admin-api/agents/clientTokens`, with the
 scope that recording takes. The management API, SCIM and LDAP record a client
 without asking.
 
-The credential starts **active** only when a reader sees the agent as
-active or restricted. Otherwise it starts **inactive**. It stays inactive
-until an administrator activates that credential, and only once the agent
-itself is active or restricted. An OAuth client whose credential is
-inactive, suspended or revoked, or whose agent is not active or restricted,
-does not authenticate: the token, authorization, pushed authorization,
-device authorization, backchannel authentication and introspection endpoints
-refuse it, and so do GNAP and WS-Trust. It may still revoke a token. Every
-client id of one application is the same credential. If the register cannot
-be read, the client is refused until it can. Suspending one credential does not
-suspend the others. Resuming the agent does not make a suspended
-credential active again.
+The credential starts **active** only when a reader sees the agent as active
+or restricted. Otherwise it starts **inactive**. It stays inactive until an
+administrator activates that credential, and only once the agent itself is
+active or restricted. While the agent is active or restricted, the agent's
+page on the console lists each credential that is inactive or suspended above
+its tabs, with an **Activate credential** button beside it for a reader who may write.
+Resuming the agent does not bring back a suspended credential. An OAuth client whose
+credential is inactive, suspended or revoked, or whose agent is not active or
+restricted, does not authenticate: the token, authorization, pushed
+authorization, device authorization, backchannel authentication and
+introspection endpoints refuse it, and so do GNAP and WS-Trust. It may still
+revoke a token. Every client id of one application is the same credential. If
+the register cannot be read, the client is refused until it can. Suspending
+one credential does not suspend the others. Resuming the agent does not make a
+suspended credential active again.
 
 An answer says whether the credential is **usable**. Usable means the
 credential is active and a reader sees the agent as active or restricted.
@@ -1272,8 +1279,8 @@ the accountability record. Each tab has an address of its own, such as
 `/admin/agent-holds`, so a link to one opens it.
 
 The first tab draws the list and, with `?agent=<id>`, one agent, with tabs for
-its overview, its people, its credentials, what it may do, stopping and
-reviewing it, and its sessions and audit trail.
+its overview, its people, its credentials, what it may do, its schemas,
+stopping and reviewing it, and its sessions and audit trail.
 The filter is a GET. Update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its governance, its
 credentials, its attestation digests, its
