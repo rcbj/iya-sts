@@ -36,6 +36,7 @@ delete process.env.CONFIG_FILE;
 
 const fs = require('fs');
 const path = require('path');
+const { dialled } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'mariadb_schema',
   level: process.env.LOG_LEVEL || 'info' });
@@ -548,14 +549,14 @@ async function floorAsTheApplication(t, sql) {
     return m ? m[0].replace(/;$/, '') : '';
   };
   const procedures = ['sts_audit_retain', 'sts_audit_purge_realm'];
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   let owner = null;
   let app = null;
   try {
     await admin.query('CREATE DATABASE ' + scratch);
-    owner = knexStore.openPool({ connectionString:
-      url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1') }, { max: 2 });
+    owner = knexStore.openPool(dialled(
+      url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1')), { max: 2 });
     await owner.query('CREATE TABLE sts_realms (id VARCHAR(64) PRIMARY KEY, ' +
                       'retiring_at BIGINT)');
     await owner.query('CREATE TABLE sts_audit (realm VARCHAR(64) NOT NULL, ' +
@@ -579,8 +580,8 @@ async function floorAsTheApplication(t, sql) {
                         ' TO \'' + user + '\'@\'%\'');
     }
     const parsed = new URL(url.replace(/^mariadb:/, 'http:'));
-    app = knexStore.openPool({ connectionString: 'mariadb://' + user +
-      ':probe-app@' + parsed.host + '/' + scratch }, { max: 2 });
+    app = knexStore.openPool(dialled('mariadb://' + user +
+      ':probe-app@' + parsed.host + '/' + scratch), { max: 2 });
     const probe = auditPortable.forDriver({
       dialect: sqlDialect.forEngine('mariadb'), pool: app });
     const hidden = await app.query('SELECT COUNT(*) AS n FROM ' +

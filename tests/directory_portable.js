@@ -47,6 +47,7 @@ const directoryPortable = require('../persistence/directory_portable');
 const mariadbQueries = require('../persistence/directory_queries_mariadb');
 const directoryQueries = require('../persistence/directory_queries');
 const directoryCodec = require('../persistence/directory_codec');
+const { dialled } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'directory_portable',
   level: process.env.LOG_LEVEL || 'info' });
@@ -1253,13 +1254,13 @@ async function againstMariadb(t) {
   const knexStore = require('../persistence/knex_store');
   const schemaMariadb = require('../persistence/schema_mariadb');
   const scratch = 'directory_' + process.pid;
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
   const scoped = url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1');
-  const poolA = knexStore.openPool({ connectionString: scoped }, { max: 8 });
-  const poolB = knexStore.openPool({ connectionString: scoped }, { max: 8 });
-  const tally = knexStore.openPool({ connectionString: scoped }, { max: 2 });
+  const poolA = knexStore.openPool(dialled(scoped), { max: 8 });
+  const poolB = knexStore.openPool(dialled(scoped), { max: 8 });
+  const tally = knexStore.openPool(dialled(scoped), { max: 2 });
   try {
     for (const object of schemaMariadb.SCHEMA_OBJECTS) {
       await poolA.query(object.statement);

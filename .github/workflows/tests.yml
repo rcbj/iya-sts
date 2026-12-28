@@ -93,10 +93,11 @@ on:
   # mode jobs and the two OpenID conformance jobs are hours of runner time
   # each, and the account has a finite number of them. A push or a pull
   # request runs the cheap jobs (mirror, dependency-windows, build, unit,
-  # rust, openapi-breaking); the whole suite is `gh workflow run tests.yml --ref
-  # develop`, started deliberately once a batch of fixes has landed. THE ONE
-  # EXCEPTION IS FUZZ (rcbj, 2026-11-17): it runs on a push to main (a release)
-  # and on a dispatch only when the `fuzz` input asks (see the mode job).
+  # unit-databases, rust, openapi-breaking); the whole suite is `gh workflow
+  # run tests.yml --ref develop`, started deliberately once a batch of fixes
+  # has landed. THE ONE EXCEPTION IS FUZZ (rcbj, 2026-11-17): it runs on a
+  # push to main (a release) and on a dispatch only when the `fuzz` input
+  # asks (see the mode job).
   # `coverage` adds the coverage run to a dispatch.
   workflow_dispatch:
     inputs:
@@ -366,6 +367,79 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-report-unit
+          path: tests/report
+          if-no-files-found: warn
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # THE IN-PROCESS FILES THAT NEED A DATABASE, AGAINST REAL ONES (rcbj,
+  # 2026-12-28). `unit` runs every tests/*.js with no database, so the
+  # sections of the files that read STS_TEST_POSTGRES_URL or
+  # STS_TEST_MARIADB_URL are skipped there. This job starts the compose
+  # stack's own PostgreSQL and MariaDB (docker-compose-run-tests.yml's
+  # `postgres`, `mariadb-tls` and `mariadb`: the same images, settings, TLS
+  # and users, plus prepared transactions) and runs exactly those files in
+  # the tests image on their network with both variables set. A file that
+  # still skips for want of a database FAILS the job.
+  # .github/scripts/unit-databases.sh is the whole of it and says why.
+  #
+  # Where `unit` runs, and not on a merge group: it needs `build`. The keys
+  # are made at run time by the databases' own scripts; no secret is read
+  # but the token that pulls the two database images from the mirror.
+  # ---------------------------------------------------------------------------
+  unit-databases:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
+
+      - name: Free disk
+        run: .github/scripts/runner-host.sh free-disk
+
+      - name: Sample the runner's memory and disk
+        run: nohup .github/scripts/runner-host.sh sample tests/report/runner/resources.log > /dev/null 2>&1 &
+
+      # See the build job: postgres and MariaDB come from the private mirror.
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Download the images
+        uses: actions/download-artifact@v8
+        with:
+          name: stack-images
+          path: ${{ runner.temp }}
+
+      - name: Load the images
+        run: .github/scripts/stack-images.sh load "${RUNNER_TEMP}/stack-images.tar.zst"
+
+      - name: Start PostgreSQL and MariaDB
+        run: .github/scripts/unit-databases.sh up
+
+      - name: Run the database files
+        run: .github/scripts/unit-databases.sh run
+
+      - name: Stop the databases
+        if: always()
+        run: .github/scripts/unit-databases.sh down
+
+      # See the unit job.
+      - name: Normalize report permissions
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" tests/report || true
+
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-report-unit-databases
           path: tests/report
           if-no-files-found: warn
           retention-days: 30

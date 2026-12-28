@@ -46,7 +46,7 @@ const mintedPortable = require('../persistence/minted_portable');
 const mintedQueries = require('../persistence/minted_queries');
 const sessionQueries = require('../persistence/session_queries');
 
-const { onDatabase } = require('./tools/database_url');
+const { onDatabase, dialled } = require('./tools/database_url');
 
 const log = require('bunyan').createLogger({ name: 'minted_portable',
   level: process.env.LOG_LEVEL || 'info' });
@@ -1026,11 +1026,11 @@ async function againstMariadb(t) {
   const knexStore = require('../persistence/knex_store');
   const schemaMariadb = require('../persistence/schema_mariadb');
   const scratch = 'minted_portable_' + process.pid;
-  const admin = knexStore.openConnection({ connectionString: url });
+  const admin = knexStore.openConnection(dialled(url));
   await admin.connect();
   await admin.query('CREATE DATABASE ' + scratch);
   const scoped = onDatabase(url, scratch);
-  const pool = knexStore.openPool({ connectionString: scoped }, { max: 2 });
+  const pool = knexStore.openPool(dialled(scoped), { max: 2 });
   try {
     for (const object of schemaMariadb.SCHEMA_OBJECTS) {
       await pool.query(object.statement);
