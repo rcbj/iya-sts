@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5861** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5865** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -70,7 +70,7 @@ is an ordinary outcome.
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 33
 * [Federation (`STS-FED`)](#sts-fed) — 232
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 265
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 269
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
@@ -3314,7 +3314,7 @@ Raised from: kerberos/.
 | `STS-KRB-0126` | The acceptor was presented a ticket for a Kerberos realm the trust realm it was reached in does not serve. | KRB_AP_ERR_NOT_US (35); over SPNEGO, HTTP 401 |
 | `STS-KRB-0127` | Two trust realms answer to one Kerberos realm name (a restored or replicated realm the registry did not re-judge), so the KDC routes that name to the first and not the second. | none (logged when the router finds it) |
 | `STS-KRB-0128` | A Kerberos key act — creating, rotating, deleting or clearing a stored key — was asked of a trust realm that has no KDC, so there is no principal for the key to belong to. | HTTP 400 { ok: false, errors } / 303 with error= |
-| `STS-KRB-0129` | An AS-REQ, or an S4U2Self naming a person, was refused because that person's account is disabled. | KDC_ERR_CLIENT_REVOKED (18) |
+| `STS-KRB-0129` | An AS-REQ, an S4U2Self naming a person, or a ticket of a person of another realm of this service was refused because that person's account is disabled. | KDC_ERR_CLIENT_REVOKED (18) |
 | `STS-KRB-0130` | A keytab was asked for a name that is not a person in this trust realm's directory (no directory, no usable single-component name, or no entry). | HTTP 400 { ok: false, errors } / a 400 portal page |
 | `STS-KRB-0131` | A keytab was refused because the product KDC holds no current keys for the person — none derived yet, derived from an older password, unreadable, or krb5.personKeys off. | HTTP 400 { ok: false, errors } / a 400 portal page |
 | `STS-KRB-0132` | A keytab was refused because the password given does not derive the key the product KDC holds for the person, or none was given. | HTTP 400 { ok: false, errors } / a 400 portal page |
@@ -3392,7 +3392,7 @@ Raised from: kerberos/.
 | `STS-KRB-0204` | A request worker failed a Kerberos message from TCP or UDP 88 before answering it (the worker went away, or the operation threw); it is not answered again in the front process, because the worker may already have written (2026-10-07). | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
 | `STS-KRB-0205` | A request worker answered a Kerberos message from TCP or UDP 88 with no reply bytes; the client is told the KDC is unavailable (2026-10-07). | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
 | `STS-KRB-0206` | The message router a service deployed as cells installs on TCP and UDP 88 failed on a message; it is answered by this cell's KDC as it was before the router (#588, 2026-10-12). | none — #98, RFC 4120 7.2 |
-| `STS-KRB-0207` | A Kerberos message on TCP or UDP 88 whose client is homed in another cell could not be answered there (the cell unreachable, or no reply); the client is told the KDC is unavailable, fail-closed (#588, 2026-10-12). | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9; #98 D6 |
+| `STS-KRB-0207` | A Kerberos message on TCP or UDP 88 whose client is homed in another cell could not be answered there (the cell unreachable, or no reply), or that cell could not be asked about a ticket shown here (#3440), as while it runs an earlier version; the client is told the KDC is unavailable, fail-closed (#588, 2026-10-12). | KDC_ERR_SVC_UNAVAILABLE (29), KRB_ERR_GENERIC (60) from the acceptor; RFC 4120 7.5.9; #98 D6 |
 | `STS-KRB-0208` | Another cell relayed a Kerberos message here with no message in it; the inter-cell operation kdc-message failed (#588, 2026-10-12). | none — #98 |
 | `STS-KRB-0209` *(retired)* | kerberos/spnego_pages.ts is present and did not load, so GET /spnego or /spnego/protected drew its page on the server, as a copy without that module does (#583). The negotiation itself is unaffected. Retired by #595: the demonstration that raised it moved to the development companion. | logged; the page is drawn server-side |
 | `STS-KRB-0210` | No random key could be made for the Kerberos acceptor's SPN, whose configured krb5.servicePassword product refused (empty or the published default), so the acceptor accepts no ticket. | — |
@@ -3414,7 +3414,7 @@ Raised from: kerberos/.
 | `STS-KRB-0226` | A referral was refused: the path would cross more trusts than krb5.maxReferralHops allows. | KDC_ERR_PATH_NOT_ACCEPTED (28); RFC 4120 section 3.3.3.2 |
 | `STS-KRB-0227` | A cross-realm ticket was refused: it came through a non-transitive trust for somebody not of the partner's own realm, or would be referred onward through one. | KDC_ERR_PATH_NOT_ACCEPTED (28); [MS-ADTS] 6.1.6.7.9 |
 | `STS-KRB-0228` | A cross-realm ticket's path failed the transited-policy check: a realm on it is outside the trust's routed namespace, is this realm, is elided, or no enabled trust accepts its issuer. | KDC_ERR_PATH_NOT_ACCEPTED (28); RFC 4120 sections 2.7, 3.3.3.2 |
-| `STS-KRB-0229` | A cross-realm ticket-granting ticket was refused: the trust it came through is disabled, or holds no incoming key. | KDC_ERR_S_PRINCIPAL_UNKNOWN (7) |
+| `STS-KRB-0229` | A cross-realm ticket-granting ticket was refused: the trust it came through is disabled, holds no incoming key, or is recorded as an external partner's with the name of a realm served here. | KDC_ERR_S_PRINCIPAL_UNKNOWN (7) |
 | `STS-KRB-0230` | An S4U request or a forwarded TGT across a Kerberos trust was refused by the issuance policy: the trust is disabled, or does not accept the user's realm (no incoming key). | KDC_ERR_POLICY (12) |
 | `STS-KRB-0231` | S4U2Self for a user of another Kerberos realm was refused: the service does not list that realm in krb5S4uSelfRealm. | KDC_ERR_POLICY (12); [MS-SFU] 3.1.5.1.1.2 |
 | `STS-KRB-0232` | Classic constrained delegation across a Kerberos trust was refused by the front end's realm: its own krb5.crossRealmClassicDelegation is off, so it does not refer the evidence. | KDC_ERR_POLICY (12) or KDC_ERR_BADOPTION (13); [MS-SFU] 3.2.5.2 |
@@ -3445,12 +3445,16 @@ Raised from: kerberos/.
 | `STS-KRB-0257` | A person whose password must be changed asked for a ticket, in product (ASVS 5.0.0 6.4.1). | KDC_ERR_KEY_EXPIRED |
 | `STS-KRB-0258` | GET /authn/spnego was asked to withhold the AP-REP (?mutual=off) where the test controls are closed (#896). | none (RFC 4120 section 3.2.5; a development test control) |
 | `STS-KRB-0259` | An AS-REQ or TGS-REQ changed the store and the commit of that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE instead of its reply; the change is retried (GitHub run #569). | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
-| `STS-KRB-0272` | Whether a client principal's account is disabled could not be read from the directory, or whose name a ticket's client is, so the KDC refused the request until the directory answers (#2865). | RFC 4120 section 7.5.9: KDC_ERR_SVC_UNAVAILABLE (29) |
+| `STS-KRB-0272` | Whether a client principal's account is disabled could not be read from the directory, or whose name a ticket's client is, or the client's realm is one of this service and is not served now, so the request is refused until that can be asked (#2865). | RFC 4120 section 7.5.9: KDC_ERR_SVC_UNAVAILABLE (29) |
 | `STS-KRB-0277` | An S4U2Proxy request was refused: its evidence ticket has expired, is not yet valid or is flagged INVALID. | KRB_AP_ERR_TKT_EXPIRED (32) or KRB_AP_ERR_TKT_NYV (33) |
 | `STS-KRB-0278` | A PKINIT client certificate was refused because whose it is could not be looked up. | KDC_ERR_CLIENT_NAME_MISMATCH (75) |
 | `STS-KRB-0279` | A Kerberos ticket was presented before its start time, or carries the INVALID flag. | RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33) |
 | `STS-KRB-0280` | A Kerberos service ticket was refused because its client signed out after it was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
 | `STS-KRB-0281` | An S4U2Proxy request was refused: the user its evidence ticket names signed out after that ticket was issued. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
+| `STS-KRB-0284` | A Kerberos ticket from a partner of another service was refused, or no ticket was minted: its PAC does not name the ticket's client, is of another sign-in, or names a realm this service serves. | KDC_ERR_POLICY (12); [MS-PAC] 2.7, 2.10; [MS-SFU] 3.2.5.1.1 |
+| `STS-KRB-0285` | A Kerberos ticket from a partner of another service was refused: its delegation list names a service of a realm this service serves, or it was delegated to another service than the one asked for. | KDC_ERR_POLICY (12); [MS-PAC] 2.9; [MS-SFU] 3.2.5.2.4 |
+| `STS-KRB-0286` | A cross-realm Kerberos ticket was refused: the trust record names a realm of this service, and that realm does not hold the key the ticket was sealed with. | KDC_ERR_PATH_NOT_ACCEPTED (28) |
+| `STS-KRB-0287` | Pair was refused for a Kerberos trust with another trust realm of this service: it was given a password or another key source, and Pair gives both realms new generated keys. | none — the console and /admin-api (#3440) |
 
 ## STS-LDAP
 

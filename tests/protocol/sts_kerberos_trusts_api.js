@@ -14,9 +14,14 @@
 //   1. a fresh realm holds no trust;
 //   2. add a trust-realm record from A to B — the health says B holds no
 //      matching record — and a refused contradiction;
-//   3. pair — B's record for A is written in the same act;
-//   4. rotate-key with mirror — both realms at kvno 2, the generated keys in
-//      the reply once and the reply not cacheable, kvno 1 kept with a grace;
+//   3. pair — B's record for A is written in the same act, and both
+//      records get new generated keys at kvno 2 (#3440);
+//   4. rotate-key with mirror — both realms at kvno 3, the generated keys in
+//      the reply once and the reply not cacheable, kvno 2 kept with a grace;
+//   4b. each realm answers for its own people (#3440): two people of A and
+//      one of B, the same name as one of A's, show a service of B their
+//      tickets over MS-KKDCP; a sign-out and a disabled account are of the
+//      realm they were made in;
 //   5. the application panel: a Kerberos service of B naming a front end of
 //      A (appAllowedToActOnBehalfOf) and A in krb5S4uSelfRealm, read in its
 //      `GET /admin-api/applications?application=` answer's
@@ -33,9 +38,11 @@
 // records and API.
 
 const assert = require("assert");
+const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const wire = require("./krb5_wire.js");
 
 var appconfig;
 let appconfigProblem = null;
@@ -76,6 +83,12 @@ const B = { id: rid("b") };
 });
 const PASSWORD = "Trust-Passw0rd-" + String(Date.now()).slice(-8) +
                  "-shared-between-two-realms";
+
+// The people of 4b, and how long a key or a change of theirs may take to
+// reach the process that answers.
+const PERSON_PASSWORD = "Trust-Person-" + String(Date.now()).slice(-8) +
+                        "-of-one-realm";
+const KEYS_WAIT_MS = 20000;
 
 let checks = 0;
 function check(what, fn) {
@@ -142,6 +155,84 @@ function kinds(row) {
   });
 }
 
+// A realm's KDC, over its own /KdcProxy.
+function kdcOf(realm) {
+  log.debug("Entering kdcOf(). " + realm.id);
+  log.debug("Leaving kdcOf().");
+  return wire.proxyTransport(base + "/realm/" + realm.id);
+}
+
+// A person of a realm, and the key its KDC has for them.
+async function person(realm, name) {
+  log.debug("Entering person(). " + name + " of " + realm.id);
+  await ok(realm.api + "/users/create",
+           { username: name, invent: false, credential: "none",
+             attributes: { cn: name, givenName: "Trust", sn: name,
+                           mail: name + "@" + realm.domain } },
+           "created " + name + " in " + realm.id);
+  const r = await call("POST",
+    realm.api + "/kerberos/principals/reset-person-keytab",
+    { username: name, password: PERSON_PASSWORD });
+  assert.ok(r.status === 200 && r.json && r.json.keytab,
+            "a keytab for " + name + " in " + realm.id + " answered " +
+            r.status + " " + r.text.slice(0, 300));
+  const keys = {};
+  wire.readKeytab(Buffer.from(r.json.keytab, "base64"))
+    .forEach(function (one) {
+      keys[one.etype || one.enctype] = one.key;
+    });
+  log.debug("Leaving person().");
+  return { realm: realm, name: name, keys: keys };
+}
+
+// What a person shows B's KDC: their TGT, which for a person of A is A's
+// referral to B.
+async function shownToB(who) {
+  log.debug("Entering shownToB(). " + who.name + " of " + who.realm.id);
+  const until = Date.now() + KEYS_WAIT_MS;
+  let got = null;
+  let tgt = null;
+  do {
+    if (got) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 500);
+      });
+    }
+    got = await wire.asExchange(kdcOf(who.realm), who.realm.krb, who.name,
+                                { keys: who.keys });
+    tgt = got.tgt;
+    if (tgt && who.realm !== B) {
+      tgt = await wire.tgsExchange(kdcOf(who.realm), tgt,
+        { type: 2, name: ["krbtgt", B.krb] }, who.realm.krb);
+      got = { second: { error: tgt.error } };
+      tgt = tgt.ok ? tgt : null;
+    }
+  } while (!tgt && Date.now() < until);
+  assert.ok(tgt, "a ticket of " + who.name + "@" + who.realm.krb + " to show " +
+            B.krb + ": " + JSON.stringify(got.second || got.first));
+  log.debug("Leaving shownToB().");
+  return tgt;
+}
+
+// What B's KDC says to it, asked for a service of B: 0 is a ticket. A change
+// is waited for until the answer is one of `wanted`.
+async function atB(tgt, service, wanted) {
+  log.debug("Entering atB().");
+  const until = Date.now() + KEYS_WAIT_MS;
+  let code = -1;
+  do {
+    if (code !== -1) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 500);
+      });
+    }
+    const got = await wire.tgsExchange(kdcOf(B), tgt, service, B.krb);
+    code = got.ok ? 0 : got.error && got.error.code;
+  } while (wanted.indexOf(code) === -1 && Date.now() < until);
+  log.debug("Leaving atB(). " + code);
+  return code;
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("Kerberos trusts over /admin-api between " + A.id + " and " +
@@ -152,7 +243,13 @@ async function test() {
   for (const r of [A, B]) {
     await ok(api + "/realms/create",
              { id: r.id, domain: r.domain, name: "#430 trusts " + r.id,
-               overrides: { "krb5.enabled": true, "krb5.realm": r.krb } },
+               // A domain of its own: a trust drops a partner's PAC that
+               // names this realm's.
+               overrides: { "krb5.enabled": true, "krb5.realm": r.krb,
+                            "krb5.domainSid": "S-1-5-21-" +
+                              [0, 1, 2].map(function () {
+                                return crypto.randomInt(1, 0x7fffffff);
+                              }).join("-") } },
              "created " + r.id + " answering as " + r.krb);
   }
 
@@ -199,11 +296,16 @@ async function test() {
                           "paired A's trust onto " + B.id);
   v = await read(B, "?trust=" + encodeURIComponent(A.krb));
   check("3. pair writes " + B.id + "'s record for " + A.krb + " in the " +
-        "same act, both keys at kvno 1", function () {
+        "same act, both records with new generated keys at kvno 2, none of " +
+        "them in the answer",
+        function () {
     assert.strictEqual(paired.json.created, true);
     assert.ok(v.trust, JSON.stringify(v).slice(0, 300));
     assert.strictEqual(v.trust.direction, "bidirectional");
-    assert.strictEqual(v.trust.incoming.kvno, 1);
+    assert.strictEqual(v.trust.incoming.kvno, 2);
+    assert.strictEqual(v.trust.incoming.source, "generated");
+    assert.ok(!paired.json.shown, "Pair answered a key");
+    assert.ok(/no-store/.test(paired.cacheControl), paired.cacheControl);
   });
 
   log.info("=== 4. rotate-key with mirror ===");
@@ -218,15 +320,71 @@ async function test() {
   });
   const vA = await read(A, "?trust=" + encodeURIComponent(B.krb));
   const vB = await read(B, "?trust=" + encodeURIComponent(A.krb));
-  check("4. both realms move to kvno 2; the generated keys are in the " +
-        "reply once and it is not cacheable; kvno 1 is kept with a grace",
+  check("4. both realms move to kvno 3; the generated keys are in the " +
+        "reply once and it is not cacheable; kvno 2 is kept with a grace",
         function () {
     assert.ok(SECRETS.length > 1, "no generated key in the reply");
     assert.ok(/no-store/.test(rotated.cacheControl), rotated.cacheControl);
-    assert.strictEqual(vA.trust.outgoing.kvno, 2);
-    assert.strictEqual(vB.trust.incoming.kvno, 2);
-    assert.strictEqual(vB.trust.incoming.previous.kvno, 1);
+    assert.strictEqual(vA.trust.outgoing.kvno, 3);
+    assert.strictEqual(vB.trust.incoming.kvno, 3);
+    assert.strictEqual(vB.trust.incoming.previous.kvno, 2);
     assert.ok(vB.trust.incoming.previous.acceptedUntil);
+  });
+
+  log.info("=== 4b. each realm answers for its own people ===");
+  const spn = "HTTP/own-people." + B.domain;
+  const service = { type: 3, name: spn.split("/") };
+  await ok(B.api + "/kerberos/principals/create-service", { spn: spn },
+           "created " + spn + " in " + B.id);
+  const one = names.usernameFor("trust-one");
+  const two = names.usernameFor("trust-two");
+  const oneOfA = await person(A, one);
+  const twoOfA = await person(A, two);
+  const oneOfB = await person(B, one);
+  // A person who comes over a trust holds only what is granted to their name
+  // with their realm's.
+  const role = names.usernameFor("own-people");
+  await ok(B.api + "/roles/create-role", { role: role },
+           "created the role " + role + " in " + B.id);
+  for (const member of [one + "@" + A.krb, two + "@" + A.krb, one]) {
+    await ok(B.api + "/roles/add-member",
+             { role: role, kind: "user", member: member },
+             "gave it to " + member);
+  }
+  await ok(B.api + "/applications/add",
+           { application: spn + "@" + B.krb, attribute: "appRequiredRole",
+             value: role }, "required it for " + spn);
+  const heldOne = await shownToB(oneOfA);
+  const heldTwo = await shownToB(twoOfA);
+  const heldB = await shownToB(oneOfB);
+  let said = [await atB(heldOne, service, [0]),
+              await atB(heldTwo, service, [0]),
+              await atB(heldB, service, [0])];
+  check("4b-1. " + B.id + "'s KDC gives a ticket to its own people and to " +
+        A.id + "'s", function () {
+    assert.deepStrictEqual(said, [0, 0, 0]);
+  });
+  await ok(A.api + "/logout/global", { user: one },
+           "signed " + one + " out of " + A.id);
+  said = [await atB(heldOne, service, [20]), await atB(heldTwo, service, [0]),
+          await atB(heldB, service, [0])];
+  check("4b-2. a sign-out in " + A.id + " is its own person's: not another " +
+        "person's, nor of the person " + B.id + " has by that name",
+        function () {
+    assert.deepStrictEqual(said, [20, 0, 0]);
+  });
+  said = await atB(await shownToB(oneOfA), service, [0]);
+  check("4b-3. a ticket from a new sign-in is taken", function () {
+    assert.strictEqual(said, 0);
+  });
+  await ok(A.api + "/users/disable", { user: two },
+           "disabled " + two + " in " + A.id);
+  said = [await atB(heldTwo, service, [18, 20]),
+          await atB(heldB, service, [0])];
+  check("4b-4. a person " + A.id + " has disabled has no ticket from " +
+        B.id + ", and its own people have", function () {
+    assert.ok([18, 20].indexOf(said[0]) !== -1 && said[1] === 0,
+              JSON.stringify(said));
   });
 
   log.info("=== 5. the application panel ===");
@@ -295,7 +453,7 @@ async function test() {
   });
   log.info("(product mode: " + product + ")");
 
-  const floor = 10;
+  const floor = 14;
   assert.ok(checks >= floor, "only " + checks + " checks ran (floor " +
             floor + "); a section has stopped being called.");
   log.info(checks + " check(s) passed.");

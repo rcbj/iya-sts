@@ -775,6 +775,46 @@ async function evidenceSection(t) {
   t.check(!!errorOf(r) && errorOf(r).code === 33,
           'E8. evidence that is not valid yet is refused KRB_AP_ERR_TKT_NYV ' +
           '(STS-KRB-0277)', show(r));
+  // E9: the same evidence, issued and signed by a partner of another
+  // service whose record's names cover ALPHA's (#3440).
+  const outside = inRealm(BETA, function () {
+    return trusts.add({ partnerRealm: 'OUT.TEST', type: 'external',
+                        suffixes: ['out.test', 'alpha.test'], attributes: [],
+                        incoming: { password: SHARED }, outgoing: null });
+  });
+  t.check(outside.ok, 'precondition: ' + BETA + ' trusts a realm of another ' +
+          'service', JSON.stringify(outside.errors || []));
+  const theirs = await inRealm(BETA, async function () {
+    const enc = p.first.ticket.encPart;
+    const profile = kcrypto.etypeById(enc.etype);
+    const usage = kcrypto.KEY_USAGE.KDC_REP_TICKET;
+    const from = principals.find(['krbtgt', BETA], 'OUT.TEST');
+    const part = msgs.readEncTicketPart(await profile.decrypt(
+      await principals.longTermKey(held.principal, enc.etype), usage,
+      enc.cipher));
+    const key = { etype: enc.etype,
+                  key: await principals.longTermKey(from, enc.etype) };
+    const pac = kpac.findPacs(part.authorizationData || [])[0].bytes;
+    const sealedWith = function (bytes) {
+      return msgs.encEncTicketPart(Object.assign({}, part, {
+        authorizationData: kpac.wrapPacAsAuthorizationData(bytes) }));
+    };
+    const signed = await kpac.resignPac(pac, { serverKey: key, kdcKey: key,
+      includeTicketSignature: true, includeExtendedKdcSignature: false,
+      ticketBytes: sealedWith(new Uint8Array([0])) });
+    return { realm: 'OUT.TEST', sname: p.first.ticket.sname,
+             encPart: { etype: enc.etype, kvno: from.kvno,
+                        cipher: await profile.encrypt(key.key, usage,
+                                                      sealedWith(signed)) } };
+  });
+  r = await proxy(p.own, theirs, spn('rbcd', BETA), BETA, true);
+  t.check(!!errorOf(r) && errorOf(r).code === 28 &&
+          /serves itself/.test(errorOf(r).eText),
+          'E9. evidence for alice@' + ALPHA + ' from a realm of another ' +
+          'service is refused (STS-KRB-0228)', show(r));
+  inRealm(BETA, function () {
+    return trusts.remove('OUT.TEST');
+  });
   // E6: and the genuine one, presented again, still passes.
   r = await proxy(p.own, p.first.ticket, spn('rbcd', BETA), BETA, true);
   t.check(r.ok, 'E6. the GENUINE evidence, presented again, is accepted',
