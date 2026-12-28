@@ -23,7 +23,9 @@
 //      against the real driver over a table another "node" also writes;
 //   E. an ended session is not written back by a copy that is behind, and two
 //      copies of one live session merge: the sign-in upgrade stays, and both
-//      front-channel client lists survive.
+//      front-channel client lists survive;
+//   F. a change that becomes visible after a newer one of the same row
+//      applies the row as the store holds it now (#3459).
 //
 // WHY IN PROCESS. The rules are decisions in three modules against the rows a
 // driver reads, and a `pg` double holding a table in a Map can serve BOTH
@@ -319,6 +321,18 @@ function fakeDatabase() {
         db.minted.delete(eid(h, eid(p[1][i], p[2][i])));
       });
       return rows([]);
+    }
+    // A page's rows in one read: `readMintedMany()`.
+    if (/FROM sts_minted m JOIN \(VALUES/.test(text)) {
+      const found = [];
+      for (let i = 0; i + 2 < p.length; i += 3) {
+        const one = db.minted.get(eid(p[i], eid(p[i + 1], p[i + 2])));
+        if (one) {
+          found.push(Object.assign({}, one, { handle: p[i], realm: p[i + 1],
+                                              key: p[i + 2] }));
+        }
+      }
+      return rows(found);
     }
     if (/^SELECT ([a-z_]+, )*body\b.* FROM sts_minted WHERE handle = /
         .test(text)) {
@@ -794,6 +808,8 @@ async function sectionD(t, db) {
   t.check(!carol2Stored.attrs.pwdaccountlockedtime,
           'and the store is not given the lock back',
           JSON.stringify(carol2Stored.attrs));
+
+  await lateDirectoryChange(t, db, dirs);
 
   realms.remove('lwwa');
   await persistence.flush();
@@ -1271,6 +1287,137 @@ async function sectionE(t, db, dir) {
 }
 
 // ---------------------------------------------------------------------------
+// F. A CHANGE THAT ARRIVES LATE, BEHIND A NEWER ONE OF THE SAME ROW (#3459). A
+// change says which row to look at and not what was written, and the row is
+// read when the change is applied. So each applies the state the store holds
+// then, whichever of them comes last. A directory entry's is in section D,
+// where `persistence.js` is running.
+// ---------------------------------------------------------------------------
+// The later number becomes visible first and the earlier one after it, each
+// applied before the next is there. True when the first was waited for.
+async function lateAfterNewer(db, kind, realm, key, follower) {
+  log.debug("Entering lateAfterNewer().");
+  const row = { origin: 'node-b', kind: kind, realm: realm, key: key };
+  const first = db.log.length + 1;
+  db.log.push(Object.assign({ seq: first + 1 }, row));
+  await follower.syncNow();
+  const waiting = follower.status().holes;
+  db.log.push(Object.assign({ seq: first }, row));
+  db.log.sort(function (a, b) {
+    return a.seq - b.seq;
+  });
+  await follower.syncNow();
+  log.debug("Leaving lateAfterNewer().");
+  return waiting === 1 && follower.status().holes === 0;
+}
+
+async function lateDirectoryChange(t, db, dirs) {
+  log.debug("Entering lateDirectoryChange().");
+  const follower = require('../persistence/persistence_replication');
+  const dn = 'uid=lwwlate,dc=lwwa';
+  const store = function (attributes) {
+    log.debug("Entering store().");
+    db.entries.set('lwwa\n' + dn, { realm: 'lwwa', dn_key: dn, dn: dn,
+      attrs: Object.assign({ uid: ['lwwlate'], entryuuid: ['ll-1'] },
+                           attributes),
+      origin: 'seed', created_at: '1', modified_at: '1' });
+    log.debug("Leaving store().");
+  };
+  const held = function () {
+    log.debug("Entering held().");
+    log.debug("Leaving held().");
+    return (dirs.get('lwwa') || new Map()).get(dn) || null;
+  };
+  store({});
+  db.log.push({ seq: db.log.length + 1, origin: 'node-b', kind: 'directory',
+                realm: 'lwwa', key: dn });
+  await follower.syncNow();
+  t.check(held() && !held().attributes.pwdaccountlockedtime,
+          'a person another node made is here');
+  store({ pwdaccountlockedtime: ['000001010000Z'] });
+  const disabled = await lateAfterNewer(db, 'directory', 'lwwa', dn, follower);
+  t.check(disabled && held() && held().attributes.pwdaccountlockedtime,
+          'THE ENTRY IS HELD AS THE STORE HOLDS IT, ITS LOCK INCLUDED, when ' +
+          'an earlier change of it becomes visible last',
+          JSON.stringify(held()));
+  db.entries.delete('lwwa\n' + dn);
+  const gone = await lateAfterNewer(db, 'directory', 'lwwa', dn, follower);
+  t.check(gone && !held(), 'and an entry the store no longer holds is not ' +
+          'held here either');
+  log.debug("Leaving lateDirectoryChange().");
+}
+
+async function sectionF(t, db) {
+  log.debug("Entering sectionF().");
+  t.log.info('=== F. a late change applies the row as it is now ===');
+  const minted = require('../persistence/persistence_minted');
+  const keystore = require('../common/keystore');
+  const stats = require('../common/admin_stats');
+  const realms = require('../common/realms');
+  const names = function (handle, name) {
+    log.debug("Entering names().");
+    log.debug("Leaving names().");
+    return Buffer.from(handle).toString('base64url') + '.' +
+      Buffer.from(name).toString('base64url');
+  };
+  const put = function (handle, name, body) {
+    log.debug("Entering put().");
+    const key = minted.keyColumnOf(handle, 'default', name);
+    db.minted.set(handle + '\ndefault\n' + key,
+                  { handle: handle, realm: 'default', key: key,
+                    body: body === null ? TOMBSTONE
+                      : keystore.seal(JSON.stringify(body), 'minted-rows'),
+                    written_ms: Date.now() });
+    log.debug("Leaving put().");
+  };
+  process.env.STS_PERSISTENCE_COORDINATE = 'true';
+  const follower = require('../persistence/persistence_replication')
+    .createReplication('late');
+  const started = await follower.start(driverOver(), {
+    minted: function (change) {
+      log.debug("Entering minted().");
+      log.debug("Leaving minted().");
+      return minted.applyChange(change);
+    }
+  });
+  t.equal(started.coordinating, true, 'this process reads the change log');
+
+  const store = realms.handleFor('test.lww.sessions');
+  const held = function () {
+    log.debug("Entering held().");
+    const found = store.read('default', 'late');
+    log.debug("Leaving held().");
+    return !!found && found.present;
+  };
+  put('test.lww.sessions', 'late',
+      { id: 'late', chosen: true, authenticated: true, authTime: 100,
+        lastSeenAt: 1000, expires: 9e12, user: { username: 'lwwlate' } });
+  db.log.push({ seq: db.log.length + 1, origin: 'node-b', kind: 'minted',
+                realm: 'default', key: names('test.lww.sessions', 'late') });
+  await follower.syncNow();
+  t.check(held(), 'a session another node began is held here');
+  put('test.lww.sessions', 'late', null);
+  const ended = await lateAfterNewer(db, 'minted', 'default',
+                                     names('test.lww.sessions', 'late'),
+                                     follower);
+  t.check(ended && !held(), 'A SESSION THE STORE NO LONGER HOLDS IS NOT ' +
+          'HELD HERE when an earlier change of it becomes visible last');
+
+  t.check(!stats.isRevoked('lww-late-jti'), 'a token is not revoked');
+  put('admin_stats.revokedJtis', 'lww-late-jti',
+      { at: new Date().toISOString(), reason: 'node b',
+        exp: Math.floor(Date.now() / 1000) + 3600 });
+  const revoked = await lateAfterNewer(db, 'minted', 'default',
+    names('admin_stats.revokedJtis', 'lww-late-jti'), follower);
+  t.check(revoked && stats.isRevoked('lww-late-jti'),
+          'A REVOCATION THE STORE HOLDS IS HELD HERE when an earlier change ' +
+          'of it becomes visible last');
+  await follower.stop();
+  follower.reset();
+  log.debug("Leaving sectionF().");
+}
+
+// ---------------------------------------------------------------------------
 // THE CHILD, and a harness that records for the parent to replay.
 // ---------------------------------------------------------------------------
 function recordingHarness() {
@@ -1312,6 +1459,7 @@ async function childMain() {
     await sectionC(t, db);
     await sectionD(t, db);
     await sectionE(t, db, dir);
+    await sectionF(t, db);
   } catch (e) {
     log.debug("Caught in childMain(): " + ((e && e.message) || e));
     threw = (e && e.stack) || String(e);

@@ -533,6 +533,8 @@ let restoring = false;
 // second is the GLOBAL tier's log when the store is two databases (#98).
 // The two sequences are not one number and are never compared.
 let restoreFloorSeq = null;
+// Each driver's numbers missing below its floor when that was taken (#3459).
+const floorGaps = new WeakMap();
 let globalRestoreFloorSeq = null;
 
 // True once stop() has run. A flush scheduled by a late timer after the pool is
@@ -6158,7 +6160,17 @@ function readChangeFloor(one) {
   return Promise.resolve(pending).then(function (seq) {
     const n = Number(seq);
     return Number.isFinite(n) ? n : null;
-  }, function (e) {
+  }).then(function (floor) {
+    // AND WHAT IS MISSING BELOW IT (#3459): the numbers of a transaction open
+    // now, which the restore will not see and no later page would bring.
+    if (floor === null || typeof one.changeGapsBelow !== 'function') {
+      return floor;
+    }
+    return Promise.resolve(one.changeGapsBelow(floor)).then(function (gaps) {
+      floorGaps.set(one, gaps);
+      return floor;
+    });
+  }).catch(function (e) {
     log.debug("Caught in readChangeFloor(): " + ((e && e.message) || e));
     // Coordination then starts at the head, as it did before the floor.
     return null;
@@ -8906,7 +8918,7 @@ function coordinate() {
     }).map(Number);
   const started = replication.start(driver, appliers,
                                    floors.length ? Math.min.apply(null, floors)
-                                     : null);
+                                     : null, floorGaps.get(driver));
   if (!driver || !driver.tiered) {
     return started;
   }
@@ -8921,7 +8933,8 @@ function coordinate() {
   globalReplication = replication.createReplication('global');
   return started.then(function (fromCell) {
     return globalReplication.start(driver.globalDriver(), appliers,
-                                   globalFloor)
+                                   globalFloor,
+                                   floorGaps.get(driver.globalDriver()))
       .then(function (fromGlobal) {
         return Object.assign({}, fromCell, { global: fromGlobal });
       });

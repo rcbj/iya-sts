@@ -132,6 +132,7 @@ const removedRealmRows = require('./removed_realm_rows');
 // The engines this store's SQL is compiled for (#677). A LEAF; Knex is
 // required lazily inside its create().
 const sqlDialect = require('./sql_dialect');
+const gapWriters = require('./change_gap_writers');
 // The cluster's statements without PostgreSQL's features (#677). A LIBRARY,
 // built in create() only when they are used.
 const clusterPortable = require('./cluster_portable');
@@ -3958,6 +3959,45 @@ function create(options) {
               'on the next write.');
   });
 
+  // changeGapsGone(): how many runs of missing numbers one statement asks
+  // about. changeGapsBelow(): how far below the head a start looks for them,
+  // well more than the transactions open at one time can hold.
+  const GAPS_PER_STATEMENT = PersistenceProperties.CHANGE_GAPS_PER_STATEMENT;
+  // A reader row whose position its process vouched for: see
+  // reportChangeReader().
+  const VOUCHED = 'started_at = -applied - 1';
+
+  // The sum of an entry's numbers as it was read, a decimal string; '0' for
+  // one read with no row in it.
+  function sumOf(gap) {
+    log.debug("Entering sumOf().");
+    const text = String(gap.presentSum === undefined || gap.presentSum === null
+      ? '0' : gap.presentSum);
+    log.debug("Leaving sumOf().");
+    return /^[0-9]+$/.test(text) ? text : '0';
+  }
+
+  // One entry's part of the statement changeGapsGone() and changeGapsMoved()
+  // send, its five values ending at `n`: its index when the rows from `lo`
+  // to `hi` are (`same`) or are not the `present` of them adding up to
+  // `presentSum`.
+  function rowsOf(postgres, n, same) {
+    log.debug("Entering rowsOf().");
+    const test = same ? ' WHERE x.n = %c AND x.s = %s'
+      : ' WHERE x.n <> %c OR x.s <> %s';
+    log.debug("Leaving rowsOf().");
+    if (postgres) {
+      return 'SELECT $' + (n - 4) + '::int AS run FROM (SELECT count(*) AS ' +
+        'n, COALESCE(sum(seq), 0) AS s FROM sts_changes WHERE seq BETWEEN $' +
+        (n - 3) + '::bigint AND $' + (n - 2) + '::bigint) x' +
+        test.replace('%c', '$' + (n - 1) + '::bigint')
+          .replace('%s', '$' + n + '::numeric');
+    }
+    return 'SELECT ? AS run FROM (SELECT COUNT(*) AS n, COALESCE(SUM(seq), ' +
+      '0) AS s FROM sts_changes WHERE seq BETWEEN ? AND ?) x' +
+      test.replace('%c', '?').replace('%s', 'CAST(? AS DECIMAL(65, 0))');
+  }
+  const GAP_START_SPAN = PersistenceProperties.CHANGE_GAP_START_SPAN;
   const readUrl = String(options.readUrl || '').trim();
   // The read pool's connection options when it is a pool of its own, for
   // the bridge's thread (#349) — `readClientOptions()` below.
@@ -8982,6 +9022,197 @@ function create(options) {
         .then(function (r) { return r.rowCount || 0; });
     },
 
+    // WHETHER THE NUMBERS OF A RUN WILL NEVER APPEAR (#3459), for each of
+    // `gaps` (`{ lo, hi, mark, present }`): `{ mark, gone }`, the mark given
+    // back with the next question. Asked of the WRITER: a replica is behind
+    // it.
+    //
+    // Two things have to hold, in this order: NOBODY WHO COULD WRITE A ROW OF
+    // IT IS LEFT, and the log holds exactly the `present` rows of it the
+    // caller has read and applied (0 for a run; a span holds rows too), with
+    // the same sum of their numbers (`presentSum`). The
+    // first cannot be left out, because a number is drawn before its row
+    // exists (`change_gap_writers.js`, which says who that is on each engine).
+    // The mark is who could write it when the question was first asked, which
+    // is after the numbers were drawn; whoever comes later draws later
+    // numbers. Once nobody is left no row of it can appear any more, and a
+    // committed row stays, so the same count means the same rows. Where the
+    // server cannot say who is left, the numbers are kept.
+    changeGapsGone: async function (gaps) {
+      log.debug("Entering changeGapsGone(). " + (gaps || []).length);
+      const out = (gaps || []).map(function (gap) {
+        return { mark: Array.isArray(gap.mark) ? gap.mark : null,
+                 gone: false };
+      });
+      const postgres = dialect.engine === 'postgres';
+      const client = await pool.connect();
+      let failed = null;
+      try {
+        const writers = await gapWriters.writersNow(client, postgres);
+        const running = new Set(writers.ids);
+        const asked = [];
+        out.forEach(function (one, i) {
+          one.mark = one.mark === null ? writers.ids
+            : one.mark.filter(function (id) {
+              return running.has(id);
+            }).concat(writers.always.filter(function (id) {
+              return one.mark.indexOf(id) < 0;
+            }));
+          if (!one.mark.length && !writers.unseen) {
+            asked.push(i);
+          }
+        });
+        if (!postgres) {
+          await client.query('SET SESSION TRANSACTION ISOLATION LEVEL ' +
+                             'READ UNCOMMITTED');
+        }
+        for (let at = 0; at < asked.length; at += GAPS_PER_STATEMENT) {
+          const some = asked.slice(at, at + GAPS_PER_STATEMENT);
+          const values = [];
+          const text = some.map(function (i) {
+            // Whole numbers of this service's own, bound all the same. A run
+            // that holds a row, or a span that holds another number of them
+            // than it was read with, answers its index: it is not gone.
+            const n = values.push(i, Number(gaps[i].lo), Number(gaps[i].hi),
+                                  Number(gaps[i].present) || 0,
+                                  sumOf(gaps[i]));
+            return rowsOf(postgres, n, false);
+          }).join(' UNION ALL ');
+          const there = new Set((await client.query(text, values)).rows
+            .map(function (row) {
+              return Number(row.run);
+            }));
+          some.forEach(function (i) {
+            out[i].gone = !there.has(i);
+          });
+        }
+        if (!postgres) {
+          await client.query('SET SESSION TRANSACTION ISOLATION LEVEL ' +
+                             'READ COMMITTED');
+        }
+      } catch (e) {
+        log.debug("Caught in changeGapsGone(): " + ((e && e.message) || e));
+        failed = e;
+        throw e;
+      } finally {
+        // A connection that failed part-way may still read uncommitted rows:
+        // it is thrown away, not given back.
+        client.release(failed || undefined);
+      }
+      log.debug("Leaving changeGapsGone().");
+      return out;
+    },
+
+    // WHICH OF THESE ENTRIES HOLD OTHER ROWS THAN THEY WERE READ WITH
+    // (#3459): for each of `gaps` (`{ lo, hi, present, presentSum }`), true
+    // when the log now holds another count of rows from `lo` to `hi` than
+    // `present`, or rows whose numbers add up to another sum.
+    // One index count an entry, asked where the log is read from, so that an
+    // entry nothing has appeared in is not read again whole at every pull.
+    // Rows of the log are only inserted, and none inside an entry is trimmed
+    // while this process reports (the trim stays below every reader's
+    // position, and an entry is above this process's), so the same count is
+    // the same rows; the sum is for a process declared gone meanwhile, whose
+    // entries the trim may have reached, and which reads them again anyway.
+    changeGapsMoved: async function (gaps) {
+      log.debug("Entering changeGapsMoved(). " + (gaps || []).length);
+      const list = gaps || [];
+      const postgres = dialect.engine === 'postgres';
+      const out = list.map(function () {
+        return true;
+      });
+      for (let at = 0; at < list.length; at += GAPS_PER_STATEMENT) {
+        const values = [];
+        const text = list.slice(at, at + GAPS_PER_STATEMENT)
+          .map(function (gap, k) {
+            const n = values.push(at + k, Number(gap.lo), Number(gap.hi),
+                                  Number(gap.present) || 0, sumOf(gap));
+            return rowsOf(postgres, n, true);
+          }).join(' UNION ALL ');
+        const r = await readPool.query(text, values);
+        ((r && r.rows) || []).forEach(function (row) {
+          out[Number(row.run)] = false;
+        });
+      }
+      log.debug("Leaving changeGapsMoved().");
+      return out;
+    },
+
+    // What may hold back the numbers of a run, named for an operator (#3459).
+    changeGapHolders: async function (gap) {
+      log.debug("Entering changeGapHolders().");
+      const client = await pool.connect();
+      try {
+        log.debug("Leaving changeGapHolders().");
+        return await gapWriters.holdersOf(client,
+                                          dialect.engine === 'postgres', gap);
+      } finally {
+        client.release();
+      }
+    },
+
+    // THE NUMBERS MISSING BELOW A HEAD THIS PROCESS IS ABOUT TO START FROM
+    // (#3459): `{ lo, hi }`, lowest first, of the last GAP_START_SPAN numbers.
+    // Asked before anything is restored: what is not visible now is what the
+    // restore may not see.
+    //
+    // FROM THE TRIM'S FLOOR, NOT FROM THE WINDOW'S EDGE. Every number at or
+    // below a reader's reported position was applied or given up by that
+    // reader, which gives one up only once nothing can still write it, so
+    // nothing below the lowest position is missing: what the trim removed
+    // there is not a run. Only a position its reader VOUCHED for counts
+    // (VOUCHED, at reportChangeReader()); a row written by an earlier release
+    // does not, and with none vouched for the floor is the window's edge.
+    // Above it the numbers before the first row are a run like any other,
+    // and the lowest of them, when it starts at the floor, is put to
+    // changeGapsGone() once: with no readers left (every process stopped) the
+    // floor is the window's edge, and a trimmed prefix nobody can write any
+    // more is not reported at every start.
+    changeGapsBelow: async function (head) {
+      log.debug("Entering changeGapsBelow(). " + head);
+      const top = Number(head) || 0;
+      if (top < 1) {
+        log.debug("Leaving changeGapsBelow(). An empty log.");
+        return [];
+      }
+      const postgres = dialect.engine === 'postgres';
+      const reported = (await readPool.query('SELECT MIN(applied) AS low ' +
+        'FROM sts_change_readers WHERE ' + VOUCHED)).rows;
+      const low = reported && reported[0] && reported[0].low !== null &&
+        reported[0].low !== undefined ? Number(reported[0].low) : 0;
+      const from = Math.max(0, top - GAP_START_SPAN,
+                            Number.isFinite(low) ? low : 0);
+      if (from >= top) {
+        log.debug("Leaving changeGapsBelow(). Every reader is past it.");
+        return [];
+      }
+      const text = 'SELECT lo, hi FROM (SELECT COALESCE(LAG(seq) OVER ' +
+        '(ORDER BY seq), ' + (postgres ? '$1::bigint' : '?') + ') + 1 AS lo, ' +
+        'seq - 1 AS hi FROM sts_changes WHERE seq > ' +
+        (postgres ? '$2::bigint' : '?') + ' AND seq <= ' +
+        (postgres ? '$3::bigint' : '?') + ') runs WHERE hi >= lo ORDER BY lo';
+      const r = await readPool.query(text, [from, from, top]);
+      const runs = ((r && r.rows) || []).map(function (row) {
+        return { lo: Number(row.lo), hi: Number(row.hi) };
+      });
+      if (runs.length && runs[0].lo === from + 1) {
+        try {
+          const first = (await api.changeGapsGone([{ lo: runs[0].lo,
+                                                     hi: runs[0].hi,
+                                                     mark: null,
+                                                     present: 0 }]))[0];
+          if (first && first.gone === true) {
+            runs.shift();
+          }
+        } catch (e) {
+          // KEPT: a run nobody could vouch for is asked for like any other.
+          log.debug("Caught in changeGapsBelow(): " + ((e && e.message) || e));
+        }
+      }
+      log.debug("Leaving changeGapsBelow(). " + runs.length);
+      return runs;
+    },
+
     // THE ROWS AT THESE SEQUENCE NUMBERS, for `persistence_replication.js`'s
     // re-check of the holes it stepped past (2026-09-14, #46). A hole is a seq
     // that was allocated and not yet visible — a transaction still committing
@@ -10099,6 +10330,14 @@ function create(options) {
     // row (GREATEST), and `inserted` tells a process that has reported before
     // that its row was REMOVED in between — declared gone by a purge, which
     // may already have trimmed changes it had not applied.
+    //
+    // AND WHETHER THIS PROCESS VOUCHES FOR IT (#3459): `started_at`, which
+    // nothing reads, holds `-applied - 1` of the position reported, the
+    // position below which this process gave a number up only once the
+    // database said nothing could write it. An earlier release writes the
+    // time there and leaves the column alone when it moves `applied`, so a
+    // row it wrote or moved does not match (VOUCHED). Each release keeps
+    // working with the other's rows, and the schema is unchanged.
     reportChangeReader: function (applied, nodeId) {
       log.debug("Entering reportChangeReader().");
       if (portable) {
@@ -10108,10 +10347,11 @@ function create(options) {
       log.debug("Leaving reportChangeReader().");
       return pool.query(
         'INSERT INTO sts_change_readers (origin, node_id, applied, ' +
-        'started_at, reported_at) VALUES ($1, $2, $3, ' + DB_NOW + ', ' +
+        'started_at, reported_at) VALUES ($1, $2, $3, -$3::bigint - 1, ' +
         DB_NOW + ') ON CONFLICT (origin) DO UPDATE SET node_id = ' +
         'EXCLUDED.node_id, applied = GREATEST(sts_change_readers.applied, ' +
-        'EXCLUDED.applied), reported_at = EXCLUDED.reported_at ' +
+        'EXCLUDED.applied), started_at = EXCLUDED.started_at, ' +
+        'reported_at = EXCLUDED.reported_at ' +
         'RETURNING (xmax = 0) AS inserted',
         [processId, String(nodeId || ''), Math.max(0, Number(applied) || 0)]
       ).then(function (r) {
