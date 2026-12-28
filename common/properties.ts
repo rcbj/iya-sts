@@ -464,6 +464,8 @@ class CommonProperties {
   static readonly LINGER_IDLE_MS = 5000;
   // common/loop_slices.js
   static readonly SLICE = 500;
+  // common/loop_slices.js: how long eachInTime() holds the loop at a time
+  static readonly TURN_MS = 10;
   // common/mail_factor.ts: the shared window of emailed-factor failures
   static readonly MAIL_FAILURE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
   // common/mail.ts
@@ -949,6 +951,23 @@ class CommonProperties {
   // is counted here only, so a flood cannot queue the store's few
   // connections in front of every other door's count
   static readonly SHARED_COUNTS_IN_FLIGHT = 16;
+  // common/cell_people.ts: how many people one question asks a cell about,
+  // how many one request asks for, how often it looks again for whom an
+  // answer led to, how deep a body is read for names, and how long a name is
+  static readonly CELL_PEOPLE_BATCH = 250;
+  static readonly CELL_PEOPLE_MAX = 1000;
+  static readonly CELL_PEOPLE_ROUNDS = 3;
+  static readonly CELL_PEOPLE_DEPTH = 8;
+  static readonly CELL_PEOPLE_NAME = 1024;
+  // common/cell_approvals.ts: how long the list of what waits for a person
+  // waits for the other cells, how many requests and how many standing
+  // approvals one of them may answer with, how much of a clock's difference
+  // between two cells is none, and how long a tag that stands for a cell is
+  static readonly CELL_APPROVALS_ANSWER_MS = 3000;
+  static readonly CELL_APPROVALS_ROWS = 100;
+  static readonly CELL_APPROVALS_STANDING = 50;
+  static readonly CELL_APPROVALS_SKEW_S = 60;
+  static readonly CELL_APPROVALS_TAG = 22;
   // common/xml_rsa_grandfathered.js
   static readonly CLAIM_MS = 10 * 60 * 1000;
   // common/xml_rsa_grandfathered.js

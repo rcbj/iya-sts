@@ -342,6 +342,11 @@ function childMain() {
     });
 
     // AND THE OTHER FORMATS COME BACK THIS WAY TOO.
+    // The default ask omits ldp_vc (#3486). Name it for this loop.
+    await w.inRealm(function () {
+      m.config.setOverride('oid4vp.signInFormats',
+        'dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc');
+    });
     for (const format of ['jwt_vc_json', 'ldp_vc']) {
       const fmtHolder = w.holderKey();
       const fmtCred = await w.issue('dc-alice', fmtHolder,

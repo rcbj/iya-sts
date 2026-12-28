@@ -110,11 +110,13 @@ async function world(base, more, resource) {
     return identifier;
   }
 
-  // `path` is another endpoint a client authenticates at in the same way.
+  // `path` is another endpoint a client authenticates at in the same way, of
+  // this realm or, as a whole URL, of the same realm at another cell.
   function token(identifier, form, path, headers) {
     log.debug('Entering token(). ' + form.grant_type);
     log.debug('Leaving token().');
-    return kit.call('POST', base + (path || '/oauth2/token'),
+    return kit.call('POST', /^https?:/.test(path || '') ? path
+      : base + (path || '/oauth2/token'),
       new URLSearchParams(
       Object.assign({ client_id: identifier,
         client_secret: secrets[identifier] }, form)), headers);
@@ -156,14 +158,14 @@ async function world(base, more, resource) {
     return as.whole ? r.json : r.json.access_token;
   }
 
-  function exchange(identifier, subject, extra) {
+  function exchange(identifier, subject, extra, at) {
     log.debug('Entering exchange(). ' + identifier);
     const form = Object.assign({ grant_type: EXCHANGE,
       subject_token: subject, subject_token_type: TYPE + 'access_token',
       resource: audience, scope: scopes.join(' ') }, extra || {});
     form.scope = named(form.scope);
     log.debug('Leaving exchange().');
-    return token(identifier, form);
+    return token(identifier, form, at);
   }
 
   await registry.ensurePerson(base, username, password);

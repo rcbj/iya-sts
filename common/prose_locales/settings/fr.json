@@ -1759,6 +1759,14 @@
     "en": "bebfb553f156bad3",
     "text": "COSE -58 (provisoire) · post-quantique hybride : ML-DSA-44 et Ed25519, tous deux vérifiés (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.acceptRsa2048|label": {
+    "en": "e15fc05802bafdb5",
+    "text": "Accept an RSA-2048 passkey"
+  },
+  "webauthn.acceptRsa2048|description": {
+    "en": "7555a1ee00587d1c",
+    "text": "Whether an RSA passkey, and a webauthn-attestation certificate, may be 2048 bits. On keeps RFC 8230's 2048, which is what Windows Hello and a TPM attestation key are, and is the development default. Off holds them to `keys.peerRsaMinBits` (3072 in product), the product default since 1.3.0. A key under 2048 bits is refused either way. This service's own keys are not covered."
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Utiliser des algorithmes non sûrs (développement uniquement)"
@@ -2100,7 +2108,7 @@
     "text": "Plus petite clé RSA qu'une nouvelle clé de partenaire peut avoir (bits)"
   },
   "keys.peerRsaMinBits|description": {
-    "en": "09e580c0a785e8cd",
+    "en": "2a7748d55936cb37",
     "text": "La plus petite clé RSA que ce domaine accepte d'un tiers : un JWS (une assertion client, une preuve DPoP, un objet de requête, l'ID Token d'un partenaire), une signature de message HTTP, un certificat sur lequel il s'appuie (un certificat client TLS ou PKINIT, une carte à puce, une ancre de magasin de confiance), et le plus petit groupe Diffie-Hellman RFC 3526 que PKINIT propose. Une clé déjà enregistrée lors du premier démarrage de 1.2.0 est maintenue à 2048 tant que keys.peerRsaHonourGrandfathered est activé. Le mode produit vaut 3072 par défaut (NIST SP 800-57 : environ 128 bits de sécurité), le mode développement 2048, le plancher de RFC 7518 et RFC 8230 ; rien sous 2048 n'est accepté en mode produit. Une installation mise à niveau depuis 1.1.x conserve 2048 (le script de mise à niveau l'enregistre) jusqu'à ce qu'un opérateur l'augmente. Les passkeys WebAuthn (COSE) ne sont pas concernées : RFC 8230 les maintient à 2048, et les clés d'attestation Windows Hello et TPM sont en RSA-2048. Les signatures XML ont leur propre plancher, saml.xmlSignatureMinRsaBits."
   },
   "keys.peerRsaHonourGrandfathered|label": {
@@ -2118,6 +2126,14 @@
   "keys.storedCertificateRsaFloor|description": {
     "en": "c3c68fb8ddd4b8bf",
     "text": "Indique si le stockage d'un certificat externe sur une personne ou une application (add-certificate, dans la console ou /admin-api) refuse un certificat dont la clé RSA est inférieure à keys.peerRsaMinBits ou à saml.xmlSignatureMinRsaBits, les planchers qu'il rencontre lors d'une connexion par certificat et sur une requête WS-Trust signée. Activé par défaut, de sorte qu'un certificat dont chaque usage serait refusé n'est pas stocké. Désactivé, il est stocké comme avant, et chaque usage le refuse toujours. Un certificat déjà stocké n'est jamais réévalué."
+  },
+  "keys.retainApplicationAssertionPrivateKey|label": {
+    "en": "9548b04ca8565de6",
+    "text": "Keep an application assertion private key"
+  },
+  "keys.retainApplicationAssertionPrivateKey|description": {
+    "en": "6bc600d091e8b4f0",
+    "text": "Whether an application's issued RFC 7523 or RFC 7522 assertion private key is stored on its entry, sealed, as well as handed to the operator once. Off, the default in every mode since 1.3.0: the entry stores an empty private key and the issue answer carries the key once, so one holder has it. On restores the sealed copy on the entry and the answer does not repeat it. A key already stored stays until it is replaced. This service's own console, portal and debugger keys are always stored: this service is the holder that signs with them. A person's issued key is unchanged."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -5315,6 +5331,14 @@
     "en": "6bb5a4a2a1138b7b",
     "text": "Durée pendant laquelle une clé EAB émise dans la console, via /admin-api ou sur le portail utilisateur peut attendre avant de lier un compte. Chacune lie un seul compte et aucun autre."
   },
+  "acme.minAccountRsaBits|label": {
+    "en": "f4665aec6113ac72",
+    "text": "Smallest RSA account key (bits)"
+  },
+  "acme.minAccountRsaBits|description": {
+    "en": "9be57ace45761cbb",
+    "text": "The smallest RSA key an ACME account may register or sign with. Product defaults to 3072, development to 2048. Nothing under 2048 is accepted. Set it to 2048 to keep accepting the RSA-2048 account keys RFC 8555 clients commonly use, without lowering `keys.peerRsaMinBits` for every other peer key. Both the account registration and the account signature are held to this number."
+  },
   "est.enabled|label": {
     "en": "06ed0fe752a6d303",
     "text": "Exécuter le serveur EST"
@@ -6536,7 +6560,7 @@
     "text": "Continuer d’accepter les clés RSA enregistrées avant le plancher"
   },
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
+    "en": "1ffd892c7089ea59",
     "text": "Indique si la clé RSA d’un partenaire inférieure à saml.xmlSignatureMinRsaBits, déjà enregistrée lors du premier démarrage de la 1.2.0 dans ce domaine (droit acquis, STS-SAML-0122), continue de vérifier les signatures XML. Une clé enregistrée ensuite est refusée quoi que dise ce paramètre. Activé par défaut pendant toute la 1.2.x ; la 1.3.0 le désactive : ajoutez donc l’empreinte de chaque clé à droit acquis à saml.xmlSignatureRsaExemptKeys pour la conserver."
   },
   "saml.organizationName|label": {
@@ -8500,7 +8524,7 @@
     "text": "Formats d’attestation pour la connexion par portefeuille"
   },
   "oid4vp.signInFormats|description": {
-    "en": "53a49b652b8fa682",
+    "en": "e1502ba194ddaf7f",
     "text": "Les formats d’attestation qu’une connexion par portefeuille demande, par ordre de préférence : une requête d’attestation DCQL pour chacun, et un credential set indiquant que n’importe laquelle convient. Chacun ne connecte qu’avec une preuve de détenteur récente — un Key Binding JWT, un VP JWT, une preuve Data Integrity ou une signature d’appareil mdoc — pour cette requête. Les noms inconnus sont ignorés ; aucun nom signifie les quatre. Un portefeuille qui ne répond qu’à la première requête qu’il lit répond dans le premier format indiqué ici. Un mso_mdoc ne connecte quelqu’un que si ce domaine l’a émis."
   },
   "oid4vp.signInDcApiResponseMode|label": {
@@ -11016,7 +11040,7 @@
     "text": "Accepter les métadonnées FIDO signées en RSA-2048"
   },
   "risk.mdsAcceptRsa2048|description": {
-    "en": "603992ff036326fd",
+    "en": "181ec83fb5abbdf2",
     "text": "Soumet la signature du BLOB FIDO MDS3, et la clé de son certificat de signature, au seuil RSA de 2048 bits de la RFC 7518 plutôt qu'à `keys.peerRsaMinBits` (#3005). FIDO signe le BLOB avec une clé RSA-2048, et aucun déploiement ne choisit cette taille : activé — par défaut — le vrai BLOB se charge en mode produit, dont le seuil pour un pair est 3072. Désactivé, il est soumis à `keys.peerRsaMinBits`, et le BLOB actuel de FIDO est alors refusé. Une clé de moins de 2048 bits est refusée dans les deux cas, et toutes les autres vérifications de la chaîne sont faites comme avant."
   },
   "risk.mdsUrl|label": {

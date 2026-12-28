@@ -38,6 +38,14 @@
 // store that cannot be asked refuses. Withdrawing an approval takes the
 // SPEND's claim, so either the payment went out or it was withdrawn.
 //
+// ONE TRANSACTION, ACROSS THE CELLS (#3282). A request stays in the cell it
+// was asked for in, but the claim to ask for it and the claim to spend it
+// are in the store that every cell shares, and so are the runs of a standing
+// approval. The claim says which cell has the request and a digest of what it
+// names, so another cell answers "asked for in another region", or that it
+// is not the same transaction, and asks nobody. A run of a standing approval
+// takes the first claim only: its request is written as spent.
+//
 // WHO WAS ASKED IS ON THE ROW, and only they may answer; whether they still
 // may is read again when the answer arrives (`agent_approvers.ts`).
 //
@@ -95,6 +103,10 @@ const DENIED = 'The transaction was not approved.';
 const EXPIRED = 'Nobody approved the transaction in time.';
 
 const SPENT = 'That approval was already spent.';
+
+const ELSEWHERE = 'The transaction was asked for in another region of the ' +
+  'service. Send the request again where it was first asked for, or start a ' +
+  'new transaction with another transaction_id.';
 
 const UNCONFIRMED = 'The approval could not be confirmed unused.';
 
@@ -270,6 +282,7 @@ interface ApprovalDeps {
   log: typeof helpers.log;
   store: AgentStore<ApprovalRow>;
   claims: { claim(opts: Json): Promise<Json>;
+            digestOf(scope: string, value: string): string;
             release(handle: Json): Promise<Json> };
   approvers: Pick<typeof AgentApprovers,
                   'of' | 'available' | 'memberOf' | 'members' | 'agents' |
@@ -292,6 +305,10 @@ interface ApprovalDeps {
   /** Asks the access-control policy (`agent_administration.ts`). */
   administration(): Json;
   mail(): Json;
+  // Tells people who may be homed in another cell.
+  cells(): Json;
+  /** This cell's id, or '' in a service of one. */
+  here(): string;
   audit(): Json;
   scheduler(): Json;
 }
@@ -316,7 +333,7 @@ class AgentApprovals {
 
   static readonly ANSWER_SCOPE = 'agent-approval-answer';
 
-  /** The claim one request is made under, so two nodes make one. */
+  /** The claim a transaction is asked for under, once in the realm. */
   static readonly ASK_SCOPE = 'agent-approval-ask';
 
   /** The claim on putting one request to the group. */
@@ -342,6 +359,7 @@ class AgentApprovals {
 
   static readonly CODE_WEAKER = 'STS-AGENT-0745';
   static readonly CODE_UNREAD = 'STS-AGENT-0746';
+  static readonly CODE_ELSEWHERE = 'STS-AGENT-0585';
 
   static readonly CODE_NOT_ENDED_BY = 'STS-AGENT-0515';
 
@@ -406,6 +424,12 @@ class AgentApprovals {
       },
       mail: function (): Json {
         return require('./mail');
+      },
+      cells: function (): Json {
+        return require('./cell_approvals');
+      },
+      here: function (): string {
+        return require('./cells').id();
       },
       audit: function (): Json {
         return require('./audit');
@@ -967,7 +991,8 @@ class AgentApprovals {
   // Tells people that something waits, which agents ask, by the names they
   // are registered under, and for what in one line. The details are shown
   // only to somebody who signed in, and the link is the page.
-  private notify(row: ApprovalRow, people: string[]): void {
+  // Somebody homed in another cell is told by their home (#3259).
+  private async notify(row: ApprovalRow, people: string[]): Promise<void> {
     const { log } = this.deps;
     const mail = this.deps.mail();
     const approvers = this.deps.approvers;
@@ -978,7 +1003,7 @@ class AgentApprovals {
       return approvers.nameOf(one) || one;
     }).join(' > ');
     const asks = this.asksFor(row);
-    people.forEach(function (username) {
+    await this.deps.cells().tell(row, people, function (username: string) {
       // It never throws, and a person with no address still has the queue.
       mail.send({ username: username, template: 'agent-approval-waiting',
                   values: { user: username, agents: agents, asks: asks },
@@ -1120,7 +1145,8 @@ class AgentApprovals {
       ok: false,
       code: String(errorCodes.codeOf(settled) ||
                    AgentApprovals.CODE_UNCONFIRMED),
-      error: String((settled && settled.error) || 'invalid_request'),
+      error: String((settled || { error: 'temporarily_unavailable' })
+        .error || 'invalid_request'),
       sentence: String((settled && settled.errors && settled.errors[0]) ||
                        UNCONFIRMED)
     };
@@ -1189,15 +1215,12 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.ask(). Asked meanwhile.");
       return before;
     }
-    // Another node may be asking at this moment. One of the two writes the
-    // request, tells the people and is counted.
-    const claimed = await this.claim(AgentApprovals.ASK_SCOPE, key);
+    // Another node or cell may be asking at this moment. One of them writes
+    // the request, tells the people and is counted.
+    const claimed = await this.claimTransaction(key, hash);
     if (claimed.ok !== true) {
       log.debug("Leaving AgentApprovals.ask(). Not claimed.");
-      return claimed.reason === 'used'
-        ? this.refuse(AgentApprovals.CODE_PENDING, PENDING,
-                      'authorization_pending')
-        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+      return claimed.refused;
     }
     const meanwhile = this.askedAlready(key, hash, at, asked);
     if (meanwhile) {
@@ -1230,7 +1253,7 @@ class AgentApprovals {
     this.record(row, 'agent.approval.requested', asked.agentId, 'success',
       'An agent asked for the approval of one transaction.');
     require('./agent_metrics').record('approvalsRequested', asked.agentId);
-    this.notify(row, people);
+    await this.notify(row, people);
     log.debug("Leaving AgentApprovals.ask(). Asked " + people.length + ".");
     return this.stateRefusal(row);
   }
@@ -1301,7 +1324,7 @@ class AgentApprovals {
     }) as ApprovalRow;
     this.record(written, 'agent.approval.escalated', '', 'success',
       'A transaction nobody answered was put to a group.');
-    this.notify(written, added);
+    await this.notify(written, added);
     log.debug("Leaving AgentApprovals.widen(). " + added.length);
     return added.length > 0;
   }
@@ -1322,7 +1345,7 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.spend(). Not claimed.");
       return claimed.reason === 'used'
         ? this.refuse(AgentApprovals.CODE_SPENT, SPENT, 'invalid_grant')
-        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+        : this.unconfirmed();
     }
     const row = store.get(key);
     const refused = !row || row.hash !== hash
@@ -1349,8 +1372,8 @@ class AgentApprovals {
   }
 
   // Spends a transaction a standing approval covers, by the claim every
-  // transaction is spent by. Null is a transaction none covers: the person
-  // is asked.
+  // transaction is asked for under. Null is a transaction none covers: the
+  // person is asked.
   private async repeat(key: string, hash: string, asked: Asked):
       Promise<Json> {
     const { log, store, now, claims: claimStore, setting } = this.deps;
@@ -1362,21 +1385,16 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.repeat(). " + (id ? 'Held.' : 'No.'));
       return before;
     }
-    const claimed = await this.claim(AgentApprovals.SPEND_SCOPE, key);
+    const claimed = await this.claimTransaction(key, hash);
     if (claimed.ok !== true) {
       log.debug("Leaving AgentApprovals.repeat(). Not claimed.");
-      // Another request has it and has not written its row yet. The next
-      // one reads what became of it.
-      return claimed.reason === 'used'
-        ? this.refuse(AgentApprovals.CODE_PENDING, PENDING,
-                      'authorization_pending')
-        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+      return claimed.refused;
     }
     const run = await standing.take(id);
     const held = store.get(key);
     let refused: Json = null;
     if (run.ok !== true && run.reason === 'store') {
-      refused = this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+      refused = this.unconfirmed();
     } else if (held && held.expiresAt + RETAIN_MS > now()) {
       // It was put to a person meanwhile, and is theirs to answer.
       refused = this.stateRefusal(held) || this.refuse(
@@ -1420,8 +1438,54 @@ class AgentApprovals {
     return { ok: true, approvalId: row.id, standingId: id, run: run.run };
   }
 
+  // The refusal where the store that has the claims could not be asked.
+  private unconfirmed(): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.unconfirmed().");
+    log.debug("Leaving AgentApprovals.unconfirmed().");
+    return this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED,
+                       'temporarily_unavailable');
+  }
+
+  // The claim on one transaction of a delegation, once in the realm. Where
+  // somebody has it, `refused` says what is known of theirs.
+  private async claimTransaction(key: string, hash: string): Promise<Json> {
+    const { log, claims: claimStore } = this.deps;
+    log.debug("Entering AgentApprovals.claimTransaction().");
+    const here = this.deps.here();
+    const contents = claimStore.digestOf('agent-approval-contents', hash);
+    const claimed = await this.claim(AgentApprovals.ASK_SCOPE, key,
+                                     here + '|' + contents);
+    if (claimed.ok === true) {
+      log.debug("Leaving AgentApprovals.claimTransaction(). Claimed.");
+      return claimed;
+    }
+    // A store in memory is one process's and names no holder.
+    const held = String((claimed.existing && claimed.existing.origin) || '')
+      .split('|');
+    const known = held.length === 2;
+    let refused: Json;
+    if (claimed.reason !== 'used') {
+      refused = this.unconfirmed();
+    } else if (known && held[1] !== contents) {
+      refused = this.refuse(AgentApprovals.CODE_MISMATCH, held[0] === here
+        ? MISMATCH : MISMATCH + ' ' + ELSEWHERE);
+    } else if (known && held[0] !== here) {
+      refused = this.refuse(AgentApprovals.CODE_ELSEWHERE, ELSEWHERE);
+    } else {
+      // Another request here has it and has not written its row yet, or this
+      // node has not heard. The next one reads what became of it.
+      refused = this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                            'authorization_pending');
+    }
+    log.debug("Leaving AgentApprovals.claimTransaction(). Not claimed.");
+    return { ok: false, refused: refused };
+  }
+
   // A one-time claim on a row, given back if the operation is rolled back.
-  private async claim(scope: string, key: string): Promise<Json> {
+  // `holder` is what another claimant is told of this one.
+  private async claim(scope: string, key: string, holder?: string):
+      Promise<Json> {
     const { log, store, now, claims: claimStore } = this.deps;
     log.debug("Entering AgentApprovals.claim(). " + scope);
     const row = store.get(key);
@@ -1431,8 +1495,9 @@ class AgentApprovals {
       this.deps.setting('agents.approvalLifetimeS') * 1000) + RETAIN_MS;
     let out: Json;
     try {
-      out = await claimStore.claim({ scope: scope, value: key,
-                                     ttlMs: Math.max(1, until - now()) });
+      out = await claimStore.claim(Object.assign({ scope: scope, value: key,
+        ttlMs: Math.max(1, until - now()) },
+      holder ? { origin: holder } : {}));
     } catch (e) {
       log.debug("Caught in AgentApprovals.claim(): " +
         ((e && (e as Error).message) || e));
@@ -1823,6 +1888,20 @@ class AgentApprovals {
     return rows.map(function (row) {
       return self.view(row);
     });
+  }
+
+  /**
+   * Whether any request here was put to a person, answered or not.
+   *
+   * @param username - the person
+   * @returns true when one was
+   */
+  anyFor(username: string): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.anyFor().");
+    const who = String(username || '').toLowerCase();
+    log.debug("Leaving AgentApprovals.anyFor().");
+    return !!who && store.keys('asked:' + who).length > 0;
   }
 
   /**

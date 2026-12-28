@@ -55,6 +55,11 @@ extra_environment = {
   STS_OAUTH2_REQUIRE_PUSHED_AUTHORIZATION_REQUESTS = "false"
   STS_OAUTH2_AUTHORIZATION_DETAILS_REQUIRE_PAR = "false"
   STS_OAUTH2_REQUIRE_PUBLIC_KEY_CLIENT_AUTHENTICATION = "false"
+  # AN APPLICATION'S ASSERTION PRIVATE KEY STAYS ON THE ENTRY (#3486).
+  # Product no longer stores it. The jobs issue a key and then read it
+  # back from the application, so the suite keeps the sealed copy. A
+  # deployment leaves the setting off.
+  STS_KEYS_RETAIN_APPLICATION_ASSERTION_PRIVATE_KEY = "true"
 }
 
 # ONE NODE WITH TWO REQUEST WORKERS AND NO SURFACE WORKER, as AWS's

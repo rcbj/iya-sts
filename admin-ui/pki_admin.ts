@@ -602,7 +602,8 @@ class PkiAdmin {
           return [
             ['oauthSamlAssertionCertificate', record.certificatePem],
             ['oauthSamlAssertionCertificateChain', record.chainPem.join('')],
-            ['oauthSamlAssertionPrivateKey', record.privateKeyPem],
+            ['oauthSamlAssertionPrivateKey',
+             applications.assertionPrivateKeyValue(record)],
             ['oauthSamlAssertionThumbprint', record.certificateThumbprint],
             ['oauthSamlAssertionExpiresAt',
              self.generalizedTime(new Date(record.notAfter))],
@@ -2353,28 +2354,47 @@ class PkiAdmin {
       }
       log.debug('Leaving PkiAdmin.pkiAction(). Issued.');
       const table = self.purposeWrites[purpose];
+      // keys.retainApplicationAssertionPrivateKey (#3486). Off, the
+      // private key is in this answer once and is not stored. On, the
+      // sealed copy stays on the entry and the answer does not repeat it,
+      // which is the sentence this page has always used.
+      const retained = applications.retainApplicationAssertionPrivateKey();
+      const handed = !retained && !!record.privateKeyPem;
+      const tail = table.handleLabel + '=' +
+        (purpose === 'saml' ? record.certificateThumbprint : record.kid) +
+        ', valid until ' + record.notAfter +
+        '. It can sign a client assertion now; for it to be ' +
+        'accepted as an AUTHORIZATION grant, declare the issuer ' +
+        'it will use on ' +
+        table.issuerAttribute + '. This is a SEPARATE key pair ' +
+        'from the other profile\'s — an application may hold ' +
+        'both, and neither can sign for the other.';
+      const why = handed
+        ? 'A ' + record.keyAlg + ' signing key pair was issued to "' +
+          identifier + '" for ' + record.purposeLabel +
+          ', signed by this realm\'s Issuing CA. The certificate was ' +
+          'written onto its entry. The private key is in this answer ' +
+          'once and is not stored ' +
+          '(keys.retainApplicationAssertionPrivateKey is off). ' + tail
+        : 'A ' + record.keyAlg + ' signing key pair was issued to "' +
+          identifier + '" for ' + record.purposeLabel +
+          ', signed by this realm\'s Issuing CA, and written onto ' +
+          'its entry. ' + tail;
+      const answer: Json = {
+        ok: true,
+        why: why,
+        purpose: purpose,
+        attributes: table.attributes.slice(),
+        kid: record.kid,
+        thumbprint: record.certificateThumbprint,
+        notAfter: record.notAfter,
+        jwsAlg: record.jwsAlg
+      };
+      if (handed) {
+        answer.privateKeyPem = record.privateKeyPem;
+      }
       log.debug("Leaving PkiAdmin.pkiAction().");
-      return { ok: true,
-               why: 'A ' + record.keyAlg + ' signing key pair was issued to "' +
-                    identifier + '" for ' + record.purposeLabel +
-                    ', signed by this realm\'s Issuing CA, and written onto ' +
-                    'its entry. ' +
-                    table.handleLabel + '=' +
-                    (purpose === 'saml' ? record.certificateThumbprint
-                                        : record.kid) + ', ' +
-                    'valid until ' + record.notAfter +
-                    '. It can sign a client assertion now; for it to be ' +
-                    'accepted as an AUTHORIZATION grant, declare the issuer ' +
-                    'it will use on ' +
-                    table.issuerAttribute + '. This is a SEPARATE key pair ' +
-                    'from the other profile\'s — an application may hold ' +
-                    'both, and neither can sign for the other.',
-               purpose: purpose,
-               attributes: table.attributes.slice(),
-               kid: record.kid,
-               thumbprint: record.certificateThumbprint,
-               notAfter: record.notAfter,
-               jwsAlg: record.jwsAlg };
+      return answer;
     }
 
     // =======================================================================

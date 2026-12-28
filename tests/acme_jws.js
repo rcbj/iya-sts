@@ -254,9 +254,10 @@ function checkKeysAndSignatures(t) {
     ec.privateKey, { alg: 'ES256', url: url }, [1, 2])));
   t.check(jws.readPayload(arrayPayload).code === 'STS-ACME-0025',
           'a payload that is not a JSON object is refused STS-ACME-0025');
-  // #2542: A KEY UNDER THE REALM'S FLOOR IS badPublicKey, NOT A BAD
-  // SIGNATURE. product's keys.peerRsaMinBits is 3072; certbot's and lego's
-  // RSA-2048 account keys were told "does not verify".
+  // #2542, #3486: A KEY UNDER THE ACCOUNT FLOOR IS badPublicKey, NOT A
+  // BAD SIGNATURE. Product's acme.minAccountRsaBits is 3072. Setting it
+  // to 2048 keeps an RSA-2048 account key while keys.peerRsaMinBits stays
+  // 3072. Registration (checkAccountKey) reads the same floor.
   const rsa2048 = nodeCrypto.generateKeyPairSync('rsa',
     { modulusLength: 2048 });
   const rsa3072 = nodeCrypto.generateKeyPairSync('rsa',
@@ -267,18 +268,27 @@ function checkKeysAndSignatures(t) {
     return jws.parseBody(JSON.stringify(signed('RS256', pair.privateKey,
       { alg: 'RS256', url: url }, { identifiers: [] })));
   };
-  // In product: development skips the size check (mode.usesBrokenAlgorithms).
+  // In product: development skips the signature size check
+  // (mode.usesBrokenAlgorithms). checkAccountKey compares the bits in
+  // every mode.
   config.setOverride('global.mode', 'product');
   config.setOverride('keys.peerRsaMinBits', 3072);
   try {
+    const registered = jws.checkAccountKey(publicJwk(rsa2048.publicKey),
+                                           'RS256');
+    t.check(!registered.ok && registered.code === 'STS-ACME-0021' &&
+            /3072/.test(String(registered.detail)),
+            'in product an RSA-2048 account key is refused at ' +
+            'registration, STS-ACME-0021, naming the 3072-bit floor',
+            JSON.stringify(registered).slice(0, 300));
     const small = jws.verifyFlattened(floorFlat(rsa2048),
       publicJwk(rsa2048.publicKey), 'RS256');
     t.check(!small.ok && small.code === 'STS-ACME-0102' &&
             small.type === 'badPublicKey' &&
-            /keys\.peerRsaMinBits/.test(String(small.detail)),
-            'under a 3072-bit floor an RSA-2048 account key is refused ' +
-            'badPublicKey (RFC 8555 section 6.7), STS-ACME-0102, naming the ' +
-            'floor', JSON.stringify(small).slice(0, 300));
+            /acme\.minAccountRsaBits/.test(String(small.detail)),
+            'and its signature is refused badPublicKey (RFC 8555 section ' +
+            '6.7), STS-ACME-0102, naming acme.minAccountRsaBits',
+            JSON.stringify(small).slice(0, 300));
     t.check(jws.verifyFlattened(floorFlat(rsa3072),
       publicJwk(rsa3072.publicKey), 'RS256').ok,
             'and an RSA-3072 one verifies');
@@ -289,18 +299,15 @@ function checkKeysAndSignatures(t) {
     t.check(!forged.ok && forged.code === 'STS-ACME-0024',
             'while a bad signature by a key the floor admits is still ' +
             'malformed, STS-ACME-0024', JSON.stringify(forged).slice(0, 200));
-  } finally {
-    config.clearOverride('keys.peerRsaMinBits');
-  }
-  config.setOverride('keys.peerRsaMinBits', 2048);
-  config.clearOverride('global.mode');
-  config.setOverride('global.mode', 'product');
-  try {
-    t.check(jws.verifyFlattened(floorFlat(rsa2048),
+    config.setOverride('acme.minAccountRsaBits', 2048);
+    const lowered = jws.checkAccountKey(publicJwk(rsa2048.publicKey),
+                                        'RS256');
+    t.check(lowered.ok && jws.verifyFlattened(floorFlat(rsa2048),
       publicJwk(rsa2048.publicKey), 'RS256').ok,
-            'at a 2048-bit floor (an upgraded product store) the same ' +
-            'RSA-2048 key verifies');
+            'with acme.minAccountRsaBits at 2048 the same key is accepted ' +
+            'and verifies, while keys.peerRsaMinBits stays 3072');
   } finally {
+    config.clearOverride('acme.minAccountRsaBits');
     config.clearOverride('keys.peerRsaMinBits');
     config.clearOverride('global.mode');
   }

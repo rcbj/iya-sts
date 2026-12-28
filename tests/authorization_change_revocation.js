@@ -263,8 +263,20 @@ function fakeDeps(options) {
       applicationOfToken: function (record) {
         return record.grant === 'client_credentials'
           ? String(record.client_id) : '';
+      },
+      // The job's doors: the same, later.
+      revokeHeldByAsync: async function (name, kinds, via, how, predicate) {
+        return { revoked: deps.stats.revokeHeldBy(name, kinds, via, how,
+                                                  predicate),
+                 rows: 1, next: null };
+      },
+      revokeFiledUnderAsync: async function (keys, predicate, via, how) {
+        return { revoked: deps.stats.revokeFiledUnder(keys, predicate, via,
+                                                      how),
+                 rows: 1, next: null };
       }
     },
+    rowsPerSlice: 1000,
     rows: o.rows || fakeRows({ failSet: o.failRows }),
     chunks: o.chunks || fakeRows({ failSet: o.failChunks }),
     // (rows: o.failRows makes the HEADER write throw, after the chunks.)

@@ -53,6 +53,9 @@ import helpers = require('../common/helpers');
 import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import stsCrypto = require('../common/crypto');
+// acme.minAccountRsaBits (#3486). A leaf over the settings; required here
+// so both doors of an account key read the same floor.
+import config = require('../common/config');
 // Reads the code `common/crypto.js` marks on a refusal, to tell a key the
 // realm does not accept from a signature that does not verify (#2542).
 import errorCodes = require('../common/error_codes');
@@ -137,11 +140,13 @@ function accountAlgorithms(): string[] {
  */
 const EAB_ALGS = EnrollmentModel.names('acme', 'eab-algorithms');
 
-// The smallest RSA account key accepted. RFC 8555 names no floor; 2048 is the
-// floor every public CA applies and the one the CA/Browser Forum requires of a
-// subscriber key, and an account key is a longer-lived credential than one.
+// The absolute floor of an RSA account key. RFC 8555 names no floor; 2048 is
+// the floor every public CA applies and the one the CA/Browser Forum
+// requires of a subscriber key. acme.minAccountRsaBits may only raise it
+// (#3486): product's default is 3072, and naming 2048 restores this floor.
 /**
- * The smallest RSA account key accepted, in bits.
+ * The smallest RSA account key accepted, in bits. acme.minAccountRsaBits
+ * may only raise it.
  */
 import AcmeProperties = require('./properties');
 const MIN_RSA_BITS = AcmeProperties.MIN_RSA_BITS;
@@ -548,6 +553,22 @@ class AcmeJws {
     return { ok: true };
   }
 
+  /**
+   * The RSA floor an account key is held to: `acme.minAccountRsaBits`, and
+   * never under `MIN_RSA_BITS`.
+   *
+   * @returns the floor, in bits
+   */
+  accountRsaFloor() {
+    const { log } = this.deps;
+    log.debug("Entering AcmeJws.accountRsaFloor().");
+    const asked = Math.floor(Number(
+      config.value('acme.minAccountRsaBits')) || 0);
+    const floor = Math.max(MIN_RSA_BITS, asked);
+    log.debug("Leaving AcmeJws.accountRsaFloor(). " + floor);
+    return floor;
+  }
+
   // ---------------------------------------------------------------------------
   // AN ACCOUNT KEY (a `jwk` header). Checked for shape, for private members,
   // for agreement with `alg`, and loaded — node refuses an EC point that is not
@@ -650,13 +671,14 @@ class AcmeJws {
     }
     if (kty === 'RSA') {
       const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
-      if (bits < MIN_RSA_BITS) {
+      const floor = this.accountRsaFloor();
+      if (bits < floor) {
         log.debug("Leaving AcmeJws.checkAccountKey(). RSA too small.");
         return this.refusal('badPublicKey', HttpStatus.BAD_REQUEST,
                             'STS-ACME-0021',
                             'The RSA account key is ' + bits +
                             ' bits; this server requires at ' +
-                            'least ' + MIN_RSA_BITS + '.');
+                            'least ' + floor + '.');
       }
     }
     let thumbprint = '';
@@ -733,18 +755,27 @@ class AcmeJws {
     const compact = parts.protectedB64 + '.' + parts.payloadB64 + '.' +
                     parts.signatureB64;
     try {
-      stsCrypto.verifyCompactJws(compact, key, { algorithms: [String(alg)],
-                                                 emptyPayload: true });
+      // BOTH DOORS (#3486). checkAccountKey holds a new account to
+      // acme.minAccountRsaBits; this holds a signature with a stored key
+      // to the same floor. rsaFloorBits is that number. It is not
+      // rfcRsaFloor, which means 2048.
+      const floor = this.accountRsaFloor();
+      stsCrypto.verifyCompactJws(compact, key, {
+        algorithms: [String(alg)],
+        emptyPayload: true,
+        rsaFloorBits: floor,
+        rsaFloorName: 'acme.minAccountRsaBits'
+      });
     } catch (e) {
       log.debug("Caught in AcmeJws.verifyFlattened(): " +
                 ((e && e.message) || e));
       // A KEY THE REALM DOES NOT ACCEPT IS NOT A BAD SIGNATURE (#2542).
-      // `crypto.js` refuses an RSA key under keys.peerRsaMinBits before any
-      // cryptography (STS-KEYS-0274) and a key of the wrong kind for the alg
-      // (STS-KEYS-0272); RFC 8555 section 6.7's badPublicKey is that case,
-      // and "does not verify" sent certbot's and lego's users looking for a
-      // broken signature. Its sentence names the floor, and carries nothing
-      // of the request.
+      // crypto.js refuses an RSA key under acme.minAccountRsaBits before
+      // any cryptography (STS-KEYS-0274) and a key of the wrong kind for
+      // the alg (STS-KEYS-0272); RFC 8555 section 6.7's badPublicKey is
+      // that case, and "does not verify" sent certbot's and lego's users
+      // looking for a broken signature. The sentence names
+      // acme.minAccountRsaBits, and carries nothing of the request.
       const code = errorCodes.codeOf(e);
       if (code === 'STS-KEYS-0274' || code === 'STS-KEYS-0272' ||
           code === 'STS-KEYS-0295') {

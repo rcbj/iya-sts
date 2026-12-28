@@ -346,6 +346,9 @@ const SIGN_IN_QUERY_IDS = {
   'mso_mdoc': 'identity_credential_mdoc'
 };
 const SIGN_IN_FORMATS = Object.keys(SIGN_IN_QUERY_IDS);
+// The formats a sign-in asks when oid4vp.signInFormats names none (#3486).
+// ldp_vc (bbs-2023) stays in SIGN_IN_FORMATS, so naming it restores the ask.
+const DEFAULT_SIGN_IN_FORMATS = ['dc+sd-jwt', 'jwt_vc_json', 'mso_mdoc'];
 
 // THE DIGITAL CREDENTIALS API (#38's follow-ups). OpenID4VP 1.0 Appendix A.1:
 // the exchange protocol identifier for a signed request in JWS Compact
@@ -2318,8 +2321,9 @@ class VcVerifier {
       .filter(function (one, i, all) {
         return SIGN_IN_FORMATS.indexOf(one) >= 0 && all.indexOf(one) === i;
       });
-    log.debug("Leaving VcVerifier.signInFormats(). " + named.join(', '));
-    return named.length ? named : SIGN_IN_FORMATS.slice();
+    const chosen = named.length ? named : DEFAULT_SIGN_IN_FORMATS.slice();
+    log.debug("Leaving VcVerifier.signInFormats(). " + chosen.join(', '));
+    return chosen;
   }
 
   // ---------------------------------------------------------------------------
